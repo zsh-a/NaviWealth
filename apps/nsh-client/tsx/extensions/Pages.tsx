@@ -18,7 +18,7 @@ interface Navigation {
   settings: ModuleRef | null;
 }
 
-function watchNavigation() {
+export function watchNavigation() {
   const source = signal<Accessor<Navigation> | null>(null);
   const error = signal<string | null>(null);
   let live = true;
@@ -40,8 +40,10 @@ function watchNavigation() {
   return { value: () => source()?.(), error, retry: connect };
 }
 
-export function TabPage(props: { tab: NaviExtension.PageTab }) {
-  const nav = watchNavigation();
+type NavigationSource = ReturnType<typeof watchNavigation>;
+
+export function TabPage(props: { tab: NaviExtension.PageTab; nav: NavigationSource }) {
+  const nav = props.nav;
   const scope: PageScope = { type: "tab", tab: props.tab };
   const page = () => nav.value()?.providers[props.tab];
   return (
@@ -61,8 +63,8 @@ export function TabPage(props: { tab: NaviExtension.PageTab }) {
   );
 }
 
-export function FeaturePage(props: { depth: number }) {
-  const nav = watchNavigation();
+export function FeaturePage(props: { depth: number; nav: NavigationSource }) {
+  const nav = props.nav;
   const feature = () => nav.value()?.features?.[props.depth];
   return (
     <View style={{ minWidth: 0 }}>
@@ -74,7 +76,7 @@ export function FeaturePage(props: { depth: number }) {
               exportName="Page"
               module={item().page!}
               scope={item().scope}
-              active={JSON.stringify(nav.value()?.feature) === JSON.stringify(item())}
+              active={!!nav.value()?.feature && nav.value()?.features.length === props.depth + 1}
             />
           )
         }
@@ -83,8 +85,8 @@ export function FeaturePage(props: { depth: number }) {
   );
 }
 
-export function SettingsPage() {
-  const nav = watchNavigation();
+export function SettingsPage(props: { nav: NavigationSource }) {
+  const nav = props.nav;
   const entries = () => {
     const page = nav.value()?.settings;
     return page ? [page] : [];

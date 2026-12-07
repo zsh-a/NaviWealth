@@ -12,11 +12,24 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
     let error = signal(None::<String>);
     let available = computed(move || {
         id.with(|id| {
-            capture::get(id).map(|draft| {
-                (
-                    !draft.records.is_empty(),
-                    draft.status == crate::domain::capture::Status::Failed,
-                )
+            capture::project(|drafts| {
+                drafts.iter().find(|draft| draft.id == *id).map(|draft| {
+                    (
+                        !draft.records.is_empty(),
+                        draft.status == crate::domain::capture::Status::Failed,
+                    )
+                })
+            })
+        })
+    });
+    let outcome = computed(move || {
+        assistant::with_current(|session| {
+            session.and_then(|session| {
+                session
+                    .record_actions
+                    .iter()
+                    .find(|action| id.with(|id| action.capture_id == *id))
+                    .cloned()
             })
         })
     });
@@ -32,13 +45,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                         .typo(Type::Subhead).text_color(color::MUTED).into_element()
                 } else { view().into_element() };
             }
-            let outcome = assistant::current_view().and_then(|session| {
-                session
-                    .record_actions
-                    .into_iter()
-                    .find(|action| id.with(|id| action.capture_id == *id))
-            });
-            let Some(outcome) = outcome else {
+            let Some(outcome) = outcome.get() else {
                 return view().into_element();
             };
             let saved = outcome.status == RecordStatus::Saved;

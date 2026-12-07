@@ -4,7 +4,13 @@ import { checkForUpdate, shellInfo } from "nsh/updater";
 import { App, NativePages, Updates } from "naviwealth/native";
 import { ScalePanel } from "./tsx/ScalePanel";
 import { scaleNative } from "./tsx/scale-bridge";
-import { TabPage, FeaturePage, SettingsPage, ContextualPage } from "./tsx/extensions/Pages";
+import {
+  TabPage,
+  FeaturePage,
+  SettingsPage,
+  ContextualPage,
+  watchNavigation,
+} from "./tsx/extensions/Pages";
 import { invokeHandler } from "../../extensions/native-sdk/modules";
 
 async function connectUpdater() {
@@ -19,26 +25,27 @@ function MixedApp() {
   const open = signal(false);
   const scaleBusy = signal(false);
   const palette = computed(() => scaleNative.palette(colorScheme() === "dark"));
+  const nav = watchNavigation();
   return (
     <>
       <App
         testMode={host.params.testMode === true}
         scaleEnabled={true}
         onOpenScale={() => open.set(true)}
-        todayPage={<TabPage tab="today" />}
-        recordsPage={<TabPage tab="records" />}
-        assetsPage={<TabPage tab="assets" />}
-        reviewPage={<TabPage tab="review" />}
-        extensionSettings={<SettingsPage />}
+        todayPage={<TabPage tab="today" nav={nav} />}
+        recordsPage={<TabPage tab="records" nav={nav} />}
+        assetsPage={<TabPage tab="assets" nav={nav} />}
+        reviewPage={<TabPage tab="review" nav={nav} />}
+        extensionSettings={<SettingsPage nav={nav} />}
         extensionContextual={<ContextualPage />}
-        extensionPageFirst={<FeaturePage depth={0} />}
-        extensionPageSecond={<FeaturePage depth={1} />}
-        extensionPageThird={<FeaturePage depth={2} />}
-        extensionPageFourth={<FeaturePage depth={3} />}
-        extensionPageFifth={<FeaturePage depth={4} />}
-        extensionPageSixth={<FeaturePage depth={5} />}
-        extensionPageSeventh={<FeaturePage depth={6} />}
-        extensionPageEighth={<FeaturePage depth={7} />}
+        extensionPageFirst={<FeaturePage depth={0} nav={nav} />}
+        extensionPageSecond={<FeaturePage depth={1} nav={nav} />}
+        extensionPageThird={<FeaturePage depth={2} nav={nav} />}
+        extensionPageFourth={<FeaturePage depth={3} nav={nav} />}
+        extensionPageFifth={<FeaturePage depth={4} nav={nav} />}
+        extensionPageSixth={<FeaturePage depth={5} nav={nav} />}
+        extensionPageSeventh={<FeaturePage depth={6} nav={nav} />}
+        extensionPageEighth={<FeaturePage depth={7} nav={nav} />}
       />
       <Sheet
         open={open()}

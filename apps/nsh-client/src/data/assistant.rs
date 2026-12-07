@@ -11,6 +11,7 @@ pub use conversation::{
 
 use std::{
     cell::RefCell,
+    rc::Rc,
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicU64, Ordering},
@@ -42,7 +43,6 @@ static IDS: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Default, PartialEq)]
 struct State {
     sessions: Vec<Session>,
-    memories: Vec<Memory>,
     selected: Option<String>,
     running: Option<String>,
     generation: u64,
@@ -60,6 +60,12 @@ struct State {
 thread_local! { static CANCEL: RefCell<Option<CancellationToken>> = const { RefCell::new(None) }; }
 fn state() -> Signal<State> {
     global::<State>()
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct Memories(Vec<Memory>);
+fn memory_state() -> Signal<Memories> {
+    global::<Memories>()
 }
 fn id() -> String {
     format!(
@@ -89,12 +95,12 @@ pub fn load() -> Result<(), String> {
     conversation::migrate_proposals()?;
     let sessions = local(store::sessions)?;
     let memories = local(store::memories)?;
+    memory_state().set(Memories(memories));
     state().set(State {
         selected: Storage::get_item(conversation::SELECTED)
             .filter(|id| sessions.iter().any(|s| &s.id == id))
             .or_else(|| sessions.first().map(|s| s.id.clone())),
         sessions,
-        memories,
         consent: Storage::get_item(CONSENT)
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
@@ -104,7 +110,7 @@ pub fn load() -> Result<(), String> {
     });
     Ok(())
 }
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConversationSummary {
     pub id: String,
     pub title: String,
@@ -112,43 +118,122 @@ pub struct ConversationSummary {
     pub status: Status,
 }
 pub fn conversation_list() -> Vec<ConversationSummary> {
-    state().with(|s| {
-        let mut list: Vec<_> = s
-            .sessions
-            .iter()
-            .map(|v| ConversationSummary {
-                id: v.id.clone(),
-                title: v.title.clone(),
-                updated_at_ms: v.updated_at_ms,
-                status: v.status,
+    reads().history.with(|list| list.as_ref().clone())
+}
+
+/// Preserve the order as it was in the owner before sorting for display, so
+/// streaming text alone does not clone titles or repeatedly sort history.
+#[derive(Default)]
+struct HistoryProjection {
+    source: Vec<ConversationSummary>,
+    sorted: Rc<Vec<ConversationSummary>>,
+}
+
+impl HistoryProjection {
+    fn update(&mut self, sessions: &[Session]) -> Rc<Vec<ConversationSummary>> {
+        if self.source.len() != sessions.len()
+            || !self.source.iter().zip(sessions).all(|(summary, session)| {
+                summary.id == session.id
+                    && summary.title == session.title
+                    && summary.updated_at_ms == session.updated_at_ms
+                    && summary.status == session.status
             })
-            .collect();
-        list.sort_by_key(|v| std::cmp::Reverse(v.updated_at_ms));
-        list
+        {
+            self.source = sessions
+                .iter()
+                .map(|v| ConversationSummary {
+                    id: v.id.clone(),
+                    title: v.title.clone(),
+                    updated_at_ms: v.updated_at_ms,
+                    status: v.status,
+                })
+                .collect();
+            let mut sorted = self.source.clone();
+            sorted.sort_by_key(|v| std::cmp::Reverse(v.updated_at_ms));
+            self.sorted = Rc::new(sorted);
+        }
+        Rc::clone(&self.sorted)
+    }
+}
+/// Project only the current UI field from the owner-thread session, without
+/// copying the transcript, provider history, or pending proposal payloads.
+/// A reader must not mutate assistant state while the session is borrowed.
+pub(crate) fn with_current<R>(read: impl FnOnce(Option<&Session>) -> R) -> R {
+    state().with(|s| {
+        read(
+            s.sessions
+                .iter()
+                .find(|v| Some(&v.id) == s.selected.as_ref()),
+        )
     })
 }
-/// UI reads do not copy provider payloads, signatures or tool-result bodies.
-pub fn current_view() -> Option<Session> {
-    state().with(|s| {
-        s.sessions
-            .iter()
-            .find(|v| Some(&v.id) == s.selected.as_ref())
-            .map(|v| Session {
-                id: v.id.clone(),
-                title: v.title.clone(),
-                created_at_ms: v.created_at_ms,
-                updated_at_ms: v.updated_at_ms,
-                messages: v.messages.clone(),
-                status: v.status,
-                pending: v.pending.clone(),
-                composer: v.composer.clone(),
-                attachments: v.attachments.clone(),
-                editing_capture: v.editing_capture.clone(),
-                editing_extension: v.editing_extension.clone(),
-                record_actions: v.record_actions.clone(),
-                ..Session::default()
-            })
-    })
+
+/// Small application-lifetime selectors shared by all mounted consumers. A
+/// model delta changes the runtime state but does not invalidate a toolbar,
+/// settings count, composer or other caller unless its selected field changes.
+#[derive(Clone, Copy)]
+struct ReadSelectors {
+    selected: Memo<Option<String>>,
+    busy: Memo<bool>,
+    error: Memo<Option<String>>,
+    status: Memo<String>,
+    composer: Memo<String>,
+    attachments: Memo<Vec<String>>,
+    editing_capture: Memo<Option<String>>,
+    capture_focus: Memo<Option<String>>,
+    memory_count: Memo<usize>,
+    history: Memo<Rc<Vec<ConversationSummary>>>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct ReadCache(Option<ReadSelectors>);
+
+fn reads() -> ReadSelectors {
+    let cache = global::<ReadCache>();
+    if let Some(reads) = cache.get_untracked().0 {
+        return reads;
+    }
+    let reads = Owner::detached().run(|| {
+        let history = stored(HistoryProjection::default());
+        ReadSelectors {
+            selected: computed(|| state().with(|s| s.selected.clone())),
+            busy: computed(|| state().with(|s| s.running.is_some())),
+            error: computed(|| state().with(|s| s.error.clone())),
+            status: computed(project_status),
+            composer: computed(|| {
+                with_current(|s| s.map(|s| s.composer.clone()).unwrap_or_default())
+            }),
+            attachments: computed(|| {
+                with_current(|s| s.map(|s| s.attachments.clone()).unwrap_or_default())
+            }),
+            editing_capture: computed(|| {
+                with_current(|s| s.and_then(|s| s.editing_capture.clone()))
+            }),
+            capture_focus: computed(|| state().with(|s| s.capture_focus.clone())),
+            memory_count: computed(|| memory_state().with(|s| s.0.len())),
+            history: computed(move || {
+                state().with(|s| history.with(|history| history.update(&s.sessions)))
+            }),
+        }
+    });
+    cache.set(ReadCache(Some(reads)));
+    reads
+}
+
+pub(crate) fn selected_id() -> Option<String> {
+    reads().selected.get()
+}
+
+pub(crate) fn composer_text() -> String {
+    reads().composer.get()
+}
+
+pub(crate) fn attachments() -> Vec<String> {
+    reads().attachments.get()
+}
+
+pub(crate) fn editing_capture() -> Option<String> {
+    reads().editing_capture.get()
 }
 fn current() -> Option<Session> {
     state().with(|s| {
@@ -159,12 +244,15 @@ fn current() -> Option<Session> {
     })
 }
 pub fn busy() -> bool {
-    state().with(|s| s.running.is_some())
+    reads().busy.get()
 }
 pub fn error() -> Option<String> {
-    state().with(|s| s.error.clone())
+    reads().error.get()
 }
 pub fn status_text() -> String {
+    reads().status.get()
+}
+fn project_status() -> String {
     state().with(|s| {
         if s.running.is_some() && s.running == s.selected {
             return s.activity.clone();
@@ -226,17 +314,18 @@ pub fn new_session() -> Result<(), String> {
 /// by a second write which might fail.
 pub fn prefill_question(text: String) -> Result<(), String> {
     conversation::validate_composer(&text)?;
-    match current_view() {
-        Some(session)
-            if !busy()
-                && session.attachments.is_empty()
+    let available = with_current(|session| {
+        session.is_some_and(|session| {
+            session.attachments.is_empty()
                 && session.editing_capture.is_none()
                 && session.editing_extension.is_none()
-                && (session.composer.trim().is_empty() || session.composer == text) =>
-        {
-            set_composer(text)
-        }
-        _ => create_composed_session(text),
+                && (session.composer.trim().is_empty() || session.composer == text)
+        })
+    });
+    if available && !busy() {
+        set_composer(text)
+    } else {
+        create_composed_session(text)
     }
 }
 
@@ -284,7 +373,12 @@ pub fn delete_session(id: &str) -> Result<(), String> {
     Ok(())
 }
 pub fn memories() -> Vec<Memory> {
-    state().with(|s| s.memories.clone())
+    memory_state().with(|s| s.0.clone())
+}
+
+/// Settings needs the count, not a copy of every saved memory.
+pub fn memory_count() -> usize {
+    reads().memory_count.get()
 }
 pub fn save_memory(text: String) -> Result<(), String> {
     let memory = Memory {
@@ -312,7 +406,7 @@ pub fn update_memory(id: &str, text: String) -> Result<(), String> {
 }
 fn refresh_memories() -> Result<(), String> {
     let memories = local(store::memories)?;
-    state().update(|s| s.memories = memories);
+    memory_state().set(Memories(memories));
     Ok(())
 }
 pub fn ready() -> bool {

@@ -9,6 +9,7 @@ use navi_finance::{
     statement::Provider,
 };
 use nsh_core::prelude::*;
+use std::rc::Rc;
 /// The available statement readers. Native detection remains the automatic
 /// route (including Android shares); extensions run only after explicit choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,9 +110,10 @@ pub enum OpenFailure {
 
 #[derive(Clone, Default, PartialEq)]
 struct State {
-    draft: Option<Draft>,
-    report: Option<navi_finance::statement::Report>,
-    rows: Vec<navi_finance::import::Candidate>,
+    draft: Option<Rc<Draft>>,
+    report: Option<Rc<navi_finance::statement::Report>>,
+    rows: Rc<Vec<navi_finance::import::Candidate>>,
+    selected: Summary,
 }
 impl State {
     fn new(draft: Option<Draft>) -> Self {
@@ -121,10 +123,27 @@ impl State {
             .zip(report.as_ref())
             .map(|(d, r)| d.review_report(r))
             .unwrap_or_default();
+        Self::from_parts(draft.map(Rc::new), report.map(Rc::new), Rc::new(rows))
+    }
+
+    fn from_parts(
+        draft: Option<Rc<Draft>>,
+        report: Option<Rc<navi_finance::statement::Report>>,
+        rows: Rc<Vec<navi_finance::import::Candidate>>,
+    ) -> Self {
+        let selected = draft.as_ref().map_or_else(Summary::default, |draft| {
+            Summary::from_entries(
+                rows.iter()
+                    .enumerate()
+                    .filter(|(i, c)| draft.is_selected(*i, c))
+                    .filter_map(|(_, c)| c.transaction.as_ref()),
+            )
+        });
         Self {
             draft,
             report,
             rows,
+            selected,
         }
     }
 }
@@ -148,31 +167,20 @@ fn publish_state(next: State) {
 pub fn has_draft() -> bool {
     state().with(|s| s.draft.is_some())
 }
-pub fn current() -> Option<Draft> {
+pub fn current() -> Option<Rc<Draft>> {
     state().with(|s| s.draft.clone())
 }
-pub fn report() -> Option<navi_finance::statement::Report> {
+pub fn report() -> Option<Rc<navi_finance::statement::Report>> {
     state().with(|s| s.report.clone())
 }
-pub fn rows() -> Vec<navi_finance::import::Candidate> {
+pub fn rows() -> Rc<Vec<navi_finance::import::Candidate>> {
     state().with(|s| s.rows.clone())
 }
 pub fn selected_summary() -> Summary {
-    state().with(|s| {
-        let Some(draft) = &s.draft else {
-            return Summary::default();
-        };
-        Summary::from_entries(
-            s.rows
-                .iter()
-                .enumerate()
-                .filter(|(i, c)| draft.is_selected(*i, c))
-                .filter_map(|(_, c)| c.transaction.as_ref()),
-        )
-    })
+    state().with(|s| s.selected.clone())
 }
 pub fn selected_count() -> usize {
-    selected_summary().count
+    state().with(|s| s.selected.count)
 }
 pub fn load() -> Result<(), String> {
     let draft = db::with(store::active)
@@ -261,11 +269,11 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
                 OpenFailure::Storage
             }
         })?;
-    publish_state(State {
-        draft: Some(prepared.draft),
-        report: Some(prepared.report),
-        rows: prepared.rows,
-    });
+    publish_state(State::from_parts(
+        Some(Rc::new(prepared.draft)),
+        Some(Rc::new(prepared.report)),
+        Rc::new(prepared.rows),
+    ));
     Ok(())
 }
 
@@ -342,7 +350,7 @@ fn external_report(
 pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
     let previous = untracked(|| state().get());
     let old = previous.draft.as_ref().ok_or("no import draft")?;
-    let mut draft = old.clone();
+    let mut draft = (**old).clone();
     edit(&mut draft);
     draft.prune_pending_purposes();
     let report = previous.report;
@@ -364,16 +372,12 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
                 draft.selected.remove(&i);
             }
         }
-        rows
+        Rc::new(rows)
     };
     db::with(|c| store::save(c, &draft))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
-    publish_state(State {
-        draft: Some(draft),
-        report,
-        rows,
-    });
+    publish_state(State::from_parts(Some(Rc::new(draft)), report, rows));
     Ok(())
 }
 pub fn discard() -> Result<(), String> {
@@ -385,14 +389,15 @@ pub fn discard() -> Result<(), String> {
 }
 /// A stale review is retained and refreshed; the owner must confirm again.
 pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
-    let mut draft = untracked(current).ok_or("no import draft")?;
-    if &draft != expected {
+    let draft = untracked(current).ok_or("no import draft")?;
+    if !std::ptr::eq(draft.as_ref(), expected) && draft.as_ref() != expected {
         return Ok(None);
     }
     let result = db::with(|c| store::confirm(c, &draft))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
     if result.is_none() {
+        let mut draft = (*draft).clone();
         db::with(|c| -> Result<(), repository::Error> {
             draft.refresh(c)?;
             store::save(c, &draft)

@@ -460,7 +460,7 @@ pub fn ask_bar(
         .p(px(4.0))
         .pl_3()
         .rounded_full()
-        .style_with(crate::ui::material::glass_float)
+        .style_with(crate::ui::material::glass_float_face)
         .child(
             composer_input(value)
                 .min_h(px(size::TOUCH))
@@ -515,7 +515,7 @@ pub fn ask_bar(
                         .px_4()
                         .justify_center()
                         .rounded_full()
-                        .style_with(crate::ui::material::glass_card)
+                        .style_with(crate::ui::material::glass_card_face)
                         .child(text(q).typo(Type::Subhead).text_color(color::INK))
                 }))
         }))

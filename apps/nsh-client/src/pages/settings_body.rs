@@ -80,10 +80,7 @@ pub(crate) fn body_profile_page() -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(top_bar(|| s().body_and_weight.into(), nav::pop, None))
                 .child(
                     scroll()

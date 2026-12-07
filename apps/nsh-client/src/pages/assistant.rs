@@ -12,19 +12,18 @@ mod event_review_cards;
 mod extension_cards;
 #[path = "assistant_model_task.rs"]
 mod model_task_cards;
+#[path = "assistant_view.rs"]
+mod thread_view;
 #[path = "assistant_trace.rs"]
 mod trace;
+use thread_view::{DisplayRow, ThreadView};
 
 use nsh_base::{alert_dialog, button, nav_page, text_view};
 use nsh_core::{element::NavPage, picker::PickRequest, prelude::*};
 
 use super::parts::{status_bar, top_bar};
 use crate::{
-    data::{
-        assistant,
-        assistant_store::{Message, Role},
-        clock, photos,
-    },
+    data::{assistant, assistant_store::Role, clock, photos},
     domain::recognition::Lang,
     i18n::s,
     nav::{self, Route},
@@ -49,7 +48,7 @@ fn copy(en: &'static str, zh: &'static str) -> &'static str {
 /// (V5 has no creation forms: accounts, trades and records begin here); unsent text wins.
 pub fn ask(prefill: &str) {
     if !prefill.is_empty()
-        && assistant::current_view().is_none_or(|s| s.composer.trim().is_empty())
+        && assistant::composer_text().trim().is_empty()
         && let Err(problem) = assistant::set_composer(prefill.to_owned())
     {
         log::warn!("assistant: could not prefill the composer: {problem}");
@@ -69,11 +68,11 @@ pub fn ask_context(prefill: String) -> Result<(), String> {
 /// photos, the local context the assistant may add, and where it goes — and offers to stop asking
 /// for the rest of this conversation. Nothing is sent before an answer.
 fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking: Signal<bool>) {
-    let Some(session) = assistant::current_view() else {
+    let Some(id) = assistant::selected_id() else {
         send(input, error);
         return;
     };
-    if !crate::data::settings::asks_before_send_in(&session.id) {
+    if !crate::data::settings::asks_before_send_in(&id) {
         send(input, error);
         return;
     }
@@ -84,7 +83,7 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
     } else {
         ""
     };
-    let photos = session.attachments.len();
+    let photos = assistant::attachments().len();
     let lines = [
         format!("{} “{excerpt}{more}”", copy("Text:", "文字：")),
         format!("{} {photos}", copy("Photos:", "照片：")),
@@ -106,7 +105,6 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
         )
         .action("send", copy("Send", "发送"))
         .show();
-    let id = session.id;
     spawn(async move {
         let choice = answer.await.ok().and_then(|a| a.action);
         asking.set(false);
@@ -140,37 +138,6 @@ fn keyboard_remainder(window_height: f32, root_height: Option<f32>, reported: f3
     (reported - native_shrink).max(0.0)
 }
 
-/// Adoption keeps an internal capture link for persistence. It is not a
-/// conversational turn until it has something to review or a failure to show.
-fn visible_messages() -> Vec<Message> {
-    let Some(session) = assistant::current_view() else {
-        return Vec::new();
-    };
-    session
-        .messages
-        .iter()
-        .enumerate()
-        .filter(|(index, message)| {
-            if !message.text.is_empty() || !message.images.is_empty() {
-                return true;
-            }
-            let Some(id) = message.capture_id.as_deref() else {
-                return true;
-            };
-            if session.messages[*index + 1..]
-                .iter()
-                .any(|later| later.capture_id.as_deref() == Some(id))
-            {
-                return false;
-            }
-            crate::data::capture::get(id).is_none_or(|draft| {
-                !draft.records.is_empty() || draft.status == crate::domain::capture::Status::Failed
-            })
-        })
-        .map(|(_, message)| message.clone())
-        .collect()
-}
-
 pub(crate) fn page() -> NavPage {
     let panel = signal(Panel::Chat);
     let root_height = signal(None::<f32>);
@@ -186,9 +153,7 @@ pub(crate) fn page() -> NavPage {
         move || keyboard_remainder(window().height.0, root_height.get(), keyboard_height().0);
     let input = signal(String::new());
     effect(move || {
-        let value = assistant::current_view()
-            .map(|session| session.composer)
-            .unwrap_or_default();
+        let value = assistant::composer_text();
         if input.get_untracked() != value {
             input.set(value);
         }
@@ -201,50 +166,61 @@ pub(crate) fn page() -> NavPage {
     let preview_photo = signal(None::<String>);
     provide_context(PreviewPhoto(preview_photo));
     let shown = signal(40usize);
+    let messages = ThreadView::new(shown);
     let thread = ThreadScroll::new();
     provide_context(thread);
     let list = thread.list;
     let following = thread.following;
     effect(move || {
         if let Some(id) = assistant::capture_focus() {
-            let messages = visible_messages();
-            if let Some(index) = messages
-                .iter()
-                .rposition(|m| m.capture_id.as_deref() == Some(&id))
-            {
+            if let Some(history) = messages.history_for_capture(&id) {
                 following.set(false);
-                shown.update(|n| *n = (*n).max(messages.len() - index));
+                shown.update(|n| *n = (*n).max(history));
             } else {
                 assistant::clear_capture_focus(&id);
             }
         }
     });
+    let scroll_signature = computed(|| {
+        assistant::with_current(|session| {
+            (
+                session.map(|s| s.id.clone()),
+                session.map_or(0, |s| s.messages.len()),
+                session
+                    .and_then(|s| s.messages.last())
+                    .map_or(0, |m| m.text.len()),
+            )
+        })
+    });
     let previous = stored(None::<(Option<String>, usize, usize)>);
     effect(move || {
-        let session = assistant::current_view();
-        let signature = (
-            session.as_ref().map(|s| s.id.clone()),
-            session.as_ref().map_or(0, |s| s.messages.len()),
-            session
-                .as_ref()
-                .and_then(|s| s.messages.last())
-                .map_or(0, |m| m.text.len()),
-        );
+        let signature = scroll_signature.get();
         let prior = previous.replace(Some(signature.clone()));
         let switched = prior.as_ref().map(|s| &s.0) != Some(&signature.0);
         if switched && assistant::capture_focus().is_none() {
             following.set(true);
+            shown.set(40);
         }
-        if prior.as_ref() != Some(&signature)
-            && following.get_untracked()
-            && assistant::capture_focus().is_none()
-        {
-            set_timeout(Duration::from_millis(40), move || {
-                if following.get_untracked() && assistant::capture_focus().is_none() {
-                    list.scroll_to_end(false);
-                }
-            });
+        if prior.as_ref() != Some(&signature) {
+            thread.follow_after_layout();
         }
+    });
+    let conversation_title = computed(|| {
+        assistant::with_current(|session| session.map(|s| s.title.clone()).unwrap_or_default())
+    });
+    let can_retry = computed(|| {
+        assistant::with_current(|session| {
+            session.is_some_and(|session| {
+                matches!(
+                    session.status,
+                    crate::data::assistant_store::Status::Failed
+                        | crate::data::assistant_store::Status::Interrupted
+                ) && session
+                    .messages
+                    .iter()
+                    .any(|message| message.role == Role::User)
+            })
+        })
     });
     let back = move || {
         if preview_photo.get_untracked().is_some() {
@@ -271,20 +247,15 @@ pub(crate) fn page() -> NavPage {
         .title(|| SharedString::from(title()))
         .header_visible(false)
         .status_bar(status_bar)
-        .pop_on_back(move || {
-            preview_photo.with(Option::is_none)
-                && panel.get() == Panel::Chat
-        })
+        .pop_on_back(move || preview_photo.with(Option::is_none) && panel.get() == Panel::Chat)
         .on_back_press(back)
         .child(
-            view()
+            crate::ui::surface::viewport()
                 .test_id("conversation-root")
-                .flex_1()
-                .on_layout(move |bounds: &Bounds<Points>| root_height.set(Some(bounds.size.height.0)))
+                .on_layout(move |bounds: &Bounds<Points>| {
+                    root_height.set(Some(bounds.size.height.0))
+                })
                 .pb(move || px(keyboard_padding()))
-                .bg(color::CANVAS)
-                // V5: the conversation sits on the same light field as the tabs.
-                .child(crate::ui::surface::light_field())
                 .child(dynamic(move || match panel.get() {
                     Panel::Chat => view()
                         .z_index(1)
@@ -318,9 +289,7 @@ pub(crate) fn page() -> NavPage {
                                 )
                                 .child(
                                     text(move || {
-                                        let name = assistant::current_view()
-                                            .map(|s| s.title)
-                                            .unwrap_or_default();
+                                        let name = conversation_title.get();
                                         let trimmed = name.trim();
                                         if trimmed.is_empty()
                                             || trimmed == "New conversation"
@@ -377,7 +346,11 @@ pub(crate) fn page() -> NavPage {
                             .flex_row()
                             .items_start()
                             .gap_2()
-                            .child(view().pt(px(1.0)).child(icon(Icon::Alert, 16.0, color::DANGER)))
+                            .child(
+                                view()
+                                    .pt(px(1.0))
+                                    .child(icon(Icon::Alert, 16.0, color::DANGER)),
+                            )
                             .child(
                                 text(move || {
                                     error.get().or_else(assistant::error).unwrap_or_default()
@@ -416,11 +389,11 @@ pub(crate) fn page() -> NavPage {
                                                 .pb(px(56.0))
                                                 .gap_4()
                                                 .child(when(
-                                                    || visible_messages().is_empty(),
+                                                    move || messages.count() == 0,
                                                     move || empty(input, error),
                                                 ))
                                                 .child(when(
-                                                    move || visible_messages().len() > shown.get(),
+                                                    move || messages.count() > shown.get(),
                                                     move || {
                                                         view().items_center().child(
                                                             Btn::tonal()
@@ -439,17 +412,8 @@ pub(crate) fn page() -> NavPage {
                                                     },
                                                 ))
                                                 .child(each(
-                                                    move || {
-                                                        let all = visible_messages();
-                                                        all.into_iter()
-                                                            .rev()
-                                                            .take(shown.get())
-                                                            .collect::<Vec<_>>()
-                                                            .into_iter()
-                                                            .rev()
-                                                            .collect::<Vec<_>>()
-                                                    },
-                                                    |m: &Message| m.id.clone(),
+                                                    move || messages.rows.get(),
+                                                    |row: &DisplayRow| row.message.id.clone(),
                                                     |message, _| message_row(message),
                                                 ))
                                                 .child(when(
@@ -487,22 +451,7 @@ pub(crate) fn page() -> NavPage {
                                                     },
                                                 ))
                                                 .child(when(
-                                                    || {
-                                                        assistant::current_view().is_some_and(
-                                                            |session| {
-                                                                matches!(
-                                                                    session.status,
-                                                                    crate::data::assistant_store::Status::Failed
-                                                                        | crate::data::assistant_store::Status::Interrupted
-                                                                ) && session
-                                                                    .messages
-                                                                    .iter()
-                                                                    .any(|message| {
-                                                                        message.role == Role::User
-                                                                    })
-                                                            },
-                                                        )
-                                                    },
+                                                    move || can_retry.get(),
                                                     move || {
                                                         view().flex_row().child(
                                                             Btn::tonal()
@@ -566,7 +515,9 @@ pub(crate) fn page() -> NavPage {
                         .pointer_events(PointerEvents::BoxNone)
                         .style_when(move || favorites.get(), |s| s.hidden())
                         .accessibility_elements_hidden(move || favorites.get())
-                        .child(crate::ui::toast::toast_host(move || composer_height.get() + 12.0)),
+                        .child(crate::ui::toast::toast_host(move || {
+                            composer_height.get() + 12.0
+                        })),
                 )
                 .child(photo_lightbox(preview_photo)),
         )
@@ -784,15 +735,16 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
         ))
 }
 
-fn message_images(message: ReadSignal<Message>, align_end: bool) -> impl IntoElement {
+fn message_images(message: ReadSignal<DisplayRow>, align_end: bool) -> impl IntoElement {
     let preview = use_context::<PreviewPhoto>();
+    let images = computed(move || message.with(|row| row.message.images.clone()));
     when(
-        move || message.with(|m| !m.images.is_empty()),
+        move || images.with(|images| !images.is_empty()),
         move || {
             let row = view().flex_row().flex_wrap().gap_2();
             let row = if align_end { row.justify_end() } else { row };
             row.child(each(
-                move || message.get().images,
+                move || images.get(),
                 |name| name.clone(),
                 move |name, _| {
                     spawn(photos::load(vec![name.get_untracked()]));
@@ -825,9 +777,11 @@ fn message_images(message: ReadSignal<Message>, align_end: bool) -> impl IntoEle
     )
 }
 
-fn message_markdown(message: ReadSignal<Message>, tint: AdaptiveColor) -> impl IntoElement {
+fn message_markdown(message: ReadSignal<DisplayRow>, tint: AdaptiveColor) -> impl IntoElement {
+    let content =
+        computed(move || message.with(|row| SharedString::from(row.message.text.clone())));
     text_view()
-        .markdown(move || Some(SharedString::from(message.get().text)))
+        .markdown(move || Some(content.get()))
         .selectable(true)
         // Model-supplied images must not issue implicit network requests.
         .render_image(|InContext(image, _): &InContext<_, _>| text(image.alt.clone()))
@@ -846,22 +800,22 @@ fn message_markdown(message: ReadSignal<Message>, tint: AdaptiveColor) -> impl I
         .gap_2()
 }
 
-fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
+fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     // Keep editors mounted while unrelated conversation tokens arrive.
     let capture_card = computed(move || {
-        let current = message.get();
-        let id = current.capture_id?;
-        let latest = assistant::current_view()
-            .and_then(|session| {
-                session
-                    .messages
-                    .into_iter()
-                    .rev()
-                    .find(|m| m.capture_id.as_deref() == Some(&id))
-            })
-            .is_some_and(|m| m.id == current.id);
-        Some((id, latest))
+        message.with(|row| {
+            row.message
+                .capture_id
+                .clone()
+                .map(|id| (id, row.latest_capture))
+        })
     });
+    let extension_receipt =
+        computed(move || message.with(|row| row.message.extension_receipt.clone()));
+    let event_review_receipt =
+        computed(move || message.with(|row| row.message.event_review_receipt.clone()));
+    let model_task_receipt =
+        computed(move || message.with(|row| row.message.model_task_receipt.clone()));
     let thread = use_context::<ThreadScroll>().expect("conversation scroll context");
     let row = element_ref();
     effect(move || {
@@ -871,7 +825,7 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
             thread.reveal(row, id);
         }
     });
-    let is_user = message.get_untracked().role == Role::User;
+    let is_user = message.with_untracked(|row| row.message.role == Role::User);
     let body = if is_user {
         view()
             .items_end()
@@ -879,10 +833,10 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
             .gap_2()
             .child(message_images(message, true))
             .child(when(
-                move || message.with(|m| !m.text.is_empty()),
+                move || message.with(|row| !row.message.text.is_empty()),
                 move || {
                     crate::ui::surface::card().px_4().py(px(10.0)).child(
-                        text(move || message.with(|m| m.text.clone()))
+                        text(move || message.with(|row| row.message.text.clone()))
                             .typo(Type::Body)
                             .text_color(color::INK),
                     )
@@ -894,7 +848,7 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
             .gap_3()
             .child(message_images(message, false))
             .child(when(
-                move || message.with(|m| !m.text.is_empty()),
+                move || message.with(|row| !row.message.text.is_empty()),
                 move || message_markdown(message, color::BODY),
             ))
             .into_element()
@@ -903,7 +857,7 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
         .element_ref(&row)
         .test_id(&format!(
             "conversation-message-{}",
-            message.get_untracked().id
+            message.with_untracked(|row| row.message.id.clone())
         ))
         .on_layout(move |_: &Bounds<Points>| {
             if let Some((id, true)) = capture_card.get()
@@ -925,17 +879,7 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
         )
         .gap_3()
         .child(when(
-            move || {
-                let current = message.get();
-                let messages = visible_messages();
-                let position = messages
-                    .iter()
-                    .position(|m| m.id == current.id)
-                    .unwrap_or(0);
-                position == 0
-                    || clock::day_of(messages[position - 1].created_at_ms)
-                        != clock::day_of(current.created_at_ms)
-            },
+            move || message.with(|row| row.date_start),
             move || {
                 view().items_center().py_1().child(
                     view()
@@ -944,34 +888,38 @@ fn message_row(message: ReadSignal<Message>) -> impl IntoElement {
                         .rounded_full()
                         .bg(color::SURFACE_2)
                         .child(
-                            text(move || s().long_date(clock::day_of(message.get().created_at_ms)))
-                                .typo(Type::Caption)
-                                .text_color(color::MUTED),
+                            text(move || {
+                                s().long_date(clock::day_of(
+                                    message.with(|row| row.message.created_at_ms),
+                                ))
+                            })
+                            .typo(Type::Caption)
+                            .text_color(color::MUTED),
                         ),
                 )
             },
         ))
         .child(body)
         .child(dynamic(move || {
-            message
-                .with(|m| m.extension_receipt.clone())
+            extension_receipt
+                .get()
                 .map(extension_cards::receipt)
                 .unwrap_or_else(|| view().into_element())
         }))
         .child(dynamic(move || {
-            message
-                .with(|m| m.event_review_receipt.clone())
+            event_review_receipt
+                .get()
                 .map(event_review_cards::receipt)
                 .unwrap_or_else(|| view().into_element())
         }))
         .child(dynamic(move || {
-            message
-                .with(|m| m.model_task_receipt.clone())
+            model_task_receipt
+                .get()
                 .map(model_task_cards::receipt)
                 .unwrap_or_else(|| view().into_element())
         }))
         .child(when(
-            move || message.with(|m| !m.run_steps.is_empty()),
+            move || message.with(|row| !row.message.run_steps.is_empty()),
             move || trace::run_details(message),
         ))
         .child(dynamic(move || {
@@ -1005,16 +953,14 @@ fn composer(
     let composer_focus = element_ref();
     let previous_target = stored(None::<String>);
     effect(move || {
-        let target = assistant::current_view().and_then(|s| s.editing_capture);
+        let target = assistant::editing_capture();
         if previous_target.replace(target.clone()) != target && target.is_some() {
             set_timeout(Duration::from_millis(40), move || composer_focus.focus());
         }
     });
     let picking = signal(false);
-    let empty_input = move || {
-        input.with(|text| text.trim().is_empty())
-            && assistant::current_view().is_none_or(|session| session.attachments.is_empty())
-    };
+    let empty_input =
+        move || input.with(|text| text.trim().is_empty()) && assistant::attachments().is_empty();
     let submit = move || {
         if assistant::busy() || empty_input() || asking.get_untracked() || picking.get_untracked() {
             return;
@@ -1063,8 +1009,7 @@ fn composer(
         .gap_2()
         .child(when(
             || {
-                assistant::current_view()
-                    .and_then(|session| session.editing_capture)
+                assistant::editing_capture()
                     .and_then(|id| crate::data::capture::get(&id))
                     .is_some_and(|draft| !draft.records.is_empty())
             },
@@ -1091,8 +1036,7 @@ fn composer(
                             )
                             .child(
                                 text(|| {
-                                    assistant::current_view()
-                                        .and_then(|session| session.editing_capture)
+                                    assistant::editing_capture()
                                         .and_then(|id| crate::data::capture::get(&id))
                                         .map(|draft| super::capture::record_brief(&draft.records))
                                         .unwrap_or_default()
@@ -1108,9 +1052,7 @@ fn composer(
                             .label(|| copy("Locate", "定位").into())
                             .on_press(|| {
                                 dismiss_keyboard();
-                                if let Some(id) =
-                                    assistant::current_view().and_then(|s| s.editing_capture)
-                                {
+                                if let Some(id) = assistant::editing_capture() {
                                     assistant::focus_capture(&id);
                                 }
                             }),
@@ -1182,10 +1124,8 @@ fn composer(
                                 Some(std::rc::Rc::new(move || {
                                     picking.get()
                                         || assistant::busy()
-                                        || assistant::current_view().is_some_and(|s| {
-                                            s.attachments.len()
-                                                >= crate::domain::capture::MAX_ATTACHMENTS
-                                        })
+                                        || assistant::attachments().len()
+                                            >= crate::domain::capture::MAX_ATTACHMENTS
                                 })),
                                 Box::new(move || {
                                     options.set(false);
@@ -1234,14 +1174,11 @@ fn composer(
             view()
                 .rounded(px(28.0))
                 .border_curve(BorderCurve::Continuous)
-                .style_with(crate::ui::material::glass_float)
+                .style_with(crate::ui::material::glass_float_face)
                 .lift(&shadow::CONTACT)
                 .focus_within(|s| s.border_color(color::LINE_STRONG))
                 .child(when(
-                    || {
-                        assistant::current_view()
-                            .is_some_and(|session| !session.attachments.is_empty())
-                    },
+                    || !assistant::attachments().is_empty(),
                     move || {
                         view()
                             .flex_row()
@@ -1250,11 +1187,7 @@ fn composer(
                             .px_3()
                             .pt_3()
                             .child(each(
-                                || {
-                                    assistant::current_view()
-                                        .map(|session| session.attachments)
-                                        .unwrap_or_default()
-                                },
+                                assistant::attachments,
                                 |name| name.clone(),
                                 move |name, _| {
                                     spawn(photos::load(vec![name.get_untracked()]));
@@ -1411,16 +1344,15 @@ fn composer(
 static NEXT_PHOTO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>) {
-    if assistant::current_view().is_none()
+    if assistant::selected_id().is_none()
         && let Err(problem) = assistant::set_composer(String::new())
     {
         error.try_set(Some(problem));
         return;
     }
-    let session = assistant::current_view();
-    let selected = session.as_ref().map(|session| session.id.clone());
-    let remaining = crate::domain::capture::MAX_ATTACHMENTS
-        .saturating_sub(session.map_or(0, |session| session.attachments.len()));
+    let selected = assistant::selected_id();
+    let remaining =
+        crate::domain::capture::MAX_ATTACHMENTS.saturating_sub(assistant::attachments().len());
     if remaining == 0 {
         error.try_set(Some(
             copy(
@@ -1440,7 +1372,7 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>) {
                 .await
                 .ok()
                 .flatten();
-            if assistant::current_view().map(|session| session.id) != selected {
+            if assistant::selected_id() != selected {
                 break;
             }
             let Some((upload, _)) = prepared else {
@@ -1468,10 +1400,10 @@ fn send(input: Signal<String>, error: Signal<Option<String>>) {
     let text = input.get_untracked();
     // If an unresolved question card already has staged option choices, submit
     // them together with the typed answer instead of silently bypassing them.
-    if let Some((pending_id, answers)) = assistant::current_view().and_then(|session| {
-        session.pending.into_iter().find_map(|p| match p.kind {
+    if let Some((pending_id, answers)) = assistant::with_current(|session| {
+        session?.pending.iter().find_map(|p| match &p.kind {
             assistant::PendingKind::Questions { answers, .. } if !answers.is_empty() => {
-                Some((p.id, answers))
+                Some((p.id.clone(), answers.clone()))
             }
             _ => None,
         })
@@ -1497,12 +1429,22 @@ fn send(input: Signal<String>, error: Signal<Option<String>>) {
 }
 
 fn pending(error: Signal<Option<String>>) -> impl IntoElement {
+    // Comparing in place avoids cloning proposal payloads (which may contain
+    // an entire extension package) on every model token.
+    let cache = stored(std::rc::Rc::new(Vec::<assistant::PendingAction>::new()));
+    let proposals = computed(move || {
+        assistant::with_current(|session| {
+            let pending = session.map_or(&[][..], |s| s.pending.as_slice());
+            cache.with(|old| {
+                if old.as_slice() != pending {
+                    *old = std::rc::Rc::new(pending.to_vec());
+                }
+                old.clone()
+            })
+        })
+    });
     each(
-        || {
-            assistant::current_view()
-                .map(|session| session.pending)
-                .unwrap_or_default()
-        },
+        move || proposals.with(|proposals| proposals.as_ref().clone()),
         |proposal| proposal.id.clone(),
         move |proposal, _| {
             dynamic(move || {
@@ -1754,17 +1696,13 @@ fn questions(
                         .label(|| copy("Continue", "继续").into())
                         .disabled(assistant::busy)
                         .on_press(move || {
-                            let session = assistant::current_view();
-                            let text = session
-                                .as_ref()
-                                .map(|session| session.composer.clone())
-                                .unwrap_or_default();
+                            let text = assistant::composer_text();
                             let values = answers.get_untracked();
                             if validation
                                 .validate_answers(
                                     &values,
                                     &text,
-                                    session.is_some_and(|session| !session.attachments.is_empty()),
+                                    !assistant::attachments().is_empty(),
                                 )
                                 .is_err()
                             {
@@ -1791,6 +1729,8 @@ fn questions(
 }
 
 fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElement {
+    let conversations = computed(assistant::conversation_list);
+    let shown = signal(40usize);
     scroll().flex_1().child(
         view()
             .px(px(space::GUTTER))
@@ -1821,7 +1761,7 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
                                 )
                                 .child(
                                     text(|| {
-                                        let count = assistant::memories().len();
+                                        let count = assistant::memory_count();
                                         if s().lang == Lang::Zh {
                                             format!("{count} 条已保存记忆")
                                         } else if count == 1 {
@@ -1838,7 +1778,7 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
                 ),
             )
             .child(when(
-                || assistant::conversation_list().is_empty(),
+                move || conversations.with(Vec::is_empty),
                 || {
                     empty_state(Icon::Conversation, || {
                         copy("No conversations yet.", "还没有对话。").into()
@@ -1846,15 +1786,15 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
                 },
             ))
             .child(when(
-                || !assistant::conversation_list().is_empty(),
+                move || conversations.with(|items| !items.is_empty()),
                 move || {
                     card().overflow_hidden().child(each(
-                        assistant::conversation_list,
+                        move || conversations.with(|items| items.iter().take(shown.get()).cloned().collect::<Vec<_>>()),
                         |session| session.id.clone(),
                         move |session, index| {
                             let is_active = move || {
                                 let id = session.with(|s| s.id.clone());
-                                assistant::current_view().is_some_and(|cur| cur.id == id)
+                                assistant::selected_id().as_deref() == Some(id.as_str())
                             };
                             view()
                                 .child(when(move || index.get() > 0, || hairline(space::CARD)))
@@ -1977,6 +1917,11 @@ fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElem
                                         ),
                                 )
                         },
+                    )).child(when(
+                        move || conversations.with(Vec::len) > shown.get(),
+                        move || Btn::ghost()
+                            .label(|| copy("Show more conversations", "显示更多对话").into())
+                            .on_press(move || shown.update(|n| *n += 40)),
                     ))
                 },
             )),
@@ -2009,10 +1954,7 @@ pub(crate) fn memories_page() -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(top_bar(
                     || copy("Saved memories", "已保存的记忆").into(),
                     nav::pop,
@@ -2037,6 +1979,14 @@ fn memory(
     editing: Signal<Option<String>>,
 ) -> impl IntoElement {
     let list = element_ref();
+    let saved = computed(assistant::memories);
+    let titles = computed(|| {
+        assistant::conversation_list()
+            .into_iter()
+            .map(|session| (session.id, session.title))
+            .collect::<std::collections::HashMap<_, _>>()
+    });
+    let shown = signal(50usize);
     scroll()
         .flex_1()
         .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
@@ -2119,7 +2069,7 @@ fn memory(
                         ),
                 )
                 .child(when(
-                    || assistant::memories().is_empty(),
+                    move || saved.with(Vec::is_empty),
                     || {
                         text(|| copy("No saved memories.", "还没有保存的记忆。"))
                             .typo(Type::Subhead)
@@ -2127,10 +2077,10 @@ fn memory(
                     },
                 ))
                 .child(when(
-                    || !assistant::memories().is_empty(),
+                    move || saved.with(|items| !items.is_empty()),
                     move || {
                         card().overflow_hidden().child(each(
-                            assistant::memories,
+                            move || saved.with(|items| items.iter().take(shown.get()).cloned().collect::<Vec<_>>()),
                             |memory| memory.id.clone(),
                             move |memory, index| {
                                 view()
@@ -2167,10 +2117,7 @@ fn memory(
                                                                 .source_session
                                                                 .as_deref()
                                                                 .and_then(|sid| {
-                                                                    assistant::conversation_list()
-                                                                        .into_iter()
-                                                                        .find(|c| c.id == sid)
-                                                                        .map(|c| c.title)
+                                                                    titles.with(|titles| titles.get(sid).cloned())
                                                                 })
                                                                 .filter(|t| !t.trim().is_empty());
                                                             match source {
@@ -2225,6 +2172,11 @@ fn memory(
                                             ),
                                     )
                             },
+                        )).child(when(
+                            move || saved.with(Vec::len) > shown.get(),
+                            move || Btn::ghost()
+                                .label(|| copy("Show more memories", "显示更多记忆").into())
+                                .on_press(move || shown.update(|n| *n += 50)),
                         ))
                     },
                 ))

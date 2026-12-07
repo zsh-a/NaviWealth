@@ -86,7 +86,8 @@ impl Design {
     }
 }
 
-/// A material role wraps a native TSX slot without owning its layout.
+/// In-flow faces share the host's sampled light field (or enclosing sheet).
+/// The sticky date band instead samples the moving records underneath it.
 #[derive(Clone, PartialEq, Props)]
 pub struct DesignSurfaceProps {
     pub kind: Prop<String>,
@@ -105,9 +106,9 @@ pub fn DesignSurface(props: DesignSurfaceProps) -> impl IntoElement {
             .p(px(props.padding.get()))
             .gap(px(props.gap.get()));
         let face = match props.kind.get().as_str() {
-            "content" => material::glass_card(face),
-            "control" => material::glass_control(face),
-            "floating" => material::glass_float(face),
+            "content" => material::glass_card_face(face),
+            "control" => material::glass_control_face(face),
+            "floating" => material::glass_float_face(face),
             "date" => material::date_band(face),
             _ => face,
         };

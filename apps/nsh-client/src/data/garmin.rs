@@ -8,6 +8,7 @@
 
 use std::{
     collections::{BTreeMap, VecDeque},
+    sync::Arc,
     time::Duration,
 };
 
@@ -139,7 +140,7 @@ struct State {
     key: String,
     token: Option<(String, i64)>,
     sync: SyncState,
-    days: BTreeMap<Day, GarminDay>,
+    days: Arc<BTreeMap<Day, GarminDay>>,
     covered: Vec<DateSpan>,
     active: Option<DateSpan>,
     pending: VecDeque<DateSpan>,
@@ -173,7 +174,7 @@ pub fn load() {
         generation,
         link,
         key,
-        days,
+        days: days.into(),
         covered,
         ..State::default()
     });
@@ -280,9 +281,14 @@ pub fn has_any_data() -> bool {
     state().with(|s| !s.days.is_empty())
 }
 
+/// Share committed Garmin observations with background queries.
+pub(super) fn snapshot() -> Arc<BTreeMap<Day, GarminDay>> {
+    state().with(|s| s.days.clone())
+}
+
 /// All stored Garmin days in ascending day order (tracked).
 pub fn all() -> Vec<(Day, GarminDay)> {
-    state().with(|s| s.days.iter().map(|(&d, g)| (d, g.clone())).collect())
+    snapshot().iter().map(|(&d, g)| (d, g.clone())).collect()
 }
 
 /// Stored Garmin days within `from..=to`, ascending (tracked).
@@ -756,7 +762,7 @@ async fn run_queue() {
                     }
                     s.active = None;
                     s.token = Some(token);
-                    s.days.extend(merged_rows);
+                    Arc::make_mut(&mut s.days).extend(merged_rows);
                     s.completed_chunks += 1;
                     if chunk.contains(today) {
                         s.link.last_sync_ms = Some(now);

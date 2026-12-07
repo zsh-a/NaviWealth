@@ -33,8 +33,7 @@ pub fn top_bar(
         .pt_safe_area_plus(px(10.0))
         .pb(px(10.0))
         .px(px(space::GUTTER))
-        // V5: the page's light field shows through; content scrolling under the bar blurs.
-        .style_with(crate::ui::material::page_header)
+        .style_with(crate::ui::material::page_header_face)
         .z_index(1)
         .child(ToolbarIcon::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
         .child(

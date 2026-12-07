@@ -13,8 +13,25 @@ use super::{
 /// The tab pages' light field (V5): soft elliptical lights over the canvas, each tab its own
 /// pair, painted behind content and never interactive. The four radial lights
 /// use the prototype's final palette and full-page fall-off.
-pub fn light_field() -> View {
+fn light_field() -> View {
     light_field_using(|| super::theme::field::for_tab(crate::nav::tab()))
+}
+
+/// The shared material viewport for native and extension pages. Place the
+/// live sample immediately above the field and before scroll content so
+/// in-flow glass faces never capture one another.
+pub fn viewport() -> View {
+    viewport_with_field(light_field())
+}
+
+/// Home supplies its own animated light field while the material plane
+/// remains identical to a pushed page.
+pub(crate) fn viewport_with_field(field: impl IntoElement) -> View {
+    view()
+        .flex_1()
+        .bg(color::CANVAS)
+        .child(field)
+        .child(super::material::shared_backdrop())
 }
 
 /// One fixed palette, composited by the home during a tab transition.
@@ -86,10 +103,10 @@ fn light_field_using(palette: impl Fn() -> (AdaptiveColor, AdaptiveColor) + 'sta
 /// A hairline's thickness.
 pub const HAIRLINE: f32 = 0.5;
 
-/// A card: an object on the page, a surface with a hairline edge. Groups of figures do not take one; they lie on the
-/// canvas, divided by space and hairlines.
+/// A card on the viewport or sheet's sampled plane. Groups of figures do
+/// not take one; they lie on the canvas, divided by space and hairlines.
 pub fn card() -> View {
-    super::material::glass_card(
+    super::material::glass_card_face(
         view()
             .rounded(px(radius::CARD))
             .border_curve(BorderCurve::Continuous),
@@ -214,4 +231,69 @@ pub fn group_label(title: impl IntoReactive<SharedString>) -> impl IntoElement {
         // Aligned with the card row titles it names, not the card edge.
         .px(px(space::CARD))
         .role(AccessibilityRole::Header)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashSet, sync::mpsc, time::Duration};
+
+    use nsh_core::MountItem;
+    use nsh_engine::EngineConfig;
+
+    use crate::ui::{Btn, IconBtn, Variant, material, toolbar::ToolbarIcon};
+
+    use super::*;
+
+    #[component]
+    fn MaterialFixture() -> impl IntoElement {
+        viewport_with_field(view().absolute().inset_0().bg(color::SURFACE))
+            .children((0..12).map(|_| {
+                card().child(card().child(Btn::tonal().label(|| "Action".into()).on_press(|| {})))
+            }))
+            .child(ToolbarIcon::new(Icon::ChevronLeft, || "Back".into()).on_press(|| {}))
+            // These surfaces intentionally intersect moving or unrelated
+            // foreground content, unlike the cards above.
+            .child(material::date_band(view().h(px(32.0))))
+            .child(material::glass_float(view().h(px(32.0))))
+            .child(
+                IconBtn::new(Icon::ChevronLeft, || "Photo".into())
+                    .variant(Variant::Glass)
+                    .on_press(|| {}),
+            )
+    }
+
+    #[test]
+    fn in_flow_glass_shares_one_sample_while_overlays_keep_live_blur() {
+        let (engine, batches) =
+            nsh_testing::start(EngineConfig::new(nsh_testing::windowed_root::<
+                MaterialFixture,
+            >()))
+            .unwrap();
+        let (done, settled) = mpsc::channel();
+        engine.control().flush(move |_| done.send(()).unwrap());
+        settled.recv_timeout(Duration::from_secs(5)).unwrap();
+        let mut samples = HashSet::new();
+        for item in batches.try_iter().flat_map(|batch| batch.items) {
+            match item {
+                MountItem::ViewStyle { id, style } => {
+                    if style
+                        .effects
+                        .as_ref()
+                        .is_some_and(|e| !e.backdrop_filters.is_empty())
+                    {
+                        samples.insert(id);
+                    } else {
+                        samples.remove(&id);
+                    }
+                }
+                MountItem::Delete { id } => {
+                    samples.remove(&id);
+                }
+                _ => {}
+            }
+        }
+        // One page-wide sample, one sticky band, one overlapping floating
+        // surface and one photo control; count is independent of card count.
+        assert_eq!(samples.len(), 4);
+    }
 }

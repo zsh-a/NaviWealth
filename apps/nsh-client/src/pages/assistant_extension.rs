@@ -332,7 +332,7 @@ pub(super) fn proposal_card(
                 .items_start()
                 .gap_3()
                 .child(
-                    crate::ui::material::glass_card(
+                    crate::ui::material::glass_card_face(
                         view()
                             .size(px(44.0))
                             .rounded(px(12.0))
@@ -398,12 +398,12 @@ pub(super) fn proposal_card(
                 .label(|| copy("Review extension", "审查扩展").into())
                 .disabled(assistant::busy)
                 .on_press(move || {
-                    let Some(session) = assistant::current_view() else {
+                    let Some(session_id) = assistant::selected_id() else {
                         return;
                     };
-                    match assistant::extension_target(&session.id, &proposal_id) {
+                    match assistant::extension_target(&session_id, &proposal_id) {
                         Ok(_) => crate::nav::push(crate::nav::Route::ExtensionProposal {
-                            session_id: session.id,
+                            session_id,
                             proposal_id: proposal_id.clone(),
                         }),
                         Err(problem) => error.set(Some(problem)),

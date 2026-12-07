@@ -9,6 +9,7 @@ pub(super) struct ThreadScroll {
     pub offset: Signal<f32>,
     pub following: Signal<bool>,
     pub highlighted: Signal<Option<String>>,
+    follow_scheduled: Stored<bool>,
 }
 
 impl ThreadScroll {
@@ -18,7 +19,30 @@ impl ThreadScroll {
             offset: signal(0.0),
             following: signal(true),
             highlighted: signal(None),
+            follow_scheduled: stored(false),
         }
+    }
+
+    /// Stream bursts can update the reply several times before the next
+    /// layout; issue one scroll-to-end instead of queuing one timer per token.
+    pub fn follow_after_layout(self) {
+        if !self.following.get_untracked()
+            || assistant::capture_focus().is_some()
+            || self.follow_scheduled.replace(true)
+        {
+            return;
+        }
+        set_timeout(Duration::from_millis(40), move || {
+            if self
+                .follow_scheduled
+                .try_with(|scheduled| *scheduled = false)
+                .is_some()
+                && self.following.try_get() == Some(true)
+                && assistant::capture_focus().is_none()
+            {
+                self.list.scroll_to_end(false);
+            }
+        });
     }
 
     pub fn latest(self) {

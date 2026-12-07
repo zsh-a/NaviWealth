@@ -1,4 +1,4 @@
-import { signal, View } from "nsh";
+import { cleanup, signal, View } from "nsh";
 import { Input } from "nsh/base";
 import { kindNames, shiftDay } from "../../native-sdk/format";
 import {
@@ -56,7 +56,19 @@ function Timeline(props: {
     const day = to();
     return day ? (focus ? day : shiftDay(day, 1 - period())) : undefined;
   };
+  const searchInput = signal("");
   const search = signal("");
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(searchTimer));
+  function changeSearch(value: string) {
+    searchInput.set(value);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      // Only the settled text invalidates the native record query.
+      offset.set(0);
+      search.set(value);
+    }, 180);
+  }
   const filterOpen = signal(false);
   const toolsOpen = signal(false);
   const weightsOnly = signal(false);
@@ -283,12 +295,9 @@ function Timeline(props: {
           <Input
             accessibilityLabel="搜索记录"
             placeholder="搜索记录"
-            value={search()}
+            value={searchInput()}
             maxLength={120}
-            onChange={(event) => {
-              search.set(event.value);
-              offset.set(0);
-            }}
+            onChange={(event) => changeSearch(event.value)}
             style={{
               minHeight: 44,
               padding: 10,

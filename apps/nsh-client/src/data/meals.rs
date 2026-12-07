@@ -5,7 +5,10 @@
 
 use std::{
     collections::HashSet,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use navi_health::store;
@@ -22,7 +25,7 @@ use crate::domain::{
 const LEGACY_KEY: &str = "meals.v1";
 
 #[derive(Clone, Default, PartialEq)]
-struct Meals(Vec<Meal>);
+struct Meals(Arc<Vec<Meal>>);
 
 fn meals() -> Signal<Meals> {
     global::<Meals>()
@@ -40,7 +43,7 @@ pub fn load() -> Result<(), String> {
         store::meals(connection).map_err(|error| error.to_string())
     })
     .ok_or("the database is not open")??;
-    meals().set(Meals(list));
+    meals().set(Meals(list.into()));
     Ok(())
 }
 
@@ -68,12 +71,13 @@ fn move_legacy(connection: &Connection) -> Result<(), String> {
 /// Publish only a committed meal. Cross-domain confirmation uses this after
 /// its host-owned transaction succeeds.
 pub(super) fn reflect(meal: Meal) {
-    meals().update(
-        |meals| match meals.0.iter_mut().find(|kept| kept.id == meal.id) {
+    meals().update(|meals| {
+        let rows = Arc::make_mut(&mut meals.0);
+        match rows.iter_mut().find(|kept| kept.id == meal.id) {
             Some(kept) => *kept = meal,
-            None => meals.0.push(meal),
-        },
-    );
+            None => rows.push(meal),
+        }
+    });
 }
 
 /// `day`'s meals in the order they were logged (tracked).
@@ -83,7 +87,7 @@ pub fn on(day: Day) -> Vec<Meal> {
 
 /// What `day`'s meals add up to (tracked).
 pub fn summary(day: Day) -> DaySummary {
-    meals().with(|meals| summarize(&meals.0, day))
+    meals().with(|meals| summarize(meals.0.as_ref(), day))
 }
 
 /// Only days with kept meals, summarized without cloning food or photo
@@ -127,7 +131,7 @@ pub fn remove(id: &str) -> Result<Option<Meal>, String> {
     let removed = db::with(|c| store::remove_meal(c, id))
         .ok_or("the database is not open")?
         .map_err(|e| e.to_string())?;
-    meals().update(|meals| meals.0.retain(|meal| meal.id != id));
+    meals().update(|meals| Arc::make_mut(&mut meals.0).retain(|meal| meal.id != id));
     Ok(removed)
 }
 
@@ -136,7 +140,7 @@ pub fn remove_expected(expected: &Meal) -> Result<Option<Meal>, String> {
     let removed = db::with(|c| store::remove_meal_expected(c, expected))
         .ok_or("the database is not open")?
         .map_err(|e| e.to_string())?;
-    meals().update(|meals| meals.0.retain(|meal| meal.id != expected.id));
+    meals().update(|meals| Arc::make_mut(&mut meals.0).retain(|meal| meal.id != expected.id));
     Ok(removed)
 }
 
@@ -172,9 +176,14 @@ pub fn photo_names() -> HashSet<String> {
     meals().with_untracked(|meals| meals.0.iter().filter_map(|m| m.photo.clone()).collect())
 }
 
+/// Share the committed meal rows with background queries without cloning foods.
+pub(super) fn snapshot() -> Arc<Vec<Meal>> {
+    meals().with(|meals| meals.0.clone())
+}
+
 /// Every kept meal (tracked), for previews and tests.
 pub fn all() -> Vec<Meal> {
-    meals().with(|meals| meals.0.clone())
+    (*snapshot()).clone()
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(0);

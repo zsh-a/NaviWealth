@@ -47,9 +47,11 @@ record or detail owner. NSH retains navigation frames and local component state;
 the Rust shell owns native confirmation, system surfaces and recovery.
 [`NativePages`](../../apps/nsh-client/src/data/extensions/native_pages.rs)
 provides reactive scoped observations, preferences, typed queries, commands,
-and consent-mediated model, file and source requests. Query hooks observe
-source revisions and cache bounded results. Financial aggregation and valuation
-run outside the UI thread.
+and consent-mediated model, file and source requests. One navigation
+subscription drives all retained tab and feature slots. Query hooks observe
+source revisions and cache bounded results. They keep one running read and
+only its latest pending replacement per resource, dropping superseded results
+and avoiding reloads when an unchanged page becomes active again.
 
 Non-visual functions share the same installed module linker: `readFacts`,
 `readSuggestions`, `assistantTool`, `onImportCommitted`, `onForegroundEvent`,
@@ -181,7 +183,10 @@ providers own their headers, actions, gutters, layout and contextual placement.
 API 3 exposes shared native design primitives (`Design`, `DesignSurface`,
 `DesignGlyph`) and a scoped native `RecordPhoto`. The common TSX SDK provides
 optional compositions rather than imposing a view hierarchy. Native materials
-and typography are the single source for Rust and TSX. No JSON view
+and typography are the single source for Rust and TSX. In-flow surfaces
+share one live backdrop of their host viewport; independent overlapping
+surfaces, such as sticky date bands and media controls, retain local sampling.
+No JSON view
 renderer, serialized action ticket or host-defined widget vocabulary is
 required. Custom layout and local interaction do not require a host update.
 
@@ -222,6 +227,16 @@ counts. An extension must not calculate a total from a truncated list or
 silently substitute cost, zero or a historical observation for missing data.
 Scripts may compute feature-specific deterministic analyses over granted
 inputs, but must not invent a competing definition of domain truth.
+
+Domain queries capture immutable committed snapshots, perform expensive
+filtering, sorting, aggregation or valuation on a background worker, and
+return bounded projections to the UI. Complete counts, daily totals and
+adjacent recorded dates are independent of the displayed page size. The
+native host validates package and grant freshness before returning an
+asynchronous result. Query resources deduplicate exact scope, request and
+source revision; changes while a read runs replace its pending successor.
+Already-dispatched work may finish, but cannot overwrite a newer selection
+or a disposed page. Search input is debounced before it changes the query.
 
 Current API 3 on-demand queries include `spending`, grouped paginated
 `portfolio`, `portfolio-allocation`, `portfolio-history`, date-bounded `health`, and cross-domain `records`/`record`,

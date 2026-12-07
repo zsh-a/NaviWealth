@@ -21,7 +21,7 @@ use navi_finance::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    rc::Rc,
+    sync::Arc,
 };
 
 #[derive(Clone)]
@@ -50,15 +50,16 @@ impl Observation {
 
 struct Projection {
     today: Date,
+    lang: crate::domain::recognition::Lang,
     from: Date,
     to: Date,
     first: Option<Date>,
     observations: Vec<Observation>,
     baseline: Option<usize>,
     gaps: Vec<AssetHistoryGap>,
-    entries: Rc<Vec<Transaction>>,
-    book: Rc<Book>,
-    rates: Rc<Vec<FxRate>>,
+    entries: Arc<Vec<Transaction>>,
+    book: Arc<Book>,
+    rates: Arc<Vec<FxRate>>,
 }
 
 fn date(input: &str) -> Result<Date, String> {
@@ -115,11 +116,42 @@ fn gaps_for(observations: &[Observation]) -> Vec<AssetHistoryGap> {
     gaps
 }
 
+struct HistoryInputs {
+    today: Date,
+    lang: crate::domain::recognition::Lang,
+    entries: Arc<Vec<Transaction>>,
+    book: Arc<Book>,
+    rates: Arc<Vec<FxRate>>,
+}
+
+impl HistoryInputs {
+    fn capture() -> Self {
+        Self {
+            today: clock::today().0,
+            lang: crate::i18n::s().lang,
+            entries: finance::transactions_snapshot(),
+            book: finance::holdings_snapshot(),
+            rates: finance::rates_snapshot(),
+        }
+    }
+}
+
 fn projection(scope: &Scope, period: AssetHistoryPeriod) -> Result<Projection, String> {
-    let today = clock::today().0;
-    let entries = finance::transactions_snapshot();
-    let book = finance::holdings_snapshot();
-    let rates = finance::rates_snapshot();
+    project(HistoryInputs::capture(), scope, period)
+}
+
+fn project(
+    data: HistoryInputs,
+    scope: &Scope,
+    period: AssetHistoryPeriod,
+) -> Result<Projection, String> {
+    let HistoryInputs {
+        today,
+        lang,
+        entries,
+        book,
+        rates,
+    } = data;
     let first = entries
         .iter()
         .map(|entry| entry.at.date())
@@ -158,6 +190,7 @@ fn projection(scope: &Scope, period: AssetHistoryPeriod) -> Result<Projection, S
     let gaps = gaps_for(&observations);
     Ok(Projection {
         today,
+        lang,
         from,
         to,
         first,
@@ -178,7 +211,32 @@ pub(super) fn history(
 ) -> Result<AssetHistoryResult, String> {
     points.check()?;
     gaps.check()?;
-    let model = projection(scope, period)?;
+    history_from_projection(projection(scope, period)?, period, points, gaps)
+}
+
+pub(super) async fn native_history(
+    scope: &Scope,
+    period: AssetHistoryPeriod,
+    points: &PageRequest,
+    gaps: &PageRequest,
+) -> Result<AssetHistoryResult, String> {
+    let data = HistoryInputs::capture();
+    let (scope, points, gaps) = (scope.clone(), *points, *gaps);
+    nsh_core::prelude::blocking(move || {
+        history_from_projection(project(data, &scope, period)?, period, &points, &gaps)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn history_from_projection(
+    model: Projection,
+    period: AssetHistoryPeriod,
+    points: &PageRequest,
+    gaps: &PageRequest,
+) -> Result<AssetHistoryResult, String> {
+    points.check()?;
+    gaps.check()?;
     let baseline = model.baseline.map(|index| &model.observations[index]);
     let latest = model.observations.last();
     let complete: Vec<_> = model
@@ -215,6 +273,7 @@ pub(super) fn history(
 }
 
 fn detail_rows(model: &Projection, a: &Attribution) -> Vec<AssetHistoryDetail> {
+    let strings = crate::i18n::strings(model.lang);
     let entries: BTreeMap<_, _> = model.entries.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut rows = Vec::with_capacity(a.holdings.len() + a.corrections.len());
     for (id, amount) in &a.holdings {
@@ -223,7 +282,7 @@ fn detail_rows(model: &Projection, a: &Attribution) -> Vec<AssetHistoryDetail> {
             kind: "holding".into(),
             id: security.map(|s| s.id.clone()),
             name: security.map_or_else(
-                || crate::i18n::s().net_worth_other_investments().to_owned(),
+                || strings.net_worth_other_investments().to_owned(),
                 |s| s.name.clone(),
             ),
             day: None,
@@ -232,14 +291,15 @@ fn detail_rows(model: &Projection, a: &Attribution) -> Vec<AssetHistoryDetail> {
     }
     for correction in &a.corrections {
         let fallback = match correction.part {
-            Part::Openings => crate::i18n::s().opening_balance,
-            Part::Adjustments => crate::i18n::s().balance_adjustment,
+            Part::Openings => strings.opening_balance,
+            Part::Adjustments => strings.balance_adjustment,
             _ => continue,
         };
         let name = entries
             .get(correction.transaction.as_str())
             .map(|entry| {
-                let title = crate::pages::finance::transaction_title(entry);
+                let title =
+                    crate::pages::finance::rows::transaction_title_for(entry, &model.book, strings);
                 title
                     .trim()
                     .chars()
@@ -353,10 +413,38 @@ pub(super) fn breakdown(
     request.check()?;
     let model = projection(scope, period)?;
     let detail = explain(&model, date(end)?)?;
+    project_breakdown(&model, detail, request)
+}
+
+pub(super) async fn native_breakdown(
+    scope: &Scope,
+    period: AssetHistoryPeriod,
+    end: &str,
+    request: &PageRequest,
+) -> Result<AssetHistoryBreakdownResult, String> {
+    request.check()?;
+    let data = HistoryInputs::capture();
+    let scope = scope.clone();
+    let end = date(end)?;
+    let request = *request;
+    nsh_core::prelude::blocking(move || {
+        let model = project(data, &scope, period)?;
+        let detail = explain(&model, end)?;
+        project_breakdown(&model, detail, &request)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn project_breakdown(
+    model: &Projection,
+    detail: Breakdown,
+    request: &PageRequest,
+) -> Result<AssetHistoryBreakdownResult, String> {
     let rows = detail
         .attribution
         .as_ref()
-        .map_or_else(Vec::new, |a| detail_rows(&model, a));
+        .map_or_else(Vec::new, |a| detail_rows(model, a));
     let contributions = detail.attribution.map(|a| ReviewContributions {
         income_minor: a.income.to_string(),
         spending_minor: a.spending.to_string(),

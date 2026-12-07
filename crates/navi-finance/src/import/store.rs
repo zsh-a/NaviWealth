@@ -123,7 +123,8 @@ impl Draft {
         self.review_report(&self.report())
     }
     pub fn review_report(&self, report: &statement::Report) -> Vec<Candidate> {
-        let mut rows = super::prepare(report, &self.rules, &self.journal);
+        let index = super::DuplicateIndex::new(&self.journal);
+        let mut rows = super::prepare_indexed(report, &self.rules, &index);
         for (i, c) in rows.iter_mut().enumerate() {
             if let Some(payee) = self.payee_overrides.get(&i) {
                 c.row.payee = Some(payee.clone());
@@ -183,11 +184,7 @@ impl Draft {
                     } else {
                         Status::NeedsAttention
                     }
-                } else if c
-                    .transaction
-                    .as_ref()
-                    .is_some_and(|t| super::looks_kept(t, &self.journal))
-                {
+                } else if c.transaction.as_ref().is_some_and(|t| index.possible(t)) {
                     Status::PossibleDuplicate
                 } else {
                     Status::New

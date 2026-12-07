@@ -18,10 +18,7 @@ fn page(
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(top_bar(title, back, None))
                 .child(
                     scroll().flex_1().child(
@@ -952,7 +949,7 @@ mod enabled {
                                                     .items_center()
                                                     .gap_3()
                                                     .child(
-                                                        crate::ui::material::glass_card(
+                                                        crate::ui::material::glass_card_face(
                                                             view()
                                                                 .size(px(36.0))
                                                                 .rounded_full()

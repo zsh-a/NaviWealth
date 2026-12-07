@@ -27,10 +27,13 @@ pub(crate) fn today_spending(day: Day) -> Vec<(i128, navi_finance::currency::Cur
         review::{FlowKind, flow_in},
     };
     let entries = finance::transactions_snapshot();
+    let start = entries.partition_point(|entry| entry.at.date() < day.0);
+    let end = entries.partition_point(|entry| entry.at.date() <= day.0);
+    let entries = &entries[start..end];
     Currency::ALL
         .into_iter()
         .filter_map(|currency| {
-            let spending = flow_in(&entries, day.0, day.0, currency, FlowKind::Spending);
+            let spending = flow_in(entries, day.0, day.0, currency, FlowKind::Spending);
             (spending.records > 0).then_some((spending.total, currency))
         })
         .collect()
@@ -40,23 +43,24 @@ pub(crate) fn today_spending(day: Day) -> Vec<(i128, navi_finance::currency::Cur
 /// pending drafts. Normalize controls to spaces before exposing the same
 /// single-line labels in either Today surface.
 pub(crate) fn pending_summary() -> (usize, Vec<String>) {
-    let drafts = crate::data::capture::all();
-    let names = drafts
-        .iter()
-        .filter_map(|draft| {
-            let name: String = draft
-                .input
-                .trim()
-                .chars()
-                .take(14)
-                .map(|c| if c.is_control() { ' ' } else { c })
-                .collect();
-            let name = name.trim();
-            (!name.is_empty()).then(|| name.to_owned())
-        })
-        .take(2)
-        .collect();
-    (drafts.len(), names)
+    crate::data::capture::project(|drafts| {
+        let names = drafts
+            .iter()
+            .filter_map(|draft| {
+                let name: String = draft
+                    .input
+                    .trim()
+                    .chars()
+                    .take(14)
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .collect();
+                let name = name.trim();
+                (!name.is_empty()).then(|| name.to_owned())
+            })
+            .take(2)
+            .collect();
+        (drafts.len(), names)
+    })
 }
 
 fn last_week(day: crate::domain::meal::Day) -> Vec<crate::domain::meal::Day> {

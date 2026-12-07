@@ -5,10 +5,11 @@
 use nsh_base::button;
 use nsh_core::prelude::*;
 
+use super::thread_view::DisplayRow;
 use crate::{
     data::{
         assistant,
-        assistant_store::{Message, RoundOutcome, RunStep, ToolPhase},
+        assistant_store::{RoundOutcome, RunStep, ToolPhase},
     },
     domain::recognition::Lang,
     i18n::s,
@@ -57,9 +58,10 @@ fn trace_tone(steps: &[RunStep]) -> TraceTone {
     }
 }
 
-pub(super) fn run_details(message: ReadSignal<Message>) -> impl IntoElement {
+pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     let open = signal(false);
-    let tone = computed(move || message.with(|m| trace_tone(&m.run_steps)));
+    let steps = computed(move || message.with(|row| row.message.run_steps.clone()));
+    let tone = computed(move || steps.with(|steps| trace_tone(steps)));
     let tint = move || match tone.get() {
         TraceTone::Running => color::ACCENT_INK,
         TraceTone::Failed => color::DANGER,
@@ -102,7 +104,7 @@ pub(super) fn run_details(message: ReadSignal<Message>) -> impl IntoElement {
                     TraceTone::Settled => icon(Icon::Chip, 13.0, color::MUTED).into_element(),
                 }))
                 .child(
-                    text(move || message.with(|m| summary_label(&m.run_steps)))
+                    text(move || steps.with(|steps| summary_label(steps)))
                         .typo(Type::Caption)
                         .text_color(tint)
                         .number_of_lines(1),
@@ -142,10 +144,9 @@ pub(super) fn run_details(message: ReadSignal<Message>) -> impl IntoElement {
                     .py_3()
                     .gap_2()
                     .child(dynamic(move || {
-                        let steps = message.with(|m| m.run_steps.clone());
                         view()
                             .gap_2()
-                            .children(steps.into_iter().map(step_node))
+                            .children(steps.get().into_iter().map(step_node))
                             .into_element()
                     }))
             },

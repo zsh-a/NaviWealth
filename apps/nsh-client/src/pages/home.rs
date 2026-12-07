@@ -158,10 +158,7 @@ pub fn home_page() -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(home_field(sheets))
+            crate::ui::surface::viewport_with_field(home_field(sheets))
                 .children(Tab::ALL.map(|tab| pane(tab, tab_content(tab))))
                 .child(dock::dock())
                 .child(
@@ -360,7 +357,6 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
 }
 
 const TAB_FADE_MS: f32 = 220.0;
-const FIELD_FADE_MS: f32 = 900.0;
 
 /// Each layer remains visible through its departure, but only the selected
 /// pane is interactive. A retap or a quick switch never resets its scroll.
@@ -485,7 +481,7 @@ fn home_field(sheets: Sheets) -> impl IntoElement {
                         .translate_x(move || px(6.0 * drift()))
                         .translate_y(move || px(8.0 * drift()))
                         .children(Tab::ALL.into_iter().map(|tab| {
-                            let (visible, shown) = fade_tab(tab, FIELD_FADE_MS);
+                            let (visible, shown) = fade_tab(tab, TAB_FADE_MS);
                             crate::ui::surface::light_field_for(tab)
                                 .bind_opacity(&shown)
                                 .style_when(move || !visible.get(), |s| s.hidden())

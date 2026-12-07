@@ -293,17 +293,13 @@ pub(crate) fn rate_task_page(
         .header_visible(false)
         .status_bar(super::super::parts::status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
-                .child(manual_rate_sheet_after_close(
-                    open,
-                    selected,
-                    initial,
-                    range,
-                    move || nav::finish_rate_task(currency, day, range),
-                )),
+            crate::ui::surface::viewport().child(manual_rate_sheet_after_close(
+                open,
+                selected,
+                initial,
+                range,
+                move || nav::finish_rate_task(currency, day, range),
+            )),
         )
 }
 

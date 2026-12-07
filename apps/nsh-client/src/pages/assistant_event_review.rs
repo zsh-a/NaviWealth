@@ -124,8 +124,7 @@ pub(super) fn receipt(receipt: EventReviewReceipt) -> AnyElement {
                         .size(Size::Small)
                         .label(move || label.clone().into())
                         .on_press(move || {
-                            if assistant::current_view()
-                                .is_none_or(|s| s.composer.trim().is_empty())
+                            if assistant::composer_text().trim().is_empty()
                                 && let Err(problem) = assistant::set_composer(question.clone())
                             {
                                 crate::ui::toast::show_toast(problem, None);

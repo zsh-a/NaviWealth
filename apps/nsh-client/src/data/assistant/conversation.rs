@@ -21,7 +21,7 @@ pub(super) struct DiscardUndo {
 }
 
 pub fn capture_focus() -> Option<String> {
-    state().with(|s| s.capture_focus.clone())
+    reads().capture_focus.get()
 }
 
 pub fn focus_capture(id: &str) {

@@ -40,11 +40,22 @@ handling. The shell owns the safe-area viewport, dock, outer scrolling and Back.
 Use shared [native UI helpers](native-sdk/ui.tsx), host palette and the
 [design system](../apps/nsh-client/DESIGN.md) for consistent surfaces.
 
-Use `Screen` for the standard 20 pt gutter and header, `Surface` for real native
+Use `Screen` for the standard 20 pt gutter and header, `Surface` for native
 content/control/floating/date glass, `DesignText` and `DesignIcon` for native
 roles, `Metric` for exact numbers and units, and `Tabs` for selection. These are
 optional components, not a host-enforced view schema. `Design.palette()` and
 `Design.typography()` expose the same design tokens as native Rust surfaces.
+Content, control and floating faces share the host's live background sample.
+Use the date role for a sticky reading band and native local effects when
+your composition covers independently moving content.
+
+Use `useQuery` for native resources: pass the exact scope, typed request and
+an active accessor. Results are cached by the native source revision and
+request; re-entering an unchanged page retains its data without a loading
+cycle. A resource executes at most one read at a time and keeps only the
+latest queued selection. Already-running native work may finish, but
+outdated results are ignored. Debounce free-text search before changing
+the request and keep large result lists paged.
 Use `RecordPhoto` for a permitted saved meal: its exact `RecordRef` and active
 scope resolve the local image inside the host; the query exposes only
 `has_photo`, never file paths or image bytes. Today providers may place

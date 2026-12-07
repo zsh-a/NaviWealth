@@ -1,6 +1,6 @@
 //! Native portfolio query projection. Headline and historical values use the
 //! same domain valuation as Assets; pagination affects only the displayed rows.
-use std::{collections::BTreeMap, rc::Rc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
     data::{
@@ -282,13 +282,13 @@ pub(super) fn missing_rate(currency: Currency) -> bool {
 
 struct CurrentInputs {
     day: Date,
-    entries: Rc<Vec<Transaction>>,
-    book: Rc<Book>,
-    rates: Rc<Vec<FxRate>>,
-    checks: Rc<Vec<BalanceCheck>>,
-    accounts: Rc<Vec<Account>>,
-    archived: Rc<Vec<Account>>,
-    purposes: Rc<BTreeMap<Account, AccountPurpose>>,
+    entries: Arc<Vec<Transaction>>,
+    book: Arc<Book>,
+    rates: Arc<Vec<FxRate>>,
+    checks: Arc<Vec<BalanceCheck>>,
+    accounts: Arc<Vec<Account>>,
+    archived: Arc<Vec<Account>>,
+    purposes: Arc<BTreeMap<Account, AccountPurpose>>,
 }
 
 impl CurrentInputs {
@@ -353,10 +353,10 @@ pub(super) async fn native_current(
     debts_request: &PageRequest,
 ) -> Result<PortfolioResult, String> {
     let data = CurrentInputs::capture();
-    let entries = (*data.entries).clone();
-    let book = (*data.book).clone();
-    let rates = (*data.rates).clone();
-    let checks = (*data.checks).clone();
+    let entries = data.entries.clone();
+    let book = data.book.clone();
+    let rates = data.rates.clone();
+    let checks = data.checks.clone();
     let day = data.day;
     let (overview, comparison) =
         nsh_core::prelude::blocking(move || prepare_current(&entries, &book, &rates, &checks, day))
@@ -522,6 +522,45 @@ pub(super) fn allocation(
 ) -> Result<PortfolioAllocationResult, String> {
     let day = clock::today().0;
     let allocation = Allocation::compute()?;
+    project_allocation_page(day, allocation, dimension, key, request)
+}
+
+pub(super) async fn native_allocation(
+    dimension: PortfolioDimension,
+    key: Option<&str>,
+    request: &PageRequest,
+) -> Result<PortfolioAllocationResult, String> {
+    let data = CurrentInputs::capture();
+    let key = key.map(str::to_owned);
+    let request = *request;
+    nsh_core::prelude::blocking(move || {
+        let balances = journal::own_balances_checked(
+            data.entries
+                .iter()
+                .filter(|entry| entry.at.date() <= data.day),
+        )
+        .map_err(|_| "allocation account balance exceeds native money range")?;
+        let positions = current::ranked_holdings(&data.book, &data.rates, data.day)?;
+        let allocation = Allocation::from_values(
+            &balances,
+            &positions.open,
+            &data.rates,
+            &data.purposes,
+            data.day,
+        )?;
+        project_allocation_page(data.day, allocation, dimension, key.as_deref(), &request)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn project_allocation_page(
+    day: Date,
+    allocation: Allocation,
+    dimension: PortfolioDimension,
+    key: Option<&str>,
+    request: &PageRequest,
+) -> Result<PortfolioAllocationResult, String> {
     let members = if let Some(key) = key {
         let slices = match dimension {
             PortfolioDimension::Type => &allocation.by_type,
@@ -576,9 +615,9 @@ pub(super) async fn native_history(from: &str, to: &str) -> Result<PortfolioHist
     let last = to
         .parse::<Date>()
         .map_err(|_| "invalid portfolio history end")?;
-    let book = Rc::unwrap_or_clone(finance::holdings_snapshot());
-    let entries = Rc::unwrap_or_clone(finance::transactions_snapshot());
-    let rates = Rc::unwrap_or_clone(finance::rates_snapshot());
+    let book = finance::holdings_snapshot();
+    let entries = finance::transactions_snapshot();
+    let rates = finance::rates_snapshot();
     nsh_core::prelude::blocking(move || estimated_history(&book, &entries, &rates, first, last))
         .await
         .map_err(|error| error.to_string())

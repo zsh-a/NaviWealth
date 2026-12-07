@@ -2,7 +2,7 @@
 //! contain only saved observations, never interpolated values or query-triggered
 //! network work. Trade pages remain independent of the chart's date window.
 use super::portfolio::{period_window, sample_indices};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
     data::{
@@ -15,9 +15,12 @@ use crate::{
 use jiff::civil::Date;
 use navi_extensions::{
     HoldingAction, HoldingBinding, HoldingDetailResult, HoldingPeriod, HoldingPricePoint,
-    HoldingQuoteObservation, HoldingTrade, PageRequest,
+    HoldingQuoteObservation, HoldingTrade, Page, PageRequest,
 };
-use navi_finance::holdings::{Book, Kind, Quote, Security};
+use navi_finance::{
+    currency::FxRate,
+    holdings::{Book, Kind, Position, Quote, Security},
+};
 
 fn resolve<'a>(book: &'a Book, id: &str) -> Result<&'a Security, String> {
     book.securities
@@ -59,18 +62,118 @@ fn trade_row(trade: &navi_finance::holdings::Trade) -> HoldingTrade {
     }
 }
 
+struct HoldingInputs {
+    day: Date,
+    book: Arc<Book>,
+    rates: Arc<Vec<FxRate>>,
+}
+
+impl HoldingInputs {
+    fn capture() -> Self {
+        Self {
+            day: clock::today().0,
+            book: finance::holdings_snapshot(),
+            rates: finance::rates_snapshot(),
+        }
+    }
+}
+
+struct PreparedHolding {
+    day: Date,
+    rates: Arc<Vec<FxRate>>,
+    security: Security,
+    position: Position,
+    from: Date,
+    trend: Vec<Quote>,
+    prices: Page<Quote>,
+    trades: Page<HoldingTrade>,
+}
+
+fn prepare(
+    data: HoldingInputs,
+    id: &str,
+    period: HoldingPeriod,
+    trade_page: &PageRequest,
+    price_page: &PageRequest,
+) -> Result<PreparedHolding, String> {
+    let HoldingInputs { day, book, rates } = data;
+    let security = resolve(&book, id)?;
+    let position = book
+        .position(security, day)
+        .map_err(|err| err.to_string())?;
+    let dated = book.dated_prices(security, day);
+    let from =
+        period_window(period).start(day, dated.first_key_value().map_or(day, |(&day, _)| day));
+    let points = dated
+        .range(from..=day)
+        .map(|(&day, &price)| Quote {
+            security: id.into(),
+            day,
+            price,
+        })
+        .collect::<Vec<_>>();
+    // Quotations do not require provenance until the selected page/90-point
+    // chart is known. Keep SQLite work bounded on the native owner thread.
+    let prices = super::portfolio::page(price_page, points.iter().rev().collect(), Clone::clone)?;
+    let trend = sample_indices(points.len())
+        .into_iter()
+        .map(|index| points[index].clone())
+        .collect();
+    let trades =
+        super::portfolio::page(trade_page, detail_data::trades(&book, id, day), trade_row)?;
+    Ok(PreparedHolding {
+        day,
+        rates,
+        security: security.clone(),
+        position,
+        from,
+        trend,
+        prices,
+        trades,
+    })
+}
+
 pub(super) fn query(
     id: &str,
     period: HoldingPeriod,
     trades: &PageRequest,
     prices: &PageRequest,
 ) -> Result<HoldingDetailResult, String> {
-    let day = clock::today().0;
-    let book = finance::holdings_snapshot();
-    let security = resolve(&book, id)?;
-    let position = book
-        .position(security, day)
-        .map_err(|err| err.to_string())?;
+    project(
+        prepare(HoldingInputs::capture(), id, period, trades, prices)?,
+        period,
+    )
+}
+
+pub(super) async fn native_query(
+    id: &str,
+    period: HoldingPeriod,
+    trades: &PageRequest,
+    prices: &PageRequest,
+) -> Result<HoldingDetailResult, String> {
+    let data = HoldingInputs::capture();
+    let (id, trades, prices) = (id.to_owned(), *trades, *prices);
+    let prepared =
+        nsh_core::prelude::blocking(move || prepare(data, &id, period, &trades, &prices))
+            .await
+            .map_err(|error| error.to_string())??;
+    project(prepared, period)
+}
+
+fn project(
+    prepared: PreparedHolding,
+    period: HoldingPeriod,
+) -> Result<HoldingDetailResult, String> {
+    let PreparedHolding {
+        day,
+        rates,
+        security,
+        position,
+        from,
+        trend,
+        prices,
+        trades,
+    } = prepared;
     let sources = PriceSources::current();
     let source = position
         .quote
@@ -90,19 +193,6 @@ pub(super) fn query(
             earlier: sources.is_earlier(quote, security.currency()),
         }
     });
-    let dated = book.dated_prices(security, day);
-    let from =
-        period_window(period).start(day, dated.first_key_value().map_or(day, |(&day, _)| day));
-    let points = dated
-        .range(from..=day)
-        .map(|(&day, &price)| Quote {
-            security: id.into(),
-            day,
-            price,
-        })
-        .collect::<Vec<_>>();
-    // Resolve actual mark provenance only for requested page + sampled trend,
-    // sharing overlaps rather than repeatedly opening the database.
     let mut resolved = BTreeMap::<Date, HoldingPricePoint>::new();
     let mut project = |quote: &Quote| {
         resolved
@@ -110,28 +200,23 @@ pub(super) fn query(
             .or_insert_with(|| price_point(quote, sources.source(quote).as_ref()))
             .clone()
     };
-    let prices = super::portfolio::page(prices, points.iter().rev().collect(), &mut project)?;
-    let trend = sample_indices(points.len())
-        .into_iter()
-        .map(|index| project(&points[index]))
-        .collect();
-    let trades = super::portfolio::page(trades, detail_data::trades(&book, id, day), trade_row)?;
+    let prices = Page {
+        offset: prices.offset,
+        limit: prices.limit,
+        total: prices.total,
+        items: prices.items.iter().map(&mut project).collect(),
+    };
+    let trend = trend.iter().map(&mut project).collect();
     Ok(HoldingDetailResult {
         day: day.to_string(),
-        holding: super::portfolio::holding_row(
-            security,
-            &position,
-            source.as_ref(),
-            &finance::rates_snapshot(),
-            day,
-        ),
+        holding: super::portfolio::holding_row(&security, &position, source.as_ref(), &rates, day),
         average_price_scaled: position.average().map(|value| value.to_string()),
         realized_minor: position.realized.to_string(),
         dividends_minor: position.dividends.to_string(),
         closed_at: position.closed_at.map(|date| date.to_string()),
         realized_total_minor: detail_data::realized_total(&position).to_string(),
         unrealized_tenths: detail_data::unrealized_tenths(&position).map(|value| value.to_string()),
-        binding: sources.binding(id).map(|binding| HoldingBinding {
+        binding: sources.binding(&security.id).map(|binding| HoldingBinding {
             market: binding.market.clone(),
             symbol: binding.symbol.clone(),
             currency: binding.currency.clone(),

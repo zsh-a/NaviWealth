@@ -7,7 +7,7 @@ use navi_finance::{
     repository,
 };
 use nsh_core::prelude::*;
-use std::{collections::BTreeMap, rc::Rc, time::Instant};
+use std::{collections::BTreeMap, sync::Arc, time::Instant};
 
 use super::db;
 
@@ -15,19 +15,19 @@ use super::db;
 // reads cheap; the Vec-returning API remains available to existing callers.
 #[derive(Clone, Default, PartialEq)]
 struct Ledger {
-    transactions: Rc<Vec<Transaction>>,
-    accounts: Rc<Vec<Account>>,
-    archived: Rc<Vec<Account>>,
-    purposes: Rc<BTreeMap<Account, AccountPurpose>>,
-    checks: Rc<Vec<repository::BalanceCheck>>,
-    holdings: Rc<navi_finance::holdings::Book>,
-    rates: Rc<Vec<navi_finance::currency::FxRate>>,
+    transactions: Arc<Vec<Transaction>>,
+    accounts: Arc<Vec<Account>>,
+    archived: Arc<Vec<Account>>,
+    purposes: Arc<BTreeMap<Account, AccountPurpose>>,
+    checks: Arc<Vec<repository::BalanceCheck>>,
+    holdings: Arc<navi_finance::holdings::Book>,
+    rates: Arc<Vec<navi_finance::currency::FxRate>>,
 }
 macro_rules! slice {
     ($name:ident, $ty:ty, $snapshot:ident) => {
         #[derive(Clone, Default)]
-        struct $name(Rc<$ty>);
-        pub fn $snapshot() -> Rc<$ty> {
+        struct $name(Arc<$ty>);
+        pub fn $snapshot() -> Arc<$ty> {
             global::<$name>().with(|s| s.0.clone())
         }
     };
@@ -58,7 +58,7 @@ fn publish(next: Ledger) {
         ($slice:ident, $field:ident) => {
             let signal = global::<$slice>();
             if signal
-                .with_untracked(|old| !Rc::ptr_eq(&old.0, &next.$field) && *old.0 != *next.$field)
+                .with_untracked(|old| !Arc::ptr_eq(&old.0, &next.$field) && *old.0 != *next.$field)
             {
                 signal.set($slice(next.$field));
             }
@@ -156,7 +156,7 @@ pub fn set_account_archived(own: &Account, archived: bool) -> Result<(), reposit
         .ok_or(repository::Error::Invalid("database unavailable"))??;
     batch(|| {
         update(|s| {
-            let accounts = Rc::make_mut(&mut s.archived);
+            let accounts = Arc::make_mut(&mut s.archived);
             match (accounts.binary_search(own), archived) {
                 (Err(i), true) => accounts.insert(i, own.clone()),
                 (Ok(i), false) => {
@@ -329,18 +329,18 @@ pub fn create_account(own: Account) -> Result<(), repository::Error> {
     db::with(|c| repository::create_account(c, &own))
         .ok_or(repository::Error::Invalid("database unavailable"))??;
     update(|s| {
-        Rc::make_mut(&mut s.accounts).push(own);
-        Rc::make_mut(&mut s.accounts).sort();
+        Arc::make_mut(&mut s.accounts).push(own);
+        Arc::make_mut(&mut s.accounts).sort();
     });
     Ok(())
 }
 
 fn publish_check(ledger: &mut Ledger, check: repository::BalanceCheck, entry: Option<Transaction>) {
-    let checks = Rc::make_mut(&mut ledger.checks);
+    let checks = Arc::make_mut(&mut ledger.checks);
     checks.push(check);
     checks.sort_by(|a, b| a.checked_at.cmp(&b.checked_at).then(a.id.cmp(&b.id)));
     if let Some(entry) = entry {
-        let entries = Rc::make_mut(&mut ledger.transactions);
+        let entries = Arc::make_mut(&mut ledger.transactions);
         entries.push(entry);
         entries.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
     }
@@ -449,30 +449,30 @@ pub fn edit_account(
     .ok_or(repository::Error::Invalid("database unavailable"))??;
     update(|s| {
         replace_purpose(s, old, new, purpose);
-        for a in Rc::make_mut(&mut s.accounts) {
+        for a in Arc::make_mut(&mut s.accounts) {
             if a == old {
                 *a = new.clone();
             }
         }
-        Rc::make_mut(&mut s.accounts).sort();
+        Arc::make_mut(&mut s.accounts).sort();
         if let Ok(i) = s.archived.binary_search(old) {
-            let archived = Rc::make_mut(&mut s.archived);
+            let archived = Arc::make_mut(&mut s.archived);
             archived[i] = new.clone();
             archived.sort();
         }
-        for t in Rc::make_mut(&mut s.transactions) {
+        for t in Arc::make_mut(&mut s.transactions) {
             for p in &mut t.postings {
                 if &p.account == old {
                     p.account = new.clone();
                 }
             }
         }
-        for check in Rc::make_mut(&mut s.checks) {
+        for check in Arc::make_mut(&mut s.checks) {
             if &check.account == old {
                 check.account = new.clone();
             }
         }
-        for trade in &mut Rc::make_mut(&mut s.holdings).trades {
+        for trade in &mut Arc::make_mut(&mut s.holdings).trades {
             if trade.cash.as_ref() == Some(old) {
                 trade.cash = Some(new.clone());
             }
@@ -500,7 +500,7 @@ fn replace_purpose(
     new: &Account,
     purpose: Option<AccountPurpose>,
 ) {
-    let purposes = Rc::make_mut(&mut ledger.purposes);
+    let purposes = Arc::make_mut(&mut ledger.purposes);
     purposes.remove(old);
     if let Some(value) = purpose {
         purposes.insert(new.clone(), value);
@@ -523,16 +523,16 @@ pub fn save(entry: Transaction) -> Result<(), String> {
         let mut added = false;
         for p in &entry.postings {
             if !s.accounts.contains(&p.account) {
-                Rc::make_mut(&mut s.accounts).push(p.account.clone());
+                Arc::make_mut(&mut s.accounts).push(p.account.clone());
                 added = true;
             }
         }
         if added {
-            Rc::make_mut(&mut s.accounts).sort();
+            Arc::make_mut(&mut s.accounts).sort();
         }
-        Rc::make_mut(&mut s.transactions).retain(|t| t.id != entry.id);
-        Rc::make_mut(&mut s.transactions).push(entry);
-        Rc::make_mut(&mut s.transactions).sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
+        Arc::make_mut(&mut s.transactions).retain(|t| t.id != entry.id);
+        Arc::make_mut(&mut s.transactions).push(entry);
+        Arc::make_mut(&mut s.transactions).sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
     });
     #[cfg(feature = "extensions")]
     super::extensions::emissions::record(
@@ -580,8 +580,8 @@ pub fn remove(expected: &Transaction) -> Result<repository::RemovedTransaction, 
         "deletion",
     )?;
     update(|s| {
-        Rc::make_mut(&mut s.transactions).retain(|t| t.id != removed.entry.id);
-        Rc::make_mut(&mut s.checks).retain(|c| c.id != removed.entry.id);
+        Arc::make_mut(&mut s.transactions).retain(|t| t.id != removed.entry.id);
+        Arc::make_mut(&mut s.checks).retain(|c| c.id != removed.entry.id);
     });
     Ok(removed)
 }
@@ -592,11 +592,11 @@ pub fn restore_removed(removed: &repository::RemovedTransaction) -> Result<(), R
         "Undo",
     )?;
     update(|s| {
-        Rc::make_mut(&mut s.transactions).push(removed.entry.clone());
-        Rc::make_mut(&mut s.transactions).sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
+        Arc::make_mut(&mut s.transactions).push(removed.entry.clone());
+        Arc::make_mut(&mut s.transactions).sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
         if let Some(check) = &removed.balance_check {
-            Rc::make_mut(&mut s.checks).push(check.clone());
-            Rc::make_mut(&mut s.checks)
+            Arc::make_mut(&mut s.checks).push(check.clone());
+            Arc::make_mut(&mut s.checks)
                 .sort_by(|a, b| a.checked_at.cmp(&b.checked_at).then(a.id.cmp(&b.id)));
         }
     });
@@ -862,9 +862,9 @@ mod tests {
                 .unwrap();
                 super::super::market::reload_prices().unwrap();
                 let next = snapshot();
-                assert!(Rc::ptr_eq(&original.transactions, &next.transactions));
-                assert!(Rc::ptr_eq(&original.accounts, &next.accounts));
-                assert!(Rc::ptr_eq(&original.checks, &next.checks));
+                assert!(Arc::ptr_eq(&original.transactions, &next.transactions));
+                assert!(Arc::ptr_eq(&original.accounts, &next.accounts));
+                assert!(Arc::ptr_eq(&original.checks, &next.checks));
                 assert_eq!(
                     next.holdings
                         .overview_with_rates(&next.transactions, day, &next.rates)

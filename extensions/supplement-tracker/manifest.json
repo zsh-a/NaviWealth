@@ -1,7 +1,7 @@
 {
   "id": "supplement-tracker",
   "name": "Supplements",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "api": "3",
   "slots": [
     "today-cards"

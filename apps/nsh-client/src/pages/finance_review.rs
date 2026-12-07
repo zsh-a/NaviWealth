@@ -500,10 +500,7 @@ pub fn spending_page(from: Day, to: Day, category: Option<String>, currency: Cur
         .header_visible(false)
         .status_bar(super::parts::status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(super::parts::top_bar(
                     move || title.clone().into(),
                     nav::pop,

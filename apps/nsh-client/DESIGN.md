@@ -500,8 +500,10 @@ behavior.
 
 Field wells remain matte. The iris light field sits behind all content; its
 radial light opacity is applied exactly once. `src/ui/material.rs` owns the
-shared finish, `src/ui/theme.rs` owns the adaptive tokens. Every glass role
-requests live backdrop sampling, including Android.
+shared finish, `src/ui/theme.rs` owns the adaptive tokens. Glass uses live
+backdrop sampling on every platform, including Android. In-flow surfaces
+share a sample of the viewport's light field; surfaces over moving foreground
+content sample that content separately.
 
 | Material | Surface | Edge and light |
 |---|---|---|
@@ -510,13 +512,18 @@ requests live backdrop sampling, including Android.
 | Level 2 floating | `GLASS_2_TOP`/`GLASS_2_BOTTOM` gradient and 40 pt backdrop blur | Denser tint, reflected rim and floating shadow; dock, conversation button and toasts |
 | Date band | `TIMELINE_TOP`/`TIMELINE_BOTTOM` canvas-tinted gradient, 40 pt blur | Full-width reading band, subtle bottom hairline, no elevation |
 | Page bars | Level-2 tint with live blur | Hairline only |
-| Dock lens | Translucent face, live blur, reflected rim and small contact shadow; lifts while touched | `shadow::LENS` while pressed |
+| Dock lens | Translucent face over the dock's shared live blur, reflected rim and small contact shadow; lifts while touched | `shadow::LENS` while pressed |
 | Sheet | Dense gradient and local blur in Android native dialog windows; level-2 local blur on other hosts | Shared blurred modal scrim, no large moving shadow |
 | Media controls | `MEDIA_SCRIM` with local blur | White `ON_MEDIA` |
 
-All local glass surfaces request the real-time effects on Android, including
-in-flow cards, controls, the lens and the masked dock feather. The owner's
-2026-12-07 decision supersedes the earlier emulator-driven blur restrictions.
+The native `surface::viewport()` (or `viewport_with_field` for Home) samples
+its light field once. Native and extension pages use the same viewport
+contract. In-flow cards and nested controls retain their tint, rim and shadow
+without repeatedly capturing the same background. The dock, conversation
+button and lens share the masked bottom feather's live sample of scrolling
+content. Sticky date bands, media controls and independent overlays keep
+local sampling. Extensions can use native backdrop effects when their
+composition overlaps other content.
 A separate Android dialog cannot sample the underlying activity through a
 local filter; its dense face prevents duplicate legible text behind the form.
 The native compositor determines actual filter support. Physical-device
@@ -526,7 +533,7 @@ drag-to-select behavior.
 
 The home retains each tab's scroll position. Tab switches crossfade for 220 ms
 with no horizontal slide; the departing pane cannot receive input or be read
-by assistive technology. The four iris palettes crossfade over 900 ms, and
+by assistive technology. The four iris palettes use the same 220 ms crossfade, and
 their static radial layers are translated together at 0.22× vertical scroll,
 capped at 6% of the viewport height beneath an 8% overhang. Slow, bounded
 drift samples a 48-second wave every 250 ms (at most 0.27 pt per sample) rather
@@ -564,7 +571,8 @@ an enforced layout. The shared `extensions/native-sdk/ui.tsx` exports
 and `ActionRow` over the same Rust typography, palette, material and glyphs
 used by system surfaces (`src/ui/design.rs`). Sections sit directly on the
 canvas; surfaces group distinct content. `Surface` has content, control,
-floating, and date material roles; every glass role uses real backdrop blur.
+floating, and date material roles; in-flow faces use the host's shared live
+backdrop, while the sticky date role samples foreground content locally.
 Contribution cards retain
 attribution; full feature pages do not add a provider-name frame. On large
 text, columns stack and long amounts reflow without changing their precision.
@@ -574,8 +582,9 @@ V5 visual treatment:
   `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
   the translucent level-1 finish and 22 pt corners. Row icons, toolbar
   controls and tonal buttons share the live optical material. Sheets and
-  toasts use level 2; date bands use a dense canvas-matched reading tint so moving text remains legible. All
-  glass roles request live local blur on Android.
+  toasts use level 2; date bands use a dense canvas-matched reading tint so
+  moving text remains legible. Independent overlapping surfaces sample
+  locally; repeated in-flow faces share the viewport's sample.
 - **Today:** the default Today provider presents dated summaries, pending drafts,
   intake and goal, money, body and device facts, contribution cards and today's records.
 - **Records:** the default Records provider owns search and compact tools, category selection, calendar, complete day
@@ -628,6 +637,12 @@ usually Undo), `spinner`, `shimmer` + `skeleton`, `badge`, `empty_state`,
 `appear`, `stat` with `counted` (a figure easing to its new value),
 `macro_ribbon` (shared across Today, Meal review and Review), the energy `ring` (an accent arc that turns `CAUTION` past 100%), and one
 icon family (24 pt line glyphs, plus four filled tab glyphs for the dock).
+Group cards, attention cards, fixed page headers and nested icon wells draw
+their own translucent faces, rims and shadows over the shared viewport
+backdrop. Native `card()`, toolbar icons and secondary/tonal buttons use the
+same in-flow finish as the TSX SDK. Task sheets supply their own material;
+their children share that plane. Independent overlays retain local sampling
+when they see different underlying content.
 Settings index rows use a 36 pt circular glass icon well, 6 pt semantic status
 dots (`POSITIVE`, `CAUTION`, `DANGER`), title-aligned indented hairlines and
 `FAINT` 15 pt chevrons. Exclusive filter choices use accent text and a sliding

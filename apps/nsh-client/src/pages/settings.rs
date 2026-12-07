@@ -31,10 +31,7 @@ pub fn settings_page() -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(top_bar(|| s().settings.into(), nav::pop, None))
                 .child(
                     scroll()
@@ -85,7 +82,7 @@ pub fn settings_page() -> NavPage {
                                             },
                                             || {
                                                 let count =
-                                                    crate::data::assistant::memories().len();
+                                                    crate::data::assistant::memory_count();
                                                 format!(
                                                     "{count} {}",
                                                     crate::i18n::catalog::copy("memories", "条")
@@ -149,9 +146,10 @@ fn appearance_group() -> impl IntoElement {
     )
 }
 
-/// V5 settings rows lead with a 36 pt circular glass icon well.
+/// V5 settings rows share their parent material; the icon well adds its
+/// own translucent face and rim, not another backdrop pass.
 pub(super) fn icon_well(glyph: Icon) -> impl IntoElement {
-    crate::ui::material::glass_card(
+    crate::ui::material::glass_card_face(
         view()
             .w(px(36.0))
             .h(px(36.0))
@@ -172,12 +170,14 @@ pub(super) fn entry_list_row(
     tint: impl Fn() -> AdaptiveColor + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
+    let summary = computed(summary);
+    let tint = computed(tint);
     row_button(press)
         .min_h(px(58.0))
         .py(px(11.0))
-        .accessibility_label(move || Some(format!("{}, {}", title(), summary()).into()))
+        .accessibility_label(move || Some(format!("{}, {}", title(), summary.get()).into()))
         .child(icon_well(glyph))
-        .child(entry_text(title, summary, tint))
+        .child(entry_text(title, move || summary.get(), move || tint.get()))
         .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
 }
 
@@ -251,6 +251,8 @@ pub(super) fn setting_details_row(
     open: Signal<bool>,
     content: impl IntoElement,
 ) -> impl IntoElement {
+    let summary = computed(summary);
+    let tint = computed(tint);
     collapsible()
         .open(move || open.get())
         .reveal(true)
@@ -265,7 +267,7 @@ pub(super) fn setting_details_row(
                     dismiss_keyboard();
                     open.update(|v| *v = !*v);
                 })
-                .accessibility_label(move || Some(format!("{}, {}", label(), summary()).into()))
+                .accessibility_label(move || Some(format!("{}, {}", label(), summary.get()).into()))
                 .expanded(move || Some(open.get()))
                 .flex_row()
                 .items_center()
@@ -279,7 +281,7 @@ pub(super) fn setting_details_row(
                 .active(|s| s.bg(color::SUNKEN))
                 .focus_visible(|s| s.bg(color::SURFACE_2))
                 .child(icon_well(glyph))
-                .child(entry_text(label, summary, tint))
+                .child(entry_text(label, move || summary.get(), move || tint.get()))
                 .child(crate::ui::surface::disclosure_chevron(open)),
         )
 }

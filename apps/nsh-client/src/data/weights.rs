@@ -2,6 +2,8 @@
 //! in a signal in day order. Pages change them only with [`set`] and
 //! [`remove`]; each change is written before the signal moves.
 
+use std::sync::Arc;
+
 use nsh_core::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -12,7 +14,7 @@ use crate::domain::{
 };
 
 #[derive(Clone, Default, PartialEq)]
-struct Weights(Vec<Weight>);
+struct Weights(Arc<Vec<Weight>>);
 
 fn weights() -> Signal<Weights> {
     global::<Weights>()
@@ -32,7 +34,7 @@ pub fn load() {
         })
     })
     .unwrap_or_default();
-    weights().set(Weights(list));
+    weights().set(Weights(list.into()));
 }
 
 fn read_all(connection: &Connection) -> rusqlite::Result<Vec<Weight>> {
@@ -75,9 +77,14 @@ pub fn weekly_change(latest: Weight) -> Option<f64> {
     weights().with(|w| weight::trend_change(&w.0, latest.day.plus_days(-7), latest.day))
 }
 
+/// Share the committed weights with background queries in ascending day order.
+pub(super) fn snapshot() -> Arc<Vec<Weight>> {
+    weights().with(|w| w.0.clone())
+}
+
 /// Every entry in day order (tracked).
 pub fn all() -> Vec<Weight> {
-    weights().with(|w| w.0.clone())
+    (*snapshot()).clone()
 }
 
 /// The entries of the `days` days ending on `day` (tracked).

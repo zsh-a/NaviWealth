@@ -8,7 +8,7 @@ use navi_extensions::{
 };
 use nsh_core::prelude::*;
 use rusqlite::params;
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::RefCell, collections::HashMap, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventRecord {
@@ -82,7 +82,7 @@ pub struct MountedKind {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct Rows(Vec<EventRecord>);
+struct Rows(Arc<Vec<EventRecord>>);
 fn rows() -> Signal<Rows> {
     global::<Rows>()
 }
@@ -113,7 +113,10 @@ pub(super) fn invalidate_namespace(id: &str) {
         *version
     });
     rows().update(|r| {
-        for event in r.0.iter_mut().filter(|event| event.extension_id == id) {
+        for event in Arc::make_mut(&mut r.0)
+            .iter_mut()
+            .filter(|event| event.extension_id == id)
+        {
             event.namespace_generation = generation;
         }
     });
@@ -165,7 +168,7 @@ pub(super) fn load() -> Result<(), String> {
     }
     events.sort_by_key(|e| (std::cmp::Reverse(e.at_ms), e.id.clone()));
     batch(|| {
-        rows().set(Rows(events));
+        rows().set(Rows(events.into()));
         owner_kinds().set(OwnerKinds(definitions));
     });
     Ok(())
@@ -394,27 +397,39 @@ pub fn writable_kinds() -> Vec<MountedKind> {
 /// Hidden while its package is disabled/uninstalled; retained records remain
 /// in the DB, with their own original type and unit.
 pub fn events() -> Vec<EventRecord> {
-    let mounted: Vec<_> = installed()
+    visible_snapshot().iter().cloned().collect()
+}
+
+/// Immutable rows and their current visibility rule. Workers can filter the
+/// package/kind grant without copying unrelated history on the UI thread.
+#[derive(Clone, PartialEq)]
+pub(super) struct VisibleEvents {
+    rows: Arc<Vec<EventRecord>>,
+    mounted: Vec<MountedKind>,
+}
+
+impl VisibleEvents {
+    pub(super) fn iter(&self) -> impl Iterator<Item = &EventRecord> {
+        self.rows.iter().filter(|event| {
+            self.mounted.iter().any(|kind| {
+                kind.extension_id == event.extension_id
+                    && kind.kind.id == event.kind_id
+                    && kind.kind.value == event.kind.value
+            })
+        })
+    }
+}
+
+pub(super) fn visible_snapshot() -> VisibleEvents {
+    let mounted = installed()
         .into_iter()
         .filter(|ext| ext.enabled)
         .flat_map(|ext| mounted_kinds(&ext))
         .collect();
-    visible_rows(&mounted)
-}
-
-fn visible_rows(mounted: &[MountedKind]) -> Vec<EventRecord> {
-    rows().with(|r| {
-        r.0.iter()
-            .filter(|event| {
-                mounted.iter().any(|kind| {
-                    kind.extension_id == event.extension_id
-                        && kind.kind.id == event.kind_id
-                        && kind.kind.value == event.kind.value
-                })
-            })
-            .cloned()
-            .collect()
-    })
+    VisibleEvents {
+        rows: rows().with(|r| r.0.clone()),
+        mounted,
+    }
 }
 /// Read exactly one visible event without cloning unrelated history.
 pub(crate) fn selected_event(owner: &str, id: &str) -> Option<EventRecord> {
@@ -501,7 +516,7 @@ pub fn log_event(
         append_audit(&tx, extension_id, "event-recorded")?;
         tx.commit()
     })?;
-    rows().update(|r| r.0.insert(0, record.clone()));
+    rows().update(|r| Arc::make_mut(&mut r.0).insert(0, record.clone()));
     activity_changed();
     let expected = record.clone();
     super::emissions::record(navi_extensions::ConfirmedRecordKind::Event, move || {
@@ -550,7 +565,7 @@ pub fn remove_event(record: &EventRecord) -> Result<DeletedEvent, String> {
     if !removed {
         return Err("event has changed".into());
     }
-    rows().update(|r| r.0.retain(|e| e.id != record.id));
+    rows().update(|r| Arc::make_mut(&mut r.0).retain(|e| e.id != record.id));
     activity_changed();
     Ok(DeletedEvent(record.clone()))
 }
@@ -582,15 +597,17 @@ pub fn restore_event(receipt: &DeletedEvent) -> Result<(), String> {
         tx.commit()
     })?;
     rows().update(|r| {
-        r.0.push(record.clone());
-        r.0.sort_by_key(|event| (std::cmp::Reverse(event.at_ms), event.id.clone()));
+        let rows = Arc::make_mut(&mut r.0);
+        rows.push(record.clone());
+        rows.sort_by_key(|event| (std::cmp::Reverse(event.at_ms), event.id.clone()));
     });
     activity_changed();
     Ok(())
 }
 pub(super) fn forget(extension_id: &str) {
     batch(|| {
-        rows().update(|r| r.0.retain(|event| event.extension_id != extension_id));
+        rows()
+            .update(|r| Arc::make_mut(&mut r.0).retain(|event| event.extension_id != extension_id));
         owner_kinds().update(|all| all.0.retain(|(id, _)| id != extension_id));
     });
 }
@@ -690,8 +707,15 @@ pub(super) fn review_snapshot() -> ReviewSnapshot {
         .filter(|e| e.enabled)
         .flat_map(|ext| mounted_kinds(&ext))
         .collect();
-    let rows = visible_rows(&kinds);
-    ReviewSnapshot { kinds, rows }
+    let source = VisibleEvents {
+        rows: rows().with(|r| r.0.clone()),
+        mounted: kinds,
+    };
+    let rows = source.iter().cloned().collect();
+    ReviewSnapshot {
+        kinds: source.mounted,
+        rows,
+    }
 }
 impl ReviewSnapshot {
     pub(super) fn kind(&self, owner: &str, kind: &str) -> Option<&MountedKind> {

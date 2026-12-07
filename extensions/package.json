@@ -9,7 +9,7 @@
     "check": "biome check --error-on-warnings . && npm run test:tooling && node ../tool/build-extensions.mjs --check",
     "build": "node ../tool/build-extensions.mjs",
     "build:check": "node ../tool/build-extensions.mjs --check",
-    "test:tooling": "node --test ../tool/tests/build-extensions.test.mjs ../tool/tests/build-extension-store.test.mjs",
+    "test:tooling": "node --test ../tool/tests/build-extensions.test.mjs ../tool/tests/build-extension-store.test.mjs ../tool/tests/query-queue.test.mjs",
     "test": "npm run build:check && cargo test --manifest-path ../crates/navi-extensions/Cargo.toml --locked generated_installers_match_the_package_contract"
   },
   "devDependencies": {

@@ -999,6 +999,33 @@ its local run passed 583 client tests (four ignored) and
 formatting, strict Clippy, Rust tests, extension checks and mixed TSX flows.
 That evidence predates the complete native-module cutover.
 
+#### Shared rendering and query performance (2026-12-07)
+
+Native and extension pages use a common live glass viewport; nested in-flow
+surfaces no longer sample one another. A real NSH mount-batch regression
+checks that twelve nested card/control groups add no backdrop capture, while
+independent overlay, sticky date and media effects remain live.
+Domain workers share committed immutable finance and health snapshots.
+Record, account, holding, valuation and financial Review queries dispatch
+expensive work off the UI thread; an SDK resource coalesces obsolete queued
+requests and preserves unchanged cached data across navigation. A synthetic
+10,000-record query verifies exact page and day totals, and a 2,000-message
+transcript fixture verifies that a streaming edit changes only its displayed
+message projection. Statement review indexes duplicate evidence rather than
+scanning the complete journal per candidate.
+
+The arm64 debug APK upgraded all five exact previously bundled provider
+revisions on the existing emulator installation and rendered all four tabs,
+Conversation, Settings, Backup, Model and Body pages. The independent Android
+native development-host flow with 27 seeded meals passed in light and dark
+appearance, including scrolling, calendar/day navigation, Back, the four
+providers and extension management. At 1280 × 2856, the
+eight-tab-switch workload reported P95 frame cost of 85 ms versus 150 ms
+before shared glass sampling. Three repeated Conversation open/return
+cycles reported unchanged P95 of 150 ms while process RSS fell from
+472 MiB to 413 MiB. These are comparative emulator results; frame deadline
+misses remain frequent and the physical-device gate remains open.
+
 #### Remaining work and dependency gates
 
 1. **Physical-device runtime and release readiness.** Measure app size,

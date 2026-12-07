@@ -129,27 +129,28 @@ pub(crate) fn account_task_page(id: &str, task: crate::nav::AccountTask) -> NavP
         .title(move || own.with(|account| account.name().to_owned()))
         .header_visible(false)
         .status_bar(super::parts::status_bar)
-        .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
-                .child(editor),
-        )
+        .child(crate::ui::surface::viewport().child(editor))
 }
 
 pub(super) fn balance_title(t: &Transaction) -> Option<&'static str> {
+    balance_title_for(t, s())
+}
+
+pub(super) fn balance_title_for(
+    t: &Transaction,
+    strings: &crate::i18n::Strings,
+) -> Option<&'static str> {
     if t.postings
         .iter()
         .any(|p| p.account == defaults::opening().in_currency(p.account.currency()))
     {
-        Some(s().opening_balance)
+        Some(strings.opening_balance)
     } else if t
         .postings
         .iter()
         .any(|p| p.account == defaults::adjustment().in_currency(p.account.currency()))
     {
-        Some(s().balance_adjustment)
+        Some(strings.balance_adjustment)
     } else {
         None
     }

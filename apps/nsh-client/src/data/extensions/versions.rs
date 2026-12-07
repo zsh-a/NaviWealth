@@ -396,52 +396,60 @@ pub fn bundled_update(id: &str) -> Option<String> {
 /// the Store or a local file.
 pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
     global::<Activity>().with(|_| ());
+    // A valid active package has already passed identity and manifest checks
+    // when the registry loaded or committed it. Opening Settings must not
+    // re-read or deserialize every compiled module just to count problems.
+    let installed = super::installed();
     let ids = with_db(|c| {
-        let mut q = c.prepare(
-            "SELECT ext,body,NULL FROM ext_packages WHERE body IS NOT NULL
-             UNION ALL SELECT ext,body,version FROM ext_versions AS archived
-             WHERE NOT EXISTS (SELECT 1 FROM ext_packages AS active WHERE active.ext=archived.ext AND active.body IS NOT NULL)"
-        )?;
-        let rows = q.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
-        })?;
         let mut ids = std::collections::BTreeSet::new();
+        let mut q = c.prepare("SELECT ext, body IS NOT NULL FROM ext_packages")?;
+        let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?;
         for row in rows {
-            let (id, body, version) = row?;
-            if Package::parse_revision(body.as_bytes(), &id, version.as_deref()).is_err() {
+            let (id, active) = row?;
+            if active && !installed.iter().any(|ext| ext.manifest().id == id)
+                || !active && is_bundled(&id)
+            {
                 ids.insert(id);
             }
         }
-        // An explicit uninstall suppresses seeding, but a providerless page
-        // still needs an owner-reviewed way to recover its bundled package.
-        for provider in super::providers::ProviderKey::ALL.into_iter().filter(|key| key.is_core()) {
-            let id = provider.default_id();
-            let removed = c.query_row(
-                "SELECT EXISTS(SELECT 1 FROM ext_packages WHERE ext=?1 AND body IS NULL)",
-                [id],
-                |row| row.get::<_, bool>(0),
-            )?;
-            if removed {
-                ids.insert(id.to_owned());
+        // Only inactive archived revisions still need to be classified;
+        // the normal registry has no copy of their bodies.
+        let mut q = c.prepare(
+            "SELECT ext,body,version FROM ext_versions AS archived
+             WHERE NOT EXISTS (SELECT 1 FROM ext_packages AS active WHERE active.ext=archived.ext AND active.body IS NOT NULL)"
+        )?;
+        let rows = q.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+        })?;
+        for row in rows {
+            let (id, body, version) = row?;
+            if !ids.contains(&id) && Package::parse_revision(body.as_bytes(), &id, Some(&version)).is_err() {
+                ids.insert(id);
             }
         }
         Ok(ids)
-    })
-    .unwrap_or_default();
-    if ids.is_empty() {
-        return vec![];
-    }
-    let bundled = examples::BUILT_INS
-        .into_iter()
-        .map(|bytes| Package::parse(bytes).expect("built-in package").manifest)
-        .map(|m| (m.id, m.name))
-        .collect::<std::collections::HashMap<_, _>>();
+    }).unwrap_or_default();
+    // The usual incompatible optional package needs no bundled module parse.
+    let bundled = if ids.iter().any(|id| is_bundled(id)) {
+        examples::BUILT_INS
+            .into_iter()
+            .map(|bytes| Package::parse(bytes).expect("built-in package").manifest)
+            .map(|m| (m.id, m.name))
+            .collect::<std::collections::HashMap<_, _>>()
+    } else {
+        std::collections::HashMap::new()
+    };
     ids.into_iter()
         .map(|id| {
             let name = bundled.get(&id).cloned();
             (id, name)
         })
         .collect()
+}
+fn is_bundled(id: &str) -> bool {
+    super::providers::ProviderKey::ALL
+        .into_iter()
+        .any(|key| key.is_core() && key.default_id() == id)
 }
 pub async fn prepare_bundled_recovery(id: &str) -> Result<Prepared, String> {
     if !recoverable_packages()

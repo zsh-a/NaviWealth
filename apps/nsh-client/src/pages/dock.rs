@@ -21,7 +21,7 @@ use crate::{
         Icon, IconBtn, Lift, Type, Typo, Variant, color, icon,
         material::{self, Glass},
         motion,
-        theme::{material as material_tokens, shadow},
+        theme::shadow,
     },
 };
 
@@ -319,8 +319,6 @@ fn lens(
         .bottom(px(PAD))
         .rounded_full()
         .bg(color::SURFACE.opacity(0.82))
-        .backdrop_blur(px(material_tokens::GLASS_BLUR))
-        .backdrop_saturate(2.0)
         .border(px(0.75))
         .border_color(color::GLASS_EDGE)
         .shadow(shadow::GLASS_CONTROL)

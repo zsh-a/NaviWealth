@@ -12,7 +12,7 @@ use crate::currency::Currency;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use jiff::civil::DateTime;
+use jiff::civil::{Date, DateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -140,14 +140,71 @@ fn fingerprint(row: &Row, method: &str, seen: &mut HashMap<String, usize>) -> St
 
 /// The candidates of `report` against the kept `journal`.
 pub fn prepare(report: &Report, rules: &Rules, journal: &[Transaction]) -> Vec<Candidate> {
-    let provider = &report.provider;
-    let kept: HashSet<&str> = journal
-        .iter()
-        .filter_map(|t| match &t.source {
-            Source::Statement { provider: p, id } if p == provider.key() => Some(id.as_str()),
-            _ => None,
+    prepare_indexed(report, rules, &DuplicateIndex::new(journal))
+}
+
+/// Index the committed journal once for a complete import review. Exact
+/// identities and the existing account/amount/adjacent-day predicate stay
+/// independent; reviewing thousands of rows no longer scans the whole ledger
+/// once or twice per candidate.
+struct DuplicateIndex<'a> {
+    ids: HashSet<&'a str>,
+    references: HashSet<(&'a str, &'a str)>,
+    postings: HashMap<&'a Account, HashMap<i64, HashSet<Date>>>,
+}
+
+impl<'a> DuplicateIndex<'a> {
+    fn new(journal: &'a [Transaction]) -> Self {
+        let mut index = Self {
+            ids: HashSet::new(),
+            references: HashSet::new(),
+            postings: HashMap::new(),
+        };
+        for entry in journal {
+            index.ids.insert(entry.id.as_str());
+            if let Source::Statement { provider, id } = &entry.source {
+                index.references.insert((provider.as_str(), id.as_str()));
+            }
+            for posting in entry.own_postings() {
+                index
+                    .postings
+                    .entry(&posting.account)
+                    .or_default()
+                    .entry(posting.amount)
+                    .or_default()
+                    .insert(entry.at.date());
+            }
+        }
+        index
+    }
+
+    fn exact(&self, provider: &str, id: &str) -> bool {
+        self.references.contains(&(provider, id))
+            || self.ids.contains(format!("{provider}:{id}").as_str())
+    }
+
+    fn possible(&self, candidate: &Transaction) -> bool {
+        let day = candidate.at.date();
+        let previous = day.yesterday().ok();
+        let next = day.tomorrow().ok();
+        candidate.own_postings().any(|posting| {
+            let Some(days) = self
+                .postings
+                .get(&posting.account)
+                .and_then(|amounts| amounts.get(&posting.amount))
+            else {
+                return false;
+            };
+            // Preserve within_a_day's civil-date boundary behavior.
+            previous.is_some_and(|day| days.contains(&day))
+                || next.is_some() && days.contains(&day)
+                || next.is_some_and(|day| days.contains(&day))
         })
-        .collect();
+    }
+}
+
+fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -> Vec<Candidate> {
+    let provider = &report.provider;
     let mut in_file = HashSet::new();
     let mut seen = HashMap::new();
     report
@@ -164,11 +221,7 @@ pub fn prepare(report: &Report, rules: &Rules, journal: &[Transaction]) -> Vec<C
             let transaction = own
                 .as_ref()
                 .and_then(|own| transaction(provider, row, &id, own, &category));
-            let duplicate = kept.contains(id.as_str())
-                || journal
-                    .iter()
-                    .any(|t| t.id == format!("{}:{id}", provider.key()))
-                || !in_file.insert(id.clone());
+            let duplicate = index.exact(provider.key(), &id) || !in_file.insert(id.clone());
             let status = if duplicate {
                 Status::Duplicate
             } else if Currency::parse(&row.currency).is_none()
@@ -183,7 +236,7 @@ pub fn prepare(report: &Report, rules: &Rules, journal: &[Transaction]) -> Vec<C
                 Status::NeedsAttention
             } else if own.is_none() {
                 Status::NeedsAccount
-            } else if transaction.as_ref().is_some_and(|t| looks_kept(t, journal)) {
+            } else if transaction.as_ref().is_some_and(|t| index.possible(t)) {
                 Status::PossibleDuplicate
             } else {
                 Status::New
@@ -251,10 +304,6 @@ pub fn matching_kept<'a>(
     })
 }
 
-fn looks_kept(candidate: &Transaction, journal: &[Transaction]) -> bool {
-    matching_kept(candidate, journal).next().is_some()
-}
-
 /// The exact totals of selected, balanced transactions. Refunds reduce
 /// spending and transfers contribute neither income nor spending.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -316,6 +365,58 @@ mod tests {
 
     fn acct(full: &str) -> Account {
         Account::parse(full).unwrap()
+    }
+
+    #[test]
+    fn indexed_review_matches_duplicate_evidence_across_a_large_journal() {
+        let report = statement::parse(ALIPAY, "CNY");
+        let mut rules = Rules::default();
+        rules.remember_method(Provider::Alipay, "余额", acct("资产:钱包"));
+        let template = prepare(&report, &rules, &[])
+            .into_iter()
+            .find_map(|row| row.transaction)
+            .unwrap();
+        let mut journal = (0..2048)
+            .map(|i| {
+                let mut tx = template.clone();
+                tx.source = Source::Manual;
+                tx.id = format!("kept-{i}");
+                tx.at = jiff::civil::date(2026, 7, (i % 28 + 1) as i8).at(12, 0, 0, 0);
+                for posting in &mut tx.postings {
+                    posting.amount = posting.amount.signum() * (i64::from(i) + 1);
+                }
+                tx
+            })
+            .collect::<Vec<_>>();
+        let mut boundary = template.clone();
+        boundary.at = Date::MAX.at(12, 0, 0, 0);
+        journal.push(boundary.clone());
+        let index = DuplicateIndex::new(&journal);
+        for tx in journal.iter().step_by(11) {
+            for day in [
+                tx.at.date().yesterday().ok(),
+                Some(tx.at.date()),
+                tx.at.date().tomorrow().ok(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let mut candidate = tx.clone();
+                candidate.at = day.at(1, 0, 0, 0);
+                assert_eq!(
+                    index.possible(&candidate),
+                    matching_kept(&candidate, &journal).next().is_some()
+                );
+            }
+        }
+        assert_eq!(
+            index.possible(&boundary),
+            matching_kept(&boundary, &journal).next().is_some()
+        );
+        assert_eq!(index.exact(report.provider.key(), &template.id), journal.iter().any(|t|
+            t.id == format!("{}:{}", report.provider.key(), template.id)
+                || matches!(&t.source, Source::Statement { provider, id } if provider == report.provider.key() && id == &template.id)
+        ));
     }
 
     #[test]

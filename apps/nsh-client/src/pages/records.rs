@@ -147,10 +147,7 @@ pub fn records_day_page(day: Day, kind: crate::nav::RecordsFocus) -> nsh_core::e
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(top_bar(|| s().records.into(), crate::nav::pop, None))
                 .child(view().px(px(space::GUTTER)).py_2().child(focus_bar(
                     focus,
@@ -282,7 +279,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
         ));
     }
     // V5: each day heads its records with a glass band.
-    crate::ui::material::glass_card(view().px(px(space::GUTTER)).py_2())
+    crate::ui::material::glass_card_face(view().px(px(space::GUTTER)).py_2())
         .test_id(&format!("records-day-{}", records.day))
         .gap_1()
         .child(

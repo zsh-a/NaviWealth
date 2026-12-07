@@ -273,7 +273,7 @@ pub fn installed() -> Vec<Extension> {
     registry().get().0
 }
 pub fn get(id: &str) -> Option<Extension> {
-    installed().into_iter().find(|e| e.manifest().id == id)
+    registry().with(|r| r.0.iter().find(|e| e.manifest().id == id).cloned())
 }
 pub fn package_for_review(id: &str) -> Option<Package> {
     get(id).map(|ext| (*ext.package).clone())

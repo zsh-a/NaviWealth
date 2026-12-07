@@ -174,10 +174,7 @@ pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(top_bar(
                     move || s().capture_saved_count(count).into(),
                     nav::pop,
@@ -250,10 +247,7 @@ pub(crate) fn observation_page(record: Rc<Record>) -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(top_bar(move || kind.into(), nav::pop, None))
                 .child(scroll().flex_1().child(body)),
         )

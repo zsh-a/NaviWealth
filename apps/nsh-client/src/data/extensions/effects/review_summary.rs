@@ -29,7 +29,7 @@ use navi_health::{
     review::{self as health_review, Period, WeekStart},
     weight::records::Weight,
 };
-use std::{collections::BTreeMap, rc::Rc};
+use std::{collections::BTreeMap, sync::Arc};
 
 mod body;
 mod event_detail;
@@ -55,9 +55,9 @@ pub(in crate::data::extensions) struct ReviewSnapshot {
 }
 #[derive(Clone, PartialEq)]
 struct FinanceSnapshot {
-    entries: Rc<Vec<Transaction>>,
-    book: Rc<Book>,
-    rates: Rc<Vec<FxRate>>,
+    entries: Arc<Vec<Transaction>>,
+    book: Arc<Book>,
+    rates: Arc<Vec<FxRate>>,
     budget: Option<i64>,
 }
 #[derive(Clone, PartialEq)]
@@ -257,40 +257,15 @@ impl ReviewSnapshot {
         }
     }
 
-    /// The selected-period health, notes and events are already small. The
-    /// ledger and holdings attribution may span the full journal: copy the
-    /// immutable financial slices once and calculate that part off the UI
-    /// thread, using the same domain implementation as the synchronous path.
+    /// Reuse the already-captured immutable financial slices on the runtime
+    /// worker; there is no journal/book copy at the UI boundary.
     pub(super) async fn native_summary(
-        mut self,
+        self,
         selection: ReviewSelection,
     ) -> Result<ReviewSummary, String> {
-        let finance = self.finance.take();
-        let mut summary = self.summary(selection);
-        if let Some(finance) = finance {
-            let entries = Rc::unwrap_or_clone(finance.entries);
-            let book = Rc::unwrap_or_clone(finance.book);
-            let rates = Rc::unwrap_or_clone(finance.rates);
-            let budget = finance.budget;
-            let periods = Periods::new(selection, self.today, self.week_start);
-            let current = periods.current;
-            let previous = periods.previous;
-            let lang = self.lang;
-            summary.finance = Some(
-                nsh_core::prelude::blocking(move || {
-                    FinanceSnapshot {
-                        entries: Rc::new(entries),
-                        book: Rc::new(book),
-                        rates: Rc::new(rates),
-                        budget,
-                    }
-                    .summary(selection, current, previous, lang)
-                })
-                .await
-                .map_err(|error| error.to_string())?,
-            );
-        }
-        Ok(summary)
+        nsh_core::prelude::blocking(move || self.summary(selection))
+            .await
+            .map_err(|error| error.to_string())
     }
 
     pub(super) fn finance_detail(
@@ -987,9 +962,9 @@ mod tests {
             reading: None,
             finance_details: true,
             finance: Some(FinanceSnapshot {
-                entries: Rc::new(entries),
-                book: Rc::default(),
-                rates: Rc::default(),
+                entries: Arc::new(entries),
+                book: Arc::default(),
+                rates: Arc::default(),
                 budget: Some(300_000),
             }),
             health: Some(HealthSnapshot {
@@ -1231,9 +1206,9 @@ mod tests {
             reading: None,
             finance_details: true,
             finance: Some(FinanceSnapshot {
-                entries: Rc::new(entries),
-                book: Rc::default(),
-                rates: Rc::new(rates),
+                entries: Arc::new(entries),
+                book: Arc::default(),
+                rates: Arc::new(rates),
                 budget: None,
             }),
             health: None,
@@ -1459,7 +1434,7 @@ mod tests {
 
         // A new immutable snapshot of the current native rows invalidates an
         // old accepted identity after the owner removes the income transaction.
-        Rc::make_mut(&mut finance.entries).retain(|entry| entry.id != "split");
+        Arc::make_mut(&mut finance.entries).retain(|entry| entry.id != "split");
         assert!(!finance.target_available(
             selection,
             &periods,
@@ -1474,7 +1449,7 @@ mod tests {
 
         // With representable foreign income but no dated rate, attribution
         // exposes no partial rows and only the genuinely missing-rate target.
-        finance.entries = Rc::new(vec![
+        finance.entries = Arc::new(vec![
             journal::receive(entry("foreign", "2026-12-01"), &usd_cash, &usd_salary, 300).unwrap(),
         ]);
         assert!(finance.target_available(
@@ -1498,13 +1473,13 @@ mod tests {
             finance.detail_rows(selection, &periods, Kind::Investment, Lang::En),
             (Status::MissingRates, Vec::new())
         );
-        finance.rates = Rc::new(vec![FxRate {
+        finance.rates = Arc::new(vec![FxRate {
             currency: Currency::USD,
             day: day("2026-11-30").0,
             rate: 7_000_000,
             source: "manual".into(),
         }]);
-        Rc::make_mut(&mut finance.entries)
+        Arc::make_mut(&mut finance.entries)
             .push(journal::opening(entry("opening", "2026-12-02"), &usd_cash, 100).unwrap());
         let (status, rows) = finance.detail_rows(selection, &periods, Kind::Openings, Lang::En);
         assert_eq!(status, Status::Complete);

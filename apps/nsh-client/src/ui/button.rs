@@ -14,7 +14,7 @@ use super::{
     Lift, Typo,
     feedback::spinner,
     icons::{Icon, icon},
-    material::{Glass, glass, glass_control},
+    material::{Glass, glass, glass_control_face},
     theme::{Type, color, material, motion, shadow, size},
 };
 
@@ -82,7 +82,7 @@ impl Variant {
                 .gradient_from(color::ACTION_SHEEN)
                 .gradient_to(color::ACTION)
                 .lift(&shadow::ACTION),
-            Variant::Secondary | Variant::Tonal => glass_control(element),
+            Variant::Secondary | Variant::Tonal => glass_control_face(element),
             Variant::Glass => element.backdrop_blur(px(18.0)),
             Variant::Dock => glass(element, Glass::DockAction),
             _ => element,

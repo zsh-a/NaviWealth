@@ -77,6 +77,11 @@ pub fn load() -> Result<(), String> {
     Ok(())
 }
 
+/// Read a narrow draft projection without copying unsent input or transcripts.
+pub(crate) fn project<T>(f: impl FnOnce(&[Draft]) -> T) -> T {
+    state().with(|s| f(&s.0))
+}
+
 pub fn all() -> Vec<Draft> {
     state().with(|s| s.0.clone())
 }

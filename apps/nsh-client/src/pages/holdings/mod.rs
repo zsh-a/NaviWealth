@@ -66,11 +66,15 @@ fn quote_caption(
 }
 
 pub(super) fn kind_label(kind: Kind) -> &'static str {
+    kind_label_for(kind, s())
+}
+
+pub(super) fn kind_label_for(kind: Kind, strings: &crate::i18n::Strings) -> &'static str {
     match kind {
-        Kind::Opening => s().opening_holding,
-        Kind::Buy => s().buy,
-        Kind::Sell => s().sell,
-        Kind::Dividend => s().dividend,
+        Kind::Opening => strings.opening_holding,
+        Kind::Buy => strings.buy,
+        Kind::Sell => strings.sell,
+        Kind::Dividend => strings.dividend,
     }
 }
 pub(super) fn failure(error: &holdings::Error) -> &'static str {
@@ -158,10 +162,7 @@ pub(crate) fn holding_page_with_receipt(id: &str, initial_trade: Option<String>)
         .header_visible(false)
         .status_bar(super::parts::status_bar)
         .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
+            crate::ui::surface::viewport()
                 .child(super::parts::top_bar(
                     move || title().into(),
                     nav::pop,
@@ -622,13 +623,7 @@ pub(crate) fn holding_task_page(id: &str, task: &crate::nav::HoldingTask) -> Nav
         .title(title)
         .header_visible(false)
         .status_bar(super::parts::status_bar)
-        .child(
-            view()
-                .flex_1()
-                .bg(color::CANVAS)
-                .child(crate::ui::surface::light_field())
-                .child(content),
-        )
+        .child(crate::ui::surface::viewport().child(content))
 }
 
 #[cfg(feature = "extensions")]

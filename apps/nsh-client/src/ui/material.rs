@@ -1,6 +1,6 @@
 //! One optical material system: a translucent face, a reflected edge, and
-//! depth appropriate to the surface. Every glass face requests live backdrop
-//! sampling; the optical tint and elevation vary by material role.
+//! depth appropriate to the surface. Share live backdrop sampling wherever
+//! faces see the same background; sample locally only over overlapping content.
 
 use nsh_core::{platform::Os, prelude::*};
 
@@ -39,26 +39,41 @@ fn tint<E: Styled>(element: E, level: Level) -> E {
         .gradient_to_position(percentage(0.46))
 }
 
-/// All optical roles use the same live sampling path on Android and other
-/// hosts. The native compositor owns actual backdrop support.
-fn optical<E: Styled>(element: E, level: Level, radius: f32, saturation: f32) -> E {
-    tint(element, level)
+fn sample<E: Styled>(element: E, radius: f32, saturation: f32) -> E {
+    element
         .backdrop_blur(px(radius))
         .backdrop_saturate(saturation)
 }
 
+/// One backdrop for a scroll viewport whose cards all see the same light
+/// field. The faces drawn above it do not recursively sample one another.
+/// Keep it behind foreground content, never around or inside a card.
+pub(super) fn shared_backdrop() -> View {
+    sample(
+        view()
+            .absolute()
+            .inset_0()
+            .bg(AdaptiveColor::TRANSPARENT)
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true),
+        material::GLASS_BLUR,
+        2.0,
+    )
+}
+
 /// Level 1: a coherent group of content, not a wrapper for every row.
-pub fn glass_card<E: Styled>(element: E) -> E {
-    optical(element, Level::Content, material::GLASS_BLUR, 2.0)
+/// In-flow cards share the containing viewport or sheet's live sample.
+pub fn glass_card_face<E: Styled>(element: E) -> E {
+    tint(element, Level::Content)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
         .shadow(shadow::GLASS_1)
         .dark(|s| s.shadow(shadow::GLASS_1_DARK))
 }
 
-/// Level 1 detail: icons, chips and toolbar controls use local live blur.
-pub fn glass_control<E: Styled>(element: E) -> E {
-    optical(element, Level::Content, material::GLASS_BLUR, 2.0)
+/// A control inside a glass plane inherits its live backdrop sampling.
+pub fn glass_control_face<E: Styled>(element: E) -> E {
+    tint(element, Level::Content)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
         .shadow(shadow::GLASS_CONTROL)
@@ -67,17 +82,21 @@ pub fn glass_control<E: Styled>(element: E) -> E {
 
 /// Level 2: floating local-window surfaces.
 pub fn glass_float<E: Styled>(element: E) -> E {
-    optical(element, Level::Floating, material::GLASS_BLUR, 2.0)
+    sample(glass_float_face(element), material::GLASS_BLUR, 2.0)
+}
+
+/// Floating finish over a backdrop already sampled by the host.
+pub fn glass_float_face<E: Styled>(element: E) -> E {
+    tint(element, Level::Floating)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
         .shadow(shadow::GLASS_2)
         .dark(|s| s.shadow(shadow::GLASS_2_DARK))
 }
 
-/// Sticky headings have more tint than a content card to keep the text over
-/// moving rows legible, but do not introduce a second layer of elevation.
-pub fn page_header<E: Styled>(element: E) -> E {
-    optical(element, Level::Floating, material::GLASS_BLUR, 2.0)
+/// A fixed header over a shared backdrop rather than its own sample.
+pub fn page_header_face<E: Styled>(element: E) -> E {
+    tint(element, Level::Floating)
         .border_b(px(0.5))
         .border_color(color::GLASS_RIM)
 }
@@ -96,20 +115,22 @@ pub fn date_band<E: Styled>(element: E) -> E {
         .border_color(color::LINE)
 }
 
-/// The bottom feather fades the real blurred backdrop into the light field.
+/// The dock and lens share this live sample of the scrolling content.
+/// Feather the sample into the light field above the dock.
 pub fn dock_feather<E: Styled>(element: E) -> E {
     element
         .bg_linear_to_t()
         .gradient_from(color::CANVAS.opacity(0.50))
         .gradient_via(color::CANVAS.opacity(0.25))
         .gradient_to(color::CANVAS.opacity(0.0))
-        .backdrop_blur(px(18.0))
-        .backdrop_saturate(1.4)
+        .backdrop_blur(px(material::GLASS_BLUR))
+        .backdrop_saturate(2.0)
         .mask_linear(
             deg(0.0),
             [
                 (black(), percentage(0.0)),
-                (black(), percentage(0.52)),
+                // Keep the complete dock row inside the sampled region.
+                (black(), percentage(0.80)),
                 (transparent_black(), percentage(1.0)),
             ],
         )
@@ -134,7 +155,7 @@ pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
         Glass::Sheet if os() == Os::Android => dialog_finish(element),
         Glass::Sheet => glass_float(element),
         Glass::Dock | Glass::DockAction => {
-            let element = optical(element, Level::Floating, material::GLASS_BLUR, 2.0)
+            let element = tint(element, Level::Floating)
                 .border(px(material::EDGE))
                 .border_color(color::GLASS_EDGE)
                 .shadow(shadow::GLASS_2)

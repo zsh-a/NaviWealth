@@ -15,7 +15,7 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
         .items_center()
         .gap_3()
         .child(
-            crate::ui::material::glass_card(
+            crate::ui::material::glass_card_face(
                 view()
                     .w(px(48.0))
                     .h(px(48.0))
@@ -66,7 +66,7 @@ pub fn action(
         .gap_2()
         .rounded(px(18.0))
         .active(|s| s.opacity(0.75))
-        .style_with(crate::ui::material::glass_card);
+        .style_with(crate::ui::material::glass_card_face);
     let button = if primary {
         button.bg(color::ACCENT_SOFT.opacity(0.7))
     } else {

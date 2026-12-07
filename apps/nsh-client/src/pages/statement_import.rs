@@ -32,7 +32,7 @@ use navi_finance::{
 };
 use nsh_base::{checkbox, nav_page};
 use nsh_core::{Haptic, element::NavPage, prelude::*};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
 
 #[derive(Clone, PartialEq)]
 enum Panel {
@@ -62,7 +62,7 @@ impl ReviewFilter {
 
 #[derive(Clone, PartialEq)]
 struct Confirmation {
-    draft: Draft,
+    draft: Rc<Draft>,
     summary: Summary,
     outside_filter: usize,
 }
@@ -123,8 +123,7 @@ pub fn statement_import_page() -> NavPage {
         .title(|| SharedString::from(tr::title()))
         .header_visible(false)
         .status_bar(status_bar)
-        .child(view().flex_1().bg(color::CANVAS)
-            .child(crate::ui::surface::light_field())
+        .child(crate::ui::surface::viewport()
             .child(top_bar(|| tr::title().into(), nav::pop, None))
             .child(scroll().flex_1().min_h(px(0.0)).keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                 .child(view().px(px(space::GUTTER)).pt_3().pb_6().gap_4()
@@ -159,7 +158,7 @@ pub fn statement_import_page() -> NavPage {
                         });
                     };
                     view().flex_shrink(0.0).px(px(space::GUTTER)).pt_2().pb_safe_area_plus(px(12.0))
-                        .child(crate::ui::material::glass_float(view().rounded(px(radius::CARD)).p_3().gap_2())
+                        .child(crate::ui::material::glass_float_face(view().rounded(px(radius::CARD)).p_3().gap_2())
                             .test_id("import-summary")
                             .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::INK))
                             .child(summary_lines(&summary))
@@ -491,7 +490,7 @@ fn row_amount(c: &Candidate) -> String {
 }
 
 fn review_body(
-    draft: Draft,
+    draft: Rc<Draft>,
     filter: Signal<ReviewFilter>,
     shown: Signal<usize>,
     shown_issues: Signal<usize>,
@@ -687,7 +686,7 @@ fn review_body(
     let mut list = view();
     let mut has_rows = false;
     for (i, c) in rows
-        .into_iter()
+        .iter()
         .enumerate()
         .filter(|(_, c)| current_filter.matches(c.status))
         .take(shown.get())
@@ -696,7 +695,14 @@ fn review_body(
             list = list.child(hairline(0.0));
         }
         has_rows = true;
-        list = list.child(review_row(i, c, &draft, provider, open_panel, error));
+        list = list.child(review_row(
+            i,
+            c.clone(),
+            &draft,
+            provider,
+            open_panel,
+            error,
+        ));
     }
     if row_count > shown.get() {
         list = list.child(
@@ -706,7 +712,7 @@ fn review_body(
         );
     }
     if show_issues {
-        for issue in report.issues.into_iter().take(shown_issues.get()) {
+        for issue in report.issues.iter().take(shown_issues.get()) {
             if has_rows {
                 list = list.child(hairline(0.0));
             }
@@ -983,7 +989,7 @@ fn edit_panel(
     let Some(report) = data::report() else {
         return view();
     };
-    let provider = report.provider;
+    let provider = report.provider.clone();
     let mut body = view().gap_3();
     let mut accounts: Vec<_> = crate::ui::account_purpose::daily_accounts()
         .into_iter()

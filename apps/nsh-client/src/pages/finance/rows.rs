@@ -101,13 +101,22 @@ pub(crate) fn category_label_for(
 }
 
 pub(crate) fn transaction_title(t: &Transaction) -> String {
+    transaction_title_for(t, &finance::holdings_snapshot(), s())
+}
+
+/// Same title projection for immutable background queries and native rows.
+pub(crate) fn transaction_title_for(
+    t: &Transaction,
+    book: &navi_finance::holdings::Book,
+    strings: &crate::i18n::Strings,
+) -> String {
     if let Source::Investment { trade_id } = &t.source {
-        let label = finance::holdings()
+        let label = book
             .trades
             .iter()
             .find(|t| t.id == *trade_id)
-            .map(|t| crate::pages::holdings::kind_label(t.kind))
-            .unwrap_or(s().record_trade);
+            .map(|t| crate::pages::holdings::kind_label_for(t.kind, strings))
+            .unwrap_or(strings.record_trade);
         return format!("{label} · {}", t.payee);
     }
     let parsed = parts(t);
@@ -116,14 +125,14 @@ pub(crate) fn transaction_title(t: &Transaction) -> String {
             .as_ref()
             .map(|p| {
                 if p.0 == Kind::Transfer {
-                    s().transfer.to_owned()
+                    strings.transfer.to_owned()
                 } else {
-                    category_label(&p.2)
+                    category_label_for(&p.2, strings.lang)
                 }
             })
             .unwrap_or_else(|| {
-                crate::pages::assets::balance_title(t)
-                    .unwrap_or(s().transactions)
+                crate::pages::assets::balance_title_for(t, strings)
+                    .unwrap_or(strings.transactions)
                     .to_owned()
             })
     } else {

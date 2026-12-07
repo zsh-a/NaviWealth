@@ -1,6 +1,7 @@
 import { NativePages } from "naviwealth/native";
 import type { Accessor } from "nsh";
 import { cleanup, effect, signal, untracked } from "nsh";
+import { LatestRead, QueryCache } from "./query-queue";
 
 export type PageScope = NaviExtension.Scope;
 export type PageQuery = NaviExtension.Query;
@@ -13,15 +14,9 @@ export interface NativePageProps {
   granted: NaviExtension.Permission[];
 }
 
-interface CachedQuery {
-  revision: string;
-  result: Promise<unknown>;
-}
-
 // Shared data cache, keyed by the exact native resource and its source revision.
 // The page's own signals and component instances live in NSH, not in this cache.
-const cache = new Map<string, CachedQuery>();
-const MAX_CACHED_QUERIES = 64;
+const cache = new QueryCache();
 
 function read(
   extension: string,
@@ -30,27 +25,12 @@ function read(
   revision: string,
   force: boolean,
 ) {
-  const key = JSON.stringify([extension, scope, query]);
-  const cached = cache.get(key);
-  if (!force && cached?.revision === revision) {
-    return cached.result;
-  }
-  const result = NativePages.query(extension, scope, query);
-  const entry = { revision, result };
-  cache.delete(key);
-  cache.set(key, entry);
-  if (cache.size > MAX_CACHED_QUERIES) {
-    const first = cache.keys().next().value;
-    if (first !== undefined) {
-      cache.delete(first);
-    }
-  }
-  void result.catch(() => {
-    if (cache.get(key) === entry) {
-      cache.delete(key);
-    }
-  });
-  return result;
+  return cache.read(
+    JSON.stringify([extension, scope, query]),
+    revision,
+    () => NativePages.query(extension, scope, query),
+    force,
+  );
 }
 
 export interface QueryResource<T> {
@@ -69,17 +49,20 @@ export function useQuery<T>(
   const data = signal<T>();
   const loading = signal(false);
   const error = signal<string | null>(null);
+  const connectionError = signal<string | null>(null);
   const retry = signal(0);
   const source = signal<{ scopeKey: string; revision: Accessor<string> } | null>(null);
+  const queue = new LatestRead();
   let disposed = false;
   let subscription = 0;
-  let request = 0;
   let previousKey: string | undefined;
-  let previousRetry = 0;
+  let forcedRetry = 0;
+  let applied: string | undefined;
+  let scheduled: string | undefined;
   cleanup(() => {
     disposed = true;
     subscription++;
-    request++;
+    queue.cancel();
   });
   // Acquire the native dependency accessor once per scope; the revision is cheap
   // and subscriptions stay mounted when a page is temporarily covered.
@@ -87,8 +70,12 @@ export function useQuery<T>(
     const current = scope();
     retry();
     const scopeKey = JSON.stringify(current);
+    if (untracked(source)?.scopeKey === scopeKey) {
+      return;
+    }
     const ticket = ++subscription;
     source.set(null);
+    connectionError.set(null);
     void NativePages.revision(extension, current).then(
       (revision) => {
         if (!disposed && ticket === subscription) {
@@ -97,7 +84,8 @@ export function useQuery<T>(
       },
       (problem: unknown) => {
         if (!disposed && ticket === subscription) {
-          error.set(String(problem));
+          connectionError.set(String(problem));
+          loading.set(false);
         }
       },
     );
@@ -108,39 +96,58 @@ export function useQuery<T>(
     const subscribed = source();
     const retryCount = retry();
     const visible = enabled();
-    const ticket = ++request;
+    const key = q ? JSON.stringify([current, q]) : undefined;
+    if (key !== previousKey) {
+      applied = undefined;
+      previousKey = key;
+      data.set(undefined);
+      error.set(null);
+    }
     if (!visible || !q || !subscribed || subscribed.scopeKey !== JSON.stringify(current)) {
-      loading.set(visible && !!q && !subscribed && !untracked(error));
+      queue.cancel();
+      scheduled = undefined;
+      loading.set(visible && !!q && !subscribed && !untracked(connectionError));
       return;
     }
     const revision = subscribed.revision();
-    const key = JSON.stringify([current, q]);
-    const force = retryCount !== previousRetry;
-    previousRetry = retryCount;
-    if (key !== previousKey) {
-      data.set(undefined);
+    const identity = JSON.stringify([key, revision, retryCount]);
+    if (identity === applied) {
+      queue.cancel();
+      scheduled = undefined;
+      loading.set(false);
+      return;
     }
-    previousKey = key;
+    if (identity === scheduled) {
+      return;
+    }
+    scheduled = identity;
     error.set(null);
     loading.set(true);
-    void read(extension, current, q, revision, force).then(
+    queue.submit(
+      () => {
+        const force = retryCount !== forcedRetry;
+        forcedRetry = retryCount;
+        return read(extension, current, q, revision, force);
+      },
       (value) => {
-        if (disposed || ticket !== request) {
-          return;
-        }
+        scheduled = undefined;
+        applied = identity;
         data.set(value as T);
         loading.set(false);
       },
       (problem: unknown) => {
-        if (disposed || ticket !== request) {
-          return;
-        }
+        scheduled = undefined;
         error.set(String(problem));
         loading.set(false);
       },
     );
   });
-  return { data, loading, error, retry: () => retry.set(untracked(retry) + 1) };
+  return {
+    data,
+    loading,
+    error: () => connectionError() ?? error(),
+    retry: () => retry.set(untracked(retry) + 1),
+  };
 }
 
 export async function command(

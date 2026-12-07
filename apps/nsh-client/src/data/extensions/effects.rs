@@ -26,7 +26,7 @@ pub(crate) use records::record_photo;
 mod review_summary;
 mod snapshots;
 mod today;
-pub(super) use records::{RecordSnapshot, snapshot as record_snapshot};
+pub(super) use records::RecordSnapshot;
 pub(super) use review_summary::ReviewSnapshot;
 #[cfg(test)]
 pub(super) use review_summary::snapshot as review_snapshot;
@@ -379,6 +379,27 @@ pub(super) async fn native_query(
     inputs: &Inputs,
     private: Option<&PrivateDatabase>,
 ) -> Result<Value, String> {
+    if let Query::AccountDetail {
+        id,
+        transactions,
+        checks,
+    } = request
+    {
+        return serde_json::to_value(account_detail::native_query(id, transactions, checks).await?)
+            .map_err(|error| error.to_string());
+    }
+    if let Query::HoldingDetail {
+        id,
+        period,
+        trades,
+        prices,
+    } = request
+    {
+        return serde_json::to_value(
+            holding_detail::native_query(id, *period, trades, prices).await?,
+        )
+        .map_err(|error| error.to_string());
+    }
     if let Query::PortfolioHistory { from, to } = request {
         return serde_json::to_value(portfolio::native_history(from, to).await?)
             .map_err(|error| error.to_string());
@@ -409,13 +430,55 @@ pub(super) async fn native_query(
         )
         .map_err(|error| error.to_string());
     }
-    let records = match request {
+    if matches!(
+        request,
         Query::Records { .. }
-        | Query::Record { .. }
-        | Query::RecordDays { .. }
-        | Query::PendingDrafts { .. } => record_snapshot(manifest, &inputs.scope),
-        _ => None,
-    };
+            | Query::Record { .. }
+            | Query::RecordDays { .. }
+            | Query::PendingDrafts { .. }
+    ) {
+        let snapshot = records::snapshot_for(manifest, &inputs.scope, Some(request))
+            .ok_or("record snapshot not available")?;
+        return records::native_query(snapshot, request.clone()).await;
+    }
+    if let Query::ReviewFinanceDetail {
+        selection,
+        kind,
+        page,
+    } = request
+    {
+        let snapshot = review.ok_or("review snapshot not available")?;
+        let (selection, kind, page) = (*selection, *kind, *page);
+        return nsh_core::prelude::blocking(move || {
+            serde_json::to_value(snapshot.finance_detail(selection, kind, &page)?)
+                .map_err(|error| error.to_string())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    if let Query::PortfolioAllocation {
+        dimension,
+        key,
+        page,
+    } = request
+    {
+        return serde_json::to_value(
+            portfolio::native_allocation(*dimension, key.as_deref(), page).await?,
+        )
+        .map_err(|error| error.to_string());
+    }
+    if let Query::AssetHistory { period, page, gaps } = request {
+        return serde_json::to_value(
+            asset_history::native_history(&inputs.scope, *period, page, gaps).await?,
+        )
+        .map_err(|error| error.to_string());
+    }
+    if let Query::AssetHistoryBreakdown { period, end, page } = request {
+        return serde_json::to_value(
+            asset_history::native_breakdown(&inputs.scope, *period, end, page).await?,
+        )
+        .map_err(|error| error.to_string());
+    }
     let today = matches!(request, Query::TodaySummary {}).then(today_snapshot);
     query(
         request,
@@ -426,7 +489,7 @@ pub(super) async fn native_query(
         &[],
         QuerySnapshots {
             review: review.as_ref(),
-            records: records.as_ref(),
+            records: None,
             today: today.as_ref(),
         },
     )

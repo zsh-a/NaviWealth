@@ -1,12 +1,12 @@
 //! One selected, exact native cash or liability identity. Archived accounts
 //! are readable even with a zero balance; activity is never taken from a
 //! different account or reconstructed from a model result.
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
     data::{clock, finance},
     nav::{self, AccountTask, Route},
-    pages::{assets::account_data, finance::transaction_title, record_actions},
+    pages::{assets::account_data, finance::rows::transaction_title_for, record_actions},
 };
 use jiff::civil::Date;
 use navi_extensions::{
@@ -15,6 +15,8 @@ use navi_extensions::{
 };
 use navi_finance::{
     account::{Account, AccountPurpose},
+    currency::FxRate,
+    holdings::Book,
     journal::Transaction,
     repository::{BalanceCheck, opening},
 };
@@ -81,16 +83,72 @@ fn can_backfill(
     !archived && opening::latest_day(account, entries, checks, day).is_some()
 }
 
+struct AccountInputs {
+    account: Account,
+    day: Date,
+    entries: Arc<Vec<Transaction>>,
+    checks: Arc<Vec<BalanceCheck>>,
+    rates: Arc<Vec<FxRate>>,
+    book: Arc<Book>,
+    lang: crate::domain::recognition::Lang,
+    archived: bool,
+    purpose: Option<AccountPurpose>,
+}
+
+impl AccountInputs {
+    fn capture(id: &str) -> Result<Self, String> {
+        let account = resolve(id)?;
+        Ok(Self {
+            day: clock::today().0,
+            entries: finance::transactions_snapshot(),
+            checks: finance::checks_snapshot(),
+            rates: finance::rates_snapshot(),
+            book: finance::holdings_snapshot(),
+            lang: crate::i18n::s().lang,
+            archived: finance::archived_accounts().contains(&account),
+            purpose: finance::account_purpose(&account),
+            account,
+        })
+    }
+}
+
 pub(super) fn query(
     id: &str,
     tx_page: &PageRequest,
     check_page: &PageRequest,
 ) -> Result<AccountDetailResult, String> {
-    let account = resolve(id)?;
-    let day = clock::today().0;
-    let entries = finance::transactions_snapshot();
-    let checks = finance::checks_snapshot();
-    let archived = finance::archived_accounts().contains(&account);
+    project(AccountInputs::capture(id)?, tx_page, check_page)
+}
+
+pub(super) async fn native_query(
+    id: &str,
+    tx_page: &PageRequest,
+    check_page: &PageRequest,
+) -> Result<AccountDetailResult, String> {
+    let data = AccountInputs::capture(id)?;
+    let (tx_page, check_page) = (*tx_page, *check_page);
+    nsh_core::prelude::blocking(move || project(data, &tx_page, &check_page))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+fn project(
+    data: AccountInputs,
+    tx_page: &PageRequest,
+    check_page: &PageRequest,
+) -> Result<AccountDetailResult, String> {
+    let AccountInputs {
+        account,
+        day,
+        entries,
+        checks,
+        rates,
+        book,
+        lang,
+        archived,
+        purpose: account_purpose,
+    } = data;
+    let strings = crate::i18n::strings(lang);
     let observation = account_data::observation(&account, &entries, &checks, day)?;
     let transactions = project_page(
         tx_page,
@@ -105,7 +163,7 @@ pub(super) fn query(
                     entry.at.minute(),
                     entry.at.second()
                 ),
-                title: excerpt(&transaction_title(entry), 160),
+                title: excerpt(&transaction_title_for(entry, &book, strings), 160),
                 note: excerpt(&entry.note, 280),
                 minor: account_data::amount(entry, &account)?.to_string(),
             })
@@ -152,10 +210,10 @@ pub(super) fn query(
             archived,
             observation.balance,
             observation.checked_day,
-            &finance::rates_snapshot(),
+            &rates,
             day,
         ),
-        purpose: finance::account_purpose(&account).map(purpose),
+        purpose: account_purpose.map(purpose),
         opening: observation.opening.map(|(day, minor)| AccountOpening {
             day: day.to_string(),
             minor: minor.to_string(),
