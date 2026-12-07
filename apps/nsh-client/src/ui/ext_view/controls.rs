@@ -17,6 +17,7 @@ use crate::{
     },
 };
 
+#[derive(Clone)]
 pub(super) struct Mount {
     pub id: String,
     pub slot: Slot,

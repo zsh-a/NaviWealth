@@ -16,6 +16,7 @@ mod charts;
 mod controls;
 mod events;
 mod foreground;
+mod layout;
 pub(crate) use foreground::review_open as foreground_review_open;
 mod hooks;
 pub(crate) use events::request_event_delete;
@@ -67,13 +68,6 @@ pub fn mounted_slot(
     let only_id = only.clone();
     let active = move || {
         let scope = active_scope();
-        if matches!(
-            scope,
-            Scope::Settings | Scope::Page | Scope::Feature { .. } | Scope::Tab { .. }
-        ) && crate::pages::record_actions::overlay_open()
-        {
-            return false;
-        }
         match scope {
         Scope::Account { .. } => false,
         Scope::Holding { id } => {
@@ -152,7 +146,9 @@ fn tracked_slot(
     )
     .then(|| {
         let active = active.clone();
-        action_owner(scope.clone(), move || active())
+        action_owner(scope.clone(), move || {
+            active() && !crate::pages::record_actions::overlay_open()
+        })
     });
     let lease = extensions::MountedSlot::new(scope.clone(), move || active());
     let release = lease.clone();
@@ -196,7 +192,8 @@ fn render_slot(
             })
             .map(|(id, name, node)| {
                 let ticket = snapshot_owner
-                    .is_some()
+                    .as_ref()
+                    .is_some_and(|owner| owner.visible(&context))
                     .then(|| extensions::accepted_ticket(&id, slot, &context))
                     .flatten();
                 let page = (!matches!(
@@ -222,6 +219,12 @@ fn render_slot(
     });
     dynamic(move || {
         let (context, frames, status) = snapshot.get();
+        let show_foreground = matches!(
+            context,
+            Scope::Tab {
+                tab: navi_extensions::PageTab::Today
+            }
+        );
         let mut elements = frames
             .into_iter()
             .map(|(id, name, node, ticket, page)| {
@@ -233,7 +236,16 @@ fn render_slot(
                     action_owner: owner.clone(),
                 });
                 catch_error(
-                    move || frame(name.clone(), &node, mount.as_ref(), page.clone()),
+                    move || {
+                        frame(
+                            slot,
+                            show_foreground,
+                            name.clone(),
+                            &node,
+                            mount.as_ref(),
+                            page.clone(),
+                        )
+                    },
                     |_, _| (),
                 )
             })
@@ -288,6 +300,10 @@ fn render_slot(
         }
         elements
     })
+}
+
+pub(crate) fn foreground_host() -> AnyElement {
+    foreground::host()
 }
 
 pub(crate) fn foreground_cards() -> AnyElement {
@@ -359,11 +375,32 @@ fn suggestion_cards() -> AnyElement {
 }
 
 fn frame(
+    slot: Slot,
+    show_foreground: bool,
     name: String,
     node: &Node,
     mount: Option<&controls::Mount>,
     page: Option<String>,
 ) -> AnyElement {
+    if slot == Slot::ExtensionPage {
+        if let Node::Page {
+            title,
+            subtitle,
+            toolbar,
+            children,
+        } = node
+        {
+            return layout::page(
+                title,
+                subtitle.as_deref(),
+                toolbar,
+                children,
+                mount,
+                show_foreground,
+            );
+        }
+        return render_inner(node, mount);
+    }
     card()
         .p(px(space::GUTTER))
         .gap_2()
@@ -575,6 +612,53 @@ fn asset_contributions(
 
 fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
     match node {
+        Node::Page {
+            title,
+            subtitle,
+            toolbar,
+            children,
+        } => layout::page(title, subtitle.as_deref(), toolbar, children, mount, false),
+        Node::Row { children } => layout::row(children, mount),
+        Node::Section { title, children } => layout::section(title.as_deref(), children, mount),
+        Node::Surface { children } => layout::surface_view(children, mount),
+        Node::Figure {
+            label,
+            value,
+            scale,
+            caption,
+        } => layout::figure(label, value, caption.as_deref(), *scale),
+        Node::ActionRow {
+            label,
+            subtitle,
+            value,
+            time,
+            action,
+            icon,
+            ..
+        } => layout::action_row(
+            label,
+            subtitle.as_deref(),
+            value.as_deref(),
+            time.as_deref(),
+            action,
+            *icon,
+            mount,
+        ),
+        Node::ActionButton {
+            label,
+            action,
+            variant,
+            icon,
+            ..
+        } => layout::action_button(label, action, *variant, *icon, mount),
+        Node::Segments { label, options } => layout::segments(label.as_deref(), options, mount),
+        Node::Timeline { children } => layout::timeline(children, mount),
+        Node::TimelineDay {
+            title,
+            subtitle,
+            children,
+        } => layout::timeline_day(title, subtitle.as_deref(), children, mount),
+        Node::Ribbon { items } => layout::ribbon(items),
         Node::Card { title, children } => view()
             .gap_2()
             .child(
@@ -758,6 +842,7 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             reference,
             connect_observed,
             inspect,
+            compact,
             ..
         } => charts::sparkline(charts::Sparkline {
             label,
@@ -766,6 +851,7 @@ fn render_inner(node: &Node, mount: Option<&controls::Mount>) -> AnyElement {
             reference: reference.as_ref(),
             connect_observed: *connect_observed,
             inspect: *inspect,
+            compact: *compact,
         }),
         Node::CalendarHeatmap {
             label,

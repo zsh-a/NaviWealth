@@ -64,8 +64,8 @@ fn extensions(app: &mut Headless) -> Result<(), String> {
 fn open_import(app: &mut Headless, payee: &str, amount: &str) -> Result<(), String> {
     pick(app, "new.csv", csv(payee, amount).as_bytes());
     app.press_ready("label:Records")?;
-    app.wait_for("text:导入账单")?;
-    app.press_ready("text:导入账单")?;
+    app.wait_for("id:extension-action-statement-import")?;
+    app.press_ready("id:extension-action-statement-import")?;
     app.wait_for("Choose statement file")?;
     app.press_ready("Choose statement file")?;
     app.wait_for("text:/^new.csv · /")?;
@@ -257,8 +257,8 @@ fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Res
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Records")?;
-    app.wait_for("text:导入账单")?;
-    app.press_ready("text:导入账单")?;
+    app.wait_for("id:extension-action-statement-import")?;
+    app.press_ready("id:extension-action-statement-import")?;
     app.wait_for("label:Review Fresh Market")?;
     assert_eq!(store::active(&db).unwrap().unwrap(), draft);
     commit(&mut app)?;

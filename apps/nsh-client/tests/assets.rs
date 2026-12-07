@@ -427,7 +427,7 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
 
-    // One single asset account does not show a noisy 100% allocation ribbon.
+    // A single account still has an accurate distribution legend.
     let bank = Account::new_in(AccountKind::Assets, "CMB", Currency::CNY).unwrap();
     repository::create_account(&db, &bank).unwrap();
     repository::set_account_purpose(&db, &bank, Some(AccountPurpose::Bank)).unwrap();
@@ -549,6 +549,10 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         None,
     );
     app.press_ready("label:Assets")?;
+    app.wait_for("text:40.0% · CNY 4,000.00")?;
+    action(&mut app, "overview-allocation-currency")?;
+    app.wait_for("text:60.0% · CNY 6,000.00")?;
+    action(&mut app, "overview-allocation-type")?;
     action(&mut app, "open-allocation")?;
     app.wait_for("text:CNY 10,000.00")?;
     app.wait_for("text:缺少 HKD 汇率，相关资产未计入分布。")?;

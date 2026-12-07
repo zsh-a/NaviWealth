@@ -46,7 +46,7 @@ fn open_review(ticket: u64) {
     }
 }
 
-pub(super) fn panel() -> AnyElement {
+pub(super) fn host() -> AnyElement {
     let selection = selected();
     effect(move || {
         if let Some(ticket) = selection.get().0
@@ -58,6 +58,10 @@ pub(super) fn panel() -> AnyElement {
     cleanup(move || {
         let _ = selection.try_set(Selection(None));
     });
+    retained(move || selection.get().0, review_sheet).into_element()
+}
+
+pub(super) fn panel() -> AnyElement {
     view()
         .gap_3()
         .child(dynamic(|| {
@@ -66,7 +70,6 @@ pub(super) fn panel() -> AnyElement {
                 .map(suggestion_card)
                 .collect::<Vec<_>>()
         }))
-        .child(retained(move || selection.get().0, review_sheet))
         .into_element()
 }
 

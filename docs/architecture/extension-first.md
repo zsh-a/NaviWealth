@@ -146,7 +146,13 @@ into the validated view tree using the pinned NSH compiler and pure JSON
 component factory. JSX is authoring syntax; it does not add a native
 component handle, arbitrary HTML, WebView, injected application runtime or an
 unbounded renderer to the sandbox. The current JSON view vocabulary is the wire
-foundation for this tree, not a second rendering system.
+foundation for this tree, not a second rendering system. Full-page providers
+compose a single `page` root with their own header and toolbar, flat sections,
+figures, action rows, segments, material surfaces, grouped sticky timelines
+and proportional ribbons. Contribution mounts retain their bounded card
+presentation; the renderer interprets the same semantic nodes using native
+components. Page actions, toolbar actions and selection actions share the
+same accepted-view payload and owner-lease validation.
 
 Use the host's typography, spacing, colors, light/dark theme, accessibility,
 touch targets, keyboard and focus behavior from the

@@ -141,8 +141,7 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
     app.press_ready("text:/^Read selected account details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("text:CNY 1,493.00")?;
-    app.scroll("text:账户", Points(400.0))?;
-    app.press_ready("Checking")?;
+    action(&mut app, "account-0")?;
     // A revoked scope cannot expose the old native details as a bypass.
     app.wait_for("id:provider-unavailable")?;
     app.press_ready("label:Back")?;
@@ -151,7 +150,7 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
     app.press_ready("text:/^Read selected account details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Checking")?;
-    app.press_ready("Checking")?;
+    action(&mut app, "account-0")?;
     app.wait_for("text:账户详情")?;
     app.wait_for("text:CNY 993.00")?;
     app.wait_for("text:Account contribution 资产:Checking")?;

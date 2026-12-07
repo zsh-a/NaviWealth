@@ -612,7 +612,15 @@ dark appearance.
 
 ## Components (`src/ui/`)
 
-V5 alignment (2026-12-06, matching the prototype's screens):
+V5 extension layout (2026-12-07): the full-page `page` root controls its
+header and toolbar; sections sit directly on the canvas, with material surfaces
+only for distinct content. The same native renderer in `src/ui/ext_view/layout.rs`
+provides display figures, adaptive columns, compact action rows, selection
+strips, sticky day groups and proportional ribbons. Contribution cards retain
+attribution; full feature pages do not add a provider-name frame. On large
+text, columns stack and long amounts reflow without changing their precision.
+
+V5 visual treatment:
 - **Material:** the light field is a set of elliptical radial lights per tab (the prototype's
   `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
   `GLASS_1_TOP`/`GLASS_1_BOTTOM` over a 40 pt blur, a 0.5 pt `GLASS_RIM`, a specular inset
@@ -621,9 +629,9 @@ V5 alignment (2026-12-06, matching the prototype's screens):
   levels use an opaque tint.
 - **Today:** the default Today provider presents dated summaries, pending drafts,
   intake and goal, money, body and device facts, contribution cards and today's records.
-- **Records:** the default Records provider owns the filters, calendar, complete day
-  totals and paged timeline. Pending drafts remain separate.
-- **Assets:** the default Assets provider owns net worth, allocation, grouped paged
+- **Records:** the default Records provider owns the collapsed filter controls, category selection, calendar, complete day
+  totals and paged sticky timeline. Pending drafts remain separate.
+- **Assets:** the default Assets provider owns net worth, 7/30/90-day history, allocation ribbon, grouped paged
   accounts, holdings and liabilities. Asset history and valuation maintenance have
   their own bundled providers.
 - **Record details:** money and meals share the root sheet hosts, with nearby
@@ -634,7 +642,8 @@ V5 alignment (2026-12-06, matching the prototype's screens):
   Delete; an older weight can be edited without creating a new record. Account and holding
   feature details are extension-owned, with native editing and receipt tasks.
 - **Review:** the default Review provider owns period and currency choices,
-  Finance, Body, Events, notes and reading routes. Native consent and confirmation
+  headline figures, inline AI reading and suggestions, Finance, Body, Events,
+  notes and reading detail routes. Native consent and confirmation
   stay independent of the rendering.
 
 V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow

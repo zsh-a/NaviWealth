@@ -77,6 +77,6 @@ jobs:
         run: |
           nsh check
           # File arguments keep NSH from running cargo test a second time.
-          for test in tests/*-mixed.test.ts; do
+          for test in tests/*-mixed.test.ts tests/extension-defaults-native.test.ts; do
             nsh test "$test"
           done

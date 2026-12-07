@@ -1,7 +1,7 @@
 {
   "id": "file-note-import",
   "name": "文件笔记导入",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": "2",
   "slots": [
     "extension-page"

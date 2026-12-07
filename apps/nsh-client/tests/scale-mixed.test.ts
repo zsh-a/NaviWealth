@@ -567,6 +567,7 @@ test("scale mixed: changing the model resets replacement confirmation for the ne
   await app.waitFor("Measurement saved");
   await home(app);
   await app.press("label:Settings");
+  await app.waitFor("Connections");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
   await app.press("Connect scale");
@@ -713,6 +714,7 @@ test("scale mixed: closing keeps a local draft and reopening does not reconnect"
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
   await app.press("label:Settings");
+  await app.waitFor("Connections");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
   await app.press("Connect scale");
@@ -734,6 +736,7 @@ test("scale mixed: replacing a same-day measurement requires a second explicit c
   await home(app);
   await app.waitFor("text:58.1 kg");
   await app.press("label:Settings");
+  await app.waitFor("Connections");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
   await app.press("Connect scale");
@@ -874,6 +877,7 @@ test("scale mixed: an unfinished draft offers a fresh session and rejects old no
   await app.waitFor("Reading body composition…");
   await home(app);
   await app.press("label:Settings");
+  await app.waitFor("Connections");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
   await app.press("Connect scale");
@@ -960,6 +964,7 @@ test("scale mixed: oversized malformed evidence removes the retained Rust previe
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
   await app.press("label:Settings");
+  await app.waitFor("Connections");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
   await app.press("Connect scale");
@@ -1040,6 +1045,7 @@ test("scale mixed: rejected profile after clock sync discards buffered readings 
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
   await app.press("label:Settings");
+  await app.waitFor("Connections");
   await app.scroll("Smart scale", 250);
   await app.press("text:Smart scale");
   await app.press("Connect scale");
@@ -1090,6 +1096,7 @@ test("scale mixed: opening measurement reconnects the saved scale without scanni
   );
   expect(relaunched.host.calls()).toEqual([]);
   await relaunched.press("label:Settings");
+  await relaunched.waitFor("Connections");
   await relaunched.scroll("Smart scale", 250);
   await relaunched.press("text:Smart scale");
   await relaunched.press("Connect scale");

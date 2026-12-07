@@ -183,7 +183,8 @@ pub fn home_page() -> NavPage {
                         )
                         .child(toast_host(|| dock_top_inset() + 12.0)),
                 )
-                .child(jump_sheet(sheets)),
+                .child(jump_sheet(sheets))
+                .child(crate::ui::ext_view::foreground_host()),
         )
 }
 
@@ -240,13 +241,20 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         data::extensions::{self, providers},
         ui::{Icon, Type, Typo, space, toolbar::ToolbarIcon},
     };
-    let provider = id
-        .as_deref()
-        .and_then(extensions::get)
-        .map(|ext| ext.manifest().name.clone())
-        .unwrap_or_default();
     let key = providers::ProviderKey::tab(page_tab);
     let manage_id = id.clone();
+    let header_id = id.clone();
+    let full_page = computed(move || {
+        header_id.as_deref().is_some_and(|id| {
+            extensions::scoped_views(
+                navi_extensions::Slot::ExtensionPage,
+                &navi_extensions::Scope::Tab { tab: page_tab },
+                Some(id),
+            )
+            .iter()
+            .any(|(_, _, node)| matches!(node, navi_extensions::View::Page { .. }))
+        })
+    });
     let list = element_ref();
     let seen = stored(untracked(|| nav::retap_count(tab)));
     effect(move || {
@@ -271,35 +279,35 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                 .pt_3()
                 .pb(move || px(dock_top_inset() + 28.0))
                 .gap_4()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_3()
-                        .child(
-                            view()
-                                .flex_1()
-                                .gap_1()
-                                .child(
-                                    text(move || tab_name(tab))
-                                        .typo(Type::LargeTitle)
-                                        .text_color(color::INK)
-                                        .role(AccessibilityRole::Header),
-                                )
-                                .children(id.as_ref().map(|_| {
-                                    text(provider).typo(Type::Subhead).text_color(color::MUTED)
-                                })),
-                        )
-                        .child(
-                            ToolbarIcon::new(Icon::Sliders, || s().settings.into())
-                                .on_press(|| nav::push(Route::Settings)),
-                        ),
-                )
+                .child(when(
+                    move || !full_page.get(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                text(move || tab_name(tab))
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .typo(Type::LargeTitle)
+                                    .text_color(color::INK)
+                                    .role(AccessibilityRole::Header),
+                            )
+                            .child(
+                                ToolbarIcon::new(Icon::Sliders, || s().settings.into())
+                                    .on_press(|| nav::push(Route::Settings)),
+                            )
+                    },
+                ))
                 .child(crate::ui::feedback::offline_notice())
-                .children((tab == Tab::Today).then(crate::ui::ext_view::foreground_cards))
+                .child(when(
+                    move || tab == Tab::Today && !full_page.get(),
+                    crate::ui::ext_view::foreground_cards,
+                ))
                 .child(dynamic(move || {
                     let Some(id) = &manage_id else {
-                        return view().into_element();
+                        return None;
                     };
                     if id != key.default_id()
                         || !extensions::get(id).is_some_and(|ext| {
@@ -308,19 +316,21 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                                 .any(|grant| !ext.granted.contains(grant))
                         })
                     {
-                        return view().into_element();
+                        return None;
                     }
                     let id = id.clone();
-                    crate::ui::Btn::secondary()
-                        .label(|| {
-                            crate::i18n::catalog::copy(
-                                "Review provider permissions",
-                                "检查提供者权限",
-                            )
-                            .into()
-                        })
-                        .on_press(move || nav::push(Route::ExtensionDetail(id.clone())))
-                        .into_element()
+                    Some(
+                        crate::ui::Btn::secondary()
+                            .label(|| {
+                                crate::i18n::catalog::copy(
+                                    "Review provider permissions",
+                                    "检查提供者权限",
+                                )
+                                .into()
+                            })
+                            .on_press(move || nav::push(Route::ExtensionDetail(id.clone())))
+                            .into_element(),
+                    )
                 }))
                 .child(match id {
                     Some(id) => crate::ui::ext_view::mounted_slot(

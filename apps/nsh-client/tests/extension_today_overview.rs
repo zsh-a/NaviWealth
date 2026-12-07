@@ -100,6 +100,7 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
         serde_json::from_str::<Value>(&storage.entries()["settings.v1"]).unwrap()["goal_kcal"],
         1800.0
     );
+    app.scroll("text:Garmin", nsh_core::geometry::Points(300.0))?;
     ready(&mut app, "garmin-settings")?;
     app.wait_for("text:Paste your Garmin key")?;
     app.press_ready("label:Back")?;
@@ -336,7 +337,7 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     // The Records provider independently authorizes Today's spending route
     // and preserves the invoking page on Back.
     ready(&mut app, "spending")?;
-    app.wait_for("text:记录日期")?;
+    app.wait_for("id:extension-action-all-days")?;
     app.wait_for("Expense today-7")?;
     assert!(!app.shows("Yesterday only"));
     assert!(!app.shows("Today's lunch"));
@@ -399,6 +400,10 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
             .amount,
         -1420
     );
+    app.scroll(
+        "id:extension-action-body",
+        nsh_core::geometry::Points(350.0),
+    )?;
     ready(&mut app, "body")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;

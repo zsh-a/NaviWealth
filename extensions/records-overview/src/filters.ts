@@ -76,6 +76,7 @@ export function readFilters(
     offset: 0,
     weightsOnly: kind === "body" && state["weights-only"] === true,
     focus: focus !== undefined,
+    filtersOpen: state["filters-open"] === true,
   };
   if (state["query-key"] === key(filters)) {
     filters.offset = offset(state.offset);

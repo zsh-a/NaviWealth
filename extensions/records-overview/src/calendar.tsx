@@ -16,7 +16,29 @@ export function CalendarPage({
   const values = index.days.map((day) => day.records);
   return (
     <stack>
-      <card title="日期记录数">
+      <section title="日期记录数">
+        <row>
+          {range.previous !== null && (
+            <action-button
+              variant="ghost"
+              label="上个月"
+              action="calendar-prev"
+              payload={{ day: range.previous }}
+            />
+          )}
+          <text text={range.from.slice(0, 7)} />
+          {range.next !== null && (
+            <action-button
+              variant="ghost"
+              label="下个月"
+              action="calendar-next"
+              payload={{ day: range.next }}
+            />
+          )}
+          {range.day !== range.today && (
+            <action-button variant="ghost" label="今天" action="calendar-today" />
+          )}
+        </row>
         <text text={`${range.from} — ${range.to}`} />
         <calendar-heatmap
           label="记录日历"
@@ -31,13 +53,6 @@ export function CalendarPage({
           }))}
         />
         <text text="显示所有正式记录；也可以查看没有记录的日期。" />
-        {range.previous !== null && (
-          <button label="上个月" action="calendar-prev" payload={{ day: range.previous }} />
-        )}
-        {range.next !== null && (
-          <button label="下个月" action="calendar-next" payload={{ day: range.next }} />
-        )}
-        {range.day !== range.today && <button label="今天" action="calendar-today" />}
         <control
           control={{
             key: "calendar-day",
@@ -47,9 +62,14 @@ export function CalendarPage({
             spec: { type: "date", min: range.earliest, max: range.today },
           }}
         />
-        <button label="查看所选日期" action="calendar-focus" payload={{ day: range.day }} />
-      </card>
-      <DraftPanel page={drafts} />
+        <action-button
+          variant="primary"
+          label="查看所选日期"
+          action="calendar-focus"
+          payload={{ day: range.day }}
+        />
+      </section>
+      {drafts.total > 0 && <DraftPanel page={drafts} />}
       {index.garmin && <GarminPanel status={index.garmin} from={range.from} to={range.to} />}
     </stack>
   );

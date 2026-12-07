@@ -415,12 +415,11 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.wait_for("Record lunch")?;
     app.wait_for("text:/.*(4,321|4321).*/")?;
     app.wait_for("咖啡")?;
-    app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
     app.press_ready("label:记录类型: 交易")?;
     app.wait_for("Ledger item 09")?;
     app.wait_for("text:共 9 条记录")?;
     app.wait_for("text:共 1 条待审核草稿")?;
-    app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
+    app.press_ready("id:extension-action-toggle-filters")?;
     app.type_ready("label:搜索记录", "Search note 09")?;
     app.press_ready("Save 搜索记录")?;
     app.wait_for("text:共 1 条记录")?;
@@ -479,8 +478,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.press_ready("Undo")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
     app.press_ready("label:Back")?;
-    app.wait_for("记录筛选")?;
-    app.scroll("text:记录筛选", nsh_core::geometry::Points(350.0))?;
+    app.wait_for("label:搜索记录")?;
     app.clear_ready("label:搜索记录")?;
     app.press_ready("Save 搜索记录")?;
     app.wait_for("text:共 9 条记录")?;
@@ -662,7 +660,6 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("id:extension-action-drafts-prev")?;
     app.press_ready("id:extension-action-drafts-prev")?;
     app.wait_for("id:extension-action-record-review-3")?;
-    app.scroll("text:记录筛选", Points(350.0))?;
     app.press_ready("label:记录类型: 身体")?;
     app.wait_for("text:共 3 条记录")?;
     app.wait_for("text:6789 步")?;
@@ -736,7 +733,8 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("Calendar expense")?;
     app.wait_for("text:净支出 CNY 4.50")?;
     app.press_ready("id:extension-action-all-days")?;
-    app.wait_for("text:记录筛选")?;
+    app.wait_for("id:extension-action-toggle-filters")?;
+    app.press_ready("id:extension-action-toggle-filters")?;
     app.wait_for("id:extension-action-period-30")?;
 
     app.press_ready("id:extension-action-statement-import")?;

@@ -140,8 +140,8 @@ fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<
     app.wait_for("text:/^Finish or discard the statement in review/")?;
     eventually_gone(&second);
     app.press_ready("label:Records")?;
-    app.wait_for("text:导入账单")?;
-    app.press_ready("text:导入账单")?;
+    app.wait_for("id:extension-action-statement-import")?;
+    app.press_ready("id:extension-action-statement-import")?;
     app.wait_for("text:/^alipay.csv · /")?;
     assert!(!app.shows("second.csv"));
     drop(app);
@@ -218,8 +218,8 @@ fn statement_review_selects_exact_rows_confirms_and_undoes_only_the_batch() -> R
     app.press_ready("task-sheet >> text:Done")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
-    app.wait_for("text:导入账单")?;
-    app.press_ready("text:导入账单")?;
+    app.wait_for("id:extension-action-statement-import")?;
+    app.press_ready("id:extension-action-statement-import")?;
     app.wait_for("id:import-summary >> text:Selected 3")?;
     app.press_ready("text:Duplicates 1")?;
     app.press_ready("label:Select Duplicate cafe")?;

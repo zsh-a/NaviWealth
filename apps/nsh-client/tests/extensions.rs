@@ -122,6 +122,10 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥44.00")?;
     app.wait_for("text:Scoped renewal 预计 2 天后续费")?;
+    app.scroll(
+        "text:Scoped renewal 预计 2 天后续费",
+        nsh_core::geometry::Points(270.0),
+    )?;
     app.press_ready("Dismiss")?;
     // Dismissal persists in a host-owned table.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -141,12 +145,14 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     assert!(!app.shows("Open extension page"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Assets")?;
+    app.scroll("text:Renewal card", nsh_core::geometry::Points(350.0))?;
     app.press_ready("text:Renewal card")?;
     app.wait_for("text:订阅扣款")?;
     app.wait_for("text:预计每月合计 ¥32.00")?;
     assert!(!app.shows("text:Other subscription"));
     app.press_ready("label:Back")?;
     app.wait_for("text:Other card")?;
+    app.scroll("text:Other card", nsh_core::geometry::Points(350.0))?;
     app.press_ready("text:Other card")?;
     app.wait_for("text:预计每月合计 ¥12.00")?;
     assert!(!app.shows("text:Scoped renewal"));

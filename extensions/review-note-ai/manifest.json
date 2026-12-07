@@ -1,7 +1,7 @@
 {
   "id": "review-note-ai",
   "name": "AI 复盘笔记",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": "2",
   "slots": [
     "extension-page"

@@ -83,7 +83,8 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Assets")?;
     app.wait_for("text:Checking")?;
-    app.press_ready("text:Checking")?;
+    app.scroll("id:extension-action-account-0", Points(350.0))?;
+    app.press_ready("id:extension-action-account-0")?;
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("id:extension-action-account-backfill-opening")?;
     app.wait_for("label:Actual balance")?;

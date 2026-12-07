@@ -14,6 +14,7 @@ export type Filters = {
   offset: number;
   weightsOnly: boolean;
   focus: boolean;
+  filtersOpen: boolean;
 };
 
 /** Mirrors the package declaration; the host gates every query independently. */

@@ -1,6 +1,6 @@
 //! Default extension records, with exact native record editors and details.
 //! Provider pagination, date navigation and draft pinning are covered separately
-//! in extension_domain_effects; the retired native sticky disclosure is gone.
+//! in extension_domain_effects.
 mod common;
 use common::*;
 use naviwealth_app::domain::meal::decode_meals;

@@ -49,8 +49,8 @@ fn extensions(app: &mut Headless) -> Result<(), String> {
 
 fn enter(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Records")?;
-    app.wait_for("text:导入账单")?;
-    app.press_ready("text:导入账单")?;
+    app.wait_for("id:extension-action-statement-import")?;
+    app.press_ready("id:extension-action-statement-import")?;
     Ok(())
 }
 

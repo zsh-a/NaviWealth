@@ -21,7 +21,7 @@ function Origin({ source }: { source: NaviExtension.RecordOrigin }): JSX.Element
     source.kind === "extension";
   const hasVersion = source.kind === "recognition" || source.kind === "extension";
   return (
-    <card title="来源">
+    <section title="来源">
       <list
         items={[
           { title: "类型", value: originLabel(source) },
@@ -43,7 +43,7 @@ function Origin({ source }: { source: NaviExtension.RecordOrigin }): JSX.Element
             : []),
         ]}
       />
-    </card>
+    </section>
   );
 }
 
@@ -74,10 +74,10 @@ function GarminMeasurements({ summary }: { summary: NaviExtension.GarminDayInput
     rows.push({ title: "总消耗", value: `${summary.burned_kcal} kcal` });
   }
   return (
-    <card title="Garmin 测量">
+    <section title="Garmin 测量">
       {rows.length ? <list items={rows} /> : <text text="当日没有可显示的测量。" />}
       <text text="仅显示实际记录的测量；未记录的指标不填零。" />
-    </card>
+    </section>
   );
 }
 
@@ -86,7 +86,7 @@ function Summary({ summary }: { summary: NaviExtension.RecordSummary }): JSX.Ele
     case "transaction":
       return (
         <stack>
-          <card title="本人账户分录">
+          <section title="本人账户分录">
             <text text={`共 ${summary.posting_count} 条账户分录 · 保留账本符号及原币金额`} />
             {summary.postings.length > 0 ? (
               <list items={summary.postings.map(postingItem)} />
@@ -98,14 +98,14 @@ function Summary({ summary }: { summary: NaviExtension.RecordSummary }): JSX.Ele
                 text={`显示 ${summary.postings.length}/${summary.posting_count} 条账户分录；更多详见原生记录。`}
               />
             )}
-          </card>
+          </section>
           <Origin source={summary.source} />
         </stack>
       );
     case "meal":
       return (
         <stack>
-          <card title="饮食记录">
+          <section title="饮食记录">
             <list
               items={[
                 { title: "餐次", value: mealSlot(summary.slot) },
@@ -113,21 +113,21 @@ function Summary({ summary }: { summary: NaviExtension.RecordSummary }): JSX.Ele
                 { title: "食物", value: `${summary.food_count} 项` },
               ]}
             />
-          </card>
+          </section>
           <Origin source={summary.source} />
         </stack>
       );
     case "weight":
       return (
-        <card title="体重">
-          <metric value={`${summary.kg} kg`} />
-        </card>
+        <section title="体重">
+          <figure scale="lead" label="记录体重" value={`${summary.kg} kg`} />
+        </section>
       );
     case "garmin":
       return <GarminMeasurements summary={summary.summary} />;
     case "event":
       return (
-        <card title="事件">
+        <section title="事件">
           <list
             items={[
               { title: "类型", value: shortened(summary.kind.name, 160) },
@@ -135,11 +135,11 @@ function Summary({ summary }: { summary: NaviExtension.RecordSummary }): JSX.Ele
               { title: "扩展", value: shortened(summary.owner, 160) },
             ]}
           />
-        </card>
+        </section>
       );
     case "draft":
       return (
-        <card title="待审核草稿">
+        <section title="待审核草稿">
           <list
             items={[
               { title: "状态", value: draftStatus(summary.status) },
@@ -147,7 +147,7 @@ function Summary({ summary }: { summary: NaviExtension.RecordSummary }): JSX.Ele
             ]}
           />
           <text text="草稿尚未确认，审核进入原生流程。" />
-        </card>
+        </section>
       );
   }
 }
@@ -155,15 +155,15 @@ function Summary({ summary }: { summary: NaviExtension.RecordSummary }): JSX.Ele
 export function RecordDetail({ row }: { row: NaviExtension.RecordRow }): JSX.Element {
   return (
     <stack>
-      <card title="记录详情">
-        <text text={recordTitle(row)} />
+      <section title={shortened(recordTitle(row), 160)}>
         <text text={`${KIND_LABELS[row.record.kind]} · ${recordWhen(row)}`} />
-      </card>
+      </section>
       <Summary summary={row.summary} />
-      <card title="记录操作">
+      <section title="记录操作">
         {row.actions.length ? (
           row.actions.map((action) => (
-            <button
+            <action-button
+              variant={action === "open" ? "primary" : "ghost"}
               label={ACTION_LABELS[action]}
               action={`record-${action}`}
               payload={{ record: row.record, action }}
@@ -175,7 +175,7 @@ export function RecordDetail({ row }: { row: NaviExtension.RecordRow }): JSX.Ele
         {row.actions.some((action) => action !== "open") && (
           <text text="编辑、删除和草稿审核由原生确认流程处理。" />
         )}
-      </card>
+      </section>
     </stack>
   );
 }

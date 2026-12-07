@@ -159,8 +159,8 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     assert_eq!(stored(dir.path())[0].at.date(), previous.0);
     app.press_ready("label:Records")?;
     app.wait_for("text:Lunch shop")?;
-    app.wait_for("text:记录日历")?;
-    app.press_ready("text:记录日历")?;
+    app.wait_for("id:extension-action-open-calendar")?;
+    app.press_ready("id:extension-action-open-calendar")?;
     if previous.0.month() != today().0.month() {
         app.press_ready("id:extension-action-calendar-prev")?;
     }

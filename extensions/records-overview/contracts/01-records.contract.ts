@@ -424,164 +424,84 @@ export default defineContracts([
           {
             slot: "extension-page",
             view: {
-              type: "stack",
+              type: "page",
+              title: "记录",
+              toolbar: [
+                {
+                  label: "记录筛选",
+                  action: "toggle-filters",
+                  icon: "search",
+                },
+                {
+                  label: "记录日历",
+                  action: "open-calendar",
+                  icon: "calendar",
+                  payload: {
+                    day: "2026-12-05",
+                  },
+                },
+                {
+                  label: "导入账单",
+                  action: "statement-import",
+                  icon: "receipt",
+                },
+                {
+                  label: "新增记录",
+                  action: "new-entry",
+                  icon: "add",
+                },
+              ],
               children: [
                 {
                   type: "stack",
                   children: [
                     {
-                      label: "新增记录",
-                      action: "new-entry",
-                      type: "button",
-                    },
-                    {
-                      label: "导入账单",
-                      action: "statement-import",
-                      type: "button",
-                    },
-                    {
-                      label: "记录日历",
-                      action: "open-calendar",
-                      payload: {
-                        day: "2026-12-05",
-                      },
-                      type: "button",
+                      type: "segments",
+                      label: "记录类型",
+                      options: [
+                        {
+                          label: "全部",
+                          action: "kind-all",
+                          selected: true,
+                        },
+                        {
+                          label: "交易",
+                          action: "kind-transaction",
+                          selected: false,
+                        },
+                        {
+                          label: "饮食",
+                          action: "kind-meal",
+                          selected: false,
+                        },
+                        {
+                          label: "身体",
+                          action: "kind-body",
+                          selected: false,
+                        },
+                        {
+                          label: "事件",
+                          action: "kind-event",
+                          selected: false,
+                        },
+                      ],
                     },
                   ],
                 },
                 {
-                  title: "记录筛选",
-                  type: "card",
+                  type: "surface",
                   children: [
                     {
-                      text: "2026-11-06 — 2026-12-05",
-                      type: "text",
-                    },
-                    {
-                      label: "近 7 天",
-                      action: "period-7",
-                      type: "button",
-                    },
-                    {
-                      label: "近 30 天",
-                      action: "period-30",
-                      type: "button",
-                    },
-                    {
-                      label: "近 90 天",
-                      action: "period-90",
-                      type: "button",
-                    },
-                    {
-                      label: "近 365 天",
-                      action: "period-365",
-                      type: "button",
-                    },
-                    {
-                      control: {
-                        key: "range-end",
-                        binding: "state",
-                        label: "截至日期",
-                        value: "2026-12-05",
-                        spec: {
-                          type: "date",
-                          min: "2016-11-28",
-                          max: "2026-12-05",
-                        },
-                      },
-                      type: "control",
-                    },
-                    {
-                      label: "上一时段",
-                      action: "range-older",
-                      payload: {
-                        end: "2026-11-05",
-                      },
-                      type: "button",
-                    },
-                    {
-                      control: {
-                        key: "kind",
-                        binding: "state",
-                        label: "记录类型",
-                        value: "all",
-                        spec: {
-                          type: "chips",
-                          options: [
-                            {
-                              value: "all",
-                              label: "全部",
-                            },
-                            {
-                              value: "body",
-                              label: "身体",
-                            },
-                            {
-                              value: "transaction",
-                              label: "交易",
-                            },
-                            {
-                              value: "meal",
-                              label: "饮食",
-                            },
-                            {
-                              value: "weight",
-                              label: "体重",
-                            },
-                            {
-                              value: "garmin",
-                              label: "Garmin",
-                            },
-                            {
-                              value: "event",
-                              label: "事件",
-                            },
-                          ],
-                        },
-                      },
-                      type: "control",
-                    },
-                    {
-                      control: {
-                        key: "search",
-                        binding: "state",
-                        label: "搜索记录",
-                        value: "",
-                        spec: {
-                          type: "text",
-                          max_chars: 120,
-                          allow_empty: true,
-                        },
-                      },
-                      type: "control",
-                    },
-                  ],
-                },
-                {
-                  title: "待审核草稿",
-                  type: "card",
-                  children: [
-                    {
-                      text: "共 1 条待审核草稿",
-                      type: "text",
-                    },
-                    {
-                      text: "草稿尚未写入正式记录，独立于日期与筛选条件。",
-                      type: "text",
-                    },
-                    {
-                      type: "stack",
+                      type: "section",
+                      title: "共 1 条待审核草稿",
                       children: [
                         {
-                          text: "待审核草稿",
-                          type: "text",
-                        },
-                        {
-                          text: "2026-12-05 · 待确认 · 2 条拟议记录",
-                          type: "text",
-                        },
-                        {
-                          label: "继续审核草稿",
+                          type: "action-row",
+                          key: "draft:draft-1",
+                          label: "待审核草稿",
+                          subtitle: "2026-12-05 · 待确认 · 2 条拟议记录",
+                          value: "继续审核草稿",
+                          icon: "receipt",
                           action: "record-review-0",
                           payload: {
                             record: {
@@ -591,41 +511,31 @@ export default defineContracts([
                             },
                             action: "review",
                           },
-                          type: "button",
                         },
                       ],
                     },
                   ],
                 },
                 {
-                  text: "记录时间线",
                   type: "text",
-                },
-                {
                   text: "共 7 条记录",
-                  type: "text",
                 },
                 {
-                  title: "2026-12-05",
-                  type: "card",
+                  type: "timeline",
                   children: [
                     {
-                      text: "当日符合筛选 2 条 · 全日汇总",
-                      type: "text",
-                    },
-                    {
-                      text: "净支出 CNY 12.34",
-                      type: "text",
-                    },
-                    {
-                      text: "饮食 320.5 kcal",
-                      type: "text",
-                    },
-                    {
-                      type: "stack",
+                      type: "timeline-day",
+                      title: "2026-12-05",
+                      subtitle: "当日符合筛选 2 条 · 全日汇总\n净支出 CNY 12.34\n饮食 320.5 kcal",
                       children: [
                         {
+                          type: "action-row",
+                          key: "transaction:t-coffee",
                           label: "Coffee",
+                          subtitle: "资产:银行 · 账单导入",
+                          value: "CNY −12.34",
+                          time: "12:34",
+                          icon: "transaction",
                           action: "record-0",
                           payload: {
                             record: {
@@ -634,32 +544,15 @@ export default defineContracts([
                               day: "2026-12-05",
                             },
                           },
-                          type: "button",
                         },
                         {
-                          text: "交易 · 12:34:56",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录 · 账单导入",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
-                    },
-                    {
-                      type: "stack",
-                      children: [
-                        {
+                          type: "action-row",
+                          key: "meal:meal-1",
                           label: "早餐",
+                          subtitle: "早餐 · 2 项食物",
+                          value: "320.5 kcal",
+                          time: "09:00",
+                          icon: "food",
                           action: "record-1",
                           payload: {
                             record: {
@@ -668,37 +561,22 @@ export default defineContracts([
                               day: "2026-12-05",
                             },
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "饮食 · 09:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "早餐 · 320.5 kcal · 2 项食物",
-                          type: "text",
                         },
                       ],
                     },
-                  ],
-                },
-                {
-                  title: "2026-12-04",
-                  type: "card",
-                  children: [
                     {
-                      text: "当日符合筛选 2 条 · 全日汇总",
-                      type: "text",
-                    },
-                    {
-                      text: "体重 71.6 kg · 有 Garmin 记录",
-                      type: "text",
-                    },
-                    {
-                      type: "stack",
+                      type: "timeline-day",
+                      title: "2026-12-04",
+                      subtitle: "当日符合筛选 2 条 · 全日汇总\n体重 71.6 kg · 有 Garmin 记录",
                       children: [
                         {
+                          type: "action-row",
+                          key: "weight:2026-12-04",
                           label: "体重",
+                          subtitle: "身体测量",
+                          value: "71.6 kg",
+                          time: "08:10",
+                          icon: "weight",
                           action: "record-2",
                           payload: {
                             record: {
@@ -707,23 +585,15 @@ export default defineContracts([
                               day: "2026-12-04",
                             },
                           },
-                          type: "button",
                         },
                         {
-                          text: "体重 · 08:10:00",
-                          type: "text",
-                        },
-                        {
-                          text: "71.6 kg",
-                          type: "text",
-                        },
-                      ],
-                    },
-                    {
-                      type: "stack",
-                      children: [
-                        {
+                          type: "action-row",
+                          key: "garmin:2026-12-04",
                           label: "Garmin",
+                          subtitle: "Garmin 健康测量",
+                          value: "6250 步",
+                          time: "—",
+                          icon: "garmin",
                           action: "record-3",
                           payload: {
                             record: {
@@ -732,33 +602,22 @@ export default defineContracts([
                               day: "2026-12-04",
                             },
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "Garmin · 时间未记录",
-                          type: "text",
-                        },
-                        {
-                          text: "6250 步",
-                          type: "text",
                         },
                       ],
                     },
-                  ],
-                },
-                {
-                  title: "2026-12-03",
-                  type: "card",
-                  children: [
                     {
-                      text: "当日符合筛选 1 条 · 全日汇总",
-                      type: "text",
-                    },
-                    {
-                      type: "stack",
+                      type: "timeline-day",
+                      title: "2026-12-03",
+                      subtitle: "当日符合筛选 1 条 · 全日汇总",
                       children: [
                         {
+                          type: "action-row",
+                          key: "event:00000000000000000000000000000001",
                           label: "咖啡",
+                          subtitle: "通用事件",
+                          value: "1 杯",
+                          time: "17:20",
+                          icon: "event",
                           action: "record-4",
                           payload: {
                             record: {
@@ -767,33 +626,22 @@ export default defineContracts([
                               day: "2026-12-03",
                             },
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "事件 · 17:20:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 杯",
-                          type: "text",
                         },
                       ],
                     },
-                  ],
-                },
-                {
-                  title: "2026-12-02",
-                  type: "card",
-                  children: [
                     {
-                      text: "当日符合筛选 1 条 · 全日汇总",
-                      type: "text",
-                    },
-                    {
-                      type: "stack",
+                      type: "timeline-day",
+                      title: "2026-12-02",
+                      subtitle: "当日符合筛选 1 条 · 全日汇总",
                       children: [
                         {
+                          type: "action-row",
+                          key: "transaction:t-fx",
                           label: "外币转账",
+                          subtitle: "资产/USD:银行 → 资产:银行 · 手动",
+                          value: "USD 90,071,992,547,409.93\nCNY −100.00",
+                          time: "10:00",
+                          icon: "transaction",
                           action: "record-5",
                           payload: {
                             record: {
@@ -802,50 +650,22 @@ export default defineContracts([
                               day: "2026-12-02",
                             },
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 10:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "2 条账户分录 · 手动",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产/USD:银行",
-                              value: "USD 90,071,992,547,409.93",
-                            },
-                            {
-                              title: "资产:银行",
-                              value: "CNY −100.00",
-                            },
-                          ],
-                          type: "list",
                         },
                       ],
                     },
-                  ],
-                },
-                {
-                  title: "2026-12-01",
-                  type: "card",
-                  children: [
                     {
-                      text: "当日符合筛选 1 条 · 全日汇总",
-                      type: "text",
-                    },
-                    {
-                      text: "饮食 450.0 kcal",
-                      type: "text",
-                    },
-                    {
-                      type: "stack",
+                      type: "timeline-day",
+                      title: "2026-12-01",
+                      subtitle: "当日符合筛选 1 条 · 全日汇总\n饮食 450.0 kcal",
                       children: [
                         {
+                          type: "action-row",
+                          key: "meal:meal-2",
                           label: "午餐",
+                          subtitle: "午餐 · 3 项食物",
+                          value: "450.0 kcal",
+                          time: "12:00",
+                          icon: "food",
                           action: "record-6",
                           payload: {
                             record: {
@@ -854,59 +674,48 @@ export default defineContracts([
                               day: "2026-12-01",
                             },
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "饮食 · 12:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "午餐 · 450.0 kcal · 3 项食物",
-                          type: "text",
                         },
                       ],
                     },
                   ],
                 },
                 {
-                  type: "stack",
-                  children: [
-                    {
-                      text: "第 1–7 / 共 7 条记录",
-                      type: "text",
-                    },
-                  ],
+                  type: "text",
+                  text: "第 1–7 / 共 7 条记录",
                 },
                 {
+                  type: "section",
                   title: "Garmin",
-                  type: "card",
                   children: [
                     {
-                      text: "所选日期尚未完整同步 Garmin 数据。",
                       type: "text",
+                      text: "所选日期尚未完整同步 Garmin 数据。",
                     },
                     {
+                      type: "action-button",
                       label: "同步所选日期",
                       action: "sync-garmin",
+                      variant: "tonal",
                       payload: {
                         from: "2026-11-06",
                         to: "2026-12-05",
                       },
-                      type: "button",
                     },
                     {
+                      type: "action-button",
                       label: "加载更早 Garmin 数据 · 2026-08-08 — 2026-11-05",
                       action: "sync-garmin-earlier",
+                      variant: "tonal",
                       payload: {
                         from: "2026-08-08",
                         to: "2026-11-05",
                       },
-                      type: "button",
                     },
                     {
+                      type: "action-button",
                       label: "Garmin 设置",
                       action: "garmin-settings",
-                      type: "button",
+                      variant: "ghost",
                     },
                   ],
                 },

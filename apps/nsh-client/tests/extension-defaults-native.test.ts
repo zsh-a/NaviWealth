@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-// Run against the isolated Android development host on an ADB emulator.
+// Exercise the same native extension views in headless or Android development hosts.
 // The fixture enters through the real local meal migration; it does not
 // use desktop-only preview routes, model requests, or production app data.
 const day = (offset: number) => {
@@ -41,16 +41,17 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       network: {},
       host: { params: { testMode: true } },
     });
-    await app.waitFor("text:今日总览");
+    await app.waitFor("text:今日");
     await app.waitFor("text:Meal today 13");
     expect(app.shows("Use default page")).toBe(false);
     await app.press("label:Records");
-    await app.waitFor("text:记录日历");
+    await app.waitFor("id:extension-action-open-calendar");
     await app.waitFor("id:pane-today", { state: "gone" });
-    await app.scroll("text:记录筛选", 480);
+    await app.scroll("id:pane-records", 480);
+    await app.scroll("id:pane-records", -480);
     await app.press("label:Records");
-    await app.waitFor("text:记录日历");
-    await app.press("text:记录日历");
+    await app.waitFor("id:extension-action-open-calendar");
+    await app.press("id:extension-action-open-calendar");
     await app.waitFor("text:日期记录数");
     const yesterday = day(-1);
     if (yesterday.slice(0, 7) !== day(0).slice(0, 7)) {
@@ -62,15 +63,15 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.back();
     await app.waitFor("text:日期记录数");
     await app.back();
-    await app.waitFor("text:记录日历");
+    await app.waitFor("id:extension-action-open-calendar");
     await app.press("label:Assets");
-    await app.waitFor("text:资产概览");
-    await app.waitFor("text:资产维护");
+    await app.waitFor("text:资产");
+    await app.waitFor("id:extension-action-tool-new-entry");
     await app.waitFor("id:pane-records", { state: "gone" });
     await app.press("label:Review");
-    await app.waitFor("text:回顾期间");
+    await app.waitFor("id:extension-action-period-week-0");
     await app.waitFor("id:pane-assets", { state: "gone" });
-    await app.press("text:本周");
+    await app.press("id:extension-action-period-week-0");
     await app.waitFor("text:/进行中/");
     await app.back();
     await app.waitFor("id:pane-today");

@@ -1,7 +1,7 @@
 {
   "id": "public-reference-search",
   "name": "公开资料查阅",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": "2",
   "slots": [
     "extension-page"

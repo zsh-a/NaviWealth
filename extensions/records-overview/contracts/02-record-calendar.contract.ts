@@ -120,14 +120,33 @@ export default defineContracts([
               type: "stack",
               children: [
                 {
+                  type: "section",
                   title: "日期记录数",
-                  type: "card",
                   children: [
                     {
-                      text: "2026-12-01 — 2026-12-05",
-                      type: "text",
+                      type: "row",
+                      children: [
+                        {
+                          type: "action-button",
+                          label: "上个月",
+                          action: "calendar-prev",
+                          variant: "ghost",
+                          payload: {
+                            day: "2026-11-30",
+                          },
+                        },
+                        {
+                          type: "text",
+                          text: "2026-12",
+                        },
+                      ],
                     },
                     {
+                      type: "text",
+                      text: "2026-12-01 — 2026-12-05",
+                    },
+                    {
+                      type: "calendar-heatmap",
                       label: "记录日历",
                       unit: "条记录",
                       start: "2026-12-01",
@@ -170,21 +189,13 @@ export default defineContracts([
                           },
                         },
                       ],
-                      type: "calendar-heatmap",
                     },
                     {
-                      text: "显示所有正式记录；也可以查看没有记录的日期。",
                       type: "text",
+                      text: "显示所有正式记录；也可以查看没有记录的日期。",
                     },
                     {
-                      label: "上个月",
-                      action: "calendar-prev",
-                      payload: {
-                        day: "2026-11-30",
-                      },
-                      type: "button",
-                    },
-                    {
+                      type: "control",
                       control: {
                         key: "calendar-day",
                         binding: "state",
@@ -196,43 +207,32 @@ export default defineContracts([
                           max: "2026-12-05",
                         },
                       },
-                      type: "control",
                     },
                     {
+                      type: "action-button",
                       label: "查看所选日期",
                       action: "calendar-focus",
+                      variant: "primary",
                       payload: {
                         day: "2026-12-05",
                       },
-                      type: "button",
                     },
                   ],
                 },
                 {
-                  title: "待审核草稿",
-                  type: "card",
+                  type: "surface",
                   children: [
                     {
-                      text: "共 1 条待审核草稿",
-                      type: "text",
-                    },
-                    {
-                      text: "草稿尚未写入正式记录，独立于日期与筛选条件。",
-                      type: "text",
-                    },
-                    {
-                      type: "stack",
+                      type: "section",
+                      title: "共 1 条待审核草稿",
                       children: [
                         {
-                          text: "待审核草稿",
-                          type: "text",
-                        },
-                        {
-                          text: "2026-12-05 · 待确认 · 2 条拟议记录",
-                          type: "text",
-                        },
-                        {
-                          label: "继续审核草稿",
+                          type: "action-row",
+                          key: "draft:draft-1",
+                          label: "待审核草稿",
+                          subtitle: "2026-12-05 · 待确认 · 2 条拟议记录",
+                          value: "继续审核草稿",
+                          icon: "receipt",
                           action: "record-review-0",
                           payload: {
                             record: {
@@ -242,42 +242,44 @@ export default defineContracts([
                             },
                             action: "review",
                           },
-                          type: "button",
                         },
                       ],
                     },
                   ],
                 },
                 {
+                  type: "section",
                   title: "Garmin",
-                  type: "card",
                   children: [
                     {
-                      text: "所选日期尚未完整同步 Garmin 数据。",
                       type: "text",
+                      text: "所选日期尚未完整同步 Garmin 数据。",
                     },
                     {
+                      type: "action-button",
                       label: "同步所选日期",
                       action: "sync-garmin",
+                      variant: "tonal",
                       payload: {
                         from: "2026-12-01",
                         to: "2026-12-05",
                       },
-                      type: "button",
                     },
                     {
+                      type: "action-button",
                       label: "加载更早 Garmin 数据 · 2026-08-08 — 2026-11-05",
                       action: "sync-garmin-earlier",
+                      variant: "tonal",
                       payload: {
                         from: "2026-08-08",
                         to: "2026-11-05",
                       },
-                      type: "button",
                     },
                     {
+                      type: "action-button",
                       label: "Garmin 设置",
                       action: "garmin-settings",
-                      type: "button",
+                      variant: "ghost",
                     },
                   ],
                 },

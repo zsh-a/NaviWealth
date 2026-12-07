@@ -158,17 +158,29 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
     views: [{
       slot: request.slot,
       view: (
-        <card title="Today">
-          <metric value={request.api.today} />
-          <text text="Rendered using the native view vocabulary." />
-        </card>
+        <page title="Today">
+          <section>
+            <figure label="Local date" value={request.api.today} scale="lead" />
+          </section>
+        </page>
       ),
     }],
   };
 }
 ```
 
-Cards and stacks accept nested nodes, arrays and conditional children; leaf
+Use one `page` root for a full feature: its title, subtitle and up to four
+accessible toolbar actions replace the shell's generic title. Compose flat
+`section` groups and equal-width `row` columns; reserve `surface` for a distinct
+material group and `card` for contributions. `figure` supports display, lead
+and tile hierarchy; `action-row`, `action-button` and `segments` use native
+interaction and accessibility. A `timeline` contains `timeline-day` groups
+with sticky headers; supply stable action-row keys for records. `ribbon`
+expresses proportional breakdowns. The renderer owns spacing, type sizes,
+large-text reflow and touch targets. All actions use the same checked owner
+lease as a normal button; no custom callbacks or layout coordinates.
+
+Containers accept nested nodes, arrays and conditional children; leaf
 nodes take their declared properties directly. Function components return the
 same view type and can be composed inside JSX. This is only compile-time
 syntax and a JSON factory: the host still validates every returned node and

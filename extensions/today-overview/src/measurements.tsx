@@ -15,15 +15,50 @@ function sleepTime(seconds: number): string {
   return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
 }
 
-export function Intake({ summary }: { summary: Summary }): JSX.Element {
+function IntakeFigure({ summary }: { summary: Summary }): JSX.Element {
+  const nutrition = summary.nutrition;
+  return (
+    <figure
+      label="今日摄入"
+      value={nutrition === null ? "—" : measured(nutrition.kcal, "kcal")}
+      scale="display"
+      caption={nutrition === null ? "尚未记录饮食" : `${nutrition.meals} 餐饮食记录`}
+    />
+  );
+}
+
+function SpendingFigure({ summary }: { summary: Summary }): JSX.Element {
+  const [first, ...rest] = summary.spending;
+  return (
+    <stack>
+      <figure
+        label="今日支出"
+        value={first ? formatNativeAmount(first.minor, first.currency) : "—"}
+        scale="lead"
+      />
+      {rest.map(({ currency, minor }) => (
+        <figure label={currency} value={formatNativeAmount(minor, currency)} scale="tile" />
+      ))}
+      <action-button label="查看今日支出记录" action="spending" variant="ghost" />
+    </stack>
+  );
+}
+
+/** V5 glance: the daily figures share one horizontal plane. The goal and
+ * macro line belong to the intake below it, not a separate card. */
+export function Glance({ summary }: { summary: Summary }): JSX.Element {
   const { nutrition, goal_kcal: goal } = summary;
   const progress = nutrition !== null && goal !== null && goal > 0 ? nutrition.kcal / goal : null;
   return (
-    <card title="今日摄入">
-      <metric
-        value={nutrition === null ? "—" : measured(nutrition.kcal, "kcal")}
-        caption={nutrition === null ? "尚未记录饮食" : `${nutrition.meals} 餐饮食记录`}
-      />
+    <section>
+      {summary.ledger_present || summary.spending.length > 0 ? (
+        <row>
+          <IntakeFigure summary={summary} />
+          <SpendingFigure summary={summary} />
+        </row>
+      ) : (
+        <IntakeFigure summary={summary} />
+      )}
       {progress !== null && (
         <progress
           label="热量目标进度"
@@ -33,80 +68,72 @@ export function Intake({ summary }: { summary: Summary }): JSX.Element {
           display={progress > 1 ? "已超目标" : `${Math.round(progress * 100)}%`}
         />
       )}
-      {nutrition !== null && goal !== null && (
-        <text
-          text={
-            nutrition.kcal > goal
-              ? `超出目标 ${measured(nutrition.kcal - goal, "kcal")}`
-              : `距目标 ${measured(goal - nutrition.kcal, "kcal")}`
-          }
+      <row>
+        <action-button
+          label={goal === null ? "设置每日热量目标" : `每日目标 ${measured(goal, "kcal")} · 修改`}
+          action="calorie-goal"
+          variant="ghost"
+          icon="edit"
         />
-      )}
-      <button
-        label={goal === null ? "设置每日热量目标" : `每日目标 ${measured(goal, "kcal")} · 修改`}
-        action="calorie-goal"
-      />
+        {nutrition !== null && goal !== null && (
+          <text
+            text={
+              nutrition.kcal > goal
+                ? `超出目标 ${measured(nutrition.kcal - goal, "kcal")}`
+                : `距目标 ${measured(goal - nutrition.kcal, "kcal")}`
+            }
+          />
+        )}
+      </row>
       {nutrition !== null && (
-        <list
-          items={[
-            { title: "蛋白质", value: measured(nutrition.protein_g, "g", 1) },
-            { title: "碳水", value: measured(nutrition.carbs_g, "g", 1) },
-            { title: "脂肪", value: measured(nutrition.fat_g, "g", 1) },
-          ]}
-        />
+        <row>
+          <figure label="蛋白质" value={measured(nutrition.protein_g, "g", 1)} scale="tile" />
+          <figure label="碳水" value={measured(nutrition.carbs_g, "g", 1)} scale="tile" />
+          <figure label="脂肪" value={measured(nutrition.fat_g, "g", 1)} scale="tile" />
+        </row>
       )}
-    </card>
-  );
-}
-
-export function Spending({ summary }: { summary: Summary }): JSX.Element {
-  return (
-    <card title="今日支出">
-      {summary.spending.length > 0 ? (
-        <list
-          items={summary.spending.map(({ currency, minor }) => ({
-            title: currency,
-            value: formatNativeAmount(minor, currency),
-          }))}
-        />
-      ) : (
-        <text text={summary.ledger_present ? "今日没有已记录的支出。" : "尚未记录账本交易。"} />
-      )}
-      <button label="查看今日支出记录" action="spending" />
-    </card>
+    </section>
   );
 }
 
 export function Body({ summary }: { summary: Summary }): JSX.Element {
   const body = summary.body;
   return (
-    <card title="身体">
+    <section title="身体">
       {body === null ? (
         <text text="尚未记录体重。" />
       ) : (
         [
-          <metric value={measured(body.kg, "kg", 1)} caption={`最近体重 · ${body.day}`} />,
-          <list
-            items={[
-              {
-                title: "近一周变化",
-                value:
-                  body.weekly_change_kg === null ? "—" : signed(body.weekly_change_kg, "kg", 1),
-              },
-              { title: "BMI", value: body.bmi === null ? "—" : body.bmi.toFixed(1) },
-              {
-                title: "体脂率",
-                value:
-                  body.body_fat_percent === null ? "—" : `${body.body_fat_percent.toFixed(1)}%`,
-              },
-            ]}
-          />,
-          <button label="查看身体指标" action="body" />,
+          <row>
+            <figure
+              value={measured(body.kg, "kg", 1)}
+              label="体重"
+              scale="tile"
+              caption={
+                body.weekly_change_kg === null ? undefined : signed(body.weekly_change_kg, "kg", 1)
+              }
+            />
+            <figure
+              label="体脂率"
+              value={body.body_fat_percent === null ? "—" : `${body.body_fat_percent.toFixed(1)}%`}
+              scale="tile"
+            />
+            <figure
+              label="BMI"
+              value={body.bmi === null ? "—" : body.bmi.toFixed(1)}
+              scale="tile"
+            />
+          </row>,
+          <action-row label="查看身体指标" subtitle={`最近体重 · ${body.day}`} action="body" />,
         ]
       )}
-      <button label="记录体重" action="log-weight" />
-      {summary.scale_available && <button label="打开体脂秤" action="scale" />}
-    </card>
+      <row>
+        <action-button label="记录体重" action="log-weight" variant="ghost" icon="weight" />
+        {summary.scale_available && (
+          <action-button label="打开体脂秤" action="scale" variant="ghost" />
+        )}
+      </row>
+    </section>
   );
 }
 
@@ -155,7 +182,7 @@ export function Garmin({ summary }: { summary: Summary }): JSX.Element {
     }
   }
   return (
-    <card title="Garmin">
+    <section title="Garmin">
       {!connected && <text text="尚未连接 Garmin。" />}
       {state.status === "syncing" && (
         <text
@@ -168,21 +195,33 @@ export function Garmin({ summary }: { summary: Summary }): JSX.Element {
       )}
       {state.status === "failed" && <text text={FAILURE[state.reason]} />}
       {lastSync !== null && <text text={`最近同步 · ${lastSync}`} />}
-      {rows.length > 0 ? (
-        <list items={rows} />
-      ) : (
-        connected && state.status !== "syncing" && <text text="今日尚无 Garmin 测量。" />
+      {rows.length > 0
+        ? Array.from({ length: Math.ceil(rows.length / 3) }, (_, offset) => (
+            <row>
+              {rows.slice(offset * 3, offset * 3 + 3).map(({ title, value }) => (
+                <figure label={title} value={value} scale="tile" />
+              ))}
+            </row>
+          ))
+        : connected && state.status !== "syncing" && <text text="今日尚无 Garmin 测量。" />}
+      {(connected || day !== null) && (
+        <action-row label="查看 Garmin 详情" action="garmin" icon="garmin" />
       )}
-      {(connected || day !== null) && <button label="查看 Garmin 详情" action="garmin" />}
       {connected &&
         state.status !== "syncing" &&
         !(state.status === "failed" && state.reason === "key-rejected") && (
-          <button
+          <action-button
             label={state.status === "failed" ? "重试同步 Garmin" : "同步今日 Garmin"}
             action="sync-garmin"
+            variant="ghost"
           />
         )}
-      <button label={connected ? "Garmin 设置" : "连接 Garmin"} action="garmin-settings" />
-    </card>
+      <action-button
+        label={connected ? "Garmin 设置" : "连接 Garmin"}
+        action="garmin-settings"
+        variant="ghost"
+        icon="settings"
+      />
+    </section>
   );
 }

@@ -1,7 +1,7 @@
 {
   "id": "activity-journal",
   "name": "记录活动",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": "2",
   "slots": [
     "extension-page"

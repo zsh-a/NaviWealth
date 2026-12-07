@@ -150,8 +150,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     app.press_ready("text:/^Read selected holding details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Index fund")?;
-    app.scroll("text:持仓", Points(550.0))?;
-    app.press_ready("Index fund")?;
+    action(&mut app, "holding-0")?;
     app.wait_for("id:provider-unavailable")?;
     app.press_ready("label:Back")?;
     manager(&mut app)?;
@@ -159,7 +158,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     app.press_ready("text:/^Read selected holding details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Index fund")?;
-    app.press_ready("Index fund")?;
+    action(&mut app, "holding-0")?;
     app.wait_for("text:持仓详情")?;
     app.wait_for("text:CNY 200.00")?;
     app.wait_for("text:Holding contribution fund-open")?;

@@ -39,6 +39,79 @@ impl Slot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum View {
+    /// Complete semantic tab: its own title and bounded toolbar, not a contribution card.
+    Page {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        toolbar: Vec<ToolbarAction>,
+        children: Vec<View>,
+    },
+    /// Equal-width reading columns; host reflows at large font scales.
+    Row {
+        children: Vec<View>,
+    },
+    Section {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        children: Vec<View>,
+    },
+    Surface {
+        children: Vec<View>,
+    },
+    Figure {
+        label: String,
+        value: String,
+        scale: FigureScale,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
+    },
+    #[serde(rename = "action-row")]
+    ActionRow {
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<serde_json::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<ActionIcon>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+    },
+    #[serde(rename = "action-button")]
+    ActionButton {
+        label: String,
+        action: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payload: Option<serde_json::Value>,
+        variant: ActionVariant,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<ActionIcon>,
+    },
+    Segments {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        options: Vec<SegmentAction>,
+    },
+    Timeline {
+        children: Vec<View>,
+    },
+    #[serde(rename = "timeline-day")]
+    TimelineDay {
+        title: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        children: Vec<View>,
+    },
+    Ribbon {
+        items: Vec<BarItem>,
+    },
     Card {
         title: String,
         children: Vec<View>,
@@ -131,6 +204,9 @@ pub enum View {
         /// Native local selection and expanded chart, not a script callback.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         inspect: bool,
+        /// Read-only chart preview; detailed inspection belongs in its feature route.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        compact: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         sparse: bool,
     },
@@ -170,6 +246,65 @@ pub struct Item {
     #[serde(default)]
     pub sub: Option<String>,
     pub value: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FigureScale {
+    Display,
+    Lead,
+    Tile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ActionVariant {
+    Primary,
+    Tonal,
+    Ghost,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ActionIcon {
+    Food,
+    Transaction,
+    Weight,
+    Garmin,
+    Event,
+    Account,
+    Holding,
+    Calendar,
+    Search,
+    Add,
+    Settings,
+    Edit,
+    Receipt,
+    Clock,
+    Sparkle,
+    More,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolbarAction {
+    pub label: String,
+    pub action: String,
+    pub icon: ActionIcon,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SegmentAction {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub selected: bool,
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -423,7 +558,7 @@ impl Control {
     }
 }
 
-const MAX_DEPTH: usize = 4;
+const MAX_DEPTH: usize = 8;
 const MAX_CHILDREN: usize = 24;
 const MAX_TEXT: usize = 160;
 const MAX_DAYS: usize = 7;
@@ -647,46 +782,54 @@ fn sankey(columns: &[Vec<FlowNode>], links: &[FlowLink], budget: &mut usize) -> 
 }
 
 impl View {
-    pub(crate) fn holding_contributions(&self) -> usize {
+    fn children(&self) -> &[Self] {
         match self {
-            Self::HoldingContributions {} => 1,
-            Self::Card { children, .. } | Self::Stack { children } => {
-                children.iter().map(Self::holding_contributions).sum()
-            }
-            _ => 0,
+            Self::Card { children, .. }
+            | Self::Stack { children }
+            | Self::Page { children, .. }
+            | Self::Section { children, .. }
+            | Self::Surface { children }
+            | Self::Row { children }
+            | Self::Timeline { children }
+            | Self::TimelineDay { children, .. } => children,
+            _ => &[],
         }
+    }
+
+    pub(crate) fn holding_contributions(&self) -> usize {
+        usize::from(matches!(self, Self::HoldingContributions {}))
+            + self
+                .children()
+                .iter()
+                .map(Self::holding_contributions)
+                .sum::<usize>()
     }
 
     pub(crate) fn account_contributions(&self) -> usize {
-        match self {
-            Self::AccountContributions {} => 1,
-            Self::Card { children, .. } | Self::Stack { children } => {
-                children.iter().map(Self::account_contributions).sum()
-            }
-            _ => 0,
-        }
+        usize::from(matches!(self, Self::AccountContributions {}))
+            + self
+                .children()
+                .iter()
+                .map(Self::account_contributions)
+                .sum::<usize>()
     }
 
     pub(crate) fn today_contributions(&self) -> usize {
-        match self {
-            Self::TodayContributions {} => 1,
-            Self::Card { children, .. } | Self::Stack { children } => {
-                children.iter().map(Self::today_contributions).sum()
-            }
-            _ => 0,
-        }
+        usize::from(matches!(self, Self::TodayContributions {}))
+            + self
+                .children()
+                .iter()
+                .map(Self::today_contributions)
+                .sum::<usize>()
     }
 
     pub(crate) fn review_contributions(&self) -> Vec<&crate::ReviewSelection> {
         fn visit<'a>(node: &'a View, result: &mut Vec<&'a crate::ReviewSelection>) {
-            match node {
-                View::ReviewContributions { selection } => result.push(selection),
-                View::Card { children, .. } | View::Stack { children } => {
-                    for child in children {
-                        visit(child, result);
-                    }
-                }
-                _ => {}
+            if let View::ReviewContributions { selection } = node {
+                result.push(selection);
+            }
+            for child in node.children() {
+                visit(child, result);
             }
         }
         let mut result = Vec::new();
@@ -698,14 +841,11 @@ impl View {
     /// accepted descriptor to bind an owner action to the current result.
     pub fn control_descriptors(&self) -> Vec<&Control> {
         fn visit<'a>(node: &'a View, result: &mut Vec<&'a Control>) {
-            match node {
-                View::Control { control } => result.push(control),
-                View::Card { children, .. } | View::Stack { children } => {
-                    for child in children {
-                        visit(child, result);
-                    }
-                }
-                _ => {}
+            if let View::Control { control } = node {
+                result.push(control);
+            }
+            for child in node.children() {
+                visit(child, result);
             }
         }
         let mut result = Vec::new();
@@ -713,21 +853,27 @@ impl View {
         result
     }
 
-    /// Recursively lists stable owner-action identities (buttons and calendar
-    /// days). The app authenticates each press against the current result.
+    /// Recursively lists stable owner-action identities. The app authenticates
+    /// each press against the current result.
     pub fn button_actions(&self) -> Vec<&str> {
         fn visit<'a>(node: &'a View, result: &mut Vec<&'a str>) {
             match node {
-                View::Button { action, .. } => result.push(action),
-                View::CalendarHeatmap { day_actions, .. } => {
-                    result.extend(day_actions.iter().map(|action| action.action.as_str()))
+                View::Button { action, .. }
+                | View::ActionRow { action, .. }
+                | View::ActionButton { action, .. } => result.push(action),
+                View::Page { toolbar, .. } => {
+                    result.extend(toolbar.iter().map(|item| item.action.as_str()));
                 }
-                View::Card { children, .. } | View::Stack { children } => {
-                    for child in children {
-                        visit(child, result);
-                    }
+                View::Segments { options, .. } => {
+                    result.extend(options.iter().map(|item| item.action.as_str()));
+                }
+                View::CalendarHeatmap { day_actions, .. } => {
+                    result.extend(day_actions.iter().map(|item| item.action.as_str()));
                 }
                 _ => {}
+            }
+            for child in node.children() {
+                visit(child, result);
             }
         }
         let mut result = Vec::new();
@@ -738,21 +884,41 @@ impl View {
     /// Returns the exact accepted payload for an action identity. The outer
     /// Option distinguishes an absent action from one with no payload.
     pub fn button_payload(&self, action: &str) -> Option<Option<&serde_json::Value>> {
-        match self {
+        let own = match self {
             Self::Button {
                 action: id,
                 payload,
                 ..
+            }
+            | Self::ActionRow {
+                action: id,
+                payload,
+                ..
+            }
+            | Self::ActionButton {
+                action: id,
+                payload,
+                ..
             } if id == action => Some(payload.as_ref()),
+            Self::Page { toolbar, .. } => toolbar
+                .iter()
+                .find(|item| item.action == action)
+                .map(|item| item.payload.as_ref()),
+            Self::Segments { options, .. } => options
+                .iter()
+                .find(|item| item.action == action)
+                .map(|item| item.payload.as_ref()),
             Self::CalendarHeatmap { day_actions, .. } => day_actions
                 .iter()
-                .find(|day| day.action == action)
-                .map(|day| day.payload.as_ref()),
-            Self::Card { children, .. } | Self::Stack { children } => children
-                .iter()
-                .find_map(|child| child.button_payload(action)),
+                .find(|item| item.action == action)
+                .map(|item| item.payload.as_ref()),
             _ => None,
-        }
+        };
+        own.or_else(|| {
+            self.children()
+                .iter()
+                .find_map(|child| child.button_payload(action))
+        })
     }
 
     /// One output may edit each key only once, and only in the extension's
@@ -762,6 +928,9 @@ impl View {
         slot: Slot,
         keys: &mut BTreeSet<String>,
     ) -> Result<(), String> {
+        if matches!(self, Self::Page { .. }) && slot != Slot::ExtensionPage {
+            return Err("page layout requires ExtensionPage".into());
+        }
         for control in self.control_descriptors() {
             if !slot.allows_state() {
                 return Err("controls require Settings or ExtensionPage".into());
@@ -780,6 +949,19 @@ impl View {
     }
 
     pub(crate) fn check_with_budget(&self, budget: &mut usize) -> Result<(), String> {
+        fn check_action(
+            label: &str,
+            action: &str,
+            payload: Option<&serde_json::Value>,
+        ) -> Result<(), String> {
+            if !control_label(label)
+                || !crate::valid_extension_id(action)
+                || !crate::effects::valid_action_payload(payload)
+            {
+                return Err("invalid button label, action identity or payload".into());
+            }
+            Ok(())
+        }
         fn walk(v: &View, depth: usize, budget: &mut usize) -> Result<(), String> {
             if depth > MAX_DEPTH {
                 return Err(format!("view nested deeper than {MAX_DEPTH}"));
@@ -790,7 +972,109 @@ impl View {
                     text(title)?;
                     children_check(children, depth, budget)
                 }
-                View::Stack { children } => children_check(children, depth, budget),
+                View::Page {
+                    title,
+                    subtitle,
+                    toolbar,
+                    children,
+                } => {
+                    if depth != 1 || toolbar.len() > 4 {
+                        return Err("page must be a root with at most four toolbar actions".into());
+                    }
+                    text(title)?;
+                    subtitle.as_deref().map_or(Ok(()), text)?;
+                    count(budget, toolbar.len())?;
+                    for item in toolbar {
+                        check_action(&item.label, &item.action, item.payload.as_ref())?;
+                    }
+                    children_check(children, depth, budget)
+                }
+                View::Row { children } => {
+                    if children.len() > 4 {
+                        return Err("row requires at most four columns".into());
+                    }
+                    children_check(children, depth, budget)
+                }
+                View::Section { title, children } => {
+                    title.as_deref().map_or(Ok(()), text)?;
+                    children_check(children, depth, budget)
+                }
+                View::Stack { children } | View::Surface { children } => {
+                    children_check(children, depth, budget)
+                }
+                View::Timeline { children } => {
+                    if !children
+                        .iter()
+                        .all(|node| matches!(node, View::TimelineDay { .. }))
+                    {
+                        return Err("timeline children must be day groups".into());
+                    }
+                    let mut days = BTreeSet::new();
+                    for node in children {
+                        if let View::TimelineDay { title, .. } = node
+                            && !days.insert(title)
+                        {
+                            return Err("duplicate timeline day".into());
+                        }
+                    }
+                    children_check(children, depth, budget)
+                }
+                View::TimelineDay {
+                    title,
+                    subtitle,
+                    children,
+                } => {
+                    text(title)?;
+                    subtitle.as_deref().map_or(Ok(()), text)?;
+                    children_check(children, depth, budget)
+                }
+                View::Figure {
+                    label,
+                    value,
+                    caption,
+                    ..
+                } => {
+                    text(label)?;
+                    text(value)?;
+                    caption.as_deref().map_or(Ok(()), text)
+                }
+                View::ActionRow {
+                    label,
+                    subtitle,
+                    time,
+                    value,
+                    action,
+                    payload,
+                    key,
+                    ..
+                } => {
+                    check_action(label, action, payload.as_ref())?;
+                    subtitle.as_deref().map_or(Ok(()), text)?;
+                    time.as_deref().map_or(Ok(()), text)?;
+                    value.as_deref().map_or(Ok(()), text)?;
+                    key.as_deref().map_or(Ok(()), text)
+                }
+                View::ActionButton {
+                    label,
+                    action,
+                    payload,
+                    ..
+                } => check_action(label, action, payload.as_ref()),
+                View::Segments { label, options } => {
+                    label.as_deref().map_or(Ok(()), text)?;
+                    if options.is_empty()
+                        || options.len() > 8
+                        || options.iter().filter(|option| option.selected).count() > 1
+                    {
+                        return Err("segments require 1–8 options and at most one selection".into());
+                    }
+                    count(budget, options.len())?;
+                    for option in options {
+                        check_action(&option.label, &option.action, option.payload.as_ref())?;
+                        option.detail.as_deref().map_or(Ok(()), text)?;
+                    }
+                    Ok(())
+                }
                 View::TodayContributions {}
                 | View::AccountContributions {}
                 | View::HoldingContributions {} => Ok(()),
@@ -820,15 +1104,7 @@ impl View {
                     label,
                     action,
                     payload,
-                } => {
-                    if !control_label(label)
-                        || !crate::valid_extension_id(action)
-                        || !crate::effects::valid_action_payload(payload.as_ref())
-                    {
-                        return Err("invalid button label, action identity or payload".into());
-                    }
-                    Ok(())
-                }
+                } => check_action(label, action, payload.as_ref()),
                 View::Control { control } => {
                     control.check()?;
                     if let ControlSpec::Chips { options } = &control.spec {
@@ -836,7 +1112,7 @@ impl View {
                     }
                     Ok(())
                 }
-                View::Bars { items } => {
+                View::Bars { items } | View::Ribbon { items } => {
                     if items.is_empty() || items.len() > MAX_CHILDREN {
                         return Err(format!("bars require 1 to {MAX_CHILDREN} items"));
                     }
@@ -915,9 +1191,13 @@ impl View {
                     reference,
                     connect_observed,
                     inspect,
+                    compact,
                     sparse,
                 } => {
                     label(name)?;
+                    if *compact && *inspect {
+                        return Err("compact sparklines cannot request inspection".into());
+                    }
                     if *sparse && !(*inspect && *connect_observed) {
                         return Err("sparse sparklines require native inspection and connected observations".into());
                     }
@@ -995,6 +1275,38 @@ impl View {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn semantic_page_actions_share_checked_payloads_and_layout_bounds() {
+        let wire = json!({"type":"page","title":"Records","toolbar":[{"label":"Calendar","icon":"calendar","action":"open-calendar","payload":{"day":"2026-12-05"}}],"children":[{"type":"segments","options":[{"label":"All","action":"all","selected":true}]},{"type":"timeline","children":[{"type":"timeline-day","title":"2026-12-05","children":[{"type":"action-row","label":"Meal","action":"open-record","key":"meal-1","payload":{"id":"meal-1"}}]}]}]});
+        let view: View = serde_json::from_value(wire.clone()).unwrap();
+        view.check().unwrap();
+        assert_eq!(
+            view.button_actions(),
+            vec!["open-calendar", "all", "open-record"]
+        );
+        assert_eq!(
+            view.button_payload("open-record"),
+            Some(Some(&json!({"id":"meal-1"})))
+        );
+        assert_eq!(view.button_payload("all"), Some(None));
+        assert_eq!(view.button_payload("missing"), None);
+        assert!(
+            view.check_controls(Slot::ExtensionPage, &mut BTreeSet::new())
+                .is_ok()
+        );
+        assert!(
+            view.check_controls(Slot::Settings, &mut BTreeSet::new())
+                .is_err()
+        );
+        let nested: View =
+            serde_json::from_value(json!({"type":"stack","children":[wire.clone()]})).unwrap();
+        assert!(nested.check().is_err());
+        let mut invalid = wire;
+        invalid["children"][1]["children"] = json!([{"type":"text","text":"not a day"}]);
+        let invalid: View = serde_json::from_value(invalid).unwrap();
+        assert!(invalid.check().is_err());
+    }
 
     #[test]
     fn marked_calendar_actions_are_exact_accepted_button_payloads() {
@@ -1079,7 +1391,7 @@ mod tests {
             markup.check().is_ok(),
             "markup is just text; the app never interprets it"
         );
-        let deep = (0..5).fold(r#"{"type":"text","text":"x"}"#.to_string(), |acc, _| {
+        let deep = (0..MAX_DEPTH).fold(r#"{"type":"text","text":"x"}"#.to_string(), |acc, _| {
             format!(r#"{{"type":"card","title":"t","children":[{acc}]}}"#)
         });
         assert!(parse(&deep).unwrap().check().is_err());

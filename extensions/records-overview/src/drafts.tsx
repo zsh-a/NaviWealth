@@ -96,40 +96,49 @@ export function stageDrafts(
 }
 export function DraftPanel({ page }: { page: DraftPage }): JSX.Element {
   return (
-    <card title="待审核草稿">
-      <text text={`共 ${page.total} 条待审核草稿`} />
-      {page.total === 0 ? (
-        <text text="没有待审核草稿。" />
-      ) : (
-        <text text="草稿尚未写入正式记录，独立于日期与筛选条件。" />
-      )}
-      {page.items.map((row, index) => (
-        <stack>
-          <text text={shortened(row.title, 160) || "待审核草稿"} />
-          <text text={`${row.record.day} · ${draftStatus(row.status)} · ${row.count} 条拟议记录`} />
-          {row.review && (
-            <button
-              label={ACTION_LABELS.review}
+    <surface>
+      <section title={`共 ${page.total} 条待审核草稿`}>
+        {page.items.map((row, index) => {
+          const label = shortened(row.title, 80) || "待审核草稿";
+          const subtitle = `${row.record.day} · ${draftStatus(row.status)} · ${row.count} 条拟议记录`;
+          return row.review ? (
+            <action-row
+              key={`draft:${row.record.id}`}
+              icon="receipt"
+              label={label}
+              subtitle={subtitle}
+              value={ACTION_LABELS.review}
               action={`record-review-${index}`}
               payload={{ record: row.record, action: "review" }}
             />
-          )}
-        </stack>
-      ))}
-      {page.offset > 0 && (
-        <button
-          label="上一页草稿"
-          action="drafts-prev"
-          payload={{ offset: Math.max(0, page.offset - page.limit) }}
-        />
-      )}
-      {page.offset + page.items.length < page.total && (
-        <button
-          label="下一页草稿"
-          action="drafts-next"
-          payload={{ offset: page.offset + page.limit }}
-        />
-      )}
-    </card>
+          ) : (
+            <stack>
+              <text text={label} />
+              <text text={subtitle} />
+            </stack>
+          );
+        })}
+        {(page.offset > 0 || page.offset + page.items.length < page.total) && (
+          <row>
+            {page.offset > 0 && (
+              <action-button
+                variant="ghost"
+                label="上一页草稿"
+                action="drafts-prev"
+                payload={{ offset: Math.max(0, page.offset - page.limit) }}
+              />
+            )}
+            {page.offset + page.items.length < page.total && (
+              <action-button
+                variant="tonal"
+                label="下一页草稿"
+                action="drafts-next"
+                payload={{ offset: page.offset + page.limit }}
+              />
+            )}
+          </row>
+        )}
+      </section>
+    </surface>
   );
 }

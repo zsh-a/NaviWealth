@@ -50,7 +50,7 @@ export default defineContracts([
             slot: "extension-page",
             view: {
               title: "清仓持仓",
-              type: "card",
+              type: "section",
               children: [
                 {
                   type: "stack",
@@ -61,7 +61,7 @@ export default defineContracts([
                       payload: {
                         id: "closed-fund",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -84,7 +84,7 @@ export default defineContracts([
                       payload: {
                         id: "closed-overseas",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [

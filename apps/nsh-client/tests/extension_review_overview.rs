@@ -161,6 +161,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 }
 
 fn manager(app: &mut Headless) -> Result<(), String> {
+    app.press_ready("label:Today")?;
     app.press_ready("label:Settings")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
     app.press_ready("text:Extensions")
@@ -216,7 +217,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
         "SELECT count(*) FROM ext_audit WHERE ext='records-overview' AND event='contract-passed'", [], |row|row.get::<_,i64>(0),
     ).is_ok_and(|count|count>0))?;
     ready(&mut app, "id:extension-action-spending")?;
-    app.wait_for("text:记录日期")?;
+    app.wait_for("id:extension-action-all-days")?;
     app.wait_for("text:Today coffee")?;
     assert!(!app.screen().matches("text:Semantic lunch")?);
     assert!(!app.screen().matches("text:Earlier coffee")?);
@@ -225,9 +226,9 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     app.wait_for("text:Earlier coffee")?;
     assert!(!app.screen().matches("text:Today coffee")?);
     ready(&mut app, "id:extension-action-all-days")?;
-    app.wait_for_gone("text:记录日期", GONE)?;
-    app.wait_for("text:记录总览")?;
-    app.wait_for("text:记录筛选")?;
+    app.wait_for_gone("id:extension-action-all-days", GONE)?;
+    app.wait_for("id:extension-action-open-calendar")?;
+    app.wait_for("id:extension-action-toggle-filters")?;
 
     // Review's measured-day link goes to the same bundled provider,
     // but with the unfiltered exact day rather than the spending view.
@@ -235,14 +236,14 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     ready(&mut app, "label:期间: 本周")?;
     ready(&mut app, "id:extension-action-open-body")?;
     ready(&mut app, &format!("id:extension-action-day-{selected_day}"))?;
-    app.wait_for("text:记录日期")?;
+    app.wait_for("id:extension-action-all-days")?;
     app.wait_for("text:Semantic lunch")?;
     app.wait_for("text:Today coffee")?;
     assert!(!app.screen().matches("text:Earlier coffee")?);
     ready(&mut app, "id:extension-action-all-days")?;
-    app.wait_for_gone("text:记录日期", GONE)?;
-    app.wait_for("text:记录总览")?;
-    app.wait_for("text:记录筛选")?;
+    app.wait_for_gone("id:extension-action-all-days", GONE)?;
+    app.wait_for("id:extension-action-open-calendar")?;
+    app.wait_for("id:extension-action-toggle-filters")?;
 
     // Revoking the Records capability must not open the old native view.
     manager(&mut app)?;
@@ -307,11 +308,14 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Review")?;
     app.wait_for(DEFAULT_WEEK)?;
     app.wait_for("text:CNY 120.55")?;
+    app.wait_for("text:500 kcal")?;
+    ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:前期 CNY 80.00 · 本期 1 笔 / 前期 1 笔")?;
-    app.wait_for("text:500 kcal/日")?;
+    app.press_ready("label:Back")?;
+    app.wait_for(DEFAULT_WEEK)?;
     app.wait_for("text:−0.8 kg")?;
-    app.wait_for("text:7 小时 0 分")?;
-    app.wait_for("text:2 杯")?;
+    app.wait_for("text:500 kcal/日 · 平均睡眠 7 小时 0 分")?;
+    app.wait_for("text:/^咖啡 2 杯/")?;
     app.wait_for(&format!("text:{NOTE}"))?;
 
     // Exercise the real native page at a narrow phone width and larger
@@ -333,7 +337,10 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     }
     ready(&mut app, "label:期间: 本周")?;
     app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
+    ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:对比期间：2026-11-23 — 2026-11-28")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
     assert!(!app.shows(&format!("text:{NOTE}")));
     app.set_environment("normal text", |environment| environment.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
@@ -418,7 +425,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:extension-heatmap")?;
     assert!(!app.shows("id:extension-action-day-2026-11-18"));
     ready(&mut app, "id:extension-action-day-2026-11-24")?;
-    app.wait_for("text:记录日期")?;
+    app.wait_for("id:extension-action-all-days")?;
     app.wait_for("Current lunch")?;
     assert!(!app.screen().matches("text:Prior lunch")?);
     assert!(!app.screen().matches("id:native-records-day")?);
@@ -595,7 +602,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
 
     // The focused semantic day did not change the selected Records provider.
     app.press_ready("label:Records")?;
-    app.wait_for("text:记录总览")?;
+    app.wait_for("id:extension-action-open-calendar")?;
     manager(&mut app)?;
     app.press_ready("text:回顾总览")?;
     app.press_ready("Disable")?;

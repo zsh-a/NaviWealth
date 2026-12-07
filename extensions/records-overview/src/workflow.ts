@@ -172,7 +172,7 @@ export function timelineOutput(
   slot: NaviExtension.Slot,
 ): NaviExtension.Output {
   if (!api.can("read-records")) {
-    return { views: [{ slot, view: RecordsDenied() }] };
+    return { views: [{ slot, view: RecordsDenied({ standalone: api.scope.type === "feature" }) }] };
   }
   const mode = getMode(api);
   const event = api.event;
@@ -226,6 +226,19 @@ export function timelineOutput(
           const state = { ...api.state, "focus-day": day, offset: 0 };
           return requestDrafts(filterState(readFilters(api.today, state, mode), state, 0));
         }
+      }
+      if (id === "toggle-filters") {
+        return requestDrafts({ ...currentState(), "filters-open": !filters.filtersOpen });
+      }
+      const kind = id.startsWith("kind-")
+        ? kindFilter(id.slice(5))
+        : id.startsWith("body-")
+          ? kindFilter(id.slice(5))
+          : null;
+      if (kind !== null) {
+        const state = { ...api.state, kind };
+        const next = readFilters(api.today, state, mode.type === "focus" ? mode : undefined);
+        return requestDrafts(filterState(next, state));
       }
       const days = periodAction(id);
       if (mode.type === "timeline" && days !== null) {
@@ -331,7 +344,7 @@ export function detailOutput(
     throw new Error("Invalid record route");
   }
   if (!api.can("read-records")) {
-    return { views: [{ slot, view: RecordsDenied() }] };
+    return { views: [{ slot, view: RecordsDenied({ standalone: api.scope.type === "feature" }) }] };
   }
   const event = api.event;
   const action = recordCommand(event);

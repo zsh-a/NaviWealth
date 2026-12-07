@@ -52,7 +52,12 @@ impl ProviderKey {
         match self {
             Self::Today => &[ReadToday, ReadRecords],
             Self::Records => &[ReadRecords],
-            Self::Assets => &[ReadPortfolio, ReadAccountDetails, ReadHoldingDetails],
+            Self::Assets => &[
+                ReadPortfolio,
+                ReadAccountDetails,
+                ReadHoldingDetails,
+                ReadPortfolioHistory,
+            ],
             Self::Review => &[ReadReview],
             Self::ValuationMaintenance => &[ReadValuationRecords],
             Self::NetWorthSnapshots => &[ReadValuationSnapshots],

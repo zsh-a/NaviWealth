@@ -21,7 +21,7 @@ export function GarminPanel({
 }): JSX.Element {
   const flow = status.state;
   return (
-    <card title="Garmin">
+    <section title="Garmin">
       {!status.connected ? (
         <text text="尚未连接 Garmin。" />
       ) : (
@@ -42,7 +42,8 @@ export function GarminPanel({
       )}
       {flow.status === "failed" && <text text={FAILURE[flow.reason]} />}
       {status.connected && flow.status !== "syncing" && status.sync_supported && (
-        <button
+        <action-button
+          variant="tonal"
           label={flow.status === "failed" ? "重试同步 Garmin" : "同步所选日期"}
           action="sync-garmin"
           payload={{ from, to }}
@@ -52,13 +53,14 @@ export function GarminPanel({
         <text text="所选日期超出单次同步范围，请缩小区间。" />
       )}
       {status.connected && flow.status !== "syncing" && status.earlier && (
-        <button
+        <action-button
+          variant="tonal"
           label={`加载更早 Garmin 数据 · ${status.earlier.from} — ${status.earlier.to}`}
           action="sync-garmin-earlier"
           payload={status.earlier}
         />
       )}
-      <button label="Garmin 设置" action="garmin-settings" />
-    </card>
+      <action-button variant="ghost" label="Garmin 设置" action="garmin-settings" />
+    </section>
   );
 }

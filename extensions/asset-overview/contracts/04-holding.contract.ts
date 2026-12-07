@@ -669,16 +669,17 @@ export default defineContracts([
               children: [
                 {
                   title: "基金 A",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "CNY · 510300",
                       type: "text",
                     },
                     {
+                      type: "figure",
+                      label: "市值",
                       value: "CNY 123.45",
-                      caption: "市值",
-                      type: "metric",
+                      scale: "display",
                     },
                     {
                       items: [
@@ -692,23 +693,26 @@ export default defineContracts([
                     {
                       label: "记录交易",
                       action: "holding-record",
-                      type: "button",
+                      type: "action-button",
+                      variant: "primary",
                     },
                     {
                       label: "更新价格",
                       action: "holding-update-price",
-                      type: "button",
+                      type: "action-button",
+                      variant: "tonal",
                     },
                     {
                       label: "编辑持仓",
                       action: "holding-edit-holding",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                   ],
                 },
                 {
                   title: "持仓信息",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       items: [
@@ -743,7 +747,7 @@ export default defineContracts([
                 },
                 {
                   title: "报价与标的",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       items: [
@@ -765,7 +769,7 @@ export default defineContracts([
                     {
                       label: "修改关联标的",
                       action: "holding-bind-listing",
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       value: "CNY 82.3",
@@ -783,13 +787,13 @@ export default defineContracts([
                     {
                       label: "价格历史",
                       action: "holding-price-history",
-                      type: "button",
+                      type: "action-row",
                     },
                   ],
                 },
                 {
                   title: "单位价格走势",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       control: {
@@ -836,7 +840,7 @@ export default defineContracts([
                     {
                       label: "刷新本期价格",
                       action: "holding-refresh-prices",
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       label: "单位价格",
@@ -1220,7 +1224,7 @@ export default defineContracts([
                 },
                 {
                   title: "本期价格记录",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       items: [
@@ -1280,7 +1284,8 @@ export default defineContracts([
                           payload: {
                             offset: 8,
                           },
-                          type: "button",
+                          type: "action-button",
+                          variant: "ghost",
                         },
                       ],
                     },
@@ -1291,7 +1296,7 @@ export default defineContracts([
                 },
                 {
                   title: "交易记录",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "全部历史交易，不受价格期间影响。",
@@ -1307,7 +1312,7 @@ export default defineContracts([
                             id: "dividend-final",
                             day: "2026-12-01",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -1338,7 +1343,7 @@ export default defineContracts([
                             id: "sell",
                             day: "2026-11-30",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -1373,7 +1378,7 @@ export default defineContracts([
                             id: "dividend-first",
                             day: "2026-11-15",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -1404,7 +1409,7 @@ export default defineContracts([
                             id: "buy",
                             day: "2026-11-01",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -1442,7 +1447,8 @@ export default defineContracts([
                           payload: {
                             offset: 4,
                           },
-                          type: "button",
+                          type: "action-button",
+                          variant: "ghost",
                         },
                       ],
                     },
@@ -1584,7 +1590,7 @@ export default defineContracts([
               children: [
                 {
                   title: "已清仓基金",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "CNY · 已清仓",
@@ -1595,25 +1601,28 @@ export default defineContracts([
                       type: "text",
                     },
                     {
+                      type: "figure",
+                      label: "累计实现收益",
                       value: "CNY +29.55",
-                      caption: "累计实现收益",
-                      type: "metric",
+                      scale: "display",
                     },
                     {
                       label: "记录交易",
                       action: "holding-record",
-                      type: "button",
+                      type: "action-button",
+                      variant: "primary",
                     },
                     {
                       label: "编辑持仓",
                       action: "holding-edit-holding",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                   ],
                 },
                 {
                   title: "持仓信息",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       items: [
@@ -1648,7 +1657,7 @@ export default defineContracts([
                 },
                 {
                   title: "报价与标的",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "尚未关联市场标的。",
@@ -1657,7 +1666,7 @@ export default defineContracts([
                     {
                       label: "关联市场标的",
                       action: "holding-bind-listing",
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       value: "CNY 62.5",
@@ -1671,13 +1680,13 @@ export default defineContracts([
                     {
                       label: "价格历史",
                       action: "holding-price-history",
-                      type: "button",
+                      type: "action-row",
                     },
                   ],
                 },
                 {
                   title: "单位价格走势",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       control: {
@@ -1734,7 +1743,7 @@ export default defineContracts([
                 },
                 {
                   title: "本期价格记录",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       items: [
@@ -1762,7 +1771,7 @@ export default defineContracts([
                 },
                 {
                   title: "交易记录",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "全部历史交易，不受价格期间影响。",
@@ -1778,7 +1787,7 @@ export default defineContracts([
                             id: "close-sell",
                             day: "2026-12-04",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -1813,7 +1822,7 @@ export default defineContracts([
                             id: "close-dividend",
                             day: "2026-12-02",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -1844,7 +1853,7 @@ export default defineContracts([
                             id: "close-opening",
                             day: "2026-11-01",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [

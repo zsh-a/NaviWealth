@@ -1,7 +1,7 @@
-//! One-time retirement of four exact, previously shipped default-provider
-//! revisions. Older native-page commands no longer exist; these known local
-//! packages can move to the app's replacement without changing grants or
-//! interpreting any obsolete script. Owner-authored bodies still need review.
+//! Replace exact shipped default-provider revisions with the current bundled
+//! implementation. User-authored revisions, explicit grant decisions and
+//! business data are not changed. The V5 Assets hero adds an approved local
+//! portfolio-history read scope to the canonical first-party package.
 
 use navi_extensions::{Package, examples};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -15,40 +15,101 @@ struct Retired<'a> {
     digest: &'a str,
     replacement: &'a str,
     package: &'a [u8],
+    add_history: bool,
 }
 
-// Digests of JSON bodies for the four bundled revisions in e877e5d, after
-// the original Package::encode serialization. The canonical JSON sorts
+// Digests of exact shipped JSON bodies from the previous default-provider
+// revisions (including 0.31.3), after Package::encode serialization. The canonical JSON sorts
 // object keys but preserves every stored field, array order and script.
 // Verified against the actual schema-55 Android test installation.
 const RETIRED: &[Retired<'_>] = &[
     Retired {
+        id: "recorded-net-worth",
+        previous: "1.0.1",
+        digest: "7a6c1c83c6890b16154ad3c0716156e804570e6e51a29da036a7c411d5015ef2",
+        replacement: "1.0.2",
+        package: examples::RECORDED_NET_WORTH,
+        add_history: false,
+    },
+    Retired {
+        id: "asset-history",
+        previous: "1.0.1",
+        digest: "5ae80625380b2cf3e1dbbe2404f7f48ab1933e1983f6794bf404274eae13d136",
+        replacement: "1.0.2",
+        package: examples::ASSET_HISTORY,
+        add_history: false,
+    },
+    Retired {
+        id: "valuation-maintenance",
+        previous: "1.1.1",
+        digest: "2aa4375a5775b0bcd06d53559c7e1f2f8e89cd5e645c68e445ff507793063414",
+        replacement: "1.1.2",
+        package: examples::VALUATION_MAINTENANCE,
+        add_history: false,
+    },
+    Retired {
+        id: "today-overview",
+        previous: "1.0.0",
+        digest: "631820e1b2659daf92e6766d644bbac863468ab7db367f89de855784ff0fe3ac",
+        replacement: "1.0.1",
+        package: examples::TODAY_OVERVIEW,
+        add_history: false,
+    },
+    Retired {
+        id: "records-overview",
+        previous: "1.1.0",
+        digest: "af542bd34ee4fe804d625c8d3c85949826d4c415da0b40d1a54ae0759bb1f546",
+        replacement: "1.2.0",
+        package: examples::RECORDS_OVERVIEW,
+        add_history: false,
+    },
+    Retired {
+        id: "review-overview",
+        previous: "1.5.0",
+        digest: "55c65d33580336d20d4a52f96da6e21d2d0ea4d59c4b488bd4559fdf6320f597",
+        replacement: "1.5.1",
+        package: examples::REVIEW_OVERVIEW,
+        add_history: false,
+    },
+    Retired {
+        id: "asset-overview",
+        previous: "2.3.2",
+        digest: "2d17f9d4dad456bb606bf88f05f71b3aebb24c9f87e3385cf2b5b3ce29f70959",
+        replacement: "3.0.0",
+        package: examples::ASSET_OVERVIEW,
+        add_history: true,
+    },
+    Retired {
         id: "asset-overview",
         previous: "2.3.0",
         digest: "44694f56122e7b616f117428895edc750a765e618608461c77b24792a5160629",
-        replacement: "2.3.2",
+        replacement: "3.0.0",
         package: examples::ASSET_OVERVIEW,
+        add_history: true,
     },
     Retired {
         id: "asset-history",
         previous: "1.0.0",
         digest: "39877eb075f8a6c64bf703e2dd15f2b3879310c49c75529b06c0ed4e2bd7edb9",
-        replacement: "1.0.1",
+        replacement: "1.0.2",
         package: examples::ASSET_HISTORY,
+        add_history: false,
     },
     Retired {
         id: "valuation-maintenance",
         previous: "1.1.0",
         digest: "e601a6188ba21c037d96ed00427563b46b8bc485e7a633c60d5c649399e48712",
-        replacement: "1.1.1",
+        replacement: "1.1.2",
         package: examples::VALUATION_MAINTENANCE,
+        add_history: false,
     },
     Retired {
         id: "recorded-net-worth",
         previous: "1.0.0",
         digest: "8f7c9354b6eafe7387c9c9464fedc40d811e87dfbfa6e05c4a775c6869e2e194",
-        replacement: "1.0.1",
+        replacement: "1.0.2",
         package: examples::RECORDED_NET_WORTH,
+        add_history: false,
     },
 ];
 
@@ -67,6 +128,35 @@ fn manifest_without_version(body: &str) -> Option<Value> {
     manifest.as_object_mut()?.remove("version")?;
     manifest.sort_all_objects();
     Some(manifest)
+}
+
+fn replacement_manifest_matches(old: &str, new: &str, add_history: bool) -> bool {
+    let Some(old) = manifest_without_version(old) else {
+        return false;
+    };
+    let Some(mut new) = manifest_without_version(new) else {
+        return false;
+    };
+    if add_history {
+        let Some(permissions) = new["permissions"].as_array_mut() else {
+            return false;
+        };
+        if !permissions
+            .iter()
+            .any(|permission| permission == "read-portfolio-history")
+        {
+            return false;
+        }
+        permissions.retain(|permission| permission != "read-portfolio-history");
+        if new["inputs"]["portfolio_history_days"].as_u64() != Some(366) {
+            return false;
+        }
+        new["inputs"]
+            .as_object_mut()
+            .expect("checked input object")
+            .remove("portfolio_history_days");
+    }
+    old == new
 }
 
 fn exact(body: &str, retired: &Retired<'_>) -> bool {
@@ -118,7 +208,7 @@ fn upgrade_one(connection: &Connection, retired: &Retired<'_>) -> rusqlite::Resu
         // with expanded inputs, capabilities or dependencies.
         if replacement.manifest.id == retired.id
             && replacement.manifest.version == retired.replacement
-            && manifest_without_version(&body) == manifest_without_version(&encoded)
+            && replacement_manifest_matches(&body, &encoded, retired.add_history)
         {
             let conflict: Option<String> = connection
                 .query_row(
@@ -135,6 +225,14 @@ fn upgrade_one(connection: &Connection, retired: &Retired<'_>) -> rusqlite::Resu
                     "UPDATE ext_packages SET body=?2 WHERE ext=?1",
                     params![retired.id, encoded],
                 )?;
+                if retired.add_history {
+                    // Only the exact first-party revision can gain this new local
+                    // read scope. Existing explicit denials remain authoritative.
+                    connection.execute(
+                        "INSERT OR IGNORE INTO ext_grants VALUES(?1,'read-portfolio-history',1)",
+                        [retired.id],
+                    )?;
+                }
                 if conflict.is_some() {
                     connection.execute(
                         "DELETE FROM ext_versions WHERE ext=?1 AND version=?2",
@@ -166,6 +264,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn canonical_asset_upgrade_adds_history_without_overriding_a_denial() {
+        let replacement = Package::parse(examples::ASSET_OVERVIEW).unwrap();
+        let id = replacement.manifest.id.as_str();
+        let mut previous: Value = serde_json::from_str(&replacement.encode().unwrap()).unwrap();
+        previous["manifest"]["version"] = Value::String("old-fixture".into());
+        previous["manifest"]["permissions"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|permission| permission != "read-portfolio-history");
+        previous["manifest"]["inputs"]
+            .as_object_mut()
+            .unwrap()
+            .remove("portfolio_history_days");
+        let digest = canonical_digest(previous.clone()).unwrap();
+        let retired = Retired {
+            id,
+            previous: "old-fixture",
+            digest: &digest,
+            replacement: replacement.manifest.version.as_str(),
+            package: examples::ASSET_OVERVIEW,
+            add_history: true,
+        };
+        let body = serde_json::to_string(&previous).unwrap();
+        for explicit_denial in [false, true] {
+            let connection = navi_storage::memory(super::super::MIGRATIONS).unwrap();
+            connection
+                .execute("INSERT INTO ext_packages VALUES(?1,?2)", params![id, body])
+                .unwrap();
+            if explicit_denial {
+                connection
+                    .execute(
+                        "INSERT INTO ext_grants VALUES(?1,'read-portfolio-history',0)",
+                        [id],
+                    )
+                    .unwrap();
+            }
+            upgrade_one(&connection, &retired).unwrap();
+            let active: String = connection
+                .query_row("SELECT body FROM ext_packages WHERE ext=?1", [id], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(active, replacement.encode().unwrap());
+            let history: bool = connection.query_row("SELECT granted FROM ext_grants WHERE ext=?1 AND permission='read-portfolio-history'", [id], |row| row.get(0)).unwrap();
+            assert_eq!(history, !explicit_denial);
+        }
+    }
+
+    #[test]
     fn retirement_changes_only_exact_code_and_preserves_owner_state() {
         let connection = navi_storage::memory(super::super::MIGRATIONS).unwrap();
         let replacement = Package::parse(examples::ASSET_OVERVIEW).unwrap();
@@ -182,6 +329,7 @@ mod tests {
             digest: &digest,
             replacement: next,
             package: examples::ASSET_OVERVIEW,
+            add_history: false,
         };
         connection
             .execute("INSERT INTO ext_packages VALUES(?1,?2)", params![id, body])

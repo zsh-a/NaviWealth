@@ -357,7 +357,7 @@ mod tests {
         assert!(out.state.is_none());
         assert!(out.storage.is_none());
         assert_eq!(out.views.len(), 1);
-        assert!(matches!(&out.views[0].view,crate::View::Card{title,..} if title == "记录总览"));
+        assert!(matches!(&out.views[0].view,crate::View::Page{title,..} if title == "记录"));
         assert!(out.views[0].view.button_actions().is_empty());
     }
 

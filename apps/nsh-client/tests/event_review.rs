@@ -85,8 +85,6 @@ fn open_event(app: &mut Headless) -> Result<(), String> {
         })?;
         app.press_ready(selector)
     };
-    app.wait_for("text:记录筛选")?;
-    app.scroll("text:记录筛选", nsh_core::geometry::Points(250.0))?;
     ready(app, "label:记录类型: 事件")?;
     ready(app, "text:头疼")?;
     ready(app, "id:extension-action-record-open")?;

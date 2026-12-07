@@ -173,23 +173,24 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     assert!(!app.shows("text:CNY 4,200.00"));
     manager(&mut app, "asset-overview", "资产概览")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
+    // Historical read is optional; the current ledger and maintenance still work.
+    app.press_ready("text:/^Read estimated portfolio history/")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Assets")?;
     app.wait_for("text:可折算净资产")?;
     app.wait_for("text:CNY 4,200.00")?;
+    assert!(!app.shows("id:extension-action-hero-week"));
     app.wait_for("text:/.*USD.*/")?;
-    app.scroll("text:账户", nsh_core::geometry::Points(420.0))?;
-    app.press_ready("储蓄卡")?;
+    app.press_ready("id:extension-action-account-0")?;
     app.wait_for("text:账户详情")?;
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:CNY 4,200.00")?;
-    app.wait_for("text:成本估值")?;
+    app.wait_for("id:extension-action-holding-0 >> text:/^成本估值 · 暂无报价/")?;
     app.wait_for("text:CNY 200.00")?;
-    app.scroll("text:账户", nsh_core::geometry::Points(600.0))?;
-    app.press_ready("基金 A")?;
+    app.press_ready("id:extension-action-holding-0")?;
     app.wait_for("text:持仓详情")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
@@ -198,6 +199,11 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.press_ready("id:extension-action-debts-next")?;
     app.wait_for("Debt 09")?;
     app.wait_for("text:CNY 4,200.00")?;
+    // Move the distribution action clear of the persistent bottom navigation.
+    app.scroll(
+        "id:extension-action-open-allocation",
+        nsh_core::geometry::Points(180.0),
+    )?;
     app.press_ready("id:extension-action-open-allocation")?;
     app.wait_for("text:资产分布")?;
     app.wait_for("text:CNY 5,200.00")?;
@@ -306,7 +312,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("Paging account 01")?;
     assert!(!app.shows("Paging account 34"));
     for page in 1..=4 {
-        app.press_ready("下一页账户")?;
+        app.press_ready("id:extension-action-accounts-next")?;
         app.wait_for(&format!("Paging account {:02}", page * 8))?;
         app.wait_for("text:CNY 4,440.00")?;
     }
@@ -314,7 +320,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("text:CNY 4,440.00")?;
     app.wait_for("Paging holding 01")?;
     for page in 1..=4 {
-        app.press_ready("下一页持仓")?;
+        app.press_ready("id:extension-action-holdings-next")?;
         app.wait_for(&format!("Paging holding {:02}", page * 8 + 1))?;
         app.wait_for("text:CNY 4,440.00")?;
     }
@@ -337,7 +343,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.press_ready("label:Back")?;
     app.wait_for("Paging holding 34")?;
     app.wait_for("Paging account 34")?;
-    app.press_ready("查看资产估算历史")?;
+    app.press_ready("id:extension-action-tool-asset-history")?;
     // The independent history provider is bundled too.
     app.wait_for("text:资产估算历史")?;
     app.wait_for(&format!(

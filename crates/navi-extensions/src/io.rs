@@ -386,6 +386,14 @@ impl Outputs {
         if out.views.len() > 12 || out.facts.len() > 24 {
             return Err("too many views or facts".into());
         }
+        if out
+            .views
+            .iter()
+            .any(|view| matches!(view.view, crate::View::Page { .. }))
+            && out.views.len() != 1
+        {
+            return Err("a complete page must be the only output view".into());
+        }
         let mut budget = crate::view::MAX_VIEW_ELEMENTS;
         let mut control_keys = std::collections::BTreeSet::new();
         let mut button_actions = std::collections::BTreeSet::new();

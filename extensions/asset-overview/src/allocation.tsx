@@ -61,25 +61,55 @@ function exclusions(allocation: Allocation): JSX.Element[] {
   return rows;
 }
 
-export function AllocationOverview({ allocation }: { allocation: Allocation }): JSX.Element | null {
-  const dimension: Dimension =
-    allocation.by_type.length >= 2
+export function AllocationOverview({
+  allocation,
+  dimension,
+}: {
+  allocation: Allocation;
+  dimension: Dimension | null;
+}): JSX.Element | null {
+  const active =
+    dimension ??
+    (allocation.by_type.length >= 2
       ? "type"
       : allocation.by_currency.length >= 2
         ? "currency"
-        : "type";
-  const rows = slices(allocation, dimension);
+        : "type");
+  const rows = slices(allocation, active);
   const notes = exclusions(allocation);
   if (rows.length === 0 && notes.length === 0) {
     return null;
   }
   return (
-    <card title="资产分布">
-      {rows.length > 0 ? composition(allocation, dimension) : <text text="暂无可折算的正资产。" />}
+    <section title="资产分布">
+      <segments
+        options={[
+          { label: "按类型", selected: active === "type", action: "overview-allocation-type" },
+          {
+            label: "按币种",
+            selected: active === "currency",
+            action: "overview-allocation-currency",
+          },
+        ]}
+      />
+      {rows.length > 0 ? (
+        <ribbon
+          items={rows.map((slice) => ({
+            label: name(slice.key),
+            value: slice.share_tenths,
+            max: 1000,
+            display: `${share(slice)} · ${formatNativeAmount(slice.minor, "CNY")}`,
+          }))}
+        />
+      ) : (
+        <text text="暂无可折算的正资产。" />
+      )}
       <text text="按估值汇率折算的正资产占比。" />
       {notes}
-      {rows.length > 0 && <button label="查看资产分布" action="open-allocation" />}
-    </card>
+      {rows.length > 0 && (
+        <action-button label="查看资产分布" action="open-allocation" variant="ghost" />
+      )}
+    </section>
   );
 }
 
@@ -158,7 +188,7 @@ function memberFlow(slice: Slice, page: NaviExtension.Page<Member>): JSX.Element
 function MemberRow({ member, index }: { member: Member; index: number }): JSX.Element {
   return (
     <stack>
-      <button
+      <action-row
         label={member.name}
         action={`allocation-${member.kind}-${index}`}
         payload={{ id: member.id }}
@@ -191,44 +221,52 @@ export function AllocationPage({
     selected && members ? memberFlow(selected, members) : allocationFlow(allocation, dimension);
   return (
     <stack>
-      <card title="资产分布">
+      <section title="资产分布">
         <text text={data.day} />
-        <metric value={formatNativeAmount(allocation.total_minor, "CNY")} caption="可折算正资产" />
-        <button label="按类型" action="allocation-type" />
-        <button label="按币种" action="allocation-currency" />
+        <figure
+          scale="lead"
+          value={formatNativeAmount(allocation.total_minor, "CNY")}
+          label="可折算正资产"
+        />
+        <segments
+          options={[
+            { label: "按类型", selected: dimension === "type", action: "allocation-type" },
+            { label: "按币种", selected: dimension === "currency", action: "allocation-currency" },
+          ]}
+        />
         <text text={dimension === "type" ? "当前按资产类型" : "当前按原币种"} />
         {rows.length > 0 ? (
           [
             composition(allocation, dimension),
             rows.map((slice, index) => (
-              <button
+              <action-row
                 label={`${slice.key === key ? "已选 · " : "查看 · "}${name(slice.key)} · ${share(slice)}`}
                 action={`allocation-slice-${index}`}
                 payload={{ key: slice.key }}
               />
             )),
-            key !== null && <button label="全部分组" action="allocation-all" />,
+            key !== null && <action-row label="全部分组" action="allocation-all" />,
           ]
         ) : (
           <text text="没有可折算的正资产。" />
         )}
         {exclusions(allocation)}
         <text text="只计算正资产占比；金额为实际估值，不包含负债或负余额。" />
-      </card>
+      </section>
       {chart !== null ? (
-        <card title={selected ? "资产在哪里" : "资产构成"}>
+        <section title={selected ? "资产在哪里" : "资产构成"}>
           {chart}
           {selected && members && members.total > members.items.length && (
             <text text="显示本页成员，其余成员合并为一项。下方可逐页查看。" />
           )}
-        </card>
+        </section>
       ) : (
         rows.length > 0 && (
           <text text="金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。" />
         )
       )}
       {selected && members && (
-        <card title={name(selected.key)}>
+        <section title={name(selected.key)}>
           <text text={`${share(selected)} · ${formatNativeAmount(selected.minor, "CNY")}`} />
           <text
             text={
@@ -241,20 +279,22 @@ export function AllocationPage({
             <MemberRow member={member} index={index} />
           ))}
           {members.offset > 0 && (
-            <button
+            <action-button
+              variant="ghost"
               label="上一页成员"
               action="allocation-prev"
               payload={{ offset: Math.max(0, members.offset - members.limit) }}
             />
           )}
           {members.offset + members.items.length < members.total && (
-            <button
+            <action-button
+              variant="ghost"
               label="下一页成员"
               action="allocation-next"
               payload={{ offset: members.offset + members.limit }}
             />
           )}
-        </card>
+        </section>
       )}
     </stack>
   );

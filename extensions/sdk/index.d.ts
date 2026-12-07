@@ -1420,7 +1420,77 @@ declare namespace NaviExtension {
     to: string;
     value: number;
   }
+  type ActionIcon =
+    | "food"
+    | "transaction"
+    | "weight"
+    | "garmin"
+    | "event"
+    | "account"
+    | "holding"
+    | "calendar"
+    | "search"
+    | "add"
+    | "settings"
+    | "edit"
+    | "receipt"
+    | "clock"
+    | "sparkle"
+    | "more";
+  interface ToolbarAction {
+    label: string;
+    action: string;
+    icon: ActionIcon;
+    payload?: Json;
+  }
+  interface SegmentAction {
+    label: string;
+    detail?: string;
+    selected: boolean;
+    action: string;
+    payload?: Json;
+  }
   type View =
+    | {
+        type: "page";
+        title: string;
+        subtitle?: string;
+        toolbar?: ToolbarAction[];
+        children: View[];
+      }
+    | { type: "row"; children: View[] }
+    | { type: "section"; title?: string; children: View[] }
+    | { type: "surface"; children: View[] }
+    | {
+        type: "figure";
+        label: string;
+        value: string;
+        scale: "display" | "lead" | "tile";
+        caption?: string;
+      }
+    | {
+        type: "action-row";
+        label: string;
+        subtitle?: string;
+        time?: string;
+        value?: string;
+        action: string;
+        payload?: Json;
+        icon?: ActionIcon;
+        key?: string;
+      }
+    | {
+        type: "action-button";
+        label: string;
+        action: string;
+        payload?: Json;
+        variant: "primary" | "tonal" | "ghost";
+        icon?: ActionIcon;
+      }
+    | { type: "segments"; label?: string; options: SegmentAction[] }
+    | { type: "timeline"; children: View[] }
+    | { type: "timeline-day"; title: string; subtitle?: string; children: View[] }
+    | { type: "ribbon"; items: { label: string; value: number; max: number; display: string }[] }
     | { type: "card"; title: string; children: View[] }
     | { type: "stack"; children: View[] }
     | { type: "metric"; value: string; caption?: string }
@@ -1473,6 +1543,8 @@ declare namespace NaviExtension {
         sparse?: boolean;
         /** Native expandable/scrubbable inspection plot. */
         inspect?: boolean;
+        /** Compact read-only preview; use a separate detail route for inspection. */
+        compact?: boolean;
       }
     | {
         type: "calendar-heatmap";

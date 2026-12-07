@@ -125,26 +125,32 @@ export default defineContracts([
               children: [
                 {
                   title: "资产分布",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "2026-12-05",
                       type: "text",
                     },
                     {
+                      type: "figure",
+                      label: "可折算正资产",
                       value: "CNY 1,000.00",
-                      caption: "可折算正资产",
-                      type: "metric",
+                      scale: "lead",
                     },
                     {
-                      label: "按类型",
-                      action: "allocation-type",
-                      type: "button",
-                    },
-                    {
-                      label: "按币种",
-                      action: "allocation-currency",
-                      type: "button",
+                      type: "segments",
+                      options: [
+                        {
+                          label: "按类型",
+                          action: "allocation-type",
+                          selected: true,
+                        },
+                        {
+                          label: "按币种",
+                          action: "allocation-currency",
+                          selected: false,
+                        },
+                      ],
                     },
                     {
                       text: "当前按资产类型",
@@ -173,7 +179,7 @@ export default defineContracts([
                       payload: {
                         key: "bank",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       label: "查看 · 持仓 · 40.0%",
@@ -181,12 +187,12 @@ export default defineContracts([
                       payload: {
                         key: "holdings",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       label: "全部分组",
                       action: "allocation-all",
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       text: "只计算正资产占比；金额为实际估值，不包含负债或负余额。",
@@ -196,7 +202,7 @@ export default defineContracts([
                 },
                 {
                   title: "资产在哪里",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       label: "本页成员及其余资产",
@@ -285,7 +291,7 @@ export default defineContracts([
                 },
                 {
                   title: "银行账户",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "60.0% · CNY 600.00",
@@ -304,7 +310,7 @@ export default defineContracts([
                           payload: {
                             id: "资产/HKD:港币银行",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -330,7 +336,7 @@ export default defineContracts([
                           payload: {
                             id: "资产:Bank 0",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -352,7 +358,7 @@ export default defineContracts([
                           payload: {
                             id: "资产:Bank 1",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -374,7 +380,7 @@ export default defineContracts([
                           payload: {
                             id: "资产:Bank 2",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -396,7 +402,7 @@ export default defineContracts([
                           payload: {
                             id: "资产:Bank 3",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           items: [
@@ -415,7 +421,8 @@ export default defineContracts([
                       payload: {
                         offset: 5,
                       },
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                   ],
                 },

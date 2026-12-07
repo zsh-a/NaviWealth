@@ -265,16 +265,17 @@ export default defineContracts([
               children: [
                 {
                   title: "银行",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "银行账户 · CNY",
                       type: "text",
                     },
                     {
+                      type: "figure",
+                      label: "账户余额",
                       value: "CNY 123.45",
-                      caption: "账户余额",
-                      type: "metric",
+                      scale: "display",
                     },
                     {
                       text: "账本余额 · 2026-12-05",
@@ -305,23 +306,26 @@ export default defineContracts([
                     {
                       label: "核对余额",
                       action: "account-check-balance",
-                      type: "button",
+                      type: "action-button",
+                      variant: "primary",
                     },
                     {
                       label: "记一笔",
                       action: "account-record",
-                      type: "button",
+                      type: "action-button",
+                      variant: "tonal",
                     },
                     {
                       label: "编辑账户",
                       action: "account-edit-account",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                   ],
                 },
                 {
                   title: "近 30 天余额",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       label: "近 30 天余额",
@@ -470,7 +474,7 @@ export default defineContracts([
                 },
                 {
                   title: "余额核对历史",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       type: "stack",
@@ -502,7 +506,7 @@ export default defineContracts([
                             id: "check-four",
                             day: "2026-12-04",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                       ],
                     },
@@ -561,7 +565,7 @@ export default defineContracts([
                 },
                 {
                   title: "账户交易记录",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       type: "stack",
@@ -573,7 +577,7 @@ export default defineContracts([
                             id: "expense-five",
                             day: "2026-12-05",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           text: "当日\n支出",
@@ -607,7 +611,7 @@ export default defineContracts([
                             id: "check-four",
                             day: "2026-12-04",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           text: "2026-12-04 09:30:00",
@@ -633,7 +637,7 @@ export default defineContracts([
                             id: "expense-three",
                             day: "2026-12-03",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           text: "2026-12-03 13:00:00",
@@ -655,7 +659,7 @@ export default defineContracts([
                             id: "income-two",
                             day: "2026-12-02",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           text: "2026-12-02 10:00:00",
@@ -677,7 +681,7 @@ export default defineContracts([
                             id: "opening-one",
                             day: "2026-12-01",
                           },
-                          type: "button",
+                          type: "action-row",
                         },
                         {
                           text: "2026-12-01 08:00:00",

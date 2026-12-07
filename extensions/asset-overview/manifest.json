@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "2.3.2",
+  "version": "3.0.0",
   "api": "2",
   "slots": [
     "extension-page"
@@ -10,7 +10,8 @@
   "permissions": [
     "read-portfolio",
     "read-account-details",
-    "read-holding-details"
+    "read-holding-details",
+    "read-portfolio-history"
   ],
   "routes": [
     {
@@ -60,5 +61,8 @@
       "kind": "closed-holdings",
       "route": "closed-holdings"
     }
-  ]
+  ],
+  "inputs": {
+    "portfolio_history_days": 366
+  }
 }

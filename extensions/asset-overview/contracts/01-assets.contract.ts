@@ -327,73 +327,140 @@ export default defineContracts([
           {
             slot: "extension-page",
             view: {
-              type: "stack",
+              type: "page",
+              title: "资产",
+              toolbar: [
+                {
+                  label: "新增记录",
+                  action: "tool-new-entry",
+                  payload: {
+                    tool: "new-entry",
+                  },
+                  icon: "add",
+                },
+                {
+                  label: "导入账单",
+                  action: "tool-statement-import",
+                  payload: {
+                    tool: "statement-import",
+                  },
+                  icon: "receipt",
+                },
+              ],
               children: [
                 {
-                  title: "价格刷新失败",
-                  type: "card",
+                  type: "surface",
                   children: [
                     {
-                      text: "仍使用已保存的价格（如有）。明细保留实际观测日期。",
                       type: "text",
+                      text: "价格刷新失败",
                     },
                     {
                       label: "重试刷新价格",
                       action: "retry-portfolio-quotes",
-                      type: "button",
+                      type: "action-row",
+                      subtitle: "仍使用已保存的价格（如有）。明细保留实际观测日期。",
                     },
                   ],
                 },
                 {
-                  title: "可折算净资产",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
+                      type: "figure",
+                      label: "可折算净资产",
                       value: "CNY 90,071,992,547,732.94",
+                      scale: "display",
                       caption: "2026-12-05",
-                      type: "metric",
-                    },
-                    {
-                      items: [
-                        {
-                          title: "可折算资产合计",
-                          value: "CNY 90,071,992,547,832.94",
-                        },
-                        {
-                          title: "可折算负债合计",
-                          value: "CNY 100.00",
-                        },
-                      ],
-                      type: "list",
                     },
                     {
                       text: "缺少 USD 汇率，以上仅为可折算部分。明细保留原币金额。",
                       type: "text",
                     },
                     {
-                      type: "button",
+                      type: "action-row",
                       label: "查看 USD 汇率",
                       action: "missing-rate-usd",
-                      payload: { currency: "USD" },
+                      payload: {
+                        currency: "USD",
+                      },
+                    },
+                    {
+                      type: "stack",
+                      children: [
+                        {
+                          type: "segments",
+                          options: [
+                            {
+                              label: "7天",
+                              action: "hero-week",
+                              selected: false,
+                            },
+                            {
+                              label: "30天",
+                              action: "hero-month",
+                              selected: true,
+                            },
+                            {
+                              label: "90天",
+                              action: "hero-quarter",
+                              selected: false,
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                    {
+                      label: "查看资产估算历史",
+                      action: "tool-asset-history",
+                      type: "action-button",
+                      payload: {
+                        tool: "asset-history",
+                      },
+                      variant: "ghost",
+                    },
+                    {
+                      type: "row",
+                      children: [
+                        {
+                          type: "figure",
+                          label: "可折算资产合计",
+                          value: "CNY 90,071,992,547,832.94",
+                          scale: "tile",
+                        },
+                        {
+                          type: "figure",
+                          label: "可折算负债合计",
+                          value: "CNY 100.00",
+                          scale: "tile",
+                        },
+                      ],
                     },
                     {
                       text: "没有报价的持仓按成本估值，明细标明估值依据。",
                       type: "text",
                     },
-                    {
-                      label: "查看资产估算历史",
-                      action: "tool-asset-history",
-                      type: "button",
-                      payload: {
-                        tool: "asset-history",
-                      },
-                    },
                   ],
                 },
                 {
+                  type: "section",
                   title: "资产分布",
-                  type: "card",
                   children: [
+                    {
+                      type: "segments",
+                      options: [
+                        {
+                          label: "按类型",
+                          action: "overview-allocation-type",
+                          selected: true,
+                        },
+                        {
+                          label: "按币种",
+                          action: "overview-allocation-currency",
+                          selected: false,
+                        },
+                      ],
+                    },
                     {
                       items: [
                         {
@@ -415,7 +482,7 @@ export default defineContracts([
                           display: "0.0% · CNY 30.00",
                         },
                       ],
-                      type: "bars",
+                      type: "ribbon",
                     },
                     {
                       text: "按估值汇率折算的正资产占比。",
@@ -432,13 +499,14 @@ export default defineContracts([
                     {
                       label: "查看资产分布",
                       action: "open-allocation",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                   ],
                 },
                 {
+                  type: "section",
                   title: "账户",
-                  type: "card",
                   children: [
                     {
                       type: "stack",
@@ -459,188 +527,92 @@ export default defineContracts([
                       ],
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "银行",
-                          action: "account-0",
-                          payload: {
-                            id: "资产:银行",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产余额",
-                              value: "CNY 90,071,992,547,409.93",
-                              sub: "核对 2026-12-05",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "银行",
+                      action: "account-0",
+                      payload: {
+                        id: "资产:银行",
+                      },
+                      type: "action-row",
+                      subtitle: "核对 2026-12-05",
+                      value: "CNY 90,071,992,547,409.93",
+                      icon: "account",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "海外账户",
-                          action: "account-1",
-                          payload: {
-                            id: "资产/USD:海外账户",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产余额",
-                              value: "USD 50.00",
-                              sub: "未核对 · 缺少汇率",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "海外账户",
+                      action: "account-1",
+                      payload: {
+                        id: "资产/USD:海外账户",
+                      },
+                      type: "action-row",
+                      subtitle: "未核对 · 缺少汇率",
+                      value: "USD 50.00",
+                      icon: "account",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "待核对",
-                          action: "account-2",
-                          payload: {
-                            id: "资产:待核对",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产余额",
-                              value: "尚无确认余额",
-                              sub: "未核对",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "待核对",
+                      action: "account-2",
+                      payload: {
+                        id: "资产:待核对",
+                      },
+                      type: "action-row",
+                      subtitle: "未核对",
+                      value: "尚无确认余额",
+                      icon: "account",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "已归档卡",
-                          action: "account-3",
-                          payload: {
-                            id: "资产:已归档卡",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产余额",
-                              value: "CNY 10.00",
-                              sub: "已归档 · 核对 2026-12-01",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "已归档卡",
+                      action: "account-3",
+                      payload: {
+                        id: "资产:已归档卡",
+                      },
+                      type: "action-row",
+                      subtitle: "已归档 · 核对 2026-12-01",
+                      value: "CNY 10.00",
+                      icon: "account",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "账户 1",
-                          action: "account-4",
-                          payload: {
-                            id: "资产:账户 1",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产余额",
-                              value: "CNY 2.00",
-                              sub: "未核对",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "账户 1",
+                      action: "account-4",
+                      payload: {
+                        id: "资产:账户 1",
+                      },
+                      type: "action-row",
+                      subtitle: "未核对",
+                      value: "CNY 2.00",
+                      icon: "account",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "账户 2",
-                          action: "account-5",
-                          payload: {
-                            id: "资产:账户 2",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产余额",
-                              value: "CNY 3.00",
-                              sub: "未核对",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "账户 2",
+                      action: "account-5",
+                      payload: {
+                        id: "资产:账户 2",
+                      },
+                      type: "action-row",
+                      subtitle: "未核对",
+                      value: "CNY 3.00",
+                      icon: "account",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "账户 3",
-                          action: "account-6",
-                          payload: {
-                            id: "资产:账户 3",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产余额",
-                              value: "CNY 4.00",
-                              sub: "未核对",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "账户 3",
+                      action: "account-6",
+                      payload: {
+                        id: "资产:账户 3",
+                      },
+                      type: "action-row",
+                      subtitle: "未核对",
+                      value: "CNY 4.00",
+                      icon: "account",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "账户 4",
-                          action: "account-7",
-                          payload: {
-                            id: "资产:账户 4",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产余额",
-                              value: "CNY 5.00",
-                              sub: "未核对",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "账户 4",
+                      action: "account-7",
+                      payload: {
+                        id: "资产:账户 4",
+                      },
+                      type: "action-row",
+                      subtitle: "未核对",
+                      value: "CNY 5.00",
+                      icon: "account",
                     },
                     {
                       type: "stack",
@@ -650,20 +622,26 @@ export default defineContracts([
                           type: "text",
                         },
                         {
-                          label: "下一页账户",
-                          action: "accounts-next",
-                          payload: {
-                            offset: 8,
-                          },
-                          type: "button",
+                          type: "row",
+                          children: [
+                            {
+                              label: "下一页账户",
+                              action: "accounts-next",
+                              payload: {
+                                offset: 8,
+                              },
+                              type: "action-button",
+                              variant: "ghost",
+                            },
+                          ],
                         },
                       ],
                     },
                   ],
                 },
                 {
+                  type: "section",
                   title: "持仓",
-                  type: "card",
                   children: [
                     {
                       type: "stack",
@@ -698,252 +676,92 @@ export default defineContracts([
                       ],
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "基金 A",
-                          action: "holding-0",
-                          payload: {
-                            id: "fund-1",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "市值",
-                              value: "CNY 123.45",
-                              sub: "数量 1.5 · 报价 2026-12-04 · manual",
-                            },
-                            {
-                              title: "持仓成本",
-                              value: "CNY 100.00",
-                            },
-                            {
-                              title: "未实现盈亏",
-                              value: "CNY +23.45",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "基金 A",
+                      action: "holding-0",
+                      payload: {
+                        id: "fund-1",
+                      },
+                      type: "action-row",
+                      subtitle: "报价 2026-12-04 · manual · 未实现盈亏 CNY +23.45",
+                      value: "CNY 123.45",
+                      icon: "holding",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "基金 B",
-                          action: "holding-1",
-                          payload: {
-                            id: "fund-2",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "成本估值",
-                              value: "CNY 234.56",
-                              sub: "数量 2 · 暂无报价",
-                            },
-                            {
-                              title: "持仓成本",
-                              value: "CNY 234.56",
-                            },
-                            {
-                              title: "未实现盈亏",
-                              value: "—",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "基金 B",
+                      action: "holding-1",
+                      payload: {
+                        id: "fund-2",
+                      },
+                      type: "action-row",
+                      subtitle: "成本估值 · 暂无报价 · 未实现盈亏 —",
+                      value: "CNY 234.56",
+                      icon: "holding",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "持仓 1",
-                          action: "holding-2",
-                          payload: {
-                            id: "security-1",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "成本估值",
-                              value: "CNY 5.00",
-                              sub: "数量 1 · 暂无报价",
-                            },
-                            {
-                              title: "持仓成本",
-                              value: "CNY 5.00",
-                            },
-                            {
-                              title: "未实现盈亏",
-                              value: "—",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "持仓 1",
+                      action: "holding-2",
+                      payload: {
+                        id: "security-1",
+                      },
+                      type: "action-row",
+                      subtitle: "成本估值 · 暂无报价 · 未实现盈亏 —",
+                      value: "CNY 5.00",
+                      icon: "holding",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "持仓 2",
-                          action: "holding-3",
-                          payload: {
-                            id: "security-2",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "成本估值",
-                              value: "CNY 5.00",
-                              sub: "数量 1 · 暂无报价",
-                            },
-                            {
-                              title: "持仓成本",
-                              value: "CNY 5.00",
-                            },
-                            {
-                              title: "未实现盈亏",
-                              value: "—",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "持仓 2",
+                      action: "holding-3",
+                      payload: {
+                        id: "security-2",
+                      },
+                      type: "action-row",
+                      subtitle: "成本估值 · 暂无报价 · 未实现盈亏 —",
+                      value: "CNY 5.00",
+                      icon: "holding",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "持仓 3",
-                          action: "holding-4",
-                          payload: {
-                            id: "security-3",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "成本估值",
-                              value: "CNY 5.00",
-                              sub: "数量 1 · 暂无报价",
-                            },
-                            {
-                              title: "持仓成本",
-                              value: "CNY 5.00",
-                            },
-                            {
-                              title: "未实现盈亏",
-                              value: "—",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "持仓 3",
+                      action: "holding-4",
+                      payload: {
+                        id: "security-3",
+                      },
+                      type: "action-row",
+                      subtitle: "成本估值 · 暂无报价 · 未实现盈亏 —",
+                      value: "CNY 5.00",
+                      icon: "holding",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "持仓 4",
-                          action: "holding-5",
-                          payload: {
-                            id: "security-4",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "成本估值",
-                              value: "CNY 5.00",
-                              sub: "数量 1 · 暂无报价",
-                            },
-                            {
-                              title: "持仓成本",
-                              value: "CNY 5.00",
-                            },
-                            {
-                              title: "未实现盈亏",
-                              value: "—",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "持仓 4",
+                      action: "holding-5",
+                      payload: {
+                        id: "security-4",
+                      },
+                      type: "action-row",
+                      subtitle: "成本估值 · 暂无报价 · 未实现盈亏 —",
+                      value: "CNY 5.00",
+                      icon: "holding",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "持仓 5",
-                          action: "holding-6",
-                          payload: {
-                            id: "security-5",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "成本估值",
-                              value: "CNY 5.00",
-                              sub: "数量 1 · 暂无报价",
-                            },
-                            {
-                              title: "持仓成本",
-                              value: "CNY 5.00",
-                            },
-                            {
-                              title: "未实现盈亏",
-                              value: "—",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "持仓 5",
+                      action: "holding-6",
+                      payload: {
+                        id: "security-5",
+                      },
+                      type: "action-row",
+                      subtitle: "成本估值 · 暂无报价 · 未实现盈亏 —",
+                      value: "CNY 5.00",
+                      icon: "holding",
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "持仓 6",
-                          action: "holding-7",
-                          payload: {
-                            id: "security-6",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "成本估值",
-                              value: "CNY 5.00",
-                              sub: "数量 1 · 暂无报价",
-                            },
-                            {
-                              title: "持仓成本",
-                              value: "CNY 5.00",
-                            },
-                            {
-                              title: "未实现盈亏",
-                              value: "—",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "持仓 6",
+                      action: "holding-7",
+                      payload: {
+                        id: "security-6",
+                      },
+                      type: "action-row",
+                      subtitle: "成本估值 · 暂无报价 · 未实现盈亏 —",
+                      value: "CNY 5.00",
+                      icon: "holding",
                     },
                     {
                       type: "stack",
@@ -953,20 +771,26 @@ export default defineContracts([
                           type: "text",
                         },
                         {
-                          label: "下一页持仓",
-                          action: "holdings-next",
-                          payload: {
-                            offset: 8,
-                          },
-                          type: "button",
+                          type: "row",
+                          children: [
+                            {
+                              label: "下一页持仓",
+                              action: "holdings-next",
+                              payload: {
+                                offset: 8,
+                              },
+                              type: "action-button",
+                              variant: "ghost",
+                            },
+                          ],
                         },
                       ],
                     },
                   ],
                 },
                 {
+                  type: "section",
                   title: "负债",
-                  type: "card",
                   children: [
                     {
                       type: "stack",
@@ -983,27 +807,15 @@ export default defineContracts([
                       ],
                     },
                     {
-                      type: "stack",
-                      children: [
-                        {
-                          label: "信用卡",
-                          action: "debt-0",
-                          payload: {
-                            id: "负债:信用卡",
-                          },
-                          type: "button",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "负债余额",
-                              value: "CNY 100.00",
-                              sub: "核对 2026-12-04",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
+                      label: "信用卡",
+                      action: "debt-0",
+                      payload: {
+                        id: "负债:信用卡",
+                      },
+                      type: "action-row",
+                      subtitle: "核对 2026-12-04",
+                      value: "CNY 100.00",
+                      icon: "account",
                     },
                     {
                       type: "stack",
@@ -1017,32 +829,16 @@ export default defineContracts([
                   ],
                 },
                 {
+                  type: "section",
                   title: "资产维护",
-                  type: "card",
                   children: [
-                    {
-                      label: "新增记录",
-                      action: "tool-new-entry",
-                      payload: {
-                        tool: "new-entry",
-                      },
-                      type: "button",
-                    },
-                    {
-                      label: "导入账单",
-                      action: "tool-statement-import",
-                      payload: {
-                        tool: "statement-import",
-                      },
-                      type: "button",
-                    },
                     {
                       label: "已归档账户（1）",
                       action: "tool-archived-accounts",
                       payload: {
                         tool: "archived-accounts",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       label: "清仓记录（2）",
@@ -1050,7 +846,7 @@ export default defineContracts([
                       payload: {
                         tool: "closed-holdings",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       label: "价格与汇率",
@@ -1058,7 +854,7 @@ export default defineContracts([
                       payload: {
                         tool: "prices-and-rates",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       label: "净值快照",
@@ -1066,7 +862,7 @@ export default defineContracts([
                       payload: {
                         tool: "asset-snapshots",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                   ],
                 },
@@ -1084,12 +880,23 @@ export default defineContracts([
       slot: "extension-page",
       inputs: {
         today: "2026-12-05",
-        scope: { type: "tab", tab: "assets" },
+        scope: {
+          type: "tab",
+          tab: "assets",
+        },
         storage: {},
       },
-      event: { type: "action", id: "retry-portfolio-quotes" },
+      event: {
+        type: "action",
+        id: "retry-portfolio-quotes",
+      },
       expected: {
-        effect: { type: "command", command: { type: "retry-portfolio-quotes" } },
+        effect: {
+          type: "command",
+          command: {
+            type: "retry-portfolio-quotes",
+          },
+        },
       },
     },
   },

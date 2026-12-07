@@ -15,8 +15,6 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 
 fn event_records(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Records")?;
-    app.wait_for("text:记录筛选")?;
-    app.scroll("text:记录筛选", Points(250.0))?;
     ready(app, "label:记录类型: 事件")
 }
 
@@ -26,6 +24,7 @@ fn immediate_scale_picker_does_not_cover_its_choices_with_the_previous_undo() ->
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
+    app.scroll("text:今日摄入", Points(360.0))?;
     app.press_ready("text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
     app.press_ready("text:头疼")?;
@@ -52,6 +51,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
+    app.scroll("text:今日摄入", Points(360.0))?;
     app.press_ready("text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
     app.wait_for("text:咖啡")?;
@@ -100,10 +100,14 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     // The same record contributes to the current review, not the preceding week.
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
-    app.wait_for("text:事件")?;
+    app.scroll("id:extension-action-open-events", Points(500.0))?;
+    action(&mut app, "open-events")?;
     app.wait_for("text:咖啡")?;
     app.wait_for("text:1 杯")?;
+    app.press_ready("label:Back")?;
     ready(&mut app, "label:期间: 上周")?;
+    app.scroll("id:extension-action-open-events", Points(500.0))?;
+    action(&mut app, "open-events")?;
     app.wait_for("text:0 杯")?;
     assert!(!app.shows("text:1 杯"));
     drop(app);
@@ -194,6 +198,8 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     app.wait_for("text:250 ml")?;
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
+    app.scroll("id:extension-action-open-events", Points(500.0))?;
+    action(&mut app, "open-events")?;
     app.wait_for("text:Water intake")?;
     app.wait_for("text:250 ml")?;
     drop(app);
@@ -294,7 +300,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     // separate health grant remains off, including for AI review (event_review.rs).
     let verify = |app: &mut Headless| -> Result<(), String> {
         app.press_ready("label:Review")?;
-        app.wait_for("text:2 days")?;
+        app.wait_for("text:/.*头疼 2 days.*/")?;
         app.scroll("id:extension-action-open-events", Points(500.0))?;
         action(app, "open-events")?;
         ready(app, "text:/^(已选|查看) · 头疼 · 通用事件$/")?;

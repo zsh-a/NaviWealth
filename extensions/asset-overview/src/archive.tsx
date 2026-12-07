@@ -12,7 +12,7 @@ function ArchiveRow({ row, index }: { row: Row; index: number }): JSX.Element {
   if (row.type === "account") {
     return (
       <stack>
-        <button label={row.name} action={`account-${index}`} payload={{ id: row.id }} />
+        <action-row label={row.name} action={`account-${index}`} payload={{ id: row.id }} />
         <list
           items={[
             {
@@ -30,7 +30,7 @@ function ArchiveRow({ row, index }: { row: Row; index: number }): JSX.Element {
   }
   return (
     <stack>
-      <button label={row.name} action={`holding-${index}`} payload={{ id: row.id }} />
+      <action-row label={row.name} action={`holding-${index}`} payload={{ id: row.id }} />
       <list items={[{ title: "清仓日期", sub: row.currency, value: row.closed_at.slice(0, 10) }]} />
     </stack>
   );
@@ -41,7 +41,7 @@ function ArchivePage({ data }: { data: NaviExtension.AssetArchiveResult }): JSX.
   const title = archived ? "已停用账户" : "清仓持仓";
   const { page } = data;
   return (
-    <card title={title}>
+    <section title={title}>
       {page.total === 0 ? (
         <text text={archived ? "暂无已停用账户。" : "暂无清仓持仓。"} />
       ) : (
@@ -51,14 +51,16 @@ function ArchivePage({ data }: { data: NaviExtension.AssetArchiveResult }): JSX.
             text={`第 ${page.offset + 1}–${page.offset + page.items.length} 个 / 共 ${page.total} 个${archived ? "账户" : "持仓"}`}
           />,
           page.offset > 0 && (
-            <button
+            <action-button
+              variant="ghost"
               label="上一页"
               action="archive-prev"
               payload={{ offset: Math.max(0, page.offset - page.limit) }}
             />
           ),
           page.offset + page.items.length < page.total && (
-            <button
+            <action-button
+              variant="ghost"
               label="下一页"
               action="archive-next"
               payload={{ offset: page.offset + page.limit }}
@@ -66,7 +68,7 @@ function ArchivePage({ data }: { data: NaviExtension.AssetArchiveResult }): JSX.
           ),
         ]
       )}
-    </card>
+    </section>
   );
 }
 

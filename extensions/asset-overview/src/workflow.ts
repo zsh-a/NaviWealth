@@ -1,4 +1,11 @@
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
+import {
+  type HistoryPeriod,
+  historyAction,
+  historyFrom,
+  historyPoints,
+  periodFrom,
+} from "./history";
 import { PortfolioDenied, PortfolioPage } from "./portfolio";
 
 const PAGE_SIZE = 8;
@@ -26,6 +33,36 @@ function portfolioQuery(accounts: number, holdings: number, debts: number): Navi
       holdings: { offset: holdings, limit: PAGE_SIZE },
       debts: { offset: debts, limit: PAGE_SIZE },
     },
+  };
+}
+
+function portfolioRequest(
+  api: NaviExtension.API,
+  accounts: number,
+  holdings: number,
+  debts: number,
+  period: HistoryPeriod,
+  dimension: NaviExtension.PortfolioAllocationDimension | null,
+): NaviExtension.Output {
+  const state = {
+    ...api.state,
+    "account-offset": accounts,
+    "holding-offset": holdings,
+    "debt-offset": debts,
+    "hero-period": period,
+    "overview-dimension": dimension,
+    "hero-history": null,
+    "hero-history-day": null,
+  };
+  return {
+    effect: api.can("read-portfolio-history")
+      ? {
+          type: "query",
+          id: "hero-history",
+          query: { type: "portfolio-history", from: historyFrom(api.today, period), to: api.today },
+        }
+      : portfolioQuery(accounts, holdings, debts),
+    state,
   };
 }
 
@@ -100,28 +137,56 @@ export function portfolioOutput(
   const accountOffset = offset(api.state["account-offset"]);
   const holdingOffset = offset(api.state["holding-offset"]);
   const debtOffset = offset(api.state["debt-offset"]);
+  const period = periodFrom(api.state["hero-period"]);
+  const dim = api.state["overview-dimension"];
+  const dimension = dim === "currency" || dim === "type" ? dim : null;
   if (event?.type === "action") {
+    const selected = historyAction(event.id);
+    if (selected !== undefined && api.can("read-portfolio-history")) {
+      return portfolioRequest(api, accountOffset, holdingOffset, debtOffset, selected, dimension);
+    }
+    if (event.id === "overview-allocation-type" || event.id === "overview-allocation-currency") {
+      return portfolioRequest(
+        api,
+        accountOffset,
+        holdingOffset,
+        debtOffset,
+        period,
+        event.id === "overview-allocation-type" ? "type" : "currency",
+      );
+    }
     if (event.id === "accounts-prev" || event.id === "accounts-next") {
       const next = offset(payload(event)?.offset);
-      return {
-        effect: portfolioQuery(next, holdingOffset, debtOffset),
-        state: { ...api.state, "account-offset": next },
-      };
+      return portfolioRequest(api, next, holdingOffset, debtOffset, period, dimension);
     }
     if (event.id === "holdings-prev" || event.id === "holdings-next") {
       const next = offset(payload(event)?.offset);
-      return {
-        effect: portfolioQuery(accountOffset, next, debtOffset),
-        state: { ...api.state, "holding-offset": next },
-      };
+      return portfolioRequest(api, accountOffset, next, debtOffset, period, dimension);
     }
     if (event.id === "debts-prev" || event.id === "debts-next") {
       const next = offset(payload(event)?.offset);
-      return {
-        effect: portfolioQuery(accountOffset, holdingOffset, next),
-        state: { ...api.state, "debt-offset": next },
-      };
+      return portfolioRequest(api, accountOffset, holdingOffset, next, period, dimension);
     }
+  }
+  if (
+    event?.type === "query-result" &&
+    event.query === "portfolio-history" &&
+    event.id === "hero-history"
+  ) {
+    if (event.value.from !== historyFrom(api.today, period) || event.value.to !== api.today) {
+      throw new Error("Unexpected asset history window");
+    }
+    return {
+      effect: portfolioQuery(accountOffset, holdingOffset, debtOffset),
+      state: {
+        ...api.state,
+        "hero-history-day": api.today,
+        "hero-history": event.value.points.map((point) => ({
+          day: point.day,
+          minor: point.status === "complete" ? point.net_minor : null,
+        })),
+      },
+    };
   }
   if (event?.type === "query-result" && event.query === "portfolio" && event.id === "portfolio") {
     const data = event.value;
@@ -143,9 +208,24 @@ export function portfolioOutput(
         },
       };
     }
-    return { views: [{ slot, view: PortfolioPage({ data }) }] };
+    const canHistory = api.can("read-portfolio-history");
+    return {
+      views: [
+        {
+          slot,
+          view: PortfolioPage({
+            data,
+            history: canHistory ? historyPoints(api.state, api.today, period) : [],
+            period,
+            dimension,
+            canHistory,
+            tab: api.scope.type === "tab",
+          }),
+        },
+      ],
+    };
   }
-  return { effect: portfolioQuery(accountOffset, holdingOffset, debtOffset) };
+  return portfolioRequest(api, accountOffset, holdingOffset, debtOffset, period, dimension);
 }
 
 type AllocationDimension = NaviExtension.PortfolioAllocationDimension;

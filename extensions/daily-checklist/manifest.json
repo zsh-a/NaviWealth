@@ -1,7 +1,7 @@
 {
   "id": "daily-checklist",
   "name": "每日清单",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "api": "2",
   "slots": [
     "extension-page"

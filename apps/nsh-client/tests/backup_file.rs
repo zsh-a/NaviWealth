@@ -245,7 +245,10 @@ fn desktops_save_a_copy_and_only_the_newest_export_stays() -> Result<(), String>
     let exported_at = last_export(&storage).expect("the saved copy counts");
     app.on_pick_save_path(None)?;
     app.press_ready("Export backup file")?;
-    eventually("the second export", || exports(dir.path()) != first);
+    eventually("the second export replaces the first", || {
+        let current = exports(dir.path());
+        current.len() == 1 && current != first
+    });
     let second = exports(dir.path());
     assert_eq!(second.len(), 1);
     // Cancelling the dialog is no export and no failure.

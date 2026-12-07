@@ -38,13 +38,13 @@ fn first_use_has_a_record_entry_and_local_setup_shortcuts() -> Result<(), String
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
     app.wait_for("所选区间与筛选条件下没有记录。")?;
-    app.wait_for("新增记录")?;
-    app.wait_for("导入账单")?;
+    app.wait_for("id:extension-action-new-entry")?;
+    app.wait_for("id:extension-action-statement-import")?;
     app.press_ready("label:Assets")?;
-    app.wait_for("新增记录")?;
+    app.wait_for("id:extension-action-tool-new-entry")?;
     app.press_ready("label:Review")?;
     app.wait_for("回顾期间")?;
-    app.wait_for("本期 0 天 / 前期 0 天")?;
+    app.wait_for("text:从记录一周开始。回顾会比较各期支出、摄入、体重与净资产变化。")?;
     assert!(!app.shows("Generate reading"));
     assert!(!app.shows("Where did the money go?"));
     assert!(!app.shows("text:Finance"));

@@ -2,39 +2,6 @@ import { defineContracts } from "../../sdk/contracts";
 
 export default defineContracts([
   {
-    id: "view-review-open",
-    type: "view",
-    case: {
-      slot: "extension-page",
-      inputs: {
-        today: "2026-12-05",
-        scope: {
-          type: "tab",
-          tab: "review",
-        },
-        storage: {},
-      },
-      expected: {
-        effect: {
-          type: "query",
-          id: "review",
-          query: {
-            type: "review-summary",
-            selection: {
-              period: "week",
-              back: 1,
-              currency: "CNY",
-            },
-          },
-        },
-        state: {
-          "period-selection": "week-1",
-          currency: "CNY",
-        },
-      },
-    },
-  },
-  {
     id: "view-review-summary",
     type: "view",
     case: {
@@ -241,242 +208,582 @@ export default defineContracts([
         },
       },
       expected: {
-        views: [
-          {
-            slot: "extension-page",
-            view: {
-              type: "stack",
+        effect: {
+          type: "query",
+          id: "overview-reading",
+          query: {
+            type: "review-reading",
+            selection: {
+              period: "week",
+              back: 1,
+              currency: "CNY",
+            },
+            page: {
+              offset: 0,
+              limit: 12,
+            },
+          },
+        },
+        state: {
+          "period-selection": "week-1",
+          currency: "CNY",
+          "review-overview-stage": {
+            period: {
+              type: "section",
               children: [
                 {
-                  title: "回顾期间",
-                  type: "card",
+                  type: "segments",
+                  label: "期间",
+                  options: [
+                    {
+                      label: "本周",
+                      action: "period-week-0",
+                      selected: false,
+                    },
+                    {
+                      label: "上周",
+                      action: "period-week-1",
+                      selected: true,
+                      detail: "2026-11-23 — 2026-11-29",
+                    },
+                    {
+                      label: "上月",
+                      action: "period-month-1",
+                      selected: false,
+                    },
+                  ],
+                },
+                {
+                  text: "上周 · 2026-11-23 — 2026-11-29",
+                  type: "text",
+                },
+              ],
+            },
+            figures: {
+              type: "row",
+              children: [
+                {
+                  type: "figure",
+                  label: "支出",
+                  value: "CNY 1,234.56",
+                  scale: "tile",
+                },
+                {
+                  type: "figure",
+                  label: "净资产变化",
+                  value: "CNY +1,000.00",
+                  scale: "tile",
+                },
+                {
+                  type: "figure",
+                  label: "体重变化",
+                  value: "−0.5 kg",
+                  scale: "tile",
+                },
+                {
+                  type: "figure",
+                  label: "日均摄入",
+                  value: "1500 kcal",
+                  scale: "tile",
+                  caption: "仅记录日",
+                },
+              ],
+            },
+            topics: {
+              type: "section",
+              children: [
+                {
+                  type: "action-row",
+                  label: "查看财务详情",
+                  subtitle: "收入 CNY 5,000.00 · 前期支出 CNY 1,000.00",
+                  action: "open-finance",
+                  icon: "transaction",
+                },
+                {
+                  type: "action-row",
+                  label: "查看身体详情",
+                  subtitle: "1500 kcal/日 · 平均睡眠 7 小时 0 分",
+                  action: "open-body",
+                  icon: "weight",
+                },
+                {
+                  type: "action-row",
+                  label: "查看事件详情",
+                  subtitle: "散步 2 天",
+                  value: "1 种",
+                  action: "open-events",
+                  icon: "event",
+                },
+                {
+                  type: "action-row",
+                  label: "查看与编辑笔记",
+                  subtitle: "晚饭后散步十分钟。",
+                  value: "1 条",
+                  action: "open-notes",
+                  icon: "edit",
+                },
+              ],
+              title: "分项回顾",
+            },
+            controls: {
+              type: "section",
+              title: "回顾期间",
+              children: [
+                {
+                  type: "row",
                   children: [
-                    {
-                      control: {
-                        key: "period-selection",
-                        binding: "state",
-                        label: "期间",
-                        value: "week-1",
-                        spec: {
-                          type: "chips",
-                          options: [
-                            {
-                              value: "week-0",
-                              label: "本周",
-                            },
-                            {
-                              value: "week-1",
-                              label: "上周",
-                            },
-                            {
-                              value: "month-1",
-                              label: "上月",
-                            },
-                          ],
-                        },
-                      },
-                      type: "control",
-                    },
-                    {
-                      text: "上周 · 2026-11-23 — 2026-11-29",
-                      type: "text",
-                    },
                     {
                       label: "较早一期",
                       action: "older",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                     {
                       label: "较近一期",
                       action: "newer",
-                      type: "button",
-                    },
-                    {
-                      control: {
-                        key: "currency",
-                        binding: "state",
-                        label: "金额币种",
-                        value: "CNY",
-                        spec: {
-                          type: "chips",
-                          options: [
-                            {
-                              value: "CNY",
-                              label: "CNY",
-                            },
-                            {
-                              value: "HKD",
-                              label: "HKD",
-                            },
-                            {
-                              value: "USD",
-                              label: "USD",
-                            },
-                          ],
-                        },
-                      },
-                      type: "control",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                   ],
                 },
                 {
-                  type: "stack",
-                  children: [
+                  type: "segments",
+                  label: "金额币种",
+                  options: [
                     {
-                      items: [
-                        {
-                          title: "支出",
-                          value: "CNY 1,234.56",
-                        },
-                        {
-                          title: "净资产变化",
-                          value: "CNY +1,000.00",
-                        },
-                        {
-                          title: "体重变化",
-                          value: "−0.5 kg",
-                        },
-                        {
-                          title: "日均摄入",
-                          sub: "仅记录日",
-                          value: "1500 kcal",
-                        },
-                      ],
-                      type: "list",
+                      label: "CNY",
+                      action: "currency-cny",
+                      selected: true,
                     },
                     {
-                      label: "打开 AI 回顾与追问",
-                      action: "open-reading",
-                      type: "button",
-                    },
-                  ],
-                },
-                {
-                  title: "财务",
-                  type: "card",
-                  children: [
-                    {
-                      text: "对比期间：2026-11-16 — 2026-11-22",
-                      type: "text",
+                      label: "HKD",
+                      action: "currency-hkd",
+                      selected: false,
                     },
                     {
-                      items: [
-                        {
-                          title: "已记录支出",
-                          value: "CNY 1,234.56",
-                          sub: "前期 CNY 1,000.00 · 本期 2 笔 / 前期 1 笔",
-                        },
-                        {
-                          title: "已记录收入",
-                          value: "CNY 5,000.00",
-                          sub: "前期 CNY 4,400.00 · 本期 1 笔 / 前期 1 笔",
-                        },
-                      ],
-                      type: "list",
-                    },
-                    {
-                      label: "查看财务详情",
-                      action: "open-finance",
-                      type: "button",
-                    },
-                  ],
-                },
-                {
-                  title: "身体",
-                  type: "card",
-                  children: [
-                    {
-                      text: "前期完整区间：2026-11-16 — 2026-11-22",
-                      type: "text",
-                    },
-                    {
-                      items: [
-                        {
-                          title: "已记录日的平均摄入",
-                          value: "1500 kcal/日",
-                          sub: "本期 2 天 / 前期 1 天",
-                        },
-                        {
-                          title: "体重变化",
-                          value: "−0.5 kg",
-                          sub: "本期 2 天有实测",
-                        },
-                        {
-                          title: "平均睡眠",
-                          value: "7 小时 0 分",
-                        },
-                      ],
-                      type: "list",
-                    },
-                    {
-                      label: "查看身体详情",
-                      action: "open-body",
-                      type: "button",
-                    },
-                  ],
-                },
-                {
-                  title: "事件",
-                  type: "card",
-                  children: [
-                    {
-                      type: "stack",
-                      children: [
-                        {
-                          text: "前期完整区间：2026-11-16 — 2026-11-22",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "散步",
-                              value: "2 天",
-                              sub: "前期 1 天",
-                            },
-                          ],
-                          type: "list",
-                        },
-                      ],
-                    },
-                    {
-                      label: "查看事件详情",
-                      action: "open-events",
-                      type: "button",
-                    },
-                  ],
-                },
-                {
-                  title: "复盘笔记",
-                  type: "card",
-                  children: [
-                    {
-                      text: "本期 1 条",
-                      type: "text",
-                    },
-                    {
-                      type: "stack",
-                      children: [
-                        {
-                          text: "2026-11-24",
-                          type: "text",
-                        },
-                        {
-                          text: "晚饭后散步十分钟。",
-                          type: "text",
-                        },
-                      ],
-                    },
-                    {
-                      label: "查看与编辑笔记",
-                      action: "open-notes",
-                      type: "button",
+                      label: "USD",
+                      action: "currency-usd",
+                      selected: false,
                     },
                   ],
                 },
               ],
             },
           },
+        },
+      },
+    },
+  },
+  {
+    id: "view-review-reading-overview",
+    type: "view",
+    case: {
+      slot: "extension-page",
+      inputs: {
+        today: "2026-12-05",
+        scope: {
+          type: "tab",
+          tab: "review",
+        },
+        storage: {},
+        state: {
+          "period-selection": "week-1",
+          currency: "CNY",
+          "review-overview-stage": {
+            period: {
+              type: "section",
+              children: [
+                {
+                  type: "segments",
+                  label: "期间",
+                  options: [
+                    {
+                      label: "本周",
+                      action: "period-week-0",
+                      selected: false,
+                    },
+                    {
+                      label: "上周",
+                      action: "period-week-1",
+                      selected: true,
+                      detail: "2026-11-23 — 2026-11-29",
+                    },
+                    {
+                      label: "上月",
+                      action: "period-month-1",
+                      selected: false,
+                    },
+                  ],
+                },
+                {
+                  text: "上周 · 2026-11-23 — 2026-11-29",
+                  type: "text",
+                },
+              ],
+            },
+            figures: {
+              type: "row",
+              children: [
+                {
+                  type: "figure",
+                  label: "支出",
+                  value: "CNY 1,234.56",
+                  scale: "tile",
+                },
+                {
+                  type: "figure",
+                  label: "净资产变化",
+                  value: "CNY +1,000.00",
+                  scale: "tile",
+                },
+                {
+                  type: "figure",
+                  label: "体重变化",
+                  value: "−0.5 kg",
+                  scale: "tile",
+                },
+                {
+                  type: "figure",
+                  label: "日均摄入",
+                  value: "1500 kcal",
+                  scale: "tile",
+                  caption: "仅记录日",
+                },
+              ],
+            },
+            topics: {
+              type: "section",
+              children: [
+                {
+                  type: "action-row",
+                  label: "查看财务详情",
+                  subtitle: "收入 CNY 5,000.00 · 前期支出 CNY 1,000.00",
+                  action: "open-finance",
+                  icon: "transaction",
+                },
+                {
+                  type: "action-row",
+                  label: "查看身体详情",
+                  subtitle: "1500 kcal/日 · 平均睡眠 7 小时 0 分",
+                  action: "open-body",
+                  icon: "weight",
+                },
+                {
+                  type: "action-row",
+                  label: "查看事件详情",
+                  subtitle: "散步 2 天",
+                  value: "1 种",
+                  action: "open-events",
+                  icon: "event",
+                },
+                {
+                  type: "action-row",
+                  label: "查看与编辑笔记",
+                  subtitle: "晚饭后散步十分钟。",
+                  value: "1 条",
+                  action: "open-notes",
+                  icon: "edit",
+                },
+              ],
+              title: "分项回顾",
+            },
+            controls: {
+              type: "section",
+              title: "回顾期间",
+              children: [
+                {
+                  type: "row",
+                  children: [
+                    {
+                      label: "较早一期",
+                      action: "older",
+                      type: "action-button",
+                      variant: "ghost",
+                    },
+                    {
+                      label: "较近一期",
+                      action: "newer",
+                      type: "action-button",
+                      variant: "ghost",
+                    },
+                  ],
+                },
+                {
+                  type: "segments",
+                  label: "金额币种",
+                  options: [
+                    {
+                      label: "CNY",
+                      action: "currency-cny",
+                      selected: true,
+                    },
+                    {
+                      label: "HKD",
+                      action: "currency-hkd",
+                      selected: false,
+                    },
+                    {
+                      label: "USD",
+                      action: "currency-usd",
+                      selected: false,
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+      event: {
+        type: "query-result",
+        id: "overview-reading",
+        query: "review-reading",
+        value: {
+          selection: {
+            period: "week",
+            back: 1,
+            currency: "CNY",
+          },
+          current: {
+            from: "2026-11-23",
+            to: "2026-11-29",
+          },
+          previous: {
+            from: "2026-11-16",
+            to: "2026-11-22",
+          },
+          previous_full: {
+            from: "2026-11-16",
+            to: "2026-11-22",
+          },
+          status: {
+            status: "idle",
+          },
+        },
+      },
+      expected: {
+        views: [
+          {
+            slot: "extension-page",
+            view: {
+              type: "page",
+              children: [
+                {
+                  type: "section",
+                  children: [
+                    {
+                      type: "segments",
+                      label: "期间",
+                      options: [
+                        {
+                          label: "本周",
+                          action: "period-week-0",
+                          selected: false,
+                        },
+                        {
+                          label: "上周",
+                          action: "period-week-1",
+                          selected: true,
+                          detail: "2026-11-23 — 2026-11-29",
+                        },
+                        {
+                          label: "上月",
+                          action: "period-month-1",
+                          selected: false,
+                        },
+                      ],
+                    },
+                    {
+                      text: "上周 · 2026-11-23 — 2026-11-29",
+                      type: "text",
+                    },
+                  ],
+                },
+                {
+                  type: "row",
+                  children: [
+                    {
+                      type: "figure",
+                      label: "支出",
+                      value: "CNY 1,234.56",
+                      scale: "tile",
+                    },
+                    {
+                      type: "figure",
+                      label: "净资产变化",
+                      value: "CNY +1,000.00",
+                      scale: "tile",
+                    },
+                    {
+                      type: "figure",
+                      label: "体重变化",
+                      value: "−0.5 kg",
+                      scale: "tile",
+                    },
+                    {
+                      type: "figure",
+                      label: "日均摄入",
+                      value: "1500 kcal",
+                      scale: "tile",
+                      caption: "仅记录日",
+                    },
+                  ],
+                },
+                {
+                  type: "surface",
+                  children: [
+                    {
+                      type: "section",
+                      children: [
+                        {
+                          type: "text",
+                          text: "让 AI 读一读所选期间，看看哪里变了。",
+                        },
+                        {
+                          type: "action-button",
+                          label: "生成解读",
+                          variant: "tonal",
+                          icon: "sparkle",
+                          action: "generate-reading",
+                        },
+                        {
+                          type: "text",
+                          text: "只发送本期汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。",
+                        },
+                        {
+                          type: "action-row",
+                          label: "打开 AI 回顾与追问",
+                          subtitle: "查看完整解读、计算依据或手动提问",
+                          action: "open-reading",
+                          icon: "sparkle",
+                        },
+                      ],
+                      title: "本期解读",
+                    },
+                    {
+                      type: "section",
+                      children: [
+                        {
+                          type: "action-button",
+                          label: "钱都花在哪了？",
+                          variant: "ghost",
+                          action: "reading-suggestion-0",
+                          payload: {
+                            question: "钱都花在哪了？",
+                          },
+                        },
+                        {
+                          type: "action-button",
+                          label: "和上一期比呢？",
+                          variant: "ghost",
+                          action: "reading-suggestion-1",
+                          payload: {
+                            question: "和上一期比呢？",
+                          },
+                        },
+                        {
+                          type: "action-button",
+                          label: "体重有什么变化？",
+                          variant: "ghost",
+                          action: "reading-suggestion-2",
+                          payload: {
+                            question: "体重有什么变化？",
+                          },
+                        },
+                      ],
+                      title: "问问这一期",
+                    },
+                  ],
+                },
+                {
+                  type: "section",
+                  children: [
+                    {
+                      type: "action-row",
+                      label: "查看财务详情",
+                      subtitle: "收入 CNY 5,000.00 · 前期支出 CNY 1,000.00",
+                      action: "open-finance",
+                      icon: "transaction",
+                    },
+                    {
+                      type: "action-row",
+                      label: "查看身体详情",
+                      subtitle: "1500 kcal/日 · 平均睡眠 7 小时 0 分",
+                      action: "open-body",
+                      icon: "weight",
+                    },
+                    {
+                      type: "action-row",
+                      label: "查看事件详情",
+                      subtitle: "散步 2 天",
+                      value: "1 种",
+                      action: "open-events",
+                      icon: "event",
+                    },
+                    {
+                      type: "action-row",
+                      label: "查看与编辑笔记",
+                      subtitle: "晚饭后散步十分钟。",
+                      value: "1 条",
+                      action: "open-notes",
+                      icon: "edit",
+                    },
+                  ],
+                  title: "分项回顾",
+                },
+                {
+                  type: "section",
+                  title: "回顾期间",
+                  children: [
+                    {
+                      type: "row",
+                      children: [
+                        {
+                          label: "较早一期",
+                          action: "older",
+                          type: "action-button",
+                          variant: "ghost",
+                        },
+                        {
+                          label: "较近一期",
+                          action: "newer",
+                          type: "action-button",
+                          variant: "ghost",
+                        },
+                      ],
+                    },
+                    {
+                      type: "segments",
+                      label: "金额币种",
+                      options: [
+                        {
+                          label: "CNY",
+                          action: "currency-cny",
+                          selected: true,
+                        },
+                        {
+                          label: "HKD",
+                          action: "currency-hkd",
+                          selected: false,
+                        },
+                        {
+                          label: "USD",
+                          action: "currency-usd",
+                          selected: false,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+              title: "回顾",
+            },
+          },
         ],
+        state: {
+          "period-selection": "week-1",
+          currency: "CNY",
+        },
       },
     },
   },

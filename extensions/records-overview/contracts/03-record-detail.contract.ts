@@ -58,13 +58,9 @@ export default defineContracts([
               type: "stack",
               children: [
                 {
-                  type: "card",
-                  title: "记录详情",
+                  type: "section",
+                  title: "Coffee",
                   children: [
-                    {
-                      type: "text",
-                      text: "Coffee",
-                    },
                     {
                       type: "text",
                       text: "交易 · 2026-12-05 · 12:34:56",
@@ -75,7 +71,7 @@ export default defineContracts([
                   type: "stack",
                   children: [
                     {
-                      type: "card",
+                      type: "section",
                       title: "本人账户分录",
                       children: [
                         {
@@ -94,7 +90,7 @@ export default defineContracts([
                       ],
                     },
                     {
-                      type: "card",
+                      type: "section",
                       title: "来源",
                       children: [
                         {
@@ -115,13 +111,14 @@ export default defineContracts([
                   ],
                 },
                 {
-                  type: "card",
+                  type: "section",
                   title: "记录操作",
                   children: [
                     {
-                      type: "button",
+                      type: "action-button",
                       label: "打开原生记录",
                       action: "record-open",
+                      variant: "primary",
                       payload: {
                         record: {
                           kind: "transaction",
@@ -132,9 +129,10 @@ export default defineContracts([
                       },
                     },
                     {
-                      type: "button",
+                      type: "action-button",
                       label: "编辑记录",
                       action: "record-edit",
+                      variant: "ghost",
                       payload: {
                         record: {
                           kind: "transaction",
@@ -145,9 +143,10 @@ export default defineContracts([
                       },
                     },
                     {
-                      type: "button",
+                      type: "action-button",
                       label: "删除记录",
                       action: "record-delete",
+                      variant: "ghost",
                       payload: {
                         record: {
                           kind: "transaction",

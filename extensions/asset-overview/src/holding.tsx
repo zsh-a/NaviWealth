@@ -59,12 +59,13 @@ function Valuation({ data }: { data: Detail }): JSX.Element {
       : `${signedNativeAmount(gain, currency)}${data.unrealized_tenths === null ? "" : ` · ${percentTenths(data.unrealized_tenths)}`}`;
   const hasTrades = data.trades.total > 0;
   return (
-    <card title={holding.name}>
+    <section title={holding.name}>
       <text
         text={`${currency}${binding === null ? "" : ` · ${binding.symbol}`}${open ? "" : closed !== null ? " · 已清仓" : " · 尚无在持数量"}`}
       />
       {closed !== null && !open && <text text={`清仓时间 ${closed.replace("T", " ")}`} />}
-      <metric
+      <figure
+        scale="display"
         value={
           open
             ? formatNativeAmount(holding.value_minor, currency)
@@ -72,23 +73,23 @@ function Valuation({ data }: { data: Detail }): JSX.Element {
               ? signedNativeAmount(realized, currency)
               : "—"
         }
-        caption={open ? (holding.basis === "cost" ? "成本估值" : "市值") : "累计实现收益"}
+        label={open ? (holding.basis === "cost" ? "成本估值" : "市值") : "累计实现收益"}
       />
       {open && <list items={[{ title: "未实现盈亏", value: change }]} />}
       {open && holding.basis === "cost" && (
         <text text="暂无可用报价，按成本估值；未实现盈亏不可用。" />
       )}
-      <button label="记录交易" action="holding-record" />
-      {open && <button label="更新价格" action="holding-update-price" />}
-      <button label="编辑持仓" action="holding-edit-holding" />
-    </card>
+      <action-button variant="primary" label="记录交易" action="holding-record" />
+      {open && <action-button variant="tonal" label="更新价格" action="holding-update-price" />}
+      <action-button variant="ghost" label="编辑持仓" action="holding-edit-holding" />
+    </section>
   );
 }
 function Facts({ data }: { data: Detail }): JSX.Element {
   const { holding } = data;
   const currency = holding.currency;
   return (
-    <card title="持仓信息">
+    <section title="持仓信息">
       <list
         items={[
           { title: "数量", value: scaledUnits(holding.quantity_scaled) },
@@ -105,14 +106,14 @@ function Facts({ data }: { data: Detail }): JSX.Element {
           { title: "累计实现收益", value: signedNativeAmount(data.realized_total_minor, currency) },
         ]}
       />
-    </card>
+    </section>
   );
 }
 function MarketBinding({ data }: { data: Detail }): JSX.Element {
   const { holding, binding, quote_observation: obs } = data;
   const caption = quoteCaption(data);
   return (
-    <card title="报价与标的">
+    <section title="报价与标的">
       {binding === null ? (
         <text text="尚未关联市场标的。" />
       ) : (
@@ -124,7 +125,7 @@ function MarketBinding({ data }: { data: Detail }): JSX.Element {
           ]}
         />
       )}
-      <button
+      <action-row
         label={binding === null ? "关联市场标的" : "修改关联标的"}
         action="holding-bind-listing"
       />
@@ -142,8 +143,8 @@ function MarketBinding({ data }: { data: Detail }): JSX.Element {
           ),
         ]
       )}
-      <button label="价格历史" action="holding-price-history" />
-    </card>
+      <action-row label="价格历史" action="holding-price-history" />
+    </section>
   );
 }
 /** Only chart geometry may convert a validated scaled integer to a float;
@@ -166,7 +167,7 @@ function PriceTrend({ data }: { data: Detail }): JSX.Element {
   }));
   const safe = points.every((point) => point.value !== null);
   return (
-    <card title="单位价格走势">
+    <section title="单位价格走势">
       <control
         control={{
           key: "holding-period",
@@ -178,7 +179,7 @@ function PriceTrend({ data }: { data: Detail }): JSX.Element {
       />
       <text text={`${data.from} — ${data.to}`} />
       {data.binding !== null && refreshSupported(data.period) && (
-        <button label="刷新本期价格" action="holding-refresh-prices" />
+        <action-row label="刷新本期价格" action="holding-refresh-prices" />
       )}
       {data.trend.length === 0 ? (
         <text text="本期间没有报价。" />
@@ -208,7 +209,7 @@ function PriceTrend({ data }: { data: Detail }): JSX.Element {
         />
       )}
       {data.trend.length > 1 && safe && <text text="沿真实报价日期绘制，不为缺失日期补价。" />}
-    </card>
+    </section>
   );
 }
 type PageKind = "prices" | "trades";
@@ -225,14 +226,16 @@ function Pager({ page, kind }: { page: NaviExtension.Page<unknown>; kind: PageKi
         }
       />
       {page.offset > 0 && (
-        <button
+        <action-button
+          variant="ghost"
           label={`上一页${label}`}
           action={`holding-${kind}-prev`}
           payload={{ offset: Math.max(0, page.offset - page.limit) }}
         />
       )}
       {page.offset + page.items.length < page.total && (
-        <button
+        <action-button
+          variant="ghost"
           label={`下一页${label}`}
           action={`holding-${kind}-next`}
           payload={{ offset: page.offset + page.limit }}
@@ -249,7 +252,7 @@ function PriceHistory({
   currency: string;
 }): JSX.Element {
   return (
-    <card title="本期价格记录">
+    <section title="本期价格记录">
       {page.total === 0 ? (
         <text text="没有已保存的本期报价。" />
       ) : (
@@ -262,7 +265,7 @@ function PriceHistory({
         />
       )}
       <Pager page={page} kind="prices" />
-    </card>
+    </section>
   );
 }
 function textParts(text: string): string[] {
@@ -284,7 +287,7 @@ function TradeRow({
 }): JSX.Element {
   return (
     <stack>
-      <button
+      <action-row
         label={`${KINDS[row.kind]} · ${row.day} ${row.time}`}
         action={`holding-trade-${index}`}
         payload={{ id: row.id, day: row.day }}
@@ -321,7 +324,7 @@ export function HoldingPage({ data }: { data: Detail }): JSX.Element {
       <PriceTrend data={data} />
       <PriceHistory page={data.prices} currency={data.holding.currency} />
       <holding-contributions />
-      <card title="交易记录">
+      <section title="交易记录">
         <text text="全部历史交易，不受价格期间影响。" />
         {data.trades.total === 0 ? (
           <text text="尚无交易记录。" />
@@ -331,7 +334,7 @@ export function HoldingPage({ data }: { data: Detail }): JSX.Element {
           ))
         )}
         <Pager page={data.trades} kind="trades" />
-      </card>
+      </section>
     </stack>
   );
 }

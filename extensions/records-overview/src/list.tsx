@@ -1,97 +1,67 @@
 import { shiftDay } from "../../sdk/dates";
 import { formatNativeAmount } from "../../sdk/format";
+import type { Child } from "../../sdk/ui";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../../sdk/ui";
 import { type DraftPage, DraftPanel } from "./drafts";
 import { GarminPanel } from "./garmin";
 import {
-  CONFIRMED_KINDS,
   type Filters,
-  KIND_LABELS,
+  type KindFilter,
+  mealSlot,
+  originLabel,
   postingItem,
   recordTitle,
   shortened,
   summaryLabel,
 } from "./records";
 
-export function RecordsDenied(): JSX.Element {
-  return (
-    <card title="记录总览">
-      <text text="允许读取记录后，即可查看账本、饮食、体重、Garmin、事件和待审核草稿。权限可在扩展详情中更改。" />
-    </card>
+export function RecordsDenied({ standalone = false }: { standalone?: boolean } = {}): JSX.Element {
+  const message = (
+    <text text="允许读取记录后，即可查看账本、饮食、体重、Garmin、事件和待审核草稿。权限可在扩展详情中更改。" />
   );
+  return standalone ? <section>{message}</section> : <page title="记录">{message}</page>;
 }
 
-export function EntryActions({ day }: { day: string }): JSX.Element {
+function isBody(kind: KindFilter): boolean {
+  return kind === "body" || kind === "weight" || kind === "garmin";
+}
+
+function KindStrip({ filters }: { filters: Filters }): JSX.Element {
+  const { kind, weightsOnly } = filters;
+  const choices: { kind: KindFilter; label: string }[] = [
+    { kind: "all", label: "全部" },
+    { kind: "transaction", label: "交易" },
+    { kind: "meal", label: "饮食" },
+    { kind: "body", label: "身体" },
+    { kind: "event", label: "事件" },
+  ];
   return (
     <stack>
-      <button label="新增记录" action="new-entry" />
-      <button label="导入账单" action="statement-import" />
-      <button label="记录日历" action="open-calendar" payload={{ day }} />
-    </stack>
-  );
-}
-function FilterPanel({
-  filters,
-  index,
-}: {
-  filters: Filters;
-  index: NaviExtension.RecordIndex;
-}): JSX.Element {
-  const { period, from, to, earliest, today, kind, search, focus, weightsOnly } = filters;
-  let newer = shiftDay(to, period);
-  if (newer > today) {
-    newer = today;
-  }
-  return (
-    <card title="记录筛选">
-      <text text={focus ? to : `${from} — ${to}`} />
-      {focus
-        ? [
-            index.previous !== null && (
-              <button label="上一记录日" action="focus-prev" payload={{ day: index.previous }} />
-            ),
-            index.next !== null && (
-              <button label="下一记录日" action="focus-next" payload={{ day: index.next }} />
-            ),
-            <button label="全部日期" action="all-days" />,
-          ]
-        : [
-            <button label="近 7 天" action="period-7" />,
-            <button label="近 30 天" action="period-30" />,
-            <button label="近 90 天" action="period-90" />,
-            <button label="近 365 天" action="period-365" />,
-            <control
-              control={{
-                key: "range-end",
-                binding: "state",
-                label: "截至日期",
-                value: to,
-                spec: { type: "date", min: earliest, max: today },
-              }}
-            />,
-            from > earliest && (
-              <button label="上一时段" action="range-older" payload={{ end: shiftDay(from, -1) }} />
-            ),
-            to < today && <button label="下一时段" action="range-newer" payload={{ end: newer }} />,
-            to < today && <button label="回到今天" action="range-today" />,
-          ]}
-      <control
-        control={{
-          key: "kind",
-          binding: "state",
-          label: "记录类型",
-          value: kind,
-          spec: {
-            type: "chips",
-            options: [
-              { value: "all", label: "全部" },
-              { value: "body", label: "身体" },
-              ...CONFIRMED_KINDS.map((value) => ({ value, label: KIND_LABELS[value] })),
-            ],
-          },
-        }}
+      <segments
+        label="记录类型"
+        options={choices.map((choice) => ({
+          label: choice.label,
+          action: `kind-${choice.kind}`,
+          selected: choice.kind === "body" ? isBody(kind) : kind === choice.kind,
+        }))}
       />
+      {isBody(kind) && (
+        <segments
+          label="身体类型"
+          options={(
+            [
+              { kind: "body", label: "全部身体" },
+              { kind: "weight", label: "体重" },
+              { kind: "garmin", label: "Garmin" },
+            ] as const
+          ).map((choice) => ({
+            label: choice.label,
+            action: `body-${choice.kind}`,
+            selected: choice.kind === kind,
+          }))}
+        />
+      )}
       {kind === "body" && (
         <control
           control={{
@@ -103,6 +73,92 @@ function FilterPanel({
           }}
         />
       )}
+    </stack>
+  );
+}
+
+function FocusNavigation({
+  index,
+  filters,
+}: {
+  index: NaviExtension.RecordIndex;
+  filters: Filters;
+}): JSX.Element {
+  return (
+    <section title={filters.to}>
+      <row>
+        {index.previous !== null && (
+          <action-button
+            variant="ghost"
+            label="上一记录日"
+            action="focus-prev"
+            payload={{ day: index.previous }}
+          />
+        )}
+        <action-button variant="ghost" label="全部日期" action="all-days" />
+        {index.next !== null && (
+          <action-button
+            variant="ghost"
+            label="下一记录日"
+            action="focus-next"
+            payload={{ day: index.next }}
+          />
+        )}
+      </row>
+      <action-button variant="ghost" label="记录筛选" action="toggle-filters" icon="search" />
+    </section>
+  );
+}
+
+function FilterPanel({ filters }: { filters: Filters }): JSX.Element {
+  const { period, from, to, earliest, today, search, focus } = filters;
+  let newer = shiftDay(to, period);
+  if (newer > today) {
+    newer = today;
+  }
+  return (
+    <section title="记录筛选">
+      {!focus && [
+        <text text={`${from} — ${to}`} />,
+        <segments
+          label="日期范围"
+          options={([7, 30, 90, 365] as const).map((days) => ({
+            label: `近 ${days} 天`,
+            action: `period-${days}`,
+            selected: period === days,
+          }))}
+        />,
+        <control
+          control={{
+            key: "range-end",
+            binding: "state",
+            label: "截至日期",
+            value: to,
+            spec: { type: "date", min: earliest, max: today },
+          }}
+        />,
+        (from > earliest || to < today) && (
+          <row>
+            {from > earliest && (
+              <action-button
+                variant="ghost"
+                label="上一时段"
+                action="range-older"
+                payload={{ end: shiftDay(from, -1) }}
+              />
+            )}
+            {to < today && (
+              <action-button
+                variant="ghost"
+                label="下一时段"
+                action="range-newer"
+                payload={{ end: newer }}
+              />
+            )}
+            {to < today && <action-button variant="ghost" label="回到今天" action="range-today" />}
+          </row>
+        ),
+      ]}
       <control
         control={{
           key: "search",
@@ -112,27 +168,61 @@ function FilterPanel({
           spec: { type: "text", max_chars: 120, allow_empty: true },
         }}
       />
-    </card>
+    </section>
   );
 }
 
+function rowContent(summary: NaviExtension.RecordSummary): { subtitle: string; value: string } {
+  switch (summary.type) {
+    case "transaction": {
+      const postings = summary.postings.slice(0, 2).map(postingItem);
+      return {
+        subtitle: shortened(
+          [
+            postings.map((posting) => posting.title).join(" → "),
+            originLabel(summary.source),
+            ...(summary.posting_count > 2 ? [`共 ${summary.posting_count} 条分录`] : []),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          160,
+        ),
+        value: postings.length
+          ? postings.map((posting) => posting.value).join("\n")
+          : `${summary.posting_count} 条账户分录`,
+      };
+    }
+    case "meal":
+      return {
+        subtitle: `${mealSlot(summary.slot)} · ${summary.food_count} 项食物`,
+        value: `${summary.kcal.toFixed(1)} kcal`,
+      };
+    case "weight":
+      return { subtitle: "身体测量", value: `${summary.kg} kg` };
+    case "garmin":
+      return { subtitle: "Garmin 健康测量", value: summaryLabel(summary) };
+    case "event":
+      return { subtitle: "通用事件", value: summaryLabel(summary) };
+    case "draft":
+      return { subtitle: "待审核草稿", value: summaryLabel(summary) };
+  }
+}
+
 function TimelineRow({ row, index }: { row: NaviExtension.RecordRow; index: number }): JSX.Element {
-  const title = recordTitle(row);
-  const label = shortened(title, 80);
-  const summary = row.summary;
+  const { summary, record } = row;
+  const { subtitle, value } = rowContent(summary);
+  const icon = record.kind === "meal" ? "food" : record.kind === "draft" ? "receipt" : record.kind;
   return (
-    <stack>
-      <button label={label} action={`record-${index}`} payload={{ record: row.record }} />
-      {label !== title && <text text={title} />}
-      <text text={`${KIND_LABELS[row.record.kind]} · ${row.time ?? "时间未记录"}`} />
-      <text text={summaryLabel(summary)} />
-      {summary.type === "transaction" && summary.postings.length > 0 && (
-        <list items={summary.postings.slice(0, 2).map(postingItem)} />
-      )}
-      {summary.type === "transaction" && summary.posting_count > 2 && (
-        <text text={`另有 ${summary.posting_count - 2} 条账户分录，详情可查看。`} />
-      )}
-    </stack>
+    <action-row
+      key={`${record.kind}:${record.id}`}
+      label={shortened(recordTitle(row), 80)}
+      subtitle={subtitle}
+      value={value}
+      time={row.time?.slice(0, 5) ?? "—"}
+      icon={icon}
+      action={`record-${index}`}
+      payload={{ record }}
+    />
   );
 }
 
@@ -148,17 +238,26 @@ function DayGroup({
     ...(day.weight_kg !== null ? [`体重 ${day.weight_kg} kg`] : []),
     ...(day.garmin ? ["有 Garmin 记录"] : []),
   ].join(" · ");
+  const facts = [
+    `当日符合筛选 ${day.records} 条 · 全日汇总`,
+    ...day.spending.map(({ currency, minor }) => `净支出 ${formatNativeAmount(minor, currency)}`),
+    ...(health.length > 0 ? [health] : []),
+  ];
+  // The sticky caption has a bounded protocol field. Keep complete facts,
+  // including uncommon multi-currency days, rather than truncating amounts.
+  let count = facts.length;
+  while (Array.from(facts.slice(0, count).join("\n")).length > 160) {
+    count -= 1;
+  }
   return (
-    <card title={day.day}>
-      <text text={`当日符合筛选 ${day.records} 条 · 全日汇总`} />
-      {day.spending.map(({ currency, minor }) => (
-        <text text={`净支出 ${formatNativeAmount(minor, currency)}`} />
+    <timeline-day title={day.day} subtitle={facts.slice(0, count).join("\n")}>
+      {facts.slice(count).map((fact) => (
+        <text text={fact} />
       ))}
-      {health.length > 0 && <text text={health} />}
       {rows.map(({ row, index }) => (
         <TimelineRow row={row} index={index} />
       ))}
-    </card>
+    </timeline-day>
   );
 }
 
@@ -175,44 +274,77 @@ export function TimelineView({
 }): JSX.Element {
   const { page } = data;
   const rows = page.items.map((row, index) => ({ row, index }));
-  return (
-    <stack>
-      <EntryActions day={filters.to} />
-      <FilterPanel filters={filters} index={index} />
-      <DraftPanel page={drafts} />
-      <text text="记录时间线" />
-      <text text={`共 ${page.total} 条记录`} />
-      {page.total === 0 ? (
-        <text
-          text={filters.focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}
-        />
-      ) : (
-        [
-          index.days.map((day) => (
+  const children: Child[] = [
+    filters.focus && <FocusNavigation index={index} filters={filters} />,
+    <KindStrip filters={filters} />,
+    drafts.total > 0 && <DraftPanel page={drafts} />,
+    filters.filtersOpen ? (
+      <FilterPanel filters={filters} />
+    ) : (
+      [
+        !filters.focus && (filters.period !== 30 || filters.to !== filters.today) && (
+          <text text={`${filters.from} — ${filters.to}`} />
+        ),
+        filters.search.trim().length > 0 && <text text={`搜索：${filters.search.trim()}`} />,
+      ]
+    ),
+    <text text={`共 ${page.total} 条记录`} />,
+    page.total === 0 ? (
+      <text
+        text={filters.focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}
+      />
+    ) : (
+      [
+        <timeline>
+          {index.days.map((day) => (
             <DayGroup day={day} rows={rows.filter(({ row }) => row.record.day === day.day)} />
-          )),
-          <stack>
-            <text
-              text={`第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} 条记录`}
-            />
+          ))}
+        </timeline>,
+        <text
+          text={`第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} 条记录`}
+        />,
+        (page.offset > 0 || page.offset + page.items.length < page.total) && (
+          <row>
             {page.offset > 0 && (
-              <button
+              <action-button
+                variant="ghost"
                 label="上一页记录"
                 action="records-prev"
                 payload={{ offset: Math.max(0, page.offset - page.limit) }}
               />
             )}
             {page.offset + page.items.length < page.total && (
-              <button
+              <action-button
+                variant="tonal"
                 label="下一页记录"
                 action="records-next"
                 payload={{ offset: page.offset + page.limit }}
               />
             )}
-          </stack>,
-        ]
-      )}
-      {index.garmin && <GarminPanel status={index.garmin} from={filters.from} to={filters.to} />}
-    </stack>
+          </row>
+        ),
+      ]
+    ),
+    index.garmin && <GarminPanel status={index.garmin} from={filters.from} to={filters.to} />,
+  ];
+  return filters.focus ? (
+    <stack>{children}</stack>
+  ) : (
+    <page
+      title="记录"
+      toolbar={[
+        { label: "记录筛选", icon: "search", action: "toggle-filters" },
+        {
+          label: "记录日历",
+          icon: "calendar",
+          action: "open-calendar",
+          payload: { day: filters.to },
+        },
+        { label: "导入账单", icon: "receipt", action: "statement-import" },
+        { label: "新增记录", icon: "add", action: "new-entry" },
+      ]}
+    >
+      {children}
+    </page>
   );
 }

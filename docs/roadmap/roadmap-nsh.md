@@ -893,7 +893,7 @@ feature ownership and completion criteria. The [current runtime](../architecture
 and [extension development guide](../../extensions/README.md) own the executable
 contracts and authoring workflow. The platform uses API 2 and NWX format 1.
 
-#### Current implementation (2026-12-06)
+#### Current implementation (2026-12-07)
 
 The four semantic tabs have default first-party bundled providers using the same
 SDK, sandbox, permission review and native capability adapters as installed
@@ -903,12 +903,20 @@ client. Native duplicate pages are retired; the shell's management, recovery,
 system permissions and confirmed workflows remain available. Physical-device
 and signed-release acceptance remain open.
 
+The V5 provider layout now uses one semantic full-page SDK and renderer:
+provider-authored headers, flat sections, native figures and selection strips,
+material groups, sticky day timelines, compact trend previews and allocation
+ribbons. The first-party packages adopt these nodes; native confirmation sheets
+remain independently mounted. Android x86_64 emulator evidence covers all four
+pages, calendar-to-exact-day navigation, asset trend period switching and
+Review period switching. Physical-device acceptance is unchanged.
+
 | Area | Implemented |
 |---|---|
 | Today | Current-day native summaries, separately granted one-day timeline, latest dated body evidence, pending drafts, hardware/setup actions, independent contributions and event shortcuts |
 | Records | Paged confirmed timeline and separate pending drafts, search/kind and weights-only filters, daily totals, calendar/empty days, exact day/detail entry, native record review/edit/delete and Garmin/import actions |
-| Assets | Grouped cash, holdings and debt, exact totals, allocation, account/holding detail and history, archived accounts/closed holdings; independent estimated history, valuation maintenance and recorded net-worth snapshot providers |
-| Review | Complete calendar-period finance, Body, Events, notes and AI reading chapters, scoped lists and charts, measured associations, native consent/editor actions and independent Review contributions |
+| Assets | Grouped cash, holdings and debt, exact totals, 7/30/90-day trend preview, allocation ribbon, account/holding detail and history, archived accounts/closed holdings; independent estimated history, valuation maintenance and recorded net-worth snapshot providers |
+| Review | Headline summary and inline AI reading, complete calendar-period finance, Body, Events, notes and AI reading chapters, scoped lists and charts, measured associations, native consent/editor actions and independent Review contributions |
 | Platform | Typed TSX views, accepted action IDs, mount state and navigation; exact scoped Query/Command effects; private tables and schema migration, foreground events, pair-granted services, consented model/file/source tasks, importers and assistant tools |
 | Packaging | Separate manifests, runtime sources and named typed contracts, compact versioned NWX envelope, shared installation and activation checks, explicit grants, reviewed revisions, export, audit and encrypted backup/restore |
 

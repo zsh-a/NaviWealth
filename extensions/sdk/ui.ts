@@ -36,7 +36,9 @@ export function h<P extends object>(
       ...(children.length || supplied !== undefined ? { children: nodes } : {}),
     } as P);
   }
-  if (tag === "card" || tag === "stack") {
+  if (
+    ["card", "stack", "page", "row", "section", "surface", "timeline", "timeline-day"].includes(tag)
+  ) {
     return { ...props, type: tag, children: nodes } as View;
   }
   if (nodes.length) {

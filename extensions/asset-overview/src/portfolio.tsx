@@ -2,7 +2,8 @@ import { formatNativeAmount } from "../../sdk/format";
 // biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
 import * as NaviUI from "../../sdk/ui";
 import { AllocationOverview } from "./allocation";
-import { scaledUnits, signedNativeAmount } from "./format";
+import { signedNativeAmount } from "./format";
+import { HistoryOverview, type HistoryPeriod, type HistoryPoint } from "./history";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
@@ -35,10 +36,20 @@ export function ToolButton({
   tool: NaviExtension.AssetTool;
   label: string;
 }): JSX.Element {
-  return <button label={label} action={`tool-${tool}`} payload={{ tool }} />;
+  return <action-row label={label} action={`tool-${tool}`} payload={{ tool }} />;
 }
 
-function PortfolioTotals({ data }: { data: Portfolio }): JSX.Element {
+function PortfolioTotals({
+  data,
+  history,
+  period,
+  canHistory,
+}: {
+  data: Portfolio;
+  history: HistoryPoint[];
+  period: HistoryPeriod;
+  canHistory: boolean;
+}): JSX.Element {
   const partial = data.missing_currencies.length > 0;
   const known =
     data.has_values &&
@@ -53,23 +64,12 @@ function PortfolioTotals({ data }: { data: Portfolio }): JSX.Element {
   const debtKnown =
     data.debt_subtotal.minor !== null || data.debt_subtotal.missing_currencies.length === 0;
   return (
-    <card title={partial ? "可折算净资产" : "净资产"}>
-      <metric
+    <section>
+      <figure
+        label={partial ? "可折算净资产" : "净资产"}
         value={known ? formatNativeAmount(data.net_minor, data.currency) : "—"}
+        scale="display"
         caption={data.day}
-      />
-      <list
-        items={[
-          {
-            title: partial ? "可折算资产合计" : "资产合计",
-            value:
-              known && assetsKnown ? formatNativeAmount(data.assets_minor, data.currency) : "—",
-          },
-          {
-            title: partial ? "可折算负债合计" : "负债合计",
-            value: known && debtKnown ? formatNativeAmount(data.debt_minor, data.currency) : "—",
-          },
-        ]}
       />
       {!known && (
         <text
@@ -82,20 +82,38 @@ function PortfolioTotals({ data }: { data: Portfolio }): JSX.Element {
         />
       )}
       {data.missing_currencies.map((currency) => (
-        <button
+        <action-row
           label={`查看 ${currency} 汇率`}
           action={`missing-rate-${currency.toLowerCase()}`}
           payload={{ currency }}
         />
       ))}
-      {data.comparison && (
+      {data.comparison && (period === "month" || !canHistory) && (
         <text
           text={`较 ${data.comparison.from}：${signedNativeAmount(data.comparison.change_minor, data.currency)}`}
         />
       )}
-      <text text="没有报价的持仓按成本估值，明细标明估值依据。" />
-      <ToolButton tool="asset-history" label="查看资产估算历史" />
-    </card>
+      {canHistory && known && <HistoryOverview period={period} points={history} />}
+      <action-button
+        label="查看资产估算历史"
+        action="tool-asset-history"
+        payload={{ tool: "asset-history" }}
+        variant="ghost"
+      />
+      <row>
+        <figure
+          label={partial ? "可折算资产合计" : "资产合计"}
+          value={known && assetsKnown ? formatNativeAmount(data.assets_minor, data.currency) : "—"}
+          scale="tile"
+        />
+        <figure
+          label={partial ? "可折算负债合计" : "负债合计"}
+          value={known && debtKnown ? formatNativeAmount(data.debt_minor, data.currency) : "—"}
+          scale="tile"
+        />
+      </row>
+      {data.holdings.total > 0 && <text text="没有报价的持仓按成本估值，明细标明估值依据。" />}
+    </section>
   );
 }
 
@@ -152,19 +170,25 @@ function Pager({
       <text
         text={`第 ${page.offset + 1}–${page.offset + page.items.length} 个 / 共 ${page.total} 个${label}`}
       />
-      {page.offset > 0 && (
-        <button
-          label={`上一页${label}`}
-          action={`${kind}-prev`}
-          payload={{ offset: Math.max(0, page.offset - page.limit) }}
-        />
-      )}
-      {page.offset + page.items.length < page.total && (
-        <button
-          label={`下一页${label}`}
-          action={`${kind}-next`}
-          payload={{ offset: page.offset + page.limit }}
-        />
+      {(page.offset > 0 || page.offset + page.items.length < page.total) && (
+        <row>
+          {page.offset > 0 && (
+            <action-button
+              variant="ghost"
+              label={`上一页${label}`}
+              action={`${kind}-prev`}
+              payload={{ offset: Math.max(0, page.offset - page.limit) }}
+            />
+          )}
+          {page.offset + page.items.length < page.total && (
+            <action-button
+              variant="ghost"
+              label={`下一页${label}`}
+              action={`${kind}-next`}
+              payload={{ offset: page.offset + page.limit }}
+            />
+          )}
+        </row>
       )}
     </stack>
   );
@@ -173,68 +197,73 @@ function Pager({
 function AccountRow({ row, index }: { row: Account; index: number }): JSX.Element {
   const details = `${row.archived ? "已归档 · " : ""}${row.checked_day ? `核对 ${row.checked_day}` : "未核对"}${fxLine(row)}`;
   return (
-    <stack>
-      <button
-        label={row.name}
-        action={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
-        payload={{ id: row.id }}
-      />
-      <list
-        items={[
-          {
-            title: row.kind === "liability" ? "负债余额" : "资产余额",
-            value:
-              row.balance_minor === null
-                ? "尚无确认余额"
-                : formatNativeAmount(row.balance_minor, row.currency),
-            sub: details,
-          },
-        ]}
-      />
-    </stack>
+    <action-row
+      label={row.name}
+      subtitle={details}
+      value={
+        row.balance_minor === null
+          ? "尚无确认余额"
+          : formatNativeAmount(row.balance_minor, row.currency)
+      }
+      icon="account"
+      action={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
+      payload={{ id: row.id }}
+    />
   );
 }
 
 function HoldingRow({ row, index }: { row: Holding; index: number }): JSX.Element {
   const basis =
-    row.basis === "quote" ? `报价 ${row.quote_day}${source(row.quote_source)}` : "暂无报价";
+    row.basis === "quote"
+      ? `报价 ${row.quote_day}${source(row.quote_source)}`
+      : "成本估值 · 暂无报价";
+  const gain =
+    row.unrealized_minor === null
+      ? "未实现盈亏 —"
+      : `未实现盈亏 ${signedNativeAmount(row.unrealized_minor, row.currency)}`;
   return (
-    <stack>
-      <button label={row.name} action={`holding-${index}`} payload={{ id: row.id }} />
-      <list
-        items={[
-          {
-            title: row.basis === "quote" ? "市值" : "成本估值",
-            value: formatNativeAmount(row.value_minor, row.currency),
-            sub: `数量 ${scaledUnits(row.quantity_scaled)} · ${basis}${fxLine(row)}`,
-          },
-          { title: "持仓成本", value: formatNativeAmount(row.cost_minor, row.currency) },
-          {
-            title: "未实现盈亏",
-            value:
-              row.unrealized_minor === null
-                ? "—"
-                : signedNativeAmount(row.unrealized_minor, row.currency),
-          },
-        ]}
-      />
-    </stack>
+    <action-row
+      label={row.name}
+      subtitle={`${basis}${fxLine(row)} · ${gain}`}
+      value={formatNativeAmount(row.value_minor, row.currency)}
+      icon="holding"
+      action={`holding-${index}`}
+      payload={{ id: row.id }}
+    />
   );
 }
 
-export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
-  return (
+export function PortfolioPage({
+  data,
+  history,
+  period,
+  canHistory,
+  dimension,
+  tab,
+}: {
+  data: Portfolio;
+  history: HistoryPoint[];
+  period: HistoryPeriod;
+  canHistory: boolean;
+  dimension: NaviExtension.PortfolioAllocationDimension | null;
+  tab: boolean;
+}): JSX.Element {
+  const content = (
     <stack>
       {data.quote_refresh === "loading" && <text text="正在刷新价格…" />}
       {data.quote_refresh === "failed" && (
-        <card title="价格刷新失败">
-          <text text="仍使用已保存的价格（如有）。明细保留实际观测日期。" />
-          <button label="重试刷新价格" action="retry-portfolio-quotes" />
-        </card>
+        <surface>
+          <text text="价格刷新失败" />
+          <action-row
+            label="重试刷新价格"
+            subtitle="仍使用已保存的价格（如有）。明细保留实际观测日期。"
+            action="retry-portfolio-quotes"
+          />
+        </surface>
       )}
-      <PortfolioTotals data={data} />
-      {AllocationOverview({ allocation: data.allocation })}
-      <card title="账户">
+      <PortfolioTotals data={data} history={history} period={period} canHistory={canHistory} />
+      {AllocationOverview({ allocation: data.allocation, dimension })}
+      <section title="账户">
         <Subtotal title="账户合计" value={data.cash_subtotal} />
         {data.accounts.total === 0 ? (
           <text text="暂无账户。" />
@@ -244,8 +273,8 @@ export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
             <Pager page={data.accounts} kind="accounts" />,
           ]
         )}
-      </card>
-      <card title="持仓">
+      </section>
+      <section title="持仓">
         <Subtotal title="持仓合计" value={data.holdings_subtotal} />
         {data.holdings.total === 0 ? (
           <text text="暂无持仓。" />
@@ -256,8 +285,8 @@ export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
             <Pager page={data.holdings} kind="holdings" />,
           ]
         )}
-      </card>
-      <card title="负债">
+      </section>
+      <section title="负债">
         <Subtotal title="负债合计" value={data.debt_subtotal} />
         {data.debts.total === 0 ? (
           <text text="暂无负债。" />
@@ -267,10 +296,10 @@ export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
             <Pager page={data.debts} kind="debts" />,
           ]
         )}
-      </card>
-      <card title="资产维护">
-        <ToolButton tool="new-entry" label="新增记录" />
-        <ToolButton tool="statement-import" label="导入账单" />
+      </section>
+      <section title="资产维护">
+        {!tab && <ToolButton tool="new-entry" label="新增记录" />}
+        {!tab && <ToolButton tool="statement-import" label="导入账单" />}
         {data.archived_account_count > 0 && (
           <ToolButton
             tool="archived-accounts"
@@ -282,8 +311,31 @@ export function PortfolioPage({ data }: { data: Portfolio }): JSX.Element {
         )}
         <ToolButton tool="prices-and-rates" label="价格与汇率" />
         <ToolButton tool="asset-snapshots" label="净值快照" />
-      </card>
+      </section>
     </stack>
+  );
+  return tab ? (
+    <page
+      title="资产"
+      toolbar={[
+        {
+          label: "新增记录",
+          action: "tool-new-entry",
+          payload: { tool: "new-entry" },
+          icon: "add",
+        },
+        {
+          label: "导入账单",
+          action: "tool-statement-import",
+          payload: { tool: "statement-import" },
+          icon: "receipt",
+        },
+      ]}
+    >
+      {content.type === "stack" ? content.children : content}
+    </page>
+  ) : (
+    content
   );
 }
 

@@ -63,6 +63,7 @@ pub(super) struct Sparkline<'a> {
     pub reference: Option<&'a SparkReference>,
     pub connect_observed: bool,
     pub inspect: bool,
+    pub compact: bool,
 }
 
 pub(super) fn sparkline(spec: Sparkline<'_>) -> AnyElement {
@@ -73,6 +74,7 @@ pub(super) fn sparkline(spec: Sparkline<'_>) -> AnyElement {
         reference,
         connect_observed,
         inspect,
+        compact,
     } = spec;
     let observed: Vec<_> = points
         .iter()
@@ -228,11 +230,13 @@ pub(super) fn sparkline(spec: Sparkline<'_>) -> AnyElement {
     view()
         .test_id("extension-sparkline")
         .gap_2()
-        .child(data_heading(
-            label.into(),
-            measurement(last.value.as_ref(), unit),
-            color::INK,
-        ))
+        .children((!compact).then(|| {
+            data_heading(
+                label.into(),
+                measurement(last.value.as_ref(), unit),
+                color::INK,
+            )
+        }))
         .child(
             view()
                 .accessible(true)
@@ -276,15 +280,17 @@ pub(super) fn sparkline(spec: Sparkline<'_>) -> AnyElement {
                     ),
                 ),
         )
-        .child(data_heading(
-            latest,
-            format!("{} / {}", observed.len(), points.len()),
-            color::MUTED,
-        ))
+        .children((!compact).then(|| {
+            data_heading(
+                latest,
+                format!("{} / {}", observed.len(), points.len()),
+                color::MUTED,
+            )
+        }))
         .children(caption.map(|value| text(value).typo(Type::Caption).text_color(color::MUTED)))
         .child(text(range).typo(Type::Caption).text_color(color::MUTED))
         .children(gap_note)
-        .child(data())
+        .children((!compact).then(data))
         .into_element()
 }
 

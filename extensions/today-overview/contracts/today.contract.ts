@@ -78,66 +78,86 @@ export default defineContracts([
           {
             slot: "extension-page",
             view: {
-              type: "stack",
+              type: "page",
               children: [
                 {
-                  text: "2026-12-05",
-                  type: "text",
-                },
-                {
-                  title: "从第一条记录开始",
-                  type: "card",
+                  type: "surface",
                   children: [
                     {
-                      text: "说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。",
-                      type: "text",
-                    },
-                    {
-                      label: "开始记录",
-                      action: "new-entry",
-                      type: "button",
+                      type: "section",
+                      title: "从第一条记录开始",
+                      children: [
+                        {
+                          text: "说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。",
+                          type: "text",
+                        },
+                        {
+                          label: "开始记录",
+                          action: "new-entry",
+                          type: "action-button",
+                          variant: "primary",
+                        },
+                      ],
                     },
                   ],
                 },
                 {
-                  title: "今日摄入",
-                  type: "card",
+                  type: "today-contributions",
+                },
+                {
+                  type: "section",
                   children: [
                     {
+                      type: "figure",
+                      label: "今日摄入",
                       value: "—",
+                      scale: "display",
                       caption: "尚未记录饮食",
-                      type: "metric",
                     },
                     {
-                      label: "设置每日热量目标",
-                      action: "calorie-goal",
-                      type: "button",
+                      type: "row",
+                      children: [
+                        {
+                          label: "设置每日热量目标",
+                          action: "calorie-goal",
+                          type: "action-button",
+                          variant: "ghost",
+                          icon: "edit",
+                        },
+                      ],
                     },
                   ],
                 },
                 {
-                  title: "身体",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "尚未记录体重。",
                       type: "text",
                     },
                     {
-                      label: "记录体重",
-                      action: "log-weight",
-                      type: "button",
-                    },
-                    {
-                      label: "打开体脂秤",
-                      action: "scale",
-                      type: "button",
+                      type: "row",
+                      children: [
+                        {
+                          label: "记录体重",
+                          action: "log-weight",
+                          type: "action-button",
+                          variant: "ghost",
+                          icon: "weight",
+                        },
+                        {
+                          label: "打开体脂秤",
+                          action: "scale",
+                          type: "action-button",
+                          variant: "ghost",
+                        },
+                      ],
                     },
                   ],
+                  title: "身体",
                 },
                 {
-                  title: "Garmin",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "尚未连接 Garmin。",
@@ -146,21 +166,28 @@ export default defineContracts([
                     {
                       label: "连接 Garmin",
                       action: "garmin-settings",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
+                      icon: "settings",
                     },
                   ],
+                  title: "Garmin",
                 },
                 {
-                  type: "today-contributions",
-                },
-                {
-                  text: "配置模型账户后，可使用 AI 识别与解读。",
-                  type: "text",
-                },
-                {
+                  type: "action-row",
                   label: "配置模型账户",
+                  subtitle: "配置后可使用 AI 识别与解读。",
+                  action: "setup-model",
+                  icon: "settings",
+                },
+              ],
+              title: "今日",
+              subtitle: "2026-12-05",
+              toolbar: [
+                {
+                  label: "Settings",
                   action: "settings",
-                  type: "button",
+                  icon: "settings",
                 },
               ],
             },
@@ -573,59 +600,73 @@ export default defineContracts([
           {
             slot: "extension-page",
             view: {
-              type: "stack",
+              type: "page",
               children: [
                 {
-                  text: "2026-12-05",
-                  type: "text",
-                },
-                {
-                  title: "待确认记录",
-                  type: "card",
+                  type: "surface",
                   children: [
                     {
-                      text: "共 2 条草稿尚未保存。",
-                      type: "text",
+                      label: "2 条待确认",
+                      action: "records",
+                      type: "action-row",
+                      subtitle: "确认后才写入",
+                      icon: "receipt",
                     },
                     {
                       text: "午餐照片、咖啡",
                       type: "text",
                     },
-                    {
-                      label: "2 条待确认",
-                      action: "records",
-                      type: "button",
-                    },
                   ],
                 },
                 {
-                  label: "新增记录",
-                  action: "new-entry",
-                  type: "button",
-                },
-                {
-                  title: "上周回顾",
-                  type: "card",
+                  type: "surface",
                   children: [
                     {
                       label: "上周回顾已就绪",
                       action: "review",
-                      type: "button",
-                    },
-                    {
-                      text: "查看上周记录的变化与解读。",
-                      type: "text",
+                      type: "action-row",
+                      subtitle: "查看上周记录的变化与解读。",
+                      icon: "sparkle",
                     },
                   ],
                 },
                 {
-                  title: "今日摄入",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
-                      value: "1500 kcal",
-                      caption: "2 餐饮食记录",
-                      type: "metric",
+                      type: "row",
+                      children: [
+                        {
+                          type: "figure",
+                          label: "今日摄入",
+                          value: "1500 kcal",
+                          scale: "display",
+                          caption: "2 餐饮食记录",
+                        },
+                        {
+                          type: "stack",
+                          children: [
+                            {
+                              type: "figure",
+                              label: "今日支出",
+                              value: "CNY 90,071,992,547,409.93",
+                              scale: "lead",
+                            },
+                            {
+                              type: "figure",
+                              label: "HKD",
+                              value: "HKD −12.34",
+                              scale: "tile",
+                            },
+                            {
+                              label: "查看今日支出记录",
+                              action: "spending",
+                              type: "action-button",
+                              variant: "ghost",
+                            },
+                          ],
+                        },
+                      ],
                     },
                     {
                       label: "热量目标进度",
@@ -636,103 +677,102 @@ export default defineContracts([
                       type: "progress",
                     },
                     {
-                      text: "超出目标 100 kcal",
-                      type: "text",
-                    },
-                    {
-                      label: "每日目标 1400 kcal · 修改",
-                      action: "calorie-goal",
-                      type: "button",
-                    },
-                    {
-                      items: [
+                      type: "row",
+                      children: [
                         {
-                          title: "蛋白质",
+                          label: "每日目标 1400 kcal · 修改",
+                          action: "calorie-goal",
+                          type: "action-button",
+                          variant: "ghost",
+                          icon: "edit",
+                        },
+                        {
+                          text: "超出目标 100 kcal",
+                          type: "text",
+                        },
+                      ],
+                    },
+                    {
+                      type: "row",
+                      children: [
+                        {
+                          type: "figure",
+                          label: "蛋白质",
                           value: "90.0 g",
+                          scale: "tile",
                         },
                         {
-                          title: "碳水",
+                          type: "figure",
+                          label: "碳水",
                           value: "120.0 g",
+                          scale: "tile",
                         },
                         {
-                          title: "脂肪",
+                          type: "figure",
+                          label: "脂肪",
                           value: "45.0 g",
+                          scale: "tile",
                         },
                       ],
-                      type: "list",
                     },
                   ],
                 },
                 {
-                  title: "今日支出",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
-                      items: [
+                      type: "row",
+                      children: [
                         {
-                          title: "CNY",
-                          value: "CNY 90,071,992,547,409.93",
+                          type: "figure",
+                          label: "体重",
+                          value: "70.5 kg",
+                          scale: "tile",
+                          caption: "−0.4 kg",
                         },
                         {
-                          title: "HKD",
-                          value: "HKD −12.34",
-                        },
-                      ],
-                      type: "list",
-                    },
-                    {
-                      label: "查看今日支出记录",
-                      action: "spending",
-                      type: "button",
-                    },
-                  ],
-                },
-                {
-                  title: "身体",
-                  type: "card",
-                  children: [
-                    {
-                      value: "70.5 kg",
-                      caption: "最近体重 · 2026-12-04",
-                      type: "metric",
-                    },
-                    {
-                      items: [
-                        {
-                          title: "近一周变化",
-                          value: "−0.4 kg",
-                        },
-                        {
-                          title: "BMI",
-                          value: "23.1",
-                        },
-                        {
-                          title: "体脂率",
+                          type: "figure",
+                          label: "体脂率",
                           value: "25.0%",
+                          scale: "tile",
+                        },
+                        {
+                          type: "figure",
+                          label: "BMI",
+                          value: "23.1",
+                          scale: "tile",
                         },
                       ],
-                      type: "list",
                     },
                     {
                       label: "查看身体指标",
                       action: "body",
-                      type: "button",
+                      type: "action-row",
+                      subtitle: "最近体重 · 2026-12-04",
                     },
                     {
-                      label: "记录体重",
-                      action: "log-weight",
-                      type: "button",
-                    },
-                    {
-                      label: "打开体脂秤",
-                      action: "scale",
-                      type: "button",
+                      type: "row",
+                      children: [
+                        {
+                          label: "记录体重",
+                          action: "log-weight",
+                          type: "action-button",
+                          variant: "ghost",
+                          icon: "weight",
+                        },
+                        {
+                          label: "打开体脂秤",
+                          action: "scale",
+                          type: "action-button",
+                          variant: "ghost",
+                        },
+                      ],
                     },
                   ],
+                  title: "身体",
                 },
                 {
-                  title: "Garmin",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "Garmin 请求过于频繁，请稍后重试。",
@@ -743,69 +783,108 @@ export default defineContracts([
                       type: "text",
                     },
                     {
-                      items: [
+                      type: "row",
+                      children: [
                         {
-                          title: "睡眠",
+                          type: "figure",
+                          label: "睡眠",
                           value: "7 小时 0 分",
+                          scale: "tile",
                         },
                         {
-                          title: "睡眠评分",
+                          type: "figure",
+                          label: "睡眠评分",
                           value: "80",
+                          scale: "tile",
                         },
                         {
-                          title: "身体能量峰值",
+                          type: "figure",
+                          label: "身体能量峰值",
                           value: "85",
-                        },
-                        {
-                          title: "静息心率",
-                          value: "49 bpm",
-                        },
-                        {
-                          title: "心率变异性",
-                          value: "65.0 ms",
-                        },
-                        {
-                          title: "步数",
-                          value: "1234 步",
-                        },
-                        {
-                          title: "平均压力",
-                          value: "33",
-                        },
-                        {
-                          title: "总消耗",
-                          value: "1750 kcal",
-                        },
-                        {
-                          title: "摄入与消耗净差",
-                          value: "−250 kcal",
+                          scale: "tile",
                         },
                       ],
-                      type: "list",
+                    },
+                    {
+                      type: "row",
+                      children: [
+                        {
+                          type: "figure",
+                          label: "静息心率",
+                          value: "49 bpm",
+                          scale: "tile",
+                        },
+                        {
+                          type: "figure",
+                          label: "心率变异性",
+                          value: "65.0 ms",
+                          scale: "tile",
+                        },
+                        {
+                          type: "figure",
+                          label: "步数",
+                          value: "1234 步",
+                          scale: "tile",
+                        },
+                      ],
+                    },
+                    {
+                      type: "row",
+                      children: [
+                        {
+                          type: "figure",
+                          label: "平均压力",
+                          value: "33",
+                          scale: "tile",
+                        },
+                        {
+                          type: "figure",
+                          label: "总消耗",
+                          value: "1750 kcal",
+                          scale: "tile",
+                        },
+                        {
+                          type: "figure",
+                          label: "摄入与消耗净差",
+                          value: "−250 kcal",
+                          scale: "tile",
+                        },
+                      ],
                     },
                     {
                       label: "查看 Garmin 详情",
                       action: "garmin",
-                      type: "button",
+                      type: "action-row",
+                      icon: "garmin",
                     },
                     {
                       label: "重试同步 Garmin",
                       action: "sync-garmin",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                     {
                       label: "Garmin 设置",
                       action: "garmin-settings",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
+                      icon: "settings",
                     },
                   ],
+                  title: "Garmin",
                 },
                 {
                   type: "today-contributions",
                 },
                 {
-                  title: "今日记录",
-                  type: "card",
+                  type: "action-button",
+                  label: "新增记录",
+                  action: "new-entry",
+                  variant: "ghost",
+                  icon: "add",
+                },
+                {
+                  type: "section",
                   children: [
                     {
                       text: "共 7 条记录",
@@ -825,24 +904,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 19:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
+                          type: "action-row",
+                          subtitle: "资产:银行",
+                          time: "19:00:00",
+                          value: "CNY −12.34",
+                          icon: "transaction",
                         },
                       ],
                     },
@@ -860,24 +926,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 18:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
+                          type: "action-row",
+                          subtitle: "资产:银行",
+                          time: "18:00:00",
+                          value: "CNY −12.34",
+                          icon: "transaction",
                         },
                       ],
                     },
@@ -895,15 +948,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "事件 · 17:20:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 杯",
-                          type: "text",
+                          type: "action-row",
+                          subtitle: "事件",
+                          time: "17:20:00",
+                          value: "1 杯",
+                          icon: "event",
                         },
                       ],
                     },
@@ -921,24 +970,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 17:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
+                          type: "action-row",
+                          subtitle: "资产:银行",
+                          time: "17:00:00",
+                          value: "CNY −12.34",
+                          icon: "transaction",
                         },
                       ],
                     },
@@ -956,24 +992,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 16:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
+                          type: "action-row",
+                          subtitle: "资产:银行",
+                          time: "16:00:00",
+                          value: "CNY −12.34",
+                          icon: "transaction",
                         },
                       ],
                     },
@@ -991,15 +1014,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "饮食 · 09:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "320.5 kcal · 2 项食物",
-                          type: "text",
+                          type: "action-row",
+                          subtitle: "2 项食物",
+                          time: "09:00:00",
+                          value: "320.5 kcal",
+                          icon: "food",
                         },
                       ],
                     },
@@ -1013,14 +1032,20 @@ export default defineContracts([
                       payload: {
                         offset: 6,
                       },
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                   ],
+                  title: "今日记录",
                 },
+              ],
+              title: "今日",
+              subtitle: "2026-12-05",
+              toolbar: [
                 {
-                  label: "设置",
+                  label: "Settings",
                   action: "settings",
-                  type: "button",
+                  icon: "settings",
                 },
               ],
             },
@@ -1308,59 +1333,73 @@ export default defineContracts([
           {
             slot: "extension-page",
             view: {
-              type: "stack",
+              type: "page",
               children: [
                 {
-                  text: "2026-12-05",
-                  type: "text",
-                },
-                {
-                  title: "待确认记录",
-                  type: "card",
+                  type: "surface",
                   children: [
                     {
-                      text: "共 2 条草稿尚未保存。",
-                      type: "text",
+                      label: "2 条待确认",
+                      action: "records",
+                      type: "action-row",
+                      subtitle: "确认后才写入",
+                      icon: "receipt",
                     },
                     {
                       text: "午餐照片、咖啡",
                       type: "text",
                     },
-                    {
-                      label: "2 条待确认",
-                      action: "records",
-                      type: "button",
-                    },
                   ],
                 },
                 {
-                  label: "新增记录",
-                  action: "new-entry",
-                  type: "button",
-                },
-                {
-                  title: "上周回顾",
-                  type: "card",
+                  type: "surface",
                   children: [
                     {
                       label: "上周回顾已就绪",
                       action: "review",
-                      type: "button",
-                    },
-                    {
-                      text: "查看上周记录的变化与解读。",
-                      type: "text",
+                      type: "action-row",
+                      subtitle: "查看上周记录的变化与解读。",
+                      icon: "sparkle",
                     },
                   ],
                 },
                 {
-                  title: "今日摄入",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
-                      value: "1500 kcal",
-                      caption: "2 餐饮食记录",
-                      type: "metric",
+                      type: "row",
+                      children: [
+                        {
+                          type: "figure",
+                          label: "今日摄入",
+                          value: "1500 kcal",
+                          scale: "display",
+                          caption: "2 餐饮食记录",
+                        },
+                        {
+                          type: "stack",
+                          children: [
+                            {
+                              type: "figure",
+                              label: "今日支出",
+                              value: "CNY 90,071,992,547,409.93",
+                              scale: "lead",
+                            },
+                            {
+                              type: "figure",
+                              label: "HKD",
+                              value: "HKD −12.34",
+                              scale: "tile",
+                            },
+                            {
+                              label: "查看今日支出记录",
+                              action: "spending",
+                              type: "action-button",
+                              variant: "ghost",
+                            },
+                          ],
+                        },
+                      ],
                     },
                     {
                       label: "热量目标进度",
@@ -1371,103 +1410,102 @@ export default defineContracts([
                       type: "progress",
                     },
                     {
-                      text: "超出目标 100 kcal",
-                      type: "text",
-                    },
-                    {
-                      label: "每日目标 1400 kcal · 修改",
-                      action: "calorie-goal",
-                      type: "button",
-                    },
-                    {
-                      items: [
+                      type: "row",
+                      children: [
                         {
-                          title: "蛋白质",
+                          label: "每日目标 1400 kcal · 修改",
+                          action: "calorie-goal",
+                          type: "action-button",
+                          variant: "ghost",
+                          icon: "edit",
+                        },
+                        {
+                          text: "超出目标 100 kcal",
+                          type: "text",
+                        },
+                      ],
+                    },
+                    {
+                      type: "row",
+                      children: [
+                        {
+                          type: "figure",
+                          label: "蛋白质",
                           value: "90.0 g",
+                          scale: "tile",
                         },
                         {
-                          title: "碳水",
+                          type: "figure",
+                          label: "碳水",
                           value: "120.0 g",
+                          scale: "tile",
                         },
                         {
-                          title: "脂肪",
+                          type: "figure",
+                          label: "脂肪",
                           value: "45.0 g",
+                          scale: "tile",
                         },
                       ],
-                      type: "list",
                     },
                   ],
                 },
                 {
-                  title: "今日支出",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
-                      items: [
+                      type: "row",
+                      children: [
                         {
-                          title: "CNY",
-                          value: "CNY 90,071,992,547,409.93",
+                          type: "figure",
+                          label: "体重",
+                          value: "70.5 kg",
+                          scale: "tile",
+                          caption: "−0.4 kg",
                         },
                         {
-                          title: "HKD",
-                          value: "HKD −12.34",
-                        },
-                      ],
-                      type: "list",
-                    },
-                    {
-                      label: "查看今日支出记录",
-                      action: "spending",
-                      type: "button",
-                    },
-                  ],
-                },
-                {
-                  title: "身体",
-                  type: "card",
-                  children: [
-                    {
-                      value: "70.5 kg",
-                      caption: "最近体重 · 2026-12-04",
-                      type: "metric",
-                    },
-                    {
-                      items: [
-                        {
-                          title: "近一周变化",
-                          value: "−0.4 kg",
-                        },
-                        {
-                          title: "BMI",
-                          value: "23.1",
-                        },
-                        {
-                          title: "体脂率",
+                          type: "figure",
+                          label: "体脂率",
                           value: "25.0%",
+                          scale: "tile",
+                        },
+                        {
+                          type: "figure",
+                          label: "BMI",
+                          value: "23.1",
+                          scale: "tile",
                         },
                       ],
-                      type: "list",
                     },
                     {
                       label: "查看身体指标",
                       action: "body",
-                      type: "button",
+                      type: "action-row",
+                      subtitle: "最近体重 · 2026-12-04",
                     },
                     {
-                      label: "记录体重",
-                      action: "log-weight",
-                      type: "button",
-                    },
-                    {
-                      label: "打开体脂秤",
-                      action: "scale",
-                      type: "button",
+                      type: "row",
+                      children: [
+                        {
+                          label: "记录体重",
+                          action: "log-weight",
+                          type: "action-button",
+                          variant: "ghost",
+                          icon: "weight",
+                        },
+                        {
+                          label: "打开体脂秤",
+                          action: "scale",
+                          type: "action-button",
+                          variant: "ghost",
+                        },
+                      ],
                     },
                   ],
+                  title: "身体",
                 },
                 {
-                  title: "Garmin",
-                  type: "card",
+                  type: "section",
                   children: [
                     {
                       text: "Garmin 密钥无效，请检查连接设置。",
@@ -1484,21 +1522,31 @@ export default defineContracts([
                     {
                       label: "查看 Garmin 详情",
                       action: "garmin",
-                      type: "button",
+                      type: "action-row",
+                      icon: "garmin",
                     },
                     {
                       label: "Garmin 设置",
                       action: "garmin-settings",
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
+                      icon: "settings",
                     },
                   ],
+                  title: "Garmin",
                 },
                 {
                   type: "today-contributions",
                 },
                 {
-                  title: "今日记录",
-                  type: "card",
+                  type: "action-button",
+                  label: "新增记录",
+                  action: "new-entry",
+                  variant: "ghost",
+                  icon: "add",
+                },
+                {
+                  type: "section",
                   children: [
                     {
                       text: "共 7 条记录",
@@ -1518,24 +1566,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 19:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
+                          type: "action-row",
+                          subtitle: "资产:银行",
+                          time: "19:00:00",
+                          value: "CNY −12.34",
+                          icon: "transaction",
                         },
                       ],
                     },
@@ -1553,24 +1588,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 18:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
+                          type: "action-row",
+                          subtitle: "资产:银行",
+                          time: "18:00:00",
+                          value: "CNY −12.34",
+                          icon: "transaction",
                         },
                       ],
                     },
@@ -1588,15 +1610,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "事件 · 17:20:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 杯",
-                          type: "text",
+                          type: "action-row",
+                          subtitle: "事件",
+                          time: "17:20:00",
+                          value: "1 杯",
+                          icon: "event",
                         },
                       ],
                     },
@@ -1614,24 +1632,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 17:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
+                          type: "action-row",
+                          subtitle: "资产:银行",
+                          time: "17:00:00",
+                          value: "CNY −12.34",
+                          icon: "transaction",
                         },
                       ],
                     },
@@ -1649,24 +1654,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "交易 · 16:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "1 条账户分录",
-                          type: "text",
-                        },
-                        {
-                          items: [
-                            {
-                              title: "资产:银行",
-                              value: "CNY −12.34",
-                            },
-                          ],
-                          type: "list",
+                          type: "action-row",
+                          subtitle: "资产:银行",
+                          time: "16:00:00",
+                          value: "CNY −12.34",
+                          icon: "transaction",
                         },
                       ],
                     },
@@ -1684,15 +1676,11 @@ export default defineContracts([
                             },
                             action: "open",
                           },
-                          type: "button",
-                        },
-                        {
-                          text: "饮食 · 09:00:00",
-                          type: "text",
-                        },
-                        {
-                          text: "320.5 kcal · 2 项食物",
-                          type: "text",
+                          type: "action-row",
+                          subtitle: "2 项食物",
+                          time: "09:00:00",
+                          value: "320.5 kcal",
+                          icon: "food",
                         },
                       ],
                     },
@@ -1706,14 +1694,20 @@ export default defineContracts([
                       payload: {
                         offset: 6,
                       },
-                      type: "button",
+                      type: "action-button",
+                      variant: "ghost",
                     },
                   ],
+                  title: "今日记录",
                 },
+              ],
+              title: "今日",
+              subtitle: "2026-12-05",
+              toolbar: [
                 {
-                  label: "设置",
+                  label: "Settings",
                   action: "settings",
-                  type: "button",
+                  icon: "settings",
                 },
               ],
             },

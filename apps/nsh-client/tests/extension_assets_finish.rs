@@ -95,6 +95,12 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     .unwrap();
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
+    app.wait_for("text:CNY 840.00")?;
+    app.wait_for("id:extension-sparkline")?;
+    action(&mut app, "hero-week")?;
+    app.wait_for("text:较 2026-11-29：CNY +40.00")?;
+    app.wait_for("id:extension-sparkline")?;
+    app.wait_for("text:CNY 840.00")?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for("text:资产估算历史")?;
     app.press_ready("label:Back")?;

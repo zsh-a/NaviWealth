@@ -35,15 +35,16 @@ function AccountSummary({ data }: { data: Detail }): JSX.Element {
   const currency = account.currency;
   const kind = account.kind === "asset" ? "资产账户" : "负债账户";
   return (
-    <card title={account.name}>
+    <section title={account.name}>
       <text
         text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? " · 已归档" : ""}`}
       />
-      <metric
+      <figure
+        scale="display"
         value={
           account.balance_minor === null ? "—" : formatNativeAmount(account.balance_minor, currency)
         }
-        caption={account.kind === "liability" ? "负债余额" : "账户余额"}
+        label={account.kind === "liability" ? "负债余额" : "账户余额"}
       />
       {account.balance_minor === null ? (
         <text text="未设置起始余额" />
@@ -66,18 +67,22 @@ function AccountSummary({ data }: { data: Detail }): JSX.Element {
       />
       {change === null && <text text="暂无 30 天前对比。" />}
       {!account.archived && [
-        <button
+        <action-button
+          variant="primary"
           label={account.balance_minor === null ? "设置起始余额" : "核对余额"}
           action="account-check-balance"
         />,
-        data.can_backfill && <button label="补录起始余额" action="account-backfill-opening" />,
-        <button label="记一笔" action="account-record" />,
+        data.can_backfill && (
+          <action-button variant="ghost" label="补录起始余额" action="account-backfill-opening" />
+        ),
+        <action-button variant="tonal" label="记一笔" action="account-record" />,
       ]}
-      <button
+      <action-button
+        variant="ghost"
         label={account.archived ? "编辑账户与恢复" : "编辑账户"}
         action="account-edit-account"
       />
-    </card>
+    </section>
   );
 }
 
@@ -93,7 +98,7 @@ function Trend({ data }: { data: Detail }): JSX.Element {
     (point) => point.minor !== null && chartAmount(point.minor) === null,
   );
   return (
-    <card title="近 30 天余额">
+    <section title="近 30 天余额">
       {observed.length === 0 ? (
         <text text="这段期间没有余额观测。" />
       ) : unsafe ? (
@@ -124,7 +129,7 @@ function Trend({ data }: { data: Detail }): JSX.Element {
         <text text="首个账本或核对记录之前的日期留空，不填零。" />
       )}
       <text text="按账本记录与已确认余额计算，保留原币金额。" />
-    </card>
+    </section>
   );
 }
 
@@ -142,14 +147,14 @@ function Pager({ page, kind }: { page: Page<unknown>; kind: PageKind }): JSX.Ele
         }
       />
       {page.offset > 0 && (
-        <button
+        <action-row
           label={`上一页${label}`}
           action={`account-${kind}-prev`}
           payload={{ offset: Math.max(0, page.offset - page.limit) }}
         />
       )}
       {page.offset + page.items.length < page.total && (
-        <button
+        <action-row
           label={`下一页${label}`}
           action={`account-${kind}-next`}
           payload={{ offset: page.offset + page.limit }}
@@ -170,7 +175,7 @@ function TransactionRow({
   const label = row.title.replace(/[\r\n\t]/g, " ").trim() || "查看交易";
   return (
     <stack>
-      <button
+      <action-row
         label={label}
         action={`account-transaction-${index}`}
         payload={{ id: row.id, day: row.day }}
@@ -202,7 +207,7 @@ function CheckRow({
       <text text={STATUS[row.status]} />
       {correction !== null && [
         <text text={`凭证金额 ${signedNativeAmount(correction.minor, account.currency)}`} />,
-        <button
+        <action-row
           label="查看核对凭证"
           action={`account-check-correction-${index}`}
           payload={{ id: correction.id, day: correction.day }}
@@ -218,7 +223,7 @@ export function AccountPage({ data }: { data: Detail }): JSX.Element {
       <AccountSummary data={data} />
       <Trend data={data} />
       <account-contributions />
-      <card title="余额核对历史">
+      <section title="余额核对历史">
         {data.checks.total === 0 ? (
           <text text="尚未保存余额核对。" />
         ) : (
@@ -227,8 +232,8 @@ export function AccountPage({ data }: { data: Detail }): JSX.Element {
           ))
         )}
         <Pager page={data.checks} kind="checks" />
-      </card>
-      <card title="账户交易记录">
+      </section>
+      <section title="账户交易记录">
         {data.transactions.total === 0 ? (
           <text text="尚无交易。" />
         ) : (
@@ -237,7 +242,7 @@ export function AccountPage({ data }: { data: Detail }): JSX.Element {
           ))
         )}
         <Pager page={data.transactions} kind="transactions" />
-      </card>
+      </section>
     </stack>
   );
 }

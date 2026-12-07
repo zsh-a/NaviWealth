@@ -4,12 +4,6 @@ import { Budget } from "./budget";
 import { CashFlow } from "./cashflow";
 import { chartMinor, flowAmount, money, short, signedMoney, span } from "./format";
 
-type Props = {
-  finance: NaviExtension.ReviewFinance;
-  currency: NaviExtension.CurrencyCode;
-  previous: NaviExtension.ReviewSpan;
-};
-
 function compare(flow: NaviExtension.ReviewFlow, currency: NaviExtension.CurrencyCode): string {
   const previous = flowAmount(flow.previous_minor, flow.previous_records, currency);
   return `前期 ${previous} · 本期 ${flow.current_records} 笔 / 前期 ${flow.previous_records} 笔`;
@@ -134,43 +128,6 @@ function CategoryFlow({
       {actionPrefix === "income" && (
         <button label="查看普通收入记录" action="open-income-records" />
       )}
-    </card>
-  );
-}
-
-export function Finance({ finance, currency, previous }: Props): JSX.Element {
-  return (
-    <card title="财务">
-      <text text={`对比期间：${span(previous)}`} />
-      <list
-        items={[
-          {
-            title: "已记录支出",
-            value: flowAmount(
-              finance.spending.current_minor,
-              finance.spending.current_records,
-              currency,
-            ),
-            sub: compare(finance.spending, currency),
-          },
-          {
-            title: "已记录收入",
-            value: flowAmount(
-              finance.income.current_minor,
-              finance.income.current_records,
-              currency,
-            ),
-            sub: compare(finance.income, currency),
-          },
-        ]}
-      />
-      {finance.budget_minor !== null && (
-        <text text={`月预算 ${money(finance.budget_minor, "CNY")}`} />
-      )}
-      {finance.net_worth.status !== "complete" && (
-        <text text={`净资产变化：${netReason(finance.net_worth)}`} />
-      )}
-      <button label="查看财务详情" action="open-finance" />
     </card>
   );
 }

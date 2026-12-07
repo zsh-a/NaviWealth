@@ -138,7 +138,7 @@ export default defineContracts([
             slot: "extension-page",
             view: {
               title: "已停用账户",
-              type: "card",
+              type: "section",
               children: [
                 {
                   type: "stack",
@@ -149,7 +149,7 @@ export default defineContracts([
                       payload: {
                         id: "负债:信用卡",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -172,7 +172,7 @@ export default defineContracts([
                       payload: {
                         id: "资产/USD:海外账户",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -195,7 +195,7 @@ export default defineContracts([
                       payload: {
                         id: "资产:停用账户 1",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -218,7 +218,7 @@ export default defineContracts([
                       payload: {
                         id: "资产:停用账户 2",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -241,7 +241,7 @@ export default defineContracts([
                       payload: {
                         id: "资产:停用账户 3",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -264,7 +264,7 @@ export default defineContracts([
                       payload: {
                         id: "资产:停用账户 4",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -287,7 +287,7 @@ export default defineContracts([
                       payload: {
                         id: "资产:未观察账户",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -310,7 +310,7 @@ export default defineContracts([
                       payload: {
                         id: "资产:核对零账户",
                       },
-                      type: "button",
+                      type: "action-row",
                     },
                     {
                       items: [
@@ -334,7 +334,8 @@ export default defineContracts([
                   payload: {
                     offset: 8,
                   },
-                  type: "button",
+                  type: "action-button",
+                  variant: "ghost",
                 },
               ],
             },

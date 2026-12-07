@@ -324,8 +324,11 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
     });
     app.press_ready("label:Assets")?;
     app.wait_for("text:Card")?;
-    app.scroll("text:Card", nsh_core::geometry::Points(300.0))?;
-    app.press_ready("text:Card")?;
+    app.scroll(
+        "id:extension-action-debt-0",
+        nsh_core::geometry::Points(650.0),
+    )?;
+    app.press_ready("id:extension-action-debt-0")?;
     app.wait_for("text:账户详情")?;
     app.wait_for("text:CNY 145.00")?;
     app.wait_for("text:核对时相符")?;

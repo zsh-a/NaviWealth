@@ -105,7 +105,8 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
   }
   const event = api.event;
   if (event?.type === "action") {
-    const target = ACTIONS.find((action) => action === event.id);
+    const target =
+      event.id === "setup-model" ? "settings" : ACTIONS.find((action) => action === event.id);
     if (target) {
       return { effect: { type: "command", command: { type: "today-action", target } } };
     }
@@ -125,7 +126,15 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
     if (!api.can("read-records") || summary.first_use) {
       return {
         views: [
-          { slot, view: TodayPage({ summary, page: null, readable: api.can("read-records") }) },
+          {
+            slot,
+            view: TodayPage({
+              summary,
+              page: null,
+              readable: api.can("read-records"),
+              isTab: api.scope.type === "tab",
+            }),
+          },
         ],
         state: clean(api.state),
       };
@@ -157,7 +166,12 @@ export function handle(request: NaviExtension.Invocation): NaviExtension.Invocat
       return requestRecords(api.today, api.state, lastPage);
     }
     return {
-      views: [{ slot, view: TodayPage({ summary, page, readable: true }) }],
+      views: [
+        {
+          slot,
+          view: TodayPage({ summary, page, readable: true, isTab: api.scope.type === "tab" }),
+        },
+      ],
       state: clean(api.state),
     };
   }

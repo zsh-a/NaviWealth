@@ -151,6 +151,7 @@ pub use valuation::{
     historical_rate_scope,
 };
 pub use view::{
-    BarItem, CalendarDayAction, Control, ControlBinding, ControlOption, ControlSpec, ControlValue,
-    FlowLink, FlowNode, Item, ProgressMarker, Slot, SparkPoint, SparkReference, View,
+    ActionIcon, ActionVariant, BarItem, CalendarDayAction, Control, ControlBinding, ControlOption,
+    ControlSpec, ControlValue, FigureScale, FlowLink, FlowNode, Item, ProgressMarker,
+    SegmentAction, Slot, SparkPoint, SparkReference, ToolbarAction, View,
 };
