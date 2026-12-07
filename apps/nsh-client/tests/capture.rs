@@ -364,8 +364,7 @@ fn holding_balance_price_and_note_cards_share_one_review() -> Result<(), String>
     }
     assert_eq!(store::load(&db).unwrap().trades.len(), 1);
     assert!(repository::balance_checks(&db).unwrap().is_empty());
-    app.scroll("label:Edit review note", nsh_core::geometry::Points(700.0))?;
-    app.press_ready("label:Edit review note")?;
+    press_thread_action(&mut app, "label:Edit review note")?;
     app.clear_ready("label:One sentence")?;
     app.type_ready("label:One sentence", "Skipped an impulse purchase")?;
     app.press_ready("Done")?;
@@ -456,8 +455,7 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     if app.shows("Use this account · Cash") {
         app.press_ready("Use this account · Cash")?;
     }
-    app.scroll("Edit meal name", nsh_core::Points(200.0))?;
-    app.press_ready("Edit meal name")?;
+    press_thread_action(&mut app, "Edit meal name")?;
     app.clear_ready("label:Name")?;
     app.type_ready("label:Name", "Lunch noodles")?;
     app.press_ready("Done")?;
@@ -711,4 +709,25 @@ fn chinese_safe_diagnostic_fits_a_small_phone_with_large_text() -> Result<(), St
     app.press_ready("text:重试")?;
     app.wait_for("text:/assistant_authentication/")?;
     Ok(())
+}
+
+/// Follow-to-latest may already reveal a card action before a CI frame settles.
+/// Move only if the actual action is outside the conversation viewport.
+fn press_thread_action(app: &mut Headless, selector: &str) -> Result<(), String> {
+    let viewport = "id:assistant-thread-scroll";
+    app.wait_until(selector, GONE, |screen| {
+        screen.layout(selector).is_ok_and(|layout| layout.is_some())
+    })?;
+    let screen = app.screen();
+    if let (Some(viewport_bounds), Some(control)) =
+        (screen.layout(viewport)?, screen.layout(selector)?)
+    {
+        let center = control.bounds.origin.y.0 + control.bounds.size.height.0 / 2.0;
+        let top = viewport_bounds.bounds.origin.y.0;
+        let bottom = top + viewport_bounds.bounds.size.height.0;
+        if center < top || center > bottom || control.clipped {
+            app.scroll(viewport, nsh_core::Points(center - (top + bottom) / 2.0))?;
+        }
+    }
+    app.press_ready(selector)
 }

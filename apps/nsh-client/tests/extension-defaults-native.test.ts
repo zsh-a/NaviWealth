@@ -3,10 +3,13 @@ import { expect, open, test } from "nsh/test";
 // Exercise the same native extension views in headless or Android development hosts.
 // The fixture enters through the real local meal migration; it does not
 // use desktop-only preview routes, model requests, or production app data.
+// The host clock and fixture dates must agree even when the test runner
+// and the device are on different sides of local midnight.
+const fixtureTime = Date.parse("2026-12-05T12:00:00Z");
 const day = (offset: number) => {
-  const date = new Date();
-  date.setDate(date.getDate() + offset);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const date = new Date(fixtureTime);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
 };
 const meals = [0, -1, -7].flatMap((offset) =>
   Array.from({ length: offset === -7 ? 1 : 13 }, (_, index) => {
@@ -15,7 +18,7 @@ const meals = [0, -1, -7].flatMap((offset) =>
     return {
       id: `android-default-${offset}-${index}`,
       day: date,
-      logged_at_ms: Date.parse(`${date}T12:00:00`) + index * 60000,
+      logged_at_ms: Date.parse(`${date}T12:00:00Z`) + index * 60000,
       slot: "lunch",
       title: `Meal ${name} ${String(index + 1).padStart(2, "0")}`,
       foods: [
@@ -37,6 +40,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       locale: "en-US",
       colorScheme,
       reducedMotion: false,
+      clock: { time: fixtureTime },
       storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
       network: {},
       host: { params: { testMode: true } },

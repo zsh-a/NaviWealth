@@ -596,8 +596,27 @@ pub fn new_topic() -> Result<(), String> {
     select_thread(&thread)
 }
 
-/// Contextual entry points lead to the permanent agent. If its unsent draft
-/// is occupied, keep that exact draft in its own context segment.
+/// Generic entry starters resume Main's existing draft. Only an explicit
+/// scoped question creates a separate context when the composer is occupied.
+pub fn prefill_starter(text: String) -> Result<(), String> {
+    conversation::validate_composer(&text)?;
+    select_thread(MAIN_THREAD_ID)?;
+    let empty = with_current(|session| {
+        session.is_none_or(|session| {
+            session.composer.trim().is_empty()
+                && session.attachments.is_empty()
+                && session.editing_capture.is_none()
+                && session.editing_extension.is_none()
+        })
+    });
+    if empty && !busy() {
+        set_composer(text)?;
+    }
+    Ok(())
+}
+
+/// A scoped question opens Main and preserves a different unsent draft in
+/// its own context instead of replacing it.
 pub fn prefill_question(text: String) -> Result<(), String> {
     conversation::validate_composer(&text)?;
     select_thread(MAIN_THREAD_ID)?;

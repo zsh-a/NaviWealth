@@ -48,11 +48,11 @@ fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
 }
 
-/// Contextual record actions start in Main; a different unsent draft is
-/// retained in its earlier segment instead of being overwritten.
+/// Generic record and extension starters resume Main's existing unsent draft.
+/// Explicit scoped questions use ask_context instead.
 pub fn ask(prefill: &str) {
     if !prefill.is_empty()
-        && let Err(problem) = assistant::prefill_question(prefill.to_owned())
+        && let Err(problem) = assistant::prefill_starter(prefill.to_owned())
     {
         log::warn!("assistant: could not prefill the composer: {problem}");
     }
