@@ -32,8 +32,8 @@ fn save_pasta(app: &mut Headless) -> Result<(), String> {
     app.wait_for("text:300 kcal")?;
     app.press_ready("Tomato pasta")?;
     app.wait_for("text:Nutrition")?;
-    app.press_ready("label:Save as favorite")?;
-    app.wait_for("label:Remove from favorites")?;
+    app.press_ready("task-actions >> text:Save as favorite")?;
+    app.wait_for("task-actions >> text:Remove from favorites")?;
     Ok(())
 }
 
@@ -48,7 +48,7 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     assert_eq!(kept[0]["foods"][0]["name"], "Pasta");
 
     // The meal goes; the favorite stays.
-    app.press_ready("label:Delete meal")?;
+    app.press_sheet_action("label:Delete meal")?;
     app.wait_for("text:尚未记录饮食")?;
 
     open_favorites(&mut app)?;
@@ -109,8 +109,8 @@ fn a_favorite_can_be_removed_from_its_meal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
     save_pasta(&mut app)?;
-    app.press_ready("label:Remove from favorites")?;
-    app.wait_for("label:Save as favorite")?;
+    app.press_ready("task-actions >> text:Remove from favorites")?;
+    app.wait_for("task-actions >> text:Save as favorite")?;
     assert!(stored_favorites(dir.path()).is_empty());
     Ok(())
 }
@@ -123,21 +123,21 @@ fn failed_favorite_writes_preserve_the_bookmark_and_allow_retry() -> Result<(), 
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_favorite BEFORE INSERT ON saved_meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     app.press_ready("Tomato pasta")?;
-    app.press_ready("label:Save as favorite")?;
+    app.press_ready("task-actions >> text:Save as favorite")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert!(stored_favorites(dir.path()).is_empty());
-    app.wait_for("label:Save as favorite")?;
+    app.wait_for("task-actions >> text:Save as favorite")?;
     db.execute_batch("DROP TRIGGER reject_favorite").unwrap();
-    app.press_ready("label:Save as favorite")?;
-    app.wait_for("label:Remove from favorites")?;
+    app.press_ready("task-actions >> text:Save as favorite")?;
+    app.wait_for("task-actions >> text:Remove from favorites")?;
     db.execute_batch("CREATE TRIGGER reject_remove BEFORE DELETE ON saved_meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    app.press_ready("label:Remove from favorites")?;
+    app.press_ready("task-actions >> text:Remove from favorites")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 2);
     assert_eq!(stored_favorites(dir.path()).len(), 1);
-    app.wait_for("label:Remove from favorites")?;
+    app.wait_for("task-actions >> text:Remove from favorites")?;
     db.execute_batch("DROP TRIGGER reject_remove").unwrap();
-    app.press_ready("label:Remove from favorites")?;
-    app.wait_for("label:Save as favorite")?;
+    app.press_ready("task-actions >> text:Remove from favorites")?;
+    app.wait_for("task-actions >> text:Save as favorite")?;
     assert!(stored_favorites(dir.path()).is_empty());
     Ok(())
 }

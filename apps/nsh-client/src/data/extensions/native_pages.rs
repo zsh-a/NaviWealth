@@ -1142,7 +1142,7 @@ mod tests {
                 "wrong provider scope must not dispatch an unrelated query"
             );
             let invalid = Query::PortfolioHistory {
-                from: today.plus_days(-91).to_string(),
+                from: today.plus_days(-366).to_string(),
                 to: today.to_string(),
             };
             assert!(

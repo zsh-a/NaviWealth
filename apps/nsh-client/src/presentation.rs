@@ -33,14 +33,29 @@ pub(crate) enum Task {
 /// Every native sheet, including a Settings-local picker, owns a lease from
 /// the open request through the real close. Incoming routes and covered
 /// extension actions cannot race its exit animation.
-#[derive(Clone, Default, PartialEq)]
-struct ModalCount(usize);
-
-pub(crate) fn modal_open() -> bool {
-    global::<ModalCount>().with(|count| count.0 > 0)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModalRole {
+    General,
+    Consent,
 }
 
-pub(crate) fn modal_lease() -> impl Fn(bool) + Clone {
+#[derive(Clone, Default, PartialEq)]
+struct ModalCount {
+    general: usize,
+    consent: usize,
+}
+
+pub(crate) fn modal_open() -> bool {
+    global::<ModalCount>().with(|count| count.general > 0 || count.consent > 0)
+}
+
+// The single external task's own consent sheet must not invalidate its lease.
+// Unrelated native modals still invalidate the captured foreground context.
+pub(crate) fn unrelated_modal_open() -> bool {
+    global::<ModalCount>().with(|count| count.general > 0)
+}
+
+pub(crate) fn modal_lease(role: ModalRole) -> impl Fn(bool) + Clone {
     let count = global::<ModalCount>();
     // The native Close or owner cleanup can arrive after the mounted scope
     // has been disposed. The small lease state must survive that callback.
@@ -49,10 +64,14 @@ pub(crate) fn modal_lease() -> impl Fn(bool) + Clone {
         if leased.replace(active) != active {
             untracked(|| {
                 if let Some(mut count_value) = count.try_get() {
+                    let current = match role {
+                        ModalRole::General => &mut count_value.general,
+                        ModalRole::Consent => &mut count_value.consent,
+                    };
                     if active {
-                        count_value.0 += 1;
+                        *current += 1;
                     } else {
-                        count_value.0 -= 1;
+                        *current -= 1;
                     }
                     count.try_set(count_value);
                 }

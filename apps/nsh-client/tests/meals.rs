@@ -608,7 +608,8 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
     app.press_ready("label:/^身体档案 · 目标 · 预算, 资料待补全/")?;
     app.wait_for("label:出生日期")?;
     app.press_ready("label:选择出生日期")?;
-    app.press_ready("text:取消")?;
+    app.press_ready("task-sheet >> label:关闭")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     assert!(
         !storage.entries().contains_key("settings.v1"),
         "opening the calendar must not save a date"

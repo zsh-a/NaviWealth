@@ -6,6 +6,8 @@ use nsh_base::{ButtonElement, OpenChangeReason, SheetEvent, button, sheet};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
+use crate::presentation::ModalRole;
+
 #[derive(Clone)]
 struct Lifecycle {
     opened: Signal<bool>,
@@ -225,6 +227,38 @@ pub fn task_sheet(
     body: impl IntoElement,
     actions: impl IntoElement,
 ) -> impl IntoElement {
+    task_sheet_for(ModalRole::General, open, close, mode, header, body, actions)
+}
+
+/// The external task owns its own disclosure; its consent must not invalidate
+/// the captured provider while still blocking new actions behind the sheet.
+pub(crate) fn consent_sheet(
+    open: impl Fn() -> bool + 'static,
+    close: impl Fn() + 'static,
+    header: impl IntoElement,
+    body: impl IntoElement,
+    actions: impl IntoElement,
+) -> impl IntoElement {
+    task_sheet_for(
+        ModalRole::Consent,
+        open,
+        close,
+        || SheetMode::Compact,
+        header,
+        body,
+        actions,
+    )
+}
+
+fn task_sheet_for(
+    role: ModalRole,
+    open: impl Fn() -> bool + 'static,
+    close: impl Fn() + 'static,
+    mode: impl Fn() -> SheetMode + Copy + 'static,
+    header: impl IntoElement,
+    body: impl IntoElement,
+    actions: impl IntoElement,
+) -> impl IntoElement {
     let height = move || height_budget(mode());
     let available = move || (height() - GRABBER_HEIGHT).max(0.0);
     let fills = move || mode() == SheetMode::Editor;
@@ -305,7 +339,7 @@ pub fn task_sheet(
         });
         layout.into_element()
     } else {
-        shell_with_height(open, move |_| close(), layout, height).into_element()
+        shell_with_height(role, open, move |_| close(), layout, height).into_element()
     }
 }
 
@@ -333,10 +367,13 @@ fn shell(
     close: impl Fn(OpenChangeReason) + 'static,
     content: impl IntoElement,
 ) -> impl IntoElement {
-    shell_with_height(open, close, content, || height_budget(SheetMode::Detail))
+    shell_with_height(ModalRole::General, open, close, content, || {
+        height_budget(SheetMode::Detail)
+    })
 }
 
 fn shell_with_height(
+    role: ModalRole,
     open: impl Fn() -> bool + 'static,
     close: impl Fn(OpenChangeReason) + 'static,
     content: impl IntoElement,
@@ -346,7 +383,7 @@ fn shell_with_height(
     let opened = lifecycle.as_ref().map(|l| l.opened);
     let open = Rc::new(open);
     let requested = open.clone();
-    let lease = crate::presentation::modal_lease();
+    let lease = crate::presentation::modal_lease(role);
     let native_open = Rc::new(std::cell::Cell::new(false));
     let tracked_flag = native_open.clone();
     let tracked_lease = lease.clone();

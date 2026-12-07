@@ -197,7 +197,7 @@ fn favorite_meals_are_available_without_a_model_and_keep_unsent_text() -> Result
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), Some(network.clone()));
     app.press_ready("Tomato pasta")?;
-    app.press_ready("label:Save as favorite")?;
+    app.press_ready("task-actions >> text:Save as favorite")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.press_ready("label:Conversation")?;
     app.type_ready("label:Message", "A note for later")?;

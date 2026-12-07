@@ -59,7 +59,7 @@ impl Context {
     fn current(&self) -> bool {
         super::revision(self.id()) == self.revision
             && native_pages::active(self.id(), &self.scope)
-            && !crate::pages::record_actions::overlay_open()
+            && !crate::pages::record_actions::unrelated_overlay_open()
             && native_pages::visual_extension(self.id(), &self.scope).is_ok_and(|owner| {
                 owner == self.owner
                     && native_pages::observations(&owner, self.scope.clone())

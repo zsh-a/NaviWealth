@@ -8,7 +8,7 @@ use crate::{
     ui::{
         Btn, Type, Typo, color,
         field::note,
-        sheet::{SheetMode, retained, sheet_header, task_sheet},
+        sheet::{consent_sheet, retained, sheet_header},
         surface::hairline,
     },
 };
@@ -100,10 +100,9 @@ fn sheet(review: Review) -> AnyElement {
                 .into_element(),
             None => view().into_element(),
         }));
-    task_sheet(
+    consent_sheet(
         move || model_tasks::review().is_some_and(|data| data.ticket == ticket),
         close,
-        || SheetMode::Compact,
         sheet_header(
             || copy("Review model request", "审核模型请求").into(),
             None,

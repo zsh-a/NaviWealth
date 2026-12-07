@@ -188,13 +188,13 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
     app.wait_for("id:extension-action-holding-0 >> text:/^成本估值/")?;
-    app.wait_for("text:CNY 200.00")?;
+    app.wait_for("id:extension-action-holding-0 >> label:CNY 200.00")?;
     app.press_ready("id:extension-action-holding-0")?;
     app.wait_for("id:native-assets-holding")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
-    app.wait_for("text:CNY 1,000.00")?;
+    app.wait_for("label:CNY 1,000.00")?;
     app.press_ready("id:extension-action-debts-next")?;
     app.wait_for("Debt 09")?;
     app.wait_for("label:CNY 4,200.00")?;

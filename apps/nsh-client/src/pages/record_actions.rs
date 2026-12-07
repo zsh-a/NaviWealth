@@ -92,9 +92,13 @@ pub(crate) fn confirm_delete(future: impl Future<Output = ()> + 'static) {
 }
 
 pub(crate) fn overlay_open() -> bool {
+    crate::presentation::modal_open() || unrelated_overlay_open()
+}
+
+pub(crate) fn unrelated_overlay_open() -> bool {
     let health = home::health_sheets();
     global::<Confirming>().with(|state| state.0)
-        || crate::presentation::modal_open()
+        || crate::presentation::unrelated_modal_open()
         || crate::presentation::task_open()
         || crate::presentation::link_pending()
         || crate::pages::records_jump::is_open()
