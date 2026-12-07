@@ -2131,7 +2131,8 @@ mod tests {
         // manifest and SQLite schema itself are otherwise readable.
         for damage in [
             "UPDATE ext_packages SET body=json_remove(body,'$.format','$.contracts')",
-            "UPDATE ext_packages SET body=json_set(body,'$.format',2)",
+            "UPDATE ext_packages SET body=json_set(body,'$.format',3)",
+            "UPDATE ext_packages SET body=json_set(body,'$.format',2,'$.manifest.slots',json('[\"settings\"]'))",
             "UPDATE ext_packages SET body=json_set(body,'$.samples',json('[]'))",
         ] {
             corrupt.execute_batch(damage).unwrap();

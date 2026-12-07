@@ -154,3 +154,30 @@ export async function command(
 export function today(): Promise<string> {
   return NativePages.today();
 }
+
+/** A reactive view of the installed package's own declared record kinds. */
+export function useOwnEvents(extension: string, scope: () => PageScope) {
+  type Observation = { today: string; events: NaviExtension.Event[] };
+  const source = signal<Accessor<Observation> | null>(null);
+  const error = signal<string | null>(null);
+  let generation = 0;
+  cleanup(() => generation++);
+  effect(() => {
+    const ticket = ++generation;
+    source.set(null);
+    error.set(null);
+    void NativePages.ownEvents(extension, scope()).then(
+      (value) => {
+        if (generation === ticket) {
+          source.set(value as Accessor<Observation>);
+        }
+      },
+      (problem: unknown) => {
+        if (generation === ticket) {
+          error.set(String(problem));
+        }
+      },
+    );
+  });
+  return { data: () => source()?.(), error };
+}

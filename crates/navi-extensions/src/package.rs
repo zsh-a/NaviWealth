@@ -174,7 +174,17 @@ impl Package {
     fn validate(&self) -> Result<(), String> {
         if self.is_native_module() {
             self.manifest.check().map_err(|e| e.to_string())?;
-            if self.manifest.slots != [Slot::ExtensionPage]
+            if self.manifest.slots.is_empty()
+                || self.manifest.slots.iter().any(|slot| {
+                    !matches!(
+                        slot,
+                        Slot::ExtensionPage
+                            | Slot::TodayCards
+                            | Slot::ReviewSections
+                            | Slot::AccountDetails
+                            | Slot::HoldingDetails
+                    )
+                })
                 || self.manifest.importer.is_some()
                 || self.manifest.import_committed
                 || self.manifest.statement_enricher
@@ -191,7 +201,7 @@ impl Package {
                     .any(|dependency| !dependency.services.is_empty())
                 || !self.contracts.is_empty()
             {
-                return Err("native modules currently declare page components only".into());
+                return Err("native modules currently declare page or supported contribution components only".into());
             }
             if self.script.trim().is_empty() || self.script.len() > 128 * 1024 {
                 return Err(
@@ -623,6 +633,9 @@ mod tests {
         );
         let mut unsupported = valid.clone();
         unsupported["manifest"]["slots"] = json!(["today-cards"]);
+        unsupported["script"] = json!("export function Contribution() {}");
+        assert!(parse(&unsupported).is_ok());
+        unsupported["manifest"]["slots"] = json!(["settings"]);
         assert!(parse(&unsupported).is_err());
         let mut empty = valid;
         empty["script"] = json!("");

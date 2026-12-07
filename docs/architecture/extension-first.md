@@ -38,7 +38,9 @@ with shared native UI and query helpers in
 [`extensions/native-sdk/`](../../extensions/native-sdk/). The host's generic
 [`Pages.tsx`](../../apps/nsh-client/tsx/extensions/Pages.tsx) imports the
 selected installed revision at mount time. It has no built-in component
-registry or alternate compiled-in page implementation.
+registry or alternate compiled-in page implementation. The shared
+[`modules.tsx`](../../extensions/native-sdk/modules.tsx) loader mounts either
+`Page` or `Contribution` exports using the same module identity and error recovery.
 The Rust shell owns the tab and navigation frames, including a retained native
 slot for each extension detail frame. The direct
 [`NativePages` module](../../apps/nsh-client/src/data/extensions/native_pages.rs)
@@ -46,6 +48,15 @@ exposes the existing typed domain queries and commands. Page hooks keep source
 revision subscriptions and bounded query results; an independent change such
 as a chart period does not require another whole-page invocation. Financial
 valuation and attribution queries run in a background worker.
+
+Native page providers can place scoped Today, Review, account and holding
+contributions. The host resolves the placement to an exact scope and enabled
+package revisions; NSH mounts each independent `Contribution` directly. The
+same scope definition drives the remaining legacy contribution renderer during
+migration. Supplements and Typed charts now use these native mounts. Own event
+observations are reactive, bounded by the declared event window and filtered by
+package identity. Native contribution reads and local component state are
+implemented; the generic business command path still belongs to full pages.
 
 The following sections describe the remaining API 2 capability contracts until
 they have been migrated. They are not a second target UI architecture. The
@@ -55,7 +66,7 @@ implementations of those capabilities.
 
 Bundled and independently installed pages both use NWX format 2. The
 [native module builder](../../tool/build-native-extension.mjs) compiles a
-named `Page` export as a standalone NSH ES module, without app bootstrap.
+named `Page` and/or `Contribution` exports as a standalone NSH ES module, without app bootstrap.
 At navigation time the host stages the exact enabled package revision;
 the [pinned NSH engine patch](../../third_party/nsh-engine/VENDORED.md)
 supplies it to the existing split-module importer. The engine resolves the
@@ -66,8 +77,8 @@ validates metadata without executing the module, and owner consent is
 required before import. Native modules share the app's runtime and are
 trusted code; business writes still use native confirmed workflows.
 
-The remaining migration is to move independent contributions and non-page
-handlers onto the native runtime, and remove the previous JSON view/handler
+The remaining migration is to move the remaining contributions, additional
+mount locations and non-page handlers onto the native runtime, and remove the previous JSON view/handler
 implementation. The old seven built-in handler sources and view contracts
 have been retired. Exact previously shipped provider revisions are upgraded
 atomically without granting additional permissions or replacing user code.

@@ -187,7 +187,7 @@ fn typed_charts_render_from_an_imported_today_package_and_are_read_only() -> Res
         include_bytes!("../../../crates/navi-extensions/examples/typed-charts.nwx").to_vec(),
     )?;
     app.wait_for("text:Review extension")?;
-    app.wait_for("text:Habit dashboard")?;
+    assert!(!app.shows("text:Habit dashboard"), "native review is inert");
     app.press_ready("Install and enable")?;
     app.wait_for("text:Typed charts")?;
     app.press_ready("label:Back")?;
@@ -415,5 +415,51 @@ fn malformed_chart_packages_fail_review_before_installation() -> Result<(), Stri
         .unwrap(),
         0
     );
+    Ok(())
+}
+
+#[test]
+fn installed_native_contribution_reacts_to_own_events_without_handler_views() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    open_extensions(&mut app)?;
+    pick_bytes(
+        &mut app,
+        include_bytes!("../../../crates/navi-extensions/examples/supplement-tracker.nwx").to_vec(),
+    )?;
+    app.wait_for("text:Review extension")?;
+    assert!(
+        !app.shows("text:Supplements today"),
+        "review never executes the native component"
+    );
+    app.press_ready("Install and enable")?;
+    app.wait_for("id:extension-supplement-tracker")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Supplements today")?;
+    app.wait_for("text:0 / 2")?;
+    app.scroll("id:pane-today", Points(500.0))?;
+    app.press_ready("text:Vitamin D")?;
+    app.wait_for("text:1 / 2")?;
+    app.press_ready("text:咖啡 +1 杯")?;
+    app.wait_for("text:1 / 2")?;
+    app.press_ready("text:Fish oil")?;
+    app.wait_for("text:2 / 2")?;
+    app.press_ready("label:Assets")?;
+    app.press_ready("label:Today")?;
+    app.wait_for("text:2 / 2")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let count: i64 = db
+        .query_row(
+            "SELECT count(*) FROM ext_events WHERE ext='supplement-tracker'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 2);
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:2 / 2")?;
     Ok(())
 }

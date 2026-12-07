@@ -795,17 +795,17 @@ pub(crate) fn preview_extension_proposal() {
     tasks::spawn_app(async {
         let result = async {
             let args = json!({
-                "summary":copy("One tap for vitamin D and fish oil, with a daily progress card and weekly event totals.", "每天一点记录维生素 D 和鱼油，查看进度及本周打卡次数。"),
-                "package_json":include_str!("../../../../crates/navi-extensions/examples/supplement-tracker.nwx")
+                "summary":copy("Estimate daily caffeine intake from the general events coffee records.", "根据通用事件中的咖啡记录估算每日咖啡因摄入。"),
+                "package_json":include_str!("../../../../crates/navi-extensions/examples/caffeine.nwx")
             });
             let proposal = super::assistant_extension::prepare(&args).await?;
             new_session()?;
             let session = current().ok_or("session_missing")?;
             let at = clock::now_ms();
             mutate_session(&session.id, |s| {
-                s.title = copy("Supplement tracker", "补剂打卡扩展");
+                s.title = copy("Caffeine tracker", "咖啡因追踪扩展");
                 s.messages.push(Message {
-                    id: id(), role: Role::User, text: copy("Build a supplement tracker for vitamin D and fish oil.", "帮我做一个补剂打卡扩展，每天记录维生素 D 和鱼油。"), created_at_ms: at, ..Default::default()
+                    id: id(), role: Role::User, text: copy("Build a daily caffeine tracker from my coffee events.", "帮我根据咖啡记录估算每日咖啡因摄入。"), created_at_ms: at, ..Default::default()
                 });
             });
             save(&session.id)?;

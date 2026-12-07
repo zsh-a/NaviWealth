@@ -150,7 +150,7 @@ function main(args) {
   for (const name of requested.length ? requested : packages) {
     if (!packages.includes(name)) throw new Error(`Unknown extension source package: ${name}`);
     const cwd = join(source, name);
-    if (existsSync(join(cwd, "src/page.tsx"))) {
+    if (existsSync(join(cwd, "src/page.tsx")) || existsSync(join(cwd, "src/contribution.tsx"))) {
       const expected = buildNativeExtension(cwd);
       writeInstaller(name, expected, check);
       continue;

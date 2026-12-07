@@ -918,9 +918,13 @@ this resolver and the ordinary NSH ES-module linker. The native page loader
 preserves owner review, exact package identity, provider selection and
 navigation frames. The seven bundled page sources and installers are now
 native modules too; their legacy UI scripts and preview contracts are gone.
-The remaining transition is migrating independent contributions and non-page
-handlers, then removing API 2's view protocol, renderer and secondary
-execution path.
+Native Today, Review, account and holding contribution placements now resolve
+installed `Contribution` exports through the same native component loader.
+Supplements and Typed charts use this direct path. Owned events have a reactive
+native read API, while record-kind quick logging remains a native host action.
+The remaining transition is migrating other contribution packages and mount
+locations, native contribution commands and non-page handlers, then removing
+API 2's view protocol, renderer and secondary execution path.
 
 The mixed app's development bundle decreased from about 355 KB to 78 KB
 when the seven page implementations moved to separately linked packages.

@@ -1666,7 +1666,7 @@ mod tests {
         let connection = navi_storage::memory(&[SCHEMA]).unwrap();
         let mut original = chat();
         let package = navi_extensions::Package::parse(include_bytes!(
-            "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
+            "../../../../crates/navi-extensions/examples/caffeine.nwx"
         ))
         .unwrap();
         let preview = package.view_contracts().next().unwrap().1.expected.views[0].clone();
@@ -1674,7 +1674,7 @@ mod tests {
             id: "extension-proposal".into(),
             kind: PendingKind::Extension {
                 proposal: Box::new(ExtensionDraft {
-                    summary: "Track supplements".into(),
+                    summary: "Track caffeine".into(),
                     preview: Some(preview),
                     suggestion_preview: None,
                     package,

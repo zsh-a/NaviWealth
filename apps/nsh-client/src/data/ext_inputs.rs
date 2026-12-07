@@ -12,6 +12,46 @@ mod health;
 use crate::domain::meal::Day;
 pub(super) use health::garmin_day;
 
+/// Exact bounded owner-event projection, shared by native subscriptions and
+/// handler snapshots. No other package's event namespace enters the result.
+pub(super) fn own_events(
+    manifest: &Manifest,
+    scope: &Scope,
+    today: Day,
+) -> Option<Vec<EventInput>> {
+    let days = manifest.inputs.events_days?;
+    if matches!(
+        scope,
+        Scope::Account { .. } | Scope::Holding { .. } | Scope::Record { .. }
+    ) || scope.is_nonfinance_record()
+    {
+        return None;
+    }
+    let (first, last) = match scope {
+        Scope::Review { from, to } => (
+            from.parse::<Day>().unwrap_or(today),
+            to.parse::<Day>().unwrap_or(today).min(today),
+        ),
+        _ => (today.plus_days(-i32::from(days)), today),
+    };
+    let first = first.max(today.plus_days(-i32::from(days)));
+    Some(
+        super::extensions::events()
+            .into_iter()
+            .filter(|event| {
+                event.extension_id == manifest.id && event.day >= first && event.day <= last
+            })
+            .map(|event| EventInput {
+                extension_id: event.extension_id,
+                kind_id: event.kind_id,
+                day: event.day.to_string(),
+                at_ms: event.at_ms,
+                value: event.value,
+            })
+            .collect(),
+    )
+}
+
 /// Builds `manifest`'s inputs: only what it asked for and was granted.
 pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Inputs {
     let today = clock::today();
@@ -113,31 +153,7 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
     Inputs {
         today: today.to_string(),
         transactions,
-        events: manifest
-            .inputs
-            .events_days
-            .filter(|_| {
-                !matches!(
-                    scope,
-                    Scope::Account { .. } | Scope::Holding { .. } | Scope::Record { .. }
-                ) && !scope.is_nonfinance_record()
-            })
-            .map(|days| {
-                let (first, last) = bounds(days);
-                super::extensions::events()
-                    .into_iter()
-                    .filter(|event| {
-                        event.extension_id == manifest.id && event.day >= first && event.day <= last
-                    })
-                    .map(|event| EventInput {
-                        extension_id: event.extension_id,
-                        kind_id: event.kind_id,
-                        day: event.day.to_string(),
-                        at_ms: event.at_ms,
-                        value: event.value,
-                    })
-                    .collect()
-            }),
+        events: own_events(manifest, &scope, today),
         storage: Default::default(),
         state: Default::default(),
         holding,

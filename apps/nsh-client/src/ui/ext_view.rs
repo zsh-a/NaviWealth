@@ -585,69 +585,39 @@ pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
         let Ok(scope) = serde_json::from_str::<Scope>(&props.scope.get()) else {
             return view().into_element();
         };
-        let parent_scope = scope.clone();
-        let owner = move || {
-            extensions::get(&id).filter(|owner| {
+        let kind = props.kind.get();
+        let selection = props
+            .selection
+            .get()
+            .and_then(|value| serde_json::from_str::<ReviewSelection>(&value).ok());
+        let context = |owner: &extensions::Extension| {
+            extensions::native_pages::contribution_scope(owner, &scope, &kind, selection)
+        };
+        let Some((slot, child_scope)) = extensions::get(&id).and_then(|owner| context(&owner))
+        else {
+            return view().into_element();
+        };
+        let expected = child_scope.clone();
+        let active = move || {
+            extensions::get(&id).is_some_and(|owner| {
                 owner.enabled
                     && owner.ready
                     && owner.is_native_module()
-                    && extensions::native_pages::active(&id, &parent_scope)
+                    && extensions::native_pages::active(&id, &scope)
                     && !crate::pages::record_actions::overlay_open()
+                    && extensions::native_pages::contribution_scope(
+                        &owner, &scope, &kind, selection,
+                    )
+                    .is_some_and(|(current_slot, current_scope)| {
+                        current_slot == slot && current_scope == expected
+                    })
             })
         };
-        match props.kind.get().as_str() {
-            "today" => today_mount(move || {
-                owner().is_some_and(|ext| ext.granted.contains(&Permission::ReadToday))
-            }),
-            "review" => {
-                let Some(selection) = props
-                    .selection
-                    .get()
-                    .and_then(|value| serde_json::from_str::<ReviewSelection>(&value).ok())
-                else {
-                    return view().into_element();
-                };
-                review_mount(selection, move || {
-                    owner().is_some_and(|ext| {
-                        ext.granted.contains(&Permission::ReadReview)
-                            && ext.manifest().inputs.review.as_ref().is_some_and(|spec| {
-                                spec.check_selection(&selection).is_ok()
-                                    && spec.check_event_details().is_ok()
-                            })
-                    })
-                })
-            }
-            "account" | "holding" => {
-                use crate::nav::AssetDetail;
-                use navi_extensions::RouteParam;
-                let kind = if props.kind.get() == "account" {
-                    AssetDetail::Account
-                } else {
-                    AssetDetail::Holding
-                };
-                let Scope::Feature { route, params } = scope else {
-                    return view().into_element();
-                };
-                let Some(RouteParam::Text(object)) = params.get("id") else {
-                    return view().into_element();
-                };
-                let object = object.clone();
-                let slot = match kind {
-                    AssetDetail::Account => Slot::AccountDetails,
-                    AssetDetail::Holding => Slot::HoldingDetails,
-                };
-                tracked_slot(
-                    slot,
-                    move || kind.scope(object.clone()),
-                    None,
-                    move || {
-                        owner().is_some_and(|ext| {
-                            ext.granted.contains(&Permission::ReadPortfolio)
-                                && ext.granted.contains(&kind.grant())
-                                && ext.manifest().entry_point(kind.entry()) == Some(route.as_str())
-                        })
-                    },
-                )
+        match (slot, selection) {
+            (Slot::TodayCards, _) => today_mount(active),
+            (Slot::ReviewSections, Some(selection)) => review_mount(selection, active),
+            (Slot::AccountDetails | Slot::HoldingDetails, _) => {
+                tracked_slot(slot, move || child_scope.clone(), None, active)
             }
             _ => view().into_element(),
         }

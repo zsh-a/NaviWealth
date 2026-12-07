@@ -1,53 +1,20 @@
-import { cleanup, effect, ErrorBoundary, signal, Text, View, untracked } from "nsh";
-import { Button } from "nsh/base";
-import type { Accessor, Component } from "nsh";
+import { cleanup, signal, View } from "nsh";
+import type { Accessor } from "nsh";
 import { NativePages } from "naviwealth/native";
-import type {
-  NativePageProps as PageProps,
-  PageScope,
-} from "../../../../extensions/native-sdk/runtime";
+import type { PageScope } from "../../../../extensions/native-sdk/runtime";
+import { Recovery, RenderModule, type ModuleRef } from "../../../../extensions/native-sdk/modules";
 
-interface PageRef {
-  extension: string;
-  module: string;
-  granted: NaviExtension.Permission[];
-}
 interface Feature {
   extension: string;
   scope: PageScope;
-  page: PageRef | null;
+  page: ModuleRef | null;
 }
 interface Navigation {
   tab: NaviExtension.PageTab;
   home: boolean;
-  providers: Record<NaviExtension.PageTab, PageRef | null>;
+  providers: Record<NaviExtension.PageTab, ModuleRef | null>;
   feature: Feature | null;
   features: Feature[];
-}
-
-// NSH's split-module loader. It links real ES modules with the same runtime
-// and UI modules as this application, rather than evaluating source strings.
-declare function __nsh_import(
-  id: string,
-  needs: string[],
-): Promise<{ Page?: Component<PageProps> }>;
-
-const modules = new Map<string, { id: string; promise: Promise<Component<PageProps>> }>();
-
-function loadPage(extension: string, id: string, scope: PageScope) {
-  const existing = modules.get(extension);
-  if (existing?.id === id) return existing.promise;
-  const promise = NativePages.stageModule(extension, scope, id)
-    .then(() => __nsh_import(id, []))
-    .then((exports) => {
-      if (typeof exports.Page !== "function") throw new Error("扩展模块未导出 Page 组件");
-      return exports.Page;
-    });
-  modules.set(extension, { id, promise });
-  void promise.catch(() => {
-    if (modules.get(extension)?.promise === promise) modules.delete(extension);
-  });
-  return promise;
 }
 
 function watchNavigation() {
@@ -72,73 +39,6 @@ function watchNavigation() {
   return { value: () => source()?.(), error, retry: connect };
 }
 
-function Recovery(props: { error: unknown; retry: () => void }) {
-  return (
-    <View style={{ gap: 8, paddingVertical: 12 }}>
-      <Text>无法打开扩展页面：{String(props.error)}</Text>
-      <Button onPress={props.retry}>
-        <Text>重试</Text>
-      </Button>
-      <Button onPress={() => NativePages.settings()}>
-        <Text>设置</Text>
-      </Button>
-    </View>
-  );
-}
-
-function RenderPage(props: { page: PageRef; scope: PageScope; active: boolean }) {
-  const ref = untracked(() => props.page);
-  const loaded = signal<{ Page: Component<PageProps> } | null>(null);
-  const error = signal<string | null>(null);
-  const attempt = signal(0);
-  let live = true;
-  let pending = false;
-  cleanup(() => {
-    live = false;
-  });
-  effect(() => {
-    attempt();
-    if (!props.active || pending || untracked(loaded)) return;
-    pending = true;
-    error.set(null);
-    void loadPage(
-      ref.extension,
-      ref.module,
-      untracked(() => props.scope),
-    ).then(
-      (Page) => {
-        pending = false;
-        if (live) loaded.set({ Page });
-      },
-      (problem) => {
-        pending = false;
-        if (live) error.set(String(problem));
-      },
-    );
-  });
-  function render() {
-    const Page = loaded()?.Page;
-    if (Page)
-      return (
-        <Page
-          extension={ref.extension}
-          granted={ref.granted}
-          scope={props.scope}
-          active={props.active}
-        />
-      );
-    const problem = error();
-    if (problem)
-      return <Recovery error={problem} retry={() => attempt.set(untracked(attempt) + 1)} />;
-    return <Text>正在加载扩展…</Text>;
-  }
-  return (
-    <ErrorBoundary fallback={(error, reset) => <Recovery error={error} retry={reset} />}>
-      {render}
-    </ErrorBoundary>
-  );
-}
-
 export function TabPage(props: { tab: NaviExtension.PageTab }) {
   const nav = watchNavigation();
   const scope: PageScope = { type: "tab", tab: props.tab };
@@ -148,8 +48,9 @@ export function TabPage(props: { tab: NaviExtension.PageTab }) {
       {nav.error() && <Recovery error={nav.error()} retry={nav.retry} />}
       <Each of={page() ? [page()!] : []} key={(item) => JSON.stringify(item)}>
         {(item) => (
-          <RenderPage
-            page={item()}
+          <RenderModule
+            exportName="Page"
+            module={item()}
             scope={scope}
             active={nav.value()?.home === true && nav.value()?.tab === props.tab}
           />
@@ -168,8 +69,9 @@ export function FeaturePage(props: { depth: number }) {
       <Each of={feature() ? [feature()!] : []} key={(item) => JSON.stringify(item)}>
         {(item) =>
           item().page && (
-            <RenderPage
-              page={item().page!}
+            <RenderModule
+              exportName="Page"
+              module={item().page!}
               scope={item().scope}
               active={JSON.stringify(nav.value()?.feature) === JSON.stringify(item())}
             />

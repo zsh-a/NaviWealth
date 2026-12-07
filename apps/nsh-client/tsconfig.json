@@ -16,6 +16,8 @@
     "../../extensions/review-overview/src/**/*",
     "../../extensions/asset-history/src/**/*",
     "../../extensions/recorded-net-worth/src/**/*",
-    "../../extensions/valuation-maintenance/src/**/*"
+    "../../extensions/valuation-maintenance/src/**/*",
+    "../../extensions/supplement-tracker/src/**/*",
+    "../../extensions/typed-charts/src/**/*"
   ]
 }

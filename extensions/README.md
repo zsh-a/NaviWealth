@@ -4,7 +4,7 @@ Extensions are independent TypeScript packages. The
 [Extension-first Architecture](../docs/architecture/extension-first.md) defines
 the target platform and feature ownership.
 
-## Native page packages
+## Native component packages
 
 Use NSH's normal TSX component model as in
 [`today-overview/src/page.tsx`](today-overview/src/page.tsx) and the other
@@ -58,6 +58,30 @@ installer freshness. The app's `nsh check` checks the native TypeScript
 sources against the shared native module declarations. The Rust headless
 flows mount the compiled mixed application, rebuilt with
 `node tool/build-native-test-app.mjs` when the app entry changes.
+
+### Scoped contributions
+
+A native package can also supply an independent TSX `Contribution` export.
+Declare `today-cards`, `review-sections`, `account-details` or `holding-details`
+(as appropriate) in its manifest. Author the component in `src/contribution.tsx`;
+for a package that supplies both a page and contributions, export both from its
+single `src/page.tsx` entry. The same native builder links the module and the
+same SDK loader mounts the chosen export. The parent provider chooses where
+contributions appear; the host resolves enabled installed packages and passes
+each its own identity, approved grants and exact contribution scope.
+
+[`supplement-tracker`](supplement-tracker/src/contribution.tsx) subscribes directly
+to its own event observations using `useOwnEvents`. The native quick-log actions
+continue to record its declared event kinds; the contribution updates from the
+committed observations without an extension handler or serialized view.
+[`typed-charts`](typed-charts/src/contribution.tsx) demonstrates native charts
+and local display controls without any domain permissions. Both packages use
+NWX format 2; approval is metadata-only and components execute when mounted.
+
+Native contributions currently support local TSX state and scoped reads. Native
+business commands remain attached to full-page owners; record-kind quick log
+remains a host action. Other contribution locations and non-visual handlers are
+still being migrated.
 
 ## Existing handler packages during migration
 

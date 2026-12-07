@@ -8,7 +8,7 @@ use std::{
     rc::Rc,
 };
 
-use navi_extensions::{Command, Inputs, PageTab, Permission, Query, Scope, Slot};
+use navi_extensions::{Command, Inputs, PageTab, Permission, Query, ReviewSelection, Scope, Slot};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
@@ -69,15 +69,21 @@ fn module_key(owner: &Extension) -> String {
     format!("navi-extension-{id}-{epoch}-{generation}.js")
 }
 
+fn module_ref(owner: &Extension) -> Value {
+    json!({
+        "extension": owner.manifest().id,
+        "module": module_key(owner),
+        "granted": owner.granted,
+    })
+}
+
 fn page_ref(id: &str) -> Option<Value> {
     let owner = super::get(id)?;
-    (owner.enabled && owner.ready && owner.is_native_module()).then(|| {
-        json!({
-            "extension": id,
-            "module": module_key(&owner),
-            "granted": owner.granted,
-        })
-    })
+    (owner.enabled
+        && owner.ready
+        && owner.is_native_module()
+        && owner.manifest().slots.contains(&Slot::ExtensionPage))
+    .then(|| module_ref(&owner))
 }
 
 fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
@@ -102,6 +108,73 @@ fn page_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
         return Err("extension page scope is unavailable".into());
     }
     Ok(extension)
+}
+
+/// The same installed module can supply a full page and independent visual
+/// contributions. Scope and declared slots, rather than package IDs, select it.
+fn visual_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
+    if scope.matches(Slot::ExtensionPage) {
+        return page_extension(id, scope);
+    }
+    super::get(id)
+        .filter(|owner| {
+            owner.enabled
+                && owner.ready
+                && owner.is_native_module()
+                && owner.manifest().slots.iter().any(|slot| {
+                    matches!(
+                        slot,
+                        Slot::TodayCards
+                            | Slot::ReviewSections
+                            | Slot::AccountDetails
+                            | Slot::HoldingDetails
+                    ) && scope.matches(*slot)
+                })
+        })
+        .ok_or_else(|| "extension contribution is unavailable".into())
+}
+
+pub(crate) fn contribution_scope(
+    parent: &Extension,
+    scope: &Scope,
+    kind: &str,
+    selection: Option<ReviewSelection>,
+) -> Option<(Slot, Scope)> {
+    use crate::nav::AssetDetail;
+    use navi_extensions::RouteParam;
+    match kind {
+        "today" if parent.granted.contains(&Permission::ReadToday) => {
+            Some((Slot::TodayCards, Scope::Today))
+        }
+        "review" if parent.granted.contains(&Permission::ReadReview) => {
+            let selection = selection?;
+            let spec = parent.manifest().inputs.review.as_ref()?;
+            spec.check_selection(&selection).ok()?;
+            spec.check_event_details().ok()?;
+            Some((
+                Slot::ReviewSections,
+                effects::selected_review_scope(selection),
+            ))
+        }
+        "account" | "holding" => {
+            let (kind, slot) = if kind == "account" {
+                (AssetDetail::Account, Slot::AccountDetails)
+            } else {
+                (AssetDetail::Holding, Slot::HoldingDetails)
+            };
+            let Scope::Feature { route, params } = scope else {
+                return None;
+            };
+            let Some(RouteParam::Text(id)) = params.get("id") else {
+                return None;
+            };
+            (parent.granted.contains(&Permission::ReadPortfolio)
+                && parent.granted.contains(&kind.grant())
+                && parent.manifest().entry_point(kind.entry()) == Some(route.as_str()))
+            .then(|| (slot, kind.scope(id.clone())))
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn active(id: &str, scope: &Scope) -> bool {
@@ -138,7 +211,7 @@ fn private_database(
 }
 
 async fn query_data(id: &str, scope: Scope, query: Query) -> Result<Value, String> {
-    let extension = page_extension(id, &scope)?;
+    let extension = visual_extension(id, &scope)?;
     let revision = super::revision(id);
     let manifest = extension.manifest();
     let mut inputs = request_inputs(scope.clone());
@@ -162,7 +235,7 @@ async fn query_data(id: &str, scope: Scope, query: Query) -> Result<Value, Strin
     let result = effects::native_query(&query, manifest, &inputs, private.as_ref()).await?;
     // Only the page declaration/grant generation is relevant across a native
     // await. Data updates are observed by the caller's own query accessor.
-    if super::revision(id) != revision || page_extension(id, &scope).is_err() {
+    if super::revision(id) != revision || visual_extension(id, &scope).is_err() {
         return Err("extension changed while the query was running".into());
     }
     Ok(result)
@@ -312,7 +385,7 @@ impl NativePages {
         _cx: &mut ModuleCx,
     ) -> Result<(), String> {
         let scope: Scope = parse(scope)?;
-        let owner = page_extension(&extension, &scope)?;
+        let owner = visual_extension(&extension, &scope)?;
         if module_key(&owner) != module {
             return Err("extension module revision changed".into());
         }
@@ -326,6 +399,62 @@ impl NativePages {
             );
         });
         Ok(())
+    }
+
+    /// Installed native contributors for one provider-owned placement. Each
+    /// child has its own identity, grants and exact domain scope.
+    pub fn contributions(
+        parent: String,
+        scope: Value,
+        kind: String,
+        selection: Option<Value>,
+        _cx: &mut ModuleCx,
+    ) -> Result<Memo<Value>, String> {
+        let scope: Scope = parse(scope)?;
+        let selection = selection.map(parse::<ReviewSelection>).transpose()?;
+        Ok(computed(move || {
+            let Some((slot, child_scope)) = page_extension(&parent, &scope)
+                .ok()
+                .and_then(|owner| contribution_scope(&owner, &scope, &kind, selection))
+            else {
+                return json!({"active":false,"scope":null,"modules":[]});
+            };
+            let modules = super::installed()
+                .iter()
+                .filter(|owner| {
+                    owner.enabled
+                        && owner.ready
+                        && owner.is_native_module()
+                        && owner.manifest().slots.contains(&slot)
+                        && super::pairs::snapshot(owner.manifest(), &child_scope).is_some()
+                })
+                .map(module_ref)
+                .collect::<Vec<_>>();
+            json!({"active":active(&parent,&scope) && !crate::pages::record_actions::overlay_open(), "scope":child_scope, "modules":modules})
+        }))
+    }
+
+    /// Reactive, declared, owner-namespaced event observations. This is the
+    /// same bounded projection used by record-kind packages; it does not
+    /// expose other extensions' events or require a write grant to read one's own.
+    pub fn own_events(
+        extension: String,
+        scope: Value,
+        _cx: &mut ModuleCx,
+    ) -> Result<Memo<Value>, String> {
+        let scope: Scope = parse(scope)?;
+        let owner = visual_extension(&extension, &scope)?;
+        if owner.manifest().inputs.events_days.is_none() {
+            return Err("own event observations were not declared".into());
+        }
+        Ok(computed(move || {
+            let day = clock::today();
+            let events = visual_extension(&extension, &scope)
+                .ok()
+                .and_then(|owner| ext_inputs::own_events(owner.manifest(), &scope, day))
+                .unwrap_or_default();
+            json!({"today":day.to_string(),"events":events})
+        }))
     }
 
     /// A native read-only domain request. Returns the declared query result.
@@ -448,6 +577,79 @@ mod tests {
                 owner.ready = true;
             }
         });
+        // A placement is resolved against the provider's declared semantic
+        // route and grant, not the contributor's own guessed object identity.
+        let assets_owner = super::super::get("asset-overview").unwrap();
+        for (kind, route, slot, child_scope, grant) in [
+            (
+                "account",
+                "account",
+                Slot::AccountDetails,
+                Scope::Account {
+                    id: "selected-account".into(),
+                },
+                Permission::ReadAccountDetails,
+            ),
+            (
+                "holding",
+                "holding",
+                Slot::HoldingDetails,
+                Scope::Holding {
+                    id: "selected-holding".into(),
+                },
+                Permission::ReadHoldingDetails,
+            ),
+        ] {
+            let id = match &child_scope {
+                Scope::Account { id } | Scope::Holding { id } => id.clone(),
+                _ => unreachable!(),
+            };
+            let parent_scope = Scope::Feature {
+                route: route.into(),
+                params: std::collections::BTreeMap::from([(
+                    "id".into(),
+                    navi_extensions::RouteParam::Text(id),
+                )]),
+            };
+            assert_eq!(
+                contribution_scope(&assets_owner, &parent_scope, kind, None),
+                Some((slot, child_scope))
+            );
+            let mut denied = assets_owner.clone();
+            denied.granted.retain(|permission| *permission != grant);
+            assert!(contribution_scope(&denied, &parent_scope, kind, None).is_none());
+        }
+        let review_owner = super::super::get("review-overview").unwrap();
+        let selection = ReviewSelection {
+            period: ReviewPeriod::Week,
+            back: 1,
+            currency: ReviewCurrency::Cny,
+        };
+        assert_eq!(
+            contribution_scope(
+                &review_owner,
+                &Scope::Tab {
+                    tab: PageTab::Review
+                },
+                "review",
+                Some(selection)
+            ),
+            Some((
+                Slot::ReviewSections,
+                effects::selected_review_scope(selection)
+            ))
+        );
+        assert!(
+            contribution_scope(
+                &review_owner,
+                &Scope::Tab {
+                    tab: PageTab::Review
+                },
+                "review",
+                None
+            )
+            .is_none()
+        );
         let cash = navi_finance::account::Account::parse("资产:现金").unwrap();
         let food = navi_finance::account::Account::parse("支出:餐饮").unwrap();
         let today = clock::today();
