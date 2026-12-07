@@ -36,6 +36,25 @@ pub fn apply() {
     }
     let has = |flag: &str| flags.split(',').any(|f| f.trim() == flag);
     #[cfg(feature = "extensions")]
+    {
+        use navi_extensions::{Permission::*, examples};
+        if has("event-review") || has("caffeine") || has("extension-upgrade") || has("events") {
+            seed_optional_extension(examples::GENERAL_EVENTS, &[WriteEvents, PublishFacts]);
+        }
+        if has("subscription-scopes")
+            || has("subscription-hook")
+            || route.as_deref() == Some("extension-detail")
+        {
+            seed_optional_extension(examples::SUBSCRIPTIONS, &[ReadFinance, PublishFacts]);
+        }
+        if has("history") || route.as_deref() == Some("asset-history") {
+            seed_optional_extension(examples::ASSET_HISTORY, &[ReadAssetHistory]);
+        }
+        if has("snapshots") {
+            seed_optional_extension(examples::RECORDED_NET_WORTH, &[ReadValuationSnapshots]);
+        }
+    }
+    #[cfg(feature = "extensions")]
     if has("extension-upgrade") {
         seed_extension_upgrade();
     }
@@ -688,7 +707,40 @@ pub fn apply() {
     }
 }
 
-/// Visual fixture for the real built-in version review. Only a fresh preview
+/// An explicitly requested desktop-only fixture for an already-approved Store extension.
+#[cfg(feature = "extensions")]
+fn seed_optional_extension(bytes: &[u8], grants: &[navi_extensions::Permission]) {
+    use crate::data::{db, extensions};
+    let package = navi_extensions::Package::parse(bytes).expect("preview package");
+    let id = &package.manifest.id;
+    assert!(package.manifest.private_data.is_none());
+    let changed = db::with(|c| -> rusqlite::Result<bool> {
+        let tx = c.unchecked_transaction()?;
+        let body = package.encode().expect("preview package encoding");
+        let inserted = tx.execute(
+            "INSERT OR IGNORE INTO ext_packages VALUES(?1,?2)",
+            rusqlite::params![id, body],
+        )? > 0;
+        if inserted {
+            for permission in &package.manifest.permissions {
+                tx.execute(
+                    "INSERT INTO ext_grants VALUES(?1,?2,?3)",
+                    rusqlite::params![id, permission.key(), grants.contains(permission)],
+                )?;
+            }
+            tx.execute("INSERT INTO ext_state VALUES(?1,1)", [id])?;
+        }
+        tx.commit()?;
+        Ok(inserted)
+    })
+    .expect("preview database")
+    .expect("preview package install");
+    if changed {
+        extensions::reload();
+    }
+}
+
+/// Visual fixture for the real optional version review. Only a fresh preview
 /// event namespace is eligible; retained records, owner definitions or version
 /// history are never overwritten by the fixture.
 #[cfg(feature = "extensions")]
@@ -787,7 +839,7 @@ fn seed_subscription_statement() {
         });
         finance::load().expect("preview account");
     }
-    // The built-in hook uses an explicitly granted desktop ledger fixture.
+    // The optional hook uses an explicitly granted desktop ledger fixture.
     // The hook still runs only after the real import confirmation.
     extensions::set_granted("subs", navi_extensions::Permission::ImportHook, true)
         .expect("preview hook grant");

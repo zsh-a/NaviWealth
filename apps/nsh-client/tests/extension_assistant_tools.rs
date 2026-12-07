@@ -131,6 +131,7 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
         Reply::Text("Your recorded estimate is 200 mg."),
     ]);
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let db = prepared_db(dir.path());
     seed_other_day(&db);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
@@ -222,6 +223,7 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
         Reply::Text("Tool is no longer registered."),
     ]);
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
     install(&mut app, CAFFEINE, "text:咖啡因估算")?;
     caffeine_detail(&mut app)?;

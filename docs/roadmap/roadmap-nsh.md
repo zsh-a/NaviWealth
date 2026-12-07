@@ -895,7 +895,7 @@ for all executable modules and metadata-only packages.
 
 The native component architecture uses the pinned NSH engine's app-owned
 source resolver to link the exact installed module revision. The seven
-bundled semantic page providers, alternate Review provider, subscription
+semantic provider families, alternate Review provider, subscription
 tracking, caffeine, supplements and statement handlers use that same linker.
 The host mounts native `Page` and `Contribution` exports for tabs, feature
 routes, Today, Review, account/holding, Settings and record details. Local
@@ -929,6 +929,19 @@ Other incompatible packages remain inert; no old executable protocol is used.
 The extension inventory retains 13 practical packages. Generic capability
 regressions use test fixtures outside the distribution. The 256 KiB package
 limit and existing domain data bounds remain.
+
+#### Store distribution
+
+The owner authorized a smaller default install: embed only the four tabs
+and valuation maintenance; publish the eight optional packages through the
+signed first-party Extension Store. The native management surface separates
+installed packages from the catalog, and a missing optional semantic provider
+can be installed from its original entry. All approval, grant and rollback
+rules remain those of a local package. Existing installed optional revisions
+are retained. The owner-managed repository signing key and public pin have
+been provisioned for the independently published catalog and Android builds;
+publication and key handling follow the
+[release policy](../operations/branch-protection.md#extension-store).
 
 #### Native-only cutover evidence (2026-12-07)
 

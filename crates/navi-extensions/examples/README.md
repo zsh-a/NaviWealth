@@ -5,7 +5,9 @@ packages under [`extensions/`](../../../extensions/README.md). All packages use
 NWX format 2 with a manifest and compiled NSH module (or empty script for
 metadata-only packages). Owners review identity, capabilities and trust before
 installing; review does not execute module code. Only maintained user-facing
-packages are distributed here. Generic capability tests use independent test
+packages are distributed here. Only the four tab providers and valuation
+maintenance are embedded by the production client; all other installers are
+Store downloads or file imports. Generic capability tests use independent test
 fixtures. Do not edit generated installers by hand.
 
 ## Statement importer example
@@ -24,7 +26,7 @@ Two recorded cups at the default estimate give 190 mg; package review does not r
 
 ## Spending and budget example
 
-`budget-spending.nwx` is the built-in **消费与预算** feature. Its full page
+`budget-spending.nwx` is the optional **消费与预算** feature. Its full page
 requests net CNY expense postings for the current month or last seven
 calendar days, then displays the exact host total
 and the largest ten categories with the full category count. Period taps
@@ -66,7 +68,7 @@ provider. The TSX extension stores no portfolio data and is the default Assets p
 
 ## Estimated asset history
 
-`asset-history.nwx` is the bundled default **资产估算历史** provider with `read-asset-history`.
+`asset-history.nwx` is the optional **资产估算历史** provider with `read-asset-history`.
 It uses all six calendar periods and the exact original comparison, bounded
 chart samples and complete daily/gap pages. The attributed-change detail
 uses native exact totals, dated holding/correction rows and owner actions.
@@ -87,7 +89,7 @@ the shared native editor is bounded to the invoking date interval.
 
 ## Recorded net worth
 
-`recorded-net-worth.nwx` is the bundled default **净值快照** provider.
+`recorded-net-worth.nwx` is the optional **净值快照** provider.
 Open Net worth snapshots from the asset-history or Assets provider. Six periods and complete revision/gap pages show
 actual saved captures (not reconstructed history). The chart uses the
 latest complete actual observations; missing rates leave known partial

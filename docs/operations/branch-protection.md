@@ -36,6 +36,37 @@ checks that are present for the changed paths.
 | `KEYSTORE_PASSWORD` | Signed NSH Android releases |
 | `KEY_ALIAS` | Signed NSH Android releases |
 | `KEY_PASSWORD` | Signed NSH Android releases |
+| `EXTENSION_STORE_SIGNING_KEY` | Store publisher, base64 PKCS#8 DER Ed25519 private key |
+
+## Extension Store
+
+The manual `extension-store` workflow builds and verifies optional NWX
+installers, then publishes immutable assets and a signed `catalog.json`
+to the rolling `extension-store` prerelease (not the latest APK release).
+The catalog is uploaded last, after referenced package assets are present.
+Packages are reviewed and downloaded only on owner request.
+
+Before the first Store release, generate a dedicated Ed25519 key pair
+outside the repository on a trusted machine. Keep the private key in secure
+storage. Configure these two repository settings through GitHub's approved
+secret/variable mechanism:
+
+- Actions secret `EXTENSION_STORE_SIGNING_KEY`: base64 of the private key in
+  PKCS#8 DER format.
+- Actions variable `EXTENSION_STORE_PUBLIC_KEY`: standard base64 of the raw
+  32-byte Ed25519 public key, corresponding to that private key.
+
+The Android packaging job embeds the public pin through
+`NW_EXTENSION_STORE_PUBLIC_KEY` and fails if the variable is absent or
+malformed. The Store publishing job checks the signer corresponds to that pin.
+Local development can set the same public variable before the NSH build;
+without it, offline catalog entries remain visible but downloads are disabled.
+No signing private key is needed in the application, developer build or test.
+
+Publish the first signed Store catalog before distributing the Store-enabled
+APK. Do not replace the key without planning a client trust-anchor update;
+clients keep trusting the public key with which they were built. Existing
+installed packages and backups do not depend on Store reachability.
 
 ## NSH releases
 

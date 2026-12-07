@@ -167,6 +167,10 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
 fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<(), String> {
     let _backend = SHARE_BACKEND.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(
+        dir.path(),
+        &[OptionalFixture::Events, OptionalFixture::Subscriptions],
+    );
     let (mut app, storage) = start_in(Some(dir.path()), account(false), None);
     install(&mut app)?;
     pick(&mut app, package("2.0.0").to_string().into_bytes());

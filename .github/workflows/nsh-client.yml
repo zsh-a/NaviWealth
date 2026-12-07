@@ -56,7 +56,19 @@ jobs:
       - name: Package the mixed app in the Android BLE host
         env:
           DIAGNOSTICS: ${{ inputs.diagnostics }}
+          NW_EXTENSION_STORE_PUBLIC_KEY: ${{ vars.EXTENSION_STORE_PUBLIC_KEY }}
         run: |
+          # A signed release must pin the official Store's independently managed
+          # Ed25519 public key. Ordinary development and test builds need no key.
+          python3 - <<'PYTHON'
+          import base64, os
+          try:
+              key = base64.b64decode(os.environ["NW_EXTENSION_STORE_PUBLIC_KEY"], validate=True)
+              if len(key) != 32:
+                  raise ValueError("expected 32 bytes")
+          except (KeyError, ValueError) as exc:
+              raise SystemExit("Configure EXTENSION_STORE_PUBLIC_KEY (base64 raw Ed25519 public key) before release") from exc
+          PYTHON
           # option_env! sees any value, even an empty one: set it only when asked.
           if [ "$DIAGNOSTICS" = "true" ]; then export NW_DIAG=1; fi
           bash ../../tool/build-nsh-android-host.sh release

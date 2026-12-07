@@ -103,6 +103,7 @@ fn private(db: &Connection) -> Value {
 fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
     let db = prepared_db(dir.path());
     seed(&db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
@@ -182,6 +183,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
 fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
     let db = prepared_db(dir.path());
     seed(&db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);

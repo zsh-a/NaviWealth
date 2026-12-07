@@ -65,6 +65,10 @@ fn verify(app: &mut Headless, value: &str, debt: bool) -> Result<(), String> {
 #[test]
 fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(
+        dir.path(),
+        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
+    );
     seed_accounts(
         dir.path(),
         &[

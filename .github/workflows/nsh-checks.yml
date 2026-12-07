@@ -9,6 +9,8 @@ on:
       - 'crates/**'
       - 'extensions/**'
       - 'tool/build-extensions.mjs'
+      - 'tool/build-extension-store.mjs'
+      - 'tool/tests/build-extension-store.test.mjs'
       - 'tool/build-native-extension.mjs'
       - 'tool/build-native-test-app.mjs'
       - 'tool/tests/build-extensions.test.mjs'
@@ -18,6 +20,7 @@ on:
       - '.cargo/config.toml'
       - '.github/actions/nsh-build-setup/**'
       - '.github/workflows/nsh-checks.yml'
+      - '.github/workflows/extension-store.yml'
   pull_request:
     paths:
       - 'apps/nsh-client/**'
@@ -25,6 +28,8 @@ on:
       - 'crates/**'
       - 'extensions/**'
       - 'tool/build-extensions.mjs'
+      - 'tool/build-extension-store.mjs'
+      - 'tool/tests/build-extension-store.test.mjs'
       - 'tool/build-native-extension.mjs'
       - 'tool/build-native-test-app.mjs'
       - 'tool/tests/build-extensions.test.mjs'
@@ -34,6 +39,7 @@ on:
       - '.cargo/config.toml'
       - '.github/actions/nsh-build-setup/**'
       - '.github/workflows/nsh-checks.yml'
+      - '.github/workflows/extension-store.yml'
   workflow_dispatch:
   workflow_call:
 
@@ -85,6 +91,11 @@ jobs:
           nsh check
           node ../../tool/build-native-extension.mjs tests/fixtures/native-page tests/fixtures/native-page.json --check
           # File arguments keep NSH from running cargo test a second time.
-          for test in tests/*-mixed.test.ts tests/extension-defaults-native.test.ts; do
+          for test in tests/*-mixed.test.ts tests/extension-defaults-native.test.ts tests/extension-store-native.test.ts; do
             nsh test "$test"
           done
+      - name: Exercise signed Store installation
+        env:
+          # Test-only key matching tests/extension_store.rs; never used for APKs.
+          NW_EXTENSION_STORE_PUBLIC_KEY: '6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw='
+        run: cargo test --locked --test extension_store -- --ignored

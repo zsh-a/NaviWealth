@@ -265,9 +265,10 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
 }
 
 #[test]
-fn newer_bundled_events_requires_review_and_does_not_grant_health_implicitly() -> Result<(), String>
+fn newer_optional_events_requires_review_and_does_not_grant_health_implicitly() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -275,7 +276,7 @@ fn newer_bundled_events_requires_review_and_does_not_grant_health_implicitly() -
     assert_eq!(granted(&db, "events", "model-calls"), Some(false));
     let mut source =
         navi_extensions::Package::parse(navi_extensions::examples::GENERAL_EVENTS).unwrap();
-    let bundled_version = source.manifest.version.clone();
+    let new_version = source.manifest.version.clone();
     let old = &mut source.manifest;
     old.version = "1.0.0".into();
     old.owner_defined_kinds = false;
@@ -297,13 +298,17 @@ fn newer_bundled_events_requires_review_and_does_not_grant_health_implicitly() -
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     app.press_ready("text:通用事件")?;
-    app.press_ready("Review built-in update")?;
+    assert!(!app.shows("Review built-in update"));
+    update_review(
+        &mut app,
+        serde_json::from_slice(navi_extensions::examples::GENERAL_EVENTS).unwrap(),
+    )?;
     app.wait_for("text:Review update")?;
     app.wait_for("text:Read health summary")?;
     app.wait_for("text:Keep revoked")?;
     assert_eq!(version(&db, "events"), "1.0.0");
     app.press_ready("Apply update")?;
-    app.wait_for(&format!("text:v{bundled_version} · Local package"))?;
+    app.wait_for(&format!("text:v{new_version} · Local package"))?;
     assert_eq!(granted(&db, "events", "write-events"), Some(false));
     assert_eq!(granted(&db, "events", "read-health"), Some(false));
     assert_eq!(granted(&db, "events", "model-calls"), Some(false));
@@ -525,8 +530,9 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
 }
 
 #[test]
-fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Result<(), String> {
+fn incompatible_optional_requires_reviewed_replacement_and_fresh_grants() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -573,7 +579,8 @@ fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Resu
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
-    app.press_ready("text:Review replacement")?;
+    pick(&mut app, serde_json::from_str(&original).unwrap());
+    app.press_ready("text:Import replacement")?;
     app.wait_for("text:Review extension")?;
     assert_eq!(
         db.query_row("SELECT body FROM ext_packages WHERE ext='subs'", [], |r| {
@@ -583,7 +590,7 @@ fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Resu
         obsolete
     );
     app.press_ready("text:Cancel")?;
-    app.wait_for("text:Review replacement")?;
+    app.wait_for("text:Import replacement")?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM ext_versions WHERE ext='subs'",
@@ -593,10 +600,11 @@ fn incompatible_builtin_requires_reviewed_replacement_and_fresh_grants() -> Resu
         .unwrap(),
         1
     );
-    app.press_ready("text:Review replacement")?;
+    pick(&mut app, serde_json::from_str(&original).unwrap());
+    app.press_ready("text:Import replacement")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("text:Install and enable")?;
-    app.wait_for_gone("text:Review replacement", GONE)?;
+    app.wait_for_gone("text:Import replacement", GONE)?;
     let replaced: String = db
         .query_row("SELECT body FROM ext_packages WHERE ext='subs'", [], |r| {
             r.get(0)

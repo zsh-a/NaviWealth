@@ -38,6 +38,7 @@ mod private_data;
 pub mod providers;
 mod publications;
 mod services;
+pub mod store;
 mod versions;
 pub use event_review::{event_review_snapshot, review_event};
 pub(crate) use events::selected_event;
@@ -142,18 +143,13 @@ pub fn default_install_grant(permission: Permission) -> bool {
 }
 
 fn initial_bundled_grant(id: &str, permission: Permission) -> bool {
-    if let Some(provider) = providers::ProviderKey::ALL
+    providers::ProviderKey::ALL
         .into_iter()
-        .find(|provider| provider.default_id() == id)
-    {
-        provider.default_grants().contains(&permission)
-    } else {
-        default_install_grant(permission)
-            && !matches!(permission, Permission::ReadHealth | Permission::ModelCalls)
-    }
+        .find(|provider| provider.is_core() && provider.default_id() == id)
+        .is_some_and(|provider| provider.default_grants().contains(&permission))
 }
 
-/// Built-in packages ship once. Only a fresh, app-bundled default provider
+/// Core built-in packages ship once. Only a fresh, app-bundled default provider
 /// receives its explicit local read grants; existing decisions are retained.
 /// A null body is an explicit uninstall marker, so removing a package does
 /// not bring it back on every restart.

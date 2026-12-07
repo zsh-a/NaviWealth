@@ -24,6 +24,7 @@ fn entry(id: &str, day: jiff::civil::Date, source: Source) -> Entry {
 /// Starts once to create the database, lets `seed` write it, starts again.
 fn seeded(seed: impl FnOnce(&rusqlite::Connection)) -> (Headless, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let (app, _) = start_in(Some(dir.path()), vec![], None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

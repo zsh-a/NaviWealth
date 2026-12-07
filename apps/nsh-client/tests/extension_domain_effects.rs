@@ -226,6 +226,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     };
     use naviwealth_app::domain::capture::{Draft, Record, Status};
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let db = prepared_db(dir.path());
     let day = today();
     let now = day

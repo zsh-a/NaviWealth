@@ -52,6 +52,7 @@ fn entry(id: &str, day: jiff::civil::Date) -> Entry {
 #[test]
 fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let db = prepared_db(dir.path());
     let cash = Account::parse("资产:Long-term cash").unwrap();
     let usd = Account::parse("资产/USD:Dollar account").unwrap();

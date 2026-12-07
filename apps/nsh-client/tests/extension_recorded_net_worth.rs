@@ -141,6 +141,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 #[test]
 fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::NetWorth]);
     let db = seed(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='recorded-net-worth' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());

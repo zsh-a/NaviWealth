@@ -81,6 +81,33 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("text:/进行中/");
     await app.back();
     await app.waitFor("id:pane-today");
+    await app.press("label:Settings");
+    await app.waitFor("text:5/5 extensions running");
+    await app.scroll("text:Connections", 500);
+    await app.press("text:Extensions");
+    for (const id of [
+      "today-overview",
+      "records-overview",
+      "asset-overview",
+      "review-overview",
+      "valuation-maintenance",
+    ]) {
+      expect(app.shows(`id:extension-${id}`)).toBe(true);
+    }
+    for (const id of [
+      "subs",
+      "events",
+      "budget-spending",
+      "recorded-net-worth",
+      "asset-history",
+      "caffeine",
+      "ccb",
+      "supplement-tracker",
+    ]) {
+      expect(app.shows(`id:extension-${id}`)).toBe(false);
+    }
+    await app.back();
+    await app.back();
     await app.press("label:Conversation");
     await app.waitFor("label:Message");
   }

@@ -203,7 +203,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     let target = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(target.path()), Vec::new(), Some(network.clone()));
     app.press_ready("label:Settings")?;
-    app.wait_for("text:10/10 extensions running")?;
+    app.wait_for("text:5/5 extensions running")?;
     app.press_ready("label:/^Backup & restore, /")?;
     pick(&mut app, "statement.nwbk", &sealed);
     app.press_ready("Restore from file…")?;

@@ -1,0 +1,50 @@
+{
+  "asset-history": {
+    "category": "finance",
+    "description_en": "Inspect estimated asset history, changes, and their dated valuation sources.",
+    "description_zh": "查看各时期资产估算历史、变动及对应的估值来源。",
+    "min_app_version": "0.31.7"
+  },
+  "budget-spending": {
+    "category": "finance",
+    "description_en": "Explore spending by category and review the budget against recorded expenses.",
+    "description_zh": "按类别查看消费，并对照实际支出回顾预算。",
+    "min_app_version": "0.31.7"
+  },
+  "caffeine": {
+    "category": "health",
+    "description_en": "Estimate daily caffeine intake from your recorded cups of coffee.",
+    "description_zh": "根据已记录的咖啡杯数估算每日咖啡因摄入量。",
+    "min_app_version": "0.31.7"
+  },
+  "ccb-import": {
+    "category": "import",
+    "description_en": "Open a China Construction Bank statement as a draft to review and confirm.",
+    "description_zh": "将建设银行账单导入为草稿，供逐项检查和确认。",
+    "min_app_version": "0.31.7"
+  },
+  "events": {
+    "category": "life",
+    "description_en": "Track recurring life events, including coffee, headaches, and haircuts.",
+    "description_zh": "记录咖啡、头疼、理发等生活事件，并扩展自定义记录类型。",
+    "min_app_version": "0.31.7"
+  },
+  "recorded-net-worth": {
+    "category": "finance",
+    "description_en": "Inspect recorded net-worth observations and the inputs captured with them.",
+    "description_zh": "查看已记录的净值快照及当时保存的估值依据。",
+    "min_app_version": "0.31.7"
+  },
+  "subs": {
+    "category": "finance",
+    "description_en": "Identify recurring charges and keep track of subscription spending.",
+    "description_zh": "识别周期性扣款，跟踪订阅费用和相关消费。",
+    "min_app_version": "0.31.7"
+  },
+  "supplement-tracker": {
+    "category": "health",
+    "description_en": "Record vitamin and supplement check-ins as daily events.",
+    "description_zh": "快速记录维生素和其他补充剂的每日使用情况。",
+    "min_app_version": "0.31.7"
+  }
+}

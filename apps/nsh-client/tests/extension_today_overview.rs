@@ -116,6 +116,7 @@ fn day(d: i8) -> Day {
     Day(date(2026, 12, d))
 }
 fn seed(dir: &Path) -> rusqlite::Connection {
+    install_optional_fixtures(dir, &[OptionalFixture::Events]);
     use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
     use naviwealth_app::domain::capture::{Draft, Record, Status};
     let db = prepared_db(dir);

@@ -311,6 +311,25 @@ fn flows() -> Vec<Flow> {
             route: Route::BackupSettings,
         },
         Flow {
+            icon: Icon::Archive,
+            name: copy("Extension Store", "扩展商店"),
+            direction: both,
+            tint: color::MUTED,
+            sends: copy(
+                "Public catalog request and the selected package ID and version; no personal data",
+                "公开目录请求与所选扩展的 ID 和版本；不发送个人数据",
+            ),
+            receives: copy(
+                "Signed extension catalog and installation packages",
+                "签名扩展目录与安装包",
+            ),
+            when: copy(
+                "Only when you refresh the Store or request an installation or update",
+                "仅在你刷新商店、请求安装或更新时",
+            ),
+            route: Route::Extensions,
+        },
+        Flow {
             icon: Icon::Chart,
             name: copy("Market data", "行情数据"),
             direction: both,

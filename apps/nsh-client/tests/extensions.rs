@@ -1,4 +1,4 @@
-//! Native extensions on NSH: the built-in 订阅追踪 runs over a grant-filtered
+//! Native extensions on NSH: the installed 订阅追踪 runs over a grant-filtered
 //! ledger projection and contributes a Today card; a revoked grant
 //! (persisted) keeps it away.
 #![cfg(feature = "extensions")]
@@ -12,6 +12,7 @@ use navi_finance::{
 
 /// Four monthly subscriptions (30 days apart) and one-off spending, in the last 90 days.
 fn seed_subscriptions(dir: &std::path::Path) {
+    install_optional_fixtures(dir, &[OptionalFixture::Subscriptions]);
     let db = rusqlite::Connection::open(database_in(dir)).unwrap();
     let card = Account::parse("资产:Checking").unwrap();
     let mut n = 0;
@@ -85,6 +86,7 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
 fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_postings()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -400,13 +402,14 @@ fn without_subscriptions_there_is_no_card() -> Result<(), String> {
 #[test]
 fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     seed_subscriptions(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
     app.press_ready("label:Settings")?;
-    app.wait_for("text:10/10 extensions running")?;
+    app.wait_for("text:7/7 extensions running")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
     app.press_ready("text:Data flow")?;
     app.wait_for("text:Extensions · local only")?;
@@ -417,7 +420,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     // Off: its card leaves at once.
     app.press_ready("id:extension-subs >> text:On")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:9/10 extensions running")?;
+    app.wait_for("text:6/7 extensions running")?;
     app.press_ready("text:Data flow")?;
     app.wait_for("text:通用事件")?;
     app.wait_for("text:Add own event records · Publish Review facts")?;
@@ -637,6 +640,7 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
 -> Result<(), String> {
     use naviwealth_app::domain::{backup, backup_bundle::Bundle};
     let source = tempfile::tempdir().unwrap();
+    install_optional_fixtures(source.path(), &[OptionalFixture::Subscriptions]);
     let (app, _) = start_in(Some(source.path()), Vec::new(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(source.path())).unwrap();

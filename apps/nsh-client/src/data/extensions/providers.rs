@@ -32,6 +32,12 @@ impl ProviderKey {
         Self::AssetHistory,
     ];
 
+    /// Core features have an offline built-in recovery package. Optional
+    /// feature families retain their canonical Store target without seeding it.
+    pub const fn is_core(self) -> bool {
+        !matches!(self, Self::NetWorthSnapshots | Self::AssetHistory)
+    }
+
     pub const fn default_id(self) -> &'static str {
         match self {
             Self::Today => "today-overview",
@@ -44,9 +50,9 @@ impl ProviderKey {
         }
     }
 
-    /// Fresh app-bundled providers replace native local reads. No imported
-    /// package receives these grants, and a later manifest cannot expand this
-    /// allowlist merely by declaring another permission.
+    /// The canonical provider's capability set. Only the core built-ins
+    /// receive these grants on a fresh install; Store and file imports
+    /// always go through the owner-reviewed permission boundary.
     pub const fn default_grants(self) -> &'static [Permission] {
         use Permission::*;
         match self {
@@ -184,8 +190,9 @@ pub(crate) fn available_entry(kind: EntryPointKind) -> Option<String> {
 }
 
 /// Losing an optional provider never selects a native implementation.
-/// Keep the configured choice for recovery, but use its bundled replacement
-/// when ready. If both are unavailable the shell owns the recovery surface.
+/// Keep the configured choice for recovery, but use its canonical replacement
+/// when installed and ready. The shell owns recovery: offline for core,
+/// Store installation for optional feature families.
 fn resolve(key: ProviderKey, usable: impl Fn(&str) -> bool) -> Option<String> {
     let id = selected(key)?;
     if usable(&id) {
@@ -240,8 +247,8 @@ mod tests {
         db::open().unwrap();
         tasks::mark_root();
         let extensions = super::super::stored().unwrap();
-        assert_eq!(extensions.len(), 10);
-        for key in ProviderKey::ALL {
+        assert_eq!(extensions.len(), 5);
+        for key in ProviderKey::ALL.into_iter().filter(|key| key.is_core()) {
             let extension = extensions
                 .iter()
                 .find(|extension| extension.manifest().id == key.default_id())
@@ -259,7 +266,10 @@ mod tests {
         super::super::registry().set(super::super::Registry(extensions));
         for key in ProviderKey::ALL {
             assert_eq!(selected(key).as_deref(), Some(key.default_id()));
-            assert_eq!(available(key).as_deref(), Some(key.default_id()));
+            assert_eq!(
+                available(key).as_deref(),
+                key.is_core().then_some(key.default_id())
+            );
         }
         assert_eq!(
             available_entry(EntryPointKind::AccountDetail).as_deref(),
@@ -349,6 +359,50 @@ mod tests {
                 [Permission::ReadToday]
             );
             assert_eq!(available(ProviderKey::Today).as_deref(), Some(id));
+            assert!(
+                !super::super::recoverable_packages()
+                    .iter()
+                    .any(|(candidate, _)| candidate == id)
+            );
+            // Optional packages enter through reviewed installation only.
+            let optional = ProviderKey::AssetHistory;
+            let id = optional.default_id();
+            assert!(super::super::bundled_update(id).is_none());
+            let prepared = super::super::prepare(navi_extensions::examples::ASSET_HISTORY)
+                .await
+                .unwrap();
+            super::super::commit(prepared, vec![Permission::ReadAssetHistory])
+                .await
+                .unwrap();
+            assert_eq!(available(optional).as_deref(), Some(id));
+            super::super::set_granted(id, Permission::ReadAssetHistory, false).unwrap();
+            db::with(|connection| {
+                connection
+                    .execute("INSERT INTO ext_storage VALUES(?1,'{\"owner\":42}')", [id])
+                    .unwrap();
+            });
+            let stored = super::super::stored().unwrap();
+            let installed = stored
+                .iter()
+                .find(|extension| extension.manifest().id == id)
+                .unwrap();
+            assert!(installed.enabled);
+            assert!(installed.granted.is_empty());
+            assert_eq!(available(optional), None);
+            assert!(
+                db::with(|connection| connection
+                    .query_row("SELECT body FROM ext_storage WHERE ext=?1", [id], |row| row
+                        .get::<_, String>(0),)
+                    .unwrap())
+                .is_some_and(|body| body == "{\"owner\":42}")
+            );
+            super::super::uninstall(id, true).unwrap();
+            assert!(
+                !super::super::stored()
+                    .unwrap()
+                    .iter()
+                    .any(|extension| extension.manifest().id == id)
+            );
             assert!(
                 !super::super::recoverable_packages()
                     .iter()

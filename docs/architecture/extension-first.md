@@ -30,7 +30,7 @@ Adding a feature should normally mean authoring or revising a native module.
 
 ### Native component and handler model
 
-All seven default page providers, the alternative `budget-spending` provider,
+The seven semantic provider families, the alternative `budget-spending` provider,
 subscription tracking, caffeine, supplements and statement extensions use the
 same NWX format 2 model. Each independent source package declares its identity,
 capabilities and grants in `manifest.json` and exports native NSH components or
@@ -86,7 +86,7 @@ Native App Shell (NSH)
   navigation chrome, confirmation and recovery
                   |
 Feature Extensions (TypeScript)
-  First-party bundled packages | Owner-installed | AI-authored
+  Core packages | Store packages | Owner-installed | AI-authored
   Full pages, cards, controls, feature state, analysis, workflows, tools
                   |
 Versioned Extension SDK
@@ -138,9 +138,12 @@ A package declares its named contributions and capabilities. It may provide:
 First-party extension implementations are the default providers of the four
 tabs and of asset history, valuation maintenance and recorded net worth.
 The owner may select an installed alternative in extension management. If an
-alternative becomes unavailable, the registry resolves the built-in provider.
-If that provider cannot run, the shell shows one recovery surface with access
-to extension management and permissions. Native duplicate business pages and
+alternative becomes unavailable, the registry resolves the canonical first-party
+provider if it is installed and authorized. The four tab providers and
+valuation maintenance are bundled; asset history and recorded net worth are
+optional Store packages. Recovery of a missing optional provider offers
+installation and resumes the exact semantic route after approval. A disabled
+or revoked provider instead opens extension management and permissions. Native duplicate business pages and
 commands to open them are retired. The shell retains Settings, backups,
 conversation, confirmed record inspection and editing, and system recovery
 independently of extension execution. Records dates outside a provider's
@@ -446,7 +449,7 @@ native recovery; the shell, encrypted backup and confirmation workflows remain
 host-owned. Restart and restore never intentionally replay a receipt or task.
 
 No second VM, WebView, native binary plugin loader, backend, account system,
-marketplace or Sync is part of this architecture. The public SDK does not
+third-party marketplace or Sync is part of this architecture. The public SDK does not
 expose raw database handles, device shell or credentials. Native capability
 validation and consent are not a guarantee against malicious code sharing the
 app's runtime. Physical-device performance, lifecycle and signed upgrade
@@ -463,7 +466,7 @@ uses the pinned NSH compiler and emits a standalone module. The portable
 package has an empty script. Biome, type checking and independent tests cover
 source correctness and installer freshness. Review checks metadata and does not
 execute the proposed package. The same artifact is used for bundled packages,
-file imports, and assistant proposals. No generated installer is hand-edited.
+file imports, Store downloads and assistant proposals. No generated installer is hand-edited.
 
 The developer workflow uses independent source tests and mixed-app tests for
 actual installed components, navigation, commands, grant changes, failure
@@ -471,6 +474,37 @@ paths and supported handler outputs. Package/revision review, rollback,
 disable, export and data/backup management remain native. Diagnostic and
 local reload improvements, native component preview in a trusted development
 context, and physical device evidence remain acceptance work.
+
+## Extension Store and distribution
+
+Only five core extensions are embedded and seeded on a fresh installation:
+Today, Records, Assets, Review and valuation maintenance. The valuation
+provider remains available offline because missing prices and FX must be
+repairable without installing another package. The other eight maintained
+packages are optional: general events, subscriptions, spending and budget,
+recorded net worth, asset history, caffeine, CCB import and supplements.
+Changing the default distribution does not uninstall, disable, delete data
+or change existing grants and provider choices.
+
+Catalog availability, installed package identity and selected feature provider
+are separate states. The Store is a native shell surface that lists a curated
+first-party catalog, with search, categories and installed/update status.
+Catalog metadata is available offline, but optional executable packages are
+downloaded on explicit owner action. The Store uses the same preparation,
+grant/dependency review, atomic installation, version history and rollback
+as file imports. A guided dependency plan lists missing packages in dependency
+order; each package and pair grant still needs explicit approval. Cancelling
+stops the remaining plan without undoing completed approvals. Installing an
+alternative tab provider does not select it.
+
+Distribution uses the independent `extension-store` GitHub Release, rather
+than an application backend. A signed directory binds exact package identity,
+version, host API, minimum app version, byte size and SHA-256 digest to an
+immutable asset name. The client pins the publisher's Ed25519 public key,
+verifies the signed catalog before accepting a download, and validates the
+downloaded NWX before review. Offline catalog hints are not executable trust.
+No records, credentials or account information are required for catalog or
+package requests. No background installation, update, or grant changes occur.
 
 ## Feature Ownership And Migration Acceptance
 
@@ -494,7 +528,7 @@ not delivery order and does not authorize additional product features.
 The current first-party providers are `today-overview`, `records-overview`,
 `asset-overview` and `review-overview`. Asset history, valuation maintenance
 and recorded net-worth snapshots have independently selected feature providers.
-These are bundled defaults in the semantic provider registry; alternatives
+These are canonical first-party defaults in the semantic provider registry; only the four tabs and valuation maintenance are embedded. Alternatives
 remain selectable. Device and release acceptance remain separately tracked.
 Current behavior and exact capability contracts
 are documented in the [runtime reference](agent-runtime-current.md#app-extensions-and-the-assistant);

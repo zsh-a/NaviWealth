@@ -182,7 +182,7 @@ the app, not pi-rust. [Product Scope](../product/product-scope.md#extension-plat
 owns what they may do; [Extension-first Architecture](extension-first.md) owns
 the target design. This section records the current executable contracts.
 
-The mixed NSH application loads the four bundled tab providers and the three
+The mixed NSH application loads the four bundled tab providers, valuation maintenance and installed independent
 asset feature providers as independent native TSX modules from their installed
 NWX packages. The same loader mounts owner-installed page providers. The Rust
 `NativePages` module handles their direct typed domain queries, commands and
@@ -307,8 +307,9 @@ All selected providers use one device-local registry (`extension.providers.v3`),
 keyed by the four tabs and independent feature families. Semantic subroutes
 resolve the same owner's choice, validate their declarations and required
 grants, and otherwise show the provider recovery surface. The seven
-bundled defaults are Today, Records, Assets, Review, asset history,
-valuation maintenance and recorded net worth. Fresh bundled providers receive
+canonical defaults are Today, Records, Assets, Review, asset history,
+valuation maintenance and recorded net worth. Only the four tabs and valuation
+maintenance are embedded and fresh bundled providers receive
 only their declared read grants; imported packages and expanded access need
 owner review, and revocations remain effective. `valuation-maintenance` uses the `read-valuation-records` grant and
 exact `security/currency/section` feature parameters. The native resolver
@@ -522,7 +523,7 @@ estimates. The existing Confirm and save and Undo remain authoritative.
 Effects never replay on restore/restart; the general snapshot path remains a
 cheap read path, not a parallel compatibility runtime.
 
-The bundled `budget-spending` TypeScript package demonstrates query results,
+The optional `budget-spending` TypeScript package demonstrates query results,
 period changes and budget proposals on an extension page or selected Review tab;
 `asset-overview` composes independent cash, open-position and debt pages,
 allocation by type/currency with paged member detail, a declared history
@@ -531,7 +532,7 @@ tab. Account and holding details have scoped semantic routes, complete
 paged histories and native editor tasks. Page offsets, dimension and history period use transient state.
 The native editors and confirmation workflows are independent of the default extension pages.
 The asset provider covers the grouped overview, allocation and account/holding details;
-valuation maintenance, history and snapshots are independent bundled providers.
+valuation maintenance, history and snapshots are independent providers; only valuation maintenance ships in the core bundle.
 Further feature migrations and missing capabilities follow the
 [Extension-first Architecture](extension-first.md); delivery is tracked in
 [roadmap R4](../roadmap/roadmap-nsh.md#r4--app-extension-platform).
@@ -601,7 +602,7 @@ key, expected prior value (absent if not present), and candidate value.
 The script cannot replace storage or change business records through this
 entry. The host checks the expected values against the invocation snapshot.
 
-The built-in subscription tracker checks a receipt against previously
+The optional subscription tracker checks a receipt against previously
 observed recurring equal charges. A different exact paying account can
 produce an account-change suggestion. Ignore removes the suggestion; Update
 requires the same current receipt rows, package version, grants and prior
@@ -628,6 +629,15 @@ triggers remove a batch in the same transaction as deletion or edits of
 its linked transactions/postings. Disabling, revoking either hook/finance
 grant, replacing the version, or uninstalling removes pending batches.
 Older backups cannot recreate them; restoration never invokes the hook.
+
+The static first-party Store supplies optional packages and updates. Its
+catalog and NWX verification live in
+[`data/extensions/store.rs`](../../apps/nsh-client/src/data/extensions/store.rs);
+the existing version lifecycle is the only installation path. An unsigned
+offline catalog may describe features, but a package download requires an
+Ed25519-verified remote catalog and exact content digest. Store and provider
+selection are distinct; opening a missing optional semantic feature retains
+its exact route and offers reviewed installation.
 
 An imported package with the same identity and a distinct version opens an
 update review; a newer bundled package is offered there explicitly, never
@@ -808,7 +818,7 @@ parsed statement-draft wire formats. Dismissals travel with encrypted
 backups and survive older backups that cannot express them. Uninstall with
 delete removes dismissals; retain keeps them across reinstalls and updates.
 
-The built-in General events package demonstrates these declarations with
+The optional General events package demonstrates these declarations with
 coffee, headache level and haircut. Its pinned kinds appear in Today's
 quick actions; other active kinds remain accessible from the event chooser.
 An `owner_defined_kinds` manifest lets the owner add up to twelve typed kinds,

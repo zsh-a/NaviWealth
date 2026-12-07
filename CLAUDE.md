@@ -49,9 +49,10 @@ tests/      headless meal, weight, Garmin, review and backup flows
   backup orchestration and cross-domain capture/scale transactions.
 - New user-facing features default to independent TypeScript extensions per
   `docs/architecture/extension-first.md`. Bundled and installed packages share
-  the same SDK. The four tabs and three independent asset features use bundled
-  default providers; do not restore retired duplicate native pages. The native
-  recovery surface manages unavailable providers. Add Rust code for reusable
+  the same SDK. Only the four tabs and valuation maintenance are bundled;
+  optional first-party features come from the signed Extension Store. Do not
+  restore retired duplicate native pages. The native recovery surface manages
+  unavailable providers and offers installation for optional features. Add Rust code for reusable
   host capabilities, domain rules,
   device/system adapters, permission and confirmation boundaries, or essential
   shell/recovery interactions; do not implement new feature-specific Rust pages

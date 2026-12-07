@@ -254,6 +254,7 @@ fn inspector_exposes_manifest_and_code_not_storage_or_contracts() -> Result<(), 
         Reply::Text("I inspected the installed extension code."),
     ]);
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
     let (app, storage) = start_in(Some(dir.path()), model.account(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

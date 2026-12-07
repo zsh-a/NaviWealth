@@ -75,14 +75,15 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("label:Assets");
   await app.waitFor("text:较 2026-12-04：CNY +100.00");
 
-  // These are three separate installed NWX modules, not re-exported views
-  // in the Assets bundle. Each must resolve its own native query and route.
+  // History and snapshots are optional Store providers. Without installation
+  // the owner gets recovery; the bundled valuation provider still opens offline.
   await app.press("id:extension-action-tool-asset-history");
-  await app.waitFor("id:extension-control-history-period");
-  await app.waitFor("id:extension-action-history-breakdown");
+  await app.waitFor("id:provider-unavailable");
+  await app.waitFor("text:Install and open");
   await app.back();
   await app.press("id:extension-action-tool-asset-snapshots");
-  await app.waitFor("id:extension-control-snapshot-period");
+  await app.waitFor("id:provider-unavailable");
+  await app.waitFor("text:Install and open");
   await app.back();
   await app.press("id:extension-action-tool-prices-and-rates");
   await app.waitFor("id:extension-control-section");

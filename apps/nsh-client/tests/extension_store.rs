@@ -1,0 +1,264 @@
+//! Store discovery and explicit, dependency-first installation in the actual app.
+#![cfg(feature = "extensions")]
+mod common;
+use common::*;
+
+const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/extension-store/";
+const TEST_PUBLIC_KEY: &str = "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=";
+
+#[test]
+fn browse_store_from_a_fresh_install() -> Result<(), String> {
+    let network = Arc::new(StubNetwork::new([(
+        format!("GET {BASE}catalog.json"),
+        raw(503, "Store unavailable"),
+    )]));
+    let (mut app, _) = start(Vec::new(), Some(network.clone()));
+    app.open_extension_manager()?;
+    app.wait_for("text:Installed · 5")?;
+    assert!(!app.shows("id:extension-events"));
+    assert!(!app.shows("id:extension-asset-history"));
+    app.press_ready("text:Store")?;
+    app.wait_for("id:store-asset-history")?;
+    assert!(network.requests().is_empty());
+    let configured =
+        option_env!("NW_EXTENSION_STORE_PUBLIC_KEY").is_some_and(|key| !key.is_empty());
+    for id in [
+        "asset-history",
+        "budget-spending",
+        "caffeine",
+        "ccb",
+        "events",
+        "recorded-net-worth",
+        "subs",
+        "supplement-tracker",
+    ] {
+        app.type_ready("id:extension-store-search", id)?;
+        app.wait_for(&format!("id:store-{id}"))?;
+        if id != "asset-history" {
+            app.wait_for_gone("id:store-asset-history", GONE)?;
+        }
+        app.clear_ready("id:extension-store-search")?;
+    }
+    app.type_ready("id:extension-store-search", "no matching extension!")?;
+    app.wait_for("text:No matching extensions")?;
+    app.clear_ready("id:extension-store-search")?;
+    app.press_ready("text:Refresh")?;
+    if configured {
+        app.wait_for("text:/.*503.*/")?;
+        assert_eq!(network.requests().len(), 1);
+    } else {
+        app.wait_for("text:This build has no official Store signing key configured")?;
+        assert!(network.requests().is_empty());
+    }
+    app.wait_for("id:store-asset-history")?;
+    app.press_ready("text:Installed")?;
+    app.wait_for("text:Installed · 5")?;
+    assert!(!app.shows("id:extension-caffeine"));
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Assets")?;
+    app.press_ready("id:extension-action-tool-asset-history")?;
+    app.wait_for("text:Install and open")?;
+    app.press_ready("text:Install and open")?;
+    if configured {
+        app.wait_for("text:/.*503.*/")?;
+    } else {
+        app.wait_for("text:This build has no official Store signing key configured")?;
+    }
+    app.wait_for("text:Install and open")?;
+    assert!(!app.shows("text:Installation plan"));
+    Ok(())
+}
+
+fn signed_network() -> Arc<StubNetwork> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use ed25519_dalek::{Signer, SigningKey};
+    assert_eq!(
+        option_env!("NW_EXTENSION_STORE_PUBLIC_KEY"),
+        Some(TEST_PUBLIC_KEY)
+    );
+    let mut catalog: Value =
+        serde_json::from_str(include_str!("../../../extensions/store-offline.json")).unwrap();
+    catalog["issued_at"] = json!(1);
+    let payload = serde_json::to_vec(&catalog).unwrap();
+    let signature = SigningKey::from_bytes(&[7; 32]).sign(&payload).to_bytes();
+    let signed = response(
+        200,
+        json!({
+            "payload": STANDARD.encode(payload),
+            "signature": STANDARD.encode(signature),
+        }),
+    );
+    let mut responses = vec![(format!("GET {BASE}catalog.json"), signed)];
+    for (id, bytes) in [
+        (
+            "events",
+            include_bytes!("../../../crates/navi-extensions/examples/events.nwx").as_slice(),
+        ),
+        (
+            "caffeine",
+            include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx").as_slice(),
+        ),
+        (
+            "asset-history",
+            include_bytes!("../../../crates/navi-extensions/examples/asset-history.nwx").as_slice(),
+        ),
+    ] {
+        let entry = catalog["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == id)
+            .unwrap();
+        let asset = entry["package"].as_str().unwrap();
+        let mut package = StubResponse::default();
+        package.status = 200;
+        package.body = bytes.to_vec();
+        responses.push((format!("GET {BASE}{asset}"), package));
+    }
+    Arc::new(StubNetwork::new(responses))
+}
+
+#[test]
+#[ignore = "requires the dedicated signed Store test build pin"]
+fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let network = signed_network();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
+    app.open_extension_manager()?;
+    app.press_ready("text:Store")?;
+    app.type_ready("id:extension-store-search", "caffeine")?;
+    app.wait_for("id:store-caffeine")?;
+    app.wait_for_gone("id:store-asset-history", GONE)?;
+    app.press_ready("id:store-caffeine >> text:Install")?;
+    app.wait_for("text:Installation plan")
+        .map_err(|error| format!("{error}; network requests: {:?}", network.requests()))?;
+    app.wait_for("text:通用事件")?;
+    app.wait_for("text:咖啡因估算")?;
+    app.press_ready("text:Review 通用事件")?;
+    app.wait_for("text:Review extension")?;
+    app.press_ready("text:Install and enable")?;
+    app.wait_for("text:Review 咖啡因估算")?;
+    app.press_ready("text:Cancel")?;
+    app.wait_for("id:store-caffeine")?;
+    app.press_ready("text:Installed")?;
+    app.wait_for("id:extension-events")?;
+    assert!(!app.shows("id:extension-caffeine"));
+    // Resuming keeps the completed dependency. The pair decision is still
+    // separate from package installation and begins revoked.
+    app.press_ready("text:Store")?;
+    app.wait_for("id:store-caffeine")?;
+    app.press_ready("id:store-caffeine >> text:Install")?;
+    app.press_ready("text:Review 咖啡因估算")?;
+    app.wait_for("text:New shared access")?;
+    app.wait_for("text:Read from 通用事件")?;
+    app.press_ready("text:Install and enable")?;
+    app.wait_for("id:store-caffeine")?;
+    app.press_ready("text:Installed")?;
+    app.wait_for("id:extension-caffeine")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert!(
+        !db.query_row(
+            "SELECT granted FROM ext_pair_grants WHERE reader='caffeine' AND provider='events'",
+            [],
+            |row| row.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    app.press_ready("text:咖啡因估算")?;
+    app.wait_for("text:Waiting for dependency")?;
+    app.press_ready("text:Read from 通用事件")?;
+    assert!(
+        db.query_row(
+            "SELECT granted FROM ext_pair_grants WHERE reader='caffeine' AND provider='events'",
+            [],
+            |row| row.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Assets")?;
+    app.press_ready("id:extension-action-tool-asset-history")?;
+    app.press_ready("text:Install and open")?;
+    app.press_ready("text:Review 资产估算历史")?;
+    app.wait_for("text:Review extension")?;
+    app.press_ready("text:/^Read full estimated asset history/")?;
+    app.press_ready("text:Install and enable")?;
+    app.wait_for("label:期间: 近 30 天")?;
+    app.wait_for_gone("text:Install and open", GONE)?;
+    assert!(!app.shows("id:provider-unavailable"));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires the dedicated signed Store test build pin"]
+fn signed_store_replaces_incompatible_optional_at_same_version() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let original: String = db
+        .query_row(
+            "SELECT body FROM ext_packages WHERE ext='asset-history'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let mut obsolete: Value = serde_json::from_str(&original).unwrap();
+    obsolete.as_object_mut().unwrap().remove("format");
+    obsolete.as_object_mut().unwrap().remove("contracts");
+    obsolete["samples"] = json!([]);
+    let obsolete = obsolete.to_string();
+    db.execute(
+        "UPDATE ext_packages SET body=?1 WHERE ext='asset-history'",
+        [&obsolete],
+    )
+    .unwrap();
+    db.execute(
+        r#"INSERT OR REPLACE INTO ext_storage VALUES('asset-history','{"keep":7}')"#,
+        [],
+    )
+    .unwrap();
+    let granted = || {
+        db.query_row(
+        "SELECT granted FROM ext_grants WHERE ext='asset-history' AND permission='read-asset-history'",
+        [], |r| r.get::<_, bool>(0)).unwrap()
+    };
+    assert!(granted());
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(signed_network()));
+    app.open_extension_manager()?;
+    app.press_ready("text:Review Store replacement")?;
+    app.press_ready("text:Review 资产估算历史")?;
+    app.wait_for("text:Review extension")?;
+    app.wait_for("text:/This replaces unreadable package code.*/")?;
+    app.press_ready("text:Install and enable")?;
+    app.wait_for("id:extension-asset-history")?;
+    assert!(
+        !granted(),
+        "a replacement never reuses stale permission grants"
+    );
+    let body: String = db
+        .query_row(
+            "SELECT body FROM ext_packages WHERE ext='asset-history'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        navi_extensions::Package::parse(body.as_bytes())?,
+        navi_extensions::Package::parse(original.as_bytes())?
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT body FROM ext_storage WHERE ext='asset-history'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        r#"{"keep":7}"#
+    );
+    Ok(())
+}

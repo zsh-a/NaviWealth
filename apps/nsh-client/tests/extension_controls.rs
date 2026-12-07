@@ -39,6 +39,7 @@ fn event_count(db: &rusqlite::Connection) -> i64 {
 fn caffeine_settings_change_exact_estimates_and_pair_revocation_removes_controls()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let db = prepared_db(dir.path());
     let earlier = StoredEvent {
         id: "00000000000000000000000000000001".into(),

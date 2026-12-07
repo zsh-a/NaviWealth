@@ -54,6 +54,10 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     let march = date(2026, 3, 16);
     let prior = date(2024, 12, 15);
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(
+        dir.path(),
+        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
+    );
     drop(start_on(dir.path(), january));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let cash = Account::parse("资产:Cash").unwrap();
@@ -104,6 +108,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
 #[test]
 fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let march = date(2026, 3, 16);
     drop(start_on(dir.path(), march));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -127,6 +132,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
         currency::{self, Currency, FxRate},
     };
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let march = date(2026, 3, 16);
     drop(start_on(dir.path(), march));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -172,6 +178,10 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
 fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(
+        dir.path(),
+        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
+    );
     seed_accounts(dir.path(), &[("资产:Cash", None)]);
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Assets")?;
@@ -347,6 +357,10 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
         holdings::{self, Kind, Security, Trade, store},
     };
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(
+        dir.path(),
+        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
+    );
     let (app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -427,6 +441,10 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
         repository,
     };
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(
+        dir.path(),
+        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
+    );
     let (app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

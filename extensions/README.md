@@ -54,9 +54,9 @@ metadata and host-owned event kinds needs no script. Install in Settings →
 Extensions → Import from file; review capabilities and trust the code before
 confirmation. The module is not executed inside package review.
 
-The seven default semantic providers and the bundled alternative Review
-provider use exactly the same builder and loader as owner-installed packages.
-They receive their declared default read grants. Native recovery remains
+The five core providers and eight optional Store packages use exactly the same
+builder and loader as owner-installed packages. Core packages receive their
+explicit default read grants; Store packages require owner review. Native recovery remains
 available when a selected provider is unavailable. The package manager
 supports enable/disable, permission review, version updates, rollback,
 backup and export; disabling retains data.
@@ -589,7 +589,7 @@ stored by the package.
 
 ### Complete estimated asset history and archived objects
 
-`asset-history` is the bundled default for the separately selectable feature, with
+`asset-history` is the Store-installed default for the separately selectable feature, with
 `read-asset-history`, `extension-page` and the semantic entry
 `{kind:"asset-history",route:"history"}`. Its route declares exactly
 `{from:"text",to:"text"}`: both empty for ordinary navigation, or both
@@ -684,7 +684,7 @@ No current-rate suggestion is substituted for a missing historical date.
 
 ### Recorded net worth snapshots
 
-The bundled `recorded-net-worth` package is the default for this independent
+The optional Store `recorded-net-worth` package is the default for this independent
 feature with the `read-valuation-snapshots` grant.
 Declare the `extension-page` slot and the semantic feature:
 
@@ -825,6 +825,23 @@ In a draft, money amounts are exact major-currency decimal strings, not the
 queries' minor-unit strings; weights are measured kilograms. All draft kinds
 use the ordinary capture editor and never commit without confirmation.
 
+## Extension Store
+
+The five core packages are embedded in the application: Today, Records,
+Assets, Review and valuation maintenance. Everything else is distributed
+from the first-party Store. A Store package remains an ordinary NWX installer,
+including for manual file import. Changing a package does not require a new
+APK unless it needs a newly introduced host capability.
+
+The Store directory is generated from the maintained package metadata and
+the exact NWX bytes. Regenerate the offline directory whenever a package
+changes, and run the tooling checks before publication. The directory ships
+as metadata only; optional package modules do not enter the Android APK.
+Publishing is a separate, manual workflow; see
+[Extension Store publishing](../docs/operations/branch-protection.md#extension-store).
+Do not publish a different artifact under an existing extension ID/version;
+increase the version and review new declared permissions.
+
 ## Maintained extension packages
 
 Only packages with practical use are distributed. Capability tests use minimal
@@ -834,14 +851,14 @@ installable package build.
 | Source package | Feature |
 |---|---|
 | `valuation-maintenance` | Default bundled feature provider: prices/rates, source versions and audit archive |
-| `recorded-net-worth` | Default bundled feature provider: historical snapshot archive, immutable detail and missing-FX gaps |
+| `recorded-net-worth` | Optional Store provider: historical snapshot archive, immutable detail and missing-FX gaps |
 | `asset-overview` | Default Assets provider: paginated portfolio, object details, archived accounts and closed holdings |
-| `asset-history` | Default bundled feature provider: full estimated asset history, exact comparisons and attribution |
-| `budget-spending` | Built-in spending page, live ledger query and budget proposal; optional Review tab provider |
+| `asset-history` | Optional Store provider: full estimated asset history, exact comparisons and attribution |
+| `budget-spending` | Optional Store spending page, live ledger query and budget proposal; optional Review tab provider |
 | `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |
-| `subs` | Built-in subscription tracker, settings, post-import account-change proposal |
-| `events` | Built-in declarative event kinds and owner-authorized review (no executable script) |
+| `subs` | Optional Store subscription tracker, settings, post-import account-change proposal |
+| `events` | Optional Store declarative event kinds and owner-authorized review (no executable script) |
 | `today-overview` | Default bundled Today provider, daily summaries, pending confirmation, device workflows and scoped timeline |
 | `records-overview` | Default bundled Records provider with date/kind/search filters, exact detail and native actions |
 | `review-overview` | Default bundled Review provider, exact period summaries and native drill-down workflows |

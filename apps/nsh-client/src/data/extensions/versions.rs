@@ -391,9 +391,9 @@ pub fn bundled_update(id: &str) -> Option<String> {
     global::<Activity>().with(|_| ());
     bundled_candidate(id).map(|p| p.manifest.version)
 }
-/// Incompatible installed IDs and removed default providers stay visible in
-/// management. Bundled IDs have an offered replacement; other IDs require a
-/// new package from the owner.
+/// Incompatible packages and removed core providers stay visible in
+/// management. Core IDs have an offline replacement; optional IDs can use
+/// the Store or a local file.
 pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
     global::<Activity>().with(|_| ());
     let ids = with_db(|c| {
@@ -414,7 +414,7 @@ pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
         }
         // An explicit uninstall suppresses seeding, but a providerless page
         // still needs an owner-reviewed way to recover its bundled package.
-        for provider in super::providers::ProviderKey::ALL {
+        for provider in super::providers::ProviderKey::ALL.into_iter().filter(|key| key.is_core()) {
             let id = provider.default_id();
             let removed = c.query_row(
                 "SELECT EXISTS(SELECT 1 FROM ext_packages WHERE ext=?1 AND body IS NULL)",

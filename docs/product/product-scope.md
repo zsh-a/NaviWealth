@@ -314,10 +314,12 @@ product packages; their generic contracts are tested using test-only fixtures.
   importers; enrichment suggestions on drafts and import rows; assistant tools;
   a Settings page; and the extension's own full pages, opened from its
   contributions. They may register a primary page for one semantic tab;
-  the bundled provider is the default and the owner chooses alternatives or
-  restores the built-in provider from extension management. Unavailable
-  alternatives resolve the built-in provider; an unavailable built-in
-  opens the shell recovery surface. They never add a main tab, alter shell chrome or claim
+  the canonical first-party provider is the default and the owner chooses
+  alternatives or restores it from extension management. Four semantic tabs
+  and valuation maintenance are bundled; optional feature providers are
+  installed from the Store. Unavailable alternatives resolve the installed
+  default provider; missing optional providers offer installation, and
+  unavailable core providers open the shell recovery surface. They never add a main tab, alter shell chrome or claim
   another extension's private contribution.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
   core internals. The platform uses host API 2 and NWX format 2 for native
@@ -399,19 +401,25 @@ product packages; their generic contracts are tested using test-only fixtures.
   Enabled extensions may contribute assistant tools within their grants.
   Counts and correlations are calculated by scripts or the host; the model
   only explains them.
-- **Lifecycle.** Packages come from a picked file or an assistant draft and are
-  untrusted until reviewed. Updates show added permissions before applying.
+- **Lifecycle.** Packages come from the signed first-party Store, a picked file or an assistant draft and are
+  reviewed before execution. Updates show added permissions before applying.
   Disabling keeps data; uninstalling keeps or deletes it, with export first.
   Native modules receive metadata review and explicit trust consent before
   their code is imported; a module-load or render error has its own recovery
   surface. Incompatible old packages cannot execute; exact previously shipped
-  bundled revisions have a controlled local upgrade path. Each extension's page
+  core revisions have a controlled local upgrade path, and optional packages
+  can be replaced through a reviewed Store or file installation. Each extension's page
   shows the applicable checks, declared access and published facts and who may
   read them. Business operations and permission changes leave audit entries. Packages,
   grants and extension data enter encrypted backups; extension credentials stay
-  in app-private storage and are not backed up. There is no marketplace,
-  account or sync.
-- **General events (first-party extension).** This is the written reason for
+  in app-private storage and are not backed up. The Store has no account, third-party submissions or sync.
+- **Distribution.** A new installation includes only the four primary page
+  providers and valuation maintenance. The Store offers eight optional
+  first-party packages: general events, subscriptions, spending and budget,
+  recorded net worth, asset history, caffeine estimate, CCB importer and
+  supplement tracking. Installation and updates are manual, with dependency
+  and permission review. Existing installed packages and data remain intact.
+- **General events (optional first-party extension).** This is the written reason for
   a new kind of record under rule 5. The owner records occurrences that
   existing records do not cover (coffee, supplements, symptoms, haircuts) to
   answer weekly questions of recall ("when did I last…"), frequency ("how many

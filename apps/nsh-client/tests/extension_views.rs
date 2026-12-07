@@ -173,6 +173,7 @@ fn retired_handler_package_is_not_installable() -> Result<(), String> {
 #[test]
 fn installed_native_contribution_reacts_to_own_events() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;
     pick_bytes(

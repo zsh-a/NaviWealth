@@ -12,7 +12,7 @@
 
 ---
 
-NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、拍照记餐和 Garmin 身体数据。客户端使用 [NSH](https://github.com/longbridge/nsh)，采用 [Extension-first 架构](docs/architecture/extension-first.md)：四个主页面、独立资产功能、扩展贡献和非视觉处理函数统一采用原生 TypeScript/TSX 模块，支持独立安装。Rust 宿主负责领域能力、统一确认与原生恢复，业务真相在 `navi-finance` 与 `navi-health` 两个 Rust crate 里。没有账号、没有后端、没有同步——只有设备上的 SQLite 和口令加密的本地备份。
+NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、拍照记餐和 Garmin 身体数据。客户端使用 [NSH](https://github.com/longbridge/nsh)，采用 [Extension-first 架构](docs/architecture/extension-first.md)：四个主页面、独立资产功能、扩展贡献和非视觉处理函数统一采用原生 TypeScript/TSX 模块，支持独立安装。应用只预装四个主页面和估值维护，其余八个产品扩展通过扩展商店按需安装。Rust 宿主负责领域能力、统一确认与原生恢复，业务真相在 `navi-finance` 与 `navi-health` 两个 Rust crate 里。没有账号、没有后端、没有同步——只有设备上的 SQLite 和口令加密的本地备份。
 
 <p align="center">
   <img src="docs/assets/readme/records.png" width="30%" alt="Records 流水">

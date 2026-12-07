@@ -18,9 +18,10 @@ fn manager(app: &mut Headless, id: &str, name: &str) -> Result<(), String> {
 }
 
 #[test]
-fn bundled_feature_owns_review_only_when_selected_and_uses_native_budget_confirmation()
+fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confirmation()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Budget]);
     let db = prepared_db(dir.path());
     let account = Account::parse("资产:Cash").unwrap();
     for (id, currency, minor) in [
@@ -234,6 +235,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         holdings::{self, Kind, Security, Trade, store},
     };
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let db = prepared_db(dir.path());
     let first = today().plus_days(-2).0;
     for i in 1..=34 {
@@ -342,7 +344,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("Paging holding 34")?;
     app.wait_for("Paging account 34")?;
     app.press_ready("id:extension-action-tool-asset-history")?;
-    // The independent history provider is bundled too.
+    // The independently installed history provider is available.
     app.wait_for("text:资产估算历史")?;
     app.wait_for(&format!(
         "缺少 USD 汇率 · {first} — {}",

@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
+import manifest from "../../../extensions/events/manifest.json";
 
 async function reveal(app: App, selector: string, distance: number) {
   try {
@@ -28,7 +29,13 @@ test("V5 native event and extension management surfaces", async () => {
     await reveal(app, "text:Connections", 530);
     await app.press("text:Extensions");
     await app.press("text:通用事件");
-    await app.press("text:Review built-in update");
+    const candidate = { format: 2, manifest, script: "", contracts: [] };
+    app.onPick(() => [{
+      name: "events.nwx",
+      type: "application/json",
+      data: new TextEncoder().encode(JSON.stringify(candidate)),
+    }]);
+    await app.press("text:Update from file");
     await app.waitFor("text:v1.0.0 → v2.0.0");
     await snap("update");
     await reveal(app, "text:Mounts", 560);

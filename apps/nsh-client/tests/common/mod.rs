@@ -545,6 +545,61 @@ pub fn prepared_db(dir: &Path) -> rusqlite::Connection {
     rusqlite::Connection::open(database_in(dir)).expect("the database opens")
 }
 
+/// An owner-reviewed optional Store extension for a feature-specific flow.
+/// General app startup fixtures deliberately keep just the five core packages.
+#[derive(Clone, Copy)]
+pub enum OptionalFixture {
+    Events,
+    Subscriptions,
+    Budget,
+    AssetHistory,
+    NetWorth,
+}
+
+pub fn install_optional_fixtures(dir: &Path, features: &[OptionalFixture]) {
+    use navi_extensions::{Package, Permission::*, examples};
+    let path = dir.join("naviwealth.sqlite");
+    let db = if path.is_file() {
+        rusqlite::Connection::open(path).unwrap()
+    } else {
+        prepared_db(dir)
+    };
+    let tx = db.unchecked_transaction().unwrap();
+    for feature in features {
+        let (bytes, approved): (&[u8], &[_]) = match feature {
+            OptionalFixture::Events => (examples::GENERAL_EVENTS, &[WriteEvents, PublishFacts]),
+            OptionalFixture::Subscriptions => {
+                (examples::SUBSCRIPTIONS, &[ReadFinance, PublishFacts])
+            }
+            OptionalFixture::Budget => (examples::BUDGET_SPENDING, &[ReadFinance]),
+            OptionalFixture::AssetHistory => (examples::ASSET_HISTORY, &[ReadAssetHistory]),
+            OptionalFixture::NetWorth => (examples::RECORDED_NET_WORTH, &[ReadValuationSnapshots]),
+        };
+        let package = Package::parse(bytes).unwrap();
+        let id = &package.manifest.id;
+        assert!(package.manifest.private_data.is_none());
+        if tx
+            .execute(
+                "INSERT OR IGNORE INTO ext_packages VALUES(?1,?2)",
+                rusqlite::params![id, package.encode().unwrap()],
+            )
+            .unwrap()
+            > 0
+        {
+            for permission in &package.manifest.permissions {
+                tx.execute(
+                    "INSERT INTO ext_grants VALUES(?1,?2,?3)",
+                    rusqlite::params![id, permission.key(), approved.contains(permission)],
+                )
+                .unwrap();
+            }
+            tx.execute("INSERT INTO ext_state VALUES(?1,1)", [id])
+                .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+}
+
 /// Seeds own accounts as an accepted account card would: `type:name` with an optional purpose.
 pub fn seed_accounts(
     dir: &Path,

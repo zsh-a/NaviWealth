@@ -1,12 +1,16 @@
-//! Built-in extensions consume the same generated installers as file import.
+//! Core built-ins consume the same generated installers as file import.
+//! Optional samples are available to desktop preview and test code, not Android release builds.
 
 /// 订阅追踪: recurring charges, Today suggestions and the import hook.
+#[cfg(any(test, not(target_os = "android")))]
 pub const SUBSCRIPTIONS: &[u8] = include_bytes!("../examples/subs.nwx");
 
 /// General events: manifest-only record kinds, quick logging and review.
+#[cfg(any(test, not(target_os = "android")))]
 pub const GENERAL_EVENTS: &[u8] = include_bytes!("../examples/events.nwx");
 
 /// 消费与预算: interactive ledger query and confirmed budget draft, with an optional Review page.
+#[cfg(any(test, not(target_os = "android")))]
 pub const BUDGET_SPENDING: &[u8] = include_bytes!("../examples/budget-spending.nwx");
 
 /// 资产概览: bundled Assets provider and exact account/holding details.
@@ -24,23 +28,22 @@ pub const TODAY_OVERVIEW: &[u8] = include_bytes!("../examples/today-overview.nwx
 /// 价格与汇率: bundled valuation maintenance provider and immutable archive inspector.
 pub const VALUATION_MAINTENANCE: &[u8] = include_bytes!("../examples/valuation-maintenance.nwx");
 
-/// 净值快照: bundled immutable net-worth history and captured-input details.
+/// 净值快照: optional immutable net-worth history and captured-input details.
+#[cfg(any(test, not(target_os = "android")))]
 pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-worth.nwx");
 
-/// 资产估算历史: bundled complete period estimates and exact change details.
+/// 资产估算历史: optional complete period estimates and exact change details.
+#[cfg(any(test, not(target_os = "android")))]
 pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nwx");
 
-pub const BUILT_INS: [&[u8]; 10] = [
-    SUBSCRIPTIONS,
-    GENERAL_EVENTS,
-    BUDGET_SPENDING,
+/// Only the offline baseline is packaged by the client and installed automatically.
+/// The remaining public installer artifacts are distributed through the Store.
+pub const BUILT_INS: [&[u8]; 5] = [
     ASSET_OVERVIEW,
     TODAY_OVERVIEW,
     RECORDS_OVERVIEW,
     REVIEW_OVERVIEW,
     VALUATION_MAINTENANCE,
-    RECORDED_NET_WORTH,
-    ASSET_HISTORY,
 ];
 
 #[cfg(test)]
@@ -162,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn every_bundled_page_provider_is_a_native_module() {
+    fn every_published_page_provider_is_a_native_module() {
         for bytes in [
             super::TODAY_OVERVIEW,
             super::RECORDS_OVERVIEW,

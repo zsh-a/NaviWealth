@@ -22,6 +22,7 @@ fn event_records(app: &mut Headless) -> Result<(), String> {
 fn immediate_scale_picker_does_not_cover_its_choices_with_the_previous_undo() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
     app.scroll("text:今日摄入", Points(360.0))?;
@@ -49,6 +50,7 @@ fn immediate_scale_picker_does_not_cover_its_choices_with_the_previous_undo() ->
 #[test]
 fn general_events_quick_log_joins_today_records_and_review() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
     app.scroll("text:今日摄入", Points(360.0))?;
@@ -162,6 +164,7 @@ fn close_kinds_to_today(app: &mut Headless, kind: &str) -> Result<(), String> {
 #[test]
 fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
     manage_kinds(&mut app)?;
@@ -244,6 +247,7 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
 fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<(), String> {
     use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
     drop(app);

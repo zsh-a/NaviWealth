@@ -1,4 +1,4 @@
-//! Settings → Extensions: owner-reviewed local packages, their permissions and status.
+//! Extension management and Store: reviewed packages, permissions and status.
 use super::parts::{status_bar, top_bar};
 use crate::{
     i18n::catalog::copy,
@@ -48,13 +48,16 @@ mod enabled {
     use crate::{
         data::{
             assistant, clock,
-            extensions::{self, Extension, Prepared, ReviewMode},
+            extensions::{self, Extension, Prepared, ReviewMode, providers::ProviderKey, store},
             tasks,
         },
         nav::Route,
         pages::detail_kit,
         ui::{
-            Btn, Icon, Variant, icon,
+            Btn, Icon, Variant,
+            field::text_input,
+            icon,
+            segmented::{Segment, segmented},
             surface::{card, hairline},
             toggle::bound_switch,
         },
@@ -284,12 +287,15 @@ mod enabled {
         lines.join("\n")
     }
     fn service_dependency_issue(dep: &Dependency) -> Option<&'static str> {
-        if dep.services.is_empty() {
-            return None;
-        }
         let Some(provider) = extensions::get(&dep.provider) else {
             return Some(copy("Provider not installed", "未安装提供方"));
         };
+        if !provider.enabled {
+            return Some(copy("Provider is disabled", "提供方已停用"));
+        }
+        if dep.services.is_empty() {
+            return None;
+        }
         if !dep
             .services
             .iter()
@@ -305,9 +311,6 @@ mod enabled {
                 "Provider service publishing is not authorized",
                 "提供方尚未授权发布服务",
             ));
-        }
-        if !provider.enabled {
-            return Some(copy("Provider is disabled", "提供方已停用"));
         }
         None
     }
@@ -887,6 +890,12 @@ mod enabled {
             copy("Running", "运行中")
         }
     }
+    fn is_core_extension(id: &str) -> bool {
+        ProviderKey::ALL
+            .into_iter()
+            .any(|key| key.is_core() && key.default_id() == id)
+    }
+
     fn management(busy: Signal<bool>, error: Signal<Option<String>>) -> AnyElement {
         view()
             .gap_2()
@@ -971,9 +980,19 @@ mod enabled {
                                                                 text(move || {
                                                                     ext.with(|e| {
                                                                         format!(
-                                                                            "v{} · {}",
+                                                                            "v{} · {}{}",
                                                                             e.manifest().version,
-                                                                            status(e)
+                                                                            status(e),
+                                                                            if is_core_extension(
+                                                                                &e.manifest().id
+                                                                            ) {
+                                                                                copy(
+                                                                                    " · Core",
+                                                                                    " · 基础",
+                                                                                )
+                                                                            } else {
+                                                                                ""
+                                                                            }
                                                                         )
                                                                     })
                                                                 })
@@ -999,24 +1018,46 @@ mod enabled {
             .into_element()
     }
 
+    #[derive(Clone, PartialEq)]
+    struct FeatureDestination {
+        kind: navi_extensions::EntryPointKind,
+        params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+    }
+
+    #[derive(Clone, PartialEq)]
+    struct StorePlan {
+        entries: Vec<store::StoreEntry>,
+        next: usize,
+        destination: Option<FeatureDestination>,
+    }
+
     #[derive(Clone, Copy)]
     struct ReviewUi {
+        // Store catalog state can remount the rows that initiate downloads.
+        // Keep unconfirmed fetch/review work under the stable page owner so
+        // row updates never cancel it, but leaving the page still does.
+        owner: Owner,
         prepared: Signal<Option<Prepared>>,
         selected: Signal<Vec<Permission>>,
         selected_pairs: Signal<Vec<String>>,
         busy: Signal<bool>,
         error: Signal<Option<String>>,
         code: Signal<bool>,
+        plan: Signal<Option<StorePlan>>,
+        catalog_refreshed: Signal<bool>,
     }
     impl ReviewUi {
         fn new() -> Self {
             Self {
+                owner: Owner::current(),
                 prepared: signal(None),
                 selected: signal(Vec::new()),
                 selected_pairs: signal(Vec::new()),
                 busy: signal(false),
                 error: signal(None),
                 code: signal(false),
+                plan: signal(None),
+                catalog_refreshed: signal(false),
             }
         }
         fn begin(self) -> bool {
@@ -1113,38 +1154,389 @@ mod enabled {
                 });
             }
         }
+        fn refresh_store(self) {
+            if !self.begin() {
+                return;
+            }
+            self.owner.run(|| {
+                spawn(async move {
+                    match store::refresh().await {
+                        Ok(()) => {
+                            self.catalog_refreshed.try_set(true);
+                        }
+                        Err(error) => {
+                            self.error.try_set(Some(error));
+                        }
+                    }
+                    self.busy.try_set(false);
+                })
+            });
+        }
+
+        fn start_store(self, id: String, destination: Option<FeatureDestination>) {
+            if !self.begin() {
+                return;
+            }
+            self.owner.run(|| {
+                spawn(async move {
+                    let result = async {
+                        // The installation plan is based on the latest verified catalog,
+                        // not the browse-only directory embedded in the app.
+                        store::refresh().await?;
+                        self.catalog_refreshed.try_set(true);
+                        let entries = store::install_plan(&id)?;
+                        if entries.is_empty() {
+                            return Err(copy(
+                                "This extension is already current.",
+                                "此扩展已是当前版本。",
+                            )
+                            .into());
+                        }
+                        Ok(StorePlan {
+                            entries,
+                            next: 0,
+                            destination,
+                        })
+                    }
+                    .await;
+                    match result {
+                        Ok(plan) => {
+                            self.plan.try_set(Some(plan));
+                        }
+                        Err(error) => {
+                            self.error.try_set(Some(error));
+                        }
+                    }
+                    self.busy.try_set(false);
+                })
+            });
+        }
+
+        fn review_next(self) {
+            let Some(entry) = self
+                .plan
+                .get_untracked()
+                .and_then(|plan| plan.entries.get(plan.next).cloned())
+            else {
+                return;
+            };
+            if !self.begin() {
+                return;
+            }
+            self.owner.run(|| {
+                spawn(async move {
+                    let result = store::prepare(&entry.id).await.and_then(|prepared| {
+                        if prepared.package().manifest.id != entry.id
+                            || prepared.package().manifest.version != entry.version
+                        {
+                            return Err(copy(
+                            "The Store catalog changed. Cancel and start a new installation plan.",
+                            "商店目录已更新，请取消并重新开始安装计划。",
+                        )
+                        .into());
+                        }
+                        Ok(prepared)
+                    });
+                    self.checked(result);
+                })
+            });
+        }
+
+        fn store_committed(self) {
+            let Some(Some(mut plan)) = self.plan.try_get() else {
+                return;
+            };
+            plan.next += 1;
+            if plan.next < plan.entries.len() {
+                self.plan.try_set(Some(plan));
+                return;
+            }
+            self.plan.try_set(None);
+            if let Some(destination) = plan.destination {
+                let route = Route::ProviderUnavailable {
+                    kind: destination.kind,
+                    params: destination.params.clone(),
+                };
+                // Navigation must still belong to the initiating screen. An
+                // declined permission never auto-enables a feature.
+                if nav::open().last() == Some(&route) {
+                    if extensions::providers::available_entry(destination.kind).is_some() {
+                        nav::pop();
+                        nav::open_semantic_or_recovery(destination.kind, destination.params);
+                    } else {
+                        self.error.try_set(Some(copy(
+                            "Installed. Review the extension's permissions or enable its dependencies to open this feature.",
+                            "已安装。请检查扩展权限或启用依赖扩展后打开此功能。",
+                        ).into()));
+                    }
+                }
+            }
+        }
+
         fn cancel(self) {
+            if self.plan.get_untracked().is_some_and(|plan| plan.next > 0) {
+                crate::ui::toast::show_toast(
+                    copy(
+                        "Remaining installations cancelled. Completed installations kept.",
+                        "已取消剩余安装；已完成的安装将保留。",
+                    ),
+                    None,
+                );
+            }
             self.prepared.set(None);
+            self.plan.set(None);
             self.error.set(None);
         }
         fn back(self) {
             if self.busy.get_untracked() {
                 return;
             }
-            if self.prepared.get_untracked().is_some() {
+            if self.prepared.get_untracked().is_some() || self.plan.get_untracked().is_some() {
                 self.cancel();
             } else {
                 nav::pop();
             }
         }
         fn title(self) -> Option<&'static str> {
-            self.prepared.with(|p| {
-                p.as_ref().map(|p| match p.mode() {
-                    ReviewMode::Install => copy("Review extension", "审查扩展"),
-                    ReviewMode::Update => copy("Review update", "审查更新"),
-                    ReviewMode::Rollback => copy("Review rollback", "审查回滚"),
+            self.prepared
+                .with(|p| {
+                    p.as_ref().map(|p| match p.mode() {
+                        ReviewMode::Install => copy("Review extension", "审查扩展"),
+                        ReviewMode::Update => copy("Review update", "审查更新"),
+                        ReviewMode::Rollback => copy("Review rollback", "审查回滚"),
+                    })
                 })
-            })
+                .or_else(|| {
+                    self.plan
+                        .get()
+                        .map(|_| copy("Installation plan", "安装计划"))
+                })
         }
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum ManagementTab {
+        Installed,
+        Store,
+    }
+
+    fn store_plan_body(plan: StorePlan, ui: ReviewUi) -> AnyElement {
+        let count = plan.entries.len();
+        let current = plan.next;
+        let final_name = plan
+            .entries
+            .last()
+            .map(|entry| entry.name.clone())
+            .unwrap_or_default();
+        let current_name = plan.entries[current].name.clone();
+        view().gap_4()
+            .child(text(final_name).typo(Type::Title).text_color(color::INK))
+            .child(text(if count > 1 {
+                copy("Required packages are listed first. Review each package and choose its access separately. Cancelling keeps completed installations and stops the remaining ones.",
+                     "依赖扩展排列在前。请逐个审查并选择权限。取消将保留已完成的安装，并停止剩余安装。")
+            } else {
+                copy("Review the package's code and requested access before installing.", "安装前请审查扩展代码和请求的权限。")
+            }).typo(Type::Body).text_color(color::BODY))
+            .child(card().px(px(space::CARD)).child(view().children(plan.entries.into_iter().enumerate().map(move |(index, entry)| {
+                view().children((index > 0).then(|| hairline(0.0))).child(
+                    view().flex_row().items_center().gap_3().min_h(px(60.0)).py_2()
+                        .child(view().flex_1().gap_1().min_w(px(0.0))
+                            .child(text(entry.name).typo(Type::Body).text_color(color::INK))
+                            .child(text(format!("v{}",entry.version)).typo(Type::Caption).text_color(color::MUTED)))
+                        .child(text(if index < current {
+                            copy("Complete", "已完成")
+                        } else if index == current {
+                            copy("Next", "待审查")
+                        } else {
+                            copy("Waiting", "待安装")
+                        }).typo(Type::Subhead).text_color(if index < current { color::POSITIVE } else { color::MUTED }))
+                )
+            }))))
+            .child(Btn::primary().label(move || {
+                format!("{} {}", copy("Review", "审查"), current_name).into()
+            }).busy(move || ui.busy.get()).on_press(move || ui.review_next()))
+            .child(Btn::ghost().label(|| copy("Cancel", "取消").into()).disabled(move || ui.busy.get()).on_press(move || ui.cancel()))
+            .into_element()
+    }
+
+    fn store_category(category: &str) -> &'static str {
+        match category {
+            "finance" => copy("Finance", "财务"),
+            "health" => copy("Health", "健康"),
+            "life" => copy("Life", "生活"),
+            "import" => copy("Statement import", "账单导入"),
+            _ => copy("Other", "其他"),
+        }
+    }
+
+    fn store_row(entry: store::StoreEntry, ui: ReviewUi) -> AnyElement {
+        let id = entry.id.clone();
+        let installed = extensions::get(&id);
+        let update = store::update_available(&id);
+        let compatible = store::compatible(&entry);
+        let details = format!(
+            "v{} · {}",
+            entry.version,
+            if !compatible {
+                copy("Requires a newer app", "需要更新应用")
+            } else if update {
+                copy("Update available", "有更新")
+            } else if installed.is_some() {
+                copy("Installed", "已安装")
+            } else {
+                copy("Available", "可安装")
+            }
+        );
+        let description = if crate::i18n::catalog::is_zh() {
+            entry.description_zh
+        } else {
+            entry.description_en
+        };
+        let can_install = compatible && (installed.is_none() || update);
+        let action = if can_install {
+            Btn::tonal()
+                .label(move || {
+                    if update {
+                        copy("Update", "更新").into()
+                    } else {
+                        copy("Install", "安装").into()
+                    }
+                })
+                .disabled(move || ui.busy.get())
+                .on_press({
+                    let id = id.clone();
+                    move || ui.start_store(id.clone(), None)
+                })
+                .into_element()
+        } else if installed.is_some() {
+            Btn::ghost()
+                .label(|| copy("Manage", "管理").into())
+                .disabled(move || ui.busy.get())
+                .on_press({
+                    let id = id.clone();
+                    move || nav::push(Route::ExtensionDetail(id.clone()))
+                })
+                .into_element()
+        } else {
+            text(copy("Unavailable", "不可用"))
+                .typo(Type::Caption)
+                .text_color(color::MUTED)
+                .into_element()
+        };
+        view()
+            .test_id(&format!("store-{id}"))
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_3()
+            .py_3()
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(136.0))
+                    .gap_1()
+                    .child(text(entry.name).typo(Type::Headline).text_color(color::INK))
+                    .child(
+                        text(description)
+                            .typo(Type::Subhead)
+                            .text_color(color::BODY),
+                    )
+                    .child(text(details).typo(Type::Caption).text_color(color::MUTED)),
+            )
+            .child(action)
+            .into_element()
+    }
+
+    fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
+        view().gap_4()
+            .child(view().flex_row().items_center().gap_2()
+                .child(text(move || {
+                    if !store::is_configured() {
+                        copy("Downloads are not configured in this build. You can browse the directory offline or import a package from a file.", "此版本尚未配置商店下载。可以离线浏览目录，或从文件导入扩展。")
+                    } else if ui.catalog_refreshed.get() {
+                        copy("Catalog verified", "目录已验证")
+                    } else {
+                        copy("Offline directory. Refresh to check for updates.", "离线目录。刷新以检查更新。")
+                    }
+                }).typo(Type::Subhead).text_color(color::MUTED).flex_1().min_w(px(0.0)))
+                .child(Btn::ghost().label(|| copy("Refresh", "刷新").into()).busy(move || ui.busy.get()).on_press(move || ui.refresh_store())))
+            .child(text_input(query).test_id("extension-store-search").label(|| copy("Search extensions", "搜索扩展")).placeholder(|| copy("Search extensions", "搜索扩展")))
+            .child(dynamic(move || {
+                let search = query.get().trim().to_lowercase();
+                let entries: Vec<_> = store::entries().into_iter().filter(|entry| {
+                    search.is_empty() || [entry.id.as_str(), entry.name.as_str(), entry.description_en.as_str(), entry.description_zh.as_str()]
+                        .iter().any(|value| value.to_lowercase().contains(&search))
+                }).collect();
+                if entries.is_empty() {
+                    return text(copy("No matching extensions", "没有符合条件的扩展"))
+                        .typo(Type::Body).text_color(color::MUTED).into_element();
+                }
+                view().gap_4().children(["finance", "health", "life", "import"].into_iter().filter_map(move |category| {
+                    let group = entries.iter().filter(|entry| entry.category == category).cloned().collect::<Vec<_>>();
+                    (!group.is_empty()).then(|| view().gap_2()
+                        .child(text(store_category(category)).typo(Type::Subhead).text_color(color::MUTED))
+                        .child(card().px(px(space::CARD)).child(view().children(group.into_iter().enumerate().map(move |(index, entry)| {
+                            view().children((index > 0).then(|| hairline(0.0))).child(store_row(entry, ui))
+                        })))))
+                })).into_element()
+            }))
+            .into_element()
     }
 
     pub fn management_page() -> NavPage {
         let ui = ReviewUi::new();
-        page(move || ui.title().unwrap_or_else(|| copy("Extensions", "扩展")).into(),
+        let tab = signal(ManagementTab::Installed);
+        let query = signal(String::new());
+        page(
+            move || {
+                ui.title()
+                    .unwrap_or_else(|| copy("Extensions", "扩展"))
+                    .into()
+            },
             move || ui.back(),
-            view().gap_4().child(error_line(ui.error)).child(dynamic(move || {
-                if let Some(p) = ui.prepared.get() { return install_review(p, ui, None); }
-                view().gap_4()
+            view()
+                .gap_4()
+                .child(error_line(ui.error))
+                .child(dynamic(move || {
+                    if let Some(p) = ui.prepared.get() {
+                        return install_review(p, ui, None);
+                    }
+                    if let Some(plan) = ui.plan.get() {
+                        return store_plan_body(plan, ui);
+                    }
+                    view()
+                        .gap_4()
+                        .child(segmented(
+                            vec![
+                                Segment::new(ManagementTab::Installed, || {
+                                    copy("Installed", "已安装").into()
+                                }),
+                                Segment::new(ManagementTab::Store, || {
+                                    copy("Store", "扩展商店").into()
+                                }),
+                            ],
+                            move || tab.get(),
+                            move |value| {
+                                if !ui.busy.get_untracked() {
+                                    ui.error.set(None);
+                                    tab.set(value);
+                                }
+                            },
+                        ))
+                        .child(dynamic(move || {
+                            if tab.get() == ManagementTab::Store {
+                                store_body(ui, query)
+                            } else {
+                                installed_body(ui)
+                            }
+                        }))
+                        .into_element()
+                })),
+        )
+    }
+
+    fn installed_body(ui: ReviewUi) -> AnyElement {
+        view().gap_4()
                     .child(note(copy("Native extensions share the application's runtime; install only code you trust. Review each package's declared access before enabling it.", "原生扩展与应用共用运行时，请只安装你信任的代码。启用前请检查扩展声明的权限。")))
                     .child(management(ui.busy, ui.error))
                     .child(view().gap_2().child(each(
@@ -1153,15 +1545,22 @@ mod enabled {
                         move |entry, _| {
                             let (id, name) = entry.get_untracked();
                             let bundled = name.is_some();
+                            let offered = store::entry(&id).is_some();
                             card().p_3().gap_2()
                                 .child(text(name.unwrap_or_else(|| id.clone())).typo(Type::Body).text_color(color::INK))
                                 .child(note(copy("Package missing or incompatible. Review a replacement before enabling it.", "扩展包缺失或不兼容，请审查替换版本后再启用。")))
-                                .child(Btn::tonal().label(move || if bundled {copy("Review replacement", "审查替换版本")} else {copy("Import replacement", "导入替换版本")}.into()).busy(move || ui.busy.get()).on_press(move || if bundled {ui.bundled_recovery(id.clone())} else {ui.pick(Some(id.clone()))}))
+                                .child(Btn::tonal()
+                                    .label(move || if bundled {copy("Review replacement", "审查替换版本")} else {copy("Import replacement", "导入替换版本")}.into())
+                                    .busy(move || ui.busy.get())
+                                    .on_press({let id = id.clone(); move || if bundled {ui.bundled_recovery(id.clone())} else {ui.pick(Some(id.clone()))}}))
+                                .children((!bundled && offered).then(|| Btn::secondary()
+                                    .label(|| copy("Review Store replacement", "审查商店替换版本").into())
+                                    .disabled(move || ui.busy.get())
+                                    .on_press(move || ui.start_store(id.clone(), None))))
                         },
                     )))
                     .child(Btn::primary().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))))
                     .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None))).into_element()
-            })))
     }
 
     /// The shell can recover a disabled, revoked or removed provider without
@@ -1182,10 +1581,11 @@ mod enabled {
                                 .typo(Type::Headline)
                                 .text_color(color::INK),
                         )
-                        .child(note(copy(
-                            "Enable the built-in provider or review its permissions to continue.",
-                            "请启用内置提供者或检查权限后继续。",
-                        )))
+                        .child(note(if key.is_core() {
+                            copy("Enable the built-in provider or review its permissions to continue.", "请启用内置提供者或检查权限后继续。")
+                        } else {
+                            copy("Enable the feature provider or review its permissions to continue.", "请启用功能提供者或检查权限后继续。")
+                        }))
                         .child(
                             Btn::primary()
                                 .label(move || {
@@ -1214,22 +1614,80 @@ mod enabled {
         kind: navi_extensions::EntryPointKind,
         params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
     ) -> NavPage {
+        let key = ProviderKey::for_entry(kind);
+        let ui = ReviewUi::new();
+        let destination = FeatureDestination { kind, params };
         page(
-            || copy("Extension provider", "扩展提供者").into(),
-            nav::pop,
+            move || {
+                ui.title()
+                    .unwrap_or_else(|| copy("Extension provider", "扩展提供者"))
+                    .into()
+            },
+            move || ui.back(),
             view()
                 .gap_3()
-                .child(provider_recovery(
-                    extensions::providers::ProviderKey::for_entry(kind),
-                ))
-                .child(
-                    Btn::secondary()
-                        .label(|| copy("Try again", "重试").into())
-                        .on_press(move || {
-                            nav::pop();
-                            nav::open_semantic_or_recovery(kind, params.clone());
-                        }),
-                ),
+                .child(error_line(ui.error))
+                .child(dynamic(move || {
+                    if let Some(p) = ui.prepared.get() {
+                        return install_review(p, ui, None);
+                    }
+                    if let Some(plan) = ui.plan.get() {
+                        return store_plan_body(plan, ui);
+                    }
+                    let offer = (!key.is_core() && extensions::get(key.default_id()).is_none())
+                        .then(|| store::entry(key.default_id()))
+                        .flatten();
+                    if let Some(entry) = offer {
+                        let description = if crate::i18n::catalog::is_zh() {
+                            entry.description_zh
+                        } else {
+                            entry.description_en
+                        };
+                        let id = entry.id;
+                        let target = destination.clone();
+                        return view()
+                            .test_id("provider-unavailable")
+                            .gap_3()
+                            .child(text(entry.name).typo(Type::Title).text_color(color::INK))
+                            .child(text(description).typo(Type::Body).text_color(color::BODY))
+                            .child(
+                                text(copy(
+                                    "Install this optional extension to open the feature.",
+                                    "安装此可选扩展后即可使用该功能。",
+                                ))
+                                .typo(Type::Subhead)
+                                .text_color(color::MUTED),
+                            )
+                            .child(
+                                Btn::primary()
+                                    .label(|| copy("Install and open", "安装并打开").into())
+                                    .busy(move || ui.busy.get())
+                                    .on_press(move || {
+                                        ui.start_store(id.clone(), Some(target.clone()))
+                                    }),
+                            )
+                            .child(
+                                Btn::ghost()
+                                    .label(|| copy("Manage extensions", "管理扩展列表").into())
+                                    .disabled(move || ui.busy.get())
+                                    .on_press(|| nav::push(Route::Extensions)),
+                            )
+                            .into_element();
+                    }
+                    let params = destination.params.clone();
+                    view()
+                        .gap_3()
+                        .child(provider_recovery(key))
+                        .child(
+                            Btn::secondary()
+                                .label(|| copy("Try again", "重试").into())
+                                .on_press(move || {
+                                    nav::pop();
+                                    nav::open_semantic_or_recovery(kind, params.clone());
+                                }),
+                        )
+                        .into_element()
+                })),
         )
     }
 
@@ -1497,6 +1955,8 @@ mod enabled {
                     manifest.version,
                     if proposal.is_some() {
                         copy("AI-generated proposal", "AI 生成提案")
+                    } else if ui.plan.get_untracked().is_some() {
+                        copy("Official Store", "官方扩展商店")
                     } else {
                         copy("Imported package", "外来扩展")
                     }
@@ -1509,6 +1969,7 @@ mod enabled {
         let cancel_proposal = proposal.is_some();
         view().gap_4()
             .child(detail_kit::identity(Icon::Chip, manifest.name.clone(), subtitle))
+            .children(ui.plan.get_untracked().map(|plan| text(format!("{} {}/{}", copy("Installation plan", "安装计划"), plan.next + 1, plan.entries.len())).typo(Type::Subhead).text_color(color::MUTED)))
             .child(note(copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")))
             .child(p.replacing_incompatible().then(|| note(copy("This replaces unreadable package code and incompatible archived revisions. Your retained extension data stays. Choose access again; previous grants are not reused.", "这会替换无法读取的扩展代码，并移除不兼容的历史版本。保留扩展数据，请重新选择权限；不会沿用以前的授权。"))))
             .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, None)))
@@ -1533,10 +1994,20 @@ mod enabled {
                 tasks::spawn_app(async move {
                     let result=if let Some(target)=&target {extensions::commit_with_pairs(reviewed,selected,selected_pairs,|tx|assistant::finish_extension_in_transaction(tx,target),assistant::publish_extension_completion).await} else {extensions::commit_pairs(reviewed, selected,selected_pairs).await};
                     match result {
-                        Ok(()) => { ui.prepared.try_set(None); if let Some(target)=target && nav::open().last()==Some(&Route::ExtensionProposal{session_id:target.session_id,proposal_id:target.proposal_id}) {nav::pop();} }
-                        Err(e) => { ui.error.try_set(Some(e)); }
+                        Ok(()) => {
+                            ui.prepared.try_set(None);
+                            ui.busy.try_set(false);
+                            if let Some(target)=target && nav::open().last()==Some(&Route::ExtensionProposal{session_id:target.session_id,proposal_id:target.proposal_id}) {
+                                nav::pop();
+                            } else {
+                                ui.store_committed();
+                            }
+                        }
+                        Err(e) => {
+                            ui.error.try_set(Some(e));
+                            ui.busy.try_set(false);
+                        }
                     }
-                    ui.busy.try_set(false);
                 });
             }))
             .child(Btn::ghost().label(|| copy("Cancel", "取消").into()).disabled(move || ui.busy.get()).on_press(move || if cancel_proposal{nav::pop()}else{ui.cancel()}))
@@ -1558,6 +2029,7 @@ mod enabled {
         let ai_id = id.clone();
         let ai_version = manifest.version.clone();
         let bundled_id = id.clone();
+        let store_id = id.clone();
         let manage_id = id.clone();
         let version_id = id.clone();
         let enabled = ext.enabled;
@@ -1626,6 +2098,17 @@ mod enabled {
                     .child(text(format!("{} · v{version}", copy("Built-in update available", "有内置更新"))).typo(Type::Subhead).text_color(color::MUTED))
                     .child(Btn::tonal().label(|| copy("Review built-in update", "审查内置更新").into()).busy(move || busy.get()).on_press(move || ui.bundled(bundled_id.clone())))
             }))))
+            .child(dynamic(move || {
+                let Some(entry) = store::entry(&store_id) else { return view().into_element(); };
+                let id = store_id.clone();
+                if store::update_available(&id) {
+                    view().gap_2()
+                        .child(text(format!("{} · v{}", copy("Store update available", "有商店更新"), entry.version)).typo(Type::Subhead).text_color(color::MUTED))
+                        .child(Btn::tonal().label(|| copy("Review Store update", "审查商店更新").into()).busy(move || ui.busy.get()).on_press(move || ui.start_store(id.clone(), None))).into_element()
+                } else {
+                    Btn::ghost().label(|| copy("Check Store updates", "检查商店更新").into()).busy(move || ui.busy.get()).on_press(move || ui.refresh_store()).into_element()
+                }
+            }))
             .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, Some(pinned))))
             .children((!current_kind_rows.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), current_kind_rows)))
             .children(manifest.owner_defined_kinds.then(|| Btn::secondary()
@@ -1946,6 +2429,9 @@ mod enabled {
                 .child(dynamic(move || {
                     if let Some(p) = ui.prepared.get() {
                         return install_review(p, ui, None);
+                    }
+                    if let Some(plan) = ui.plan.get() {
+                        return store_plan_body(plan, ui);
                     }
                     extensions::get(&id)
                         .map(|e| detail_body(e, ui, export_status))

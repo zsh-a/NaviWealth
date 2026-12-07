@@ -13,6 +13,7 @@ fn reply(text: &str) -> Value {
 }
 
 fn seeded(dir: &Path) -> rusqlite::Connection {
+    install_optional_fixtures(dir, &[OptionalFixture::Events]);
     let db = prepared_db(dir);
     let day = today();
     let at = |hour| {

@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildNativeExtension, nativeExports } from "./build-native-extension.mjs";
+import { writeOfflineCatalog } from "./build-extension-store.mjs";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = join(repo, "extensions");
 const destination = join(repo, "crates/navi-extensions/examples");
@@ -33,6 +34,8 @@ function main(args) {
   for (const [name, expected] of installers) {
     writeInstaller(name, expected, check);
   }
+
+  writeOfflineCatalog(check);
 
   if (check && requested.length === 0) {
     for (const file of readdirSync(destination).filter((file) => file.endsWith(".nwx"))) {

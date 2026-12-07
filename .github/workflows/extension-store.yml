@@ -1,0 +1,69 @@
+name: extension store
+
+# Optional extensions ship on their own channel. The signed catalog points to
+# immutable assets published first, leaving cached older catalogs usable.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: extension-store-publish
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/nsh-checks.yml
+
+  publish:
+    name: Sign and publish the official Store
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      STORE_TAG: extension-store
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify independent Store artifacts
+        run: |
+          node --test tool/tests/build-extension-store.test.mjs
+          node tool/build-extension-store.mjs --check
+      - name: Prepare signed catalog and immutable packages
+        env:
+          EXTENSION_STORE_SIGNING_KEY: ${{ secrets.EXTENSION_STORE_SIGNING_KEY }}
+          EXTENSION_STORE_PUBLIC_KEY: ${{ vars.EXTENSION_STORE_PUBLIC_KEY }}
+        run: node tool/build-extension-store.mjs --publish-dir "$RUNNER_TEMP/extension-store"
+      - name: Publish package assets before replacing the catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/extension-store"
+          if ! gh release view "$STORE_TAG" >/dev/null 2>&1; then
+            gh release create "$STORE_TAG" --target "$GITHUB_SHA" \
+              --title "NaviWealth Extension Store" --prerelease --latest=false
+          fi
+          gh release view "$STORE_TAG" --json assets --jq '[.assets[].name]' > "$RUNNER_TEMP/extension-store-assets.json"
+          node --input-type=module - "$out" "$RUNNER_TEMP/extension-store-assets.json" <<'JS' > "$RUNNER_TEMP/extension-store-upload.txt"
+          import { readFileSync, readdirSync } from "node:fs";
+          import { missingAssets } from "./tool/build-extension-store.mjs";
+          const [out, existing] = process.argv.slice(2);
+          const packages = readdirSync(out).filter((name) => name.endsWith(".nwx"));
+          for (const name of missingAssets(packages, JSON.parse(readFileSync(existing, "utf8")))) {
+            console.log(name);
+          }
+          JS
+          while IFS= read -r asset; do
+            gh release upload "$STORE_TAG" "$out/$asset"
+          done < "$RUNNER_TEMP/extension-store-upload.txt"
+          gh release upload "$STORE_TAG" "$out/catalog.json" --clobber
+          gh release edit "$STORE_TAG" --prerelease --latest=false \
+            --notes "Official signed optional extension catalog from commit ${GITHUB_SHA::12}. Not an app release."

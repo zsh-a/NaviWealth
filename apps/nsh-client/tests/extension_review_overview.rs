@@ -28,6 +28,7 @@ fn day(y: i16, m: i8, d: i8) -> Day {
 }
 
 fn seed(dir: &Path) -> rusqlite::Connection {
+    install_optional_fixtures(dir, &[OptionalFixture::Events]);
     let db = prepared_db(dir);
     let entry = |id: &str, day: Day| Entry {
         id: id.into(),
@@ -768,6 +769,7 @@ fn advanced_seed(dir: &Path) -> rusqlite::Connection {
 fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let db = advanced_seed(dir.path());
     let fixed = TimeZone::UTC
         .to_timestamp(day(2026, 12, 5).0.at(12, 0, 0, 0))
@@ -1143,6 +1145,7 @@ fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), Strin
 #[test]
 fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let fixed = TimeZone::UTC
         .to_timestamp(day(2026, 12, 5).0.at(12, 0, 0, 0))
         .unwrap();

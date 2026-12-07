@@ -268,6 +268,7 @@ fn missing_rate_routes_to_its_pair_and_names_only_excluded_balances_and_open_pos
 #[test]
 fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     seed(dir.path(), false);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let usd = Account::parse("资产/USD:Dollar bank").unwrap();

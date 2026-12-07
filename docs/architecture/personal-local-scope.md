@@ -89,9 +89,11 @@ features. The migration became a reduced rewrite, not a port.
    model-initiated installs, grants or provider selection remain excluded.
    [Product Scope](../product/product-scope.md#extension-platform) defines the
    boundary. It is consistent with the local-only scope:
-   - **No backend.** There is no marketplace, account, sync or remote code
-     source. Packages come from owner-picked files or assistant drafts, and
-     both are treated as untrusted until reviewed.
+   - **No backend.** The first-party Extension Store is a static signed
+     public catalog and package distribution on GitHub Releases, with no
+     account, third-party marketplace, sync, or personal data upload. The
+     owner explicitly downloads a package, and all Store, file and assistant
+     packages go through the same review before execution.
    - **No native binary plugins or shell.** Packages cannot contain native
      executable plugins or access a device shell. Interpreting scripts avoids
      Android's restrictions on executing code from app-writable storage.
