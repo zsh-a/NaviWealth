@@ -3,7 +3,6 @@
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
-use nsh_core::Points;
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {
     app.open_extension_manager()
@@ -132,8 +131,7 @@ fn today_composition_mounts_an_independent_contributor_and_preserves_its_storage
         "today-cards",
     )?;
     app.wait_for("text:Today contribution · 0")?;
-    app.scroll("id:pane-today", Points(450.0))?;
-    app.press_ready("Open contributor settings")?;
+    tab::press(&mut app, "pane-today", "Open contributor settings")?;
     app.wait_for("text:Contributor settings · 0")?;
     app.press_ready("Increment contribution")?;
     app.wait_for("text:Contributor settings · 1")?;
@@ -191,12 +189,11 @@ fn installed_native_contribution_reacts_to_own_events() -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.wait_for("text:Supplements today")?;
     app.wait_for("text:0 / 2")?;
-    app.scroll("id:pane-today", Points(500.0))?;
-    app.press_ready("text:Vitamin D")?;
+    tab::press(&mut app, "pane-today", "text:Vitamin D")?;
     app.wait_for("text:1 / 2")?;
     app.press_ready("text:咖啡 +1 杯")?;
     app.wait_for("text:1 / 2")?;
-    app.press_ready("text:Fish oil")?;
+    tab::press(&mut app, "pane-today", "text:Fish oil")?;
     app.wait_for("text:2 / 2")?;
     app.press_ready("label:Assets")?;
     app.press_ready("label:Today")?;

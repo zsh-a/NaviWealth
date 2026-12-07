@@ -15,7 +15,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 }
 fn holding(app: &mut Headless, name: &str) -> Result<(), String> {
     app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
-    app.press_ready(name)?;
+    tab::press(app, "pane-assets", name)?;
     app.wait_for("text:持仓详情")
 }
 

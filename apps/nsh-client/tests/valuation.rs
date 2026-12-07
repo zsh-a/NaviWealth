@@ -37,7 +37,7 @@ fn opening(
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.press_ready(&selector)
+    tab::press(app, "pane-assets", &selector)
 }
 
 fn period(app: &mut Headless, option: &str) -> Result<(), String> {

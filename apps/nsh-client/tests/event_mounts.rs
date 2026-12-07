@@ -3,7 +3,6 @@
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
-use nsh_core::geometry::Points;
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
     app.press_ready(selector)
@@ -25,10 +24,9 @@ fn immediate_scale_picker_does_not_cover_its_choices_with_the_previous_undo() ->
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
-    app.scroll("text:今日摄入", Points(360.0))?;
-    app.press_ready("text:咖啡 +1 杯")?;
+    tab::press(&mut app, "pane-today", "text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
-    app.press_ready("text:头疼")?;
+    tab::press(&mut app, "pane-today", "text:头疼")?;
     app.wait_for("task-sheet >> text:3")?;
     app.wait_for("task-sheet >> text:Undo")?;
     app.press_ready("task-sheet >> text:3")?;
@@ -53,8 +51,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:咖啡 +1 杯")?;
-    app.scroll("text:今日摄入", Points(360.0))?;
-    app.press_ready("text:咖啡 +1 杯")?;
+    tab::press(&mut app, "pane-today", "text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
     app.wait_for("text:咖啡")?;
     event_records(&mut app)?;
@@ -102,14 +99,12 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     // The same record contributes to the current review, not the preceding week.
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
-    app.scroll("id:extension-action-open-events", Points(500.0))?;
-    action(&mut app, "open-events")?;
+    review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:咖啡")?;
     app.wait_for("text:1 杯")?;
     app.press_ready("label:Back")?;
     ready(&mut app, "label:期间: 上周")?;
-    app.scroll("id:extension-action-open-events", Points(500.0))?;
-    action(&mut app, "open-events")?;
+    review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:0 杯")?;
     assert!(!app.shows("text:1 杯"));
     drop(app);
@@ -199,8 +194,7 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     app.wait_for("text:250 ml")?;
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
-    app.scroll("id:extension-action-open-events", Points(500.0))?;
-    action(&mut app, "open-events")?;
+    review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:查看 · Water intake · 通用事件")?;
     app.press_ready("text:查看 · Water intake · 通用事件")?;
     app.wait_for("text:Water intake")?;
@@ -305,8 +299,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     let verify = |app: &mut Headless| -> Result<(), String> {
         app.press_ready("label:Review")?;
         app.wait_for("text:/.*头疼 2 days.*/")?;
-        app.scroll("id:extension-action-open-events", Points(500.0))?;
-        action(app, "open-events")?;
+        review::press(app, "id:extension-action-open-events")?;
         ready(app, "text:/^(已选|查看) · 头疼 · 通用事件$/")?;
         app.wait_for("text:已选 · 头疼 · 通用事件")?;
         action(app, "open-event-association")?;
