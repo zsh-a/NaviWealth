@@ -12,7 +12,7 @@ description = "Bounded pi-rust agent execution with host-owned tools and persist
 rpi-agent = { git = "https://github.com/bigfish1913/pi-rust", rev = "6d697126b4149fd1fd69d4c741c6103b37ddc615" }
 rpi-ai = { git = "https://github.com/bigfish1913/pi-rust", rev = "6d697126b4149fd1fd69d4c741c6103b37ddc615", features = ["providers"] }
 async-trait = "0.1"
-base64 = "0.22"
+base64 = "0.23"
 futures = "0.3"
 jsonschema = { version = "0.64", default-features = false }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
