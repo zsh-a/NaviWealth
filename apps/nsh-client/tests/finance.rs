@@ -78,6 +78,7 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     seed_expense(dir.path(), true);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Employer")?;
+    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
     app.press_ready("text:Employer")?;
     app.press_ready("text:Edit")?;
     app.wait_for("label:Amount")?;

@@ -45,7 +45,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
         nsh_core::Points(640.0),
     ))?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
-    app.scroll("text:今日记录", nsh_core::geometry::Points(260.0))?;
+    app.scroll("id:pane-today", nsh_core::geometry::Points(900.0))?;
     app.press_ready("Rice")?;
     app.wait_for("task-sheet >> text:/^Breakfast · /")?;
     app.press_ready("task-sheet >> text:Edit")?;
@@ -53,6 +53,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
     app.press_ready("text:Dinner")?;
     app.press_ready("text:/^Save meal/")?;
     app.wait_for("text:1 餐饮食记录")?;
+    app.wait_for_gone("Edit meal", GONE)?;
     app.press_ready("Rice")?;
     app.wait_for("task-sheet >> text:/^Dinner · /")?;
     assert_eq!(stored_meals(dir.path())[0]["slot"], "dinner");
