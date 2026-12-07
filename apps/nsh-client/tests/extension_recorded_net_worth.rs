@@ -8,13 +8,10 @@ use navi_finance::{
     holdings::{self, Kind, Quote, Security, Trade, store},
     journal, repository, valuation,
 };
-use nsh_core::geometry::Points;
 
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", Points(500.0))?;
-    app.press_ready("text:Extensions")
+    app.open_extension_manager()
 }
 
 fn provider(app: &mut Headless) -> Result<(), String> {

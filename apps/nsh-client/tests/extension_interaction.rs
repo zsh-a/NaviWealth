@@ -23,9 +23,7 @@ fn buttons_in_sample_previews_are_inert_and_live_actions_update_their_view() -> 
         )]
     });
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("id:extension-action-add")?;

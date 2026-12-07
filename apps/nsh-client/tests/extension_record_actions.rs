@@ -78,9 +78,7 @@ fn pushed_extension_page_uses_native_health_and_meal_actions() -> Result<(), Str
             ImageData::new(bytes.clone()),
         )]
     });
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

@@ -11,9 +11,7 @@ use navi_finance::{
 
 fn manager(app: &mut Headless, id: &str, name: &str) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.wait_for(&format!("id:extension-{id}"))?;
     app.press_ready(&format!("text:{name}"))?;
     app.wait_for("text:Open extension page")

@@ -401,9 +401,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:¥246.00", GONE)?;
     // On again, but without reading transactions: it has nothing to show.
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("id:extension-subs >> text:On")?;
     app.press_ready("text:订阅追踪")?;
     app.wait_for("text:Permissions")?;
@@ -477,9 +475,7 @@ fn generate_reading(app: &mut Headless) -> Result<(), String> {
 }
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     Ok(())
 }
 

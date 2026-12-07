@@ -18,9 +18,7 @@ fn pick(app: &mut Headless, bytes: &[u8]) {
 }
 fn extensions(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     Ok(())
 }
 fn private(db: &rusqlite::Connection, id: &str) -> Value {

@@ -15,9 +15,7 @@ fn install(app: &mut Headless, id: &str, name: &str, bytes: &[u8]) -> Result<(),
         )]
     });
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
@@ -247,9 +245,7 @@ fn transient_state_is_staged_and_scoped_to_the_mounted_page() -> Result<(), Stri
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("text:State probe")?;
     app.press_ready("Open extension page")?;
     app.wait_for("Step 0 / none")?;
@@ -373,9 +369,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("text:记录总览")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
@@ -385,9 +379,7 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.wait_for("text:/^允许读取记录后/")?;
     assert!(!app.shows("Ledger item 09"));
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("text:记录总览")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {

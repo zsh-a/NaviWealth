@@ -141,9 +141,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
 
 fn manage_kinds(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("text:通用事件")?;
     app.press_ready("text:Manage event kinds")?;
     app.wait_for("text:Event kinds")?;

@@ -37,6 +37,7 @@ pub trait FlowActions {
     fn press_ready(&mut self, selector: &str) -> Result<(), String>;
     fn type_ready(&mut self, selector: &str, value: &str) -> Result<(), String>;
     fn clear_ready(&mut self, selector: &str) -> Result<(), String>;
+    fn open_extension_manager(&mut self) -> Result<(), String>;
 }
 
 impl FlowActions for Headless {
@@ -65,6 +66,13 @@ impl FlowActions for Headless {
                 .is_ok_and(|value| value.is_some())
         })?;
         self.clear(selector)
+    }
+
+    fn open_extension_manager(&mut self) -> Result<(), String> {
+        self.press_ready("label:Settings")?;
+        self.wait_for("text:Connections")?;
+        self.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+        self.press_ready("text:Extensions")
     }
 }
 

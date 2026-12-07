@@ -32,9 +32,7 @@ fn setup(app: &mut Headless) -> Result<(), String> {
             ImageData::new(navi_extensions::examples::REVIEW_NOTE_AI.to_vec()),
         )]
     });
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
@@ -172,9 +170,7 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
             ImageData::new(package.clone()),
         )]
     });
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

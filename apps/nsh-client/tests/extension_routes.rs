@@ -43,9 +43,7 @@ fn install(app: &mut Headless) -> Result<(), String> {
             ImageData::new(body.clone()),
         )]
     });
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
@@ -116,9 +114,7 @@ fn declared_pages_open_from_root_and_tab_back_restores_exact_parent_and_depth_is
     app.wait_for("text:Local count 2")?;
     assert!(!app.shows("text:Declared detail"));
     // Resetting an alternative selects the actual bundled Review provider.
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("text:Route fixture")?;
     app.press_ready("Use built-in provider")?;
     for _ in 0..3 {

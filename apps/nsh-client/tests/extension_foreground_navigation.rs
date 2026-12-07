@@ -32,9 +32,7 @@ fn navigation_events_are_occurrences_and_restart_only_delivers_the_new_foregroun
             ImageData::new(package.clone()),
         )]
     });
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("text:/^Receive foreground activity notifications/")?;

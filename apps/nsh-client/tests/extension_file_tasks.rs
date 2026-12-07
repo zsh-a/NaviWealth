@@ -46,9 +46,7 @@ fn explicit_pick_rejects_invalid_files_and_waits_for_current_foreground() -> Res
             ImageData::new(navi_extensions::examples::FILE_NOTE_IMPORT.to_vec()),
         )]
     });
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

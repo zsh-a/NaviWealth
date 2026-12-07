@@ -5,9 +5,7 @@ use common::*;
 use nsh_core::{AccessibilityRole, Points, Size};
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", Points(500.0))?;
-    app.press_ready("text:Extensions")
+    app.open_extension_manager()
 }
 
 fn pick_package(app: &mut Headless, id: &str, name: &str, views: Vec<Value>) -> Result<(), String> {

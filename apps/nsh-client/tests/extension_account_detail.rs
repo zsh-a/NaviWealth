@@ -7,13 +7,10 @@ use navi_finance::{
     journal,
     repository::{self, BalanceCheck},
 };
-use nsh_core::geometry::Points;
 
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", Points(500.0))?;
-    app.press_ready("text:Extensions")
+    app.open_extension_manager()
 }
 
 fn choose_asset(app: &mut Headless) -> Result<(), String> {

@@ -162,10 +162,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.wait_for("text:Connections")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")
+    app.open_extension_manager()
 }
 
 #[test]

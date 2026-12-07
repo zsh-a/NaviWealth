@@ -133,9 +133,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     assert_eq!(model.requests().len(), 1);
     // Revising a package from its detail opens unsent input in the same
     // conversation; publishing facts is a newly requested, opt-in grant.
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("text:Supplements")?;
     app.press_ready("text:Edit with AI")?;
     let input = app

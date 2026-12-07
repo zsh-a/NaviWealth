@@ -11,9 +11,7 @@ fn press_ready(app: &mut Headless, selector: &str) -> Result<(), String> {
 
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.wait_for("id:extension-private-fixture")?;
     app.press_ready("text:Private fixture")?;
     app.wait_for("Open extension page")
@@ -82,9 +80,7 @@ fn private_crud_is_atomic_indexed_and_refreshes_each_mounted_view() -> Result<()
         )]
     });
     app.press_ready("label:Today")?;
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

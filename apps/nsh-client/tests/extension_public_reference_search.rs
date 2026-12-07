@@ -57,9 +57,7 @@ fn generated_public_search_discloses_exact_query_and_returns_inert_leads() -> Re
             ImageData::new(navi_extensions::examples::PUBLIC_REFERENCE_SEARCH.to_vec()),
         )]
     });
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

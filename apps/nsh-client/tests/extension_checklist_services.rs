@@ -52,9 +52,7 @@ fn paired(db: &Connection) -> bool {
 fn generated_checklist_services_require_both_grants_and_return_live_counts() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     install(
         &mut app,
         "daily-checklist.nwx",

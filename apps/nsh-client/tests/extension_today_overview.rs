@@ -15,9 +15,7 @@ const TODAY_GRANT: &str = "text:/^Read Today overview/";
 const RECORDS_GRANT: &str = "text:/^Read saved records and draft summaries/";
 
 fn manager(app: &mut Headless) -> Result<(), String> {
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")
+    app.open_extension_manager()
 }
 fn import(app: &mut Headless, id: &str, title: &str, bytes: Vec<u8>) -> Result<(), String> {
     app.on_pick(move |_| {
@@ -344,6 +342,7 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     app.press_ready("label:Back")?;
     app.wait_for("text:CNY 74.04")?;
     ready(&mut app, "settings")?;
+    app.wait_for("text:Connections")?;
     app.scroll("text:Connections", Points(500.0))?;
     app.press_ready("text:Extensions")?;
     app.press_ready("text:今日总览")?;

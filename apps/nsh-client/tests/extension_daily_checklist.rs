@@ -42,9 +42,7 @@ fn generated_daily_checklist_adds_completes_renames_and_deletes_private_items() 
             ImageData::new(navi_extensions::examples::DAILY_CHECKLIST.to_vec()),
         )]
     });
-    app.press_ready("label:Settings")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Extensions")?;
+    app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
