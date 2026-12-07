@@ -909,7 +909,17 @@ material groups, sticky day timelines, compact trend previews and allocation
 ribbons. The first-party packages adopt these nodes; native confirmation sheets
 remain independently mounted. Android x86_64 emulator evidence covers all four
 pages, calendar-to-exact-day navigation, asset trend period switching and
-Review period switching. Physical-device acceptance is unchanged.
+Review period switching. The material pass restores the iris light opacity,
+continuous Assets/Review glass panels, neutral shaded trend, glass controls
+and local Android backdrop blur. The first all-panel-blur build reproduced an
+input-dispatch ANR while scrolling Settings at 1280×2856 / 480 dpi. The
+accepted emulator candidate composes translucent in-flow glass over the
+smooth light field and reserves live blur for floating/overlapping surfaces.
+Repeating four-tab switching and scrolling, including Settings, recorded no
+new ANR; light-mode `gfxinfo` reported 346 frames, 252 missed deadlines,
+median 65 ms and p95 97 ms. All four dark pages rendered and Review scrolled
+without a new ANR. These are SwiftShader emulator observations, not a
+physical-device frame-pacing acceptance. Physical-device acceptance is unchanged.
 
 | Area | Implemented |
 |---|---|

@@ -235,7 +235,9 @@ pub(super) fn dock(sheets: Sheets) -> impl IntoElement {
                                 .p(px(PAD))
                                 .rounded_full()
                                 .style_with(|s| material::glass(s, Glass::Dock))
-                                .style_when(covered, |s| s.bg(color::GLASS).backdrop_filter_none())
+                                .style_when(covered, |s| {
+                                    s.bg_gradient_none().bg(color::GLASS).backdrop_filter_none()
+                                })
                                 .child(lens(targets, pressed, lens_tab))
                                 .children(Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
                                     tab_item(*tab_of, target, pressed, lens_tab)
@@ -254,7 +256,9 @@ pub(super) fn dock(sheets: Sheets) -> impl IntoElement {
                                 .side(BAR)
                                 .on_press(|| nav::push(crate::nav::Route::Assistant))
                                 .style_when(covered, |s| {
-                                    s.bg(color::SURFACE).backdrop_filter_none()
+                                    s.bg_gradient_none()
+                                        .bg(color::SURFACE)
+                                        .backdrop_filter_none()
                                 }),
                         )
                         .child(when(has_activity, || {
@@ -323,9 +327,14 @@ fn lens(
         .top(px(PAD))
         .bottom(px(PAD))
         .rounded_full()
-        .bg(color::ACCENT_SOFT)
+        .bg(color::SURFACE.opacity(0.72))
         .border(px(0.75))
-        .border_color(AdaptiveColor::TRANSPARENT)
+        .border_color(color::GLASS_EDGE)
+        .shadow(shadow::GLASS_CONTROL)
+        .dark(|s| {
+            s.bg(color::ACCENT_SOFT.opacity(0.85))
+                .shadow(shadow::GLASS_CONTROL_DARK)
+        })
         .transition_colors()
         .duration(motion::FAST)
         .style_when(lifted, |s| {

@@ -9,7 +9,9 @@ use nsh_base::button;
 use nsh_core::prelude::*;
 
 use super::{action_target, controls::Mount, invoke_action, render_inner};
-use crate::ui::{Btn, Icon, Type, Typo, color, icon, radius, space, surface, toolbar::ToolbarIcon};
+use crate::ui::{
+    Btn, Icon, Type, Typo, color, icon, material, radius, space, surface, toolbar::ToolbarIcon,
+};
 
 fn glyph(icon: ActionIcon) -> Icon {
     match icon {
@@ -103,8 +105,14 @@ pub(super) fn row(children: &[Node], mount: Option<&Mount>) -> AnyElement {
         .into_element()
 }
 
-pub(super) fn section(title: Option<&str>, children: &[Node], mount: Option<&Mount>) -> AnyElement {
-    surface::section()
+fn section_content(
+    title: Option<&str>,
+    children: &[Node],
+    mount: Option<&Mount>,
+    divider: bool,
+) -> AnyElement {
+    let plane = if divider { surface::section() } else { view() };
+    plane
         .gap_2()
         .children(title.map(|title| {
             text(title.to_owned())
@@ -116,11 +124,20 @@ pub(super) fn section(title: Option<&str>, children: &[Node], mount: Option<&Mou
         .into_element()
 }
 
+pub(super) fn section(title: Option<&str>, children: &[Node], mount: Option<&Mount>) -> AnyElement {
+    section_content(title, children, mount, true)
+}
+
 pub(super) fn surface_view(children: &[Node], mount: Option<&Mount>) -> AnyElement {
     surface::card()
         .p(px(space::CARD))
         .gap_2()
-        .children(children.iter().map(|node| render_inner(node, mount)))
+        .children(children.iter().enumerate().map(|(index, node)| match node {
+            Node::Section { title, children } if index == 0 => {
+                section_content(title.as_deref(), children, mount, false)
+            }
+            _ => render_inner(node, mount),
+        }))
         .into_element()
 }
 
@@ -237,11 +254,7 @@ pub(super) fn action_row(
                 .flex_shrink_0()
         }))
         .children(glyph_name.map(|name| {
-            view()
-                .size(px(36.0))
-                .flex_shrink_0()
-                .rounded_full()
-                .bg(color::SURFACE_2)
+            material::glass_control(view().size(px(36.0)).flex_shrink_0().rounded_full())
                 .items_center()
                 .justify_center()
                 .child(icon(glyph(name), 18.0, color::INK))
@@ -351,8 +364,7 @@ pub(super) fn segments(
 }
 
 fn day_header(title: &str, subtitle: Option<&str>) -> AnyElement {
-    view()
-        .bg(color::CANVAS)
+    material::page_header(view())
         .py_2()
         .gap_1()
         .child(

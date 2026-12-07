@@ -42,7 +42,7 @@ fn seeded(dir: &Path) {
 
 fn extension_action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
-    app.press_ready(&selector)
+    common::review::press(app, &selector)
 }
 
 fn extension_dialog(app: &mut Headless, selector: &str) -> Result<(), String> {
@@ -386,6 +386,58 @@ fn choose_previous_month(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:期间: 上月")?;
     let (from, to) = month(1);
     app.wait_for(&format!("text:上月 · {from} — {to}"))
+}
+
+#[test]
+fn overview_question_capsules_reflow_and_open_an_unsent_scoped_question() -> Result<(), String> {
+    use nsh_core::geometry::{Points, Size};
+
+    let dir = tempfile::tempdir().unwrap();
+    seeded(dir.path());
+    let network = network(200, reading_reply("Last week you spent "));
+    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network.clone()));
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.press_ready("label:Review")?;
+    choose_previous_month(&mut app)?;
+
+    let first = "id:extension-action-reading-suggestion-0";
+    let second = "id:extension-action-reading-suggestion-1";
+    let third = "id:extension-action-reading-suggestion-2";
+    for selector in [first, second, third] {
+        app.wait_for(selector)?;
+    }
+    app.scroll(first, Points(300.0))?;
+    let a = app.screen().layout(first)?.unwrap();
+    let b = app.screen().layout(second)?.unwrap();
+    let c = app.screen().layout(third)?.unwrap();
+    assert!(!a.clipped && !b.clipped && !c.clipped);
+    assert!(a.bounds.origin.x.0 < b.bounds.origin.x.0);
+    assert_eq!(a.bounds.origin.y, b.bounds.origin.y);
+    assert!(c.bounds.origin.y.0 >= a.bounds.origin.y.0 + a.bounds.size.height.0);
+
+    app.set_environment("large question capsules", |e| e.font_scale = 1.3)?;
+    let a = app.screen().layout(first)?.unwrap();
+    let b = app.screen().layout(second)?.unwrap();
+    assert_eq!(a.bounds.origin.x, b.bounds.origin.x);
+    assert!(b.bounds.origin.y.0 >= a.bounds.origin.y.0 + a.bounds.size.height.0);
+    app.set_environment("normal question capsules", |e| e.font_scale = 1.0)?;
+
+    extension_action(&mut app, "reading-suggestion-1")?;
+    app.wait_for("label:Message")?;
+    let (from, to) = month(1);
+    let (pf, pt) = month(2);
+    let expected = format!(
+        "和上一期比呢？\n\nReview period: {from} to {to} (inclusive); previous comparison: {pf} to {pt}; spending currency: CNY."
+    );
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some(expected.as_str())
+    );
+    assert!(
+        network.requests().is_empty(),
+        "a suggested question stays unsent"
+    );
+    Ok(())
 }
 
 fn weight_reply() -> Value {

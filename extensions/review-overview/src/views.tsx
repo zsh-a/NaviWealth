@@ -223,17 +223,26 @@ function OverviewReading({ status }: { status: NaviExtension.ReviewReadingStatus
           icon="sparkle"
         />
       </section>
-      <section title="问问这一期">
-        {QUESTIONS.map((question, index) => (
-          <action-button
-            label={question}
-            variant="ghost"
-            action={`reading-suggestion-${index}`}
-            payload={{ question }}
-          />
-        ))}
-      </section>
     </surface>
+  );
+}
+
+function QuestionCapsules(): JSX.Element {
+  return (
+    <stack>
+      {[QUESTIONS.slice(0, 2), QUESTIONS.slice(2)].map((questions, rowIndex) => (
+        <row>
+          {questions.map((question, index) => (
+            <action-button
+              label={question}
+              variant="tonal"
+              action={`reading-suggestion-${rowIndex * 2 + index}`}
+              payload={{ question }}
+            />
+          ))}
+        </row>
+      ))}
+    </stack>
   );
 }
 
@@ -250,7 +259,8 @@ export function ReviewOverview({
     stage.period,
     stage.figures,
     <OverviewReading status={reading.status} />,
-    stage.topics,
+    <QuestionCapsules />,
+    <surface>{stage.topics}</surface>,
     stage.controls,
   ];
   return isTab ? <page title="回顾">{content}</page> : <stack>{content}</stack>;

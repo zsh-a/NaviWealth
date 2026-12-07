@@ -4,7 +4,7 @@
 mod common;
 use common::*;
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.press_ready(selector)
+    common::review::press(app, selector)
 }
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     ready(app, &format!("id:extension-action-{id}"))
@@ -39,7 +39,6 @@ fn weekly_intake_uses_logged_days_and_past_weeks_stay_empty() -> Result<(), Stri
 fn first_use_review_never_displays_zero_intake() -> Result<(), String> {
     let (mut app, _) = start(vec![], None);
     current_week(&mut app)?;
-    app.scroll("text:本期解读", nsh_core::geometry::Points(240.0))?;
     action(&mut app, "open-body")?;
     app.wait_for("text:本期没有饮食或体重记录。")?;
     assert!(!app.shows("text:0 kcal/日"));

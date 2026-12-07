@@ -297,27 +297,6 @@ export default defineContracts([
                       },
                       variant: "ghost",
                     },
-                    {
-                      type: "row",
-                      children: [
-                        {
-                          type: "figure",
-                          label: "资产合计",
-                          value: "CNY 1.00",
-                          scale: "tile",
-                        },
-                        {
-                          type: "figure",
-                          label: "负债合计",
-                          value: "CNY 0.00",
-                          scale: "tile",
-                        },
-                      ],
-                    },
-                    {
-                      type: "text",
-                      text: "没有报价的持仓按成本估值，明细标明估值依据。",
-                    },
                   ],
                 },
                 {
@@ -363,104 +342,135 @@ export default defineContracts([
                   ],
                 },
                 {
-                  type: "section",
-                  title: "账户",
+                  type: "stack",
                   children: [
                     {
-                      type: "stack",
+                      type: "row",
                       children: [
                         {
-                          type: "list",
-                          items: [
-                            {
-                              title: "账户合计",
-                              value: "—",
-                            },
-                          ],
+                          type: "figure",
+                          label: "资产合计",
+                          value: "CNY 1.00",
+                          scale: "tile",
+                        },
+                        {
+                          type: "figure",
+                          label: "负债合计",
+                          value: "CNY 0.00",
+                          scale: "tile",
                         },
                       ],
                     },
                     {
                       type: "text",
-                      text: "暂无账户。",
+                      text: "没有报价的持仓按成本估值，明细标明估值依据。",
                     },
                   ],
                 },
                 {
-                  type: "section",
-                  title: "持仓",
+                  type: "surface",
                   children: [
                     {
-                      type: "stack",
+                      type: "section",
+                      title: "账户",
                       children: [
                         {
-                          type: "list",
-                          items: [
+                          type: "stack",
+                          children: [
                             {
-                              title: "持仓合计",
-                              value: "CNY 1.00",
+                              type: "list",
+                              items: [
+                                {
+                                  title: "账户合计",
+                                  value: "—",
+                                },
+                              ],
                             },
                           ],
                         },
-                      ],
-                    },
-                    {
-                      type: "stack",
-                      children: [
-                        {
-                          type: "list",
-                          items: [
-                            {
-                              title: "未实现盈亏",
-                              value: "CNY 0.00",
-                            },
-                          ],
-                        },
-                      ],
-                    },
-                    {
-                      type: "action-row",
-                      label: "基金",
-                      action: "holding-0",
-                      payload: {
-                        id: "fund",
-                      },
-                      subtitle: "报价 2026-12-04 · tencent · 未实现盈亏 CNY 0.00",
-                      value: "CNY 1.00",
-                      icon: "holding",
-                    },
-                    {
-                      type: "stack",
-                      children: [
                         {
                           type: "text",
-                          text: "第 1–1 个 / 共 1 个持仓",
+                          text: "暂无账户。",
                         },
                       ],
                     },
-                  ],
-                },
-                {
-                  type: "section",
-                  title: "负债",
-                  children: [
                     {
-                      type: "stack",
+                      type: "section",
+                      title: "持仓",
                       children: [
                         {
-                          type: "list",
-                          items: [
+                          type: "stack",
+                          children: [
                             {
-                              title: "负债合计",
-                              value: "—",
+                              type: "list",
+                              items: [
+                                {
+                                  title: "持仓合计",
+                                  value: "CNY 1.00",
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                        {
+                          type: "stack",
+                          children: [
+                            {
+                              type: "list",
+                              items: [
+                                {
+                                  title: "未实现盈亏",
+                                  value: "CNY 0.00",
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                        {
+                          type: "action-row",
+                          label: "基金",
+                          action: "holding-0",
+                          payload: {
+                            id: "fund",
+                          },
+                          subtitle: "报价 2026-12-04 · tencent · 未实现盈亏 CNY 0.00",
+                          value: "CNY 1.00",
+                          icon: "holding",
+                        },
+                        {
+                          type: "stack",
+                          children: [
+                            {
+                              type: "text",
+                              text: "第 1–1 个 / 共 1 个持仓",
                             },
                           ],
                         },
                       ],
                     },
                     {
-                      type: "text",
-                      text: "暂无负债。",
+                      type: "section",
+                      title: "负债",
+                      children: [
+                        {
+                          type: "stack",
+                          children: [
+                            {
+                              type: "list",
+                              items: [
+                                {
+                                  title: "负债合计",
+                                  value: "—",
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                        {
+                          type: "text",
+                          text: "暂无负债。",
+                        },
+                      ],
                     },
                   ],
                 },

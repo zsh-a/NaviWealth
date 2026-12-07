@@ -660,13 +660,18 @@ export default defineContracts([
                       ],
                       title: "本期解读",
                     },
+                  ],
+                },
+                {
+                  type: "stack",
+                  children: [
                     {
-                      type: "section",
+                      type: "row",
                       children: [
                         {
                           type: "action-button",
                           label: "钱都花在哪了？",
-                          variant: "ghost",
+                          variant: "tonal",
                           action: "reading-suggestion-0",
                           payload: {
                             question: "钱都花在哪了？",
@@ -675,61 +680,70 @@ export default defineContracts([
                         {
                           type: "action-button",
                           label: "和上一期比呢？",
-                          variant: "ghost",
+                          variant: "tonal",
                           action: "reading-suggestion-1",
                           payload: {
                             question: "和上一期比呢？",
                           },
                         },
+                      ],
+                    },
+                    {
+                      type: "row",
+                      children: [
                         {
                           type: "action-button",
                           label: "体重有什么变化？",
-                          variant: "ghost",
+                          variant: "tonal",
                           action: "reading-suggestion-2",
                           payload: {
                             question: "体重有什么变化？",
                           },
                         },
                       ],
-                      title: "问问这一期",
                     },
                   ],
                 },
                 {
-                  type: "section",
+                  type: "surface",
                   children: [
                     {
-                      type: "action-row",
-                      label: "查看财务详情",
-                      subtitle: "收入 CNY 5,000.00 · 前期支出 CNY 1,000.00",
-                      action: "open-finance",
-                      icon: "transaction",
-                    },
-                    {
-                      type: "action-row",
-                      label: "查看身体详情",
-                      subtitle: "1500 kcal/日 · 平均睡眠 7 小时 0 分",
-                      action: "open-body",
-                      icon: "weight",
-                    },
-                    {
-                      type: "action-row",
-                      label: "查看事件详情",
-                      subtitle: "散步 2 天",
-                      value: "1 种",
-                      action: "open-events",
-                      icon: "event",
-                    },
-                    {
-                      type: "action-row",
-                      label: "查看与编辑笔记",
-                      subtitle: "晚饭后散步十分钟。",
-                      value: "1 条",
-                      action: "open-notes",
-                      icon: "edit",
+                      type: "section",
+                      children: [
+                        {
+                          type: "action-row",
+                          label: "查看财务详情",
+                          subtitle: "收入 CNY 5,000.00 · 前期支出 CNY 1,000.00",
+                          action: "open-finance",
+                          icon: "transaction",
+                        },
+                        {
+                          type: "action-row",
+                          label: "查看身体详情",
+                          subtitle: "1500 kcal/日 · 平均睡眠 7 小时 0 分",
+                          action: "open-body",
+                          icon: "weight",
+                        },
+                        {
+                          type: "action-row",
+                          label: "查看事件详情",
+                          subtitle: "散步 2 天",
+                          value: "1 种",
+                          action: "open-events",
+                          icon: "event",
+                        },
+                        {
+                          type: "action-row",
+                          label: "查看与编辑笔记",
+                          subtitle: "晚饭后散步十分钟。",
+                          value: "1 条",
+                          action: "open-notes",
+                          icon: "edit",
+                        },
+                      ],
+                      title: "分项回顾",
                     },
                   ],
-                  title: "分项回顾",
                 },
                 {
                   type: "section",

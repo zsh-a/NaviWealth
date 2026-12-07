@@ -39,6 +39,15 @@ export function ToolButton({
   return <action-row label={label} action={`tool-${tool}`} payload={{ tool }} />;
 }
 
+function knownBalance(data: Portfolio): boolean {
+  return (
+    data.has_values &&
+    [data.cash_subtotal, data.holdings_subtotal, data.debt_subtotal].some(
+      (subtotal) => subtotal.minor !== null,
+    )
+  );
+}
+
 function PortfolioTotals({
   data,
   history,
@@ -51,18 +60,7 @@ function PortfolioTotals({
   canHistory: boolean;
 }): JSX.Element {
   const partial = data.missing_currencies.length > 0;
-  const known =
-    data.has_values &&
-    [data.cash_subtotal, data.holdings_subtotal, data.debt_subtotal].some(
-      (subtotal) => subtotal.minor !== null,
-    );
-  const assetsKnown =
-    data.cash_subtotal.minor !== null ||
-    data.holdings_subtotal.minor !== null ||
-    (data.cash_subtotal.missing_currencies.length === 0 &&
-      data.holdings_subtotal.missing_currencies.length === 0);
-  const debtKnown =
-    data.debt_subtotal.minor !== null || data.debt_subtotal.missing_currencies.length === 0;
+  const known = knownBalance(data);
   return (
     <section>
       <figure
@@ -100,6 +98,22 @@ function PortfolioTotals({
         payload={{ tool: "asset-history" }}
         variant="ghost"
       />
+    </section>
+  );
+}
+
+function PortfolioBalance({ data }: { data: Portfolio }): JSX.Element {
+  const partial = data.missing_currencies.length > 0;
+  const known = knownBalance(data);
+  const assetsKnown =
+    data.cash_subtotal.minor !== null ||
+    data.holdings_subtotal.minor !== null ||
+    (data.cash_subtotal.missing_currencies.length === 0 &&
+      data.holdings_subtotal.missing_currencies.length === 0);
+  const debtKnown =
+    data.debt_subtotal.minor !== null || data.debt_subtotal.missing_currencies.length === 0;
+  return (
+    <stack>
       <row>
         <figure
           label={partial ? "可折算资产合计" : "资产合计"}
@@ -113,7 +127,7 @@ function PortfolioTotals({
         />
       </row>
       {data.holdings.total > 0 && <text text="没有报价的持仓按成本估值，明细标明估值依据。" />}
-    </section>
+    </stack>
   );
 }
 
@@ -263,40 +277,43 @@ export function PortfolioPage({
       )}
       <PortfolioTotals data={data} history={history} period={period} canHistory={canHistory} />
       {AllocationOverview({ allocation: data.allocation, dimension })}
-      <section title="账户">
-        <Subtotal title="账户合计" value={data.cash_subtotal} />
-        {data.accounts.total === 0 ? (
-          <text text="暂无账户。" />
-        ) : (
-          [
-            data.accounts.items.map((row, i) => <AccountRow row={row} index={i} />),
-            <Pager page={data.accounts} kind="accounts" />,
-          ]
-        )}
-      </section>
-      <section title="持仓">
-        <Subtotal title="持仓合计" value={data.holdings_subtotal} />
-        {data.holdings.total === 0 ? (
-          <text text="暂无持仓。" />
-        ) : (
-          [
-            <Unrealized data={data} />,
-            data.holdings.items.map((row, i) => <HoldingRow row={row} index={i} />),
-            <Pager page={data.holdings} kind="holdings" />,
-          ]
-        )}
-      </section>
-      <section title="负债">
-        <Subtotal title="负债合计" value={data.debt_subtotal} />
-        {data.debts.total === 0 ? (
-          <text text="暂无负债。" />
-        ) : (
-          [
-            data.debts.items.map((row, i) => <AccountRow row={row} index={i} />),
-            <Pager page={data.debts} kind="debts" />,
-          ]
-        )}
-      </section>
+      <PortfolioBalance data={data} />
+      <surface>
+        <section title="账户">
+          <Subtotal title="账户合计" value={data.cash_subtotal} />
+          {data.accounts.total === 0 ? (
+            <text text="暂无账户。" />
+          ) : (
+            [
+              data.accounts.items.map((row, i) => <AccountRow row={row} index={i} />),
+              <Pager page={data.accounts} kind="accounts" />,
+            ]
+          )}
+        </section>
+        <section title="持仓">
+          <Subtotal title="持仓合计" value={data.holdings_subtotal} />
+          {data.holdings.total === 0 ? (
+            <text text="暂无持仓。" />
+          ) : (
+            [
+              <Unrealized data={data} />,
+              data.holdings.items.map((row, i) => <HoldingRow row={row} index={i} />),
+              <Pager page={data.holdings} kind="holdings" />,
+            ]
+          )}
+        </section>
+        <section title="负债">
+          <Subtotal title="负债合计" value={data.debt_subtotal} />
+          {data.debts.total === 0 ? (
+            <text text="暂无负债。" />
+          ) : (
+            [
+              data.debts.items.map((row, i) => <AccountRow row={row} index={i} />),
+              <Pager page={data.debts} kind="debts" />,
+            ]
+          )}
+        </section>
+      </surface>
       <section title="资产维护">
         {!tab && <ToolButton tool="new-entry" label="新增记录" />}
         {!tab && <ToolButton tool="statement-import" label="导入账单" />}

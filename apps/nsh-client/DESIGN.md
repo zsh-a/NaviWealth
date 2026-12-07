@@ -447,7 +447,7 @@ chosen or system appearance.
 | `LINE_STRONG` | `#CDCDD2` | `#2F3237` |
 | `INK` | `#0C0C0E` | `#F3F5F9` |
 | `BODY` | `#2C2C32` | `#CCD0D6` |
-| `MUTED` | `#636369` | `#909399` |
+| `MUTED` | `#585861` | `#C2C5D0` |
 | `FAINT` | `#96969B` | `#595C61` |
 | `ACCENT` | `#4D56D1` | `#8C98FF` |
 | `ACTION` | `#4D56D1` | `#545DD8` |
@@ -543,43 +543,32 @@ behavior.
 
 ### Materials
 
-Field wells remain matte; cards and floating surfaces use the two glass levels when backdrop filtering is available. `src/ui/material.rs`
-shares the floating materials' surface tint, reflected edge and fallback;
-`src/ui/theme.rs` owns their values. Status and data colors keep their
-existing meanings.
+Field wells remain matte. The iris light field sits behind all content; its
+radial light opacity is applied exactly once. `src/ui/material.rs` owns the
+shared finish, `src/ui/theme.rs` owns the adaptive tokens. Small controls
+inherit the same light without a nested backdrop capture.
 
-| Material | Surface | Edge and light | Lift |
-|---|---|---|---|
-| Dock | `GLASS` at 0.84 opacity, 24 pt backdrop blur | 0.75 pt `GLASS_EDGE` around the pill | `shadow::FLOAT` (light), `shadow::FLOAT_DARK` (dark) |
-| Dock conversation button (`DockAction`) | `SURFACE` at 0.92 opacity, 24 pt backdrop blur | 1 pt iris-tinted rim (`ACCENT` 22% light / 34% dark) | `shadow::ACTION` (light), `shadow::FLOAT_DARK` (dark) |
-| Dock lens (while a finger is down) | `SURFACE` at 0.46 over the glass, replacing the `ACCENT_SOFT` platter | 0.75 pt `GLASS_EDGE` | `shadow::LENS` |
-| Sheet | Dense level-2 tint on Android native dialogs, where the app window is outside the dialog's backdrop; local backdrop blur on supported single-window hosts | Shared modal scrim at 30% in light, 55% in dark | None: a large blurred shadow is costly to redraw while the sheet moves with the keyboard |
-| Media controls and captions | `MEDIA_SCRIM` at 0.64 opacity, 18 pt backdrop blur; pressed buttons use 0.74 opacity | White `ON_MEDIA`; caption secondary text at 0.8 opacity | No additional shadow |
+| Material | Surface | Edge and light |
+|---|---|---|
+| Level 1 content | `GLASS_1_TOP`/`GLASS_1_BOTTOM` translucent gradient, direct optical tint over the already smooth light field on Android; 40 pt local blur on other supported hosts | 0.5 pt rim, inset specular line, soft contact fall |
+| Control | Level-1 gradient without individual backdrop capture | Specular line and short contact shadow; used for icon wells, toolbar controls and tonal capsules |
+| Level 2 floating | `GLASS_2_TOP`/`GLASS_2_BOTTOM` gradient, local backdrop blur (18 pt Android, 24 pt other supported hosts) | Denser tint, reflected rim and floating shadow; dock, conversation button and toasts |
+| Sticky bands and page bars | Level-2 tint with local blur | Hairline only; no raised card shadow |
+| Dock lens | Translucent light face with reflected rim and small contact shadow; lifts while touched | `shadow::LENS` while pressed |
+| Sheet | Dense top-to-bottom gradient on Android native dialog windows; level-2 local blur on other supported hosts | Shared modal scrim, no large moving shadow |
+| Media controls | `MEDIA_SCRIM` with local blur | White `ON_MEDIA` |
 
-The glass edge is white at `#D9` alpha in light appearance and `#29`
-in dark. A pointer-transparent, masked 18 pt backdrop blur and subtle `CANVAS`
-gradient feather sit behind the floating dock; on hosts without backdrop
-filters the feather is a translucent gradient. Scrolling text dissolves instead of peeking
-through the bottom gap; scroll clearance still lets the final row move
-fully above it. Re-tapping the already-active tab smoothly scrolls that
-tab back to the top (and clears a focused day in Records).
-Inactive dock labels use `ON_GLASS_MUTED` (`#45454A` light / `#B8B8BD` dark)
-for legibility through the tint. The chosen tab rests on an opaque
-`ACCENT_SOFT` platter with its filled glyph and label in `ACCENT_INK`; the
-accent follows the lens, so whatever it covers while the finger moves takes
-the color. The refraction of FlClash's Liquid Glass (a backdrop shader) is
-deliberately absent: on Android a backdrop shader pictures the window before
-every frame, which a dock that is always visible cannot afford without
-device evidence. Media readability comes from the dark mask
-even when backdrop blur is unavailable.
-
-The dock falls back to fully opaque `GLASS`, with no backdrop filter, on
-Linux and Android. The Android 16 emulator's HWUI rendering blocked input
-while scrolling at full resolution; use the opaque material until physical
-device frame timing establishes a safe blur budget.
-The home dock also becomes opaque while a home-owned sheet is open or a
-pushed route is active. This is a local home lifecycle rule, not a global
-limit on simultaneous materials.
+Android enables real local backdrop sampling on floating and overlapping
+surfaces with a bounded radius. In-flow panels directly compose translucent
+faces over the smooth iris light field; the full-resolution Android emulator
+ANR with per-card blur establishes why these panels do not each capture a
+scrolling backdrop. The bottom feather uses a translucent gradient rather
+than a second full-width masked backdrop pass. The dock becomes dense while a sheet or a pushed route
+covers it. Linux uses the same translucent gradients without backdrop filters.
+A separate Android dialog cannot sample the underlying activity through a
+local filter; its dense gradient prevents duplicate legible text behind the
+form. Re-tapping the current tab scrolls back to the top. The lens retains
+ordinary tab presses, focus and drag-to-select behavior.
 
 The home retains each tab's scroll position. Tab switches crossfade for 220 ms
 with no horizontal slide; the departing pane cannot receive input or be read
@@ -623,16 +612,16 @@ text, columns stack and long amounts reflow without changing their precision.
 V5 visual treatment:
 - **Material:** the light field is a set of elliptical radial lights per tab (the prototype's
   `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
-  `GLASS_1_TOP`/`GLASS_1_BOTTOM` over a 40 pt blur, a 0.5 pt `GLASS_RIM`, a specular inset
-  top line and a soft fall, with 22 pt corners. Sheets and toasts are level-2 glass. Pushed
-  pages' top bars are translucent over the field. Without blur (GTK, Android), both
-  levels use an opaque tint.
+  the translucent level-1 finish and 22 pt corners. Small row icons, toolbar
+  controls and tonal buttons use the same tint without separate filters.
+  Sheets and toasts use level 2; pushed bars and sticky day bands share its
+  optical tint. See Materials for the Android local blur budget.
 - **Today:** the default Today provider presents dated summaries, pending drafts,
   intake and goal, money, body and device facts, contribution cards and today's records.
 - **Records:** the default Records provider owns the collapsed filter controls, category selection, calendar, complete day
   totals and paged sticky timeline. Pending drafts remain separate.
 - **Assets:** the default Assets provider owns net worth, 7/30/90-day history, allocation ribbon, grouped paged
-  accounts, holdings and liabilities. Asset history and valuation maintenance have
+  accounts, holdings and liabilities in one continuous material panel. Asset history and valuation maintenance have
   their own bundled providers.
 - **Record details:** money and meals share the root sheet hosts, with nearby
   records linked across the two; transaction and meal edits are entered explicitly.
@@ -642,7 +631,7 @@ V5 visual treatment:
   Delete; an older weight can be edited without creating a new record. Account and holding
   feature details are extension-owned, with native editing and receipt tasks.
 - **Review:** the default Review provider owns period and currency choices,
-  headline figures, inline AI reading and suggestions, Finance, Body, Events,
+  headline figures, separate AI reading and question capsules, Finance, Body, Events,
   notes and reading detail routes. Native consent and confirmation
   stay independent of the rendering.
 
@@ -897,11 +886,11 @@ those checked token pairs, not a whole-app WCAG conformance claim.
 
 Material review captures in `.impeccable/review/materials/` are GTK desktop
 evidence of the opaque dock/sheet fallback, not proof of Android blur.
-Those captures predate Instrument. The current 0.84-opacity `GLASS` dock has
+Those captures predate Instrument. The historical 0.84-opacity `GLASS` dock had
 calculated text minima of 4.75:1 light (`ACCENT_INK`) / 4.78:1 dark
 (`ACCENT_INK`) over black and white backdrops; inactive labels reach 6.11:1
 light / 4.83:1 dark.
-Sheets now use the opaque surface text palette. Over a white photo, the media
+Those sheets used the opaque surface text palette. Over a white photo, the media
 mask gives 4.79:1 for secondary caption text and 6.38:1 for white text.
 These calculations cover the specified material/text combinations only;
 they do not establish whole-app accessibility or device performance.

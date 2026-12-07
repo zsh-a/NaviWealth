@@ -39,7 +39,7 @@ pub mod color {
     /// Copy.
     pub const BODY: AdaptiveColor = c(0x2C2C32, 0xCCD0D6);
     /// Secondary text.
-    pub const MUTED: AdaptiveColor = c(0x636369, 0x909399);
+    pub const MUTED: AdaptiveColor = c(0x585861, 0xC2C5D0);
     /// Tertiary marks and inactive controls; readable secondary text uses MUTED.
     pub const FAINT: AdaptiveColor = c(0x96969B, 0x595C61);
 
@@ -90,9 +90,9 @@ pub mod color {
         light: super::rgba(0xFEFEFFA3).to_hsla(),
         dark: super::rgba(0x1F223282).to_hsla(),
     };
-    /// Opaque fallbacks where the platform cannot blur behind a view.
-    pub const GLASS_1_SOLID: AdaptiveColor = c(0xFAFAFD, 0x15171F);
-    pub const GLASS_2_SOLID: AdaptiveColor = c(0xF7F7FB, 0x181A24);
+    /// Dense glass face in a separate native dialog window.
+    pub const GLASS_DIALOG_TOP: AdaptiveColor = c(0xFBFBFF, 0x242633);
+    pub const GLASS_DIALOG_BOTTOM: AdaptiveColor = c(0xEFF0FA, 0x171923);
     /// The glass rim.
     pub const GLASS_RIM: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0x2A2E6012).to_hsla(),
@@ -193,6 +193,7 @@ pub mod material {
     pub const DOCK_BLUR: f32 = 24.0;
     /// V5 glass blur behind cards, sheets and toasts.
     pub const GLASS_BLUR: f32 = 40.0;
+    pub const ANDROID_FLOAT_BLUR: f32 = 18.0;
     /// Readable even over an entirely white photo, with or without blur.
     pub const MEDIA_OPACITY: f32 = 0.64;
     pub const MEDIA_PRESSED_OPACITY: f32 = 0.74;
@@ -326,6 +327,12 @@ pub mod shadow {
         },
         layer(8.0, 20.0, -14.0, 0x02030C99),
     ];
+    /// Smaller glass faces take the same specular line and a short contact shadow.
+    pub const GLASS_CONTROL: [BoxShadow; 2] = [GLASS_1[0], layer(2.0, 6.0, -2.0, 0x2A2E6029)];
+    pub const GLASS_CONTROL_DARK: [BoxShadow; 2] =
+        [GLASS_1_DARK[0], layer(2.0, 6.0, -2.0, 0x02030C80)];
+    pub const GLASS_2: [BoxShadow; 2] = [GLASS_1[0], layer(8.0, 22.0, -6.0, 0x2A2E6038)];
+    pub const GLASS_2_DARK: [BoxShadow; 2] = [GLASS_1_DARK[0], FLOAT_DARK[0]];
     /// The dock's lifted lens.
     pub const LENS: [BoxShadow; 1] = [layer(6.0, 16.0, -6.0, 0x1111131A)];
 }

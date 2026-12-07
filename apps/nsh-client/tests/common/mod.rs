@@ -23,6 +23,7 @@ pub use nsh_testing::{Headless, MemoryStorage, StubNetwork, StubResponse};
 pub use serde_json::{Value, json};
 
 pub mod provider;
+pub mod review;
 
 pub const MESSAGES: &str = "POST https://api.anthropic.com/v1/messages";
 pub const GONE: Duration = Duration::from_secs(5);

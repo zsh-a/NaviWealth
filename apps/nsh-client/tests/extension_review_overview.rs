@@ -20,7 +20,7 @@ const GRANT: &str = "text:/^Read selected period summaries/";
 const NOTE: &str = "Walked after dinner.";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.press_ready(selector)
+    common::review::press(app, selector)
 }
 
 fn day(y: i16, m: i8, d: i8) -> Day {
@@ -163,6 +163,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
     app.press_ready("label:Settings")?;
+    app.wait_for("text:Connections")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
     app.press_ready("text:Extensions")
 }
@@ -899,7 +900,6 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.wait_for(MONTH)?;
     ready(&mut app, "id:extension-action-newer")?;
     app.wait_for("text:本月 · 2026-12-01 — 2026-12-05 · 进行中")?;
-    app.scroll("text:回顾期间", nsh_core::geometry::Points(350.0))?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:已超预算 CNY 50.00")?;

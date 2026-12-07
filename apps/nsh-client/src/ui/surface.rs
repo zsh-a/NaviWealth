@@ -42,7 +42,7 @@ fn light_field_using(palette: impl Fn() -> (AdaptiveColor, AdaptiveColor) + 'sta
         }
         for (cx, cy, rx, ry, light, strength, fade) in lights {
             let full = nsh_core::prelude::color(light);
-            let tint = full.opacity(full.a * strength);
+            let tint = full.opacity(strength);
             let clear = full.opacity(0.0);
             let gradient = CanvasGradient::radial(
                 point(px(0.0), px(0.0)),

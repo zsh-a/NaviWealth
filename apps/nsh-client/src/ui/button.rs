@@ -14,7 +14,7 @@ use super::{
     Lift, Typo,
     feedback::spinner,
     icons::{Icon, icon},
-    material::{Glass, glass},
+    material::{Glass, glass, glass_control},
     theme::{Type, color, material, motion, shadow, size},
 };
 
@@ -82,11 +82,7 @@ impl Variant {
                 .gradient_from(color::ACTION_SHEEN)
                 .gradient_to(color::ACTION)
                 .lift(&shadow::ACTION),
-            Variant::Secondary => element
-                .border(px(0.5))
-                .border_color(color::LINE)
-                .lift(&shadow::CONTACT)
-                .dark(|s| s.border_1().border_color(color::LINE)),
+            Variant::Secondary | Variant::Tonal => glass_control(element),
             Variant::Glass if super::material::backdrop_available() => {
                 element.backdrop_blur(px(18.0))
             }
@@ -98,10 +94,11 @@ impl Variant {
     /// A pressed primary loses its sheen and settles closer to the surface.
     fn pressed_surface<E: Styled>(self, element: E) -> E {
         let element = element.bg(self.pressed_fill());
-        if self == Variant::Primary {
-            element.bg_gradient_none().lift(&shadow::CONTACT)
-        } else {
-            element
+        match self {
+            Variant::Primary | Variant::Tonal | Variant::Secondary => {
+                element.bg_gradient_none().lift(&shadow::CONTACT)
+            }
+            _ => element,
         }
     }
 }

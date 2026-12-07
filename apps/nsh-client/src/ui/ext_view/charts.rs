@@ -2,7 +2,7 @@
 use navi_extensions::{
     CalendarDayAction, FlowLink, FlowNode, ReviewCurrency, SparkPoint, SparkReference,
 };
-use nsh_base::plot::{Curve, Scale, dot, line, plot};
+use nsh_base::plot::{Curve, Scale, area, dot, line, plot};
 use nsh_core::{
     element::{RowAccessor, Rows},
     prelude::*,
@@ -213,18 +213,59 @@ pub(super) fn sparkline(spec: Sparkline<'_>) -> AnyElement {
             ],
         )
     };
-    let marks = segments
-        .iter()
-        .filter(|segment| segment.len() > 1)
-        .map(|segment| {
+    let tint = if compact { color::INK } else { color::ACCENT };
+    let mut marks = Vec::new();
+    for segment in segments.iter().filter(|segment| segment.len() > 1) {
+        if compact {
+            marks.push(
+                area()
+                    .data(Some(rows(segment)))
+                    .x(Some(RowAccessor::from("x")))
+                    .y1(Some(RowAccessor::from("y")))
+                    .y0(Some(domain[0].into()))
+                    .curve(Curve::Linear)
+                    .background_style(move |s| {
+                        s.bg_linear_to_b()
+                            .gradient_from(tint.opacity(0.14))
+                            .gradient_to(tint.opacity(0.0))
+                    })
+                    .into_element(),
+            );
+        }
+        marks.push(
             line()
                 .data(Some(rows(segment)))
                 .x(Some(RowAccessor::from("x")))
                 .y(Some(RowAccessor::from("y")))
                 .curve(Curve::Linear)
-                .stroke_width(px(1.5))
-                .text_color(color::ACCENT)
-        });
+                .stroke_width(px(if compact { 2.0 } else { 1.5 }))
+                .text_color(tint)
+                .into_element(),
+        );
+    }
+    if compact {
+        let mut endpoints: Vec<_> = segments
+            .iter()
+            .filter(|run| run.len() == 1)
+            .map(|run| run[0])
+            .collect();
+        let last = *observed.last().unwrap();
+        if endpoints.last() != Some(&last) {
+            endpoints.push(last);
+        }
+        for point in endpoints {
+            marks.push(
+                line()
+                    .data(Some(rows(&[point])))
+                    .x(Some(RowAccessor::from("x")))
+                    .y(Some(RowAccessor::from("y")))
+                    .dot(true)
+                    .dot_style(move |s| s.size(px(5.0)).rounded_full().bg(tint))
+                    .text_color(tint)
+                    .into_element(),
+            );
+        }
+    }
     let last = &points[observed.last().unwrap().0];
     let latest = format!("{} {}", copy("Latest", "最近记录"), last.day);
     view()
@@ -272,11 +313,11 @@ pub(super) fn sparkline(spec: Sparkline<'_>) -> AnyElement {
                                     .text_color(color::CARBS)
                             }))
                             .children(marks)
-                            .child(
+                            .children((!compact).then(|| {
                                 dot()
                                     .r(nsh_base::plot::DotRadius::Points(px(2.0)))
-                                    .text_color(color::ACCENT),
-                            ),
+                                    .text_color(tint)
+                            })),
                     ),
                 ),
         )

@@ -6,10 +6,8 @@ use nsh_base::{ButtonElement, button};
 use nsh_core::prelude::*;
 
 use super::{
-    Lift,
     icons::{Icon, icon},
-    surface::HAIRLINE,
-    theme::{color, motion, shadow, size},
+    theme::{color, motion, size},
 };
 
 /// Visual height of toolbar controls; hit slop preserves the 48 pt touch target.
@@ -26,15 +24,9 @@ fn press_motion(scale: nsh_core::element::AnimatedValue, down: bool, pressed: f3
     }
 }
 
-/// Shared light-surface material for top-bar controls: white with hairline edge
-/// and subtle contact shadow in light mode; lifted tone with hairline edge in dark.
-fn toolbar_surface<E: Styled + Lift>(element: E) -> E {
-    element
-        .bg(color::SURFACE)
-        .border(px(HAIRLINE))
-        .border_color(color::LINE)
-        .lift(&shadow::CONTACT)
-        .dark(|s| s.bg(color::SURFACE_2).border_color(color::LINE))
+/// The toolbar shares the small, unblurred glass face with row glyphs and chips.
+fn toolbar_surface<E: Styled>(element: E) -> E {
+    super::material::glass_control(element)
 }
 
 /// A circular 40 pt (48 pt touch) light-surface icon button for page headers.
