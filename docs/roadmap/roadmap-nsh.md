@@ -1205,3 +1205,32 @@ notification instead of UI frames, and passed 20 consecutive runs with its
 unchanged deadline. Android ARM64 library compilation and documentation checks
 pass. Physical-device TLS, lifecycle and signed-upgrade acceptance, and live-model
 output quality, remain separate open gates.
+
+
+## Personal Agent — permanent thread identity (2026-12-08)
+
+Supersedes the 2026-11-28 conversation navigation. Main is the durable default
+for ordinary questions, record capture and contextual tasks; owners can
+create independent topics explicitly. Local history search and the pending
+review directory navigate to the exact original context and message/card.
+Bounded provider contexts rotate within a thread instead of forcing new
+conversations, including after a destination change. Only the current and
+running segments are hydrated; earlier transcripts and native attempts stay
+in SQLite and encrypted backups. History retrieval does not authorize actions
+or share another topic's transcript. Consent is renewed for the expanded
+same-thread history scope. Confirmation, cancellation, retry and restore keep
+their existing business and permission boundaries.
+
+See [runtime architecture](../architecture/agent-runtime-current.md) and
+[Product Scope](../product/product-scope.md) for detailed contracts.
+
+Verification: the client library suite passed 285 checks (three existing
+ignored cases), including migration, ordered segment membership, capacity,
+scoped retrieval and atomic encrypted restore. Assistant flow and UI tests
+covered pending cards, explicit retries and exact history navigation.
+The subsequent cross-page regression passed 129 tests across 19 suites,
+including a real loopback model destination change with preserved pending
+memory and no transfer of prior native tool-call identity. Strict clippy and
+documentation checks passed. GTK visual/interaction checks passed in both
+light and dark themes; physical Android performance and signed migration
+remain separate acceptance gates.

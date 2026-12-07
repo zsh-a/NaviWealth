@@ -22,7 +22,7 @@ fn an_empty_day_explains_what_to_do() -> Result<(), String> {
 #[test]
 fn logging_without_an_account_explains_the_setup() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Set up model")?;
     assert!(app.picks().is_empty());
     Ok(())
@@ -67,9 +67,9 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     let model = Provider::new(vec![propose(vec![meal])]);
     let dir = tempfile::tempdir().unwrap();
     let mut settings = model.account();
-    settings.retain(|(key, _)| key != "assistant.consent.v2");
+    settings.retain(|(key, _)| key != "assistant.consent.v3");
     let (mut app, _) = start_in(Some(dir.path()), settings, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.on_dialog(|dialog| {
         assert!(dialog.title.as_deref().is_some_and(|s| s.contains("Send")));
@@ -126,9 +126,9 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
 fn declining_consent_sends_nothing() -> Result<(), String> {
     let model = Provider::new(Vec::new());
     let mut settings = model.account();
-    settings.retain(|(key, _)| key != "assistant.consent.v2");
+    settings.retain(|(key, _)| key != "assistant.consent.v3");
     let (mut app, _) = start(settings, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
     app.press_ready("label:Send message")?;
@@ -142,7 +142,7 @@ fn declining_consent_sends_nothing() -> Result<(), String> {
 fn a_rejected_key_shows_a_safe_retry_diagnostic() -> Result<(), String> {
     let model = Provider::new(vec![Reply::HttpError(401)]);
     let (mut app, _) = start(model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.press_ready("label:Send message")?;
     app.wait_for("text:Retry")?;
@@ -156,7 +156,7 @@ fn a_rejected_key_shows_a_safe_retry_diagnostic() -> Result<(), String> {
 fn a_failed_whole_body_fetch_is_not_automatically_replayed() -> Result<(), String> {
     let model = Provider::new(vec![Reply::Disconnect]);
     let (mut app, _) = start(model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.press_ready("label:Send message")?;
     app.wait_for("text:Retry")?;
@@ -288,7 +288,7 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, Anthropic · /")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:Conversation")?;
+    app.wait_for("label:Personal Agent")?;
     app.wait_for_gone("Connect a model account", GONE)?;
     let entries = storage.entries();
     assert_eq!(
@@ -448,7 +448,7 @@ fn settings_keep_the_goal_as_typed_without_save() -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.wait_for("label:/^Body profile · Goals · Budget, .*1800 kcal.*66 kg.*4,500.00/")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:Conversation")?;
+    app.wait_for("label:Personal Agent")?;
     let settings = storage
         .entries()
         .get("settings.v1")

@@ -66,7 +66,7 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
         "the choice is kept"
     );
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.wait_for("label:Conversation")?;
+    app.wait_for("label:Personal Agent")?;
     assert!(
         app.screen().sent(&bar(StatusBarStyle::Light)),
         "the kept dark choice applies at start"
@@ -183,7 +183,7 @@ fn tab_switches_and_root_back_keep_one_active_pane_at_large_text() -> Result<(),
             {
                 app.wait_for_gone(&format!("id:{other}"), GONE)?;
             }
-            assert!(app.screen().enabled("label:Conversation")?);
+            assert!(app.screen().enabled("label:Personal Agent")?);
         }
         app.back()?;
         app.wait_for("label:Settings")?;

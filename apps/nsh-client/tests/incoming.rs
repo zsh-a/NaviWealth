@@ -93,7 +93,7 @@ fn shared_images_and_text_open_an_unsent_conversation() -> Result<(), String> {
     eventually_gone(&second);
     // Back and reopening preserve unsent text/photos in the same conversation.
     app.press_ready("label:Back")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("Lunch receipt")

@@ -20,7 +20,7 @@ architecture for ownership and recovery rules.
   liquid-glass bar (`src/pages/dock.rs`, after FlClash's prism_ui
   `NavigationDock`) beside one round 52 pt conversation button of the same glass,
   its speech bubble in neutral ink (`IconBtn`, `Variant::Dock`). Its accessible name
-  is Conversation / 对话; it resumes the last selected session. The chosen
+  is Personal Agent / 个人助理; it resumes the selected logical thread. The chosen
   tab rests on a soft accent platter with its line glyph and label in neutral ink. A finger on the bar lifts the platter into a clear lens that grows,
   magnifies the glyph under it and follows the finger across the tabs;
   lifting after a drag onto another tab chooses that tab, while a tap is
@@ -33,19 +33,27 @@ architecture for ownership and recovery rules.
   and system inset; the dock footprint intercepts touches to covered rows.
   The persisted appearance choice drives both NSH's native root and script
   environment, so TypeScript text and native glass never use opposite themes.
-- **Conversation:** one native full-screen page combines recording and assistance.
-  It inherits the canvas, typography, controls and safe-area behavior. Back,
-  a clearly labelled New conversation action and Conversations history are
-  visible. Reopening resumes the last selected session. History offers a shortcut
-  to the same Saved memories page as Settings; Web search belongs only to
-  Connections.
+- **Personal Agent:** one native full-screen page combines recording and assistance.
+  It inherits the canvas, typography, controls and safe-area behavior. Main is
+  permanent and always titled Personal Agent / 个人助理. Back and Threads open
+  the native navigation and thread directory respectively; a new topic is an
+  explicit action inside that directory. The directory pins Main above topics,
+  shows pending reviews and unsent drafts across threads, searches saved messages
+  locally, and opens the same Saved memories page as Settings. Web search
+  belongs only to Connections.
   Owner messages indent slightly, assistant Markdown uses the content width,
   and sent images remain beside their message. Remote model-supplied images
   never fetch automatically. The thread follows output near its end; scrolling
-  upward preserves reading position. Older messages load in groups of 40.
-  Back to latest is visible when reading away from the end. Opening a pending
-  record from Today or Records loads its message beyond that window when needed,
-  positions the card in view and briefly highlights it with the accent soft fill.
+  upward preserves reading position. Earlier messages loads older messages in
+  groups of 40, then opens the earlier context sections of the same thread.
+  A bounded provider context can roll over without creating another topic.
+  An earlier section keeps the original thread title, displays its historical
+  context and offers Return to latest. Ordinary new input is unavailable in
+  that section; an existing unsent draft or explicit pending revision can
+  resume there. Back to latest remains visible when reading away from the end
+  of the active section. Opening a search hit or a pending record from the
+  directory, Today or Records loads its exact context and message beyond the
+  drawn window when needed, positions it in view and briefly highlights it.
   The bottom composer grows from 48 to 120 pt, accepts text or up to four images,
   and stays above the keyboard. A quiet attachment button offers photos and favorites. Contextual starters
   fill the unsent composer on an empty thread; they never send a request.
@@ -54,8 +62,9 @@ architecture for ownership and recovery rules.
   Without model setup, the empty state opens the model settings.
   Send accepts an image-only message; Stop replaces it during a bounded task.
   Unsent content is saved locally as it changes. Back does not show a discard
-  dialog for a durable conversation draft. New conversation preserves the old
-  input, images and pending cards.
+  dialog for a durable draft. Switching threads or context sections keeps
+  their separate input, images and pending cards; the pending directory is
+  an explicit path back to them.
   Clarifying questions show concise reasons, full-width options and Continue.
   Options start unselected and persist when changed. The composer accepts a
   free-text answer or additional evidence. Pending questions and record cards
@@ -73,16 +82,20 @@ architecture for ownership and recovery rules.
   composer input and refuses changed outcomes. Saved receipts retain a brief
   content summary beside their existing status and actions.
   Saving replaces the editor with a quiet receipt, View and guarded Undo. The
-  receipt remains in history and conversation continues. Saved records are
+  receipt remains in history and conversation continues. An accompanying
+  assistant response can be expanded from its compact disclosure; the
+  original message remains readable and searchable. Saved records are
   never revised implicitly by later model output.
   Consent names the selected model destination and the submitted conversation,
-  images, account context, recalled memories and requested local records it may
-  receive. Older consent does not cover the expanded image scope. Failures keep
+  images, account context, recalled memories, bounded earlier messages within
+  the same thread and requested local records it may receive. Consent reflects
+  the currently configured model account and scope. Failures keep
   input and previous cards, offer Retry, and show a safe cause and recovery hint;
   diagnostics never contain provider bodies, images, prompts or keys.
   Memory proposals require a separate Save memory action. Saved memory controls
-  expose edit and confirmed deletion. Conversation deletion also asks for
-  confirmation and preserves saved business records and approved memories.
+  expose edit and confirmed deletion. Topic deletion asks for confirmation
+  and preserves saved business records and approved memories; Main cannot
+  be deleted.
   Older unified capture drafts open in a conversation without replaying model
   calls. The former bounded capture sheet and its separate harness are retired.
   Historical single-meal drafts remain recoverable.
@@ -950,7 +963,7 @@ and rests when reduced motion is enabled.
 
 The December 2026 Warm Editorial Instrument and UX pass adds:
 - Bundled Adwaita Sans (`assets/AdwaitaSans-Regular.ttf`) for Display numerals and refined light/dark editorial contrast tokens.
-- Inline editing of meal slots/grams/date, money amount/payee/date, and weight/date directly inside Conversation capture cards; single-record receipts jump directly to the saved meal, account, or holding; empty conversation sessions are reused when tapping New conversation.
+- Inline editing of meal slots/grams/date, money amount/payee/date, and weight/date directly inside Personal Agent capture cards; single-record receipts jump directly to the saved meal, account, or holding. Permanent Main and explicit topics retain their drafts and approvals across context sections; personal message search and the pending directory reopen exact saved items, while ordinary new input stays in the latest section.
 - One-tap quick weight logging on Today when no weight is logged today (with auto-focused decimal input), recent payee suggestions and instant error clearing in the manual finance editor, fixed-footer `task_sheet` food editing with per-row macro previews, and full calendar meal date picking beyond 28 days.
 - Optional single monthly CNY spending budget (Settings auto-save + Monthly Review calendar-paced progress bar), active-currency-only Review chips, manual FX rate entry and retry on exchange-rate pages, closed-holding realized-return hero headers, anchored Week ↔ Month switching, tappable earlier monthly notes, and single-reading body-fat visibility.
 - Polar hit-testing and single continuous clockwise sweep on the Asset Allocation donut ring, relative within-group member bars, Settings access and immediate auto-save for the Brave Search API key, memory provenance captions, WebDAV configuration removal and backup scope clarity, a Today shortcut and legend on the Records jump calendar, and Scale connecting-state "Find another scale" escape and algorithm lock handling.

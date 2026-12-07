@@ -7,7 +7,7 @@ mod common;
 use common::*;
 
 const TILE: &str = "id:favorites >> label:Tomato pasta, 300 kcal";
-const OPEN: &str = "label:Conversation";
+const OPEN: &str = "label:Personal Agent";
 
 fn open_favorites(app: &mut Headless) -> Result<(), String> {
     app.press_ready(OPEN)?;

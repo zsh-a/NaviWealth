@@ -179,7 +179,8 @@ fn start_root(
         config.network = Some(network);
     }
     let mut app = Headless::start(config).expect("the app starts");
-    app.wait_for("label:Conversation").expect("the home shows");
+    app.wait_for("label:Personal Agent")
+        .expect("the home shows");
     // Default packages are contract-checked asynchronously at startup.
     // Test interactions must start from an accepted provider view (or its
     // actual recovery state), not the shell's transient preparation frame.
@@ -571,7 +572,7 @@ impl ConversationNavigation for Headless {
     fn conversation_home(&mut self) -> Result<(), String> {
         if self.screen().enabled("label:Message").is_ok() {
             self.press_ready("label:Back")?;
-            self.wait_for("label:Conversation")?;
+            self.wait_for("label:Personal Agent")?;
         }
         Ok(())
     }

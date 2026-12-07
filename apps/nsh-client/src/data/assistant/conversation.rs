@@ -9,7 +9,7 @@ use crate::domain::{
 };
 use std::collections::{HashMap, HashSet};
 
-pub(super) const SELECTED: &str = "conversation.selected.v1";
+pub(super) const SELECTED: &str = "assistant.thread.selected";
 thread_local! {
     static RECEIPTS: RefCell<HashMap<String, capture::CaptureUndo>> = RefCell::new(HashMap::new());
 }
@@ -38,7 +38,7 @@ pub fn clear_capture_focus(id: &str) {
 
 fn ensure_session() -> Result<Session, String> {
     if current().is_none() {
-        new_session()?;
+        ensure_current()?;
     }
     current().ok_or_else(|| "session_missing".into())
 }
@@ -68,7 +68,7 @@ fn edit_composer(
     edit: impl FnOnce(&mut ComposerEdit) -> Result<bool, String>,
 ) -> Result<(), String> {
     if !with_current(|session| session.is_some()) {
-        new_session()?;
+        ensure_current()?;
     }
     let mut change = with_current(|session| {
         session.map(|session| ComposerEdit {
@@ -742,15 +742,12 @@ pub fn open_capture_session(capture_id: &str) -> Result<(), String> {
         .into_iter()
         .next()
     {
-        select(&session_id)?;
+        select_segment(&session_id)?;
     } else {
         let draft = capture::get(capture_id).ok_or("draft_missing")?;
         let session = adopt_draft(&draft)?;
-        Storage::set_item(SELECTED, &session.id).map_err(|_| "session_selection_storage")?;
-        state().update(|s| {
-            s.selected = Some(session.id.clone());
-            keep_session(s, session);
-        });
+        refresh_summaries();
+        select_segment(&session.id)?;
     }
     focus_capture(capture_id);
     crate::nav::push(crate::nav::Route::Assistant);
@@ -917,17 +914,17 @@ pub(in crate::data) fn open_extension_records(
             rusqlite::params![draft.id, draft.created_at_ms, body],
         )
         .map_err(|_| "assistant_storage")?;
-        store::create_session(&tx, &session)?;
+        store::append_segment(&tx, MAIN_THREAD_ID, &session)?;
         tx.commit().map_err(|_| "assistant_storage".into())
     })?;
     capture::load()?;
-    state().update(|s| keep_session(s, session));
+    publish(session);
     open_capture_session(&draft.id)
 }
 
 fn adopt_draft(draft: &Draft) -> Result<Session, String> {
     let session = draft_session(draft);
-    local(|c| store::create_session(c, &session))?;
+    local(|c| store::append_segment(c, MAIN_THREAD_ID, &session))?;
     Ok(session)
 }
 

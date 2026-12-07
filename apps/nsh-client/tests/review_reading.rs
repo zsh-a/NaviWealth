@@ -599,7 +599,7 @@ fn a_historical_question_opens_a_new_unsent_draft_with_dates_and_currency() -> R
     .unwrap();
     let model = Provider::new(vec![Reply::Text("That historical period is clear.")]);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "Unsent lunch draft")?;
     attach_photo(&mut app)?;
     app.press_ready("label:Back")?;
@@ -640,7 +640,7 @@ fn a_historical_question_opens_a_new_unsent_draft_with_dates_and_currency() -> R
     let kept = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), kept, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some(expected.as_str())
@@ -651,7 +651,9 @@ fn a_historical_question_opens_a_new_unsent_draft_with_dates_and_currency() -> R
     assert_eq!(model.requests().len(), 1);
     assert!(model.requests()[0].to_string().contains(&from.to_string()));
     assert!(model.requests()[0].to_string().contains(&to.to_string()));
-    app.press_ready("label:Conversations")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Pending review")?;
     app.press_ready("text:Unsent lunch draft")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,

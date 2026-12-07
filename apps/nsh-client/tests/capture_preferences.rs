@@ -24,7 +24,7 @@ fn defaults_and_permissions_for_another_model_keep_unsent_text_local() -> Result
             settings[0].1 = value.to_string();
         }
         let (mut app, _) = start(settings, None);
-        app.press_ready("label:Conversation")?;
+        app.press_ready("label:Personal Agent")?;
         app.type_ready("label:Message", "my lunch")?;
         app.wait(Duration::from_millis(850))?;
         assert!(model.requests().is_empty());
@@ -54,7 +54,7 @@ fn legacy_preview_permissions_never_send_unsent_conversation_text() -> Result<()
     settings[0].1 = value.to_string();
     let (mut app, _) = start(settings, None);
     picks_a_photo(&mut app);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
@@ -62,7 +62,7 @@ fn legacy_preview_permissions_never_send_unsent_conversation_text() -> Result<()
     app.wait(Duration::from_millis(850))?;
     assert!(model.requests().is_empty());
     app.press_ready("label:Back")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("usual breakfast")
@@ -101,12 +101,12 @@ fn unsubmitted_text_survives_back_with_old_preference() -> Result<(), String> {
         json!({"live_text":true,"recent_context":true,"preview_model":"fast-preview"});
     settings[0].1 = value.to_string();
     let (mut app, _) = start(settings, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "private lunch")?;
     app.press_ready("label:Back")?;
     app.wait(Duration::from_millis(850))?;
     assert!(model.requests().is_empty());
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("private lunch")

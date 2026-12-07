@@ -33,7 +33,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
     network: {},
     host: { params: { testMode: true } },
   });
-  await app.waitFor("label:Conversation");
+  await app.waitFor("label:Personal Agent");
   await app.press("label:Review");
   await app.waitFor("id:native-review-overview");
   await app.waitFor("id:extension-action-open-body");

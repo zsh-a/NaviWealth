@@ -83,7 +83,7 @@ fn discarded_batch_restores_atomically_and_preserves_new_composer_input() -> Res
     let original = seed(dir.path(), 0);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("text:Discard draft (2)")?;
     app.wait_for("Restore draft")?;
     assert!(stored_draft(&db).is_none());
@@ -126,7 +126,7 @@ fn removing_one_record_has_undo_and_never_overwrites_a_newer_draft() -> Result<(
     let original = seed(dir.path(), 0);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("label:/^Remove from draft.*72.3/")?;
     app.wait_for("text:Undo")?;
     assert_eq!(stored_draft(&db).unwrap().records.len(), 1);
@@ -199,7 +199,7 @@ fn favorite_meals_are_available_without_a_model_and_keep_unsent_text() -> Result
     app.press_ready("Tomato pasta")?;
     app.press_ready("task-actions >> text:Save as favorite")?;
     app.press_ready("task-sheet >> label:Close")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "A note for later")?;
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Favorite meals")?;

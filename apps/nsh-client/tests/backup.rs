@@ -412,7 +412,7 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
     config.storage = Some(storage.clone());
     config.data_dir = Some(dir.path().to_path_buf());
     let mut app = Headless::start(config).unwrap();
-    app.wait_for("label:Conversation")?;
+    app.wait_for("label:Personal Agent")?;
     app.press_ready("label:Settings")?;
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_system_time(now + Duration::from_secs(24 * 3600))?;
@@ -693,7 +693,7 @@ fn migrated_meal_card_and_one_original_photo_survive_encrypted_backup() -> Resul
     );
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Legacy estimate")?;
     app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;

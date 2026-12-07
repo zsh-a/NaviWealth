@@ -141,10 +141,12 @@ DROP TABLE assistant_sessions_legacy;
 ";
 
 pub const TABLES: &[(&str, &str)] = &[
+    ("assistant_threads", "id"),
     (
         "assistant_sessions",
         "id, updated_at_ms, created_at_ms, title, status, stored_bytes",
     ),
+    ("assistant_thread_segments", "thread_id,session_id,ordinal"),
     ("assistant_composers", "session_id, body"),
     ("assistant_runs", "session_id, body"),
     ("assistant_messages", "session_id, position, body"),
@@ -158,11 +160,11 @@ pub const TABLES: &[(&str, &str)] = &[
 
 const MAX_SESSION_BYTES: usize = 4 * 1024 * 1024;
 // Bound the stored UTF-8 payload bytes independently of which session is loaded.
-const MAX_SESSION_TOTAL_BYTES: i64 = 32 * 1024 * 1024;
+const MAX_SESSION_TOTAL_BYTES: i64 = 256 * 1024 * 1024;
 const MAX_MEMORY_BYTES: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 2_000;
 const MAX_TEXT_BYTES: usize = 64 * 1024;
-const MAX_SESSIONS: i64 = 500;
+const MAX_SESSIONS: i64 = 4096;
 const MAX_MEMORIES: i64 = 1_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -972,7 +974,9 @@ fn encode<T: Serialize>(value: &T, limit: usize) -> Result<String, String> {
 }
 
 mod normalized;
+mod threads;
 pub use normalized::*;
+pub use threads::*;
 
 fn decode_memory(id: String, updated_at_ms: i64, body: String) -> Result<Memory, String> {
     if body.len() > MAX_MEMORY_BYTES {
@@ -1019,25 +1023,34 @@ pub fn record_capture_outcome(
 }
 
 pub fn delete_session(connection: &Connection, id: &str) -> Result<(), String> {
-    let transaction = connection
-        .unchecked_transaction()
-        .map_err(|e| e.to_string())?;
-    let Some(deleted) = session(&transaction, id)? else {
-        return Ok(());
-    };
-    transaction
-        .execute("DELETE FROM assistant_sessions WHERE id=?1", [id])
-        .map_err(|e| e.to_string())?;
-    let candidates = capture_ids(&deleted);
-    if !candidates.is_empty() {
-        let remaining = linked_capture_ids(&transaction)?;
-        for id in candidates.difference(&remaining) {
-            transaction
-                .execute("DELETE FROM capture_drafts WHERE id=?1", [id])
+    normalized::atomic(connection, || {
+        let Some(deleted) = session(connection, id)? else {
+            return Ok(());
+        };
+        let thread = thread_for_session(connection, id)?;
+        connection
+            .execute("DELETE FROM assistant_sessions WHERE id=?1", [id])
+            .map_err(|e| e.to_string())?;
+        if let Some(thread) = thread.filter(|id| id != MAIN_THREAD_ID) {
+            connection
+                .execute(
+                    "DELETE FROM assistant_threads WHERE id=?1
+                 AND NOT EXISTS(SELECT 1 FROM assistant_thread_segments WHERE thread_id=?1)",
+                    [&thread],
+                )
                 .map_err(|e| e.to_string())?;
         }
-    }
-    transaction.commit().map_err(|e| e.to_string())
+        let candidates = capture_ids(&deleted);
+        if !candidates.is_empty() {
+            let remaining = linked_capture_ids(connection)?;
+            for id in candidates.difference(&remaining) {
+                connection
+                    .execute("DELETE FROM capture_drafts WHERE id=?1", [id])
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// Only conversation-owned drafts travel with conversations. Unrelated legacy
@@ -1134,11 +1147,13 @@ fn linked_drafts(connection: &Connection) -> Result<Vec<Draft>, String> {
 }
 
 pub fn validate_conversation_drafts(connection: &Connection) -> Result<(), String> {
+    threads::validate_thread_inventory(connection)?;
     let drafts: HashSet<_> = linked_drafts(connection)?
         .into_iter()
         .map(|draft| draft.id)
         .collect();
-    for session in sessions(connection)? {
+    for header in summaries(connection)? {
+        let session = session(connection, &header.id)?.ok_or("Missing assistant session")?;
         for id in capture_ids(&session) {
             let completed = session
                 .record_actions
@@ -1175,7 +1190,8 @@ pub fn remap_photos(
             *name = new.clone();
         }
     };
-    for mut session in sessions(connection)? {
+    for header in summaries(connection)? {
+        let mut session = session(connection, &header.id)?.ok_or("Missing assistant session")?;
         for name in &mut session.attachments {
             remap(name);
         }
@@ -1332,7 +1348,8 @@ mod tests {
                 ],
             )
             .unwrap();
-        navi_storage::migrate(&mut connection, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        navi_storage::migrate(&mut connection, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA])
+            .unwrap();
         let kept = session(&connection, &original.id).unwrap().unwrap();
         assert_eq!(kept, original);
         assert!(
@@ -1345,7 +1362,7 @@ mod tests {
 
     #[test]
     fn typing_in_a_long_chat_only_writes_the_composer_and_small_header() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut original = chat();
         original.status = Status::Idle;
         original.messages = (0..2000)
@@ -1399,7 +1416,7 @@ mod tests {
 
     #[test]
     fn metadata_list_does_not_hydrate_inactive_transcripts() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let original = chat();
         create_session(&connection, &original).unwrap();
         let mut inactive = original.clone();
@@ -1473,7 +1490,7 @@ mod tests {
     fn restart_keeps_history_and_memory_without_resuming_work() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assistant.sqlite");
-        let first = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let first = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let chat = chat();
         create_session(&first, &chat).unwrap();
         let fact = Memory {
@@ -1484,7 +1501,8 @@ mod tests {
         };
         save_memory(&first, &fact).unwrap();
         drop(first);
-        let second = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let second =
+            navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         recover(&second).unwrap();
         let resumed = session(&second, &chat.id).unwrap().unwrap();
         assert_eq!(resumed.status, Status::Interrupted);
@@ -1523,7 +1541,7 @@ mod tests {
     fn context_summary_survives_restart_without_replacing_history_or_becoming_memory() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("assistant.sqlite");
-        let first = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let first = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut chat = summarized_chat();
         chat.pending.push(PendingAction {
             id: "unapproved-memory".into(),
@@ -1533,7 +1551,8 @@ mod tests {
         });
         create_session(&first, &chat).unwrap();
         drop(first);
-        let second = navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let second =
+            navi_storage::open(&path, &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         recover(&second).unwrap();
         let kept = session(&second, &chat.id).unwrap().unwrap();
         assert_eq!(kept.status, Status::Interrupted);
@@ -1553,7 +1572,7 @@ mod tests {
 
     #[test]
     fn context_summary_validation_rejects_stale_prefix_bounds_and_malformed_bodies() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let original = summarized_chat();
         create_session(&connection, &original).unwrap();
         let mut changed_prefix = original.clone();
@@ -1592,7 +1611,7 @@ mod tests {
 
     #[test]
     fn older_checkpoints_and_invalid_records_are_rejected() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut chat = chat();
         create_session(&connection, &chat).unwrap();
         chat.updated_at_ms = 1;
@@ -1608,7 +1627,7 @@ mod tests {
 
     #[test]
     fn recovery_is_atomic_if_another_session_is_corrupt() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         create_session(&connection, &chat()).unwrap();
         connection
             .execute(
@@ -1625,7 +1644,7 @@ mod tests {
 
     #[test]
     fn pending_proposals_remain_unapproved_and_invalid_shapes_are_refused() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut session = chat();
         session.pending.push(PendingAction {
             id: "proposal-1".into(),
@@ -1647,7 +1666,7 @@ mod tests {
     #[test]
     fn extension_proposals_and_receipts_are_schema_valid_even_without_runtime() {
         use crate::domain::extension_proposal::{ExtensionDraft, ExtensionReceipt};
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut original = chat();
         let package = navi_extensions::Package::parse(include_bytes!(
             "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
@@ -1715,7 +1734,7 @@ mod tests {
 
     #[test]
     fn failed_confirmation_rolls_back_memory_and_preserves_proposal() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut chat = chat();
         let action = PendingAction {
             id: "proposal-1".into(),
@@ -1748,7 +1767,7 @@ mod tests {
 
     #[test]
     fn completed_proposal_outcomes_survive_restart_and_cannot_also_be_pending() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.action_outcomes.push(ActionOutcome {
             proposal_id: "confirmed-1".into(),
@@ -1772,14 +1791,26 @@ mod tests {
 
     #[test]
     fn aggregate_limit_is_checked_before_loading_or_appending_history() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         create_session(&connection, &chat()).unwrap();
         // Size inspection happens inside SQLite, before Rust allocates or parses
         // these intentionally invalid bodies from an untrusted source database.
-        connection.execute_batch(
-            "WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<9)
-             INSERT INTO assistant_sessions SELECT 'oversize-'||i,0,0,'Large','idle',4*1024*1024 FROM ids;"
-        ).unwrap();
+        let oversized_segments = MAX_SESSION_TOTAL_BYTES / MAX_SESSION_BYTES as i64 + 1;
+        connection
+            .execute(
+                "WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<?1)
+             INSERT INTO assistant_sessions SELECT 'oversize-'||i,0,0,'Large','idle',?2 FROM ids",
+                params![oversized_segments, MAX_SESSION_BYTES as i64],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO assistant_thread_segments
+             SELECT ?1,id,CAST(substr(id,10) AS INTEGER)
+             FROM assistant_sessions WHERE id LIKE 'oversize-%'",
+                [MAIN_THREAD_ID],
+            )
+            .unwrap();
         assert_eq!(
             sessions(&connection).unwrap_err(),
             "Assistant conversation storage limit exceeded"
@@ -1794,6 +1825,26 @@ mod tests {
         assert_eq!(
             session(&connection, "chat-1").unwrap().unwrap().title,
             "Weekly review"
+        );
+
+        // A long inventory of tiny headers must also fail its independent
+        // context-count limit before attempting to hydrate invalid bodies.
+        connection
+            .execute(
+                "DELETE FROM assistant_sessions WHERE id LIKE 'oversize-%'",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<?1)
+             INSERT INTO assistant_sessions SELECT 'oversize-'||i,0,0,'Small','idle',0 FROM ids",
+                [MAX_SESSIONS],
+            )
+            .unwrap();
+        assert_eq!(
+            sessions(&connection).unwrap_err(),
+            "Assistant conversation storage limit exceeded"
         );
     }
     #[test]
@@ -1831,7 +1882,7 @@ mod tests {
 
     #[test]
     fn unsent_content_survives_recovery_and_photo_paths_are_validated() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.composer = "Tomorrow's lunch".into();
         chat.attachments = vec!["composed.jpg".into()];
@@ -1857,6 +1908,7 @@ mod tests {
         let connection = navi_storage::memory(&[
             SCHEMA,
             NORMALIZED_SCHEMA,
+            THREAD_SCHEMA,
             "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);
              CREATE TABLE records(id TEXT PRIMARY KEY);",
         ])
@@ -1977,6 +2029,7 @@ mod tests {
         let connection = navi_storage::memory(&[
             SCHEMA,
             NORMALIZED_SCHEMA,
+            THREAD_SCHEMA,
             "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);",
         ])
         .unwrap();
@@ -2021,7 +2074,7 @@ mod tests {
                 answers: Vec::new(),
             },
         });
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         create_session(&connection, &chat).unwrap();
         let PendingKind::Questions { answers, .. } = &mut chat.pending[0].kind else {
             unreachable!()
@@ -2059,7 +2112,7 @@ mod tests {
         };
         assert!(valid_records(std::slice::from_ref(&incomplete), false));
         assert!(!valid_records(std::slice::from_ref(&incomplete), true));
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].capture_id = Some("incomplete".into());
         create_session(&connection, &chat).unwrap();
@@ -2090,7 +2143,7 @@ mod tests {
     }
     #[test]
     fn retry_history_boundary_must_exist_in_the_saved_native_history() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].history_start = Some(chat.history.len());
         create_session(&connection, &chat).unwrap();
@@ -2104,7 +2157,7 @@ mod tests {
     }
     #[test]
     fn applied_record_targets_are_bounded_unique_historical_references() {
-        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA]).unwrap();
+        let connection = navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA]).unwrap();
         let mut chat = chat();
         chat.messages[0].record_targets = vec!["completed-capture".into()];
         create_session(&connection, &chat).unwrap();

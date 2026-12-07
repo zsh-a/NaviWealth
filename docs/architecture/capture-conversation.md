@@ -13,9 +13,9 @@ The original capture sheet turned descriptions and photos into editable record
 drafts through a bounded conversation. The separately authorized general
 assistant added ongoing conversation, memory, web research and multi-step work.
 Two entry points made an ordinary question, a photo and a follow-up correction
-feel like different tasks. The owner chose one persistent session entry:
-continue the most recent conversation when opening, with a visible New
-conversation action.
+feel like different tasks. The owner chose a single Personal Agent entry with
+a permanent Main thread and optional explicit topics (2026-12-08). Model
+execution contexts are separate from the thread identity.
 
 The application remains local-first. Models run against owner-configured
 profiles through pinned pi-rust in `navi-assistant`; there is no backend relay
@@ -27,7 +27,8 @@ record batch requires explicit owner confirmation.
 1. **One conversation entry.** The home action opens the conversation page.
    Text, images, questions, record proposals and receipts share a timeline.
    General questions do not require a record mode. The four main tabs remain;
-   conversation is an auxiliary page with Back, history and New conversation.
+   Personal Agent is an auxiliary page with Back and Threads. The directory
+   includes local search, pending actions, memory and historical contexts.
 2. **Session-owned composition.** Unsent text, attachments and the selected
    record revision target persist on the session. Switching conversations,
    closing the page and restarting preserve that state. Sent messages retain
@@ -110,13 +111,17 @@ comparison against actual owner samples.
 
 ## Persistence and backup
 
-Schema 25 adds backward-compatible session/message fields for composition,
-attachments, revision targets, question choices and record receipts. Sessions
-are bounded to 4 MiB each and 32 MiB in aggregate. Capture drafts remain the
-single source of truth for unconfirmed cards; a session stores references.
+Normalized storage retains composition, attachments, revision targets,
+question choices and record receipts per bounded context segment. Logical
+thread membership is persisted separately. Main is permanent and contexts
+roll over on ordinary sends when the model changes or the segment nears its
+4 MiB limit. Existing sessions are retained: the latest becomes Main and the
+others become topical threads. Capture drafts remain the single source of
+truth for unconfirmed cards; each context stores references.
 Approved cross-task memories retain their own confirmation and deletion rules.
 
-Encrypted backups include assistant sessions, approved memories, and only
+Encrypted backups include logical thread membership, assistant context
+segments, approved memories, and only
 capture drafts linked by conversations. Unlinked legacy recognition drafts
 remain device-local. Photo export and garbage collection include session
 messages, unsent attachments and linked drafts, in addition to meals and

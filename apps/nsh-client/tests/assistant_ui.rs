@@ -7,15 +7,17 @@ use nsh_testing::DialogAnswer;
 #[test]
 fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.press_ready("label:Conversation")?;
-    app.wait_for("Start with a sentence")?;
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for("What can I help with?")?;
     app.wait_for("Set up model")?;
-    app.press_ready("label:Conversations")?;
-    app.wait_for("No conversations yet.")?;
+    app.press_ready("label:Threads")?;
+    app.wait_for("No topics yet.")?;
+    app.wait_for("text:Personal Agent")?;
+    assert!(!app.shows("label:Delete topic"));
     app.press_ready("label:Back")?;
     app.wait_for("label:Message")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:Conversation")?;
+    app.wait_for("label:Personal Agent")?;
     for tab in ["Today", "Records", "Assets", "Review"] {
         assert!(app.shows(tab), "{tab} remains a home tab");
     }
@@ -26,13 +28,13 @@ fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), 
 fn empty_conversation_suggestions_follow_the_tab_and_preserve_unsent_text() -> Result<(), String> {
     let (mut app, _) = start(account(true), None);
     app.press_ready("label:Assets")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("What would you like to add?")?;
     app.press_ready("text:Log a buy")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("I bought "));
     app.press_ready("label:Back")?;
     app.press_ready("label:Review")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Ask about your records")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("I bought "));
     app.clear_ready("label:Message")?;
@@ -48,8 +50,8 @@ fn empty_conversation_suggestions_follow_the_tab_and_preserve_unsent_text() -> R
 fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press_ready("label:Conversation")?;
-    app.press_ready("label:Conversations")?;
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
     app.press_ready("text:Saved memories")?;
     app.type_ready("label:Memory text", "Prefer walking to short taxi rides.")?;
     app.press_ready("text:Save memory")?;
@@ -68,8 +70,8 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
-    app.press_ready("label:Conversations")?;
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
     app.press_ready("text:Saved memories")?;
     app.wait_for("Prefer walking for trips under 2 km.")?;
     app.on_dialog(|_| DialogAnswer::Press("Cancel".into()));
@@ -87,7 +89,7 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
 fn capture_consent_does_not_authorize_assistant_and_cancel_keeps_input() -> Result<(), String> {
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, storage) = start(account(true), Some(network.clone()));
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "Review my recent spending")?;
     app.on_dialog(|dialog| {
         assert!(format!("{dialog:?}").contains("Send to your configured model?"));
@@ -129,8 +131,8 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
     app.type_ready("label:Memory text", "A local note")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:Conversation")?;
-    app.press_ready("label:Conversations")?;
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
     app.press_ready("text:Saved memories")?;
     assert_eq!(
         app.screen().input_text("label:Memory text")?,
@@ -157,20 +159,21 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
 fn composer_survives_back_restart_and_new_conversation_keeps_old_draft() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "Lunch to record later")?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("Lunch to record later")
     );
-    app.press_ready("label:New conversation")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:New topic")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some(""));
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some(""));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let drafts: Vec<String> = db
@@ -186,6 +189,12 @@ fn composer_survives_back_restart_and_new_conversation_keeps_old_draft() -> Resu
             .any(|body| body.contains("Lunch to record later"))
     );
     assert_eq!(drafts.len(), 2);
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Personal Agent")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Lunch to record later")
+    );
     Ok(())
 }
 
@@ -195,12 +204,12 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     picks_a_photo(&mut app);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("label:Remove photo")?;
     app.press_ready("label:Remove photo")?;
     assert!(network.requests().is_empty());
@@ -235,7 +244,7 @@ fn composer_stays_in_a_small_keyboard_sized_viewport_with_large_text() -> Result
     let (mut app, _) = start(Vec::new(), None);
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text", |environment| environment.font_scale = 1.3)?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "A note to finish later")?;
     app.set_viewport(Size::new(Points(360.0), Points(360.0)))?;
     let composer = app
@@ -266,7 +275,7 @@ fn reported_keyboard_lifts_composer_when_android_keeps_full_root_height() -> Res
     app.set_environment("navigation inset", |environment| {
         environment.safe_area.bottom = Points(24.0)
     })?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "A photo correction to send")?;
     let bottom = |app: &Headless| {
         let composer = app
@@ -296,5 +305,126 @@ fn reported_keyboard_lifts_composer_when_android_keeps_full_root_height() -> Res
         app.screen().input_text("label:Message")?,
         Some("A photo correction to send")
     );
+    Ok(())
+}
+
+#[test]
+fn thread_search_opens_exact_archived_message_and_returns_to_latest_without_a_model_call()
+-> Result<(), String> {
+    use common::provider::{Provider, Reply, records, send, write_assistant_record};
+    let provider = Provider::new(vec![
+        Reply::Text("The old answer is saved."),
+        Reply::Text("The latest answer is saved."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Remember this earlier discussion.")?;
+    app.wait_for("The old answer is saved.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:New topic")?;
+    send(&mut app, "Continue the same discussion later.")?;
+    app.wait_for("The latest answer is saved.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let entries = storage.entries().into_iter().collect();
+    drop(app);
+
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let main: String = db
+        .query_row(
+            "SELECT session_id FROM assistant_thread_segments WHERE thread_id='assistant:main'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    // A durable rollover fixture: the previous segment has many display rows;
+    // the newest context retains its own provider history.
+    let mut older = records(dir.path(), "assistant_sessions")
+        .into_iter()
+        .find(|session| session["id"] == main)
+        .unwrap();
+    let template = older["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    let mut messages = older["messages"].as_array().unwrap().clone();
+    for i in 0..60 {
+        let mut message = template.clone();
+        message["id"] = json!(format!("ui-history-{i}"));
+        message["text"] = json!(if i == 0 {
+            "Archived needle message".to_owned()
+        } else {
+            format!("Earlier display message {i}")
+        });
+        messages.push(message);
+    }
+    older["messages"] = json!(messages);
+    write_assistant_record(&db, &older);
+    db.execute(
+        "UPDATE assistant_thread_segments SET thread_id='assistant:main',ordinal=1
+        WHERE thread_id<>'assistant:main'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "DELETE FROM assistant_threads WHERE id<>'assistant:main'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for("The latest answer is saved.")?;
+    app.wait_for("text:Earlier messages")?;
+    app.press_ready("label:Threads")?;
+    app.type_ready("label:Search messages", "Archived needle")?;
+    app.press_ready("label:Search")?;
+    app.wait_for("text:Search results")?;
+    app.press_ready("text:Archived needle message")?;
+    app.wait_for("text:Earlier context")?;
+    app.wait_for_gone("label:Message", GONE)?;
+    app.wait_until("exact archived message is visible", GONE, |screen| {
+        screen
+            .layout("id:conversation-message-ui-history-0")
+            .is_ok_and(|layout| {
+                layout.is_some_and(|row| {
+                    !row.clipped && row.bounds.origin.y.0 >= 0.0 && row.bounds.origin.y.0 < 844.0
+                })
+            })
+    })?;
+    app.press_ready("text:Return to latest")?;
+    app.wait_for("The latest answer is saved.")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(provider.requests().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn pending_directory_reopens_an_old_topic_without_starting_a_new_request() -> Result<(), String> {
+    use common::provider::{Provider, propose, send, wait_card};
+    let provider = Provider::new(vec![propose(vec![meal_record()])]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:New topic")?;
+    send(&mut app, "Record a noodle lunch")?;
+    wait_card(&mut app)?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Personal Agent")?;
+    app.wait_for("text:Personal Agent")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Pending review")?;
+    app.wait_for("text:Pending review")?;
+    // The pending list advertises the actual proposal, regardless of selected
+    // thread. The row is the only action and opens that exact receipt.
+    app.press_ready("id:assistant-pending-0")?;
+    app.wait_for("Confirm and save")?;
+    assert_eq!(provider.requests().len(), 1);
+    assert!(stored_meals(dir.path()).is_empty());
     Ok(())
 }

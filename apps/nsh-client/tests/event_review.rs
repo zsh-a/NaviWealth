@@ -183,7 +183,7 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), entries, Some(model.clone()));
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for(
         "text:Logged severity: 3/5. Coffee logged before the event: 2 杯. Sleep: 7 h 05 min.",
     )?;

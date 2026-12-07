@@ -84,7 +84,7 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     create(&mut app, "Cash", false)?;
     verify(&mut app, "1000.00", false)?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "Lunch 31.50 yuan from Cash")?;
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;

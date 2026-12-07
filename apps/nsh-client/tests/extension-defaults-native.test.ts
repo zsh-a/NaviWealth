@@ -128,7 +128,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     }
     await app.back();
     await app.back();
-    await app.press("label:Conversation");
+    await app.press("label:Personal Agent");
     await app.waitFor("label:Message");
   }
 }, 150000);

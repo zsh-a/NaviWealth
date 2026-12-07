@@ -18,7 +18,7 @@ const ROW_TABLES: &[&str] = &[
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::data) struct SessionHeader {
+pub struct SessionHeader {
     pub id: String,
     pub title: String,
     pub created_at_ms: i64,
@@ -28,7 +28,7 @@ pub(in crate::data) struct SessionHeader {
 }
 
 impl SessionHeader {
-    fn check(&self) -> Result<(), String> {
+    pub(super) fn check(&self) -> Result<(), String> {
         if !valid_id(&self.id)
             || self.title.trim().is_empty()
             || self.title.len() > 512
@@ -101,14 +101,18 @@ fn status_name(status: Status) -> &'static str {
     }
 }
 
-fn header_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionHeader> {
-    let status = match row.get::<_, String>(4)?.as_str() {
-        "idle" => Status::Idle,
-        "running" => Status::Running,
-        "interrupted" => Status::Interrupted,
-        "failed" => Status::Failed,
-        _ => return Err(rusqlite::Error::InvalidQuery),
-    };
+pub(super) fn parse_status(status: &str) -> rusqlite::Result<Status> {
+    match status {
+        "idle" => Ok(Status::Idle),
+        "running" => Ok(Status::Running),
+        "interrupted" => Ok(Status::Interrupted),
+        "failed" => Ok(Status::Failed),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+
+pub(super) fn header_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionHeader> {
+    let status = parse_status(row.get::<_, String>(4)?.as_str())?;
     Ok(SessionHeader {
         id: row.get(0)?,
         title: row.get(1)?,
@@ -309,6 +313,7 @@ pub fn session(connection: &Connection, id: &str) -> Result<Option<Session>, Str
 
 /// Whole inventory is only used by explicit complete backup validation and
 /// migration tests; the app's normal history list uses metadata.
+#[cfg(test)]
 pub fn sessions(connection: &Connection) -> Result<Vec<Session>, String> {
     summaries(connection)?
         .into_iter()
@@ -318,7 +323,10 @@ pub fn sessions(connection: &Connection) -> Result<Vec<Session>, String> {
 
 // Receipt writes often run inside a larger business transaction. A savepoint
 // provides rollback at either nesting level without an independent commit.
-fn atomic<T>(connection: &Connection, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+pub(super) fn atomic<T>(
+    connection: &Connection,
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
     connection
         .execute_batch("SAVEPOINT assistant_write")
         .map_err(|e| e.to_string())?;
@@ -427,7 +435,11 @@ fn check_candidate_usage(bytes: i64, old: i64, total: i64) -> Result<(), String>
     Ok(())
 }
 
-fn write_all(connection: &Connection, session: &Session, create: bool) -> Result<(), String> {
+pub(super) fn write_all(
+    connection: &Connection,
+    session: &Session,
+    create: bool,
+) -> Result<(), String> {
     validate_session(session)?;
     atomic(connection, || {
         let (count, total) = usage(connection)?;
@@ -512,10 +524,6 @@ fn write_all(connection: &Connection, session: &Session, create: bool) -> Result
         }
         Ok(())
     })
-}
-
-pub fn create_session(connection: &Connection, session: &Session) -> Result<(), String> {
-    write_all(connection, session, true)
 }
 
 pub fn save_session(connection: &Connection, session: &Session) -> Result<(), String> {
@@ -797,6 +805,7 @@ pub(in crate::data) fn discard_incompatible_extension_proposals(
 /// Validate byte metadata and reject unknown/extra child rows before accepting
 /// a backup. A forged size ledger cannot bypass the physical payload budget.
 pub(in crate::data) fn validate_inventory(connection: &Connection) -> Result<(), String> {
+    super::threads::validate_thread_inventory(connection)?;
     for table in ROW_TABLES {
         let orphan:bool=connection.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table} r LEFT JOIN assistant_sessions s ON s.id=r.session_id WHERE s.id IS NULL)"),
             [],|r|r.get(0)).map_err(|e|e.to_string())?;
@@ -804,7 +813,9 @@ pub(in crate::data) fn validate_inventory(connection: &Connection) -> Result<(),
             return Err("Orphan assistant storage row".into());
         }
     }
-    sessions(connection)?;
+    for header in summaries(connection)? {
+        hydrate(connection, header)?;
+    }
     Ok(())
 }
 

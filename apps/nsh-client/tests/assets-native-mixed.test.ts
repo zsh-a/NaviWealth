@@ -26,7 +26,7 @@ test("native TSX Assets period, allocation and retained account navigation", asy
       ),
     },
   ]);
-  await app.waitFor("label:Conversation");
+  await app.waitFor("label:Personal Agent");
   await app.press("label:Assets");
   await app.waitFor("id:native-assets-overview");
   await app.waitFor("id:extension-action-tool-statement-import");

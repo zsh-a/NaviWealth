@@ -163,7 +163,7 @@ async function home(app: App): Promise<void> {
   await app.press("label:Back");
   await app.waitFor("Connections");
   await app.press("label:Back");
-  await app.waitFor("label:Conversation");
+  await app.waitFor("label:Personal Agent");
 }
 
 async function chooseAlgorithm(app: App, name: string): Promise<void> {

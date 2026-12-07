@@ -12,7 +12,7 @@ and feature ownership. Source and contract tests are authoritative for exact
 current APIs. The former Agent Runtime
 submodule and its protocol/client crates have been retired.
 
-## Unified Conversation (2026-11-28)
+## Personal Agent and persistent threads (2026-12-08)
 
 The owner authorized ongoing conversation, cross-task memory, web research and
 multi-step tasks. The embedded assistant uses `rpi-agent` and `rpi-ai` from
@@ -35,7 +35,7 @@ without pulling the harness's desktop-tool dependencies or its optional
 | Durable composer, image selection, question staging and inline record reviews | `apps/nsh-client/src/data/assistant/conversation.rs` |
 | Structured proposal validation | `apps/nsh-client/src/domain/record_proposal.rs` |
 | Optional Brave Search and bounded public-page fetch | `apps/nsh-client/src/data/assistant_web.rs` |
-| Sessions, messages, native replay history and approved memories | `apps/nsh-client/src/data/assistant_store.rs`, migrations 22–27 |
+| Threads, context membership, messages, native replay history and approved memories | `apps/nsh-client/src/data/assistant_store.rs` and `assistant_store/threads.rs` |
 | Conversation, history and memory UI | `apps/nsh-client/src/pages/assistant.rs` |
 
 The NSH conversation consumes native pi-rust `AgentEvent` message snapshots
@@ -49,17 +49,30 @@ schema 27 moves the replaced native turn under its original display message in
 the local session. Encrypted backups retain those attempts. Only the active
 native history is used for continuation and context summaries.
 
-The former assistant and plus-record actions open one conversation page. Opening
-continues the most recently selected session; an explicit New conversation action starts
-another. Text, image attachments, questions, editable record cards and saved
-receipts share this timeline. Unsent text and attachments belong to the session
-and survive switching, closing and restart. Record writes still require the
-owner to confirm the complete review batch.
+The dock opens the Personal Agent. Logical thread identity is independent of
+the model's bounded execution context: Main is permanent; topical threads
+are created explicitly from Threads. The thread directory also exposes local
+transcript search, pending actions, memories and historical context segments.
+Text, image attachments, questions, editable cards and saved receipts share
+the same thread. Unsent inputs belong to the exact context segment and survive
+switching, closing and restart.
+
+SQLite `assistant_threads` owns stable identity. `assistant_thread_segments`
+assigns each normalized physical session to exactly one thread and orders
+its contexts. Only the selected and running contexts are hydrated. A new
+ordinary submission rolls over to a fresh context when the destination changes
+or the segment approaches its storage limits. The composer moves atomically;
+prior native tool IDs, attempts and action receipts remain in the archived
+context. A bounded earlier display transcript is quoted as untrusted
+historical data; `search_conversation_history` searches only the executing
+thread. An old explicit retry or targeted revision retains its exact original
+context and model, not the new model's native history. Record writes still
+require confirmation of the complete review batch.
 
 The model profile selects Anthropic Messages, OpenAI Chat Completions or OpenAI
-Responses. Destination-scoped v2 consent covers submitted text/images, local account
-context, recalled memories and requested records; older assistant consent does
-not grant the expanded scope. Unsent typing remains local. The runtime preserves native message/tool-call
+Responses. Destination-scoped v3 consent covers submitted text/images, bounded local
+transcript history, local account context, recalled memories and requested
+records; previous consent does not grant the new history scope. Unsent typing remains local. The runtime preserves native message/tool-call
 identity for subsequent turns; the host binds saved history to the model
 destination. Context selection bounds serialized model input to 120,000 UTF-8
 bytes while keeping native text and tool history. Persisted native image blocks are
@@ -81,8 +94,8 @@ exhausting the shared deadline stops the task. Saved memories provide explicit
 cross-task recall separately.
 An individual complete turn larger than the summary input limit is not split
 or skipped over to pretend it was summarized. That prefix keeps falling back
-to trimming; full-history search and multi-part oversized-turn summarization
-are separate future work.
+to trimming. Local display-history search provides retrieval of older content
+without replaying a provider-native prefix.
 
 `ContextSummary` binds its covered native message prefix to a SHA-256 digest.
 The boundary cannot split a turn or leave an unresolved tool call. Prefix
@@ -141,9 +154,10 @@ serialized runtime history, pending questions/proposals, model destination,
 record receipts, confirmed/dismissed action outcomes and status. The latest
 host outcomes accompany later prompts so an old tool result is not mistaken
 for a still-pending proposal. Native replay history is structurally validated
-before loading or restoring it. Serialized conversations are capped at 4 MiB
-each and 32 MiB in aggregate while the host loads full histories; old chats can
-be deleted to free space. Startup marks `Running` sessions `Interrupted`
+before loading or restoring it. A physical context is capped at 4 MiB; the local transcript inventory is
+bounded to 256 MiB and 4,096 segments. Ordinary sends roll over before the
+per-context hard cap while the permanent logical thread retains its previous contexts.
+Topical threads can be deleted to free space; Main has no delete action. Startup marks `Running` sessions `Interrupted`
 without executing a request or tool. Deleted sessions cannot be resurrected by
 an old worker. Memory provenance can outlive its source conversation. The host
 invalidates active work before restoring a backup. Schema 22+ snapshots include

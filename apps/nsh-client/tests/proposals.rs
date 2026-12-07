@@ -21,7 +21,7 @@ fn an_account_and_a_budget_card_save_together_and_undo() -> Result<(), String> {
         row("budget", json!({"monthly":"6000.00"})),
     ])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready(
         "label:Message",
         "Open an HSBC One account with HK$1,500 and set my budget to 6000",

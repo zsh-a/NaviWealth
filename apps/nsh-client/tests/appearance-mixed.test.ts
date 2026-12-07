@@ -53,7 +53,7 @@ test("saved appearance drives the native shell and installed extension text toge
   await app.scroll("id:pane-today", 700);
   await app.waitFor("text:配置模型账户");
   const last = app.layout("text:配置模型账户")!;
-  const dock = app.layout("label:Conversation")!;
+  const dock = app.layout("label:Personal Agent")!;
   expect(last.clipped).toBe(false);
   expect(last.y + last.height < dock.y).toBe(true);
 });

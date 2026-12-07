@@ -57,7 +57,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(
         &mut app,
         "Build a supplement tracker for vitamin D and fish oil",
@@ -80,7 +80,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("text:Supplements")?;
     app.press_ready("text:Review extension")?;
     app.wait_for("text:Install and enable")?;
@@ -213,7 +213,7 @@ fn native_package_metadata_review_never_executes_uninstalled_code() -> Result<()
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Build a transaction count card")?;
     app.wait_for("text:Metadata checked · not executed")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -268,7 +268,7 @@ fn inspector_exposes_manifest_and_code_not_storage_or_contracts() -> Result<(), 
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(
         &mut app,
         "Inspect my installed subscription extension for a revision",
@@ -310,7 +310,7 @@ fn pending_extension_can_be_inspected_and_revised_in_place_without_installing() 
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Build my supplement tracker")?;
     app.wait_for("text:Fish oil")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -330,7 +330,7 @@ fn pending_extension_can_be_inspected_and_revised_in_place_without_installing() 
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     assert_eq!(
         app.screen()
             .input_text("label:Message")?

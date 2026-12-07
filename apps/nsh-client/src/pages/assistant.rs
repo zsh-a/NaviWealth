@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+#[path = "assistant_directory.rs"]
+mod thread_directory;
 #[path = "assistant_scroll.rs"]
 mod thread_scroll;
 use thread_scroll::ThreadScroll;
@@ -29,10 +31,10 @@ use crate::{
     nav::{self, Route},
     ui::{
         Btn, Icon, IconBtn, Lift, Size, Type, Typo, Variant, color,
-        feedback::{Tone, appear, badge, empty_state, spinner},
+        feedback::{appear, spinner},
         field::{composer_input, field, text_input},
         icon, space,
-        surface::{HAIRLINE, card, hairline, row_button},
+        surface::{HAIRLINE, card, hairline},
         theme::{material, motion, radius, shadow, size},
     },
 };
@@ -44,12 +46,11 @@ fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
 }
 
-/// Opens the conversation. `prefill` goes into an empty composer to start the sentence
-/// (V5 has no creation forms: accounts, trades and records begin here); unsent text wins.
+/// Contextual record actions start in Main; a different unsent draft is
+/// retained in its earlier segment instead of being overwritten.
 pub fn ask(prefill: &str) {
     if !prefill.is_empty()
-        && assistant::composer_text().trim().is_empty()
-        && let Err(problem) = assistant::set_composer(prefill.to_owned())
+        && let Err(problem) = assistant::prefill_question(prefill.to_owned())
     {
         log::warn!("assistant: could not prefill the composer: {problem}");
     }
@@ -68,7 +69,7 @@ pub fn ask_context(prefill: String) -> Result<(), String> {
 /// photos, the local context the assistant may add, and where it goes — and offers to stop asking
 /// for the rest of this conversation. Nothing is sent before an answer.
 fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking: Signal<bool>) {
-    let Some(id) = assistant::selected_id() else {
+    let Some(id) = assistant::selected_thread() else {
         send(input, error);
         return;
     };
@@ -88,8 +89,8 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
         format!("{} “{excerpt}{more}”", copy("Text:", "文字：")),
         format!("{} {photos}", copy("Photos:", "照片：")),
         copy(
-            "Local context: account and category names; recent records, favorites and approved memories only if the task needs them",
-            "本地上下文：账户与分类名称；仅在任务需要时附带近期记录、收藏与已确认的记忆",
+            "Local context: account and category names, bounded earlier messages from this thread; recent records, favorites and approved memories when needed",
+            "本地上下文：账户与分类名称、同一主题中的部分历史消息；任务需要时附带近期记录、收藏及已确认记忆",
         )
         .to_owned(),
         format!("{} {}", copy("To:", "发送到："), assistant::target()),
@@ -120,13 +121,16 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
 }
 
 pub(super) fn title() -> &'static str {
-    copy("Conversation", "对话")
+    copy("Personal Agent", "个人助理")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Panel {
     Chat,
-    History,
+    Directory,
+    Pending,
+    Segments,
+    SegmentsFromChat,
 }
 
 fn report(error: Signal<Option<String>>, result: Result<(), String>) {
@@ -180,6 +184,14 @@ pub(crate) fn page() -> NavPage {
                 assistant::clear_capture_focus(&id);
             }
         }
+        if let Some(id) = assistant::history_focus() {
+            if let Some(history) = messages.history_for_message(&id) {
+                following.set(false);
+                shown.update(|n| *n = (*n).max(history));
+            } else {
+                assistant::clear_history_focus(&id);
+            }
+        }
     });
     let scroll_signature = computed(|| {
         assistant::with_current(|session| {
@@ -197,7 +209,11 @@ pub(crate) fn page() -> NavPage {
         let signature = scroll_signature.get();
         let prior = previous.replace(Some(signature.clone()));
         let switched = prior.as_ref().map(|s| &s.0) != Some(&signature.0);
-        if switched && assistant::capture_focus().is_none() {
+        if switched {
+            thread.offset.set(0.0);
+        }
+        if switched && assistant::capture_focus().is_none() && assistant::history_focus().is_none()
+        {
             following.set(true);
             shown.set(40);
         }
@@ -205,9 +221,8 @@ pub(crate) fn page() -> NavPage {
             thread.follow_after_layout();
         }
     });
-    let conversation_title = computed(|| {
-        assistant::with_current(|session| session.map(|s| s.title.clone()).unwrap_or_default())
-    });
+    let conversation_title = computed(thread_directory::selected_title);
+    let earlier_sections = computed(|| assistant::segments().len() > 1);
     let can_retry = computed(|| {
         assistant::with_current(|session| {
             session.is_some_and(|session| {
@@ -225,14 +240,19 @@ pub(crate) fn page() -> NavPage {
     let back = move || {
         if preview_photo.get_untracked().is_some() {
             preview_photo.set(None);
-        } else if panel.get_untracked() != Panel::Chat {
+        } else if matches!(panel.get_untracked(), Panel::Pending | Panel::Segments) {
+            panel.set(Panel::Directory);
+        } else if matches!(
+            panel.get_untracked(),
+            Panel::Directory | Panel::SegmentsFromChat
+        ) {
             panel.set(Panel::Chat);
         } else {
             nav::pop();
         }
     };
     let start = move || {
-        let change = move || match assistant::new_session() {
+        let change = move || match assistant::new_topic() {
             Ok(()) => {
                 input.set(String::new());
                 panel.set(Panel::Chat);
@@ -288,48 +308,35 @@ pub(crate) fn page() -> NavPage {
                                     .on_press(back),
                                 )
                                 .child(
-                                    text(move || {
-                                        let name = conversation_title.get();
-                                        let trimmed = name.trim();
-                                        if trimmed.is_empty()
-                                            || trimmed == "New conversation"
-                                            || trimmed == "新对话"
-                                        {
-                                            title().to_owned()
-                                        } else {
-                                            trimmed.to_owned()
-                                        }
-                                    })
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .typo(Type::Headline)
-                                    .text_color(color::INK)
-                                    .text_center()
-                                    .number_of_lines(1),
+                                    text(move || conversation_title.get())
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .typo(Type::Headline)
+                                        .text_color(color::INK)
+                                        .text_center()
+                                        .number_of_lines(1),
                                 )
                                 .child(
                                     crate::ui::toolbar::ToolbarIcon::new(Icon::List, || {
-                                        copy("Conversations", "对话记录").into()
+                                        copy("Threads", "主题").into()
                                     })
                                     .on_press(move || {
                                         dismiss_keyboard();
-                                        panel.set(Panel::History);
+                                        assistant::refresh_directory();
+                                        panel.set(Panel::Directory);
                                     }),
-                                )
-                                .child(
-                                    Btn::ghost()
-                                        .size(Size::Small)
-                                        .label(|| copy("New chat", "新对话").into())
-                                        .disabled(assistant::busy)
-                                        .on_press(start)
-                                        .accessibility_label(|| {
-                                            Some(copy("New conversation", "新对话").into())
-                                        }),
                                 ),
                         )
                         .into_element(),
-                    Panel::History => {
-                        top_bar(|| copy("Conversations", "对话记录").into(), back, None)
+                    Panel::Directory => {
+                        top_bar(|| copy("Threads", "主题").into(), back, None).into_element()
+                    }
+                    Panel::Pending => {
+                        top_bar(|| copy("Pending review", "待确认").into(), back, None)
+                            .into_element()
+                    }
+                    Panel::Segments | Panel::SegmentsFromChat => {
+                        top_bar(|| copy("Earlier sections", "历史段").into(), back, None)
                             .into_element()
                     }
                 }))
@@ -365,6 +372,51 @@ pub(crate) fn page() -> NavPage {
                 .child(dynamic(move || match panel.get() {
                     Panel::Chat => view()
                         .flex_1()
+                        .child(when(assistant::is_archived_segment, move || {
+                            view()
+                                .mx(px(space::GUTTER))
+                                .py_2()
+                                .gap_2()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .gap_1()
+                                        .child(
+                                            text(copy("Earlier context", "历史上下文"))
+                                                .typo(Type::Headline)
+                                                .text_color(color::INK),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                assistant::with_current(|s| {
+                                                    s.map(|s| {
+                                                        crate::i18n::s().long_date(clock::day_of(
+                                                            s.updated_at_ms,
+                                                        ))
+                                                    })
+                                                    .unwrap_or_default()
+                                                })
+                                            })
+                                            .typo(Type::Caption)
+                                            .text_color(color::MUTED),
+                                        ),
+                                )
+                                .child(
+                                    Btn::tonal()
+                                        .size(Size::Small)
+                                        .label(|| copy("Return to latest", "回到最新段").into())
+                                        .disabled(assistant::busy)
+                                        .on_press(move || {
+                                            if thread_directory::latest(error) {
+                                                thread.latest();
+                                            }
+                                        }),
+                                )
+                        }))
                         .child(
                             view()
                                 .flex_1()
@@ -382,15 +434,21 @@ pub(crate) fn page() -> NavPage {
                                                     thread.content_layout(bounds.size.height.0);
                                                 })
                                                 .px(px(space::GUTTER))
-                                                .pt_4()
-                                                .pb(px(56.0))
-                                                .gap_4()
+                                                .pt_3()
+                                                .pb(px(40.0))
+                                                .gap_3()
                                                 .child(when(
-                                                    move || messages.count() == 0,
+                                                    move || {
+                                                        messages.count() == 0
+                                                            && !assistant::is_archived_segment()
+                                                    },
                                                     move || empty(input, error),
                                                 ))
                                                 .child(when(
-                                                    move || messages.count() > shown.get(),
+                                                    move || {
+                                                        messages.count() > shown.get()
+                                                            || earlier_sections.get()
+                                                    },
                                                     move || {
                                                         view().items_center().child(
                                                             Btn::tonal()
@@ -403,7 +461,16 @@ pub(crate) fn page() -> NavPage {
                                                                     .into()
                                                                 })
                                                                 .on_press(move || {
-                                                                    shown.update(|n| *n += 40)
+                                                                    if messages.count()
+                                                                        > shown.get_untracked()
+                                                                    {
+                                                                        shown.update(|n| *n += 40);
+                                                                    } else {
+                                                                        dismiss_keyboard();
+                                                                        panel.set(
+                                                                            Panel::SegmentsFromChat,
+                                                                        );
+                                                                    }
                                                                 }),
                                                         )
                                                     },
@@ -471,7 +538,7 @@ pub(crate) fn page() -> NavPage {
                                         ),
                                 )
                                 .child(when(
-                                    move || !following.get(),
+                                    move || !following.get() && !assistant::is_archived_segment(),
                                     move || {
                                         view()
                                             .absolute()
@@ -493,17 +560,28 @@ pub(crate) fn page() -> NavPage {
                                     },
                                 )),
                         )
-                        .child(composer(
-                            input,
-                            input_height,
-                            composer_height,
-                            error,
-                            asking,
-                            favorites,
-                            move || keyboard_open.get(),
-                        ))
+                        .child(
+                            when(assistant::can_compose, move || {
+                                composer(
+                                    input,
+                                    input_height,
+                                    composer_height,
+                                    error,
+                                    asking,
+                                    favorites,
+                                    move || keyboard_open.get(),
+                                )
+                            })
+                            .otherwise(|| view().pb_safe_area_plus(px(12.0))),
+                        )
                         .into_element(),
-                    Panel::History => history(panel, error).into_element(),
+                    Panel::Directory => {
+                        thread_directory::directory(panel, error, start).into_element()
+                    }
+                    Panel::Pending => thread_directory::pending(panel, error).into_element(),
+                    Panel::Segments | Panel::SegmentsFromChat => {
+                        thread_directory::segments(panel, error).into_element()
+                    }
                 }))
                 .child(
                     view()
@@ -513,7 +591,11 @@ pub(crate) fn page() -> NavPage {
                         .style_when(move || favorites.get(), |s| s.hidden())
                         .accessibility_elements_hidden(move || favorites.get())
                         .child(crate::ui::toast::toast_host(move || {
-                            composer_height.get() + 12.0
+                            if panel.get() == Panel::Chat && assistant::can_compose() {
+                                composer_height.get() + 12.0
+                            } else {
+                                safe_area().bottom.0 + 12.0
+                            }
                         })),
                 )
                 .child(photo_lightbox(preview_photo)),
@@ -605,7 +687,7 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
             text(move || match tab {
                 nav::Tab::Assets => copy("What would you like to add?", "想添加什么？"),
                 nav::Tab::Review => copy("Ask about your records", "问问你的记录。"),
-                _ => copy("Start with a sentence", "从一句话开始。"),
+                _ => copy("What can I help with?", "今天想做什么？"),
             })
                 .typo(Type::Title)
                 .text_color(color::INK)
@@ -622,8 +704,8 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                     "关于支出、饮食和身体；数字都来自你的记录。",
                 ),
                 _ => copy(
-                    "Record meals, spending and weight, or attach a photo.",
-                    "记下饮食、支出和体重，也可以拍一张照片。",
+                    "Ask about your money or health, plan something, or record what happened.",
+                    "聊聊财务、健康和计划，也可以随时记录。",
                 ),
             })
             .typo(Type::Body)
@@ -683,8 +765,8 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                                         copy("Lunch cost ", "午饭花了"),
                                     ),
                                     (
-                                        copy("Log weight", "记体重"),
-                                        copy("My weight this morning: ", "今天早上体重"),
+                                        copy("How was my week?", "这周过得怎么样？"),
+                                        copy("How was my week?", "这周过得怎么样？"),
                                     ),
                                 ],
                             }.into_iter().map(move |(label, prompt)| starter(label, prompt))),
@@ -812,6 +894,20 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         computed(move || message.with(|row| row.message.model_task_receipt.clone()));
     let thread = use_context::<ThreadScroll>().expect("conversation scroll context");
     let row = element_ref();
+    let search_message = computed(move || message.with(|row| row.message.id.clone()));
+    let response_expanded = signal(false);
+    let has_receipt = move || {
+        extension_receipt.get().is_some()
+            || event_review_receipt.get().is_some()
+            || model_task_receipt.get().is_some()
+    };
+    effect(move || {
+        let id = search_message.get();
+        if assistant::history_focus().as_deref() == Some(id.as_str()) {
+            response_expanded.set(true);
+            thread.reveal_message(row, id);
+        }
+    });
     effect(move || {
         if let Some((id, true)) = capture_card.get()
             && assistant::capture_focus().as_deref() == Some(&id)
@@ -854,7 +950,28 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                             move || message.with(|row| !row.message.images.is_empty()),
                             |s| s.mt_2(),
                         )
-                        .child(message_markdown(message, color::BODY))
+                        .child(
+                            when(
+                                move || has_receipt() && !response_expanded.get(),
+                                move || {
+                                    Btn::ghost()
+                                        .size(Size::Small)
+                                        .icon(Icon::ChevronDown)
+                                        .label(|| copy("Assistant response", "助理回复").into())
+                                        .on_press(move || response_expanded.set(true))
+                                },
+                            )
+                            .otherwise(move || {
+                                view()
+                                    .child(message_markdown(message, color::BODY))
+                                    .child(when(has_receipt, move || {
+                                        Btn::ghost()
+                                            .size(Size::Small)
+                                            .label(|| copy("Collapse response", "收起回复").into())
+                                            .on_press(move || response_expanded.set(false))
+                                    }))
+                            }),
+                        )
                 },
             ))
             .into_element()
@@ -866,6 +983,10 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
             message.with_untracked(|row| row.message.id.clone())
         ))
         .on_layout(move |_: &Bounds<Points>| {
+            let message_id = search_message.get();
+            if assistant::history_focus().as_deref() == Some(message_id.as_str()) {
+                thread.reveal_message(row, message_id);
+            }
             if let Some((id, true)) = capture_card.get()
                 && assistant::capture_focus().as_deref() == Some(&id)
             {
@@ -877,30 +998,22 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         .duration(motion::FAST)
         .style_when(
             move || {
-                capture_card.get().is_some_and(|(id, latest)| {
-                    latest && thread.highlighted.get().as_deref() == Some(&id)
-                })
+                thread.highlighted.get().as_deref() == Some(search_message.get().as_str())
+                    || capture_card.get().is_some_and(|(id, latest)| {
+                        latest && thread.highlighted.get().as_deref() == Some(&id)
+                    })
             },
             |style| style.bg(color::ACCENT_SOFT).p_2(),
         )
         .child(when(
             move || message.with(|row| row.date_start),
             move || {
-                view().items_center().py_1().mb_2().child(
-                    view()
-                        .px_3()
-                        .py(px(3.0))
-                        .rounded_full()
-                        .bg(color::SURFACE_2)
-                        .child(
-                            text(move || {
-                                s().long_date(clock::day_of(
-                                    message.with(|row| row.message.created_at_ms),
-                                ))
-                            })
-                            .typo(Type::Caption)
-                            .text_color(color::MUTED),
-                        ),
+                view().items_center().py_1().mb_1().child(
+                    text(move || {
+                        s().long_date(clock::day_of(message.with(|row| row.message.created_at_ms)))
+                    })
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED),
                 )
             },
         ))
@@ -998,8 +1111,8 @@ fn composer(
         let answer = alert_dialog()
             .title(copy("Send to your configured model?", "将内容发送给这个模型？"))
             .description(format!("{target}\n\n{}", copy(
-                "Your messages, attached photos, and local account and category names go to the model account shown above. Depending on your settings and request, it may also receive recent records, favorites, approved memories and tool query results. Search queries go to Brave Search; opened pages are fetched directly. Records and proposed memories are saved only after your confirmation. This choice is remembered for this model account.",
-                "消息、附加照片以及本地账户和分类名称会发送给上方你配置的模型账户。按你的设置或任务需要，还可能附带近期记录、收藏、已确认的记忆及工具查询结果。搜索词会发送给 Brave Search，网页会直接访问。记录和建议的记忆需经你确认后保存。此选择仅对当前模型账户生效。"
+                "Your messages, attached photos, and local account and category names go to the model account shown above. Depending on your settings and request, it may also receive bounded earlier messages from this thread, recent records, favorites, approved memories and tool query results. Search queries go to Brave Search; opened pages are fetched directly. Records and proposed memories are saved only after your confirmation. This choice is remembered for this model account.",
+                "消息、附加照片以及本地账户和分类名称会发送给上方你配置的模型账户。按你的设置或任务需要，还可能附带同一主题中的部分历史消息、近期记录、收藏、已确认的记忆及工具查询结果。搜索词会发送给 Brave Search，网页会直接访问。记录和建议的记忆需经你确认后保存。此选择仅对当前模型账户生效。"
             )))
             .cancel("cancel", s().cancel)
             .action("send", copy("Agree and send", "同意并发送"))
@@ -1371,13 +1484,13 @@ fn composer(
 static NEXT_PHOTO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>) {
-    if assistant::selected_id().is_none()
+    if assistant::selected_segment().is_none()
         && let Err(problem) = assistant::set_composer(String::new())
     {
         error.try_set(Some(problem));
         return;
     }
-    let selected = assistant::selected_id();
+    let selected = assistant::selected_segment();
     let remaining =
         crate::domain::capture::MAX_ATTACHMENTS.saturating_sub(assistant::attachments().len());
     if remaining == 0 {
@@ -1399,7 +1512,7 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>) {
                 .await
                 .ok()
                 .flatten();
-            if assistant::selected_id() != selected {
+            if assistant::selected_segment() != selected {
                 break;
             }
             let Some((upload, _)) = prepared else {
@@ -1510,8 +1623,8 @@ fn pending(error: Signal<Option<String>>) -> impl IntoElement {
                     assistant::PendingKind::Extension { .. } => unreachable!(),
                 };
                 card()
-                    .p_4()
-                    .gap_3()
+                    .p_3()
+                    .gap_2()
                     .child(
                         view()
                             .flex_row()
@@ -1755,206 +1868,6 @@ fn questions(
         )
 }
 
-fn history(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElement {
-    let conversations = computed(assistant::conversation_list);
-    let shown = signal(40usize);
-    scroll().flex_1().child(
-        view()
-            .px(px(space::GUTTER))
-            .py_4()
-            .pb_safe_area_plus(px(24.0))
-            .gap_4()
-            .child(
-                card().overflow_hidden().child(
-                    row_button(|| nav::push(Route::SavedMemories))
-                        .child(
-                            view()
-                                .size(px(36.0))
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(12.0))
-                                .bg(color::SURFACE_2)
-                                .child(icon(Icon::Bookmark, 18.0, color::MUTED)),
-                        )
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .gap(px(2.0))
-                                .child(
-                                    text(|| copy("Saved memories", "已保存的记忆"))
-                                        .typo(Type::Headline)
-                                        .text_color(color::INK),
-                                )
-                                .child(
-                                    text(|| {
-                                        let count = assistant::memory_count();
-                                        if s().lang == Lang::Zh {
-                                            format!("{count} 条已保存记忆")
-                                        } else if count == 1 {
-                                            "1 saved memory".into()
-                                        } else {
-                                            format!("{count} saved memories")
-                                        }
-                                    })
-                                    .typo(Type::Subhead)
-                                    .text_color(color::MUTED),
-                                ),
-                        )
-                        .child(icon(Icon::ChevronRight, 18.0, color::MUTED)),
-                ),
-            )
-            .child(when(
-                move || conversations.with(Vec::is_empty),
-                || {
-                    empty_state(Icon::Conversation, || {
-                        copy("No conversations yet.", "还没有对话。").into()
-                    })
-                },
-            ))
-            .child(when(
-                move || conversations.with(|items| !items.is_empty()),
-                move || {
-                    card().overflow_hidden().child(each(
-                        move || conversations.with(|items| items.iter().take(shown.get()).cloned().collect::<Vec<_>>()),
-                        |session| session.id.clone(),
-                        move |session, index| {
-                            let is_active = move || {
-                                let id = session.with(|s| s.id.clone());
-                                assistant::selected_id().as_deref() == Some(id.as_str())
-                            };
-                            view()
-                                .child(when(move || index.get() > 0, || hairline(space::CARD)))
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .pr_2()
-                                        .child(
-                                            row_button(move || {
-                                                let id = session.get_untracked().id;
-                                                match assistant::select(&id) {
-                                                    Ok(()) => {
-                                                        panel.set(Panel::Chat);
-                                                        error.set(None);
-                                                    }
-                                                    Err(problem) => error.set(Some(problem)),
-                                                }
-                                            })
-                                            .flex_1()
-                                            .min_w(px(0.0))
-                                            .disabled(assistant::busy)
-                                            .child(when(is_active, || {
-                                                view()
-                                                    .size(px(7.0))
-                                                    .rounded_full()
-                                                    .bg(color::ACCENT)
-                                            }))
-                                            .child(
-                                                view()
-                                                    .flex_1()
-                                                    .min_w(px(0.0))
-                                                    .gap(px(2.0))
-                                                    .child(
-                                                        text(move || session.get().title)
-                                                            .number_of_lines(2)
-                                                            .typo(Type::Body)
-                                                            .font_weight(FontWeight::MEDIUM)
-                                                            .text_color(move || {
-                                                                if is_active() {
-                                                                    color::ACCENT_INK
-                                                                } else {
-                                                                    color::INK
-                                                                }
-                                                            }),
-                                                    )
-                                                    .child(
-                                                        view()
-                                                            .flex_row()
-                                                            .items_center()
-                                                            .flex_wrap()
-                                                            .gap_2()
-                                                            .child(when(
-                                                                move || {
-                                                                    session.with(|s| {
-                                                                        s.updated_at_ms > 0
-                                                                    })
-                                                                },
-                                                                move || {
-                                                                    text(move || {
-                                                                        s().short_date(
-                                                                            clock::day_of(
-                                                                                session
-                                                                                    .get()
-                                                                                    .updated_at_ms,
-                                                                            ),
-                                                                        )
-                                                                    })
-                                                                    .typo(Type::Caption)
-                                                                    .tabular_nums()
-                                                                    .text_color(color::MUTED)
-                                                                },
-                                                            ))
-                                                            .child(dynamic(move || {
-                                                                use crate::data::assistant_store::Status;
-                                                                match session.get().status {
-                                                                    Status::Running => badge(
-                                                                        copy("Working", "处理中"),
-                                                                        Tone::Accent,
-                                                                        None,
-                                                                    )
-                                                                    .into_element(),
-                                                                    Status::Interrupted => badge(
-                                                                        copy("Stopped", "已中断"),
-                                                                        Tone::Caution,
-                                                                        None,
-                                                                    )
-                                                                    .into_element(),
-                                                                    Status::Failed => badge(
-                                                                        copy("Failed", "失败"),
-                                                                        Tone::Danger,
-                                                                        None,
-                                                                    )
-                                                                    .into_element(),
-                                                                    Status::Idle => {
-                                                                        view().into_element()
-                                                                    }
-                                                                }
-                                                            })),
-                                                    ),
-                                            ),
-                                        )
-                                        .child(
-                                            IconBtn::new(Icon::Trash, || {
-                                                copy("Delete conversation", "删除对话").into()
-                                            })
-                                            .on_press(move || {
-                                                let session = session.get_untracked();
-                                                delete_confirmation(
-                                                    copy(
-                                                        "Delete this conversation?",
-                                                        "删除这段对话？",
-                                                    ),
-                                                    session.title,
-                                                    move || assistant::delete_session(&session.id),
-                                                    error,
-                                                );
-                                            })
-                                            .disabled(assistant::busy),
-                                        ),
-                                )
-                        },
-                    )).child(when(
-                        move || conversations.with(Vec::len) > shown.get(),
-                        move || Btn::ghost()
-                            .label(|| copy("Show more conversations", "显示更多对话").into())
-                            .on_press(move || shown.update(|n| *n += 40)),
-                    ))
-                },
-            )),
-    )
-}
-
 /// The one management page, opened by Settings or the History shortcut.
 #[derive(Clone, Default, PartialEq)]
 struct MemoryForm {
@@ -2007,12 +1920,6 @@ fn memory(
 ) -> impl IntoElement {
     let list = element_ref();
     let saved = computed(assistant::memories);
-    let titles = computed(|| {
-        assistant::conversation_list()
-            .into_iter()
-            .map(|session| (session.id, session.title))
-            .collect::<std::collections::HashMap<_, _>>()
-    });
     let shown = signal(50usize);
     scroll()
         .flex_1()
@@ -2143,9 +2050,7 @@ fn memory(
                                                             let source = m
                                                                 .source_session
                                                                 .as_deref()
-                                                                .and_then(|sid| {
-                                                                    titles.with(|titles| titles.get(sid).cloned())
-                                                                })
+                                                                .and_then(assistant::thread_title_for_segment)
                                                                 .filter(|t| !t.trim().is_empty());
                                                             match source {
                                                                 Some(title) => format!(

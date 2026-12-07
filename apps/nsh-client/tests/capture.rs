@@ -32,7 +32,7 @@ fn transfer_completion_excludes_its_source_and_view_reveals_a_multi_day_batch() 
     app.press_ready("label:Records")?;
     app.wait_for("text:饮食")?;
     app.press_ready("text:饮食")?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     // Keep this account/batch contract on the normal viewport. The compact
     // composer test below owns small-screen/IME coverage; simulating an IME
     // here leaves native sheet hit-test geometry stale during account picking.
@@ -92,7 +92,7 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
         )],
     );
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "Lunch 32 yuan")?;
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
@@ -189,7 +189,7 @@ fn same_named_debit_and_credit_require_an_explicit_funding_choice() -> Result<()
     }
     let model = Provider::new(vec![propose(vec![money_record("32.00")])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "Lunch 32 yuan from Cash")?;
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
@@ -234,7 +234,7 @@ fn inferred_funding_requires_a_tap_and_undo_reverts_the_whole_batch() -> Result<
     seed_accounts(dir.path(), &[("资产:Cash", None)]);
     let model = Provider::new(vec![propose(vec![money_record("32.00"), meal_record()])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "Lunch was 32 yuan. I ate noodles.")?;
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
@@ -336,7 +336,7 @@ fn holding_balance_price_and_note_cards_share_one_review() -> Result<(), String>
         row("note", json!("Stayed on budget")),
     ])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.type_ready("label:Message", "Bought two Fund A with Cash, then checked Cash at 91.40. Closing price 4.125005. Note: Stayed on budget.")?;
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
@@ -405,7 +405,7 @@ fn batch_view_returns_to_both_records_and_opens_a_note_on_its_own_day() -> Resul
     for records in [vec![note.clone(), meal_record()], vec![meal_record(), note]] {
         let model = Provider::new(vec![propose(records)]);
         let (mut app, _) = start(model.account(), None);
-        app.press_ready("label:Conversation")?;
+        app.press_ready("label:Personal Agent")?;
         app.type_ready("label:Message", "Lunch today and last week's walk")?;
         app.press_ready("label:Send message")?;
         wait_card(&mut app)?;
@@ -445,7 +445,7 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
         Reply::Revise(proposal(vec![money_record("32.00"), meal_record(), weight])),
     ]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Lunch, noodles and today's weight")?;
     wait_card(&mut app)?;
     app.press_ready("text:Modify this record")?;
@@ -502,7 +502,7 @@ fn optional_refinement_can_be_skipped_without_fabricating_an_answer() -> Result<
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "I ate a bowl of noodles")?;
     app.wait_for("Any preparation detail to add?")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -527,7 +527,7 @@ fn malformed_or_unknown_tool_calls_never_write_or_echo_private_fields() -> Resul
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Lunch was 32 yuan")?;
     app.wait_for("No valid record was prepared.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -554,7 +554,7 @@ fn malformed_or_unknown_tool_calls_never_write_or_echo_private_fields() -> Resul
 fn ordinary_question_does_not_create_a_draft_or_navigate_away() -> Result<(), String> {
     let model = Provider::new(vec![Reply::Text("You can inspect saved accounts.")]);
     let (mut app, _) = start(model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "What do I own?")?;
     app.wait_for("You can inspect saved accounts.")?;
     app.wait_for("label:Message")?;
@@ -567,7 +567,7 @@ fn unsent_four_photos_survive_reopen_without_a_model_request() -> Result<(), Str
     let dir = tempfile::tempdir().unwrap();
     let model = Provider::new(Vec::new());
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.press_ready("label:Remove photo")?;
     app.wait_for_gone("label:Remove photo", GONE)?;
@@ -603,7 +603,7 @@ fn unsent_four_photos_survive_reopen_without_a_model_request() -> Result<(), Str
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     assert_eq!(app.screen().count("label:Remove photo")?, 4);
     assert!(model.requests().is_empty());
     assert!(stored_meals(dir.path()).is_empty());
@@ -623,7 +623,7 @@ fn an_image_that_cannot_be_kept_is_not_attached_or_sent() -> Result<(), String> 
         std::fs::remove_dir_all(&folder).unwrap();
     }
     std::fs::write(&folder, b"not a directory").unwrap();
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     picks_a_photo(&mut app);
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Add photos")?;
@@ -647,7 +647,7 @@ fn review_controls_fit_width_and_large_text() -> Result<(), String> {
     use nsh_core::{Points, Size};
     let model = Provider::new(vec![propose(vec![meal_record()])]);
     let (mut app, _) = start(model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "A bowl of noodles")?;
     wait_card(&mut app)?;
     for theme in [
@@ -689,7 +689,7 @@ fn chinese_safe_diagnostic_fits_a_small_phone_with_large_text() -> Result<(), St
         e.locale_settings = LocaleSettings::of(locale);
         e.font_scale = 1.3;
     })?;
-    app.press_ready("label:对话")?;
+    app.press_ready("label:个人助理")?;
     app.type_ready("label:消息", "午餐面条")?;
     app.press_ready("label:发送消息")?;
     app.wait_for("text:/assistant_authentication/")?;

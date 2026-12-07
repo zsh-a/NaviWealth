@@ -219,6 +219,22 @@ impl ThreadView {
         self.index.with(Vec::len)
     }
 
+    /// Number of visible rows needed to reveal an exact historical search hit.
+    pub(super) fn history_for_message(self, id: &str) -> Option<usize> {
+        self.index.with(|rows| {
+            assistant::with_current(|session| {
+                let messages = &session?.messages;
+                rows.iter()
+                    .position(|row| {
+                        messages
+                            .get(row.position)
+                            .is_some_and(|message| message.id == id)
+                    })
+                    .map(|position| rows.len() - position)
+            })
+        })
+    }
+
     /// Number of history rows to reveal for the newest link to a record.
     pub(super) fn history_for_capture(self, id: &str) -> Option<usize> {
         self.index.with(|rows| {

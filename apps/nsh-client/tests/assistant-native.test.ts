@@ -11,11 +11,30 @@ test("Assistant native visual", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
-    await app.waitFor("label:Conversation");
-    await app.press("label:Conversation");
-    await app.waitFor("Start with a sentence");
+    await app.waitFor("label:Personal Agent");
+    await app.press("label:Personal Agent");
+    await app.waitFor("What can I help with?");
+    await app.waitFor("text:Personal Agent");
+    expect(app.shows("text:New topic")).toBe(false);
     await app.screenshot(`.nsh/assistant-${colorScheme}-chat.png`);
-    await app.press("label:Conversations");
+    await app.press("label:Threads");
+    await app.waitFor("text:Personal Agent");
+    await app.screenshot(`.nsh/assistant-${colorScheme}-threads.png`);
+    await app.press("text:Pending review");
+    await app.waitFor("Nothing waiting for review.");
+    await app.screenshot(`.nsh/assistant-${colorScheme}-pending.png`);
+    await app.press("label:Back");
+    await app.type("label:Search messages", "A message that has not been sent");
+    await app.press("label:Search");
+    await app.waitFor("No matching messages.");
+    await app.press("text:Clear");
+    await app.press("text:New topic");
+    await app.waitFor("label:Message");
+    await app.screenshot(`.nsh/assistant-${colorScheme}-topic.png`);
+    await app.press("label:Threads");
+    await app.press("text:Personal Agent");
+    await app.waitFor("text:Personal Agent");
+    await app.press("label:Threads");
     await app.press("text:Saved memories");
     await app.type("label:Memory text", "Prefer walking for trips under 2 km.");
     await app.press("text:Save memory");

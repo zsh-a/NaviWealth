@@ -60,6 +60,7 @@ impl ThreadScroll {
     pub fn follow_after_layout(self) {
         if !self.following.get_untracked()
             || assistant::capture_focus().is_some()
+            || assistant::history_focus().is_some()
             || self.follow_scheduled.replace(true)
         {
             return;
@@ -71,6 +72,7 @@ impl ThreadScroll {
                 .is_some()
                 && self.following.try_get() == Some(true)
                 && assistant::capture_focus().is_none()
+                && assistant::history_focus().is_none()
             {
                 self.list.scroll_to_end(false);
             }
@@ -81,14 +83,32 @@ impl ThreadScroll {
         if let Some(id) = assistant::capture_focus() {
             assistant::clear_capture_focus(&id);
         }
+        if let Some(id) = assistant::history_focus() {
+            assistant::clear_history_focus(&id);
+        }
         self.highlighted.set(None);
         self.following.set(true);
         self.list.scroll_to_end(false);
     }
 
     pub fn reveal(self, row: ElementRef, id: String) {
+        self.reveal_focus(row, id, false);
+    }
+
+    pub fn reveal_message(self, row: ElementRef, id: String) {
+        self.reveal_focus(row, id, true);
+    }
+
+    fn reveal_focus(self, row: ElementRef, id: String, historical: bool) {
+        let focused = move |id: &str| {
+            if historical {
+                assistant::history_focus().as_deref() == Some(id)
+            } else {
+                assistant::capture_focus().as_deref() == Some(id)
+            }
+        };
         set_timeout(Duration::from_millis(40), move || {
-            if assistant::capture_focus().as_deref() != Some(&id) {
+            if self.following.try_get().is_none() || !focused(&id) {
                 return;
             }
             spawn(async move {
@@ -97,7 +117,7 @@ impl ThreadScroll {
                 else {
                     return;
                 };
-                if assistant::capture_focus().as_deref() != Some(&id) {
+                if self.following.try_get().is_none() || !focused(&id) {
                     return;
                 }
                 let y = (self.offset.get_untracked() + target.page.y.0 - viewport.page.y.0 - 12.0)
@@ -111,9 +131,13 @@ impl ThreadScroll {
                     false,
                 );
                 self.highlighted.set(Some(id.clone()));
-                assistant::clear_capture_focus(&id);
+                if historical {
+                    assistant::clear_history_focus(&id);
+                } else {
+                    assistant::clear_capture_focus(&id);
+                }
                 set_timeout(Duration::from_millis(1800), move || {
-                    if self.highlighted.get_untracked().as_deref() == Some(&id) {
+                    if self.highlighted.try_get().flatten().as_deref() == Some(&id) {
                         self.highlighted.set(None);
                     }
                 });

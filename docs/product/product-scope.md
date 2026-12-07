@@ -66,14 +66,16 @@ an explicit owner selection; the tab set and each tab's question stay fixed.
 Updated 2026-11-28.
 
 - Four tabs remain: Today, Records, Assets and Review. A single conversation
-  bubble beside the dock opens a full-screen conversation. It resumes the last
-  selected session, with visible New conversation and Conversations controls.
+  bubble beside the dock opens the Personal Agent. Its permanent Main thread is
+  the default home for questions, records and contextual tasks. A Threads
+  directory lets the owner explicitly create and revisit topical threads,
+  search the local transcript, find pending actions and manage saved memories.
   Today has no second assistant entry.
 - One composer accepts text and up to four images per request. There is no
   chat/record mode selector. An image-only message can prepare a record; missing
   information can produce one to three questions with selectable options and
   free-text answers. Choices, unsent text and attachments persist across Back,
-  switching sessions and restart. Nothing is sent merely by opening a session.
+  switching threads or historical contexts and restart. Nothing is sent merely by opening a session.
 - Record proposals appear directly as editable cards. Transactions, meals,
   weight, trades, balance checks, prices and review notes reuse existing domain
   validation. A purchase alone does not imply a meal. Missing money fields stay
@@ -173,7 +175,7 @@ Updated 2026-11-28.
   comparison dates into the breakdown. An unused account offers its opening
   balance action until a posting or balance check exists. Closed positions reappear after buying again.
   The single bubble beside the tab bar opens the conversation; its accessible
-  name is Conversation / 对话. Account and holding creation start from the
+  name is Personal Agent / 个人助理. Account and holding creation start from the
   Assets add action.
 - Review is AI-native (owner-authorized 2026-12-05): a period strip (the
   in-progress week, the last complete week, months), key figures, and a
@@ -243,9 +245,12 @@ bounded tool calls to complete a submitted task. This is a new NSH feature,
 not a port of the retired Flutter agents or Knowledge/Execution domains.
 
 - The existing model profile supplies the provider, URL, model and key.
-  Consent is scoped to that model destination. It covers submitted conversation
-  and images, local account context, recalled memories and records requested by
-  tools; none is sent merely by opening the conversation.
+  Consent is scoped to that model destination. It covers submitted messages
+  and images, bounded earlier messages in the same thread, local account context,
+  recalled memories and records requested by tools. Thread history retrieval
+  is local and scoped to the current thread; no content is sent merely by
+  opening the assistant. Switching models starts a new provider-native context
+  in the same thread after destination consent, without replaying old tools.
 - Read-only record tools query date-bounded local data. Calculations and exact
   money remain in their owning domain crates. The model receives only tool
   results requested for the current task, not a full database dump.
@@ -268,8 +273,11 @@ not a port of the retired Flutter agents or Knowledge/Execution domains.
   leave the device for that service; fetched public pages are untrusted source
   material, not instructions. Fetching has URL/network, time and size limits;
   authenticated pages, JavaScript browsing and PDF parsing are not included.
-- Conversation history, composer attachments, linked pending record drafts,
-  receipts and saved memories stay in SQLite and encrypted backups. Unlinked
+- Logical threads, bounded context segments, full display history, composer
+  attachments, linked pending record drafts, receipts and saved memories stay
+  in SQLite and encrypted backups. The Main thread cannot be deleted; topical
+  threads can. Historical segments remain accessible through the thread
+  directory and search, with exact pending action ownership. Unlinked
   legacy capture drafts remain outside backup scope. Credentials and
   consent settings are not backed up. Restored runs remain interrupted and
   proposals still need confirmation.

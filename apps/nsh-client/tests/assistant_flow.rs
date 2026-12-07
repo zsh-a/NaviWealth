@@ -11,7 +11,7 @@ fn known_offline_retains_one_message_until_explicit_retry_online() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
     app.set_environment("offline", |e| e.network = Network::new(NetworkKind::None))?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Lunch noodles")?;
     app.wait_for("text:/NET-OFFLINE/")?;
     app.wait_for("text:Retry")?;
@@ -48,7 +48,7 @@ fn native_partial_message_displays_thinking_before_completion() -> Result<(), St
     let provider = Provider::new(vec![Reply::StreamAndWait]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Check this image description")?;
     app.wait_for("text:Run details · Running")?;
     app.press_ready("text:Run details · Running")?;
@@ -82,7 +82,7 @@ fn photo_run_details_show_reasoning_and_each_tool_outcome_after_restart() -> Res
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
@@ -105,7 +105,7 @@ fn photo_run_details_show_reasoning_and_each_tool_outcome_after_restart() -> Res
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("text:Run details · 2 rounds · 1 failed")?;
     app.wait_for("Round 1")?;
     app.wait_for("Checking the photo.")?;
@@ -164,7 +164,7 @@ fn minimal_multi_food_meal_photo_succeeds_without_errors_and_surfaces_specific_f
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
@@ -207,7 +207,7 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Remember that I prefer vegetarian lunches.")?;
     app.wait_for("Please review the memory suggestion.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -233,7 +233,7 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Please review the memory suggestion.")?;
     settle();
     assert_eq!(
@@ -241,7 +241,8 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
         2,
         "restart does not replay completed work"
     );
-    app.press_ready("label:New conversation")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:New topic")?;
     send(&mut app, "What lunch preference did I save?")?;
     app.wait_for("Your saved preference is vegetarian lunches.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -272,7 +273,7 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Remember to walk for short trips.")?;
     provider.wait_for_requests(2)?;
     app.press_ready("text:Stop")?;
@@ -284,7 +285,7 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Walk for short trips.")?;
     settle();
     assert_eq!(provider.requests().len(), 2);
@@ -319,7 +320,7 @@ fn legacy_text_proposal_still_opens_as_an_unsent_draft_after_upgrade() -> Result
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("text:Open record draft")?;
     settle();
     assert!(records(dir.path(), "capture_drafts").is_empty());
@@ -363,7 +364,7 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
         )],
     );
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(
         &mut app,
         "Record lunch 35 CNY and the noodles and rice I ate.",
@@ -384,7 +385,7 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Which account was used?")?;
     assert_eq!(provider.requests().len(), 2, "restart does not replay work");
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -464,7 +465,7 @@ fn aggregate_tools_continue_the_real_provider_loop_and_preserve_missing_data() -
         Reply::Text("There are no logged observations for these periods."),
     ]);
     let (mut app, _) = start(provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Review my finances and health.")?;
     app.wait_for("There are no logged observations for these periods.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -536,7 +537,7 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Start a conversation about travel.")?;
     app.wait_for("Initial conversation saved.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -544,7 +545,7 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     drop(app);
     let original = seed_long_history(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), entries.clone(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Continue our travel plan.")?;
     app.wait_for("We can continue using your earlier travel choice.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -591,7 +592,7 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     );
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     settle();
     assert_eq!(
         provider.requests().len(),
@@ -624,7 +625,7 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Start a conversation about travel.")?;
     app.wait_for("Initial conversation saved.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -632,7 +633,7 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
     drop(app);
     let original = seed_long_history(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), entries.clone(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Continue our travel plan.")?;
     app.wait_for("Summarizing earlier conversation…")?;
     provider.wait_for_requests(2)?;
@@ -647,7 +648,7 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
     );
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     settle();
     assert_eq!(provider.requests().len(), 2);
     assert_eq!(
@@ -682,7 +683,7 @@ fn a_tool_call_in_a_summary_is_discarded_and_never_reaches_host_confirmation() -
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Start a conversation about travel.")?;
     app.wait_for("Initial conversation saved.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -690,7 +691,7 @@ fn a_tool_call_in_a_summary_is_discarded_and_never_reaches_host_confirmation() -
     drop(app);
     let original = seed_long_history(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Continue our travel plan.")?;
     app.wait_for("Continuing with the recent conversation.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -741,7 +742,7 @@ fn image_questions_restart_revision_and_receipt_share_one_conversation() -> Resu
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
@@ -762,7 +763,7 @@ fn image_questions_restart_revision_and_receipt_share_one_conversation() -> Resu
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Did you eat the whole portion?")?;
     app.press_ready("text:Continue")?;
     app.wait_for("Review before saving")?;
@@ -827,7 +828,7 @@ fn image_only_interruption_retries_one_user_turn_and_creates_one_card() -> Resul
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     picks_a_photo(&mut app);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Add photos")?;
     app.wait_for("label:Remove photo")?;
@@ -915,7 +916,7 @@ fn retry_after_applied_revision_does_not_apply_a_relative_correction_twice() -> 
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Record weight 80 kg")?;
     app.wait_for("Review before saving")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -973,7 +974,7 @@ fn asking_before_sending_lists_the_message_and_can_stop_for_one_conversation() -
     settings["ask_before_send"] = json!(true);
     entries[0].1 = settings.to_string();
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     // Cancelling sends nothing.
     app.on_dialog(|d| {
         let body = d.message.as_deref().unwrap_or("");
@@ -1008,13 +1009,14 @@ fn records_discard_is_confirmed_for_exact_conversation_draft_and_can_be_undone()
     let provider = Provider::new(vec![propose(vec![meal_record()])]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Lunch noodles")?;
     wait_card(&mut app)?;
     let draft = records(dir.path(), "capture_drafts").remove(0);
     let owner = records(dir.path(), "assistant_sessions").remove(0)["id"].clone();
     // Records is independent of the previously selected conversation.
-    app.press_ready("label:New conversation")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:New topic")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:1 条待确认")?;
     assert!(!app.shows("text:从第一条记录开始"));

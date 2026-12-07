@@ -52,7 +52,7 @@ fn install(app: &mut Headless, package: &[u8], label: &str) -> Result<(), String
     app.press_ready("label:Back")
 }
 fn ask(app: &mut Headless, question: &str, answer: &str) -> Result<(), String> {
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(app, question)?;
     app.wait_for(answer)?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -199,7 +199,7 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
     let kept = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), kept, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Your recorded estimate is 200 mg.")?;
     settle();
     assert_eq!(
@@ -231,7 +231,7 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
     leave_detail(&mut app)?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Read my coffee estimate")?;
     model.wait_for_requests(1)?;
     assert!(advertised(&model.requests()[0], TOOL));
@@ -245,7 +245,7 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
     leave_detail(&mut app)?;
     release.send(()).unwrap();
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Extension data is unavailable.")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let requests = model.requests();
@@ -264,7 +264,7 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(!grant(&db));
     leave_detail(&mut app)?;
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Can you read it now?")?;
     app.wait_for("Tool is no longer registered.")?;
     assert!(!advertised(&model.requests()[2], TOOL));
@@ -365,7 +365,7 @@ fn ai_authored_native_tool_is_inert_until_install_and_separate_grant() -> Result
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Create a sample read-only assistant tool")?;
     app.wait_for("text:Metadata checked · not executed")?;
     assert!(!app.shows("text:Fixture value · 42"));

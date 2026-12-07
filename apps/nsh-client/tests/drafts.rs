@@ -17,7 +17,7 @@ fn leaving_while_reading_keeps_a_draft_to_confirm_later() -> Result<(), String> 
         Duration::from_millis(800),
     )]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.press_ready("label:Send message")?;
     app.wait_for("text:Stop")?;
@@ -50,7 +50,7 @@ fn a_discarded_draft_can_be_brought_back() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let model = Provider::new(vec![photo_reply()]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
@@ -70,14 +70,14 @@ fn a_recognition_cut_short_by_a_restart_can_be_tried_again() -> Result<(), Strin
     let dir = tempfile::tempdir().unwrap();
     let model = Provider::new(vec![Reply::Wait, photo_reply()]);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.press_ready("label:Send message")?;
     model.wait_for_requests(1)?;
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("text:Retry")?;
     assert_eq!(model.requests().len(), 1);
     app.press_ready("text:Retry")?;
@@ -91,7 +91,7 @@ fn a_recognition_cut_short_by_a_restart_can_be_tried_again() -> Result<(), Strin
 fn quick_result_stays_in_the_conversation() -> Result<(), String> {
     let model = Provider::new(vec![propose(vec![meal_record()])]);
     let (mut app, _) = start(model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Lunch noodles")?;
     wait_card(&mut app)?;
     app.wait(Duration::from_millis(800))?;
@@ -155,7 +155,7 @@ fn historical_photo_draft_is_adopted_without_replaying_or_losing_evidence() -> R
     drop(db);
     let model = Provider::new(Vec::new());
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     wait_card(&mut app)?;
     app.wait_for("Old lunch photo")?;
     assert!(stored_meals(dir.path()).is_empty());
@@ -172,7 +172,7 @@ fn historical_photo_draft_is_adopted_without_replaying_or_losing_evidence() -> R
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     wait_card(&mut app)?;
     app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
@@ -233,7 +233,7 @@ fn old_single_meal_ready_draft_moves_atomically_and_confirms_with_original_prove
     );
     assert_eq!(records(dir.path(), "capture_drafts"), drafts);
     assert_eq!(records(dir.path(), "assistant_sessions"), sessions);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     wait_card(&mut app)?;
     app.wait_for("Original rice")?;
     app.press_ready("text:Confirm and save")?;
@@ -280,7 +280,7 @@ fn old_single_meal_unfinished_drafts_keep_photo_and_explicit_continuation() -> R
             storage.entries().into_iter().collect(),
             None,
         );
-        app.press_ready("label:Conversation")?;
+        app.press_ready("label:Personal Agent")?;
         app.wait_for(&format!("text:/{expected}/"))?;
         assert!(!app.screen().enabled("text:Confirm and save")?);
         assert!(

@@ -145,7 +145,7 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
         ]),
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
     app.press_ready("label:Send message")?;
     app.wait_for("Does the label describe this meal?")?;
@@ -162,7 +162,7 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Does the label describe this meal?")?;
     let mut detail = Cursor::new(Vec::new());
     RgbImage::from_pixel(48, 128, image::Rgb([240, 240, 240]))
@@ -281,7 +281,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     ])
     .to_string();
     entries.push((
-        "assistant.consent.v2".into(),
+        "assistant.consent.v3".into(),
         json!([fingerprint, "another-target"]).to_string(),
     ));
     let (mut app, storage) = start(entries, None);
@@ -296,7 +296,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     assert!(!storage.entries().contains_key("secret.model-key.v1"));
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert!(saved["account"].is_null());
-    let consent: Value = serde_json::from_str(&storage.entries()["assistant.consent.v2"]).unwrap();
+    let consent: Value = serde_json::from_str(&storage.entries()["assistant.consent.v3"]).unwrap();
     assert_eq!(consent, json!(["another-target"]));
     Ok(())
 }

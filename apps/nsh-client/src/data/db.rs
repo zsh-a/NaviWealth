@@ -221,6 +221,8 @@ const MIGRATIONS: &[&str] = &[
     "SELECT 1;",
     // 56: normalized conversation rows, independent composer and execution state.
     super::assistant_store::NORMALIZED_SCHEMA,
+    // 57: permanent logical conversations and ordered bounded context segments.
+    super::assistant_store::THREAD_SCHEMA,
 ];
 
 #[derive(Clone, Default)]
@@ -644,12 +646,29 @@ fn contents_of(c: &Connection) -> rusqlite::Result<Contents> {
         }
         c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
     };
+    // The permanent, empty Main shell is not user data; bounded context
+    // rollovers must not inflate the restore preview's conversation count.
+    let threaded: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_threads')",
+        [],
+        |row| row.get(0),
+    )?;
+    let conversations = if threaded {
+        c.query_row(
+            "SELECT COUNT(*) FROM assistant_threads t WHERE EXISTS(
+                SELECT 1 FROM assistant_thread_segments m WHERE m.thread_id=t.id)",
+            [],
+            |row| row.get(0),
+        )?
+    } else {
+        count("assistant_sessions")?
+    };
     Ok(Contents {
         accounts: count("finance_accounts")?,
         transactions: count("finance_transactions")?,
         meals: count("meals")?,
         weights: count("weights")?,
-        conversations: count("assistant_sessions")?,
+        conversations,
     })
 }
 
@@ -3011,6 +3030,63 @@ mod tests {
     }
 
     #[test]
+    fn assistant_thread_restore_keeps_membership_order_and_rejects_unowned_segments() {
+        use super::super::assistant_store as assistant;
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let destination = navi_storage::memory(MIGRATIONS).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("thread-backup.sqlite");
+        let mut first = assistant_session("main-old");
+        first.status = assistant::Status::Idle;
+        let mut next = assistant_session("main-new");
+        next.status = assistant::Status::Idle;
+        next.created_at_ms = 3;
+        next.updated_at_ms = 4;
+        let mut topic = assistant_session("topic-segment");
+        topic.status = assistant::Status::Idle;
+        assistant::create_session(&source, &first).unwrap();
+        assistant::append_segment(&source, assistant::MAIN_THREAD_ID, &next).unwrap();
+        let topic_id = assistant::create_topic(&source, &topic).unwrap();
+        let expected = assistant::threads(&source).unwrap();
+        assert_eq!(contents_of(&source).unwrap().conversations, 2);
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&destination, &path).unwrap();
+        assert_eq!(assistant::threads(&destination).unwrap(), expected);
+        assert_eq!(contents_of(&destination).unwrap().conversations, 2);
+        assert_eq!(
+            assistant::thread_segments(&destination, assistant::MAIN_THREAD_ID)
+                .unwrap()
+                .into_iter()
+                .map(|h| h.id)
+                .collect::<Vec<_>>(),
+            [first.id.clone(), next.id.clone()]
+        );
+        assert_eq!(
+            assistant::thread_for_session(&destination, &topic.id).unwrap(),
+            Some(topic_id)
+        );
+
+        source
+            .execute(
+                "DELETE FROM assistant_thread_segments WHERE session_id=?1",
+                [&next.id],
+            )
+            .unwrap();
+        assert!(snapshot_file(&source, &dir.path().join("rejected.sqlite")).is_err());
+        let broken = dir.path().join("unowned-segment.sqlite");
+        navi_storage::snapshot(&source, &broken).unwrap();
+        assert_eq!(
+            restore_file(&destination, &broken),
+            Err(RestoreError::Unreadable)
+        );
+        assert_eq!(assistant::threads(&destination).unwrap(), expected);
+        assert_eq!(
+            assistant::session(&destination, &next.id).unwrap(),
+            Some(next)
+        );
+    }
+
+    #[test]
     fn model_task_receipt_restore_is_typed_and_atomic_without_runtime() {
         use super::super::assistant_store::{self as store, Message, Role, Status};
         use crate::domain::{
@@ -3310,7 +3386,14 @@ mod tests {
         drop(source);
         let destination = navi_storage::memory(MIGRATIONS).unwrap();
         let chat = assistant_session("kept-chat");
+        assert_eq!(contents_of(&destination).unwrap().conversations, 0);
         assistant::create_session(&destination, &chat).unwrap();
+        let next = assistant_session("kept-context");
+        assistant::append_segment(&destination, assistant::MAIN_THREAD_ID, &next).unwrap();
+        let topic = assistant_session("kept-topic");
+        assistant::create_topic(&destination, &topic).unwrap();
+        let expected = assistant::threads(&destination).unwrap();
+        assert_eq!(contents_of(&destination).unwrap().conversations, 2);
         let memory = assistant::Memory {
             id: "kept-memory".into(),
             text: "Vegetarian".into(),
@@ -3319,7 +3402,14 @@ mod tests {
         };
         assistant::save_memory(&destination, &memory).unwrap();
         restore_file(&destination, &path).unwrap();
-        assert_eq!(assistant::sessions(&destination).unwrap(), [chat]);
+        assert_eq!(assistant::threads(&destination).unwrap(), expected);
+        assert_eq!(contents_of(&destination).unwrap().conversations, 2);
+        for segment in [chat, next, topic] {
+            assert_eq!(
+                assistant::session(&destination, &segment.id).unwrap(),
+                Some(segment)
+            );
+        }
         assert_eq!(assistant::memories(&destination).unwrap(), [memory]);
     }
 

@@ -68,7 +68,7 @@ fn foreground_observer_saves_only_reviewed_native_confirmation_metadata() -> Res
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "I measured 68.4 kilograms today")?;
     wait_card(&mut app)?;
     app.wait_for("Confirm and save")?;

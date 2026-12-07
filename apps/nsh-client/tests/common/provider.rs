@@ -199,7 +199,7 @@ impl Provider {
                 "provider":if self.responses {"open_ai_responses"} else {"open_ai_compatible"}, "base_url":self.base, "model":"assistant-fixture"
             }}).to_string()),
             ("secret.model-key.v1".into(), "synthetic-owner-key".into()),
-            ("assistant.consent.v2".into(), json!([fingerprint]).to_string()),
+            ("assistant.consent.v3".into(), json!([fingerprint]).to_string()),
         ]
     }
 
@@ -388,6 +388,37 @@ pub fn write_assistant_record(connection: &rusqlite::Connection, value: &Value) 
     tx.execute("INSERT INTO assistant_sessions VALUES(?1,?2,?3,?4,?5,0)
         ON CONFLICT(id) DO UPDATE SET updated_at_ms=excluded.updated_at_ms,created_at_ms=excluded.created_at_ms,title=excluded.title,status=excluded.status",
         params![id,value["updated_at_ms"].as_i64().unwrap(),value["created_at_ms"].as_i64().unwrap(),title,value["status"].as_str().unwrap()]).unwrap();
+    // A seeded context must belong to a durable logical thread just like a
+    // native session. Existing memberships survive fixture edits.
+    let exists: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM assistant_thread_segments WHERE session_id=?1)",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    if !exists {
+        let main_empty: bool = tx.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM assistant_thread_segments WHERE thread_id='assistant:main')",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        let thread = if main_empty {
+            "assistant:main".to_owned()
+        } else {
+            format!("topic:{id}")
+        };
+        tx.execute(
+            "INSERT OR IGNORE INTO assistant_threads(id) VALUES(?1)",
+            [&thread],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO assistant_thread_segments(thread_id,session_id,ordinal) VALUES(?1,?2,0)",
+            params![thread, id],
+        )
+        .unwrap();
+    }
     let draft = json!({"text":value["composer"].as_str().unwrap_or_default(),"attachments":value["attachments"].as_array().cloned().unwrap_or_default(),"editing_capture":value["editing_capture"],"editing_extension":value["editing_extension"]});
     let run =
         json!({"model_target":value["model_target"],"context_summary":value["context_summary"]});

@@ -398,7 +398,7 @@ pub(super) fn proposal_card(
                 .label(|| copy("Review extension", "审查扩展").into())
                 .disabled(assistant::busy)
                 .on_press(move || {
-                    let Some(session_id) = assistant::selected_id() else {
+                    let Some(session_id) = assistant::selected_segment() else {
                         return;
                     };
                     match assistant::extension_target(&session_id, &proposal_id) {

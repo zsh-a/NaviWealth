@@ -99,7 +99,7 @@ export function Page(props){
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    app.press_ready("label:Conversation")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("Confirm and save (3)")?;
     assert_eq!(count("capture_drafts"), 1);
     app.press_ready("label:Account, Choose account")?;

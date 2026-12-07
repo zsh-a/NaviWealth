@@ -184,7 +184,7 @@ fn records_empty_state_opens_unified_conversation() -> Result<(), String> {
     app.press_ready("label:Records")?;
     app.wait_for("text:所选区间与筛选条件下没有记录。")?;
     action(&mut app, "new-entry")?;
-    app.wait_for("Start with a sentence")?;
+    app.wait_for("What can I help with?")?;
     Ok(())
 }
 

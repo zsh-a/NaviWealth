@@ -5,8 +5,8 @@ NaviWealth's native client, with a Rust shell and installed native TSX page prov
 weight, trade, balance, security price or review note drafts using the owner's model. The home has four tabs: Today
 (spending, intake and vitals), Records (all history), Assets (accounts, book balances and net worth), and Review
 (the week or month, with recorded spending and the attributed net-worth
-change). One Conversation action accepts text or images, resumes the last
-selected session and keeps editable record cards inline. Saving leaves a receipt
+change). The Personal Agent action accepts text or images, opens a durable
+Main thread and keeps editable record cards inline. Saving leaves a receipt
 so chat, research and bounded multi-step tasks can continue.
 Settings keep each change as it is made;
 existing record editing, favorite meals and statement import work without a model account. Design
@@ -46,13 +46,16 @@ estimate records its model and prompt version.
 
 ## General assistant
 
-The dock Conversation action opens the last selected persistent session with
-visible New conversation and history controls. Consent is bound to the provider,
-destination and model: sending can include messages, images, account context,
-recalled memories and local records requested by tools. Unsent input and image
-attachments are durable local state; older assistant consent requires renewal. Opening the page alone makes no
-model request. The owner can start a new chat, revisit or delete old chats,
-stop a run, and inspect or delete saved memories. Expand Run details on a
+The dock Personal Agent action opens a persistent thread. Main is permanent;
+Threads contains explicit topics, local history search, pending actions,
+historical contexts and approved memories. Changing models or rotating a full
+context keeps the same thread and all earlier display messages, without replaying
+native tool identities across destinations. Consent is bound to the provider,
+destination and model: sending can include earlier messages from this thread,
+images, account context, recalled memories and local records requested by tools.
+Unsent input and attachments are durable local state; v3 consent requires
+renewal. Opening the page alone makes no model request. The owner can create
+or delete topical threads, stop a run and manage saved memories. Expand Run details on a
 submitted message to see provider-visible thinking, tool names, native call IDs
 and outcomes. Each explicit retry has its own details in the conversation.
 
@@ -554,7 +557,7 @@ overview automatically and return after another purchase. An account proposal
 may include an opening balance or debt. An empty account keeps Set opening
 balance on its row. If a transaction was recorded first, the account detail
 offers to backfill an opening before it. A confirmed zero displays its zero
-balance. The global Conversation action stays beside the dock.
+balance. The global Personal Agent action stays beside the dock.
 Opening a change amount carries the overview’s start and end dates into the
 chart and opens the breakdown. The ordinary 30-day window includes today. Valuation basis expands for details on how
 backdated entries, prices and balance adjustments change the estimates.
