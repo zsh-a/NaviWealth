@@ -1,7 +1,7 @@
-import { mount, signal, colorScheme, computed, host } from "nsh";
+import { mount, signal, colorScheme, computed, effect, host, setColorScheme } from "nsh";
 import { Sheet } from "nsh/base";
 import { checkForUpdate, shellInfo } from "nsh/updater";
-import { App, NativePages, Updates } from "naviwealth/native";
+import { App, Design, NativePages, Updates } from "naviwealth/native";
 import { ScalePanel } from "./tsx/ScalePanel";
 import { scaleNative } from "./tsx/scale-bridge";
 import {
@@ -21,6 +21,16 @@ async function connectUpdater() {
 
 function MixedApp() {
   void NativePages.setHandlerLoader(invokeHandler);
+  // Rust's appearance action updates the native root, but NSH 0.8 keeps
+  // a separate script override. Apply the same setting to both environments.
+  const appearance = signal<(() => string) | null>(null);
+  void Design.appearance().then((choice) => appearance.set(choice));
+  effect(() => {
+    const choice = appearance()?.();
+    if (choice === "light" || choice === "dark" || choice === "system") {
+      setColorScheme(choice);
+    }
+  });
   void connectUpdater().catch((error) => console.warn("Could not connect the updater", error));
   const open = signal(false);
   const scaleBusy = signal(false);

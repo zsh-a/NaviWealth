@@ -13,6 +13,16 @@ pub struct Design;
 
 #[module]
 impl Design {
+    /// Saved app appearance, including changes made from Rust Settings. The
+    /// mixed root applies it to NSH's script environment as well as the host.
+    pub fn appearance(_cx: &mut ModuleCx) -> Memo<String> {
+        computed(|| match crate::data::settings::appearance() {
+            crate::data::settings::Appearance::System => "system".into(),
+            crate::data::settings::Appearance::Light => "light".into(),
+            crate::data::settings::Appearance::Dark => "dark".into(),
+        })
+    }
+
     /// Resolve adaptive colors once for the active appearance.
     pub fn palette(dark: bool) -> Value {
         let hex = |role: AdaptiveColor| {

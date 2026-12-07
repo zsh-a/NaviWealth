@@ -209,7 +209,16 @@ export function Metric(props: {
           <Text style={{ color: p().muted, fontSize: "0.72em" }}>{props.fraction}</Text>
         )}
         {props.unit && (
-          <Text style={{ ...textStyle("caption"), color: p().muted }}>{` ${props.unit}`}</Text>
+          <Text
+            style={{
+              fontSize: textStyle("caption").fontSize,
+              fontWeight: textStyle("caption").fontWeight,
+              // Android lays mixed-size spans into one native paragraph.
+              // Keep the figure's leading, not the caption's small line box.
+              lineHeight: textStyle(role()).lineHeight,
+              color: p().muted,
+            }}
+          >{` ${props.unit}`}</Text>
         )}
       </Text>
       {props.labelAfter && label()}

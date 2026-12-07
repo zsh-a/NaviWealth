@@ -27,6 +27,7 @@ use crate::{
 
 /// The bar's height.
 pub(super) const BAR: f32 = 56.0;
+pub(super) const FEATHER: f32 = 26.0;
 const ACTION_SIDE: f32 = 52.0;
 const DOCK_GUTTER: f32 = 16.0;
 /// The bar's padding around the lens.
@@ -185,7 +186,7 @@ pub(super) fn dock() -> impl IntoElement {
                 .left_0()
                 .right_0()
                 .bottom_0()
-                .h(move || px(super::home::dock_top_inset() + 26.0))
+                .h(move || px(super::home::dock_top_inset() + FEATHER))
                 .pointer_events(PointerEvents::None)
                 .accessibility_elements_hidden(true)
                 .style_with(material::dock_feather),

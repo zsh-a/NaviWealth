@@ -3,7 +3,7 @@
     "category": "finance",
     "description_en": "Inspect estimated asset history, changes, and their dated valuation sources.",
     "description_zh": "查看各时期资产估算历史、变动及对应的估值来源。",
-    "min_app_version": "0.31.12"
+    "min_app_version": "0.31.13"
   },
   "budget-spending": {
     "category": "finance",
@@ -33,7 +33,7 @@
     "category": "finance",
     "description_en": "Inspect recorded net-worth observations and the inputs captured with them.",
     "description_zh": "查看已记录的净值快照及当时保存的估值依据。",
-    "min_app_version": "0.31.12"
+    "min_app_version": "0.31.13"
   },
   "subs": {
     "category": "finance",

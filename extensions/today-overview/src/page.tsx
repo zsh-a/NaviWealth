@@ -1,4 +1,4 @@
-import { fontScale, locale, signal, View } from "nsh";
+import { fontScale, locale, signal, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Contribution, TodaySuggestions } from "../../native-sdk/contributions";
 import { amount, civilDate, kindNames, recordValue } from "../../native-sdk/format";
@@ -29,10 +29,15 @@ function measure(value: number, unit: string, decimals = 0) {
   return `${value.toFixed(decimals).replace(/^-/, "−")} ${unit}`;
 }
 
+function wideMetrics() {
+  return fontScale() <= 1.2 && windowSize().width / fontScale() >= 350;
+}
+
 function Garmin(props: { summary: Summary; action: (target: NaviExtension.TodayAction) => void }) {
   return () => {
     const g = props.summary.garmin;
     const day = g.summary;
+    const columns = windowSize().width / fontScale() >= 400 ? 3 : 2;
     const rows: [string, string][] = [];
     if (day) {
       if (day.sleep_seconds !== undefined) {
@@ -86,12 +91,12 @@ function Garmin(props: { summary: Summary; action: (target: NaviExtension.TodayA
         )}
         {g.state.status === "failed" && <Note error>{failure[g.state.reason]}</Note>}
         {g.last_sync_day && <Note>最近同步 · {g.last_sync_day}</Note>}
-        {Array.from({ length: Math.ceil(rows.length / 3) }, (_, i) => (
-          <Row>
-            {rows.slice(i * 3, i * 3 + 3).map(([label, value]) => (
+        {Array.from({ length: Math.ceil(rows.length / columns) }, (_, i) => (
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+            {rows.slice(i * columns, (i + 1) * columns).map(([label, value]) => (
               <Figure label={label} value={value} />
             ))}
-          </Row>
+          </View>
         ))}
         {rows.length === 0 && g.connected && g.state.status !== "syncing" && (
           <Note>今日尚无 Garmin 测量。</Note>
@@ -131,7 +136,7 @@ function Glance(props: { summary: Summary; action: (target: NaviExtension.TodayA
       digits && spend
         ? `${spend.currency === "CNY" ? "¥" : `${spend.currency} `}${digits.slice(0, -3)}`
         : "—";
-    const small = fontScale() <= 1.2;
+    const small = wideMetrics();
     return (
       <View style={{ gap: 10 }}>
         <View style={{ flexDirection: small ? "row" : "column", gap: 16, alignItems: "stretch" }}>
@@ -295,8 +300,7 @@ function Body(props: { summary: Summary; action: (target: NaviExtension.TodayAct
             {figures.map((item) => (
               <View
                 style={{
-                  flexBasis:
-                    fontScale() <= 1.2 ? `${Math.floor(100 / figures.length) - 3}%` : "45%",
+                  flexBasis: wideMetrics() ? `${Math.floor(100 / figures.length) - 3}%` : "45%",
                   flexGrow: 1,
                   minWidth: 0,
                 }}

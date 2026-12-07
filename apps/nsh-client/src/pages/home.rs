@@ -278,7 +278,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .on_scroll(dock::follow_scroll(tab))
         .child(
             view()
-                .pb(move || px(dock_top_inset() + 28.0))
+                .pb(px(12.0))
                 .child(recovery.then(|| {
                     view()
                         .px(px(space::GUTTER))
@@ -347,11 +347,12 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                         .into_element(),
                 }),
         );
-    // The system status icons occupy a fixed inset, not part of the
-    // scrollable extension content.
+    // The system status icons and dock's optical feather occupy fixed
+    // insets. Keep the scroll viewport itself clear of both overlays.
     view()
         .flex_1()
         .pt_safe_area_plus(px(0.0))
+        .pb(move || px(dock_top_inset() + dock::FEATHER))
         .child(content)
         .into_element()
 }

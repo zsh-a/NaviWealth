@@ -29,7 +29,9 @@ architecture for ownership and recovery rules.
   Settings remains the corner action on Today.
   Pages pushed over the home cover the bar. Hidden tabs stay alive (their
   scroll position stays) and are hidden from screen readers. Each tab scrolls
-  in a viewport that ends above the dock and system inset.
+  in a viewport that ends above the dock's optical feather and system inset.
+  The persisted appearance choice drives both NSH's native root and script
+  environment, so TypeScript text and native glass never use opposite themes.
 - **Conversation:** one native full-screen page combines recording and assistance.
   It inherits the canvas, typography, controls and safe-area behavior. Back,
   a clearly labelled New conversation action and Conversations history are
@@ -128,6 +130,13 @@ architecture for ownership and recovery rules.
 - **Today shows today:** the extension owns the header and Settings action. A
   localized civil date, pending confirmations and review readiness lead to a
   flat glance with intake as a Display figure and exact spending beside it.
+  Units are smaller inline spans on the figure's line height; they never
+  shorten the figure's native text box. Narrow widths and increased text
+  sizes stack the intake and spending figures and reflow Garmin metrics.
+  `tests/appearance-mixed.test.ts` checks resolved text colors even when the
+  saved appearance differs from the system, the figure's height, and the
+  last row's clearance above the dock. For native screenshot verification,
+  run `nsh test --target android tests/appearance-native-visual.test.ts`.
   The goal track is neutral ink (caution when exceeded), its caption reports
   the true remaining amount, and the three macros share one compact row.
   Body metrics and available Garmin observations follow; weight, body and
