@@ -67,8 +67,7 @@ fn open_reading(app: &mut Headless) -> Result<(), String> {
 fn type_question(app: &mut Headless, question: &str) -> Result<(), String> {
     app.wait_for("label:问问这一期")?;
     app.clear_ready("label:问问这一期")?;
-    app.type_ready("label:问问这一期", question)?;
-    app.press_ready("Save 问问这一期")
+    app.type_ready("label:问问这一期", question)
 }
 
 #[test]
@@ -128,7 +127,10 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large reading text", |e| e.font_scale = 1.3)?;
-    for selector in ["text:Last week you spent ¥120.00.", "text:Spending ¥120.00"] {
+    for selector in [
+        "text:Last week you spent ¥120.00.",
+        "id:extension-action-reading-fact-1",
+    ] {
         let layout = app.screen().layout(selector)?.expect("reading content");
         assert!(
             !layout.hidden
@@ -139,7 +141,7 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     }
     app.set_environment("normal reading text", |e| e.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
-    extension_dialog(&mut app, "text:Spending ¥120.00")?;
+    extension_dialog(&mut app, "id:extension-action-reading-fact-1")?;
     let fact_dialog = app.pending_dialog().unwrap();
     assert!(
         fact_dialog
@@ -269,7 +271,7 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     open_reading(&mut app)?;
     app.wait_for("label:期间: 本周")?;
     app.press_ready("label:期间: 本周")?;
-    app.wait_for("text:/^这一周仍在进行中/")?;
+    app.wait_for("text:/^这一期仍在进行中/")?;
     app.press_ready("label:期间: 上周")?;
     extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:No model account yet")?;
@@ -285,7 +287,6 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     let line = "x".repeat(190);
     let typed = format!("Note: {line}");
     app.type_ready("label:问问这一期", &typed)?;
-    app.press_ready("Save 问问这一期")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let kept_note = || {
         db.query_row(
@@ -316,7 +317,6 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     })?;
     app.clear_ready("label:问问这一期")?;
     app.type_ready("label:问问这一期", "Why did dining drop?")?;
-    app.press_ready("Save 问问这一期")?;
     extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
     let draft = app
@@ -493,7 +493,7 @@ fn historical_weight_strip_and_reading_use_the_same_seven_day_means() -> Result<
         sent.contains("weight_change") && sent.contains("−8.3 kg"),
         "{sent}"
     );
-    extension_dialog(&mut app, "text:Weight trend change −8.3 kg")?;
+    extension_dialog(&mut app, "id:extension-action-reading-fact-1")?;
     let body = app
         .pending_dialog()
         .unwrap()
@@ -664,7 +664,7 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     open_reading(&mut app)?;
     app.wait_for("label:期间: 本周")?;
     app.press_ready("label:期间: 本周")?;
-    app.wait_for("text:/^这一周仍在进行中/")?;
+    app.wait_for("text:/^这一期仍在进行中/")?;
     type_question(&mut app, "How is my weight trending?")?;
     extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;

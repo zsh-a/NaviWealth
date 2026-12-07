@@ -36,6 +36,7 @@ fn native(registry: &mut Registry) {
     registry
         .assets(assets!())
         .register::<App>()
+        .register::<ui::ext_view::NativeContribution>()
         .module::<scale::Scale>()
         .module::<updates::Updates>()
         .setup(data::extensions::native_pages::register_module_source)

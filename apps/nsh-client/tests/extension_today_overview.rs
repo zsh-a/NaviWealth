@@ -341,7 +341,7 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     assert!(!app.shows("Today's lunch"));
     app.press_ready("label:Back")?;
     app.wait_for("text:CNY 74.04")?;
-    ready(&mut app, "settings")?;
+    app.press_ready("label:Settings")?;
     app.wait_for("text:Connections")?;
     app.scroll("text:Connections", Points(500.0))?;
     app.press_ready("text:Extensions")?;

@@ -1,6 +1,6 @@
 # NaviWealth native client (NSH)
 
-NaviWealth's native client, with Rust pages and a small TSX hardware entry on [NSH](https://github.com/longbridge/nsh)
+NaviWealth's native client, with a Rust shell and installed native TSX page providers on [NSH](https://github.com/longbridge/nsh)
 0.8.0. Capture turns a description or photos into reviewable transaction, meal,
 weight, trade, balance, security price or review note drafts using the owner's model. The home has four tabs: Today
 (spending, intake and vitals), Records (all history), Assets (accounts, book balances and net worth), and Review
@@ -368,7 +368,7 @@ picker or a real account:
 ```sh
 XDG_DATA_HOME=$(mktemp -d) \
 NW_PREVIEW=account,meals,goal NW_PREVIEW_BASE_URL=http://127.0.0.1:8799/v1 \
-NW_PREVIEW_ROUTE=assistant-photo:/path/to/meal.jpg cargo run
+NW_PREVIEW_ROUTE=assistant-photo:/path/to/meal.jpg nsh run App.tsx --target linux
 ```
 
 `NW_PREVIEW` also takes `dark`/`light`, `drafts` (two recognition drafts) and `favorites` (the first seeded meals

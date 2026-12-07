@@ -483,6 +483,13 @@ fn review_contributions(selection: ReviewSelection, mount: Option<&controls::Mou
                     })
             })
     };
+    review_mount(selection, active)
+}
+
+fn review_mount(
+    selection: ReviewSelection,
+    active: impl Fn() -> bool + Clone + 'static,
+) -> AnyElement {
     when(active.clone(), move || {
         // Review sections also publish facts for the host's period reading.
         // Their request is shared rather than owned by this disposable view:
@@ -531,6 +538,10 @@ fn today_contributions(mount: Option<&controls::Mount>) -> AnyElement {
                 ext.enabled && ext.ready && ext.granted.contains(&Permission::ReadToday)
             })
     };
+    today_mount(active)
+}
+
+fn today_mount(active: impl Fn() -> bool + Clone + 'static) -> AnyElement {
     when(active.clone(), move || {
         // TodayCards' shared accepted output also serves the native assistant.
         // The child action owner is scoped independently to this exact parent.
@@ -548,6 +559,99 @@ fn today_contributions(mount: Option<&controls::Mount>) -> AnyElement {
             .child(suggestion_cards())
     })
     .into_element()
+}
+
+/// One scoped contribution mount in a native page. Until contributors are
+/// ported, the mount owns their existing isolated output and action leases;
+/// the parent component never receives another provider's data or actions.
+#[derive(Clone, PartialEq, Props)]
+pub struct NativeContributionProps {
+    /// The native page's installed provider ID.
+    pub extension: Prop<String>,
+    /// The immutable native page scope, encoded by the SDK.
+    pub scope: Prop<String>,
+    /// Scoped contribution family: today, review, account or holding.
+    pub kind: Prop<String>,
+    /// The selected Review period, encoded by the SDK when applicable.
+    #[prop(default)]
+    pub selection: Prop<Option<String>>,
+}
+
+#[component]
+/// Mounts the independent contributions for an active native page.
+pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
+    dynamic(move || {
+        let id = props.extension.get();
+        let Ok(scope) = serde_json::from_str::<Scope>(&props.scope.get()) else {
+            return view().into_element();
+        };
+        let parent_scope = scope.clone();
+        let owner = move || {
+            extensions::get(&id).filter(|owner| {
+                owner.enabled
+                    && owner.ready
+                    && owner.is_native_module()
+                    && extensions::native_pages::active(&id, &parent_scope)
+                    && !crate::pages::record_actions::overlay_open()
+            })
+        };
+        match props.kind.get().as_str() {
+            "today" => today_mount(move || {
+                owner().is_some_and(|ext| ext.granted.contains(&Permission::ReadToday))
+            }),
+            "review" => {
+                let Some(selection) = props
+                    .selection
+                    .get()
+                    .and_then(|value| serde_json::from_str::<ReviewSelection>(&value).ok())
+                else {
+                    return view().into_element();
+                };
+                review_mount(selection, move || {
+                    owner().is_some_and(|ext| {
+                        ext.granted.contains(&Permission::ReadReview)
+                            && ext.manifest().inputs.review.as_ref().is_some_and(|spec| {
+                                spec.check_selection(&selection).is_ok()
+                                    && spec.check_event_details().is_ok()
+                            })
+                    })
+                })
+            }
+            "account" | "holding" => {
+                use crate::nav::AssetDetail;
+                use navi_extensions::RouteParam;
+                let kind = if props.kind.get() == "account" {
+                    AssetDetail::Account
+                } else {
+                    AssetDetail::Holding
+                };
+                let Scope::Feature { route, params } = scope else {
+                    return view().into_element();
+                };
+                let Some(RouteParam::Text(object)) = params.get("id") else {
+                    return view().into_element();
+                };
+                let object = object.clone();
+                let slot = match kind {
+                    AssetDetail::Account => Slot::AccountDetails,
+                    AssetDetail::Holding => Slot::HoldingDetails,
+                };
+                tracked_slot(
+                    slot,
+                    move || kind.scope(object.clone()),
+                    None,
+                    move || {
+                        owner().is_some_and(|ext| {
+                            ext.granted.contains(&Permission::ReadPortfolio)
+                                && ext.granted.contains(&kind.grant())
+                                && ext.manifest().entry_point(kind.entry()) == Some(route.as_str())
+                        })
+                    },
+                )
+            }
+            _ => view().into_element(),
+        }
+    })
 }
 
 /// Preserve independent native contributions at the exact selected object.

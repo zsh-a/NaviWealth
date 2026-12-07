@@ -7,12 +7,13 @@ the target platform and feature ownership.
 ## Native page packages
 
 Use NSH's normal TSX component model as in
-[`apps/nsh-client/tsx/extensions/`](../apps/nsh-client/tsx/extensions/).
+[`today-overview/src/page.tsx`](today-overview/src/page.tsx) and the other
+six bundled page providers.
 Use `signal`, native components from `nsh` / `nsh/base`, and the
-[`useQuery` and `command` helpers](../apps/nsh-client/tsx/extensions/runtime.ts)
+[`useQuery` and `command` helpers](native-sdk/runtime.ts)
 for direct Rust domain services. The shell owns outer navigation and scrolling.
 An independently installable page needs its own `manifest.json` and
-`src/index.tsx` exporting `Page`. For a minimal example:
+`src/page.tsx` exporting `Page`. For a minimal example:
 
 ```tsx
 import { signal, Text } from "nsh";
@@ -26,8 +27,8 @@ export function Page() {
 
 Declare `api: "2"`, `slots: ["extension-page"]`, and the package identity,
 version and permissions in the manifest; optionally declare a `page_tab`
-or named routes. The component receives `extension`, `scope` and `active`
-props. Native service calls use `NativePages` from `naviwealth/native`.
+or named routes. The component receives `extension`, `scope`, `granted` and `active`
+props. `granted` contains the permissions currently approved by the owner. Native service calls use `NativePages` from `naviwealth/native`.
 `active` indicates whether the page is currently exposed, even if the
 component remains mounted underneath another page.
 
@@ -43,6 +44,20 @@ provider. Because native modules share the application runtime, install
 only code you trust. Metadata validation takes place before consent;
 module linking and execution occur when the approved page opens. See the
 [independently compiled example](../apps/nsh-client/tests/fixtures/native-page/src/index.tsx).
+
+The seven default semantic providers (Today, Records, Assets, Review, asset
+history, valuation maintenance and recorded net worth) use the same package
+format and loader as owner-installed pages. They are seeded with the read
+grants required by their features. Default provider recovery belongs to the
+native shell.
+
+Built-in native packages use the same builder through
+`node tool/build-extensions.mjs <id>`. `npm --prefix extensions run check`
+checks both native and remaining handler packages with Biome and checks
+installer freshness. The app's `nsh check` checks the native TypeScript
+sources against the shared native module declarations. The Rust headless
+flows mount the compiled mixed application, rebuilt with
+`node tool/build-native-test-app.mjs` when the app entry changes.
 
 ## Existing handler packages during migration
 
@@ -63,13 +78,6 @@ The manifest is the only source of the extension version. Runtime modules
 belong under `src/`; contracts are checked TypeScript data bundled separately
 and never linked into the runtime script. Build the portable `.nwx` installer
 from these sources rather than editing generated packages.
-
-Seven of these packages supply the default semantic providers: Today, Records,
-Assets, Review, asset history, valuation maintenance and recorded net worth.
-They are seeded with the exact read scopes required by their existing feature
-contracts. Owner-installed packages use the ordinary individual grant review.
-Default provider recovery is part of the native shell, not a second set of
-feature pages.
 
 Use the same NSH CLI pinned for the Android client (currently 0.8.0). Install
 the locked, development-only tools once, from the repository root:

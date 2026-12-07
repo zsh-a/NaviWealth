@@ -316,7 +316,8 @@ connectivity, credentials, storage, model transport and backup.
   opens the shell recovery surface. They never add a main tab, alter shell chrome or claim
   another extension's private contribution.
 - **Host API.** Extensions use the versioned, grant-checked API rather than
-  core internals. The platform uses host API 2 and NWX format 1. Current
+  core internals. The platform uses host API 2, NWX format 2 for native pages,
+  and format 1 for handler packages still being migrated. Current
   support includes scoped read snapshots, interactive typed
   Query/Command effects, private JSON preferences and declared typed private
   tables, through one typed `handle(request)` entry for executable contributions. Current effects query

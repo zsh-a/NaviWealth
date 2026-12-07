@@ -10,6 +10,7 @@ on:
       - 'extensions/**'
       - 'tool/build-extensions.mjs'
       - 'tool/build-native-extension.mjs'
+      - 'tool/build-native-test-app.mjs'
       - 'tool/tests/build-extensions.test.mjs'
       - 'third_party/market-data-rs/**'
       - 'third_party/nsh-engine/**'
@@ -25,6 +26,7 @@ on:
       - 'extensions/**'
       - 'tool/build-extensions.mjs'
       - 'tool/build-native-extension.mjs'
+      - 'tool/build-native-test-app.mjs'
       - 'tool/tests/build-extensions.test.mjs'
       - 'third_party/market-data-rs/**'
       - 'third_party/nsh-engine/**'
@@ -74,6 +76,7 @@ jobs:
         working-directory: extensions
       - name: Check Rust
         run: |
+          node ../../tool/build-native-test-app.mjs --check
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked --no-fail-fast

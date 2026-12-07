@@ -319,7 +319,7 @@ fn invalid_old_single_meal_inventory_never_partially_moves() -> Result<(), Strin
     )
     .unwrap();
     drop(db);
-    let mut config = EngineConfig::new(Root::of::<App>());
+    let mut config = mixed_config();
     config.data_dir = Some(dir.path().to_path_buf());
     let mut app = Headless::start(config).unwrap();
     app.wait_for("text:Local data unavailable")?;

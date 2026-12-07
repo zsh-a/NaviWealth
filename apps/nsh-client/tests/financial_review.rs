@@ -143,9 +143,9 @@ fn the_month_cash_flow_balances_income_spending_and_kept() -> Result<(), String>
     app.wait_for("id:extension-sankey")?;
     app.wait_for("text:收入 CNY 10,000.00 · 动用结余 CNY 0.00")?;
     for label in [
-        "label:Salary, ¥10,000.00",
-        "label:Dining, ¥1,200.00",
-        "label:留存, ¥8,800.00",
+        "label:Salary, CNY 10,000.00",
+        "label:Dining, CNY 1,200.00",
+        "label:留存, CNY 8,800.00",
     ] {
         app.wait_for(label)?;
     }

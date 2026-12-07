@@ -198,6 +198,8 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     ready(&mut app, "label:期间: 本周")?;
     app.scroll("id:extension-action-open-events", Points(500.0))?;
     action(&mut app, "open-events")?;
+    app.wait_for("text:查看 · Water intake · 通用事件")?;
+    app.press_ready("text:查看 · Water intake · 通用事件")?;
     app.wait_for("text:Water intake")?;
     app.wait_for("text:250 ml")?;
     drop(app);

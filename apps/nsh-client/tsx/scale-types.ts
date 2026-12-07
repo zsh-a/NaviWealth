@@ -67,35 +67,6 @@ export interface Start {
   commands: string[];
 }
 
-export interface Palette {
-  canvas: string;
-  surface: string;
-  surface2: string;
-  ink: string;
-  muted: string;
-  faint: string;
-  line: string;
-  lineStrong: string;
-  well: string;
-  danger: string;
-  dangerSoft: string;
-  caution: string;
-  cautionSoft: string;
-  accentSoft: string;
-  accentInk: string;
-  action: string;
-  actionPressed: string;
-  onAction: string;
-  positive: string;
-  scrim: string;
-  glassTop: string;
-  glassBottom: string;
-  glassRim: string;
-  timelineTop: string;
-  timelineBottom: string;
-  sheetRadius: number;
-}
-
 export interface Connection {
   sessionId: string;
   state: "connecting" | "ready" | "disconnected" | "scan_stopped";

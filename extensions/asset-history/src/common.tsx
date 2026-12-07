@@ -1,6 +1,6 @@
-import { formatNativeAmount, minorParts } from "../../sdk/format";
-// biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
-import * as NaviUI from "../../sdk/ui";
+import type { JSX } from "nsh";
+import { formatNativeAmount, minorParts } from "../../native-sdk/assets/money";
+import { ActionButton, Caption, Card, Stack } from "../../native-sdk/assets/ui";
 
 export const PAGE_SIZE = 8;
 export type Period = NaviExtension.AssetHistoryPeriod;
@@ -42,52 +42,51 @@ export function chartValue(minor: string | null): number | null {
 }
 export function Entry(): JSX.Element {
   return (
-    <card title="资产估算历史">
-      <text text="按账本、持仓与当时已知汇率重新计算历史日期的净资产。" />
-      <button label="查看资产估算历史" action="open-history" />
-    </card>
+    <Card title="资产估算历史">
+      <Caption text="按账本、持仓与当时已知汇率重新计算历史日期的净资产。" />
+      <ActionButton label="查看资产估算历史" action="open-history" />
+    </Card>
   );
 }
 export function Denied(): JSX.Element {
   return (
-    <card title="资产估算历史">
-      <text text="请允许读取完整资产历史，才能查看长期估值及变化来源。" />
-    </card>
+    <Card title="资产估算历史">
+      <Caption text="请允许读取完整资产历史，才能查看长期估值及变化来源。" />
+    </Card>
   );
 }
-export function Pager({
-  page,
-  prefix,
-  noun,
-}: {
+export function Pager(props: {
   page: NaviExtension.Page<unknown>;
   prefix: string;
   noun: string;
 }): JSX.Element {
-  const { offset, limit, items, total } = page;
-  return (
-    <stack>
-      <text
-        text={
-          total === 0
-            ? `共 0 ${noun}`
-            : `第 ${offset + 1}–${offset + items.length} / 共 ${total} ${noun}`
-        }
-      />
-      {offset > 0 && (
-        <button
-          label={`上一页${noun}`}
-          action={`${prefix}-prev`}
-          payload={{ offset: Math.max(0, offset - limit) }}
+  return () => {
+    const { page, prefix, noun } = props;
+    const { offset, limit, items, total } = page;
+    return (
+      <Stack>
+        <Caption
+          text={
+            total === 0
+              ? `共 0 ${noun}`
+              : `第 ${offset + 1}–${offset + items.length} / 共 ${total} ${noun}`
+          }
         />
-      )}
-      {offset + items.length < total && (
-        <button
-          label={`下一页${noun}`}
-          action={`${prefix}-next`}
-          payload={{ offset: offset + limit }}
-        />
-      )}
-    </stack>
-  );
+        {offset > 0 && (
+          <ActionButton
+            label={`上一页${noun}`}
+            action={`${prefix}-prev`}
+            payload={{ offset: Math.max(0, offset - limit) }}
+          />
+        )}
+        {offset + items.length < total && (
+          <ActionButton
+            label={`下一页${noun}`}
+            action={`${prefix}-next`}
+            payload={{ offset: offset + limit }}
+          />
+        )}
+      </Stack>
+    );
+  };
 }

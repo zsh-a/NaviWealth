@@ -1,4 +1,4 @@
-import { formatNativeAmount } from "../../sdk/format";
+import { amount as formatNativeAmount } from "../../native-sdk/format";
 
 export function money(minor: string, currency: NaviExtension.CurrencyCode): string {
   return formatNativeAmount(minor, currency);

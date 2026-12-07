@@ -916,10 +916,24 @@ The pinned NSH 0.8.0 engine now accepts an app-owned source resolver from
 the native registry. Independently installed NWX format 2 page modules use
 this resolver and the ordinary NSH ES-module linker. The native page loader
 preserves owner review, exact package identity, provider selection and
-navigation frames. The remaining transition is to regenerate bundled page
-providers in format 2, migrate independent contributions and non-page
-handlers, then remove API 2's view protocol, renderer and secondary
+navigation frames. The seven bundled page sources and installers are now
+native modules too; their legacy UI scripts and preview contracts are gone.
+The remaining transition is migrating independent contributions and non-page
+handlers, then removing API 2's view protocol, renderer and secondary
 execution path.
+
+The mixed app's development bundle decreased from about 355 KB to 78 KB
+when the seven page implementations moved to separately linked packages.
+Rust flow tests now mount the actual compiled mixed application. The four
+mixed tests cover default tab providers, Review, Assets (including its three
+independent tool pages), and an installed module update. An isolated Android
+x86_64 installation was upgraded and opened Today, Assets, asset history,
+and Review with the live blur design intact. These are functional checks,
+not evidence of physical-device frame pacing. The client regression run
+covered 590 tests (including four ignored); its 35 initial failures were
+resolved and passed on targeted reruns. The seven mixed test files passed
+42 tests, including scale, sharing and updates. Strict Clippy, native TSX
+checking and extension package tooling passed.
 
 The independent compiled-package mixed test covers picker import, consent,
 real Rust queries, local state, nested navigation, tab selection and replacing
@@ -943,10 +957,10 @@ client at that stage. Native duplicate pages were retired; the shell's managemen
 system permissions and confirmed workflows remain available. Physical-device
 and signed-release acceptance remain open.
 
-The V5 provider layout now uses one semantic full-page SDK and renderer:
+Before the native TSX transition, the V5 provider layout used one semantic full-page SDK and renderer:
 provider-authored headers, flat sections, native figures and selection strips,
 material groups, sticky day timelines, compact trend previews and allocation
-ribbons. The first-party packages adopt these nodes; native confirmation sheets
+ribbons. The first-party packages adopted these nodes; native confirmation sheets
 remain independently mounted. Android x86_64 emulator evidence covers all four
 pages, calendar-to-exact-day navigation, asset trend period switching and
 Review period switching. The material pass restores the iris light opacity,
@@ -979,9 +993,10 @@ frame-pacing result; physical-device acceptance remains open.
 | Packaging | Separate manifests, runtime sources and named typed contracts, compact versioned NWX envelope, shared installation and activation checks, explicit grants, reviewed revisions, export, audit and encrypted backup/restore |
 
 The unified owner registry resolves tabs and independent feature families with
-exact grants and lifecycle checks. The current package body contract is marked
-by SQLite schema 55. All generated installers are checked in QuickJS. The
-256 KiB per-package cap remains unchanged.
+exact grants and lifecycle checks. The installed package body contract is marked by SQLite schema 55. Format 2
+installers are checked by the NSH compiler and native mixed flows; the
+remaining format 1 installers continue to execute their declared contracts.
+The 256 KiB per-package cap remains unchanged.
 
 Before default adoption, development evidence included 183 runtime and 136 no-runtime kernel tests;
 367 extension-enabled client library/integration tests passed (three ignored),

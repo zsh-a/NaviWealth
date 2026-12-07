@@ -10,7 +10,7 @@ const KEPT: &str = "secret.backup-passphrase.v1";
 const SHARE: &str = "nsh-extra/share";
 
 fn start_backup(dir: &Path, entries: Vec<(String, String)>) -> (Headless, Arc<MemoryStorage>) {
-    start_with_ui_sets(dir, entries, vec![nsh_extra::registry()])
+    start_in(Some(dir), entries, None)
 }
 
 fn open_backup(app: &mut Headless) -> Result<(), String> {

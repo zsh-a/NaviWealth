@@ -1,53 +1,78 @@
-// biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
-import * as NaviUI from "../../sdk/ui";
+import { View } from "nsh";
 import { span } from "./format";
-import {
-  CURRENCY_KEY,
-  MAX_BACK,
-  PERIOD_KEY,
-  periodKey,
-  periodLabel,
-  periodOptions,
-} from "./selection";
+import { MAX_BACK, periodKey, periodLabel, periodOptions, type Selection } from "./selection";
+import { Action, Label, Panel, Segments, Stack } from "./ui";
 
-export function Period({
-  summary,
-}: {
-  summary: Pick<NaviExtension.ReviewSummary, "selection" | "current">;
-}): JSX.Element {
-  const selection = summary.selection;
+export function Period(props: {
+  selection: Selection;
+  summary?: { current: NaviExtension.ReviewSpan; previous_full: NaviExtension.ReviewSpan };
+  onChange: (selection: Selection) => void;
+  overview?: boolean;
+}) {
+  function setPeriod(value: string) {
+    const [period, back] = value.split("-");
+    if (period === "week" || period === "month") {
+      props.onChange({ ...props.selection, period, back: Number(back) });
+    }
+  }
   return (
-    <card title="回顾期间">
-      <control
-        control={{
-          key: PERIOD_KEY,
-          binding: "state",
-          label: "期间",
-          value: periodKey(selection),
-          spec: { type: "chips", options: periodOptions(selection) },
-        }}
+    <Stack>
+      <Segments
+        label="期间"
+        selected={periodKey(props.selection)}
+        onChange={setPeriod}
+        options={periodOptions(props.selection).map(({ value, label }) => ({
+          value,
+          label,
+          detail:
+            props.overview && props.summary
+              ? value === periodKey(props.selection)
+                ? span(props.summary.current)
+                : value === `${props.selection.period}-${props.selection.back + 1}`
+                  ? span(props.summary.previous_full)
+                  : undefined
+              : undefined,
+        }))}
       />
-      <text
-        text={`${periodLabel(selection)} · ${span(summary.current)}${selection.back === 0 ? " · 进行中" : ""}`}
+      {props.summary && (
+        <Label>
+          {periodLabel(props.selection)} · {span(props.summary.current)}
+          {props.selection.back === 0 ? " · 进行中" : ""}
+        </Label>
+      )}
+      {!props.overview && <PeriodControls selection={props.selection} onChange={props.onChange} />}
+    </Stack>
+  );
+}
+
+export function PeriodControls(props: {
+  selection: Selection;
+  onChange: (selection: Selection) => void;
+}) {
+  return (
+    <Panel title="回顾期间" plain>
+      <View style={{ flexDirection: "row", gap: 12 }}>
+        {props.selection.back < MAX_BACK && (
+          <Action
+            label="较早一期"
+            id="older"
+            onPress={() => props.onChange({ ...props.selection, back: props.selection.back + 1 })}
+          />
+        )}
+        {props.selection.back > 0 && (
+          <Action
+            label="较近一期"
+            id="newer"
+            onPress={() => props.onChange({ ...props.selection, back: props.selection.back - 1 })}
+          />
+        )}
+      </View>
+      <Segments
+        label="金额币种"
+        selected={props.selection.currency}
+        options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
+        onChange={(currency) => props.onChange({ ...props.selection, currency })}
       />
-      {selection.back < MAX_BACK && <button label="较早一期" action="older" />}
-      {selection.back > 0 && <button label="较近一期" action="newer" />}
-      <control
-        control={{
-          key: CURRENCY_KEY,
-          binding: "state",
-          label: "金额币种",
-          value: selection.currency,
-          spec: {
-            type: "chips",
-            options: [
-              { value: "CNY", label: "CNY" },
-              { value: "HKD", label: "HKD" },
-              { value: "USD", label: "USD" },
-            ],
-          },
-        }}
-      />
-    </card>
+    </Panel>
   );
 }

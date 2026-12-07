@@ -1,6 +1,6 @@
-import { formatMillionths } from "../../sdk/format";
-// biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
-import * as NaviUI from "../../sdk/ui";
+import type { JSX } from "nsh";
+import { formatMillionths } from "../../native-sdk/assets/money";
+import { ActionButton, Caption, Card, Metric, Stack } from "../../native-sdk/assets/ui";
 import { Pager, sourceLabel, statusText } from "./common";
 
 type History = NaviExtension.HistoricalRatesResult;
@@ -9,77 +9,83 @@ function dateRange(from: string, to: string): string {
   return from === to ? from : `${from} — ${to}`;
 }
 
-function ContextRate({
-  title,
-  rate,
-  description,
-}: {
+function ContextRate(props: {
   title: string;
   rate: NaviExtension.ValuationRate;
   description: string;
 }): JSX.Element {
-  return (
-    <card title={title}>
-      <metric value={formatMillionths(rate.rate_scaled)} caption={rate.day} />
-      <text text={sourceLabel(rate.source)} />
-      <text text={description} />
-    </card>
-  );
+  return () => {
+    const { title, rate, description } = props;
+    return (
+      <Card title={title}>
+        <Metric value={formatMillionths(rate.rate_scaled)} caption={rate.day} />
+        <Caption text={sourceLabel(rate.source)} />
+        <Caption text={description} />
+      </Card>
+    );
+  };
 }
 
-export function HistoricalRatesPage({ data }: { data: History }): JSX.Element {
-  const editDay = data.missing?.from ?? data.from;
-  return (
-    <stack>
-      <card title={`${data.currency} → CNY`}>
-        <text text={dateRange(data.from, data.to)} />
-        {data.missing !== null && (
-          <text text={`缺少汇率 · ${dateRange(data.missing.from, data.missing.to)}`} />
-        )}
-        <text text={`历史刷新：${statusText(data.status)}`} />
-        <button label="手动补录汇率" action="edit-historical-rate" payload={{ day: editDay }} />
-        {data.status?.state !== "loading" && (
-          <button label="重试获取" action="retry-historical-rate" />
-        )}
-      </card>
-      {data.opening !== null && (
-        <ContextRate
-          title="期初汇率"
-          rate={data.opening}
-          description="区间开始前最近一次留存，作为期初汇率。"
-        />
-      )}
-      <card title="区间内实际汇率记录">
-        {data.rates.total === 0 ? (
-          <text
-            text={
-              data.opening === null
-                ? "区间内暂无可用汇率。"
-                : "区间内没有新汇率记录，沿用期初汇率。"
-            }
+export function HistoricalRatesPage(props: { data: History }): JSX.Element {
+  return () => {
+    const { data } = props;
+    const editDay = data.missing?.from ?? data.from;
+    return (
+      <Stack>
+        <Card title={`${data.currency} → CNY`}>
+          <Caption text={dateRange(data.from, data.to)} />
+          {data.missing !== null && (
+            <Caption text={`缺少汇率 · ${dateRange(data.missing.from, data.missing.to)}`} />
+          )}
+          <Caption text={`历史刷新：${statusText(data.status)}`} />
+          <ActionButton
+            label="手动补录汇率"
+            action="edit-historical-rate"
+            payload={{ day: editDay }}
           />
-        ) : (
-          data.rates.items.map((rate, index) => (
-            <stack>
-              <text text={`${rate.day} · ${sourceLabel(rate.source)}`} />
-              <text text={formatMillionths(rate.rate_scaled)} />
-              <button
-                label={`编辑 ${rate.day} 汇率`}
-                action={`edit-historical-rate-${index}`}
-                payload={{ day: rate.day }}
-              />
-            </stack>
-          ))
+          {data.status?.state !== "loading" && (
+            <ActionButton label="重试获取" action="retry-historical-rate" />
+          )}
+        </Card>
+        {data.opening !== null && (
+          <ContextRate
+            title="期初汇率"
+            rate={data.opening}
+            description="区间开始前最近一次留存，作为期初汇率。"
+          />
         )}
-        <Pager page={data.rates} prefix="historical-rates" noun="个汇率" label="汇率" />
-      </card>
-      {data.next !== null && (
-        <ContextRate
-          title="下一条汇率记录"
-          rate={data.next}
-          description="区间结束后的第一条留存，仅作参考，不用于区间估值。"
-        />
-      )}
-    </stack>
-  );
+        <Card title="区间内实际汇率记录">
+          {data.rates.total === 0 ? (
+            <Caption
+              text={
+                data.opening === null
+                  ? "区间内暂无可用汇率。"
+                  : "区间内没有新汇率记录，沿用期初汇率。"
+              }
+            />
+          ) : (
+            data.rates.items.map((rate, index) => (
+              <Stack>
+                <Caption text={`${rate.day} · ${sourceLabel(rate.source)}`} />
+                <Caption text={formatMillionths(rate.rate_scaled)} />
+                <ActionButton
+                  label={`编辑 ${rate.day} 汇率`}
+                  action={`edit-historical-rate-${index}`}
+                  payload={{ day: rate.day }}
+                />
+              </Stack>
+            ))
+          )}
+          <Pager page={data.rates} prefix="historical-rates" noun="个汇率" label="汇率" />
+        </Card>
+        {data.next !== null && (
+          <ContextRate
+            title="下一条汇率记录"
+            rate={data.next}
+            description="区间结束后的第一条留存，仅作参考，不用于区间估值。"
+          />
+        )}
+      </Stack>
+    );
+  };
 }

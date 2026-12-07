@@ -39,7 +39,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
     let (mut app, _) = start_in(Some(dir.path()), seed, None);
     app.wait_for("text:1 餐饮食记录")?;
     app.wait_for("text:325 kcal")?;
-    assert!(app.shows("Rice"));
+    app.wait_for("Rice")?;
     app.set_viewport(nsh_core::Size::new(
         nsh_core::Points(360.0),
         nsh_core::Points(640.0),
@@ -229,7 +229,7 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
 
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
     app.wait_for("Tomato pasta")?;
-    assert!(app.shows("Second"));
+    app.wait_for("Second")?;
     assert!(
         !storage.entries().contains_key("meals.v1"),
         "the legacy entry goes once the meals are in the database"
@@ -237,12 +237,9 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
     assert_eq!(stored_meals(dir.path()).len(), 2);
     drop(app);
 
-    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    assert!(
-        app.shows("Tomato pasta"),
-        "meals come back from the database"
-    );
-    assert!(app.shows("Second"));
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("Tomato pasta")?;
+    app.wait_for("Second")?;
     Ok(())
 }
 
@@ -569,7 +566,7 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
     let storage = MemoryStorage::new(vec![("settings.v1".into(), original.clone())]);
     let at: jiff::Timestamp = "2026-11-18T15:59:00Z".parse().unwrap();
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(at.as_second() as u64);
-    let mut config = EngineConfig::new(Root::of::<App>());
+    let mut config = mixed_config();
     config.storage = Some(storage.clone());
     config.clock = Clock::manual(now);
     let mut app = Headless::start(config).unwrap();
@@ -721,7 +718,7 @@ fn unreadable_health_records_block_startup_without_sweeping_photos() -> Result<(
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute("UPDATE meals SET body='{}'", []).unwrap();
     drop(db);
-    let mut config = EngineConfig::new(Root::of::<App>());
+    let mut config = mixed_config();
     config.storage = Some(MemoryStorage::new(Vec::new()));
     config.data_dir = Some(dir.path().to_owned());
     let mut app = Headless::start(config).unwrap();
@@ -738,7 +735,7 @@ fn unreadable_health_records_block_startup_without_sweeping_photos() -> Result<(
 fn malformed_legacy_meals_remain_available_for_recovery() -> Result<(), String> {
     let raw = json!({"version":1,"meals":[{"id":"malformed"}]}).to_string();
     let storage = MemoryStorage::new(vec![("meals.v1".into(), raw.clone())]);
-    let mut config = EngineConfig::new(Root::of::<App>());
+    let mut config = mixed_config();
     config.storage = Some(storage.clone());
     let mut app = Headless::start(config).unwrap();
     app.wait_for("Local data unavailable")?;

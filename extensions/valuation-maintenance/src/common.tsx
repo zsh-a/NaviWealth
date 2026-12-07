@@ -1,6 +1,6 @@
-import { formatMillionths } from "../../sdk/format";
-// biome-ignore lint/correctness/noUnusedImports: NSH transforms native JSX into NaviUI.h calls.
-import * as NaviUI from "../../sdk/ui";
+import type { JSX } from "nsh";
+import { formatMillionths } from "../../native-sdk/assets/money";
+import { ActionButton, Caption, Card, Choice, Stack } from "../../native-sdk/assets/ui";
 
 export type Section = "rates" | "closes" | "changes";
 export type Period = NaviExtension.HoldingPeriod;
@@ -61,80 +61,67 @@ export function statusText(status: NaviExtension.ValuationRateStatus | null): st
 
 export function Denied(): JSX.Element {
   return (
-    <card title="估值维护">
-      <text text="请在扩展权限中允许读取估值记录，才能查看汇率、收盘价版本和变动记录。" />
-    </card>
+    <Card title="估值维护">
+      <Caption text="请在扩展权限中允许读取估值记录，才能查看汇率、收盘价版本和变动记录。" />
+    </Card>
   );
 }
 export function Entry(): JSX.Element {
   return (
-    <card title="估值维护">
-      <text text="查看实际保存的汇率、收盘价版本与估值来源；修改和刷新由原生流程处理。" />
-      <button label="打开价格与汇率" action="open-valuation" />
-    </card>
+    <Card title="估值维护">
+      <Caption text="查看实际保存的汇率、收盘价版本与估值来源；修改和刷新由原生流程处理。" />
+      <ActionButton label="打开价格与汇率" action="open-valuation" />
+    </Card>
   );
 }
-export function Sections({
-  security,
-  section,
-}: {
-  security: string | null;
-  section: Section;
-}): JSX.Element {
-  const options: { value: Section; label: string }[] = [
-    ...(security === null ? [{ value: "rates" as const, label: "汇率" }] : []),
-    { value: "closes", label: "收盘价版本" },
-    { value: "changes", label: "估值变动" },
-  ];
-  return (
-    <card title="维护范围">
-      {security !== null && <text text="仅呈现当前持仓标的的记录。" />}
-      <control
-        control={{
-          key: "section",
-          label: "维护内容",
-          binding: "state",
-          value: section,
-          spec: { type: "chips", options },
-        }}
-      />
-    </card>
-  );
+export function Sections(props: { security: string | null; section: Section }): JSX.Element {
+  return () => {
+    const { security, section } = props;
+    const options: { value: Section; label: string }[] = [
+      ...(security === null ? [{ value: "rates" as const, label: "汇率" }] : []),
+      { value: "closes", label: "收盘价版本" },
+      { value: "changes", label: "估值变动" },
+    ];
+    return (
+      <Card title="维护范围">
+        {security !== null && <Caption text="仅呈现当前持仓标的的记录。" />}
+        <Choice controlKey="section" label="维护内容" value={section} options={options} />
+      </Card>
+    );
+  };
 }
-export function Pager({
-  page,
-  prefix,
-  noun,
-  label,
-}: {
+export function Pager(props: {
   page: NaviExtension.Page<unknown>;
   prefix: string;
   noun: string;
   label: string;
 }): JSX.Element {
-  return (
-    <stack>
-      <text
-        text={
-          page.total === 0
-            ? `共 0 ${noun}`
-            : `第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} ${noun}`
-        }
-      />
-      {page.offset > 0 && (
-        <button
-          label={`上一页${label}`}
-          action={`${prefix}-prev`}
-          payload={{ offset: Math.max(0, page.offset - page.limit) }}
+  return () => {
+    const { page, prefix, noun, label } = props;
+    return (
+      <Stack>
+        <Caption
+          text={
+            page.total === 0
+              ? `共 0 ${noun}`
+              : `第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} ${noun}`
+          }
         />
-      )}
-      {page.offset + page.items.length < page.total && (
-        <button
-          label={`下一页${label}`}
-          action={`${prefix}-next`}
-          payload={{ offset: page.offset + page.limit }}
-        />
-      )}
-    </stack>
-  );
+        {page.offset > 0 && (
+          <ActionButton
+            label={`上一页${label}`}
+            action={`${prefix}-prev`}
+            payload={{ offset: Math.max(0, page.offset - page.limit) }}
+          />
+        )}
+        {page.offset + page.items.length < page.total && (
+          <ActionButton
+            label={`下一页${label}`}
+            action={`${prefix}-next`}
+            payload={{ offset: page.offset + page.limit }}
+          />
+        )}
+      </Stack>
+    );
+  };
 }

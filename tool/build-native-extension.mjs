@@ -10,8 +10,8 @@ const app = join(repo, "apps/nsh-client");
 
 export function buildNativeExtension(directory) {
   const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
-  const entries = ["src/index.ts", "src/index.tsx"].filter((entry) => existsSync(join(directory, entry)));
-  if (entries.length !== 1) throw new Error("Declare exactly one src/index.ts or src/index.tsx exporting Page");
+  const entries = ["src/page.tsx", "src/index.ts", "src/index.tsx"].filter((entry) => existsSync(join(directory, entry)));
+  if (entries.length !== 1) throw new Error("Declare exactly one source entry exporting Page");
   const scratch = join(app, ".nsh");
   mkdirSync(scratch, { recursive: true });
   const work = mkdtempSync(join(scratch, "native-extension-"));

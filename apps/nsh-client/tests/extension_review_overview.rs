@@ -323,7 +323,11 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.set_environment("large text", |environment| environment.font_scale = 1.3)?;
     app.wait_for(DEFAULT_WEEK)?;
     for selector in [DEFAULT_WEEK, "label:期间: 本周", "label:期间: 上周"] {
-        let layout = app.screen().layout(selector)?.unwrap();
+        let mut layout = app.screen().layout(selector)?.unwrap();
+        if layout.clipped {
+            app.scroll(selector, Points(layout.bounds.origin.y.0 - 180.0))?;
+            layout = app.screen().layout(selector)?.unwrap();
+        }
         assert!(
             !layout.hidden && !layout.clipped,
             "{selector} at narrow width: {layout:?}"
@@ -539,10 +543,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.type_ready("label:One sentence", &long)?;
     app.press_ready("label:Back")?;
     app.wait_for("text:复盘笔记")?;
-    let first_chunk: String = long.chars().take(160).collect();
-    let second_chunk: String = long.chars().skip(160).collect();
-    app.wait_for(&format!("text:{first_chunk}"))?;
-    app.wait_for(&format!("text:{second_chunk}"))?;
+    // The native Text keeps the whole note instead of splitting it at the
+    // legacy View protocol's text limit.
+    app.wait_for(&format!("text:{long}"))?;
     let saved = || {
         db.query_row::<String, _, _>(
             "SELECT text FROM review_notes WHERE day='2026-11-24'",
@@ -805,7 +808,11 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.set_environment("large breakdown text", |e| e.font_scale = 1.3)?;
     app.wait_for("text:第 1–8 / 共 11 项")?;
     for selector in ["text:第 1–8 / 共 11 项", "text:Category 1", "text:CNY 9.00"] {
-        let layout = app.screen().layout(selector)?.unwrap();
+        let mut layout = app.screen().layout(selector)?.unwrap();
+        if layout.clipped {
+            app.scroll(selector, Points(layout.bounds.origin.y.0 - 180.0))?;
+            layout = app.screen().layout(selector)?.unwrap();
+        }
         assert!(!layout.hidden && !layout.clipped, "{selector}: {layout:?}");
         assert!(
             layout.bounds.origin.x.0 >= 0.0

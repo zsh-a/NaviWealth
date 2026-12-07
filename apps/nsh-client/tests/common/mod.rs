@@ -10,15 +10,12 @@ pub use std::{
 };
 
 pub use image::{ImageFormat, RgbImage};
-pub use naviwealth_app::{
-    App,
-    domain::{
-        meal::{Day, Meal, MealSlot, encode_meals},
-        nutrition::{ExtraNutrients, Food, FoodSource, Nutrients},
-    },
+pub use naviwealth_app::domain::{
+    meal::{Day, Meal, MealSlot, encode_meals},
+    nutrition::{ExtraNutrients, Food, FoodSource, Nutrients},
 };
 pub use nsh_core::{ImageData, picker::PickedFile, platform::HttpRequest};
-pub use nsh_engine::{EngineConfig, Root};
+pub use nsh_engine::EngineConfig;
 pub use nsh_testing::{Headless, MemoryStorage, StubNetwork, StubResponse};
 pub use serde_json::{Value, json};
 
@@ -27,6 +24,27 @@ pub mod review;
 
 pub const MESSAGES: &str = "POST https://api.anthropic.com/v1/messages";
 pub const GONE: Duration = Duration::from_secs(5);
+
+/// Start the exact compiled TSX app, whose native page slots consume the
+/// installed Format 2 modules. All Rust fixtures keep their existing storage,
+/// clock, picker and network configuration.
+pub fn mixed_config() -> EngineConfig {
+    static BUNDLE: std::sync::OnceLock<nsh_engine::Bundle> = std::sync::OnceLock::new();
+    let bundle = BUNDLE.get_or_init(|| {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../fixtures/mixed-app.json")).unwrap();
+        nsh_engine::Bundle::source(fixture["code"].as_str().unwrap().to_owned())
+            .with_capabilities_json(Some(&fixture["capabilities"].to_string()))
+            .unwrap()
+    });
+    let mut config = EngineConfig::new(bundle.clone());
+    config.ui_sets = vec![
+        nsh_base::registry(),
+        naviwealth_app::__nsh_native_module(),
+        nsh_extra::__nsh_native_module(),
+    ];
+    config
+}
 
 /// Extension actions execute on a worker; the outgoing frame can outlive the
 /// press that started navigation or an editor. Wait for the next actual
@@ -99,21 +117,7 @@ pub fn start_in_with_clock(
     network: Option<Arc<StubNetwork>>,
     clock: nsh_core::time::Clock,
 ) -> (Headless, Arc<MemoryStorage>) {
-    start_root(dir, entries, network, clock, Vec::new())
-}
-
-pub fn start_with_ui_sets(
-    dir: &Path,
-    entries: Vec<(String, String)>,
-    ui_sets: Vec<nsh_core::element::Registry>,
-) -> (Headless, Arc<MemoryStorage>) {
-    start_root(
-        Some(dir),
-        entries,
-        None,
-        nsh_core::time::Clock::system(),
-        ui_sets,
-    )
+    start_root(dir, entries, network, clock)
 }
 
 fn start_root(
@@ -121,7 +125,6 @@ fn start_root(
     entries: Vec<(String, String)>,
     network: Option<Arc<StubNetwork>>,
     clock: nsh_core::time::Clock,
-    ui_sets: Vec<nsh_core::element::Registry>,
 ) -> (Headless, Arc<MemoryStorage>) {
     // Tests never depend on reaching the public quote and FX providers.
     naviwealth_app::disable_live_market_data();
@@ -129,9 +132,8 @@ fn start_root(
     #[cfg(feature = "extensions")]
     naviwealth_app::use_host_public_search_transport();
     let storage = MemoryStorage::new(entries);
-    let mut config = EngineConfig::new(Root::of::<App>());
+    let mut config = mixed_config();
     config.clock = clock;
-    config.ui_sets = ui_sets;
     config.storage = Some(storage.clone());
     config.data_dir = dir.map(Path::to_path_buf);
     if let Some(network) = network {

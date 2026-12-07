@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createContext, Script } from "node:vm";
+import { buildNativeExtension } from "./build-native-extension.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = join(repo, "extensions");
@@ -149,6 +150,11 @@ function main(args) {
   for (const name of requested.length ? requested : packages) {
     if (!packages.includes(name)) throw new Error(`Unknown extension source package: ${name}`);
     const cwd = join(source, name);
+    if (existsSync(join(cwd, "src/page.tsx"))) {
+      const expected = buildNativeExtension(cwd);
+      writeInstaller(name, expected, check);
+      continue;
+    }
     const manifest = JSON.parse(readFileSync(join(cwd, "manifest.json"), "utf8"));
     const hasScript =
       manifest.slots.length ||
@@ -189,17 +195,7 @@ function main(args) {
     if (Buffer.byteLength(expected) > 256 * 1024) {
       throw new Error(`${name}: package over 256 KB`);
     }
-    const filename = join(destination, `${name}.nwx`);
-    if (check) {
-      if (!existsSync(filename) || readFileSync(filename, "utf8") !== expected) {
-        throw new Error(
-          `${name}: generated .nwx is stale; run node tool/build-extensions.mjs ${name}`,
-        );
-      }
-    } else {
-      writeFileSync(filename, expected);
-    }
-    console.log(`${check ? "Checked" : "Built"} ${name} → ${filename.slice(repo.length + 1)}`);
+    writeInstaller(name, expected, check);
   }
 
   if (check && requested.length === 0) {
@@ -209,6 +205,18 @@ function main(args) {
       }
     }
   }
+}
+
+function writeInstaller(name, expected, check) {
+  const filename = join(destination, `${name}.nwx`);
+  if (check) {
+    if (!existsSync(filename) || readFileSync(filename, "utf8") !== expected) {
+      throw new Error(`${name}: generated .nwx is stale; run node tool/build-extensions.mjs ${name}`);
+    }
+  } else {
+    writeFileSync(filename, expected);
+  }
+  console.log(`${check ? "Checked" : "Built"} ${name} → ${filename.slice(repo.length + 1)}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

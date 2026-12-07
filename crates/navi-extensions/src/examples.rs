@@ -108,169 +108,103 @@ mod tests {
                     .unwrap_or_else(|error| panic!("{id}: {error}"));
             }
             #[cfg(not(feature = "runtime"))]
-            assert_eq!(package.format, crate::PACKAGE_FORMAT);
+            assert!(matches!(
+                package.format,
+                crate::PACKAGE_FORMAT | crate::NATIVE_PACKAGE_FORMAT
+            ));
         }
     }
 
-    #[cfg(feature = "runtime")]
     #[test]
-    fn generated_today_page_requires_read_today_and_separates_record_grant() {
+    fn native_builtin_pages_keep_independent_domain_grants() {
         use crate::{
-            Effect, Host, Inputs, Interaction, Limits, Package, PageTab, Permission, Query,
-            QueryKind, Scope, Slot, View,
+            Inputs, Package, PageRequest, PageTab, Permission, Query, RecordType, ReviewCurrency,
+            ReviewPeriod, ReviewSelection, Scope,
         };
-        let host = Host::start(Limits::default());
-        let package = Package::parse(super::TODAY_OVERVIEW).unwrap();
-        let staged = package
-            .view_contracts()
-            .map(|(_, sample)| sample)
-            .find(|sample| {
-                matches!(
-                    (&sample.event, &sample.expected.effect),
-                    (
-                        Some(Interaction::QueryResult {
-                            query: QueryKind::TodaySummary,
-                            ..
-                        }),
-                        Some(Effect::Query {
-                            query: Query::Records { .. },
-                            ..
-                        })
-                    )
-                )
-            })
-            .expect("separate confirmed record query sample")
-            .clone();
-        host.activate(package).wait().unwrap().unwrap();
-        let inputs = Inputs {
-            today: "2026-12-06".into(),
-            scope: Scope::Tab {
-                tab: PageTab::Today,
-            },
-            ..Default::default()
+        let page = PageRequest {
+            offset: 0,
+            limit: 8,
         };
-        let denied = host
-            .run(
-                "today-overview",
-                Slot::ExtensionPage,
-                inputs.clone(),
-                &[Permission::ReadRecords],
-            )
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert!(denied.effect.is_none());
-        assert!(
-            denied
-                .views
-                .iter()
-                .all(|slot| slot.view.button_actions().is_empty()
-                    && slot.view.today_contributions() == 0)
-        );
-        assert_eq!(denied.views.len(), 1);
-        assert!(matches!(&denied.views[0].view,View::Card{title,..} if title=="今日总览"));
-        let granted = host
-            .run(
-                "today-overview",
-                Slot::ExtensionPage,
-                inputs,
-                &[Permission::ReadToday],
-            )
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert!(matches!(
-            granted.effect,
-            Some(Effect::Query {
-                query: Query::TodaySummary {},
-                ..
-            })
-        ));
-        let summary = host
-            .run_interaction(
-                "today-overview",
-                Slot::ExtensionPage,
-                staged.inputs,
-                &[Permission::ReadToday],
-                &[],
-                staged.event.unwrap(),
-            )
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert!(
-            summary.effect.is_none(),
-            "read-today alone cannot query actual records"
-        );
-        assert_eq!(
-            summary
-                .views
-                .iter()
-                .map(|slot| slot.view.today_contributions())
-                .sum::<usize>(),
-            1
-        );
-    }
-
-    #[cfg(feature = "runtime")]
-    #[test]
-    fn generated_review_page_requires_read_grant() {
-        let host = crate::Host::start(crate::Limits::default());
-        let package = crate::Package::parse(super::REVIEW_OVERVIEW).unwrap();
-        host.activate(package).wait().unwrap().unwrap();
-        let result = host
-            .run(
-                "review-overview",
-                crate::Slot::ExtensionPage,
-                crate::Inputs {
-                    today: "2026-12-05".into(),
-                    scope: crate::Scope::Tab {
-                        tab: crate::PageTab::Review,
+        let records = Query::Records {
+            from: "2026-12-06".into(),
+            to: "2026-12-06".into(),
+            kinds: vec![RecordType::Meal],
+            search: None,
+            weights_only: false,
+            page,
+        };
+        for (bytes, tab, cases) in [
+            (
+                super::TODAY_OVERVIEW,
+                PageTab::Today,
+                vec![
+                    (Query::TodaySummary {}, Permission::ReadToday),
+                    (records.clone(), Permission::ReadRecords),
+                ],
+            ),
+            (
+                super::RECORDS_OVERVIEW,
+                PageTab::Records,
+                vec![(records, Permission::ReadRecords)],
+            ),
+            (
+                super::REVIEW_OVERVIEW,
+                PageTab::Review,
+                vec![(
+                    Query::ReviewSummary {
+                        selection: ReviewSelection {
+                            period: ReviewPeriod::Month,
+                            back: 0,
+                            currency: ReviewCurrency::Cny,
+                        },
                     },
-                    ..Default::default()
-                },
-                &[],
-            )
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert!(result.effect.is_none());
-        assert_eq!(result.views.len(), 1);
-        assert!(
-            matches!(&result.views[0].view, crate::View::Text { text } if text.contains("允许读取回顾汇总"))
-        );
-    }
-
-    #[cfg(feature = "runtime")]
-    #[test]
-    fn generated_portfolio_page_has_no_query_without_grant() {
-        let host = crate::Host::start(crate::Limits::default());
-        let package = crate::Package::parse(super::ASSET_OVERVIEW).unwrap();
-        host.activate(package).wait().unwrap().unwrap();
-        let out = host
-            .run(
-                "asset-overview",
-                crate::Slot::ExtensionPage,
-                crate::Inputs {
-                    today: "2026-12-05".into(),
-                    scope: crate::Scope::Page,
-                    ..Default::default()
-                },
-                &[],
-            )
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert!(out.effect.is_none());
-        assert!(out.storage.is_none());
-        assert_eq!(out.views.len(), 1);
-        let crate::View::Stack { children } = &out.views[0].view else {
-            panic!("Portfolio denial shows only the grant explanation");
-        };
-        assert!(
-            matches!(&children[0], crate::View::Text { text } if text.contains("允许读取资产概览"))
-        );
-        assert!(out.views[0].view.button_actions().is_empty());
+                    Permission::ReadReview,
+                )],
+            ),
+            (
+                super::ASSET_OVERVIEW,
+                PageTab::Assets,
+                vec![(
+                    Query::Portfolio {
+                        accounts: page,
+                        holdings: page,
+                        debts: page,
+                    },
+                    Permission::ReadPortfolio,
+                )],
+            ),
+        ] {
+            let package = Package::parse(bytes).unwrap();
+            assert!(package.is_native_module());
+            assert!(package.contracts.is_empty());
+            let inputs = Inputs {
+                today: "2026-12-06".into(),
+                scope: Scope::Tab { tab },
+                ..Default::default()
+            };
+            for (query, grant) in cases {
+                assert!(
+                    query
+                        .check_context(&package.manifest, &[], &inputs)
+                        .is_err()
+                );
+                let other = package
+                    .manifest
+                    .permissions
+                    .iter()
+                    .copied()
+                    .filter(|p| *p != grant)
+                    .collect::<Vec<_>>();
+                assert!(
+                    query
+                        .check_context(&package.manifest, &other, &inputs)
+                        .is_err()
+                );
+                query
+                    .check_context(&package.manifest, &[grant], &inputs)
+                    .unwrap();
+            }
+        }
     }
 
     #[cfg(feature = "runtime")]
@@ -333,41 +267,20 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "runtime")]
     #[test]
-    fn generated_records_page_requires_the_independent_read_grant() {
-        let host = crate::Host::start(crate::Limits::default());
-        let package = crate::Package::parse(super::RECORDS_OVERVIEW).unwrap();
-        host.activate(package).wait().unwrap().unwrap();
-        let out = host
-            .run(
-                "records-overview",
-                crate::Slot::ExtensionPage,
-                crate::Inputs {
-                    today: "2026-12-05".into(),
-                    scope: crate::Scope::Page,
-                    ..Default::default()
-                },
-                &[],
-            )
-            .wait()
-            .unwrap()
-            .unwrap();
-        assert!(out.effect.is_none());
-        assert!(out.state.is_none());
-        assert!(out.storage.is_none());
-        assert_eq!(out.views.len(), 1);
-        assert!(matches!(&out.views[0].view,crate::View::Page{title,..} if title == "记录"));
-        assert!(out.views[0].view.button_actions().is_empty());
-    }
-
-    #[cfg(feature = "runtime")]
-    #[test]
-    fn generated_ui_and_enricher_examples_run_in_the_real_sandbox() {
-        let host = crate::Host::start(crate::Limits::default());
-        for bytes in GENERATED {
+    fn every_bundled_page_provider_is_a_native_module() {
+        for bytes in [
+            super::TODAY_OVERVIEW,
+            super::RECORDS_OVERVIEW,
+            super::ASSET_OVERVIEW,
+            super::REVIEW_OVERVIEW,
+            super::ASSET_HISTORY,
+            super::RECORDED_NET_WORTH,
+            super::VALUATION_MAINTENANCE,
+        ] {
             let package = crate::Package::parse(bytes).unwrap();
-            host.check(package).wait().unwrap().unwrap();
+            assert!(package.is_native_module(), "{}", package.manifest.id);
+            assert!(package.contracts.is_empty());
         }
     }
 }

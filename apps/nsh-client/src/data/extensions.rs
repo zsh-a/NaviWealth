@@ -81,27 +81,8 @@ impl Extension {
         &self.package.manifest
     }
 
-    pub(crate) fn matches_bundled_module(&self) -> bool {
-        BUNDLED_PACKAGES
-            .with(|packages| packages.get(&self.manifest().id) == Some(self.package.as_ref()))
-    }
-
     pub fn is_native_module(&self) -> bool {
         self.package.is_native_module()
-    }
-
-    pub(crate) fn uses_native_page(&self) -> bool {
-        self.is_native_module()
-            || (matches!(
-                self.manifest().id.as_str(),
-                "today-overview"
-                    | "records-overview"
-                    | "asset-overview"
-                    | "review-overview"
-                    | "asset-history"
-                    | "recorded-net-worth"
-                    | "valuation-maintenance"
-            ) && self.matches_bundled_module())
     }
 }
 
@@ -118,13 +99,6 @@ fn host() -> Host {
 }
 
 thread_local! {
-    static BUNDLED_PACKAGES: HashMap<String, Package> = examples::BUILT_INS
-        .iter()
-        .map(|bytes| {
-            let package = Package::parse(bytes).expect("built-in package");
-            (package.manifest.id.clone(), package)
-        })
-        .collect();
     static HOST: Host = Host::start(Limits::default());
     static EPOCH: Cell<u64> = const { Cell::new(0) };
     static LATEST: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());

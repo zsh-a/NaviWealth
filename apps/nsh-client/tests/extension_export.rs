@@ -97,8 +97,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     let target = dir.path().join("saved.nwx");
     // A fresh, unanswered fake advertises no share sheet, exactly like the
     // desktop host. It also clears a previous test's process-global backend.
-    let (mut app, storage) =
-        start_with_ui_sets(dir.path(), account(false), vec![nsh_extra::registry()]);
+    let (mut app, storage) = start_in(Some(dir.path()), account(false), None);
     install(&mut app)?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute(
@@ -168,8 +167,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
 fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<(), String> {
     let _backend = SHARE_BACKEND.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, storage) =
-        start_with_ui_sets(dir.path(), account(false), vec![nsh_extra::registry()]);
+    let (mut app, storage) = start_in(Some(dir.path()), account(false), None);
     install(&mut app)?;
     pick(&mut app, package("2.0.0").to_string().into_bytes());
     app.press_ready("Update from file")?;
@@ -308,7 +306,7 @@ fn cancelled_and_failed_handoffs_do_not_claim_success_or_leave_temporary_files()
 -> Result<(), String> {
     let _backend = SHARE_BACKEND.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_with_ui_sets(dir.path(), Vec::new(), vec![nsh_extra::registry()]);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     install(&mut app)?;
     scroll_to_data(&mut app)?;
     choose(&mut app, "Package only (.nwx)", "Cancel");

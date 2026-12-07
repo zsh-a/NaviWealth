@@ -407,7 +407,7 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
         "correct horse battery",
         Some(today().to_string()),
     ));
-    let mut config = EngineConfig::new(Root::of::<App>());
+    let mut config = mixed_config();
     let now = std::time::SystemTime::now();
     config.clock = Clock::manual(now);
     config.storage = Some(storage.clone());

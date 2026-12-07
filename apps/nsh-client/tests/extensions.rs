@@ -202,6 +202,7 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
         json!({"a":7,"b":9})
     );
     app.press_ready("label:Review")?;
+    app.scroll("id:pane-review", nsh_core::geometry::Points(400.0))?;
     extension_action(&mut app, "open-events")?;
     app.wait_for("text:/^Scoped period /")?;
     let days = crate::common::today();
@@ -225,10 +226,14 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
     extension_action(&mut app, "open-reading")?;
     generate_reading(&mut app)?;
     app.wait_for(&format!("text:Scoped count: {expected}"))?;
-    app.wait_for(&format!("text:Scoped rows · Scoped test {expected}"))?;
+    app.wait_for("id:extension-action-reading-fact-1 >> text:Scoped rows · Scoped test")?;
+    app.wait_for(&format!(
+        "id:extension-action-reading-fact-1 >> text:{expected}"
+    ))?;
     app.press_ready("label:Back")?;
     app.wait_for("label:期间: 本周")?;
     app.press_ready("label:期间: 本周")?;
+    app.scroll("id:pane-review", nsh_core::geometry::Points(400.0))?;
     extension_action(&mut app, "open-events")?;
     app.wait_for(&format!("text:Scoped period {from} {days}"))?;
     assert!(!app.shows(&format!("text:Scoped period {prev_from} {prev_to}")));
@@ -242,6 +247,7 @@ fn multi_slot_passive_runs_serialize_private_storage_and_review_uses_selected_pe
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Review")?;
+    app.scroll("id:pane-review", nsh_core::geometry::Points(400.0))?;
     extension_action(&mut app, "open-events")?;
     app.wait(Duration::from_millis(250))?;
     assert!(!app.shows("text:/^Scoped period /"));
@@ -453,7 +459,8 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
     extension_action(&mut app, "open-reading")?;
     generate_reading(&mut app)?;
     app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
-    app.wait_for("text:订阅每月合计 · 订阅追踪 ¥246.00")?;
+    app.wait_for("id:extension-action-reading-fact-1 >> text:订阅每月合计 · 订阅追踪")?;
+    app.wait_for("id:extension-action-reading-fact-1 >> text:¥246.00")?;
     Ok(())
 }
 

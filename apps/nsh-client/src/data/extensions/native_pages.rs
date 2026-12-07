@@ -63,21 +63,19 @@ pub(super) fn clear_pending() {
     global::<PendingModules>().with_untracked(|pending| pending.0.borrow_mut().clear());
 }
 
-fn module_key(owner: &Extension) -> Option<String> {
-    if !owner.is_native_module() {
-        return None;
-    }
+fn module_key(owner: &Extension) -> String {
     let id = &owner.manifest().id;
     let (epoch, generation) = super::revision(id);
-    Some(format!("navi-extension-{id}-{epoch}-{generation}.js"))
+    format!("navi-extension-{id}-{epoch}-{generation}.js")
 }
 
 fn page_ref(id: &str) -> Option<Value> {
     let owner = super::get(id)?;
-    (owner.enabled && owner.ready && owner.uses_native_page()).then(|| {
+    (owner.enabled && owner.ready && owner.is_native_module()).then(|| {
         json!({
             "extension": id,
             "module": module_key(&owner),
+            "granted": owner.granted,
         })
     })
 }
@@ -88,7 +86,7 @@ fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
 
 fn page_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
     let extension = super::get(id)
-        .filter(|extension| extension.enabled && extension.ready && extension.uses_native_page())
+        .filter(|extension| extension.enabled && extension.ready && extension.is_native_module())
         .ok_or("extension page is unavailable")?;
     let manifest = extension.manifest();
     let allowed = match scope {
@@ -106,7 +104,7 @@ fn page_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
     Ok(extension)
 }
 
-fn active(id: &str, scope: &Scope) -> bool {
+pub(crate) fn active(id: &str, scope: &Scope) -> bool {
     match scope {
         Scope::Tab { tab } => providers::active(*tab, id),
         Scope::Page => {
@@ -315,7 +313,7 @@ impl NativePages {
     ) -> Result<(), String> {
         let scope: Scope = parse(scope)?;
         let owner = page_extension(&extension, &scope)?;
-        if module_key(&owner).as_deref() != Some(&module) {
+        if module_key(&owner) != module {
             return Err("extension module revision changed".into());
         }
         global::<PendingModules>().with_untracked(|pending| {

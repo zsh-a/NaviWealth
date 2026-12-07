@@ -20,10 +20,27 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                 .flex_1()
                 .child(home_page().key("home"))
                 .child(each(
-                    nav::open,
-                    |route: &Route| route.key(),
+                    || nav::open().into_iter().enumerate().collect::<Vec<_>>(),
+                    |(index, route): &(usize, Route)| {
+                        // Native feature slots belong to a navigation frame. Retargeting
+                        // an account after rename must keep the same mounted slot; the
+                        // TSX page observes the new scope and remounts its content.
+                        let key = match route {
+                            #[cfg(feature = "extensions")]
+                            Route::ExtensionFeature {
+                                extension, route, ..
+                            } if crate::data::extensions::get(extension)
+                                .is_some_and(|ext| ext.is_native_module()) =>
+                            {
+                                format!("native-feature:{extension}:{route}")
+                            }
+                            _ => route.key(),
+                        };
+                        (*index, key)
+                    },
                     move |route, depth| {
-                        let page = match route.get_untracked() {
+                        let (index, route) = route.get_untracked();
+                        let page = match route {
                             Route::EditMeal(id) => edit_meal_page(&id),
                             Route::Assistant => crate::pages::assistant::page(),
                             Route::SavedMemories => crate::pages::assistant::memories_page(),
@@ -49,8 +66,7 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             }
                             #[cfg(feature = "extensions")]
                             Route::ExtensionPage(id) => {
-                                let slot =
-                                    native_slots.for_feature(&id, &navi_extensions::Scope::Page);
+                                let slot = native_slots.for_feature(&id, index);
                                 crate::pages::extensions_page::extension_content_page(id, slot)
                             }
                             #[cfg(feature = "extensions")]
@@ -59,11 +75,7 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                                 route,
                                 params,
                             } => {
-                                let scope = navi_extensions::Scope::Feature {
-                                    route: route.clone(),
-                                    params: params.clone(),
-                                };
-                                let slot = native_slots.for_feature(&extension, &scope);
+                                let slot = native_slots.for_feature(&extension, index);
                                 crate::pages::extensions_page::extension_feature_page(
                                     extension, route, params, slot,
                                 )

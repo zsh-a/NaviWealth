@@ -2,7 +2,7 @@
   "name": "@naviwealth/extension-asset-overview",
   "private": true,
   "scripts": {
-    "check": "nsh check",
+    "check": "node ../../tool/build-extensions.mjs asset-overview --check",
     "build": "node ../../tool/build-extensions.mjs asset-overview"
   }
 }

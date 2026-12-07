@@ -182,11 +182,11 @@ the app, not pi-rust. [Product Scope](../product/product-scope.md#extension-plat
 owns what they may do; [Extension-first Architecture](extension-first.md) owns
 the target design. This section records the current executable contracts.
 
-The mixed NSH application mounts the four bundled tab providers and the three
-asset feature providers as native TSX components. The Rust `NativePages` module
-handles their direct typed domain queries, commands and revision accessors.
-Only the matching bundled package revision selects these compiled components;
-an independently installed revision supplies its own native module. NWX
+The mixed NSH application loads the four bundled tab providers and the three
+asset feature providers as independent native TSX modules from their installed
+NWX packages. The same loader mounts owner-installed page providers. The Rust
+`NativePages` module handles their direct typed domain queries, commands and
+revision accessors. NWX
 format 2 uses `{format:2, manifest, script, contracts:[]}`, with `script`
 containing a compiled standalone ES module exporting `Page`. It accepts
 the `extension-page` slot, including semantic tabs and declared feature

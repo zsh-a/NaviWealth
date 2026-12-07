@@ -2,25 +2,15 @@ import { cleanup, effect, ErrorBoundary, signal, Text, View, untracked } from "n
 import { Button } from "nsh/base";
 import type { Accessor, Component } from "nsh";
 import { NativePages } from "naviwealth/native";
-import { TodayPage } from "./TodayPage";
-import { RecordsPage } from "./RecordsPage";
-import {
-  AssetsPage,
-  AssetHistoryPage,
-  RecordedNetWorthPage,
-  ValuationMaintenancePage,
-} from "./assets";
-import { ReviewPage } from "./review";
-import type { PageScope } from "./runtime";
+import type {
+  NativePageProps as PageProps,
+  PageScope,
+} from "../../../../extensions/native-sdk/runtime";
 
-interface PageProps {
-  extension: string;
-  scope: PageScope;
-  active?: boolean;
-}
 interface PageRef {
   extension: string;
-  module: string | null;
+  module: string;
+  granted: NaviExtension.Permission[];
 }
 interface Feature {
   extension: string;
@@ -35,15 +25,6 @@ interface Navigation {
   features: Feature[];
 }
 
-const pages: Record<string, Component<PageProps>> = {
-  "today-overview": TodayPage,
-  "records-overview": RecordsPage,
-  "asset-overview": AssetsPage,
-  "review-overview": ReviewPage,
-  "asset-history": AssetHistoryPage,
-  "recorded-net-worth": RecordedNetWorthPage,
-  "valuation-maintenance": ValuationMaintenancePage,
-};
 // NSH's split-module loader. It links real ES modules with the same runtime
 // and UI modules as this application, rather than evaluating source strings.
 declare function __nsh_import(
@@ -107,9 +88,7 @@ function Recovery(props: { error: unknown; retry: () => void }) {
 
 function RenderPage(props: { page: PageRef; scope: PageScope; active: boolean }) {
   const ref = untracked(() => props.page);
-  const loaded = signal<{ Page: Component<PageProps> } | null>(
-    ref.module === null && pages[ref.extension] ? { Page: pages[ref.extension] } : null,
-  );
+  const loaded = signal<{ Page: Component<PageProps> } | null>(null);
   const error = signal<string | null>(null);
   const attempt = signal(0);
   let live = true;
@@ -119,7 +98,7 @@ function RenderPage(props: { page: PageRef; scope: PageScope; active: boolean })
   });
   effect(() => {
     attempt();
-    if (!props.active || pending || untracked(loaded) || ref.module === null) return;
+    if (!props.active || pending || untracked(loaded)) return;
     pending = true;
     error.set(null);
     void loadPage(
@@ -139,15 +118,18 @@ function RenderPage(props: { page: PageRef; scope: PageScope; active: boolean })
   });
   function render() {
     const Page = loaded()?.Page;
-    if (Page) return <Page extension={ref.extension} scope={props.scope} active={props.active} />;
-    const problem = error();
-    if (problem || ref.module === null)
+    if (Page)
       return (
-        <Recovery
-          error={problem ?? "没有可用的页面模块"}
-          retry={() => attempt.set(untracked(attempt) + 1)}
+        <Page
+          extension={ref.extension}
+          granted={ref.granted}
+          scope={props.scope}
+          active={props.active}
         />
       );
+    const problem = error();
+    if (problem)
+      return <Recovery error={problem} retry={() => attempt.set(untracked(attempt) + 1)} />;
     return <Text>正在加载扩展…</Text>;
   }
   return (

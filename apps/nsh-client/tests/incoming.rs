@@ -30,7 +30,7 @@ fn share_in(dir: &Path, text: &str, files: Vec<(&Path, &str, &str)>) -> Headless
     naviwealth_app::disable_live_market_data();
     naviwealth_app::use_host_model_transport();
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
-    let mut config = EngineConfig::new(Root::of::<App>());
+    let mut config = mixed_config();
     config.data_dir = Some(dir.to_owned());
     config.storage = Some(MemoryStorage::new(account(true)));
     config.network = Some(network.clone());

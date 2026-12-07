@@ -15,7 +15,7 @@ pub(crate) struct NativeSlots {
 
 impl NativeSlots {
     pub fn for_tab(tab: Tab, provider: &str) -> Option<Slot> {
-        if !crate::data::extensions::get(provider)?.uses_native_page() {
+        if !crate::data::extensions::get(provider)?.is_native_module() {
             return None;
         }
         let slots = use_context::<Self>()?;
@@ -27,16 +27,16 @@ impl NativeSlots {
         }
     }
 
-    pub fn for_feature(self, provider: &str, scope: &navi_extensions::Scope) -> Option<Slot> {
+    pub fn for_feature(self, provider: &str, index: usize) -> Option<Slot> {
         use crate::nav::{self, Route};
-        use navi_extensions::Scope;
-        if !crate::data::extensions::get(provider)?.uses_native_page() {
+        if !crate::data::extensions::get(provider)?.is_native_module() {
             return None;
         }
-        // A separate slot per native navigation frame lets NSH retain each
-        // page's component, scroll position and local signals while covered.
+        // Count preceding extension frames rather than looking up an equal
+        // scope: the same feature can appear twice in a navigation stack.
         let frames = untracked(nav::open);
-        let index = frames
+        let depth = frames
+            .get(..index)?
             .iter()
             .filter(|route| {
                 matches!(
@@ -44,21 +44,7 @@ impl NativeSlots {
                     Route::ExtensionPage(_) | Route::ExtensionFeature { .. }
                 )
             })
-            .position(|frame| match (frame, scope) {
-                (Route::ExtensionPage(id), Scope::Page) => id == provider,
-                (
-                    Route::ExtensionFeature {
-                        extension,
-                        route,
-                        params,
-                    },
-                    Scope::Feature {
-                        route: current_route,
-                        params: current_params,
-                    },
-                ) => extension == provider && route == current_route && params == current_params,
-                _ => false,
-            })?;
-        self.features.get(index).copied().flatten()
+            .count();
+        self.features.get(depth).copied().flatten()
     }
 }

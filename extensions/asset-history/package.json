@@ -2,7 +2,7 @@
   "name": "@naviwealth/extension-asset-history",
   "private": true,
   "scripts": {
-    "check": "nsh check",
+    "check": "node ../../tool/build-extensions.mjs asset-history --check",
     "build": "node ../../tool/build-extensions.mjs asset-history"
   }
 }

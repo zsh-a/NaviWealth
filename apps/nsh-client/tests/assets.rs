@@ -166,6 +166,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
         None,
     );
     app.press_ready("label:Assets")?;
+    app.scroll("id:pane-assets", Points(600.0))?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:已停用账户")?;
     open_account(&mut app, "Reserve")?;
@@ -210,6 +211,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:Wallet", GONE)?;
+    app.scroll("id:pane-assets", Points(600.0))?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:已停用账户")?;
     app.wait_for("Wallet")?;
@@ -381,12 +383,19 @@ fn narrow_large_text_keeps_account_suffixes_and_foreign_balances_readable() -> R
     app.press_ready("label:Assets")?;
     app.wait_for(names[0])?;
     app.wait_for(names[1])?;
+    // Inspect the actual visible native account rows, not offscreen layout nodes.
+    let first = app.screen().layout(names[0])?.unwrap();
+    app.scroll("id:pane-assets", Points(first.bounds.origin.y.0 - 180.0))?;
     let nodes = app.screen().layout_nodes();
     for name in names {
         let label = name;
         let node = nodes
             .iter()
-            .find(|n| n.text.as_ref().is_some_and(|t| t.text.text == label))
+            .find(|n| {
+                !n.hidden
+                    && n.bounds.size.width.0 > 0.0
+                    && n.text.as_ref().is_some_and(|t| t.text.text == label)
+            })
             .unwrap();
         let content = node.text.as_ref().unwrap();
         let mut written = (*content.text).clone();
@@ -403,7 +412,11 @@ fn narrow_large_text_keeps_account_suffixes_and_foreign_balances_readable() -> R
     for value in ["USD 1,234,567.89", "USD 1,234,567.90"] {
         let node = nodes
             .iter()
-            .find(|n| n.text.as_ref().is_some_and(|t| t.text.text == value))
+            .find(|n| {
+                !n.hidden
+                    && n.bounds.size.width.0 > 0.0
+                    && n.text.as_ref().is_some_and(|t| t.text.text == value)
+            })
             .unwrap();
         assert!(
             node.bounds.size.width.0 > 0.0

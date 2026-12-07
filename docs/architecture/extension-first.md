@@ -32,10 +32,13 @@ Adding a feature should normally mean authoring or revising a native module.
 
 ### Native TSX transition
 
-The built-in Today, Records, Assets and Review pages and the three independent
-asset features now mount NSH TSX components in the mixed application. The
-application's page registry lives in
-[`apps/nsh-client/tsx/extensions/Pages.tsx`](../../apps/nsh-client/tsx/extensions/Pages.tsx).
+All seven built-in page providers are native NWX format 2 modules. Their
+TypeScript sources live in their own `extensions/<id>/src/page.tsx` packages,
+with shared native UI and query helpers in
+[`extensions/native-sdk/`](../../extensions/native-sdk/). The host's generic
+[`Pages.tsx`](../../apps/nsh-client/tsx/extensions/Pages.tsx) imports the
+selected installed revision at mount time. It has no built-in component
+registry or alternate compiled-in page implementation.
 The Rust shell owns the tab and navigation frames, including a retained native
 slot for each extension detail frame. The direct
 [`NativePages` module](../../apps/nsh-client/src/data/extensions/native_pages.rs)
@@ -50,7 +53,7 @@ installed package manager, independent contribution hooks and non-page
 packages still use that runtime; it cannot be removed while they are the only
 implementations of those capabilities.
 
-Independently installed pages now use NWX format 2. The
+Bundled and independently installed pages both use NWX format 2. The
 [native module builder](../../tool/build-native-extension.mjs) compiles a
 named `Page` export as a standalone NSH ES module, without app bootstrap.
 At navigation time the host stages the exact enabled package revision;
@@ -63,9 +66,11 @@ validates metadata without executing the module, and owner consent is
 required before import. Native modules share the app's runtime and are
 trusted code; business writes still use native confirmed workflows.
 
-The remaining migration is to publish the seven bundled page providers in
-format 2, move independent contributions and non-page handlers onto the
-native runtime, and remove the previous JSON view/handler implementation.
+The remaining migration is to move independent contributions and non-page
+handlers onto the native runtime, and remove the previous JSON view/handler
+implementation. The old seven built-in handler sources and view contracts
+have been retired. Exact previously shipped provider revisions are upgraded
+atomically without granting additional permissions or replacing user code.
 
 The Rust application is a small, reliable shell and a provider of native
 services. The financial ledger, holdings, valuation, nutrition and health

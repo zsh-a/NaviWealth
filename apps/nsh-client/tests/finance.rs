@@ -64,6 +64,7 @@ fn seed_expense(dir: &Path, more: bool) {
 
 fn open_expense(app: &mut Headless) -> Result<(), String> {
     app.wait_for("text:Lunch shop")?;
+    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
     app.press_ready("text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.wait_for("Save transaction")?;
@@ -145,6 +146,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Lunch shop")?;
+    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
     app.press_ready("text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     let previous = today().plus_days(-1);
@@ -189,6 +191,7 @@ fn delete_is_visible_above_the_keyboard_and_cancel_keeps_unsaved_changes() -> Re
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:Lunch shop")?;
+    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
     app.press_ready("text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.wait_for("label:Amount")?;
@@ -237,6 +240,7 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON finance_postings WHEN OLD.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     app.wait_for("text:Lunch shop")?;
+    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
     app.press_ready("text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
@@ -266,6 +270,7 @@ fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Res
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let mut newer = stored(dir.path())[0].clone();
     app.wait_for("text:Lunch shop")?;
+    app.scroll("id:pane-today", nsh_core::geometry::Points(400.0))?;
     app.press_ready("text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
@@ -289,7 +294,7 @@ fn unreadable_database_blocks_capture_instead_of_saving_to_memory() -> Result<()
     let path = database_in(dir.path());
     drop(app);
     std::fs::write(&path, b"not a SQLite database").unwrap();
-    let mut config = EngineConfig::new(Root::of::<App>());
+    let mut config = mixed_config();
     config.data_dir = Some(dir.path().to_path_buf());
     config.storage = Some(MemoryStorage::new(Vec::<(String, String)>::new()));
     let mut app = Headless::start(config).map_err(|e| e.to_string())?;

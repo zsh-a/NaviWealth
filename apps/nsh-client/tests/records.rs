@@ -147,18 +147,25 @@ fn dense_day_pages_meal_rows_and_opens_the_exact_last_record() -> Result<(), Str
     // Adjacent entries share the same vertical time rail; they are not
     // independent icon cards. Check the measured rail boxes meet exactly.
     let screen = app.screen();
+    let rail = screen
+        .layout("id:extension-timeline-rail")?
+        .expect("shared timeline rail");
     let first = screen
-        .layout("id:extension-action-record-0 >> id:extension-timeline-rail")?
-        .expect("first timeline rail");
+        .layout("id:extension-action-record-0")?
+        .expect("first record");
     let next = screen
-        .layout("id:extension-action-record-1 >> id:extension-timeline-rail")?
-        .expect("second timeline rail");
+        .layout("id:extension-action-record-1")?
+        .expect("second record");
     assert!(
-        (first.bounds.origin.x.0 - next.bounds.origin.x.0).abs() <= 0.5
+        rail.bounds.origin.x.0 < first.bounds.origin.x.0
+            && (first.bounds.origin.x.0 - next.bounds.origin.x.0).abs() <= 0.5
             && (first.bounds.origin.y.0 + first.bounds.size.height.0 - next.bounds.origin.y.0)
                 .abs()
-                <= 0.5,
-        "adjacent timeline rails: {first:?}, {next:?}"
+                <= 0.5
+            && rail.bounds.origin.y.0 <= first.bounds.origin.y.0
+            && rail.bounds.origin.y.0 + rail.bounds.size.height.0
+                >= next.bounds.origin.y.0 + next.bounds.size.height.0,
+        "continuous timeline rail: {rail:?}, {first:?}, {next:?}"
     );
     assert!(!app.shows("Lunch 0"));
     for _ in 0..5 {

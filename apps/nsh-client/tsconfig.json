@@ -8,6 +8,14 @@
     "tests/*-mixed.test.ts",
     "tests/fixtures/native-page/src/index.tsx",
     "tests/extension-defaults-native.test.ts",
-    "../../extensions/sdk/index.d.ts"
+    "../../extensions/sdk/index.d.ts",
+    "../../extensions/native-sdk/**/*",
+    "../../extensions/today-overview/src/**/*",
+    "../../extensions/records-overview/src/**/*",
+    "../../extensions/asset-overview/src/**/*",
+    "../../extensions/review-overview/src/**/*",
+    "../../extensions/asset-history/src/**/*",
+    "../../extensions/recorded-net-worth/src/**/*",
+    "../../extensions/valuation-maintenance/src/**/*"
   ]
 }

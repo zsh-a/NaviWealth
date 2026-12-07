@@ -1,6 +1,7 @@
 import { Scale } from "naviwealth/native";
 import type { AlgorithmOption } from "naviwealth/native";
 import { host } from "nsh";
+import { readPalette } from "../../../extensions/native-sdk/palette";
 import type {
   AlgorithmId,
   Composition,
@@ -9,7 +10,6 @@ import type {
   Connection,
   Device,
   Notification,
-  Palette,
   Preview,
   ScaleIdentity,
   ScaleUpdate,
@@ -157,42 +157,6 @@ function readPreview(value: unknown): Preview | null {
   throw new Error("invalid_scale_preview");
 }
 
-const paletteKeys = {
-  canvas: true,
-  surface: true,
-  surface2: true,
-  ink: true,
-  muted: true,
-  faint: true,
-  line: true,
-  lineStrong: true,
-  well: true,
-  danger: true,
-  dangerSoft: true,
-  caution: true,
-  cautionSoft: true,
-  accentSoft: true,
-  accentInk: true,
-  action: true,
-  actionPressed: true,
-  onAction: true,
-  positive: true,
-  scrim: true,
-  glassTop: true,
-  glassBottom: true,
-  glassRim: true,
-  timelineTop: true,
-  timelineBottom: true,
-} satisfies Record<Exclude<keyof Palette, "sheetRadius">, true>;
-
-function isPalette(value: unknown): value is Palette {
-  return (
-    isRecord(value) &&
-    isNumber(value.sheetRadius) &&
-    Object.keys(paletteKeys).every((key) => isString(value[key]))
-  );
-}
-
 export const scaleNative = {
   algorithms: () => Scale.algorithms(),
   setAlgorithm: (id: string) => Scale.setAlgorithm(id),
@@ -203,11 +167,7 @@ export const scaleNative = {
     }
     return value;
   },
-  palette(dark: boolean): Palette {
-    const value = Scale.palette(dark);
-    if (!isPalette(value)) throw new Error("invalid_scale_palette");
-    return value;
-  },
+  palette: readPalette,
   profileReady: () => Scale.profileReady(),
   openProfile: () => Scale.openProfile(),
   remembered: async () => readIdentity(await Scale.remembered()),

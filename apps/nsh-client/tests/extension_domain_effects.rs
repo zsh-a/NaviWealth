@@ -415,7 +415,6 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.wait_for("text:共 1 条待审核草稿")?;
     app.press_ready("id:extension-action-toggle-filters")?;
     app.type_ready("label:搜索记录", "Search note 09")?;
-    app.press_ready("Save 搜索记录")?;
     app.wait_for("text:共 1 条记录")?;
     app.wait_for("text:当日符合筛选 1 条 · 全日汇总")?;
     app.wait_for("text:共 1 条待审核草稿")?;
@@ -474,7 +473,6 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
     app.press_ready("label:Back")?;
     app.wait_for("label:搜索记录")?;
     app.clear_ready("label:搜索记录")?;
-    app.press_ready("Save 搜索记录")?;
     app.wait_for("text:共 9 条记录")?;
     app.wait_for("text:共 1 条待审核草稿")?;
     // Pending drafts are pinned regardless of the active transaction filter.
@@ -691,7 +689,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:共 5 条待审核草稿")?;
     app.press_ready("id:extension-action-focus-prev")?;
     app.wait_for("text:2 条记录")?;
-    app.wait_for("id:extension-timeline-day-2026-12-01 >> text:Dec 1")?;
+    app.wait_for("id:extension-timeline-day-2026-12-01 >> text:1 Dec")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:Tue")?;
     app.wait_for("text:体重 70.5 kg")?;
     app.wait_for("text:有 Garmin 记录")?;
