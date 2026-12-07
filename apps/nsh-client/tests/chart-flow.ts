@@ -1,0 +1,47 @@
+import { expect, open } from "nsh/test";
+
+// Runs on the Android development host as well as headless: real tap/drag
+// events exercise the production chart's responder and the surrounding scroll.
+export async function verifyCharts(capture: boolean) {
+  const app = await open("./fixtures/native-chart.tsx", {
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: true,
+  });
+  const read = (amount: string, day: string) =>
+    app.waitUntil(
+      () =>
+        app.accessibility("id:extension-trend-readout")?.label === amount &&
+        app.accessibility("id:trend-date")?.label === day,
+    );
+  await read("CNY 200.97", "2026-12-05");
+  const chart = app.layout("id:trend-inspector");
+  if (!chart) throw new Error("chart layout missing");
+  await app.press("id:trend-inspector", {
+    position: { x: chart.width * 0.03, y: chart.height * 0.5 },
+  });
+  await read("CNY 100.23", "2026-12-01");
+  // From the middle to the right hand sample. Exact values, not coordinates,
+  // survive release; diagonal/vertical movements belong to the page instead.
+  await app.drag("id:trend-inspector", { x: chart.width * 0.23, y: 0 });
+  await read("CNY 180.12", "2026-12-04");
+  if (capture) await app.screenshot(".nsh/chart-native-selected.png");
+  await app.drag("id:trend-inspector", { x: 0, y: -85 });
+  expect(app.layout("id:trend-inspector")?.y).toBeLessThan(chart.y);
+  await app.scroll("id:chart-fixture-scroll", -120);
+  await read("CNY 180.12", "2026-12-04");
+  // Selection of a missing day is explicit, not the nearest observed amount.
+  await app.press("id:trend-inspector", {
+    position: { x: chart.width * 0.5, y: chart.height * 0.5 },
+  });
+  await read("—", "2026-12-03");
+  const flow = app.layout("id:allocation-flow-canvas");
+  if (!flow) throw new Error("allocation chart missing");
+  await app.press("id:allocation-flow-canvas", {
+    position: { x: flow.width * 0.5, y: flow.height * 0.24 },
+  });
+  await app.waitUntil(() => app.accessibility("id:chart-allocation-selected")?.label === "holding");
+  if (capture) await app.screenshot(".nsh/chart-native-allocation.png");
+  await app.press("id:allocation-node-cash");
+  await app.waitUntil(() => app.accessibility("id:chart-allocation-selected")?.label === "cash");
+}

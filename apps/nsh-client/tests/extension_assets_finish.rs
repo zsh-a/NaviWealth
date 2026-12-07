@@ -102,6 +102,16 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     action(&mut app, "tool-asset-history")?;
     app.wait_for("text:资产估算历史")?;
     app.press_ready("label:Back")?;
+    action(&mut app, "hero-full-history")?;
+    app.wait_for("text:2024-01-01 — 2026-12-05")?;
+    app.wait_until("id:extension-control-history-period-all", GONE, |screen| {
+        screen
+            .accessibility(Some("id:extension-control-history-period-all"))
+            .ok()
+            .flatten()
+            .is_some_and(|node| node.selected)
+    })?;
+    app.press_ready("label:Back")?;
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
     common::review::selected(&mut app, "week-0")?;

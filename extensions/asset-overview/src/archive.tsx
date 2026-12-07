@@ -4,10 +4,11 @@ import {
   ActionButton,
   ActionRow,
   Caption,
-  Facts,
+  Glass,
   Section,
   Stack,
 } from "../../native-sdk/assets/ui";
+import { Hairline } from "../../native-sdk/ui";
 
 type Row = NaviExtension.AssetArchiveRow;
 
@@ -16,30 +17,27 @@ function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
     const { row, index } = props;
     if (row.type === "account") {
       return (
-        <Stack>
-          <ActionRow label={row.name} action={`account-${index}`} payload={{ id: row.id }} />
-          <Facts
-            items={[
-              {
-                title: row.kind === "liability" ? "负债余额" : "资产余额",
-                sub: `${row.purpose} · ${row.currency}`,
-                value:
-                  row.balance_minor === null
-                    ? "尚无确认余额"
-                    : formatNativeAmount(row.balance_minor, row.currency),
-              },
-            ]}
-          />
-        </Stack>
+        <ActionRow
+          label={row.name}
+          action={`account-${index}`}
+          payload={{ id: row.id }}
+          subtitle={`${row.purpose} · ${row.currency}`}
+          value={
+            row.balance_minor === null
+              ? "尚无确认余额"
+              : formatNativeAmount(row.balance_minor, row.currency)
+          }
+        />
       );
     }
     return (
-      <Stack>
-        <ActionRow label={row.name} action={`holding-${index}`} payload={{ id: row.id }} />
-        <Facts
-          items={[{ title: "清仓日期", sub: row.currency, value: row.closed_at.slice(0, 10) }]}
-        />
-      </Stack>
+      <ActionRow
+        label={row.name}
+        action={`holding-${index}`}
+        payload={{ id: row.id }}
+        subtitle={row.currency}
+        value={row.closed_at.slice(0, 10)}
+      />
     );
   };
 }
@@ -56,7 +54,14 @@ export function ArchivePage(props: { data: NaviExtension.AssetArchiveResult }): 
           <Caption text={archived ? "暂无已停用账户。" : "暂无清仓持仓。"} />
         ) : (
           [
-            page.items.map((row, index) => <ArchiveRow row={row} index={index} />),
+            <Glass padding={14} gap={0}>
+              {page.items.map((row, index) => (
+                <Stack gap={0}>
+                  {index > 0 && <Hairline />}
+                  <ArchiveRow row={row} index={index} />
+                </Stack>
+              ))}
+            </Glass>,
             <Caption
               text={`第 ${page.offset + 1}–${page.offset + page.items.length} 个 / 共 ${page.total} 个${archived ? "账户" : "持仓"}`}
             />,

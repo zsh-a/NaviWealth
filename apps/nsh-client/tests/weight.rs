@@ -131,7 +131,7 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     app.press_ready("label:Back")?;
     app.wait_for("text:Connections")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:7 小时 32 分")?;
+    app.wait_for("text:7时32分")?;
     let nodes = app.screen().layout_nodes();
     let content = nodes
         .iter()
@@ -315,16 +315,18 @@ fn longest_weight_never_squeezes_garmin_at_narrow_width_or_large_text() -> Resul
     app.press_ready("label:Back")?;
     app.wait_for("text:Connections")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:7 小时 32 分")?;
+    app.wait_for("text:7时32分")?;
     for scale in [1.0, 1.3, 1.8] {
         app.set_viewport(Size::new(Points(320.0), Points(1000.0)))?;
         app.set_environment("font scale", |e| e.font_scale = scale)?;
         app.wait_for("text:400.0 kg")?;
         for selector in [
             "text:400.0 kg",
-            "text:7 小时 32 分",
-            "text:44 bpm",
-            "text:75.0 ms",
+            "text:7时32分",
+            "text:97",
+            "text:2,314 kcal",
+            "id:extension-action-garmin",
+            "id:extension-action-sync-garmin",
         ] {
             let layout = app.screen().layout(selector)?.unwrap();
             assert!(!layout.hidden, "{selector} at {scale}");

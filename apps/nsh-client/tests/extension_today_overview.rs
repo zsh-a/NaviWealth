@@ -73,7 +73,7 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     app.wait_for("text:从第一条记录开始")?;
     app.wait_for("text:尚未记录饮食")?;
     app.wait_for("text:尚未记录体重。")?;
-    app.wait_for("text:尚未连接 Garmin。")?;
+    app.wait_for("text:未连接")?;
     assert!(!app.screen().matches("text:今日支出")?);
     ready(&mut app, "new-entry")?;
     app.wait_for("label:Message")?;
@@ -322,12 +322,26 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:HKD 12.34")?;
     app.wait_for("text:最近体重 · 2026-12-04")?;
     app.wait_for("text:70.5 kg")?;
-    app.wait_for("text:体脂率 25.0%")?;
-    app.wait_for("text:7 小时 0 分")?;
-    app.wait_for("text:1800 kcal")?;
-    app.wait_for("text:−1300 kcal")?;
+    assert!(!app.shows("text:体脂率 25.0%"));
+    app.wait_for("text:7时0分")?;
+    app.wait_for("text:1,800 kcal")?;
+    assert!(!app.shows("text:49 bpm"));
+    assert!(!app.shows("text:1,234"));
+    assert!(!app.shows("id:extension-action-garmin-settings"));
+    let screen = app.screen();
+    let status = screen.layout("id:extension-action-garmin")?.unwrap();
+    let sync = screen.layout("id:extension-action-sync-garmin")?.unwrap();
+    assert!(
+        status.bounds.origin.x.0 + status.bounds.size.width.0 <= sync.bounds.origin.x.0
+            && (status.bounds.origin.y.0 + status.bounds.size.height.0 / 2.0
+                - sync.bounds.origin.y.0
+                - sync.bounds.size.height.0 / 2.0)
+                .abs()
+                <= 1.0,
+        "Garmin connects detail and sync in a single row: {status:?}, {sync:?}"
+    );
     app.wait_for("text:1 条待确认")?;
-    app.wait_for("text:Pending lunch")?;
+    app.wait_for("text:/^Pending lunch · 确认后才写入/")?;
     assert!(
         !app.screen()
             .texts()
@@ -359,12 +373,22 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         app.press_ready("label:Back")?;
     }
     app.wait_for("text:共 9 条记录")?;
-    app.wait_for("text:第 1–6 / 共 9 条记录")?;
+    app.wait_for("text:第 1–6 条")?;
     app.wait_for("Expense today-7")?;
     assert!(!app.shows("Yesterday only"));
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large Today text", |e| e.font_scale = 1.3)?;
-    for selector in ["text:500 kcal", "text:¥74.04", "text:最近体重 · 2026-12-04"] {
+    for selector in [
+        "text:500 kcal",
+        "text:¥74.04",
+        "text:70.5 kg",
+        "text:7时0分",
+        "text:1,800 kcal",
+        "text:最近体重 · 2026-12-04",
+        "id:extension-action-garmin",
+        "id:extension-action-sync-garmin",
+        "id:extension-action-records-next",
+    ] {
         let layout = app.screen().layout(selector)?.unwrap();
         assert!(
             !layout.hidden
@@ -377,12 +401,12 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
 
     ready(&mut app, "records-next")?;
-    app.wait_for("text:第 7–9 / 共 9 条记录")?;
+    app.wait_for("text:第 7–9 条")?;
     app.wait_for("Today's lunch")?;
     app.wait_for("咖啡")?;
     assert!(!app.shows("Yesterday only"));
     ready(&mut app, "records-prev")?;
-    app.wait_for("text:第 1–6 / 共 9 条记录")?;
+    app.wait_for("text:第 1–6 条")?;
     ready(&mut app, "record-0")?;
     app.wait_for("text:Details")?;
     app.press_ready("task-sheet >> text:Edit")?;
@@ -410,21 +434,30 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     ready(&mut app, "body")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;
+    app.wait_for("text:25.0%")?;
     app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
 
     assert!(network.requests().is_empty());
+    ready(&mut app, "garmin")?;
+    app.wait_for("text:49 bpm")?;
+    app.wait_for("text:Score 80")?;
+    app.wait_for("text:1,234")?;
+    app.wait_for("text:Intake − burn · −1,300 kcal")?;
+    app.press_ready("label:Close")?;
     ready(&mut app, "sync-garmin")?;
-    app.wait_for("text:/^正在同步 Garmin/")?;
+    app.wait_for("text:/^正在同步/")?;
     let reply = held
         .recv_timeout(GONE)
         .map_err(|_| "Garmin request not observed")?;
     reply.send(raw(429, "Too Many Requests"));
     app.wait_for("text:Garmin 请求过于频繁，请稍后重试。")?;
     ready(&mut app, "sync-garmin")?;
-    app.wait_for("text:8888 步")?;
-    app.wait_for("text:1900 kcal")?;
-    app.wait_for("text:−1400 kcal")?;
+    app.wait_for("text:1,900 kcal")?;
+    ready(&mut app, "garmin")?;
+    app.wait_for("text:8,888")?;
+    app.wait_for("text:Intake − burn · −1,400 kcal")?;
+    app.press_ready("label:Close")?;
     let requests: Vec<_> = network
         .requests()
         .into_iter()

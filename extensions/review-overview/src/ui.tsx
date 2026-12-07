@@ -1,7 +1,8 @@
-import { fontScale, locale, localeSettings, signal, View } from "nsh";
+import { fontScale, locale, localeSettings, View } from "nsh";
 import { Button } from "nsh/base";
-import { Grid, Line, Plot, Sankey } from "nsh/base/plot";
+import { Plot, Sankey } from "nsh/base/plot";
 import type { JSX } from "nsh/types";
+import { InteractiveTrend } from "../../native-sdk/assets/ui";
 import {
   ActionRow,
   Action as DesignAction,
@@ -230,97 +231,23 @@ export function Trend(props: {
   points: Point[];
   reference?: { value: number; label: string };
   connectObserved?: boolean;
-  inspect?: boolean;
 }) {
-  const rows = props.points.map((row, index) => ({ ...row, index }));
-  const observed = rows.filter(
-    (row): row is typeof row & { value: number } =>
-      row.value !== null && Number.isFinite(row.value),
-  );
-  const hover = signal<number | null>(null);
-  // A gap is not a zero observation. Only explicitly observed series may
-  // join across missing days; rolling averages keep their real gaps.
-  const runs: (typeof observed)[] = [];
-  for (const item of observed) {
-    const last = runs.at(-1);
-    if (last && (props.connectObserved || last[last.length - 1].index + 1 === item.index)) {
-      last.push(item);
-    } else {
-      runs.push([item]);
-    }
-  }
-  const values = observed.map((row) => row.value);
-  if (props.reference) {
-    values.push(props.reference.value);
-  }
-  const minimum = Math.min(...values),
-    maximum = Math.max(...values);
-  const padding = Math.max(0.1, (maximum - minimum) * 0.08);
   return (
-    <Stack gap={6}>
-      <Label>{props.label}</Label>
-      <Label small muted>
-        {props.unit}
-      </Label>
-      <Plot
-        testID="extension-sparkline"
-        data={rows}
-        x="index"
-        xScale={{ type: "linear", domain: [0, Math.max(1, rows.length - 1)] }}
-        yScale={{ type: "linear", domain: [minimum - padding, maximum + padding] }}
-        interactive={props.inspect ?? false}
-        onHoverChange={({ index }) => hover.set(index)}
-        accessibilityLabel={props.label}
-        style={{ height: 128, padding: 8 }}
-      >
-        <Grid ticks={3} style={{ stroke: colors().line, strokeWidth: 0.5 }} />
-        {runs.map((run) => (
-          <Line
-            data={run}
-            x="index"
-            y="value"
-            curve="linear"
-            dot={true}
-            dotStyle={{ width: 4, height: 4, backgroundColor: colors().accent }}
-            style={{ stroke: colors().accent, strokeWidth: 2 }}
-          />
-        ))}
-        {props.reference && (
-          <Line
-            data={[
-              { index: 0, value: props.reference.value },
-              { index: rows.length - 1, value: props.reference.value },
-            ]}
-            x="index"
-            y="value"
-            curve="linear"
-            style={{ stroke: colors().muted, strokeWidth: 1 }}
-          />
-        )}
-      </Plot>
-      {props.reference && (
-        <Label small muted>
-          {props.reference.label} {props.reference.value} {props.unit}
-        </Label>
-      )}
-      {() => {
-        const index = hover();
-        const point = index === null ? observed.at(-1) : rows[index];
-        return point ? (
-          <DesignText testID="trend-value" variant="subhead" tone="muted">
-            {point.day} · {point.value === null ? "未记录" : `${point.value} ${props.unit}`}
-          </DesignText>
-        ) : null;
-      }}
-      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        <Label small muted>
-          {rows[0]?.day}
-        </Label>
-        <Label small muted>
-          {rows.at(-1)?.day}
-        </Label>
-      </View>
-    </Stack>
+    <InteractiveTrend
+      label={props.label}
+      points={props.points.map(({ day, value }) => ({
+        day,
+        value,
+        amount: value === null ? null : `${value} ${props.unit}`,
+      }))}
+      reference={
+        props.reference
+          ? { ...props.reference, amount: `${props.reference.value} ${props.unit}` }
+          : undefined
+      }
+      connect_observed={props.connectObserved}
+      readoutTestID="trend-value"
+    />
   );
 }
 

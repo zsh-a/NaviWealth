@@ -183,14 +183,14 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     assert!(!app.shows("id:extension-action-hero-week"));
     app.wait_for("text:/.*USD.*/")?;
     app.press_ready("id:extension-action-account-0")?;
-    app.wait_for("text:账户详情")?;
+    app.wait_for("id:native-assets-account")?;
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
-    app.wait_for("id:extension-action-holding-0 >> text:/^成本估值 · 暂无报价/")?;
+    app.wait_for("id:extension-action-holding-0 >> text:/^成本估值/")?;
     app.wait_for("text:CNY 200.00")?;
     app.press_ready("id:extension-action-holding-0")?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
@@ -214,7 +214,13 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.press_ready("label:Back")?;
     app.wait_for("储蓄卡")?;
     app.press_ready("id:extension-action-allocation-currency")?;
-    app.wait_for("text:当前按原币种")?;
+    app.wait_until("id:extension-action-allocation-currency", GONE, |screen| {
+        screen
+            .accessibility(Some("id:extension-action-allocation-currency"))
+            .ok()
+            .flatten()
+            .is_some_and(|node| node.selected)
+    })?;
     app.wait_for("label:CNY 5,200.00")?;
     assert!(!app.shows("美元储蓄"));
     app.press_ready("label:Back")?;

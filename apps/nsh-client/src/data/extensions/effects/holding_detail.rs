@@ -37,8 +37,17 @@ fn price_point(quote: &Quote, source: Option<&PriceSource>) -> HoldingPricePoint
     }
 }
 
-fn trade_row(trade: &navi_finance::holdings::Trade) -> HoldingTrade {
-    HoldingTrade {
+fn trade_row(trade: &navi_finance::holdings::Trade) -> Result<HoldingTrade, String> {
+    let settlement = trade
+        .kind
+        .settlement(trade.quantity, trade.price, trade.amount, trade.fee)
+        .map_err(|error| error.to_string())?;
+    let settlement = if trade.kind == Kind::Buy {
+        -settlement
+    } else {
+        settlement
+    };
+    Ok(HoldingTrade {
         id: trade.id.clone(),
         day: trade.at.date().to_string(),
         time: format!(
@@ -58,8 +67,9 @@ fn trade_row(trade: &navi_finance::holdings::Trade) -> HoldingTrade {
         price_scaled: trade.price.to_string(),
         amount_minor: trade.amount.to_string(),
         fee_minor: trade.fee.to_string(),
+        settlement_minor: settlement.to_string(),
         cash_account: trade.cash.as_ref().map(ToString::to_string),
-    }
+    })
 }
 
 struct HoldingInputs {
@@ -121,6 +131,12 @@ fn prepare(
         .collect();
     let trades =
         super::portfolio::page(trade_page, detail_data::trades(&book, id, day), trade_row)?;
+    let trades = Page {
+        offset: trades.offset,
+        limit: trades.limit,
+        total: trades.total,
+        items: trades.items.into_iter().collect::<Result<Vec<_>, _>>()?,
+    };
     Ok(PreparedHolding {
         day,
         rates,
@@ -403,6 +419,8 @@ mod tests {
         assert_eq!(detail.trades.total, 3);
         assert_eq!(detail.trades.items[0].kind, "dividend");
         assert_eq!(detail.trades.items[0].amount_minor, "400");
+        assert_eq!(detail.trades.items[0].settlement_minor, "390");
+        assert_eq!(detail.trades.items[1].settlement_minor, "1100");
         assert_eq!(
             detail.trades.items[0].cash_account.as_deref(),
             Some(cash.as_str())
@@ -426,6 +444,7 @@ mod tests {
         assert_eq!(subset.trend.len(), 7);
         assert_eq!(subset.trades.total, 3);
         assert_eq!(subset.trades.items[0].kind, "opening");
+        assert_eq!(subset.trades.items[0].settlement_minor, "2000");
         let done = query(&closed.id, HoldingPeriod::Month, &page, &page).unwrap();
         done.check(&day.to_string()).unwrap();
         assert_eq!(done.holding.quantity_scaled, "0");

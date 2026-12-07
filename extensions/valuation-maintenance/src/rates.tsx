@@ -6,8 +6,8 @@ import {
   Card,
   Choice,
   Facts,
+  InteractiveTrend,
   Metric,
-  Sparkline,
   Stack,
 } from "../../native-sdk/assets/ui";
 import { Pager, PERIODS, refreshSupported, Sections, sourceLabel, statusText } from "./common";
@@ -52,6 +52,7 @@ function RateTrend(props: { data: Result }): JSX.Element {
     const points = trend.map((point) => ({
       day: point.day,
       value: chartMillionths(point.rate_scaled),
+      amount: `${formatMillionths(point.rate_scaled)} CNY`,
     }));
     const safe = points.every((point) => point.value !== null);
     return (
@@ -71,13 +72,12 @@ function RateTrend(props: { data: Result }): JSX.Element {
             <Caption text={sourceLabel(trend[0].source)} />,
           ]
         ) : safe ? (
-          <Sparkline
+          <InteractiveTrend
             label={`${currency} → CNY`}
-            unit="CNY"
             points={points}
+            selectionKey={`${currency}:${period}`}
             sparse={true}
             connect_observed={true}
-            inspect={true}
           />
         ) : (
           <Caption text="汇率超出图形精确范围，完整原始数值见下方。" />

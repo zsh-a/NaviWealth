@@ -1,4 +1,4 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 
 // Use the actual Alipay reader and confirmation flow to place two entries in
 // the local ledger, then exercise native TSX query results and route state.
@@ -48,6 +48,15 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("label:Assets");
   await app.waitFor("label:CNY 200.00");
   await app.waitFor("id:extension-sparkline");
+  await app.waitFor("id:trend-inspector");
+  const chart = app.layout("id:trend-inspector");
+  expect(chart?.width).toBeGreaterThan(100);
+  // The default point is the latest valuation. A horizontal scrub visits the
+  // earlier real day, and the exact selected amount remains after release.
+  await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.name === "CNY 200.00");
+  await app.drag("id:trend-inspector", { x: -(chart?.width ?? 0) * 0.42, y: 0 });
+  await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.name === "CNY 100.00");
+  await app.waitUntil(() => app.accessibility("id:trend-date")?.label === "2026-12-04");
   await app.press("id:extension-action-hero-week");
   await app.waitFor("text:较 2026-12-04：CNY +100.00");
   await app.waitFor("label:CNY 200.00");
@@ -55,18 +64,25 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("id:extension-action-overview-allocation-currency");
   await app.press("id:extension-action-open-allocation");
   await app.waitFor("id:native-assets-allocation");
-  await app.waitFor("text:当前按资产类型");
+  await app.waitUntil(
+    () => app.accessibility("id:extension-action-allocation-type")?.selected === true,
+  );
   await app.press("id:extension-action-allocation-currency");
-  await app.waitFor("text:当前按原币种");
-  await app.press("id:extension-action-allocation-slice-0");
+  await app.waitUntil(
+    () => app.accessibility("id:extension-action-allocation-currency")?.selected === true,
+  );
+  await app.waitFor("id:allocation-node-slice-0");
+  await app.press("id:allocation-node-slice-0");
   await app.waitFor("id:extension-action-allocation-account-0");
-  await app.scroll("id:extension-action-allocation-slice-0", 300);
-  await app.press("id:extension-action-allocation-account-0");
+  await app.waitFor("id:allocation-node-member-0");
+  await app.press("id:allocation-node-member-0");
   await app.waitFor("id:native-assets-account");
   await app.waitFor("text:Native test wallet");
   await app.waitFor("id:extension-action-account-check-balance");
   await app.back();
-  await app.waitFor("text:当前按原币种");
+  await app.waitUntil(
+    () => app.accessibility("id:extension-action-allocation-currency")?.selected === true,
+  );
   await app.waitFor("id:extension-action-allocation-account-0");
   await app.back();
   await app.waitFor("text:较 2026-12-04：CNY +100.00");
@@ -75,9 +91,19 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("label:Assets");
   await app.waitFor("text:较 2026-12-04：CNY +100.00");
 
+  if ((app.layout("id:extension-action-hero-year")?.y ?? -1) < 0) {
+    await app.scroll("id:pane-assets", -600);
+  }
+  await app.press("id:extension-action-hero-year");
+  await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.name === "CNY 200.00");
+  await app.press("id:extension-action-hero-year-to-date");
+  await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.name === "CNY 200.00");
+  await app.press("id:extension-action-hero-week");
+  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+
   // History and snapshots are optional Store providers. Without installation
   // the owner gets recovery; the bundled valuation provider still opens offline.
-  await app.press("id:extension-action-tool-asset-history");
+  await app.press("id:extension-action-hero-full-history");
   await app.waitFor("id:provider-unavailable");
   await app.waitFor("text:Install and open");
   await app.back();

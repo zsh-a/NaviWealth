@@ -419,6 +419,7 @@ declare namespace NaviExtension {
     | "closed-holdings"
     | "prices-and-rates"
     | "asset-history"
+    | "asset-history-all"
     | "asset-snapshots";
   /** Requests executed by the host after permission and scope validation.
    * A record draft requires a declared kind, a direct owner action and ordinary confirmation.
@@ -838,6 +839,8 @@ declare namespace NaviExtension {
     price_scaled: string;
     amount_minor: string;
     fee_minor: string;
+    /** Opening acquisition cost, buy cash debit, or sale/dividend net proceeds after fees. */
+    settlement_minor: string;
     cash_account: string | null;
   };
   /** Scoped native position, trade receipts and actual dated price observations. */

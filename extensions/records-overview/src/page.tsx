@@ -392,22 +392,24 @@ function Timeline(props: {
                 </Note>
               )}
             </View>
-            <Row>
-              {page.offset > 0 && (
-                <Action
-                  label="上一页记录"
-                  id="records-prev"
-                  run={() => offset.set(Math.max(0, page.offset - page.limit))}
-                />
-              )}
-              {page.offset + page.items.length < page.total && (
-                <Action
-                  label="下一页记录"
-                  id="records-next"
-                  run={() => offset.set(page.offset + page.limit)}
-                />
-              )}
-            </Row>
+            {(page.offset > 0 || page.offset + page.items.length < page.total) && (
+              <Row>
+                {page.offset > 0 && (
+                  <Action
+                    label="上一页记录"
+                    id="records-prev"
+                    run={() => offset.set(Math.max(0, page.offset - page.limit))}
+                  />
+                )}
+                {page.offset + page.items.length < page.total && (
+                  <Action
+                    label="下一页记录"
+                    id="records-next"
+                    run={() => offset.set(page.offset + page.limit)}
+                  />
+                )}
+              </Row>
+            )}
             {result.index?.garmin && (
               <GarminPanel
                 status={result.index.garmin}

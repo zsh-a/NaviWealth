@@ -1,4 +1,4 @@
-import type { JSX } from "nsh";
+import type { JSX, Signal } from "nsh";
 import { fontScale, View } from "nsh";
 import { signedNativeAmount } from "../../native-sdk/assets/format";
 import { formatNativeAmount } from "../../native-sdk/assets/money";
@@ -9,12 +9,13 @@ import {
   Contributions,
   Facts,
   Glass,
+  InteractiveTrend,
   MoneyMetric,
   Section,
-  Sparkline,
   Stack,
 } from "../../native-sdk/assets/ui";
-import { DesignIcon, DesignText, Surface } from "../../native-sdk/ui";
+import { DesignIcon, DesignText, Hairline, Surface } from "../../native-sdk/ui";
+import { HistoryDisclosure } from "./detail";
 
 type Detail = NaviExtension.AccountDetailResult;
 type Account = NaviExtension.PortfolioAccount;
@@ -34,23 +35,14 @@ const STATUS: Record<NaviExtension.AccountCheckRow["status"], string> = {
   unavailable: "原核对凭证不可用",
 };
 
-function textParts(text: string): string[] {
-  const chars = [...text];
-  const parts: string[] = [];
-  for (let at = 0; at < chars.length; at += 160) {
-    parts.push(chars.slice(at, at + 160).join(""));
-  }
-  return parts;
-}
-
 function AccountSummary(props: { data: Detail }): JSX.Element {
   return () => {
-    const { account, purpose, change_30d_minor: change, day } = props.data;
+    const { account, purpose, change_30d_minor: change } = props.data;
     const currency = account.currency;
     const kind = account.kind === "asset" ? "资产账户" : "负债账户";
     const icon = purpose === "bank" ? "bank" : account.kind === "liability" ? "card" : "wallet";
     return (
-      <Stack gap={14}>
+      <Stack gap={9}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <Surface kind="control" padding={11} radius={14}>
             <DesignIcon icon={icon} size={22} />
@@ -66,14 +58,10 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
           scale="display"
           minor={account.balance_minor}
           currency={currency}
-          label={account.kind === "liability" ? "负债余额" : "账户余额"}
+          label={account.kind === "liability" ? "负债余额" : undefined}
           testID="asset-account-balance"
         />
-        {account.balance_minor === null ? (
-          <Caption text="未设置起始余额" />
-        ) : (
-          <Caption text={`账本余额 · ${day}`} />
-        )}
+        {account.balance_minor === null ? <Caption text="未设置起始余额" /> : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
           <Caption text="较 30 天前" />
           <DesignText
@@ -115,21 +103,12 @@ function AccountActions(props: { data: Detail }) {
           </View>
         </View>
       )}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {!account.archived && props.data.can_backfill && (
-          <ActionButton variant="ghost" label="补录起始余额" action="account-backfill-opening" />
-        )}
-        <ActionButton
-          variant="ghost"
-          label={account.archived ? "编辑账户与恢复" : "编辑账户"}
-          action="account-edit-account"
-        />
-      </View>
     </Stack>
   );
 }
-function AccountFacts(props: { data: Detail }) {
+function AccountFacts(props: { data: Detail; checksOpen: Signal<boolean> }) {
   const { opening, account } = props.data;
+  const latest = props.data.checks.offset === 0 ? props.data.checks.items[0] : undefined;
   return (
     <Section title="信息">
       <Glass padding={14} gap={0}>
@@ -140,10 +119,37 @@ function AccountFacts(props: { data: Detail }) {
               sub: opening === null ? "尚无独立起始余额记录" : opening.day,
               value: opening === null ? "—" : formatNativeAmount(opening.minor, account.currency),
             },
-            { title: "余额来源", value: "按账本记录与已确认余额计算，保留原币金额。" },
-            { title: "最近核对", value: account.checked_day ?? "尚未核对" },
+            { title: "余额来源", value: `账本记录 · ${props.data.day}` },
           ]}
         />
+        <Hairline />
+        <HistoryDisclosure
+          title="余额核对历史"
+          subtitle={`${account.checked_day ?? "尚未核对"}${latest?.status === "matched" ? " · 相符" : ""} · ${props.data.checks.total} 次核对`}
+          id="account-checks-toggle"
+          expanded={props.checksOpen()}
+          toggle={() => props.checksOpen.set(!props.checksOpen())}
+        />
+        <If when={props.checksOpen()}>
+          <Hairline />
+          {props.data.checks.total === 0 ? (
+            <Caption text="尚未保存余额核对。" />
+          ) : (
+            props.data.checks.items.map((row, index) => (
+              <Stack gap={0}>
+                {index > 0 && <Hairline />}
+                <CheckRow row={row} account={account} index={index} />
+              </Stack>
+            ))
+          )}
+          <Pager page={props.data.checks} kind="checks" />
+        </If>
+        {!account.archived && props.data.can_backfill && (
+          <>
+            <Hairline />
+            <ActionRow label="补录起始余额" action="account-backfill-opening" />
+          </>
+        )}
       </Glass>
     </Section>
   );
@@ -163,7 +169,7 @@ function Trend(props: { data: Detail }): JSX.Element {
       (point) => point.minor !== null && chartAmount(point.minor) === null,
     );
     return (
-      <Section title="近 30 天余额">
+      <Stack gap={6}>
         {observed.length === 0 ? (
           <Caption text="这段期间没有余额观测。" />
         ) : unsafe ? (
@@ -180,21 +186,21 @@ function Trend(props: { data: Detail }): JSX.Element {
             )),
           ]
         ) : (
-          <Sparkline
+          <InteractiveTrend
             label="近 30 天余额"
-            unit={account.currency}
             points={trend.map((point) => ({
               day: point.day,
               value: point.minor === null ? null : chartAmount(point.minor),
+              amount:
+                point.minor === null ? null : formatNativeAmount(point.minor, account.currency),
             }))}
-            inspect={true}
             compact={true}
           />
         )}
         {observed.length > 0 && observed.length < trend.length && (
           <Caption text="首个账本或核对记录之前的日期留空，不填零。" />
         )}
-      </Section>
+      </Stack>
     );
   };
 }
@@ -203,32 +209,32 @@ type PageKind = "transactions" | "checks";
 function Pager(props: { page: Page<unknown>; kind: PageKind }): JSX.Element {
   return () => {
     const { page, kind } = props;
-    const noun = kind === "transactions" ? "笔交易" : "次核对";
+    if (page.total <= page.limit) {
+      return null;
+    }
     const label = kind === "transactions" ? "交易" : "核对";
     return (
-      <Stack>
-        <Caption
-          text={
-            page.total === 0
-              ? `共 0 ${noun}`
-              : `第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} ${noun}`
-          }
-        />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+        <View style={{ flex: 1 }}>
+          <Caption text={`${page.offset + 1}–${page.offset + page.items.length} / ${page.total}`} />
+        </View>
         {page.offset > 0 && (
-          <ActionRow
+          <ActionButton
             label={`上一页${label}`}
             action={`account-${kind}-prev`}
+            variant="ghost"
             payload={{ offset: Math.max(0, page.offset - page.limit) }}
           />
         )}
         {page.offset + page.items.length < page.total && (
-          <ActionRow
+          <ActionButton
             label={`下一页${label}`}
             action={`account-${kind}-next`}
+            variant="ghost"
             payload={{ offset: page.offset + page.limit }}
           />
         )}
-      </Stack>
+      </View>
     );
   };
 }
@@ -241,19 +247,13 @@ function TransactionRow(props: {
     const { row, account, index } = props;
     const label = row.title.replace(/[\r\n\t]/g, " ").trim() || "查看交易";
     return (
-      <Stack>
-        <ActionRow
-          label={label}
-          action={`account-transaction-${index}`}
-          payload={{ id: row.id, day: row.day }}
-          subtitle={`${row.day} ${row.time}`}
-          value={signedNativeAmount(row.minor, account.currency)}
-        />
-        {row.title.trim().length > 0 && label !== row.title && <Caption text={row.title} />}
-        {textParts(row.note).map((part) => (
-          <Caption text={part} />
-        ))}
-      </Stack>
+      <ActionRow
+        label={label}
+        action={`account-transaction-${index}`}
+        payload={{ id: row.id, day: row.day }}
+        subtitle={`${row.day} ${row.time.slice(0, 5)}`}
+        value={signedNativeAmount(row.minor, account.currency)}
+      />
     );
   };
 }
@@ -265,54 +265,47 @@ function CheckRow(props: {
   return () => {
     const { row, account, index } = props;
     const correction = row.correction;
-    return (
-      <Stack>
-        <Caption text={row.day} />
-        <Caption text={`核对时间 ${row.checked_at.replace("T", " ")}`} />
-        <Caption text={`实测余额 ${formatNativeAmount(row.actual_minor, account.currency)}`} />
-        <Caption text={STATUS[row.status]} />
-        {correction !== null && [
-          <Caption text={`凭证金额 ${signedNativeAmount(correction.minor, account.currency)}`} />,
-          <ActionRow
-            label="查看核对凭证"
-            action={`account-check-correction-${index}`}
-            payload={{ id: correction.id, day: correction.day }}
-          />,
-        ]}
-      </Stack>
+    const subtitle = `${row.checked_at.replace("T", " ")} · ${STATUS[row.status]}`;
+    const actual = formatNativeAmount(row.actual_minor, account.currency);
+    return correction ? (
+      <ActionRow
+        label={`核对 · ${row.day}`}
+        subtitle={`实测余额 ${actual} · ${subtitle}`}
+        value={signedNativeAmount(correction.minor, account.currency)}
+        action={`account-check-correction-${index}`}
+        payload={{ id: correction.id, day: correction.day }}
+      />
+    ) : (
+      <Facts items={[{ title: row.day, sub: subtitle, value: actual }]} />
     );
   };
 }
-
-export function AccountPage(props: { data: Detail }): JSX.Element {
+export function AccountPage(props: { data: Detail; checksOpen: Signal<boolean> }): JSX.Element {
   return () => {
     const { data } = props;
     return (
-      <Stack testID="native-assets-account">
-        <AccountSummary data={data} />
-        <Trend data={data} />
-        <AccountActions data={data} />
-        <AccountFacts data={data} />
+      <Stack testID="native-assets-account" gap={20}>
+        <Stack gap={10}>
+          <AccountSummary data={data} />
+          <Trend data={data} />
+          <AccountActions data={data} />
+        </Stack>
+        <AccountFacts data={data} checksOpen={props.checksOpen} />
         <Contributions />
-        <Section title="余额核对历史">
-          {data.checks.total === 0 ? (
-            <Caption text="尚未保存余额核对。" />
-          ) : (
-            data.checks.items.map((row, index) => (
-              <CheckRow row={row} account={data.account} index={index} />
-            ))
-          )}
-          <Pager page={data.checks} kind="checks" />
-        </Section>
         <Section title="账户交易记录">
-          {data.transactions.total === 0 ? (
-            <Caption text="尚无交易。" />
-          ) : (
-            data.transactions.items.map((row, index) => (
-              <TransactionRow row={row} account={data.account} index={index} />
-            ))
-          )}
-          <Pager page={data.transactions} kind="transactions" />
+          <Glass padding={14} gap={0}>
+            {data.transactions.total === 0 ? (
+              <Caption text="尚无交易。" />
+            ) : (
+              data.transactions.items.map((row, index) => (
+                <Stack gap={0}>
+                  {index > 0 && <Hairline />}
+                  <TransactionRow row={row} account={data.account} index={index} />
+                </Stack>
+              ))
+            )}
+            <Pager page={data.transactions} kind="transactions" />
+          </Glass>
         </Section>
       </Stack>
     );

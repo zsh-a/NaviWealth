@@ -584,12 +584,17 @@ The fixed period is `week`, `month`, `quarter`, `year-to-date`, `year` or
 cost, value, gain/return, realized proceeds and dividends, closed date,
 listing identity, latest quote source and observation time, and the
 selected period bounds. Trade history and price observations are independent
-complete pages. The trend is at most 90 actual observations, in date order;
+complete pages. `HoldingTrade.settlement_minor` comes from the Rust finance
+calculation after fees: purchases are signed debits, sales and dividends are
+net receipts, and opening positions display positive cost (no cash posting). The trend is at most 90 actual observations, in date order;
 for a longer series it is a deterministic sample of the selected range.
-Use `sparse:true` with `inspect:true` and `connect_observed:true` on a
-sparkline for strictly increasing observed dates; it uses the native date
-axis, not equal spacing or filled gaps. Show the sample status and full
-paged amounts.
+Use `InteractiveTrend` with `sparse:true` and `connect_observed:true` for
+strictly increasing observed dates. Provide `{day, value, amount}` for each
+point: `value` is numeric geometry only, and `amount` is the original exact
+formatted display string. The shared chart retains the selected civil day
+after touch release and uses the native date axis, not equal spacing or
+filled gaps. Use `selectionKey` for a different period or currency; show
+the sample status and full paged amounts. `Sparkline` is for static previews.
 
 `holding-action` with the selected security ID supports native
 `record`, `edit-holding`, `update-price`, `bind-listing`, `price-history`,
@@ -602,7 +607,7 @@ independent providers for the exact security.
 
 The generic `portfolio-history` query independently uses the separate
 default-off `read-portfolio-history` grant and an inclusive
-`inputs.portfolio_history_days` bound. Each request covers at most 90 days,
+`inputs.portfolio_history_days` bound. Each request covers at most 366 days,
 with explicit complete, missing-FX and unavailable statuses. Values are
 estimated historical valuations, not recorded net value snapshots. The
 extension preserves exact decimal strings for display, only plots safe

@@ -8,7 +8,6 @@ import {
   ActionRow,
   DesignIcon,
   DesignText,
-  Figure,
   Hairline,
   IconAction,
   Metric,
@@ -33,97 +32,90 @@ function wideMetrics() {
   return fontScale() <= 1.2 && windowSize().width / fontScale() >= 350;
 }
 
-function Garmin(props: { summary: Summary; action: (target: NaviExtension.TodayAction) => void }) {
+type TodayActions = { summary: Summary; action: (target: NaviExtension.TodayAction) => void };
+
+function grouped(value: number) {
+  return Math.round(value)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/** The daily glance owns four readings. Everything else is in the dated
+ * Garmin detail, with a single in-line sync action when it is available. */
+function GarminStatus(props: TodayActions) {
   return () => {
     const g = props.summary.garmin;
-    const day = g.summary;
-    const columns = windowSize().width / fontScale() >= 400 ? 3 : 2;
-    const rows: [string, string][] = [];
-    if (day) {
-      if (day.sleep_seconds !== undefined) {
-        const minutes = Math.round(day.sleep_seconds / 60);
-        rows.push(["睡眠", `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`]);
-      }
-      if (day.sleep_score !== undefined) {
-        rows.push(["睡眠评分", String(day.sleep_score)]);
-      }
-      if (day.body_battery_high !== undefined) {
-        rows.push(["身体能量峰值", String(day.body_battery_high)]);
-      }
-      if (day.resting_hr !== undefined) {
-        rows.push(["静息心率", measure(day.resting_hr, "bpm")]);
-      }
-      if (day.hrv_ms !== undefined) {
-        rows.push(["心率变异性", measure(day.hrv_ms, "ms", 1)]);
-      }
-      if (day.steps !== undefined) {
-        rows.push(["步数", measure(day.steps, "步")]);
-      }
-      if (day.stress_avg !== undefined) {
-        rows.push(["平均压力", day.stress_avg.toFixed(0)]);
-      }
-      if (day.burned_kcal !== undefined) {
-        rows.push(["总消耗", measure(day.burned_kcal, "kcal")]);
-        if (props.summary.nutrition) {
-          rows.push([
-            "摄入与消耗净差",
-            measure(props.summary.nutrition.kcal - day.burned_kcal, "kcal"),
-          ]);
-        }
-      }
-    }
+    const canRead = g.connected || g.summary !== null;
+    const keyRejected = g.state.status === "failed" && g.state.reason === "key-rejected";
+    const canSync = g.connected && g.state.status !== "syncing" && !keyRejected;
     const failure = {
       "key-rejected": "Garmin 密钥无效，请检查连接设置。",
       "rate-limited": "Garmin 请求过于频繁，请稍后重试。",
       network: "无法连接 Garmin，请检查网络后重试。",
       unreadable: "无法读取 Garmin 响应，请重试。",
     };
+    const status =
+      g.state.status === "syncing"
+        ? `正在同步${g.state.progress ? ` · ${g.state.progress.completed} / ${g.state.progress.total}` : "…"}`
+        : g.state.status === "failed"
+          ? failure[g.state.reason]
+          : !g.connected
+            ? "未连接"
+            : g.last_sync_day
+              ? `最近同步 · ${civilDate(g.last_sync_day, locale())}`
+              : "等待首次同步";
     return (
-      <Section title="Garmin">
-        {!g.connected && <Note>尚未连接 Garmin。</Note>}
-        {g.state.status === "syncing" && (
-          <Note>
-            正在同步 Garmin
-            {g.state.progress
-              ? ` · ${g.state.progress.completed} / ${g.state.progress.total}`
-              : "…"}
-          </Note>
-        )}
-        {g.state.status === "failed" && <Note error>{failure[g.state.reason]}</Note>}
-        {g.last_sync_day && <Note>最近同步 · {g.last_sync_day}</Note>}
-        {Array.from({ length: Math.ceil(rows.length / columns) }, (_, i) => (
-          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
-            {rows.slice(i * columns, (i + 1) * columns).map(([label, value]) => (
-              <Figure label={label} value={value} />
-            ))}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Button
+          testID={`extension-action-${canRead ? "garmin" : "garmin-settings"}`}
+          accessibilityLabel={canRead ? `查看 Garmin 详情 · ${status}` : `连接 Garmin · ${status}`}
+          onPress={() => props.action(canRead ? "garmin" : "garmin-settings")}
+          activeStyle={{ opacity: 0.65 }}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            backgroundColor: "transparent",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+          }}
+        >
+          <DesignIcon icon="clock" size={15} tone="muted" />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <View
+              style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 5 }}
+            >
+              {g.state.status !== "failed" && <DesignText variant="subhead">Garmin</DesignText>}
+              <DesignText variant="caption" tone={g.state.status === "failed" ? "danger" : "muted"}>
+                {status}
+              </DesignText>
+            </View>
+            {g.connected && !g.summary && g.state.status === "idle" && <Note>今日尚无测量。</Note>}
           </View>
-        ))}
-        {rows.length === 0 && g.connected && g.state.status !== "syncing" && (
-          <Note>今日尚无 Garmin 测量。</Note>
+          <DesignIcon icon="chevron" size={14} tone="muted" />
+        </Button>
+        {canSync && (
+          <Action
+            label={g.state.status === "failed" ? "重试" : "同步"}
+            accessibilityLabel={g.state.status === "failed" ? "重试同步 Garmin" : "同步今日 Garmin"}
+            id="sync-garmin"
+            run={() => props.action("sync-garmin")}
+          />
         )}
-        {(g.connected || day) && (
-          <ActionRow label="查看 Garmin 详情" id="garmin" run={() => props.action("garmin")} />
+        {canRead && (!g.connected || keyRejected) && (
+          <Action
+            label={g.connected ? "设置" : "连接"}
+            accessibilityLabel={g.connected ? "Garmin 设置" : "连接 Garmin"}
+            id="garmin-settings"
+            run={() => props.action("garmin-settings")}
+          />
         )}
-        {g.connected &&
-          g.state.status !== "syncing" &&
-          !(g.state.status === "failed" && g.state.reason === "key-rejected") && (
-            <Action
-              label={g.state.status === "failed" ? "重试同步 Garmin" : "同步今日 Garmin"}
-              id="sync-garmin"
-              run={() => props.action("sync-garmin")}
-            />
-          )}
-        <Action
-          label={g.connected ? "Garmin 设置" : "连接 Garmin"}
-          id="garmin-settings"
-          run={() => props.action("garmin-settings")}
-        />
-      </Section>
+      </View>
     );
   };
 }
 
-function Glance(props: { summary: Summary; action: (target: NaviExtension.TodayAction) => void }) {
+function Glance(props: TodayActions) {
   const p = palette();
   return () => {
     const s = props.summary;
@@ -142,16 +134,14 @@ function Glance(props: { summary: Summary; action: (target: NaviExtension.TodayA
         <View style={{ flexDirection: small ? "row" : "column", gap: 16, alignItems: "stretch" }}>
           <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
             {n ? (
-              <>
-                <Metric
-                  label="今日摄入"
-                  value={String(Math.round(n.kcal))}
-                  unit="kcal"
-                  scale="display"
-                  accessibilityLabel={`${Math.round(n.kcal)} kcal`}
-                />
-                <Note>{`${n.meals} 餐饮食记录`}</Note>
-              </>
+              <Metric
+                label="今日摄入"
+                value={grouped(n.kcal)}
+                unit="kcal"
+                scale="display"
+                caption={`${n.meals} 餐饮食记录`}
+                accessibilityLabel={`${grouped(n.kcal)} kcal`}
+              />
             ) : (
               <>
                 <DesignText variant="caption" tone="muted">
@@ -173,6 +163,7 @@ function Glance(props: { summary: Summary; action: (target: NaviExtension.TodayA
                 flex: 0.9,
                 minWidth: 0,
                 paddingLeft: small ? 15 : 0,
+                paddingTop: small ? 8 : 0,
                 borderLeftWidth: small ? 0.5 : 0,
                 borderColor: p().line,
                 justifyContent: "center",
@@ -221,7 +212,7 @@ function Glance(props: { summary: Summary; action: (target: NaviExtension.TodayA
               goal === null ? "设置每日热量目标" : `每日目标 ${measure(goal, "kcal")} · 修改`
             }
             onPress={() => props.action("calorie-goal")}
-            style={{ minHeight: 42, flexDirection: "row", alignItems: "center", gap: 5 }}
+            style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 5 }}
             activeStyle={{ opacity: 0.65 }}
           >
             <DesignText variant="subhead" tone="muted">
@@ -264,7 +255,7 @@ function Glance(props: { summary: Summary; action: (target: NaviExtension.TodayA
   };
 }
 
-function Body(props: { summary: Summary; action: (target: NaviExtension.TodayAction) => void }) {
+function Body(props: TodayActions) {
   return () => {
     const b = props.summary.body;
     const g = props.summary.garmin;
@@ -281,7 +272,7 @@ function Body(props: { summary: Summary; action: (target: NaviExtension.TodayAct
       figures.push({ label: "身体电量", value: String(day.body_battery_high) });
     }
     if (day?.burned_kcal !== undefined) {
-      figures.push({ label: "总消耗", value: String(Math.round(day.burned_kcal)), unit: "kcal" });
+      figures.push({ label: "总消耗", value: grouped(day.burned_kcal), unit: "kcal" });
     }
     if (figures.length < 4 && b?.body_fat_percent != null) {
       figures.push({ label: "体脂率", value: `${b.body_fat_percent.toFixed(1)}%` });
@@ -289,6 +280,8 @@ function Body(props: { summary: Summary; action: (target: NaviExtension.TodayAct
     if (figures.length < 4 && b?.bmi != null) {
       figures.push({ label: "BMI", value: b.bmi.toFixed(1) });
     }
+    const wide = wideMetrics();
+    const twoColumns = windowSize().width / fontScale() >= 240;
     return (
       <View style={{ gap: 8 }}>
         <Hairline />
@@ -300,12 +293,12 @@ function Body(props: { summary: Summary; action: (target: NaviExtension.TodayAct
             {figures.map((item) => (
               <View
                 style={{
-                  flexBasis: wideMetrics() ? `${Math.floor(100 / figures.length) - 3}%` : "45%",
+                  flexBasis: wide ? 0 : twoColumns ? "45%" : "100%",
                   flexGrow: 1,
                   minWidth: 0,
                 }}
               >
-                <Metric {...item} scale={figures.length >= 4 ? "compact" : "tile"} />
+                <Metric {...item} scale={figures.length >= 4 && wide ? "compact" : "tile"} />
               </View>
             ))}
           </View>
@@ -315,7 +308,13 @@ function Body(props: { summary: Summary; action: (target: NaviExtension.TodayAct
             testID="extension-action-body"
             accessibilityLabel="查看身体指标"
             onPress={() => props.action("body")}
-            style={{ minHeight: 36, flexDirection: "row", alignItems: "center", gap: 6 }}
+            style={{
+              minHeight: 44,
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 6,
+            }}
             activeStyle={{ opacity: 0.65 }}
           >
             <DesignText variant="caption" tone="muted">{`最近体重 · ${b.day}`}</DesignText>
@@ -328,19 +327,7 @@ function Body(props: { summary: Summary; action: (target: NaviExtension.TodayAct
             <DesignIcon icon="chevron" size={14} tone="muted" />
           </Button>
         )}
-        {b &&
-          (!figures.some((figure) => figure.label === "体脂率") ||
-            !figures.some((figure) => figure.label === "BMI")) && (
-            <Row>
-              {b.body_fat_percent !== null &&
-                !figures.some((figure) => figure.label === "体脂率") && (
-                  <Note>{`体脂率 ${b.body_fat_percent.toFixed(1)}%`}</Note>
-                )}
-              {b.bmi !== null && !figures.some((figure) => figure.label === "BMI") && (
-                <Note>{`BMI ${b.bmi.toFixed(1)}`}</Note>
-              )}
-            </Row>
-          )}
+        <GarminStatus {...props} />
         <Row>
           <Action
             label="记录体重"
@@ -419,12 +406,13 @@ export function Page(props: NativePageProps) {
               <Surface padding={12} gap={2}>
                 <ActionRow
                   label={`${s.pending_count} 条待确认`}
-                  subtitle="确认后才写入"
+                  subtitle={[s.pending_names.join("、"), "确认后才写入"]
+                    .filter(Boolean)
+                    .join(" · ")}
                   leading={<DesignIcon icon="photo" size={19} tone="muted" />}
                   id="records"
                   run={() => action("records")}
                 />
-                <Note>{s.pending_names.join("、")}</Note>
               </Surface>
             )}
             {s.first_use && (
@@ -453,12 +441,9 @@ export function Page(props: NativePageProps) {
               scope={props.scope}
               nativePlacement="quick-log"
             />
-            <Garmin summary={s} action={action} />
             {!s.first_use && (
-              <Action label="新增记录" id="new-entry" run={() => action("new-entry")} />
-            )}
-            {!s.first_use && (
-              <Section title="今日记录">
+              <Section>
+                <DesignText variant="headline">今日记录</DesignText>
                 {!canReadRecords && <Note>请授权读取今日记录，可在扩展权限中更改授权。</Note>}
                 <ResourceState resource={records} />
                 {() => {
@@ -468,48 +453,60 @@ export function Page(props: NativePageProps) {
                   }
                   return (
                     <>
-                      <Note>共 {page.total} 条记录</Note>
-                      {page.items.map((row, index) => (
-                        <ActionRow
-                          label={row.title || kindNames[row.record.kind]}
-                          subtitle={[row.time, kindNames[row.record.kind]]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          value={recordValue(row)}
-                          id={`record-${index}`}
-                          disabled={!row.actions.length}
-                          run={() =>
-                            run({
-                              type: "record-action",
-                              record: row.record,
-                              action: row.actions[0],
-                            })
-                          }
-                        />
-                      ))}
+                      {page.total > 0 && <Note>共 {page.total} 条记录</Note>}
+                      <View style={{ gap: 0 }}>
+                        {page.items.map((row, index) => (
+                          <View style={{ gap: 0 }}>
+                            {index > 0 && <Hairline />}
+                            <ActionRow
+                              label={row.title || kindNames[row.record.kind]}
+                              subtitle={[row.time, kindNames[row.record.kind]]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              value={recordValue(row)}
+                              id={`record-${index}`}
+                              disabled={!row.actions.length}
+                              run={() =>
+                                run({
+                                  type: "record-action",
+                                  record: row.record,
+                                  action: row.actions[0],
+                                })
+                              }
+                            />
+                          </View>
+                        ))}
+                      </View>
                       {page.total === 0 && <Note>今日尚无记录。</Note>}
-                      {page.items.length > 0 && (
-                        <Note>
-                          第 {page.offset + 1}–{page.offset + page.items.length} / 共 {page.total}{" "}
-                          条记录
-                        </Note>
-                      )}
-                      <Row>
-                        {page.offset > 0 && (
+                      {page.total > page.limit && (
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                          }}
+                        >
                           <Action
-                            label="上一页记录"
+                            label="上一页"
+                            accessibilityLabel="上一页记录"
                             id="records-prev"
+                            disabled={page.offset === 0}
                             run={() => offset.set(Math.max(0, page.offset - page.limit))}
                           />
-                        )}
-                        {page.offset + page.items.length < page.total && (
+                          <DesignText variant="caption" tone="muted">
+                            第 {page.offset + 1}–{page.offset + page.items.length} 条
+                          </DesignText>
                           <Action
-                            label="下一页记录"
+                            label="下一页"
+                            accessibilityLabel="下一页记录"
                             id="records-next"
+                            disabled={page.offset + page.items.length >= page.total}
                             run={() => offset.set(page.offset + page.limit)}
                           />
-                        )}
-                      </Row>
+                        </View>
+                      )}
                     </>
                   );
                 }}

@@ -147,6 +147,7 @@ export function Contribution(props){
     action(&mut app, "account-0")?;
     // A revoked scope cannot expose the old native details as a bypass.
     app.wait_for("id:provider-unavailable")?;
+    assert!(!app.shows("id:extension-action-account-edit-account"));
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;
@@ -154,25 +155,34 @@ export function Contribution(props){
     back_to_assets(&mut app)?;
     app.wait_for("Checking")?;
     action(&mut app, "account-0")?;
-    app.wait_for("text:账户详情")?;
+    app.wait_for("id:native-assets-account")?;
+    assert!(app.screen().layout_nodes().iter().any(|node| {
+        node.test_id.as_deref() == Some("page-title")
+            && node
+                .text
+                .as_ref()
+                .is_some_and(|text| text.text.text == "Checking")
+    }));
     app.wait_for("label:CNY 993.00")?;
     app.wait_for("text:Account contribution 资产:Checking")?;
     app.wait_for("text:余额核对历史")?;
     assert!(!app.shows("unrelated private note"));
     action(&mut app, "account-transactions-next")?;
     app.wait_for("Expense 01")?;
+    assert!(!app.shows("id:extension-action-account-checks-next"));
+    action(&mut app, "account-checks-toggle")?;
     action(&mut app, "account-checks-next")?;
     app.wait_for("Expense 01")?;
     action(&mut app, "account-checks-prev")?;
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("id:task-header >> label:Revoke balance entry")?;
     app.press_ready("Close")?;
-    app.wait_for("text:账户详情")?;
+    app.wait_for("id:native-assets-account")?;
     action(&mut app, "account-check-balance")?;
     app.wait_for("label:Actual balance")?;
     app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:账户详情")?;
+    app.wait_for("id:native-assets-account")?;
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 9);
     action(&mut app, "account-check-balance")?;
     app.wait_for("label:Actual balance")?;
@@ -190,6 +200,13 @@ export function Contribution(props){
     app.press_ready("Save changes")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Account contribution 资产:Travel checking")?;
+    assert!(app.screen().layout_nodes().iter().any(|node| {
+        node.test_id.as_deref() == Some("page-title")
+            && node
+                .text
+                .as_ref()
+                .is_some_and(|text| text.text.text == "Travel checking")
+    }));
     app.wait_for("label:CNY 1,000.00")?;
     assert!(
         repository::accounts(&db)

@@ -93,6 +93,10 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       period.set(selected);
       return;
     }
+    if (id === "hero-full-history") {
+      native.run({ type: "open-asset-tool", tool: "asset-history-all" });
+      return;
+    }
     if (id === "overview-allocation-type" || id === "overview-allocation-currency") {
       dimension.set(id === "overview-allocation-type" ? "type" : "currency");
       return;
@@ -109,7 +113,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       debts.set(offset(data.offset));
       return;
     }
-    if (id === "open-allocation") {
+    if (id === "open-allocation" || id.startsWith("overview-slice-")) {
       native.run({ type: "open-page", route: "allocation", params: {} });
       return;
     }
@@ -175,7 +179,8 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
 }
 function Account(props: AssetPageProps) {
   const tx = signal(0),
-    checks = signal(0);
+    checks = signal(0),
+    checksOpen = signal(false);
   const native = useCommand(EXT, props);
   const id = () => scopeId(props.scope);
   const query = useQuery<NaviExtension.AccountDetailResult>(
@@ -193,7 +198,7 @@ function Account(props: AssetPageProps) {
   clamp(query.data, (data) => data.checks, checks);
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
-    const target = (["check-balance", "backfill-opening", "edit-account", "record"] as const).find(
+    const target = (["check-balance", "backfill-opening", "record"] as const).find(
       (kind) => name === `account-${kind}`,
     );
     if (target) {
@@ -222,13 +227,16 @@ function Account(props: AssetPageProps) {
   return actionOwner(props, native.error, action, () => (
     <QueryView
       query={query}
-      render={(data: NaviExtension.AccountDetailResult) => <AccountPage data={data} />}
+      render={(data: NaviExtension.AccountDetailResult) => (
+        <AccountPage data={data} checksOpen={checksOpen} />
+      )}
     />
   ));
 }
 function Holding(props: AssetPageProps) {
   const trades = signal(0),
     prices = signal(0),
+    pricesOpen = signal(false),
     period = signal<NaviExtension.HoldingPeriod>("month");
   const native = useCommand(EXT, props);
   const id = () => scopeId(props.scope);
@@ -248,9 +256,9 @@ function Holding(props: AssetPageProps) {
   clamp(query.data, (data) => data.prices, prices);
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
-    const target = (
-      ["record", "edit-holding", "update-price", "bind-listing", "price-history"] as const
-    ).find((kind) => name === `holding-${kind}`);
+    const target = (["record", "update-price", "bind-listing", "price-history"] as const).find(
+      (kind) => name === `holding-${kind}`,
+    );
     if (target) {
       native.run({ type: "holding-action", id: id(), target: { type: target } });
       return;
@@ -295,7 +303,9 @@ function Holding(props: AssetPageProps) {
   return actionOwner(props, native.error, action, () => (
     <QueryView
       query={query}
-      render={(data: NaviExtension.HoldingDetailResult) => <HoldingPage data={data} />}
+      render={(data: NaviExtension.HoldingDetailResult) => (
+        <HoldingPage data={data} pricesOpen={pricesOpen} />
+      )}
     />
   ));
 }

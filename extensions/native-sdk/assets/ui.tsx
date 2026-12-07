@@ -1,7 +1,6 @@
 import type { JSX } from "nsh";
-import { context, fontScale, signal, View } from "nsh";
+import { context, fontScale, View } from "nsh";
 import { Button } from "nsh/base";
-import { Area, Line, Plot, Sankey } from "nsh/base/plot";
 import {
   Action,
   DesignIcon,
@@ -276,8 +275,17 @@ export function Ribbon(props: { items: RibbonItem[] }) {
   const action = AssetActions();
   const color = (index: number) => p().allocation[index % p().allocation.length];
   const label = (item: RibbonItem) => `${item.label} · ${item.share} · ${item.amount}`;
+  const focused = () => props.items.some((item) => item.selected);
   const entry = (item: RibbonItem, i: number) => (
-    <View style={{ flexDirection: "row", gap: 8, minWidth: 0, flex: 1 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        gap: 8,
+        minWidth: 0,
+        flex: 1,
+        opacity: focused() && !item.selected ? 0.58 : 1,
+      }}
+    >
       <View
         style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: color(i) }}
       />
@@ -301,18 +309,40 @@ export function Ribbon(props: { items: RibbonItem[] }) {
     </View>
   );
   return (
-    <Stack gap={12}>
-      <View style={{ flexDirection: "row", height: 10, gap: 3 }}>
-        {props.items.map((item, i) => (
-          <View
-            style={{
-              flexGrow: Math.max(0, item.value),
-              flexBasis: 0,
-              backgroundColor: color(i),
-              borderRadius: 5,
-            }}
-          />
-        ))}
+    <Stack gap={2}>
+      <View style={{ flexDirection: "row", alignItems: "center", height: 38, gap: 3 }}>
+        {props.items.map((item, i) => {
+          const band = () => (
+            <View
+              style={{
+                height: 9,
+                width: "100%",
+                backgroundColor: color(i),
+                borderRadius: 5,
+                opacity: focused() && !item.selected ? 0.35 : 1,
+              }}
+            />
+          );
+          const shape = {
+            flexGrow: Math.max(0, item.value),
+            flexBasis: 0,
+            minWidth: 0,
+            justifyContent: "center" as const,
+            height: 38,
+          };
+          return item.action ? (
+            <Button
+              testID={`extension-ribbon-${item.action}`}
+              accessibilityLabel={label(item)}
+              onPress={() => action(item.action ?? "", item.payload)}
+              style={{ ...shape, backgroundColor: "transparent" }}
+            >
+              {band()}
+            </Button>
+          ) : (
+            <View style={shape}>{band()}</View>
+          );
+        })}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {props.items.map((item, i) =>
@@ -347,179 +377,6 @@ export function Ribbon(props: { items: RibbonItem[] }) {
     </Stack>
   );
 }
-type ChartPoint = { day: string; value: number | null };
-type Observation = { day: string; value: number; x: number };
-export function Sparkline(props: {
-  label: string;
-  unit: string;
-  points: ChartPoint[];
-  compact?: boolean;
-  inspect?: boolean;
-  sparse?: boolean;
-  connect_observed?: boolean;
-  endpoints?: { first?: { day: string; amount: string }; last?: { day: string; amount: string } };
-}) {
-  const p = palette();
-  const hovered = signal<number | null>(null);
-  const rows = () =>
-    props.points.flatMap((point, index) =>
-      point.value === null
-        ? []
-        : [
-            {
-              ...point,
-              value: point.value,
-              x: props.sparse ? Date.parse(point.day) / 86400000 : index,
-            },
-          ],
-    );
-  const segments = () => {
-    const result: Observation[][] = [];
-    let run: Observation[] = [];
-    props.points.forEach((point, index) => {
-      if (point.value === null) {
-        if (!props.connect_observed && run.length) {
-          result.push(run);
-          run = [];
-        }
-      } else {
-        run.push({
-          day: point.day,
-          value: point.value,
-          x: props.sparse ? Date.parse(point.day) / 86400000 : index,
-        });
-      }
-    });
-    if (run.length) {
-      result.push(run);
-    }
-    return result;
-  };
-  const stroke = () => p().ink;
-  const last = () => rows().slice(-1);
-  return (
-    <Stack gap={6} testID="extension-sparkline">
-      {!props.compact && <Caption text={props.label} />}
-      <Plot<Observation>
-        accessibilityLabel={props.label}
-        data={rows()}
-        x="x"
-        y="value"
-        xScale={{ type: "linear" }}
-        interactive={props.inspect === true}
-        onHoverChange={(event) => hovered.set(event.index)}
-        style={{ height: props.compact ? 92 : 140 }}
-        crossLineStyle={{ backgroundColor: p().lineStrong, width: 1 }}
-      >
-        {segments().map((part) => (
-          <Area<Observation>
-            data={part}
-            x="x"
-            y1="value"
-            curve="linear"
-            backgroundStyle={{
-              backgroundImage: `linear-gradient(to bottom,${stroke().slice(0, 7)}30,${stroke().slice(0, 7)}00)`,
-            }}
-          />
-        ))}
-        {segments().map((part) => (
-          <Line<Observation>
-            data={part}
-            x="x"
-            y="value"
-            curve="linear"
-            dot={part.length === 1}
-            style={{ stroke: stroke(), strokeWidth: 1.5 }}
-          />
-        ))}
-        <Line<Observation>
-          data={last()}
-          x="x"
-          y="value"
-          dot={true}
-          dotStyle={{ width: 6, height: 6, backgroundColor: stroke(), borderRadius: 3 }}
-          style={{ stroke: stroke() }}
-        />
-      </Plot>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <DesignText tone="muted" variant="caption">
-            {(props.endpoints?.first?.day ?? props.points[0]?.day)?.slice(5) ?? ""}
-          </DesignText>
-          {props.endpoints?.first && (
-            <DesignText tone="muted" variant="caption">
-              {props.endpoints.first.amount}
-            </DesignText>
-          )}
-        </View>
-        <View style={{ alignItems: "flex-end", flex: 1, minWidth: 0, gap: 2 }}>
-          <DesignText tone="muted" variant="caption">
-            {(props.endpoints?.last?.day ?? props.points.at(-1)?.day)?.slice(5) ?? ""}
-          </DesignText>
-          {props.endpoints?.last && (
-            <DesignText variant="caption">{props.endpoints.last.amount}</DesignText>
-          )}
-        </View>
-      </View>
-      {() => {
-        const index = hovered();
-        const row = index === null ? undefined : rows()[index];
-        return row ? (
-          <DesignText variant="caption">{`${row.day}: ${props.unit} ${row.value}`}</DesignText>
-        ) : null;
-      }}
-    </Stack>
-  );
-}
-export function FlowChart(props: {
-  label: string;
-  unit: string;
-  currency?: string;
-  columns: NaviExtension.FlowNode[][];
-  links: NaviExtension.FlowLink[];
-}) {
-  const p = palette();
-  const nodes = () => props.columns.flat();
-  const color = (index: number) => p().allocation[Math.max(0, index - 1) % p().allocation.length];
-  const amount = (value: number) =>
-    props.currency === undefined
-      ? `${value} ${props.unit}`
-      : formatNativeAmount(Math.round(value).toString(), props.currency);
-  const links = () =>
-    props.links.map((link) => ({
-      source: nodes().findIndex((node) => node.key === link.from),
-      target: nodes().findIndex((node) => node.key === link.to),
-      value: link.value,
-    }));
-  return (
-    <Stack gap={8} testID="extension-sankey">
-      <Caption text={props.label} />
-      <Plot<NaviExtension.FlowNode>
-        data={nodes()}
-        style={{ height: 224, marginHorizontal: 88 }}
-        accessibilityLabel={props.label}
-        interactive={false}
-      >
-        <Sankey<NaviExtension.FlowNode>
-          links={links()}
-          nodeWidth={7}
-          nodeCornerRadius={3}
-          nodePadding={8}
-          nodeClass={(_, index) => `fill-[${color(index)}]`}
-          linkClass={(link) => `fill-[${color(link.target).slice(0, 7)}40]`}
-          nodeLabel="label"
-          valueLabel={(_, value) => amount(value)}
-          nodeLabelClass="max-w-[84px] truncate"
-          nodeLabelStyle={{ color: p().muted, fontSize: 11 }}
-          valueLabelStyle={{ color: p().ink, fontSize: 11 }}
-        />
-      </Plot>
-      <Facts
-        items={nodes().map((node) => ({
-          title: node.label,
-          value: amount(node.value),
-        }))}
-      />
-    </Stack>
-  );
-}
+
+export { FlowChart } from "./flow";
+export { InteractiveTrend, Sparkline } from "./trend";

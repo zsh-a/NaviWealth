@@ -10,7 +10,7 @@ use crate::{
     data::{
         clock,
         garmin::{self, Failure, SyncState},
-        tasks,
+        meals, tasks,
     },
     domain::{format, meal::Day},
     i18n::{s, statement_import::copy},
@@ -119,7 +119,7 @@ pub fn garmin_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
         .child(
             when(
                 move || summary.with(Option::is_some),
-                move || metrics(move || summary.get().unwrap_or_default()),
+                move || metrics(move || summary.get().unwrap_or_default(), move || day.get()),
             )
             .otherwise(move || {
                 text(move || {
@@ -226,7 +226,10 @@ fn status() -> String {
 }
 
 /// Hairline-divided rows of flat metric tiles.
-fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
+fn metrics(
+    day: impl Fn() -> GarminDay + Copy + 'static,
+    selected: impl Fn() -> Day + Copy + 'static,
+) -> impl IntoElement {
     let dash = || "—".to_owned();
     let stacked = || font_scale() > 1.2 || window().width.0 < 340.0;
     let divider = move || {
@@ -258,7 +261,27 @@ fn metrics(day: impl Fn() -> GarminDay + Copy + 'static) -> impl IntoElement {
                         Icon::Flame,
                         || s().total_burn,
                         move || burn_value(day().total_burned_kcal()),
-                        || None,
+                        move || {
+                            let burned = day().total_burned_kcal()?;
+                            let intake = meals::summary(selected());
+                            if intake.meals == 0 {
+                                return None;
+                            }
+                            let net = (intake.total.kcal - f64::from(burned)).round();
+                            let sign = if net < 0.0 {
+                                "−"
+                            } else if net > 0.0 {
+                                "+"
+                            } else {
+                                ""
+                            };
+                            Some(format!(
+                                "{} · {sign}{} {}",
+                                copy("Intake − burn", "摄入与消耗净差"),
+                                format::kcal(net.abs()),
+                                s().kcal
+                            ))
+                        },
                         stacked,
                     ))
                     .child(when(
@@ -419,7 +442,6 @@ fn tile(
                     .typo(Type::Caption)
                     .tabular_nums()
                     .text_color(color::MUTED)
-                    .number_of_lines(1)
             },
         ))
         .into_element()

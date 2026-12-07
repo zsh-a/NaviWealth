@@ -38,6 +38,7 @@ pub fn top_bar(
         .child(ToolbarIcon::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
         .child(
             text(title)
+                .test_id("page-title")
                 .typo(Type::Headline)
                 .text_color(color::INK)
                 .number_of_lines(1)

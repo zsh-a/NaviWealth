@@ -6,8 +6,8 @@ import {
   Card,
   Choice,
   Facts,
+  InteractiveTrend,
   Metric,
-  Sparkline,
   Stack,
 } from "../../native-sdk/assets/ui";
 import { missingLabel, Pager, PERIODS, summaryValue } from "./common";
@@ -34,7 +34,11 @@ function Trend(props: { data: History }): JSX.Element {
   return () => {
     const { data } = props;
     const completeDays = data.days - data.gaps.total;
-    const points = data.trend.map(({ day, net_minor }) => ({ day, value: chartValue(net_minor) }));
+    const points = data.trend.map(({ day, net_minor }) => ({
+      day,
+      value: chartValue(net_minor),
+      amount: formatNativeAmount(net_minor, "CNY"),
+    }));
     const chartSafe = points.every((point) => point.value !== null);
     return (
       <Card title="每日最新留存">
@@ -62,13 +66,12 @@ function Trend(props: { data: History }): JSX.Element {
             <Caption text={`较 ${data.baseline.day}：${changeLabel(data.change_minor)}`} />
           ))}
         {points.length >= 2 && chartSafe && (
-          <Sparkline
+          <InteractiveTrend
             label="完整留存净值"
-            unit="CNY"
             points={points}
+            selectionKey={data.period}
             sparse={true}
             connect_observed={true}
-            inspect={true}
           />
         )}
         {!chartSafe && <Caption text="金额超出图表的安全精度，原始数值见下方完整记录。" />}

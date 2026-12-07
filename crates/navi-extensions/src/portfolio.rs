@@ -574,7 +574,7 @@ impl PortfolioHistoryResult {
             .ok_or("invalid portfolio history interval")?;
         if self.currency != "CNY"
             || self.basis != "estimated"
-            || !(1..=90).contains(&self.points.len())
+            || !(1..=366).contains(&self.points.len())
             || first > last
         {
             return Err("invalid portfolio history result".into());
@@ -1155,6 +1155,37 @@ pub(crate) mod tests {
                 "{path}/{key}"
             );
         }
+    }
+
+    #[test]
+    fn portfolio_history_full_year_is_bounded_by_complete_civil_day_rows() {
+        let start = civil("2025-12-06").unwrap();
+        let points = std::iter::successors(Some(start), |day| day.tomorrow().ok())
+            .take(366)
+            .map(|day| PortfolioHistoryPoint {
+                day: day.to_string(),
+                net_minor: Some(i64::MIN.to_string()),
+                missing_currencies: Vec::new(),
+                status: "complete".into(),
+            })
+            .collect();
+        let mut result = PortfolioHistoryResult {
+            from: start.to_string(),
+            to: "2026-12-06".into(),
+            basis: "estimated".into(),
+            currency: "CNY".into(),
+            points,
+        };
+        assert!(result.check().is_ok());
+        assert!(serde_json::to_vec(&result).unwrap().len() < 64 * 1024);
+        result.to = "2026-12-07".into();
+        result.points.push(PortfolioHistoryPoint {
+            day: result.to.clone(),
+            net_minor: None,
+            missing_currencies: vec![],
+            status: "unavailable".into(),
+        });
+        assert!(result.check().is_err());
     }
 
     #[test]

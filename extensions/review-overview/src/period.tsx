@@ -1,6 +1,7 @@
-import { locale, localeSettings, View } from "nsh";
+import { fontScale, locale, localeSettings, View } from "nsh";
 import { shiftDay } from "../../native-sdk/format";
 import { useDay } from "../../native-sdk/runtime";
+import { DesignText, Hairline } from "../../native-sdk/ui";
 import { span } from "./format";
 import {
   MAX_BACK,
@@ -10,7 +11,7 @@ import {
   periodOptions,
   type Selection,
 } from "./selection";
-import { Action, Label, Panel, Segments, Stack } from "./ui";
+import { Action, Label, Segments, Stack } from "./ui";
 
 function shortSpan(value: NaviExtension.ReviewSpan, today: string, ongoing: boolean): string {
   const month = Number(value.from.slice(5, 7));
@@ -24,9 +25,9 @@ function shortSpan(value: NaviExtension.ReviewSpan, today: string, ongoing: bool
   if (value.from === value.to) {
     return from;
   }
-  // Current-period labels carry status in the same compact column. The full
-  // inclusive date span remains available in every review detail.
-  if (ongoing && !showYear) {
+  // Cross-month ranges and in-progress labels share a compact column. The
+  // full inclusive date span remains available in every review detail.
+  if (!showYear && (ongoing || month !== endMonth)) {
     return month === endMonth
       ? `${month}月${startDay}—${endDay}日`
       : `${month}/${startDay}—${endMonth}/${endDay}`;
@@ -138,8 +139,21 @@ export function PeriodControls(props: {
   onChange: (selection: Selection) => void;
 }) {
   return (
-    <Panel title="回顾期间" plain>
-      <View style={{ flexDirection: "row", gap: 12 }}>
+    <Stack gap={4}>
+      <Hairline />
+      <View
+        style={{
+          flexDirection: fontScale() > 1.2 ? "column" : "row",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 2,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 80 }}>
+          <DesignText variant="subhead" tone="muted">
+            回顾期间
+          </DesignText>
+        </View>
         {props.selection.back < MAX_BACK && (
           <Action
             label="较早一期"
@@ -161,6 +175,6 @@ export function PeriodControls(props: {
         options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
         onChange={(currency) => props.onChange({ ...props.selection, currency })}
       />
-    </Panel>
+    </Stack>
   );
 }

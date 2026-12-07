@@ -13,13 +13,22 @@ fn page(
     back: impl Fn() + 'static,
     body: impl IntoElement,
 ) -> NavPage {
+    page_with_action(title, back, body, None)
+}
+
+fn page_with_action(
+    title: impl Fn() -> SharedString + 'static + Clone,
+    back: impl Fn() + 'static,
+    body: impl IntoElement,
+    trailing: Option<AnyElement>,
+) -> NavPage {
     nav_page()
         .title(title.clone())
         .header_visible(false)
         .status_bar(status_bar)
         .child(
             crate::ui::surface::viewport()
-                .child(top_bar(title, back, None))
+                .child(top_bar(title, back, trailing))
                 .child(
                     scroll().flex_1().child(
                         view()
@@ -2332,21 +2341,127 @@ mod enabled {
         )
     }
     pub fn content_page(id: String, slot: Option<nsh_core::element::Slot>) -> NavPage {
-        content_page_for(id, navi_extensions::Scope::Page, slot)
+        content_page_for(id, navi_extensions::Scope::Page, None, slot)
     }
 
     pub fn feature_page(
         id: String,
         route: String,
         params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+        index: usize,
         slot: Option<nsh_core::element::Slot>,
     ) -> NavPage {
-        content_page_for(id, navi_extensions::Scope::Feature { route, params }, slot)
+        content_page_for(
+            id,
+            navi_extensions::Scope::Feature { route, params },
+            Some(index),
+            slot,
+        )
+    }
+
+    /// A semantic detail's system editor belongs to its exact mounted feature
+    /// frame. The route may retarget its account identity on a successful rename.
+    fn feature_scope(
+        extension: &str,
+        initial: &navi_extensions::Scope,
+        index: Option<usize>,
+    ) -> navi_extensions::Scope {
+        use navi_extensions::Scope;
+        match index.and_then(|index| nav::open().get(index).cloned()) {
+            Some(Route::ExtensionFeature {
+                extension: current,
+                route,
+                params,
+            }) if current == extension => Scope::Feature { route, params },
+            _ => initial.clone(),
+        }
+    }
+
+    #[derive(Clone, PartialEq, Eq)]
+    struct ObjectHeader {
+        name: String,
+        edit: navi_extensions::Command,
+        test_id: &'static str,
+        label: &'static str,
+    }
+
+    fn object_header(owner: &str, scope: &navi_extensions::Scope) -> Option<ObjectHeader> {
+        use navi_extensions::{
+            AccountAction, Command, EntryPointKind, HoldingAction, Inputs, RouteParam, Scope,
+        };
+        let Scope::Feature { route, params } = scope else {
+            return None;
+        };
+        let Some(RouteParam::Text(id)) = params.get("id") else {
+            return None;
+        };
+        let ext = extensions::get(owner)?;
+        if !nav::extension_feature_available(owner, route, params) {
+            return None;
+        }
+        let (edit, name, label, test_id) =
+            if ext.manifest().entry_point(EntryPointKind::HoldingDetail) == Some(route.as_str()) {
+                let edit = Command::HoldingAction {
+                    id: id.clone(),
+                    target: HoldingAction::EditHolding {},
+                };
+                let name = crate::data::finance::holdings_snapshot()
+                    .securities
+                    .iter()
+                    .find(|s| s.id == *id)?
+                    .name
+                    .clone();
+                (
+                    edit,
+                    name,
+                    copy("Edit holding", "编辑持仓"),
+                    "extension-action-holding-edit-holding",
+                )
+            } else if ext.manifest().entry_point(EntryPointKind::AccountDetail)
+                == Some(route.as_str())
+            {
+                let edit = Command::AccountAction {
+                    id: id.clone(),
+                    target: AccountAction::EditAccount {},
+                };
+                let account = navi_finance::account::Account::parse(id).ok()?;
+                if account.as_str() != id
+                    || !account.is_cash()
+                    || !crate::data::finance::accounts_snapshot().contains(&account)
+                {
+                    return None;
+                }
+                (
+                    edit,
+                    account.name().to_owned(),
+                    copy("Edit account", "编辑账户"),
+                    "extension-action-account-edit-account",
+                )
+            } else {
+                return None;
+            };
+        edit.check_context(
+            ext.manifest(),
+            &ext.granted,
+            &Inputs {
+                today: clock::today().to_string(),
+                scope: scope.clone(),
+                ..Default::default()
+            },
+        )
+        .ok()?;
+        Some(ObjectHeader {
+            name,
+            edit,
+            label,
+            test_id,
+        })
     }
 
     fn content_page_for(
         id: String,
         scope: navi_extensions::Scope,
+        index: Option<usize>,
         slot: Option<nsh_core::element::Slot>,
     ) -> NavPage {
         use navi_extensions::Scope;
@@ -2355,13 +2470,19 @@ mod enabled {
         } else {
             note(copy("Native component unavailable", "原生组件不可用")).into_element()
         };
+        let page_owner = id.clone();
+        let initial = scope.clone();
+        let scope = computed(move || feature_scope(&page_owner, &initial, index));
+        let header_owner = id.clone();
+        let header = computed(move || object_header(&header_owner, &scope.get()));
         let title_id = id.clone();
-        let title_scope = scope.clone();
         let status_id = id.clone();
-        let status_scope = scope.clone();
         let title = move || {
+            if let Some(header) = header.get() {
+                return header.name.into();
+            }
             extensions::get(&title_id)
-                .and_then(|ext| match &title_scope {
+                .and_then(|ext| match &scope.get() {
                     Scope::Feature { route, params } => ext
                         .manifest()
                         .route(route, params)
@@ -2372,7 +2493,32 @@ mod enabled {
                 .unwrap_or_else(|| copy("Extension page", "扩展页面").into())
                 .into()
         };
-        page(
+        let trailing = index.map(|_| {
+            dynamic(move || {
+                use crate::ui::toolbar::{BAR_CONTROL, ToolbarIcon};
+                if let Some(object) = header.get() {
+                    let owner = id.clone();
+                    let label = object.label;
+                    let test_id = object.test_id;
+                    ToolbarIcon::new(Icon::Pencil, move || label.into())
+                        .on_press(move || {
+                            if let Err(error) = extensions::native_pages::run_command(
+                                owner.clone(),
+                                scope.get(),
+                                object.edit.clone(),
+                            ) {
+                                crate::ui::toast::show_toast(error, None);
+                            }
+                        })
+                        .test_id(test_id)
+                        .into_element()
+                } else {
+                    view().size(px(BAR_CONTROL)).into_element()
+                }
+            })
+            .into_element()
+        });
+        page_with_action(
             title,
             nav::pop,
             view()
@@ -2391,7 +2537,7 @@ mod enabled {
                         {
                             Some(status(&ext))
                         }
-                        Some(ext) if matches!(&status_scope, Scope::Feature { route, params } if ext.manifest().route(route, params).is_err()) => {
+                        Some(ext) if matches!(&scope.get(), Scope::Feature { route, params } if ext.manifest().route(route, params).is_err()) => {
                             Some(copy("This feature page is no longer available.", "此功能页面已不可用。"))
                         }
                         _ => None,
@@ -2402,6 +2548,7 @@ mod enabled {
                         .unwrap_or_else(|| view().into_element())
                 }))
                 .child(content),
+            trailing,
         )
     }
     pub fn detail_page(id: String) -> NavPage {

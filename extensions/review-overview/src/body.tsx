@@ -250,7 +250,6 @@ function WeightChart(props: { trend: WeightTrend; mode: "trend" | "raw" }) {
           unit="kg"
           points={points}
           reference={reference}
-          inspect
           connectObserved={!useRolling}
         />
       ) : (
@@ -301,7 +300,7 @@ function FatChart(props: { trend: WeightTrend }) {
               caption={`最近体脂估计 · ${latest.day}`}
             />
             {group.rows.length > 1 && chartable(points) ? (
-              <Trend label="同算法体脂趋势" unit="%" points={points} inspect connectObserved />
+              <Trend label="同算法体脂趋势" unit="%" points={points} connectObserved />
             ) : (
               <Label>该算法只有一次可用估计；不绘制变化曲线。</Label>
             )}

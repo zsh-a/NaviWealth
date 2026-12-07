@@ -1053,6 +1053,27 @@ for pre-restore safety snapshots and observes both device and trading dates
 for quote freshness. The unpublished 0.31.11 tag omitted the refreshed
 versioned mixed-app fixture; 0.31.12 includes it.
 
+#### Compact native visual composition (2026-12-07)
+
+The 0.31.14 candidate returns the Today, Records, Assets and Review providers
+to the V5 hierarchy, with compact status and activity rows and dedicated
+quotation/history details. The shared native trend component retains an
+exact selected date and value through touch release; the allocation chart
+supports category and member focus. The bounded portfolio history query now
+accepts up to 366 authorized civil dates; the independently granted full
+history provider opens the All window. Live glass materials are unchanged.
+
+The Android development host exercised a dated chart with a missing day:
+taps and horizontal scrubbing retained the exact values, vertical drags
+scrolled the page, and allocation ribbon and node selection changed focus.
+The Today device appearance flow passed in both themes with eight meals
+totaling 1,720 kcal and verified the last content row clears the dock.
+Native desktop previews covered populated four-tab, holding and allocation
+screens in light and dark. The 0.31.14 arm64 debug APK upgraded the five
+bundled provider revisions on the existing emulator installation, retaining
+its pending draft. All five providers were running in the manager. The
+physical-device gate remains open.
+
 #### Remaining work and dependency gates
 
 1. **Physical-device runtime and release readiness.** Measure app size,

@@ -1,24 +1,24 @@
 import { expect, open, test } from "nsh/test";
 
 const day = "2026-12-07";
-const meals = [
-  {
-    id: "appearance-meal",
-    day,
-    logged_at_ms: Date.parse(`${day}T12:00:00Z`),
-    slot: "lunch",
-    title: "Lunch",
-    foods: [
-      {
-        id: 1,
-        name: "Pasta",
-        grams: 430,
-        per_100g: { kcal: 400, protein: 10, carbs: 75, fat: 7 },
-        source: { kind: "manual" },
-      },
-    ],
-  },
-];
+// Enough saved records to exercise the real scroll viewport after the
+// compact Today refactor. Their total is still 1,720 kcal.
+const meals = Array.from({ length: 8 }, (_, index) => ({
+  id: `appearance-meal-${index}`,
+  day,
+  logged_at_ms: Date.parse(`${day}T05:00:00Z`) + index * 60 * 60 * 1000,
+  slot: "lunch",
+  title: `Meal ${index + 1}`,
+  foods: [
+    {
+      id: 1,
+      name: "Pasta",
+      grams: 430 / 8,
+      per_100g: { kcal: 400, protein: 10, carbs: 75, fat: 7 },
+      source: { kind: "manual" },
+    },
+  ],
+}));
 
 test("saved appearance drives the native shell and installed extension text together", async () => {
   const app = await open("..", {
@@ -32,23 +32,23 @@ test("saved appearance drives the native shell and installed extension text toge
     network: {},
     host: { params: { testMode: true } },
   });
-  await app.waitFor("text:1720 kcal");
+  await app.waitFor("text:1,720 kcal");
   expect(app.spanStyle("text:/^今日$/").color.toLowerCase()).toBe("#0c0c0eff");
-  const figure = app.layout("text:1720 kcal")!;
+  const figure = app.layout("text:1,720 kcal")!;
   expect(figure.height >= 52).toBe(true);
   expect(figure.clipped).toBe(false);
   await app.press("label:Settings");
   await app.waitFor("text:Appearance");
   await app.press("text:Dark");
   await app.back();
-  await app.waitFor("text:1720 kcal");
+  await app.waitFor("text:1,720 kcal");
   expect(app.spanStyle("text:/^今日$/").color.toLowerCase()).toBe("#f3f5f9ff");
   await app.press("label:Settings");
   await app.waitFor("text:Appearance");
   await app.press("text:Match system");
   await app.back();
   await app.setColorScheme("light");
-  await app.waitFor("text:1720 kcal");
+  await app.waitFor("text:1,720 kcal");
   expect(app.spanStyle("text:/^今日$/").color.toLowerCase()).toBe("#0c0c0eff");
   await app.scroll("id:pane-today", 700);
   await app.waitFor("text:配置模型账户");

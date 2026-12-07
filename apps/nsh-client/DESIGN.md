@@ -139,10 +139,13 @@ architecture for ownership and recovery rules.
   run `nsh test --target android tests/appearance-native-visual.test.ts`.
   The goal track is neutral ink (caution when exceeded), its caption reports
   the true remaining amount, and the three macros share one compact row.
-  Body metrics and available Garmin observations follow; weight, body and
-  scale actions open the existing native workflows. Today suggestions precede
-  the glance, quick logs and scoped contributions follow body metrics.
-  The timeline, connection status and setup remain below. Missing observations
+  Body metrics form a compact four-value glance. The Garmin status is a
+  single row beside the summary, with a trailing sync or recovery action when
+  needed. Tap it for the complete dated health observations, energy balance
+  and connection controls. Weight, body and scale actions open the native
+  workflows. Today suggestions precede the glance; quick logs and scoped
+  contributions follow the body metrics. The compact timeline and setup
+  remain below. Missing observations
   never become zeroes; weight composition belongs to the measurement day.
   Large text reflows metrics and actions without losing exact amounts.
 - **Drafts:** text/image inputs and recognition results are kept on device,
@@ -155,7 +158,9 @@ architecture for ownership and recovery rules.
   kind choices, pending drafts, paged timeline, calendar and detail routes.
   Days appear newest first. A sticky canvas-matched glass date band carries
   localized day, weekday, relative date, count and complete exact day totals.
-  Rows align to a continuous time rail; meals render their real saved photo
+  Rows align to a continuous time rail; pending drafts put title, status,
+  exact value and review affordance in one tappable row, not a separate
+  button band. Meals render their real saved photo
   when the scoped native photo component can resolve it. Money retains each
   signed native currency. Body filters include weight, Garmin or both and
   can restrict to weighed days. The search panel exposes a date range of
@@ -163,19 +168,19 @@ architecture for ownership and recovery rules.
   rows. The calendar displays record-day marks and opens the exact day,
   with adjacent saved-day navigation and All days. Garmin synchronization
   is a visible owner action. Drafts never contribute to confirmed totals.
-- **Assets:** net worth leads, flat on the canvas. Asset and debt totals sit together
-  in `Type::Headline` above an optional 8 pt iris-ramp segmented allocation ribbon
-  (present when at least two positive asset buckets or currencies exist; opens the
-  interactive Asset allocation page with a Canvas segmented ring, center readout,
-  By type / By currency switching and member drill-down) and a tappable trend footer
-  with the sparkline, elevated change amount and quiet Asset changes link. Cash accounts, open holdings and debt accounts
-  follow as flat sections with muted group subtotals and inset half-point dividers
-  between consecutive rows (never trailing, aligned to row titles).
-  The sparkline reuses dated valuation history and keeps missing-rate gaps;
-  the line is the accent with a soft accent wash beneath it, and the latest valuation is dotted.
-  The caption leads with the 30-day change when records reach back that far, else
-  the nonzero change from the first complete valuation, omitting the year when in the same year.
-  When either endpoint is missing, the caption gives the valuation basis.
+- **Assets:** net worth leads, flat on the canvas, followed by the dated
+  change amount and an interactive trend. The five inline windows cover 7,
+  30 and 90 days, one year and this calendar year. The All history action
+  opens the independently granted full-history provider (or Store recovery).
+  A selected point has a persistent guide and exact dated amount; tap or
+  scrub horizontally, while ordinary vertical swipes still scroll the page.
+  Missing valuation days remain gaps. The change caption leads with the
+  30-day change when records reach back that far, otherwise the change from
+  the first complete valuation; missing endpoints do not invent a comparison.
+  Asset and debt totals and the compact allocation ribbon follow. Related cash,
+  open holdings and debt groups have aligned subtotals and half-point dividers.
+  Allocation is interactive: type/currency switches, category focus, dimmed
+  unrelated ribbons and member drill-down using the same exact amount labels.
   With holdings, values use dated native-currency prices, falling back to cost
   when unpriced; without holdings, the basis is book balances. CNY, HKD and
   USD accounts and holdings retain their original amounts. The overview converts
@@ -183,9 +188,9 @@ architecture for ownership and recovery rules.
   the headline and subtotals identify the included amounts. Tapping an excluded
   currency opens its rate and identifies the affected accounts and holdings.
   Each historical FX gap opens its currency pair for the affected dates.
-  Opening the overview’s change amount shows the same dates and expands its
-  breakdown. Other windows and the Net worth snapshots sub-page remain available. The change breakdown uses Review’s
-  attribution over the interval from the chart’s first point to the inspected day.
+  Complete history exposes the dated change breakdown and the Net worth
+  snapshots sub-page. The breakdown uses Review’s attribution over the
+  selected interval, without altering the underlying valuation.
   Each holding displays unrealized gain and percentage beside its value when priced,
   and keeps manual price dates, stale dates or cost-fallback status visible (with full
   provenance in the row's accessible label). Unchecked
@@ -210,7 +215,11 @@ architecture for ownership and recovery rules.
   price actions, unrealized gain, a titled glass holding facts group, pricing/listing
   controls and newest-first activity.
   An unpriced open holding labels its cost fallback in caution ink.
-  A single dated price has a compact value and source line; unlinked single-price
+  The edit action belongs to the object top bar. Quote and holding facts
+  share one compact group; expand price history for the dated observations.
+  Activity rows lead with the trade kind, date and exact amount, and open
+  the original receipt for the remaining details. A single dated price has
+  a compact value and source line; unlinked single-price
   holdings omit empty chart period controls.
   Two or more dated prices enable the flat canvas chart. A linked market and code opens
   the listing picker, and the top-bar pencil opens Edit holding to rename the security
@@ -582,6 +591,12 @@ used by system surfaces (`src/ui/design.rs`). Sections sit directly on the
 canvas; surfaces group distinct content. `Surface` has content, control,
 floating, and date material roles; in-flow faces use the host's shared live
 backdrop, while the sticky date role samples foreground content locally.
+The shared `InteractiveTrend` in `extensions/native-sdk/assets/trend.tsx`
+separates plot geometry from exact display labels, keeps the selected date
+and value after release, supports native keyboard inspection and horizontal
+touch scrubbing, and leaves vertical scrolling to the page. The cursor
+uses the same plot scales as the line; missing dated observations do not
+become zeroes. Static mini charts do not capture input.
 Contribution cards retain
 attribution; full feature pages do not add a provider-name frame. On large
 text, columns stack and long amounts reflow without changing their precision.
@@ -601,8 +616,9 @@ V5 visual treatment:
   localized date, weekday, relative day and compact wrapping exact facts;
   record rows align to the same gutter and continuous time rail without
   another icon column. Pending drafts remain separate.
-- **Assets:** the default Assets provider owns net worth, 7/30/90-day history, allocation ribbon, grouped paged
-  accounts, holdings and liabilities in one continuous material panel. Asset history is Store-installed; valuation maintenance is bundled.
+- **Assets:** the default Assets provider owns net worth, interactive bounded
+  history, allocation ribbon with category focus, and grouped paged accounts,
+  holdings and liabilities. Full history is Store-installed; valuation maintenance is bundled.
 - **Record details:** money and meals share the root sheet hosts, with nearby
   records linked across the two; transaction and meal edits are entered explicitly.
   Meals show their local photo, identity, calories, nutrition ribbon and foods,
@@ -612,7 +628,8 @@ V5 visual treatment:
   feature details are extension-owned, with native editing and receipt tasks.
 - **Review:** the default Review provider owns period and currency choices,
   headline figures, separate AI reading and question capsules, Finance, Body, Events,
-  notes and reading detail routes. Native consent and confirmation
+  notes and reading detail routes. Period navigation and currency controls
+  use one compact footer; chapter rows share one grouped surface. Native consent and confirmation
   stay independent of the rendering.
 
 V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow

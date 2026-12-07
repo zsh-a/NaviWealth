@@ -1,18 +1,20 @@
 import type { JSX } from "nsh";
+import { signal } from "nsh";
 import {
   ActionButton,
   Caption,
   Card,
   Choice,
   Facts,
+  InteractiveTrend,
   Metric,
-  Sparkline,
   Stack,
 } from "../../native-sdk/assets/ui";
 import { change, chartValue, money, Pager, PERIODS, pointStatus } from "./common";
 
 type History = NaviExtension.AssetHistoryResult;
 function Trend(props: { data: History; comparison: boolean }): JSX.Element {
+  const inspected = signal<{ period: History["period"]; day: string } | null>(null);
   return () => {
     const { data, comparison } = props;
     const options = comparison
@@ -21,8 +23,16 @@ function Trend(props: { data: History; comparison: boolean }): JSX.Element {
     const complete = data.trend.map(({ day, net_minor }) => ({
       day,
       value: chartValue(net_minor),
+      amount: net_minor === null ? null : money(net_minor),
     }));
     const safe = complete.every((point) => point.value !== null);
+    const selectedDay = () => {
+      const selection = inspected();
+      return selection?.period === data.period &&
+        complete.some((point) => point.day === selection.day)
+        ? selection.day
+        : data.latest?.day;
+    };
     // Full-range samples include actual complete valuations only.
     const hasGaps = data.complete_days !== data.points.total;
     return (
@@ -44,13 +54,13 @@ function Trend(props: { data: History; comparison: boolean }): JSX.Element {
             <Caption text={`较 ${data.baseline.day}：${change(data.change_minor)}`} />
           ))}
         {complete.length >= 2 && safe && (
-          <Sparkline
+          <InteractiveTrend
             label="资产估算趋势"
-            unit="CNY"
             points={complete}
+            selectionKey={data.period}
+            onSelectionChange={(day) => inspected.set({ period: data.period, day })}
             sparse={true}
             connect_observed={true}
-            inspect={true}
           />
         )}
         {!safe && <Caption text="金额超出图表的安全精度，所有原始金额见每日记录。" />}
@@ -67,7 +77,7 @@ function Trend(props: { data: History; comparison: boolean }): JSX.Element {
           <ActionButton
             label="查看区间变化来源"
             action="history-breakdown"
-            payload={{ end: data.latest.day }}
+            payload={{ end: selectedDay() ?? data.latest.day }}
           />
         )}
         {data.first_record !== null && data.period !== "week" && data.period !== "month" && (

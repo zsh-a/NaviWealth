@@ -198,7 +198,7 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     app.press_ready("label:Back")?;
     app.wait_for("Alpha Fund")?;
     app.press_ready("Alpha Fund")?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
     action(&mut app, "holding-price-history")?;
     app.wait_for("text:价格与汇率")?;
     app.wait_for("text:Alpha Fund")?;

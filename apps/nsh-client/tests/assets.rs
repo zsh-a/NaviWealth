@@ -12,7 +12,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 fn open_account(app: &mut Headless, name: &str) -> Result<(), String> {
     app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
     common::tab::press(app, "pane-assets", name)?;
-    app.wait_for("text:账户详情")
+    app.wait_for("id:native-assets-account")
 }
 
 /// An unused account opens its extension detail; editing remains an explicit native task.
@@ -252,6 +252,7 @@ fn failed_balance_confirmation_preserves_preview_and_can_retry_once() -> Result<
     app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(repository::transactions(&c).unwrap().len(), 1);
     assert_eq!(repository::balance_checks(&c).unwrap().len(), 1);
+    action(&mut app, "account-checks-toggle")?;
     action(&mut app, "account-check-correction-0")?;
     app.wait_for(
         "This entry comes from a balance check. Check the account again, or revoke this entry to recalculate its balance.",
@@ -271,6 +272,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&db).unwrap();
     let checks = repository::balance_checks(&db).unwrap();
+    action(&mut app, "account-checks-toggle")?;
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("id:task-header >> label:Revoke balance entry")?;
     app.on_dialog(|dialog| {

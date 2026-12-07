@@ -25,16 +25,16 @@ function DraftRow(props: { row: NaviExtension.RecordRow; index: number; run: () 
       disabled={!row.actions.includes("review")}
       onPress={props.run}
       style={{
-        flexDirection: "column",
-        alignItems: "stretch",
-        gap: 6,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
         minHeight: 64,
         paddingVertical: 6,
         backgroundColor: "transparent",
       }}
       activeStyle={{ opacity: 0.7 }}
     >
-      <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
+      <View style={{ flex: 1, flexDirection: "row", gap: 10, alignItems: "center", minWidth: 0 }}>
         <View
           style={{
             width: 34,
@@ -56,29 +56,22 @@ function DraftRow(props: { row: NaviExtension.RecordRow; index: number; run: () 
               .join(" · ")}
           </DesignText>
         </View>
-        <View style={{ maxWidth: "48%", alignItems: "flex-end" }}>
+        <View
+          style={{
+            maxWidth: fontScale() > 1.2 ? "36%" : "42%",
+            alignItems: "flex-end",
+            flexShrink: 1,
+          }}
+        >
           <DesignText variant="callout">{recordValue(row)}</DesignText>
-        </View>
-      </View>
-      {row.actions.includes("review") && (
-        <View style={{ alignSelf: "flex-end" }}>
-          <View
-            style={{
-              minHeight: 32,
-              justifyContent: "center",
-              paddingHorizontal: 13,
-              borderRadius: 999,
-              backgroundColor: p().accentSoft,
-              borderWidth: 0.5,
-              borderColor: p().accentInk,
-            }}
-          >
-            <DesignText variant="callout" tone="accent">
+          {row.actions.includes("review") && (
+            <DesignText variant="caption" tone="accent">
               检查草稿
             </DesignText>
-          </View>
+          )}
         </View>
-      )}
+      </View>
+      {row.actions.includes("review") && <DesignIcon icon="chevron" size={15} tone="accent" />}
     </Button>
   );
 }
@@ -132,22 +125,24 @@ export function Drafts(props: {
                   />
                 </>
               ))}
-              <Row>
-                {page.offset > 0 && (
-                  <Action
-                    label="上一页草稿"
-                    id="drafts-prev"
-                    run={() => offset.set(Math.max(0, page.offset - page.limit))}
-                  />
-                )}
-                {page.offset + page.items.length < page.total && (
-                  <Action
-                    label="下一页草稿"
-                    id="drafts-next"
-                    run={() => offset.set(page.offset + page.limit)}
-                  />
-                )}
-              </Row>
+              {(page.offset > 0 || page.offset + page.items.length < page.total) && (
+                <Row>
+                  {page.offset > 0 && (
+                    <Action
+                      label="上一页草稿"
+                      id="drafts-prev"
+                      run={() => offset.set(Math.max(0, page.offset - page.limit))}
+                    />
+                  )}
+                  {page.offset + page.items.length < page.total && (
+                    <Action
+                      label="下一页草稿"
+                      id="drafts-next"
+                      run={() => offset.set(page.offset + page.limit)}
+                    />
+                  )}
+                </Row>
+              )}
             </Surface>
           </View>
         );
@@ -297,10 +292,10 @@ export function TimelineRow(props: {
           style={{
             flex: 1,
             flexDirection: "column",
-            gap: 8,
-            minHeight: 64,
-            paddingLeft: 15,
-            paddingVertical: 10,
+            gap: 6,
+            minHeight: 60,
+            paddingLeft: 12,
+            paddingVertical: 8,
             backgroundColor: "transparent",
             alignItems: "stretch",
             justifyContent: "flex-start",
@@ -314,7 +309,7 @@ export function TimelineRow(props: {
               gap: 6,
             }}
           >
-            <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 4 }}>
+            <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
               <DesignText variant="headline">
                 {props.row.title || kindNames[props.row.record.kind]}
               </DesignText>

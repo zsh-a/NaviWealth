@@ -4,8 +4,8 @@ import { formatNativeAmount } from "../../native-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
+  AssetActions,
   Caption,
-  Facts,
   FlowChart,
   MoneyMetric,
   Ribbon,
@@ -120,6 +120,8 @@ export function AllocationOverview(props: {
               value: slice.share_tenths,
               share: share(slice),
               amount: formatNativeAmount(slice.minor, "CNY"),
+              action: `overview-slice-${slice.key}`,
+              payload: { key: slice.key },
             }))}
           />
         ) : (
@@ -137,68 +139,120 @@ function flowValue(minor: bigint): number | null {
 }
 /** Every Sankey link is an exact integer minor unit. Large amounts retain
  * the exact table below rather than substituting a lossy chart. */
-function allocationFlow(allocation: Allocation, dimension: Dimension): JSX.Element | null {
-  const total = flowValue(BigInt(allocation.total_minor));
+function allocationFlow(
+  allocation: Allocation,
+  dimension: Dimension,
+  key: string | null,
+  members: NaviExtension.Page<Member> | null,
+  action: ReturnType<typeof AssetActions>,
+): JSX.Element | null {
   const rows = slices(allocation, dimension);
+  const total = flowValue(BigInt(allocation.total_minor));
   if (total === null || rows.length === 0 || rows.length > 6) {
     return null;
   }
-  const nodes: NaviExtension.FlowNode[] = [];
+  type Node = NaviExtension.FlowNode & { color: number; dimmed?: boolean };
+  const categories: Node[] = [];
   for (const [index, slice] of rows.entries()) {
     const value = flowValue(BigInt(slice.minor));
     if (value === null) {
       return null;
     }
-    nodes.push({ key: `slice-${index}`, label: name(slice.key), value });
+    categories.push({
+      key: `slice-${index}`,
+      label: name(slice.key),
+      value,
+      color: index,
+      dimmed: key !== null && slice.key !== key,
+    });
+  }
+  const showSlice = (index: number) =>
+    action(`allocation-slice-${index}`, { key: rows[index].key });
+  if (key === null || members === null) {
+    return (
+      <FlowChart
+        label="可折算正资产构成"
+        currency="CNY"
+        columns={[[{ key: "total", label: "正资产", value: total, color: 0 }], categories]}
+        links={categories.map((node) => ({ from: "total", to: node.key, value: node.value }))}
+        onNodePress={(node) => {
+          const index = categories.findIndex((item) => item.key === node);
+          if (index >= 0) {
+            showSlice(index);
+          }
+        }}
+      />
+    );
+  }
+  const selectedIndex = rows.findIndex((slice) => slice.key === key);
+  if (selectedIndex < 0) {
+    return null;
+  }
+  const right: Node[] = [];
+  const links: NaviExtension.FlowLink[] = [];
+  const from = categories[selectedIndex];
+  for (const [index, category] of categories.entries()) {
+    if (index !== selectedIndex) {
+      const aggregate = { ...category, key: `aggregate-${index}`, label: "汇总" };
+      right.push(aggregate);
+      links.push({ from: category.key, to: aggregate.key, value: aggregate.value });
+      continue;
+    }
+    let displayed = 0n;
+    for (const [memberIndex, member] of members.items.entries()) {
+      const exact = BigInt(member.cny_minor);
+      const value = flowValue(exact);
+      if (value === null) {
+        return null;
+      }
+      displayed += exact;
+      const node = {
+        key: `member-${memberIndex}`,
+        label: short(member.name, 20),
+        value,
+        color: selectedIndex,
+      };
+      right.push(node);
+      links.push({ from: from.key, to: node.key, value });
+    }
+    const rest = BigInt(rows[selectedIndex].minor) - displayed;
+    if (rest > 0n) {
+      const value = flowValue(rest);
+      if (value === null) {
+        return null;
+      }
+      const node = {
+        key: "remaining",
+        label: `其余 ${members.total - members.items.length} 项`,
+        value,
+        color: selectedIndex,
+      };
+      right.push(node);
+      links.push({ from: from.key, to: node.key, value });
+    }
   }
   return (
     <FlowChart
-      label="可折算正资产分布"
+      label="资产构成与选中分组成员"
       currency="CNY"
-      unit="CNY"
-      columns={[[{ key: "total", label: "正资产", value: total }], nodes]}
-      links={nodes.map((node) => ({ from: "total", to: node.key, value: node.value }))}
-    />
-  );
-}
-function memberFlow(slice: Slice, page: NaviExtension.Page<Member>): JSX.Element | null {
-  const total = flowValue(BigInt(slice.minor));
-  if (total === null || page.items.length === 0) {
-    return null;
-  }
-  const nodes: NaviExtension.FlowNode[] = [];
-  let displayed = 0n;
-  for (const [index, member] of page.items.entries()) {
-    const minor = BigInt(member.cny_minor);
-    const value = flowValue(minor);
-    if (value === null) {
-      return null;
-    }
-    displayed += minor;
-    nodes.push({ key: `member-${index}`, label: short(member.name, 24), value });
-  }
-  const rest = BigInt(slice.minor) - displayed;
-  const others = page.total - page.items.length;
-  if (rest < 0n || rest > 0n !== others > 0) {
-    return null;
-  }
-  if (others > 0) {
-    const value = flowValue(rest);
-    if (value === null) {
-      return null;
-    }
-    nodes.push({ key: "other", label: `其余 ${others} 项`, value });
-  }
-  if (nodes.length > 6) {
-    return null;
-  }
-  return (
-    <FlowChart
-      label="本页成员及其余资产"
-      currency="CNY"
-      unit="CNY"
-      columns={[[{ key: "slice", label: name(slice.key), value: total }], nodes]}
-      links={nodes.map((node) => ({ from: "slice", to: node.key, value: node.value }))}
+      columns={[categories, right]}
+      links={links}
+      onNodePress={(node) => {
+        if (node.startsWith("slice-") || node.startsWith("aggregate-")) {
+          const index = Number(node.split("-").at(-1));
+          if (index === selectedIndex) {
+            action("allocation-all");
+          } else {
+            showSlice(index);
+          }
+        } else if (node.startsWith("member-")) {
+          const index = Number(node.split("-").at(-1));
+          const member = members.items[index];
+          if (member) {
+            action(`allocation-${member.kind}-${index}`, { id: member.id });
+          }
+        }
+      }}
     />
   );
 }
@@ -207,25 +261,15 @@ function MemberRow(props: { member: Member; index: number }): JSX.Element {
   return () => {
     const { member, index } = props;
     return (
-      <Stack>
-        <ActionRow
-          label={member.name}
-          action={`allocation-${member.kind}-${index}`}
-          payload={{ id: member.id }}
-        />
-        <Facts
-          items={[
-            {
-              title:
-                member.kind === "holding" ? (member.at_cost ? "成本估值" : "持仓市值") : "账户余额",
-              value: formatNativeAmount(member.native_minor, member.currency),
-            },
-            ...(member.currency === "CNY"
-              ? []
-              : [{ title: "折算 CNY", value: formatNativeAmount(member.cny_minor, "CNY") }]),
-          ]}
-        />
-      </Stack>
+      <ActionRow
+        label={member.name}
+        subtitle={
+          member.kind === "holding" ? (member.at_cost ? "成本估值" : "持仓市值") : "账户余额"
+        }
+        value={formatNativeAmount(member.native_minor, member.currency)}
+        action={`allocation-${member.kind}-${index}`}
+        payload={{ id: member.id }}
+      />
     );
   };
 }
@@ -233,13 +277,13 @@ function MemberRow(props: { member: Member; index: number }): JSX.Element {
 export function AllocationPage(props: {
   data: NaviExtension.PortfolioAllocationResult;
 }): JSX.Element {
+  const action = AssetActions();
   return () => {
     const { data } = props;
     const { allocation, dimension, key, members } = data;
     const rows = slices(allocation, dimension);
     const selected = rows.find((slice) => slice.key === key);
-    const chart =
-      selected && members ? memberFlow(selected, members) : allocationFlow(allocation, dimension);
+    const chart = allocationFlow(allocation, dimension, key, members, action);
     return (
       <Stack testID="native-assets-allocation">
         <Section>
@@ -261,7 +305,6 @@ export function AllocationPage(props: {
               },
             ]}
           />
-          <Caption text={dimension === "type" ? "当前按资产类型" : "当前按原币种"} />
           {rows.length > 0 ? (
             [
               <Ribbon
@@ -275,16 +318,17 @@ export function AllocationPage(props: {
                   selected: slice.key === key,
                 }))}
               />,
-              key !== null && <ActionRow label="全部分组" action="allocation-all" />,
+              key !== null && (
+                <ActionButton label="全部分组" action="allocation-all" variant="ghost" />
+              ),
             ]
           ) : (
             <Caption text="没有可折算的正资产。" />
           )}
           {exclusions(allocation)}
-          <Caption text="只计算正资产占比；金额为实际估值，不包含负债或负余额。" />
         </Section>
         {chart !== null ? (
-          <Section title={selected ? "资产在哪里" : "资产构成"}>
+          <Section title="构成">
             {chart}
             {selected && members && members.total > members.items.length && (
               <Caption text="显示本页成员，其余成员合并为一项。下方可逐页查看。" />
@@ -297,7 +341,6 @@ export function AllocationPage(props: {
         )}
         {selected && members && (
           <Section title={name(selected.key)}>
-            <Caption text={`${share(selected)} · ${formatNativeAmount(selected.minor, "CNY")}`} />
             <Caption
               text={
                 members.total === 0

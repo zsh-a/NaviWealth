@@ -75,7 +75,7 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             } => {
                                 let slot = native_slots.for_feature(&extension, index);
                                 crate::pages::extensions_page::extension_feature_page(
-                                    extension, route, params, slot,
+                                    extension, route, params, index, slot,
                                 )
                             }
                             #[cfg(feature = "extensions")]

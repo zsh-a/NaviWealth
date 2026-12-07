@@ -3,7 +3,7 @@ import { View } from "nsh";
 import { shiftDay } from "../../native-sdk/assets/dates";
 import { signedNativeAmount } from "../../native-sdk/assets/format";
 import { formatNativeAmount } from "../../native-sdk/assets/money";
-import { Caption, Segments, Sparkline, Stack } from "../../native-sdk/assets/ui";
+import { Caption, InteractiveTrend, Segments, Stack } from "../../native-sdk/assets/ui";
 import { DesignText } from "../../native-sdk/ui";
 
 const PERIODS = [
@@ -11,6 +11,8 @@ const PERIODS = [
   // Match the native default comparison's civil-day endpoints.
   { value: "month", label: "30天", days: 31 },
   { value: "quarter", label: "90天", days: 90 },
+  { value: "year", label: "1年", days: 365 },
+  { value: "year-to-date", label: "今年", days: 366 },
 ] as const;
 export type HistoryPeriod = (typeof PERIODS)[number]["value"];
 export type HistoryPoint = { day: string; minor: string | null };
@@ -24,6 +26,14 @@ export function historyAction(action: string): HistoryPeriod | undefined {
 }
 
 export function historyFrom(today: string, period: HistoryPeriod): string {
+  if (period === "year-to-date") {
+    return `${today.slice(0, 4)}-01-01`;
+  }
+  if (period === "year") {
+    const date = new Date(`${today}T00:00:00Z`);
+    date.setUTCFullYear(date.getUTCFullYear() - 1);
+    return shiftDay(date.toISOString().slice(0, 10), 1);
+  }
   const days = PERIODS.find((item) => item.value === period)?.days ?? 31;
   return shiftDay(today, 1 - days);
 }
@@ -97,11 +107,12 @@ export function HistoryOverview(props: {
     const { period, points } = props;
     const first = points.findIndex((point) => point.minor !== null);
     const observed = first < 0 ? [] : points.slice(first);
-    const chart = points.map(({ day, minor }) => ({
+    const chart = observed.map(({ day, minor }) => ({
       day,
       value: minor === null ? null : chartValue(minor),
+      amount: minor === null ? null : formatNativeAmount(minor, "CNY"),
     }));
-    const safe = points.every((point, i) => point.minor === null || chart[i].value !== null);
+    const safe = observed.every((point, i) => point.minor === null || chart[i].value !== null);
     const start = observed[0];
     const end = observed[observed.length - 1];
     return (
@@ -119,34 +130,32 @@ export function HistoryOverview(props: {
             />
           )}
         {chart.length >= 2 && first >= 0 && safe && (
-          <Sparkline
+          <InteractiveTrend
             label="净资产走势"
-            unit="CNY"
             points={chart}
             compact={true}
-            endpoints={{
-              first:
-                start?.minor == null
-                  ? undefined
-                  : { day: start.day, amount: formatNativeAmount(start.minor, "CNY") },
-              last:
-                end?.minor == null
-                  ? undefined
-                  : { day: end.day, amount: formatNativeAmount(end.minor, "CNY") },
-            }}
+            selectionKey={period}
           />
         )}
         {!safe && <Caption text="金额超出图表的安全精度；资产历史保留完整金额。" />}
         {points.length > 0 && observed.length === 0 && <Caption text="本期间暂无完整估值。" />}
-        {first >= 0 && points.some((point) => point.minor === null) && (
+        {observed.some((point) => point.minor === null) && (
           <Caption text="缺失估值日期保留空缺。" />
         )}
         <Segments
-          options={PERIODS.map((item) => ({
-            label: item.label,
-            selected: item.value === period,
-            action: `hero-${item.value}`,
-          }))}
+          options={[
+            ...PERIODS.map((item) => ({
+              label: item.label,
+              selected: item.value === period,
+              action: `hero-${item.value}`,
+            })),
+            {
+              label: "全部 ›",
+              selected: false,
+              action: "hero-full-history",
+              payload: { tool: "asset-history-all" },
+            },
+          ]}
         />
       </Stack>
     );

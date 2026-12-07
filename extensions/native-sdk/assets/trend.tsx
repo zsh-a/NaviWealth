@@ -1,0 +1,361 @@
+import { computed, signal, View } from "nsh";
+import { Area, Grid, Line, Plot } from "nsh/base/plot";
+import { DesignText, palette } from "../ui";
+
+/** Numeric values are chart coordinates only; the caller owns each exact label. */
+export type ChartPoint = {
+  day: string;
+  value: number | null;
+  amount: string | null;
+};
+type TrendProps = {
+  label: string;
+  points: ChartPoint[];
+  compact?: boolean;
+  sparse?: boolean;
+  connect_observed?: boolean;
+  reference?: { value: number; label: string; amount?: string };
+};
+type InspectionProps = TrendProps & {
+  selectionKey?: string;
+  readoutTestID?: string;
+  onSelectionChange?: (day: string) => void;
+};
+type Row = ChartPoint & { x: number };
+type Observed = Row & { value: number };
+
+function plotModel(props: TrendProps) {
+  const rows: Row[] = props.points.map((point, index) => ({
+    ...point,
+    x: props.sparse ? Date.parse(point.day) / 86_400_000 : index,
+  }));
+  const observed = rows.filter((row): row is Observed => row.value !== null);
+  const segments: Observed[][] = [];
+  let run: Observed[] = [];
+  for (const row of rows) {
+    if (row.value !== null) {
+      run.push(row as Observed);
+    } else if (!props.connect_observed && run.length) {
+      segments.push(run);
+      run = [];
+    }
+  }
+  if (run.length) {
+    segments.push(run);
+  }
+  const first = rows[0]?.x ?? 0;
+  const last = rows.at(-1)?.x ?? first;
+  const xPad = Math.max(0.15, (last - first) * 0.025);
+  const xDomain: [number, number] =
+    first === last ? [first - 1, last + 1] : [first - xPad, last + xPad];
+  const low = observed.reduce<Observed | undefined>(
+    (best, row) => (!best || row.value < best.value ? row : best),
+    undefined,
+  );
+  const high = observed.reduce<Observed | undefined>(
+    (best, row) => (!best || row.value > best.value ? row : best),
+    undefined,
+  );
+  const reference = props.reference?.value;
+  const min = Math.min(low?.value ?? 0, reference ?? low?.value ?? 0);
+  const max = Math.max(high?.value ?? 0, reference ?? high?.value ?? 0);
+  const yPad = max === min ? Math.max(Math.abs(min) * 0.01, 0.001) : (max - min) * 0.06;
+  const yDomain: [number, number] = [min - yPad, max + yPad];
+  return { rows, observed, segments, xDomain, yDomain, low, high };
+}
+type Model = ReturnType<typeof plotModel>;
+function fractionX(x: number, model: Model) {
+  return (x - model.xDomain[0]) / (model.xDomain[1] - model.xDomain[0]);
+}
+function fractionY(y: number, model: Model) {
+  return 1 - (y - model.yDomain[0]) / (model.yDomain[1] - model.yDomain[0]);
+}
+function position(fraction: number): `${number}%` {
+  return `${fraction * 100}%`;
+}
+
+function TrendMarks(props: {
+  model: Model;
+  reference?: TrendProps["reference"];
+  selected?: Row;
+  interactive: boolean;
+  label: string;
+  onInspect?: (index: number) => void;
+}) {
+  const p = palette();
+  return (
+    <Plot<Row>
+      data={props.model.rows}
+      x="x"
+      y="value"
+      xScale={{ type: "linear", domain: props.model.xDomain }}
+      yScale={{ type: "linear", domain: props.model.yDomain }}
+      interactive={props.interactive}
+      style={{ height: "100%" }}
+      accessibilityLabel={props.label}
+      accessibilityValue={{
+        text: props.selected
+          ? `${props.selected.day} · ${props.selected.amount ?? "—"}`
+          : undefined,
+      }}
+      onHoverChange={(event) => {
+        if (event.index !== null) {
+          props.onInspect?.(event.index);
+        }
+      }}
+    >
+      <Grid
+        y={[(props.model.yDomain[0] + props.model.yDomain[1]) / 2]}
+        style={{ stroke: p().line, strokeWidth: 0.5 }}
+      />
+      {props.model.segments.map((part) => (
+        <Area<Observed>
+          data={part}
+          x="x"
+          y1="value"
+          y0={props.model.yDomain[0]}
+          curve="linear"
+          backgroundStyle={{
+            backgroundImage: `linear-gradient(to bottom,${p().ink.slice(0, 7)}26,${p().ink.slice(0, 7)}00)`,
+          }}
+        />
+      ))}
+      {props.model.segments.map((part) => (
+        <Line<Observed>
+          data={part}
+          x="x"
+          y="value"
+          curve="linear"
+          dot={part.length === 1}
+          dotStyle={{ width: 5, height: 5, backgroundColor: p().ink, borderRadius: 3 }}
+          style={{ stroke: p().ink, strokeWidth: 1.65 }}
+        />
+      ))}
+      {props.reference && (
+        <Grid y={[props.reference.value]} style={{ stroke: p().accentInk, strokeWidth: 1 }} />
+      )}
+    </Plot>
+  );
+}
+
+/** Static mini charts have no focus or touch interception. */
+export function Sparkline(props: TrendProps) {
+  const model = computed(() => plotModel(props));
+  return (
+    <View testID="extension-sparkline" style={{ height: props.compact ? 72 : 112 }}>
+      <TrendMarks
+        model={model()}
+        interactive={false}
+        label={props.label}
+        reference={props.reference}
+      />
+    </View>
+  );
+}
+
+/** Keep the selected civil day, including an explicit missing observation, after release.
+ * Native Plot supplies keyboard/screen-reader inspection; the touch layer claims only
+ * horizontal gestures, so vertical scrolling remains owned by the containing page. */
+export function InteractiveTrend(props: InspectionProps) {
+  const p = palette();
+  const model = computed(() => plotModel(props));
+  const width = signal(0);
+  const selection = signal<{ day: string; key?: string } | null>(null);
+  const selected = computed(() => {
+    const current = selection();
+    return (
+      (current?.key === props.selectionKey
+        ? model().rows.find((row) => row.day === current?.day)
+        : undefined) ?? model().rows.at(-1)
+    );
+  });
+  const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
+  const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
+  let origin: { x: number; y: number; locked: boolean } | null = null;
+  function select(index: number) {
+    const row = model().rows[index];
+    if (row && (row.day !== selection()?.day || props.selectionKey !== selection()?.key)) {
+      selection.set({ day: row.day, key: props.selectionKey });
+      props.onSelectionChange?.(row.day);
+    }
+  }
+  function inspect(x: number) {
+    if (width() <= 0 || model().rows.length === 0) {
+      return;
+    }
+    const target = Math.max(0, Math.min(1, x / width()));
+    let nearest = 0;
+    for (let i = 1; i < model().rows.length; i++) {
+      if (
+        Math.abs(fractionX(model().rows[i].x, model()) - target) <
+        Math.abs(fractionX(model().rows[nearest].x, model()) - target)
+      ) {
+        nearest = i;
+      }
+    }
+    select(nearest);
+  }
+  const dateLabel = (day: string) => {
+    const rows = model().rows;
+    return rows[0]?.day.slice(0, 4) === rows.at(-1)?.day.slice(0, 4)
+      ? `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`
+      : day;
+  };
+  return (
+    <View testID="extension-sparkline" style={{ gap: 4 }}>
+      {!props.compact && (
+        <DesignText variant="subhead" tone="muted">
+          {props.label}
+        </DesignText>
+      )}
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          gap: 6,
+        }}
+      >
+        <DesignText tone="muted" variant="caption">
+          {model().high?.amount ?? ""}
+        </DesignText>
+        {props.reference && (
+          <DesignText tone="accent" variant="caption">
+            {[props.reference.label, props.reference.amount].filter(Boolean).join(" · ")}
+          </DesignText>
+        )}
+      </View>
+      <View
+        style={{ height: props.compact ? 94 : 132, position: "relative" }}
+        onLayout={(e) => width.set(e.bounds.size.width)}
+      >
+        <TrendMarks
+          model={model()}
+          interactive={true}
+          label={props.label}
+          reference={props.reference}
+          selected={selected()}
+          onInspect={select}
+        />
+        {selected() && (
+          <View
+            style={{
+              pointerEvents: "none",
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: selectedX(),
+              width: 0.8,
+              backgroundColor: p().lineStrong,
+            }}
+          />
+        )}
+        {selected()?.value != null && (
+          <View
+            style={{
+              pointerEvents: "none",
+              position: "absolute",
+              top: selectedY(),
+              left: selectedX(),
+              marginLeft: -3.5,
+              marginTop: -3.5,
+              width: 7,
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: p().ink,
+              borderWidth: 0.5,
+              borderColor: p().canvas,
+            }}
+          />
+        )}
+        <View
+          testID="trend-inspector"
+          focusable={false}
+          onPress={(event) => inspect(event.position.x)}
+          style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
+          onTouchStart={(e) => {
+            origin = { x: e.locationX, y: e.locationY, locked: false };
+          }}
+          onMoveShouldSetResponder={(_e, g) =>
+            g.numberActiveTouches === 1 &&
+            Math.abs(g.dx) > 4 &&
+            Math.abs(g.dx) > Math.abs(g.dy) * 1.5
+          }
+          onResponderGrant={(e) => {
+            if (origin) {
+              origin.locked = true;
+            }
+            inspect(e.locationX);
+            return true;
+          }}
+          onResponderMove={(e) => inspect(e.locationX)}
+          onResponderRelease={(e) => {
+            inspect(e.locationX);
+            origin = null;
+          }}
+          onResponderTerminate={() => {
+            origin = null;
+          }}
+          onTouchEnd={(e) => {
+            if (
+              origin &&
+              !origin.locked &&
+              Math.abs(e.locationX - origin.x) < 8 &&
+              Math.abs(e.locationY - origin.y) < 8
+            ) {
+              inspect(e.locationX);
+            }
+            origin = null;
+          }}
+          onTouchCancel={() => {
+            origin = null;
+          }}
+          onMouseMove={(e) => inspect(e.position.x)}
+        />
+      </View>
+      <View style={{ alignItems: "flex-end" }}>
+        <DesignText tone="muted" variant="caption">
+          {model().low?.amount ?? ""}
+        </DesignText>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          flexWrap: "wrap",
+          gap: 5,
+        }}
+      >
+        <DesignText tone="muted" variant="caption">
+          {model().rows[0] ? dateLabel(model().rows[0].day) : ""}
+        </DesignText>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            justifyContent: "flex-end",
+            gap: 5,
+            alignItems: "baseline",
+          }}
+        >
+          <DesignText
+            testID="trend-date"
+            accessibilityLabel={selected()?.day}
+            tone="muted"
+            variant="caption"
+          >
+            {selected() ? dateLabel(selected()?.day ?? "") : ""}
+          </DesignText>
+          <DesignText
+            testID={props.readoutTestID ?? "extension-trend-readout"}
+            accessibilityLabel={selected()?.amount ?? "—"}
+            variant="caption"
+          >
+            {selected()?.amount ?? "—"}
+          </DesignText>
+        </View>
+      </View>
+    </View>
+  );
+}

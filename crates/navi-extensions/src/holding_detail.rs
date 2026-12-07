@@ -94,6 +94,8 @@ pub struct HoldingTrade {
     pub price_scaled: String,
     pub amount_minor: String,
     pub fee_minor: String,
+    /// Native acquisition cost (opening), signed cash debit (buy), or net cash receipt.
+    pub settlement_minor: String,
     #[serde(deserialize_with = "required_nullable")]
     pub cash_account: Option<String>,
 }
@@ -236,6 +238,7 @@ impl HoldingTrade {
         let price = amount(&self.price_scaled)?;
         let value = amount(&self.amount_minor)?;
         let fee = amount(&self.fee_minor)?;
+        let settlement = amount(&self.settlement_minor)?;
         let valid_cash = self.cash_account.as_ref().is_some_and(|account| {
             own_account(account, currency)
                 && account.starts_with("资产")
@@ -247,14 +250,29 @@ impl HoldingTrade {
             return Err("invalid holding fee".into());
         }
         let valid = match self.kind.as_str() {
-            "dividend" => quantity == 0 && price == 0 && value > fee && valid_cash,
+            "dividend" => {
+                quantity == 0
+                    && price == 0
+                    && value > fee
+                    && valid_cash
+                    && value.checked_sub(fee) == Some(settlement)
+            }
             "opening" | "buy" | "sell" if quantity > 0 && price > 0 && value == 0 => {
                 let gross = gross(quantity, price)
                     .ok_or("holding trade settlement exceeds native money")?;
                 match self.kind.as_str() {
-                    "opening" => fee == 0 && self.cash_account.is_none() && gross > 0,
-                    "buy" => valid_cash && gross.checked_add(fee).is_some_and(|amount| amount > 0),
-                    "sell" => valid_cash && gross >= fee,
+                    "opening" => {
+                        fee == 0 && self.cash_account.is_none() && gross > 0 && settlement == gross
+                    }
+                    "buy" => {
+                        valid_cash
+                            && gross
+                                .checked_add(fee)
+                                .is_some_and(|amount| amount > 0 && settlement == -amount)
+                    }
+                    "sell" => {
+                        valid_cash && gross >= fee && gross.checked_sub(fee) == Some(settlement)
+                    }
                     _ => false,
                 }
             }
@@ -529,8 +547,8 @@ pub(crate) mod tests {
             "prices":{"offset":0,"limit":16,"total":3,"items":points.iter().rev().collect::<Vec<_>>()},
             "trend":points,
             "trades":{"offset":0,"limit":16,"total":2,"items":[
-                {"id":"div-1","day":"2026-12-04","time":"08:30:00","kind":"dividend","quantity_scaled":"0","price_scaled":"0","amount_minor":"200","fee_minor":"0","cash_account":"资产/USD:Bank"},
-                {"id":"buy-1","day":"2026-11-08","time":"09:30:00","kind":"buy","quantity_scaled":"2000000","price_scaled":"12000000","amount_minor":"0","fee_minor":"100","cash_account":"资产/USD:Bank"}
+                {"id":"div-1","day":"2026-12-04","time":"08:30:00","kind":"dividend","quantity_scaled":"0","price_scaled":"0","amount_minor":"200","fee_minor":"0","settlement_minor":"200","cash_account":"资产/USD:Bank"},
+                {"id":"buy-1","day":"2026-11-08","time":"09:30:00","kind":"buy","quantity_scaled":"2000000","price_scaled":"12000000","amount_minor":"0","fee_minor":"100","settlement_minor":"-2500","cash_account":"资产/USD:Bank"}
             ]}
         })).unwrap()
     }
@@ -567,6 +585,7 @@ pub(crate) mod tests {
             ("/trades/items/1/cash_account", json!("资产:Bank")),
             ("/trades/items/1/amount_minor", json!("100")),
             ("/trades/items/1/fee_minor", json!("-1")),
+            ("/trades/items/1/settlement_minor", json!("2500")),
             ("/trades/items/1/price_scaled", json!("0")),
         ] {
             let mut changed = wire.clone();
@@ -787,6 +806,7 @@ pub(crate) mod tests {
                     price_scaled: "0".into(),
                     amount_minor: "100".into(),
                     fee_minor: "0".into(),
+                    settlement_minor: "100".into(),
                     cash_account: Some(format!("资产/USD:{}", "🌿".repeat(40))),
                 })
                 .collect(),

@@ -753,6 +753,7 @@ pub(super) fn command(
                 AssetTool::AssetHistory => Route::AssetHistory {
                     comparison: portfolio::comparison_days(),
                 },
+                AssetTool::AssetHistoryAll => Route::AssetHistory { comparison: None },
                 AssetTool::AssetSnapshots => Route::AssetSnapshots,
             });
             Ok(())

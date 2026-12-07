@@ -155,6 +155,7 @@ export function Contribution(props){
     app.wait_for("Index fund")?;
     action(&mut app, "holding-0")?;
     app.wait_for("id:provider-unavailable")?;
+    assert!(!app.shows("id:extension-action-holding-edit-holding"));
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;
@@ -162,19 +163,30 @@ export function Contribution(props){
     back_to_assets(&mut app)?;
     app.wait_for("Index fund")?;
     action(&mut app, "holding-0")?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
+    assert!(app.screen().layout_nodes().iter().any(|node| {
+        node.test_id.as_deref() == Some("page-title")
+            && node
+                .text
+                .as_ref()
+                .is_some_and(|text| text.text.text == "Index fund")
+    }));
     app.wait_for("label:CNY 200.00")?;
     app.wait_for("text:Holding contribution fund-open")?;
     app.wait_for("id:extension-sparkline")?;
     assert!(!app.shows("Closed fund"));
     action(&mut app, "holding-trades-next")?;
     app.wait_for("id:extension-action-holding-trades-prev")?;
+    assert!(!app.shows("id:extension-action-holding-prices-next"));
+    action(&mut app, "holding-prices-toggle")?;
     app.press_ready("label:价格期间: 近 1 年")?;
     app.wait_for("text:/本期共 100 个实际报价，图中抽样 90 点.*/")?;
     app.wait_for("id:extension-action-holding-trades-prev")?;
     app.wait_for("id:extension-sparkline")?;
     action(&mut app, "holding-prices-next")?;
     app.wait_for("id:extension-action-holding-prices-prev")?;
+    action(&mut app, "holding-prices-toggle")?;
+    app.wait_for_gone("id:extension-action-holding-prices-prev", GONE)?;
     action(&mut app, "holding-trades-prev")?;
     app.wait_for_gone("id:extension-action-holding-trades-prev", GONE)?;
     action(&mut app, "holding-trade-0")?;
@@ -185,7 +197,7 @@ export function Contribution(props){
     app.type_ready("label:Dividend amount", "2")?;
     app.press_ready("Save changes")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
     let security = Security::new("fund-open", "Index fund").unwrap();
     assert_eq!(
         store::load(&db)
@@ -199,7 +211,7 @@ export function Contribution(props){
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete trade".into()));
     app.press_ready("Delete trade")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
     assert_eq!(
         store::load(&db)
             .unwrap()
@@ -209,7 +221,7 @@ export function Contribution(props){
         800
     );
     app.press_ready("Undo")?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
     assert_eq!(
         store::load(&db)
             .unwrap()
@@ -222,7 +234,7 @@ export function Contribution(props){
     app.wait_for("Find a security")?;
     app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
     app.press_ready("Cancel")?;
@@ -242,6 +254,13 @@ export function Contribution(props){
     app.press_ready("Save changes")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Long-term index")?;
+    assert!(app.screen().layout_nodes().iter().any(|node| {
+        node.test_id.as_deref() == Some("page-title")
+            && node
+                .text
+                .as_ref()
+                .is_some_and(|text| text.text.text == "Long-term index")
+    }));
     app.wait_for("text:Holding contribution fund-open")?;
     action(&mut app, "holding-record")?;
     app.wait_for("label:Message")?;
@@ -250,13 +269,13 @@ export function Contribution(props){
         Some("Long-term index ")
     );
     app.press_ready("label:Back")?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
     app.press_ready("label:Back")?;
     app.wait_for("Long-term index")?;
     action(&mut app, "tool-closed-holdings")?;
     app.wait_for("Closed fund")?;
     app.press_ready("Closed fund")?;
-    app.wait_for("text:持仓详情")?;
+    app.wait_for("id:native-assets-holding")?;
     app.wait_for("text:累计实现收益")?;
     app.wait_for("label:CNY +10.00")?;
     assert!(!app.shows("id:extension-action-holding-update-price"));

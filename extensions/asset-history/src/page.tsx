@@ -34,7 +34,7 @@ export function Page(props: AssetPageProps): JSX.Element {
     return <Text>此资产历史页面不可用。</Text>;
   }
   const comparison = scope.params.from !== "" && scope.params.to !== "";
-  const period = signal<Period>(comparison ? "comparison" : "month");
+  const period = signal<Period>(comparison ? "comparison" : "all");
   const points = signal(0),
     gaps = signal(0),
     at = signal(0),

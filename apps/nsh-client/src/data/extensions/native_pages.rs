@@ -320,6 +320,33 @@ pub(crate) fn active(id: &str, scope: &Scope) -> bool {
     }
 }
 
+/// Execute a native page action from either its rendered component or the
+/// shell's scoped semantic header. Both enter the same validation boundary.
+pub(crate) fn run_command(extension: String, scope: Scope, command: Command) -> Result<(), String> {
+    let owner = visual_extension(&extension, &scope)?;
+    if !active(&extension, &scope) || crate::pages::record_actions::overlay_open() {
+        return Err("extension page is no longer the active page".into());
+    }
+    let inputs = request_inputs(scope.clone());
+    command.check_context(owner.manifest(), &owner.granted, &inputs)?;
+    let private = if matches!(command, Command::PrivateTransaction { .. }) {
+        private_database(&owner)?
+    } else {
+        None
+    };
+    let revision = super::revision(&extension);
+    let guard_id = extension.clone();
+    let guard_scope = scope.clone();
+    let outcome = effects::command(&extension, &command, private.as_ref(), &scope, move || {
+        super::revision(&guard_id) == revision && active(&guard_id, &guard_scope)
+    })?;
+    match outcome {
+        effects::CommandOutcome::Native => super::audit(&extension, "action-ran"),
+        effects::CommandOutcome::PrivateChanged => super::publications::storage_changed(&extension),
+    }
+    Ok(())
+}
+
 fn request_inputs(scope: Scope) -> Inputs {
     Inputs {
         today: clock::today().to_string(),
@@ -713,31 +740,7 @@ impl NativePages {
     ) -> Result<(), String> {
         let scope: Scope = parse(scope)?;
         let command: Command = parse(command)?;
-        let owner = visual_extension(&extension, &scope)?;
-        if !active(&extension, &scope) || crate::pages::record_actions::overlay_open() {
-            return Err("extension page is no longer the active page".into());
-        }
-        let inputs = request_inputs(scope.clone());
-        command.check_context(owner.manifest(), &owner.granted, &inputs)?;
-        let private = if matches!(command, Command::PrivateTransaction { .. }) {
-            private_database(&owner)?
-        } else {
-            None
-        };
-        let revision = super::revision(&extension);
-        let guard_id = extension.clone();
-        let guard_scope = scope.clone();
-        let outcome =
-            effects::command(&extension, &command, private.as_ref(), &scope, move || {
-                super::revision(&guard_id) == revision && active(&guard_id, &guard_scope)
-            })?;
-        match outcome {
-            effects::CommandOutcome::Native => super::audit(&extension, "action-ran"),
-            effects::CommandOutcome::PrivateChanged => {
-                super::publications::storage_changed(&extension)
-            }
-        }
-        Ok(())
+        run_command(extension, scope, command)
     }
 
     /// Tracked committed-data generation for a custom package-wide observation.

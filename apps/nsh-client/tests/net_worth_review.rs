@@ -325,16 +325,17 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
         nsh_core::geometry::Points(650.0),
     )?;
     app.press_ready("id:extension-action-debt-0")?;
-    app.wait_for("text:账户详情")?;
+    app.wait_for("id:native-assets-account")?;
     app.wait_for("label:CNY 145.00")?;
-    app.wait_for("text:核对时相符")?;
-    app.wait_for("text:实测余额 CNY 100.00")?;
-    app.wait_for("text:实测余额 CNY 125.00")?;
+    action(&mut app, "account-checks-toggle")?;
+    app.wait_for("text:/.*核对时相符/")?;
+    app.wait_for("text:/.*CNY 100[.]00.*/")?;
+    app.wait_for("text:/.*CNY 125[.]00.*/")?;
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("text:Balance adjustment")?;
     app.wait_for("label:Revoke balance entry")?;
     app.press_ready("text:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:核对时相符")?;
+    app.wait_for("text:/.*核对时相符/")?;
     Ok(())
 }

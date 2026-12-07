@@ -381,7 +381,7 @@ editor.
 `portfolio-history` requires the independent default-off
 `read-portfolio-history` grant and `inputs.portfolio_history_days` (1–366
 inclusive calendar days); widening the declaration requires fresh approval.
-An individual query is at most 90 days within that window, intersected with
+An individual query is at most 366 days within that window, intersected with
 Review dates. Its typed response returns every requested date with
 `basis: "estimated"`, `currency: "CNY"`, `net_minor` as an exact integer
 string on complete valuations and null on `missing-fx` or `unavailable` days.

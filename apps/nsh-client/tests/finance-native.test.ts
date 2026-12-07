@@ -40,12 +40,12 @@ test("V5 native record and asset details", async () => {
     await app.waitFor("text:持仓");
     await app.scroll("text:净资产", 360);
     await app.press("text:Wallet");
-    await app.waitFor("text:账户详情");
+    await app.waitFor("id:native-assets-account");
     await app.screenshot(`.nsh/v5-account-${colorScheme}.png`);
     await app.press("label:Back");
     await app.waitFor("text:持仓");
     await app.press("text:CSI 300 ETF");
-    await app.waitFor("text:持仓详情");
+    await app.waitFor("id:native-assets-holding");
     await app.screenshot(`.nsh/v5-holding-${colorScheme}.png`);
   }
 });

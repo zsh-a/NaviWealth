@@ -16,7 +16,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 fn holding(app: &mut Headless, name: &str) -> Result<(), String> {
     app.wait_until(name, GONE, |screen| screen.enabled(name).unwrap_or(false))?;
     tab::press(app, "pane-assets", name)?;
-    app.wait_for("text:持仓详情")
+    app.wait_for("id:native-assets-holding")
 }
 
 #[test]
@@ -394,7 +394,9 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
         80 * holdings::SCALE
     );
     app.press_ready("Undo")?;
-    app.wait_for("text:/^卖出 · /")?;
+    app.wait_for("id:extension-action-holding-trade-0 >> text:卖出")?;
+    app.wait_for("id:extension-action-holding-trade-0 >> text:CNY +200.00")?;
+    app.wait_for("id:extension-action-holding-trade-1 >> text:CNY −320.00")?;
     assert_eq!(
         store::load(&db)
             .unwrap()

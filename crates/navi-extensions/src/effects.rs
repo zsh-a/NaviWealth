@@ -691,6 +691,7 @@ pub enum AssetTool {
     ClosedHoldings,
     PricesAndRates,
     AssetHistory,
+    AssetHistoryAll,
     AssetSnapshots,
 }
 
@@ -1222,11 +1223,11 @@ impl Query {
                 || to > last
                 || from > to
                 || from
-                    .checked_add(Span::new().days(89))
+                    .checked_add(Span::new().days(365))
                     .is_ok_and(|cap| to > cap)
             {
                 return Err(
-                    "portfolio history exceeds authorized dates or 90 inclusive days".into(),
+                    "portfolio history exceeds authorized dates or 366 inclusive days".into(),
                 );
             }
         }
@@ -2722,7 +2723,8 @@ mod tests {
             .kind(),
             QueryKind::PortfolioHistory
         );
-        // 100 inclusive authorized days end on 2026-12-06; 90 is the per-request cap.
+        // 100 inclusive authorized days end on 2026-12-06. A request may use the full
+        // granted window, not just the old 90-day request cap.
         assert!(
             query("2026-08-29", "2026-08-29")
                 .check_context(&manifest, &manifest.permissions, &inputs, None)
@@ -2730,7 +2732,6 @@ mod tests {
         );
         for (from, to) in [
             ("2026-08-28", "2026-08-28"),
-            ("2026-09-07", "2026-12-06"), // 91 days
             ("2026-12-07", "2026-12-07"),
             ("2026-12-06", "2026-12-05"),
             ("2026-12-1", "2026-12-06"),
@@ -2742,7 +2743,7 @@ mod tests {
             );
         }
         assert!(
-            query("2026-09-08", "2026-12-06")
+            query("2026-08-29", "2026-12-06")
                 .check_context(
                     &manifest,
                     &[Permission::ReadPortfolioHistory],
@@ -2750,6 +2751,17 @@ mod tests {
                     None
                 )
                 .is_ok()
+        );
+        manifest.inputs.portfolio_history_days = Some(366);
+        assert!(
+            query("2025-12-06", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_ok()
+        );
+        assert!(
+            query("2025-12-05", "2026-12-06")
+                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .is_err()
         );
         assert!(
             query("2026-12-06", "2026-12-06")
@@ -2842,6 +2854,7 @@ mod tests {
             "closed-holdings",
             "prices-and-rates",
             "asset-history",
+            "asset-history-all",
             "asset-snapshots",
         ] {
             let effect = parse(tool, &manifest.permissions).unwrap();

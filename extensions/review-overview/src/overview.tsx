@@ -170,10 +170,10 @@ function Topics(props: { summary: NaviExtension.ReviewSummary; open: (route: str
   }
   return rows.length ? (
     <View style={{ marginHorizontal: -20 }}>
-      <Surface kind="content" padding={20} gap={0} radius={30}>
+      <Surface kind="content" padding={16} gap={0} radius={26}>
         {rows.map((row, index) => (
           <View
-            style={{ borderTopWidth: index ? 0.5 : 0, borderColor: p().line, paddingVertical: 4 }}
+            style={{ borderTopWidth: index ? 0.5 : 0, borderColor: p().line, paddingVertical: 2 }}
           >
             <Row
               title={row.title}

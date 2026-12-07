@@ -6,7 +6,6 @@ import {
   ActionButton,
   ActionRow,
   Caption,
-  Facts,
   Glass,
   MoneyMetric,
   Row,
@@ -20,26 +19,6 @@ import { Comparison, HistoryOverview, type HistoryPeriod, type HistoryPoint } fr
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
 type Portfolio = NaviExtension.PortfolioSummary;
-
-function source(value: string | null): string {
-  if (!value) {
-    return "";
-  }
-  const chars = Array.from(value);
-  const label = chars.length > 30 ? `${chars.slice(0, 30).join("")}…` : value;
-  return ` · ${label}`;
-}
-
-function fxLine(row: {
-  currency: string;
-  fx_day: string | null;
-  fx_source: string | null;
-}): string {
-  if (row.currency === "CNY") {
-    return "";
-  }
-  return row.fx_day ? ` · 汇率 ${row.fx_day}${source(row.fx_source)}` : " · 缺少汇率";
-}
 
 export function ToolButton(props: { tool: NaviExtension.AssetTool; label: string }): JSX.Element {
   return () => {
@@ -204,15 +183,30 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
     const { data } = props;
     const { minor, unavailable_count: unavailable } = data.unrealized;
     return (
-      <Stack>
-        <Facts
-          items={[
-            {
-              title: unavailable > 0 ? "已知未实现盈亏" : "未实现盈亏",
-              value: minor === null ? "—" : signedNativeAmount(minor, "CNY"),
-            },
-          ]}
-        />
+      <Stack gap={4}>
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+            flexWrap: "wrap",
+            gap: 4,
+          }}
+        >
+          <Caption text={unavailable > 0 ? "已知未实现盈亏" : "未实现盈亏"} />
+          <DesignText
+            variant="callout"
+            tone={
+              minor && BigInt(minor) > 0n
+                ? "positive"
+                : minor && BigInt(minor) < 0n
+                  ? "danger"
+                  : "muted"
+            }
+          >
+            {minor === null ? "—" : signedNativeAmount(minor, "CNY")}
+          </DesignText>
+        </View>
         {unavailable > 0 && (
           <Caption text={`${unavailable} 个持仓缺少可用报价或汇率，未计入盈亏。`} />
         )}
@@ -264,7 +258,13 @@ function Pager(props: {
 function AccountRow(props: { row: Account; index: number }): JSX.Element {
   return () => {
     const { row, index } = props;
-    const details = `${row.archived ? "已归档 · " : ""}${row.checked_day ? `核对 ${row.checked_day}` : "未核对"}${fxLine(row)}`;
+    const details = [
+      row.archived ? "已归档" : "",
+      row.checked_day ? "" : "未核对",
+      row.currency !== "CNY" && !row.fx_day ? "缺少汇率" : row.currency,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <ActionRow
         label={row.name}
@@ -287,16 +287,16 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
     const { row, index } = props;
     const basis =
       row.basis === "quote"
-        ? `报价 ${row.quote_day}${source(row.quote_source)}`
-        : "成本估值 · 暂无报价";
+        ? `${row.quote_source === "manual" ? "手动 · " : ""}${row.quote_day}`
+        : "成本估值";
     const gain =
       row.unrealized_minor === null
         ? "未实现盈亏 —"
-        : `未实现盈亏 ${signedNativeAmount(row.unrealized_minor, row.currency)}`;
+        : `${signedNativeAmount(row.unrealized_minor, row.currency)}`;
     return (
       <ActionRow
         label={row.name}
-        subtitle={`${basis}${fxLine(row)} · ${gain}`}
+        subtitle={`${basis}${row.currency !== "CNY" && !row.fx_day ? " · 缺少汇率" : ""} · ${gain}`}
         value={formatNativeAmount(row.value_minor, row.currency)}
         icon="chart"
         action={`holding-${index}`}
@@ -333,7 +333,7 @@ export function PortfolioPage(props: {
         {() => <AllocationOverview allocation={data.allocation} dimension={dimension()} />}
         <PortfolioBalance data={data} />
         <View style={{ marginHorizontal: -20 }}>
-          <Glass padding={20} radius={32} gap={18}>
+          <Glass padding={20} radius={28} gap={14}>
             <Stack gap={6}>
               <GroupHeader title="账户" count={data.accounts.total} value={data.cash_subtotal} />
               {data.accounts.total === 0 ? (
@@ -361,9 +361,6 @@ export function PortfolioPage(props: {
                   <Pager page={data.holdings} kind="holdings" />,
                 ]
               )}
-              {data.holdings.total > 0 && (
-                <Caption text="没有报价的持仓按成本估值，明细标明估值依据。" />
-              )}
             </Stack>
             <View style={{ height: 0.5, backgroundColor: p().line }} />
             <Stack gap={6}>
@@ -379,7 +376,7 @@ export function PortfolioPage(props: {
             </Stack>
           </Glass>
         </View>
-        <Section title="资产维护">
+        <Section>
           {data.archived_account_count > 0 && (
             <ToolButton
               tool="archived-accounts"
