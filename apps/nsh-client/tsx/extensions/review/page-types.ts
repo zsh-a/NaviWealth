@@ -1,0 +1,16 @@
+import type { JSX } from "nsh/types";
+import type { Selection } from "./selection";
+
+export const ID = "review-overview";
+export type Action = (command: NaviExtension.Command) => void;
+export type PageProps = {
+  scope: NaviExtension.Scope;
+  active?: boolean;
+  selection: Selection;
+  run: Action;
+  contributions?: (selection: Selection) => JSX.Element;
+};
+
+export function openPage(run: Action, route: string, selection: Selection, params = {}) {
+  run({ type: "open-page", route, params: { ...selection, ...params } });
+}

@@ -438,6 +438,7 @@ fn request(slot: Slot, scope: Scope, only: Option<&str>, mount: Option<MountedSl
     for ext in installed() {
         if !ext.enabled
             || !ext.ready
+            || ext.is_native_module()
             || !ext.manifest().slots.contains(&slot)
             || only.is_some_and(|id| id != ext.manifest().id)
         {

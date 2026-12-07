@@ -1,6 +1,6 @@
 # Extension-first Architecture
 
-Status: active target architecture, authorized 2026-12-06.
+Status: active target architecture, revised 2026-12-07.
 
 ## Document Contract
 
@@ -23,12 +23,49 @@ direction decision, not a claim that every proposed capability ships today.
 
 ## Decision
 
-NaviWealth will implement most user-facing features as TypeScript extensions
-running in the app's existing bounded QuickJS runtime. First-party bundled
-features, owner-installed packages and AI-authored packages use the same SDK,
-capability checks and native renderer. Adding a product feature should normally
-mean authoring or revising an extension, without requiring a new APK once the
-necessary host capabilities exist.
+NaviWealth will implement user-facing extension pages as native NSH TypeScript
+components running in the application's existing QuickJS host. The owner
+authorized replacing the previous invocation-based JSON view protocol without
+requiring a compatibility layer or separate extension VM. Native modules
+expose typed business services; NSH owns component state, layout and rendering.
+Adding a feature should normally mean authoring or revising a native module.
+
+### Native TSX transition
+
+The built-in Today, Records, Assets and Review pages and the three independent
+asset features now mount NSH TSX components in the mixed application. The
+application's page registry lives in
+[`apps/nsh-client/tsx/extensions/Pages.tsx`](../../apps/nsh-client/tsx/extensions/Pages.tsx).
+The Rust shell owns the tab and navigation frames, including a retained native
+slot for each extension detail frame. The direct
+[`NativePages` module](../../apps/nsh-client/src/data/extensions/native_pages.rs)
+exposes the existing typed domain queries and commands. Page hooks keep source
+revision subscriptions and bounded query results; an independent change such
+as a chart period does not require another whole-page invocation. Financial
+valuation and attribution queries run in a background worker.
+
+The following sections describe the remaining API 2 capability contracts until
+they have been migrated. They are not a second target UI architecture. The
+installed package manager, independent contribution hooks and non-page
+packages still use that runtime; it cannot be removed while they are the only
+implementations of those capabilities.
+
+Independently installed pages now use NWX format 2. The
+[native module builder](../../tool/build-native-extension.mjs) compiles a
+named `Page` export as a standalone NSH ES module, without app bootstrap.
+At navigation time the host stages the exact enabled package revision;
+the [pinned NSH engine patch](../../third_party/nsh-engine/VENDORED.md)
+supplies it to the existing split-module importer. The engine resolves the
+same native components and business services as the bundled app. Module
+identity changes on package revision or permission changes; the renderer
+remounts the new module rather than reusing an old namespace. Package review
+validates metadata without executing the module, and owner consent is
+required before import. Native modules share the app's runtime and are
+trusted code; business writes still use native confirmed workflows.
+
+The remaining migration is to publish the seven bundled page providers in
+format 2, move independent contributions and non-page handlers onto the
+native runtime, and remove the previous JSON view/handler implementation.
 
 The Rust application is a small, reliable shell and a provider of native
 services. The financial ledger, holdings, valuation, nutrition and health

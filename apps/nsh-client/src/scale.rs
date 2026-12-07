@@ -130,6 +130,11 @@ impl Scale {
             "onAction": hex(color::ON_ACTION),
             "positive": hex(color::POSITIVE),
             "scrim": hex(color::SCRIM),
+            "glassTop": hex(color::GLASS_1_TOP),
+            "glassBottom": hex(color::GLASS_1_BOTTOM),
+            "glassRim": hex(color::GLASS_RIM),
+            "timelineTop": hex(color::TIMELINE_TOP),
+            "timelineBottom": hex(color::TIMELINE_BOTTOM),
             "sheetRadius": radius::SHEET
         })
     }

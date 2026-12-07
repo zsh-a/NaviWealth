@@ -1153,7 +1153,7 @@ mod enabled {
             view().gap_4().child(error_line(ui.error)).child(dynamic(move || {
                 if let Some(p) = ui.prepared.get() { return install_review(p, ui, None); }
                 view().gap_4()
-                    .child(note(copy("Extensions run in a sandbox on this phone. They only get the data you grant and cannot change core records directly.", "扩展在本机沙箱中运行，只能获取你授权的数据，不能直接修改核心记录。")))
+                    .child(note(copy("Native extensions share the application's runtime; install only code you trust. Review each package's declared access before enabling it.", "原生扩展与应用共用运行时，请只安装你信任的代码。启用前请检查扩展声明的权限。")))
                     .child(management(ui.busy, ui.error))
                     .child(view().gap_2().child(each(
                         extensions::recoverable_packages,
@@ -1625,7 +1625,9 @@ mod enabled {
         let cancel_proposal = proposal.is_some();
         view().gap_4()
             .child(detail_kit::identity(Icon::Chip, manifest.name.clone(), subtitle))
-            .child(note(if mode == ReviewMode::Install {
+            .child(note(if package.is_native_module() {
+                copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")
+            } else if mode == ReviewMode::Install {
                 copy("Package code is untrusted. Install only if you approve its code and choose its access. The checked preview uses sample data, never your records.", "扩展代码按不可信处理。请确认代码并选择允许的权限后再安装。检查使用包内示例数据，并未读取你的记录。")
             } else {
                 copy("The candidate was checked only on sample data. Your current version, storage and records stay unchanged until you confirm. Revoked permissions stay off; new ones are optional.", "候选版本只使用示例数据检查。确认前当前版本、存储和记录不会更改。已撤销的权限继续关闭；新权限由你选择。")
@@ -1640,7 +1642,7 @@ mod enabled {
             }))
             .child(permission_body)
             .child(pair_body)
-            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), copy("Passed", "通过").into())]))
+            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (if package.is_native_module() { copy("Package manifest", "扩展清单") } else { copy("Contract check", "契约检查") }.into(), copy("Passed", "通过").into())]))
             .children((!preview_views.is_empty() || !preview_suggestions.is_empty() || !import_previews.is_empty() || !action_previews.is_empty()).then(|| detail_kit::group(copy("Preview · sample data", "预览 · 示例数据"), view().gap_3().children(preview_views.iter().map(crate::ui::ext_view::render)).children(preview_suggestions.into_iter().map(|item|view().gap_1().child(text(item.title).typo(Type::Body).text_color(color::INK)).child(text(item.subtitle).typo(Type::Subhead).text_color(color::MUTED)))).children(import_previews.into_iter().chain(action_previews).map(|sample|text(sample).typo(Type::Subhead).text_color(color::BODY))))))
             .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
             .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::BODY)).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::BODY))))
@@ -1765,7 +1767,7 @@ mod enabled {
                     .collect::<Vec<_>>();
                 view().children((!rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), rows)))
             }))
-            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Contract check", "契约检查").into(), if ext.check_failed { copy("Failed", "未通过").into() } else if ext.ready { copy("Passed", "通过").into() } else { copy("Checked on enabling", "启用时检查").into() })]))
+            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (if ext.is_native_module() { copy("Package manifest", "扩展清单") } else { copy("Contract check", "契约检查") }.into(), if ext.check_failed { copy("Failed", "未通过").into() } else if ext.ready { copy("Passed", "通过").into() } else { copy("Checked on enabling", "启用时检查").into() })]))
             .children((!manifest.slots.is_empty() || manifest.importer.is_some() || manifest.import_committed || !manifest.subscriptions.is_empty() || !manifest.services.is_empty() || manifest.statement_enricher || !manifest.tools.is_empty()).then(|| detail_kit::facts(copy("Budget", "预算"), vec![(copy("Time per call", "单次运行时间").into(), format!("{} ms", limits.run_budget.as_millis())), (copy("Memory", "内存").into(), format!("{} MB", limits.memory_bytes / (1024 * 1024)))])))
             .children(manifest.slots.contains(&Slot::Settings).then(||crate::ui::ext_view::mounted_slot(Slot::Settings,||navi_extensions::Scope::Settings,Some(id.clone()))))
             .child(dynamic(move || version_history(version_id.clone(), ui)))
@@ -1964,7 +1966,7 @@ mod enabled {
                     if let Some(review) = ui.prepared.get() {
                         install_review(review, ui, target.clone())
                     } else if ui.busy.get() {
-                        text(copy("Checking sample contracts…", "正在检查示例契约…"))
+                        text(copy("Checking extension…", "正在检查扩展…"))
                             .typo(Type::Body)
                             .text_color(color::MUTED)
                             .into_element()
@@ -1974,20 +1976,37 @@ mod enabled {
                 })),
         )
     }
-    pub fn content_page(id: String) -> NavPage {
-        content_page_for(id, navi_extensions::Scope::Page)
+    pub fn content_page(id: String, slot: Option<nsh_core::element::Slot>) -> NavPage {
+        content_page_for(id, navi_extensions::Scope::Page, slot)
     }
 
     pub fn feature_page(
         id: String,
         route: String,
         params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
+        slot: Option<nsh_core::element::Slot>,
     ) -> NavPage {
-        content_page_for(id, navi_extensions::Scope::Feature { route, params })
+        content_page_for(id, navi_extensions::Scope::Feature { route, params }, slot)
     }
 
-    fn content_page_for(id: String, scope: navi_extensions::Scope) -> NavPage {
+    fn content_page_for(
+        id: String,
+        scope: navi_extensions::Scope,
+        slot: Option<nsh_core::element::Slot>,
+    ) -> NavPage {
         use navi_extensions::Scope;
+        let content = if let Some(slot) = slot {
+            slot.element().into_element()
+        } else {
+            crate::ui::ext_view::mounted_slot(
+                Slot::ExtensionPage,
+                {
+                    let scope = scope.clone();
+                    move || scope.clone()
+                },
+                Some(id.clone()),
+            )
+        };
         let title_id = id.clone();
         let title_scope = scope.clone();
         let status_id = id.clone();
@@ -2034,11 +2053,7 @@ mod enabled {
                         .map(IntoElement::into_element)
                         .unwrap_or_else(|| view().into_element())
                 }))
-                .child(crate::ui::ext_view::mounted_slot(
-                    Slot::ExtensionPage,
-                    move || scope.clone(),
-                    Some(id),
-                )),
+                .child(content),
         )
     }
     pub fn detail_page(id: String) -> NavPage {

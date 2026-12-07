@@ -1,0 +1,10 @@
+{
+  "id": "native-page-fixture",
+  "name": "Native page fixture",
+  "version": "1.0.0",
+  "api": "2",
+  "slots": ["extension-page"],
+  "page_tab": "today",
+  "permissions": ["read-today"],
+  "routes": [{ "id": "detail", "title": "Native detail", "params": {} }]
+}

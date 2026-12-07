@@ -1,0 +1,629 @@
+//! Direct domain service boundary for pages mounted in the NSH application
+//! runtime. No view serialization, invocation ticket or secondary JS engine
+//! is involved in these calls.
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
+
+use navi_extensions::{Command, Inputs, PageTab, Permission, Query, Scope, Slot};
+use nsh_core::prelude::*;
+use serde_json::{Value, json};
+
+use super::{Extension, effects, providers};
+use crate::{
+    data::{
+        body_metrics, capture, clock, ext_inputs, finance, garmin, history, market, meals, notes,
+        review_reading, settings, statement_import, valuation, weights,
+    },
+    nav::{self, Route},
+};
+
+/// Native services used by NSH TypeScript feature components.
+#[module]
+pub struct NativePages;
+
+struct PendingRevision {
+    key: String,
+    package: Rc<navi_extensions::Package>,
+}
+
+// One source table per NSH engine. Module code is staged only by a request
+// for an approved installed revision, then consumed by the real ES loader.
+#[derive(Clone, Default)]
+struct PendingModules(Rc<RefCell<HashMap<String, PendingRevision>>>);
+
+pub(crate) fn register_module_source() {
+    let pending = global::<PendingModules>().get_untracked().0;
+    nsh_engine::module_source::register(move |chunk| {
+        if !chunk.starts_with("navi-extension-") {
+            return None;
+        }
+        let mut sources = pending.borrow_mut();
+        let owner = sources
+            .iter()
+            .find(|(_, revision)| revision.key == chunk)
+            .map(|(id, _)| id.clone());
+        Some(
+            owner
+                .and_then(|id| sources.remove(&id))
+                .map(|revision| revision.package.script.clone())
+                .ok_or_else(|| "extension module revision is no longer available".into()),
+        )
+    });
+}
+
+pub(super) fn forget_pending(id: &str) {
+    global::<PendingModules>().with_untracked(|pending| pending.0.borrow_mut().remove(id));
+}
+
+pub(super) fn clear_pending() {
+    global::<PendingModules>().with_untracked(|pending| pending.0.borrow_mut().clear());
+}
+
+fn module_key(owner: &Extension) -> Option<String> {
+    if !owner.is_native_module() {
+        return None;
+    }
+    let id = &owner.manifest().id;
+    let (epoch, generation) = super::revision(id);
+    Some(format!("navi-extension-{id}-{epoch}-{generation}.js"))
+}
+
+fn page_ref(id: &str) -> Option<Value> {
+    let owner = super::get(id)?;
+    (owner.enabled && owner.ready && owner.uses_native_page()).then(|| {
+        json!({
+            "extension": id,
+            "module": module_key(&owner),
+        })
+    })
+}
+
+fn parse<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
+    serde_json::from_value(value).map_err(|error| error.to_string())
+}
+
+fn page_extension(id: &str, scope: &Scope) -> Result<Extension, String> {
+    let extension = super::get(id)
+        .filter(|extension| extension.enabled && extension.ready && extension.uses_native_page())
+        .ok_or("extension page is unavailable")?;
+    let manifest = extension.manifest();
+    let allowed = match scope {
+        Scope::Tab { tab } => {
+            manifest.page_tab == Some(*tab)
+                && providers::available(providers::ProviderKey::tab(*tab)).as_deref() == Some(id)
+        }
+        Scope::Feature { route, params } => manifest.route(route, params).is_ok(),
+        Scope::Page => true,
+        _ => false,
+    };
+    if !allowed || !manifest.slots.contains(&Slot::ExtensionPage) {
+        return Err("extension page scope is unavailable".into());
+    }
+    Ok(extension)
+}
+
+fn active(id: &str, scope: &Scope) -> bool {
+    match scope {
+        Scope::Tab { tab } => providers::active(*tab, id),
+        Scope::Page => {
+            matches!(nav::open().last(), Some(Route::ExtensionPage(current)) if current == id)
+        }
+        Scope::Feature { route, params } => {
+            matches!(nav::open().last(), Some(Route::ExtensionFeature { extension, route: current, params: current_params }) if extension == id && current == route && current_params == params)
+                && nav::extension_feature_available(id, route, params)
+        }
+        _ => false,
+    }
+}
+
+fn request_inputs(scope: Scope) -> Inputs {
+    Inputs {
+        today: clock::today().to_string(),
+        scope,
+        ..Default::default()
+    }
+}
+
+fn private_database(
+    extension: &Extension,
+) -> Result<Option<navi_extensions::PrivateDatabase>, String> {
+    let manifest = extension.manifest();
+    manifest
+        .private_data
+        .as_ref()
+        .map(|schema| super::private_data::load(&manifest.id, schema))
+        .transpose()
+}
+
+async fn query_data(id: &str, scope: Scope, query: Query) -> Result<Value, String> {
+    let extension = page_extension(id, &scope)?;
+    let revision = super::revision(id);
+    let manifest = extension.manifest();
+    let mut inputs = request_inputs(scope.clone());
+    // Only the health-series query needs the old passive-input projection.
+    // All other queries consume their own native domain snapshots directly.
+    if matches!(query, Query::Health { .. }) {
+        inputs = ext_inputs::build(manifest, &extension.granted, scope.clone());
+    }
+    query.check_context(manifest, &extension.granted, &inputs)?;
+    if matches!(query, Query::ServiceCall { .. }) {
+        return Err("extension services need a native provider".into());
+    }
+    if super::pairs::snapshot(manifest, &scope).is_none() {
+        return Err("extension dependencies are unavailable".into());
+    }
+    let private = if matches!(query, Query::PrivateRows { .. }) {
+        private_database(&extension)?
+    } else {
+        None
+    };
+    let result = effects::native_query(&query, manifest, &inputs, private.as_ref()).await?;
+    // Only the page declaration/grant generation is relevant across a native
+    // await. Data updates are observed by the caller's own query accessor.
+    if super::revision(id) != revision || page_extension(id, &scope).is_err() {
+        return Err("extension changed while the query was running".into());
+    }
+    Ok(result)
+}
+
+fn observe_data(extension: &Extension) {
+    let granted = &extension.granted;
+    let manifest = extension.manifest();
+    let can = |permission| granted.contains(&permission);
+    let record = can(Permission::ReadRecords);
+    let today = can(Permission::ReadToday);
+    let review = can(Permission::ReadReview);
+    let portfolio = can(Permission::ReadPortfolio)
+        || can(Permission::ReadPortfolioHistory)
+        || can(Permission::ReadAssetHistory)
+        || can(Permission::ReadValuationRecords)
+        || can(Permission::ReadValuationSnapshots);
+    let health = can(Permission::ReadHealthSeries);
+    clock::today();
+    crate::i18n::s();
+    if portfolio || review || record || today || can(Permission::ReadFinance) {
+        finance::transactions_snapshot();
+    }
+    if portfolio || review || record {
+        finance::holdings_snapshot();
+    }
+    if portfolio || review {
+        finance::rates_snapshot();
+    }
+    if portfolio {
+        finance::accounts_snapshot();
+        finance::archived_accounts();
+        finance::checks_snapshot();
+        finance::purposes_snapshot();
+        market::price_provenance_revision();
+        effects::portfolio_quote_refresh();
+        valuation::revision();
+        history::revision();
+    }
+    if today || review || record || health {
+        meals::observe_changes();
+        weights::observe_changes();
+        garmin::connected();
+    }
+    if today || review || health {
+        body_metrics::observe_changes();
+        settings::goal();
+    }
+    if today || record {
+        capture::observe_changes();
+        statement_import::generation();
+    }
+    if today {
+        crate::scale::launch_action();
+    }
+    if review || record || manifest.inputs.events_days.is_some() {
+        super::events::observe_changes();
+    }
+    if review {
+        notes::observe_changes();
+    }
+    if today || review {
+        review_reading::observe_changes();
+    }
+    if manifest.private_data.is_some() || !manifest.dependencies.is_empty() {
+        global::<super::Activity>().with(|_| ());
+    }
+}
+
+thread_local! {
+    // Tokens must also differ between separately mounted readers. A cache
+    // entry left by a disposed page cannot be mistaken for its replacement.
+    static DATA_GENERATION: Cell<u64> = const { Cell::new(0) };
+}
+
+#[derive(Clone, Default)]
+struct RevisionMemos(HashMap<(String, Option<PageTab>), Memo<String>>);
+
+fn data_revision(extension: String, scope: Scope) -> Memo<String> {
+    // All feature routes of one package consume the same domain sources;
+    // route parameters remain in the actual query cache key. This keeps
+    // retained accessors bounded by package count, not record/page history.
+    let tab = match scope {
+        Scope::Tab { tab } => Some(tab),
+        _ => None,
+    };
+    let key = (extension.clone(), tab);
+    let cache = global::<RevisionMemos>();
+    if let Some(value) = cache.with_untracked(|cache| cache.0.get(&key).copied()) {
+        return value;
+    }
+    let revision = Owner::detached().run(|| {
+        let owner = computed(move || super::get(&extension));
+        let selected = computed(move || {
+            tab.and_then(|tab| providers::available(providers::ProviderKey::tab(tab)))
+        });
+        let review_facts = computed(super::reading_fact_state);
+        let event_providers = computed(|| {
+            super::installed()
+                .into_iter()
+                .filter(|owner| {
+                    !owner.manifest().record_kinds.is_empty()
+                        || owner.manifest().owner_defined_kinds
+                })
+                .collect::<Vec<_>>()
+        });
+        computed(move || {
+            selected.get();
+            if let Some(owner) = owner.get() {
+                observe_data(&owner);
+                if owner.granted.contains(&Permission::ReadReview) {
+                    review_facts.get();
+                }
+                if owner.granted.iter().any(|grant| {
+                    matches!(
+                        grant,
+                        Permission::ReadRecords | Permission::ReadReview | Permission::ReadToday
+                    )
+                }) {
+                    event_providers.get();
+                }
+            }
+            // Allocate a new token only when these tracked dependencies
+            // invalidate this memo. Other page scopes do not subscribe to
+            // this counter, so unrelated edits keep their cached results.
+            DATA_GENERATION.with(|generation| {
+                let next = generation.get().wrapping_add(1);
+                generation.set(next);
+                next.to_string()
+            })
+        })
+    });
+    cache.update(|cache| {
+        cache.0.insert(key, revision);
+    });
+    revision
+}
+
+#[module]
+impl NativePages {
+    /// Stages the installed immutable module revision for NSH's chunk loader.
+    /// The application calls this before importing the given chunk name.
+    pub fn stage_module(
+        extension: String,
+        scope: Value,
+        module: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<(), String> {
+        let scope: Scope = parse(scope)?;
+        let owner = page_extension(&extension, &scope)?;
+        if module_key(&owner).as_deref() != Some(&module) {
+            return Err("extension module revision changed".into());
+        }
+        global::<PendingModules>().with_untracked(|pending| {
+            pending.0.borrow_mut().insert(
+                extension,
+                PendingRevision {
+                    key: module,
+                    package: owner.package,
+                },
+            );
+        });
+        Ok(())
+    }
+
+    /// A native read-only domain request. Returns the declared query result.
+    pub async fn query(extension: String, scope: Value, query: Value) -> Result<Value, String> {
+        query_data(&extension, parse(scope)?, parse(query)?).await
+    }
+
+    /// A native UI action. Business operations still enter ordinary native
+    /// confirmation workflows rather than committing core records directly.
+    pub fn command(
+        extension: String,
+        scope: Value,
+        command: Value,
+        _cx: &mut ModuleCx,
+    ) -> Result<(), String> {
+        let scope: Scope = parse(scope)?;
+        let command: Command = parse(command)?;
+        let owner = page_extension(&extension, &scope)?;
+        if !active(&extension, &scope) || crate::pages::record_actions::overlay_open() {
+            return Err("extension page is no longer the active page".into());
+        }
+        let inputs = request_inputs(scope.clone());
+        command.check_context(owner.manifest(), &owner.granted, &inputs)?;
+        let private = if matches!(command, Command::PrivateTransaction { .. }) {
+            private_database(&owner)?
+        } else {
+            None
+        };
+        let revision = super::revision(&extension);
+        let guard_id = extension.clone();
+        let guard_scope = scope.clone();
+        effects::command(&extension, &command, private.as_ref(), &scope, move || {
+            super::revision(&guard_id) == revision && active(&guard_id, &guard_scope)
+        })?;
+        super::audit(&extension, "action-ran");
+        Ok(())
+    }
+
+    /// Tracked committed-data generation; subscribing is cheap regardless
+    /// of the number of ledger rows, meals, or saved observations.
+    pub fn revision(
+        extension: String,
+        scope: Value,
+        _cx: &mut ModuleCx,
+    ) -> Result<Memo<String>, String> {
+        Ok(data_revision(extension, parse(scope)?))
+    }
+
+    /// The same civil day used by the native financial and health services.
+    pub fn today(_cx: &mut ModuleCx) -> String {
+        clock::today().to_string()
+    }
+
+    /// Native shell navigation and provider availability, observed by TSX.
+    pub fn navigation(_cx: &mut ModuleCx) -> Memo<Value> {
+        computed(move || {
+            use providers::ProviderKey as Key;
+            let routes = nav::open();
+            let native_provider = |key| providers::available(key).and_then(|id| page_ref(&id));
+            let project = |route: &Route| match route {
+                Route::ExtensionPage(extension) => Some(
+                    json!({"extension": extension, "scope": Scope::Page, "page": page_ref(extension)}),
+                ),
+                Route::ExtensionFeature {
+                    extension,
+                    route,
+                    params,
+                } => Some(json!({
+                    "extension": extension,
+                    "page": page_ref(extension),
+                    "scope": Scope::Feature { route: route.clone(), params: params.clone() },
+                })),
+                _ => None,
+            };
+            let feature = routes.last().and_then(project);
+            let features = routes.iter().filter_map(project).collect::<Vec<_>>();
+            json!({
+                "tab": providers::from_tab(nav::tab()),
+                "home": routes.is_empty(),
+                "providers": {
+                    "today": native_provider(Key::Today),
+                    "records": native_provider(Key::Records),
+                    "assets": native_provider(Key::Assets),
+                    "review": native_provider(Key::Review),
+                },
+                "feature": feature,
+                "features": features,
+            })
+        })
+    }
+
+    /// Opens the native Settings surface.
+    pub fn settings(_cx: &mut ModuleCx) {
+        nav::push(Route::Settings);
+    }
+
+    /// Pops the current native navigation frame.
+    pub fn back(_cx: &mut ModuleCx) {
+        nav::pop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use navi_extensions::{PageTab, ReviewCurrency, ReviewPeriod, ReviewSelection};
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    #[component]
+    fn Probe() -> impl IntoElement {
+        use crate::data::{db, tasks};
+        db::open().unwrap();
+        tasks::mark_root();
+        finance::load().unwrap();
+        let installed = crate::data::extensions::stored().unwrap();
+        crate::data::extensions::registry().set(crate::data::extensions::Registry(installed));
+        crate::data::extensions::registry().update(|registry| {
+            for owner in &mut registry.0 {
+                owner.ready = true;
+            }
+        });
+        let cash = navi_finance::account::Account::parse("资产:现金").unwrap();
+        let food = navi_finance::account::Account::parse("支出:餐饮").unwrap();
+        let today = clock::today();
+        let review = Scope::Tab {
+            tab: PageTab::Review,
+        };
+        let revision = data_revision("review-overview".into(), review.clone());
+        let before = revision.get();
+        let same_subscription = data_revision("review-overview".into(), review.clone());
+        assert_eq!(
+            same_subscription.get(),
+            before,
+            "remount must reuse the cached data generation"
+        );
+        let assets = Scope::Tab {
+            tab: PageTab::Assets,
+        };
+        let assets_revision = data_revision("asset-overview".into(), assets);
+        let assets_before = assets_revision.get();
+        assert!(weights::set(today, 72.0));
+        assert!(notes::set(today, "Selected note"));
+        assert_ne!(
+            before,
+            revision.get(),
+            "a confirmed edit invalidates the native data accessor"
+        );
+        assert_eq!(
+            assets_revision.get(),
+            assets_before,
+            "body and note edits must not invalidate the asset data cache"
+        );
+        let before = revision.get();
+        assert!(weights::set(today, 71.0));
+        assert_ne!(
+            before,
+            revision.get(),
+            "same row count must still invalidate native data"
+        );
+        finance::save(
+            navi_finance::journal::spend(
+                navi_finance::journal::Entry {
+                    id: "selected-expense".into(),
+                    at: today.0.at(12, 0, 0, 0),
+                    payee: "Fixture".into(),
+                    note: String::new(),
+                    source: navi_finance::journal::Source::Manual,
+                },
+                &cash,
+                &food,
+                12_345,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let status = signal("Checking native page queries");
+        tasks::spawn_app(async move {
+            let review_owner = page_extension("review-overview", &review).unwrap();
+            let manifest = review_owner.manifest();
+            let full = effects::review_snapshot(manifest).unwrap();
+            let inputs = request_inputs(review.clone());
+            for (period, back) in [
+                (ReviewPeriod::Month, 0),
+                (ReviewPeriod::Week, 0),
+                (ReviewPeriod::Month, 1),
+            ] {
+                let selection = ReviewSelection {
+                    period,
+                    back,
+                    currency: ReviewCurrency::Cny,
+                };
+                for query in [
+                    Query::ReviewSummary { selection },
+                    Query::ReviewBodyDetail {
+                        selection,
+                        days: 90,
+                    },
+                ] {
+                    let expected = effects::query(
+                        &query,
+                        manifest,
+                        &inputs,
+                        None,
+                        &[],
+                        &[],
+                        effects::QuerySnapshots {
+                            review: Some(&full),
+                            records: None,
+                            today: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                    let actual = query_data("review-overview", review.clone(), query)
+                        .await
+                        .unwrap();
+                    assert_eq!(
+                        actual, expected,
+                        "selected native Review query must retain domain values"
+                    );
+                }
+            }
+            let assets = Scope::Tab {
+                tab: PageTab::Assets,
+            };
+            let asset_owner = page_extension("asset-overview", &assets).unwrap();
+            let page = navi_extensions::PageRequest {
+                offset: 0,
+                limit: 8,
+            };
+            for query in [
+                Query::PortfolioHistory {
+                    from: today.plus_days(-30).to_string(),
+                    to: today.to_string(),
+                },
+                Query::Portfolio {
+                    accounts: page,
+                    holdings: page,
+                    debts: page,
+                },
+            ] {
+                let expected = effects::query(
+                    &query,
+                    asset_owner.manifest(),
+                    &request_inputs(assets.clone()),
+                    None,
+                    &[],
+                    &[],
+                    effects::QuerySnapshots {
+                        review: None,
+                        records: None,
+                        today: None,
+                    },
+                )
+                .await
+                .unwrap();
+                assert_eq!(
+                    query_data("asset-overview", assets.clone(), query)
+                        .await
+                        .unwrap(),
+                    expected
+                );
+            }
+            assert!(
+                query_data(
+                    "asset-overview",
+                    review.clone(),
+                    Query::ReviewSummary {
+                        selection: ReviewSelection {
+                            period: ReviewPeriod::Week,
+                            back: 0,
+                            currency: ReviewCurrency::Cny
+                        },
+                    }
+                )
+                .await
+                .is_err(),
+                "wrong provider scope must not dispatch an unrelated query"
+            );
+            let invalid = Query::PortfolioHistory {
+                from: today.plus_days(-91).to_string(),
+                to: today.to_string(),
+            };
+            assert!(
+                query_data("asset-overview", assets, invalid).await.is_err(),
+                "exact query bounds still apply"
+            );
+            status.set("Native page queries checked");
+        });
+        text(move || status.get())
+    }
+
+    #[test]
+    fn native_queries_match_domain_snapshots_and_track_edits() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
+        app.wait_for("Native page queries checked").unwrap();
+    }
+}

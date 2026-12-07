@@ -93,6 +93,12 @@ fn owner_kinds() -> Signal<OwnerKinds> {
     global::<OwnerKinds>()
 }
 
+/// Subscribe to event record and kind edits without scanning stored events.
+pub(super) fn observe_changes() {
+    rows().with(|_| ());
+    owner_kinds().with(|_| ());
+}
+
 thread_local! {
     static NAMESPACES: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
 }

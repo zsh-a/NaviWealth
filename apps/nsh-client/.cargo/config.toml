@@ -1,0 +1,4 @@
+# The pinned NSH CLI generates its Android and headless workspaces under
+# this directory. Their engine must be the same one used by the app crate.
+[patch.crates-io]
+nsh-engine = { path = "../../third_party/nsh-engine" }

@@ -242,9 +242,15 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         ui::{Icon, Type, Typo, space, toolbar::ToolbarIcon},
     };
     let key = providers::ProviderKey::tab(page_tab);
+    let native_slot = id
+        .as_deref()
+        .and_then(|id| crate::native_slots::NativeSlots::for_tab(tab, id));
     let manage_id = id.clone();
     let header_id = id.clone();
     let full_page = computed(move || {
+        if native_slot.is_some() {
+            return false;
+        }
         header_id.as_deref().is_some_and(|id| {
             extensions::scoped_views(
                 navi_extensions::Slot::ExtensionPage,
@@ -287,12 +293,23 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                             .items_center()
                             .gap_3()
                             .child(
-                                text(move || tab_name(tab))
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .typo(Type::LargeTitle)
-                                    .text_color(color::INK)
-                                    .role(AccessibilityRole::Header),
+                                text(move || {
+                                    if native_slot.is_some() {
+                                        match tab {
+                                            Tab::Today => "今日",
+                                            Tab::Records => "记录",
+                                            Tab::Assets => "资产",
+                                            Tab::Review => "回顾",
+                                        }
+                                    } else {
+                                        tab_name(tab)
+                                    }
+                                })
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .typo(Type::LargeTitle)
+                                .text_color(color::INK)
+                                .role(AccessibilityRole::Header),
                             )
                             .child(
                                 ToolbarIcon::new(Icon::Sliders, || s().settings.into())
@@ -332,13 +349,14 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                             .into_element(),
                     )
                 }))
-                .child(match id {
-                    Some(id) => crate::ui::ext_view::mounted_slot(
+                .child(match (native_slot, id) {
+                    (Some(slot), _) => slot.element().into_element(),
+                    (None, Some(id)) => crate::ui::ext_view::mounted_slot(
                         navi_extensions::Slot::ExtensionPage,
                         move || navi_extensions::Scope::Tab { tab: page_tab },
                         Some(id),
                     ),
-                    None => super::extensions_page::provider_recovery(key),
+                    (None, None) => super::extensions_page::provider_recovery(key),
                 }),
         );
     // The system status icons occupy a fixed inset, not part of the

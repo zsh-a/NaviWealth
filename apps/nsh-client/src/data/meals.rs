@@ -28,6 +28,11 @@ fn meals() -> Signal<Meals> {
     global::<Meals>()
 }
 
+/// Subscribe to committed state changes without copying its rows.
+pub(super) fn observe_changes() {
+    meals().with(|_| ());
+}
+
 /// Reads the kept meals; the root calls it once, after [`db::open`].
 pub fn load() -> Result<(), String> {
     let list = db::with(|connection| {

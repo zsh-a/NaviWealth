@@ -41,10 +41,12 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       network: {},
       host: { params: { testMode: true } },
     });
+    await app.waitFor("id:native-today-overview");
     await app.waitFor("text:今日");
     await app.waitFor("text:Meal today 13");
     expect(app.shows("Use default page")).toBe(false);
     await app.press("label:Records");
+    await app.waitFor("id:native-records-overview");
     await app.waitFor("id:extension-action-open-calendar");
     await app.waitFor("id:pane-today", { state: "gone" });
     await app.scroll("id:pane-records", 480);
@@ -52,6 +54,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.press("label:Records");
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("id:extension-action-open-calendar");
+    await app.waitFor("id:native-records-record-calendar");
     await app.waitFor("text:日期记录数");
     const yesterday = day(-1);
     if (yesterday.slice(0, 7) !== day(0).slice(0, 7)) {
@@ -59,16 +62,19 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     }
     await app.waitFor(`id:extension-action-day-${yesterday}`);
     await app.press(`id:extension-action-day-${yesterday}`);
+    await app.waitFor("id:native-records-record-day");
     await app.waitFor("text:Meal yesterday 13");
     await app.back();
     await app.waitFor("text:日期记录数");
     await app.back();
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("label:Assets");
+    await app.waitFor("id:native-assets-overview");
     await app.waitFor("text:资产");
     await app.waitFor("id:extension-action-tool-new-entry");
     await app.waitFor("id:pane-records", { state: "gone" });
     await app.press("label:Review");
+    await app.waitFor("id:native-review-overview");
     await app.waitFor("id:extension-action-period-week-0");
     await app.waitFor("id:pane-assets", { state: "gone" });
     await app.press("id:extension-action-period-week-0");

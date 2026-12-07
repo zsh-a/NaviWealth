@@ -1156,7 +1156,8 @@ impl Query {
         Ok(())
     }
 
-    fn check_context(
+    /// Validate a typed request against the declared native data contract.
+    pub fn check_context(
         &self,
         manifest: &Manifest,
         granted: &[Permission],
@@ -1831,161 +1832,149 @@ impl Effect {
                 {
                     return Err("host command needs a current owner button action".into());
                 }
-                match command {
-                    Command::RetryPortfolioQuotes {} | Command::OpenMissingPortfolioRate { .. } => {
-                        command.check_permission(manifest, granted)?;
-                        if !matches!(
-                            inputs.scope,
-                            Scope::Page
-                                | Scope::Tab {
-                                    tab: crate::PageTab::Assets
-                                }
-                        ) {
-                            return Err(
-                                "portfolio action requires the current portfolio page".into()
-                            );
-                        }
-                    }
-                    Command::AssetHistoryAction { target } => {
-                        command.check_permission(manifest, granted)?;
-                        let today = civil(&inputs.today).ok_or("invalid history day")?;
-                        let comparison = asset_history_scope(manifest, &inputs.scope, today)
-                            .ok_or("asset history action requires exact feature scope")?;
-                        target.check_scope(today, comparison)?;
-                    }
-                    Command::OpenAccount { .. }
-                        if AssetArchiveKind::ClosedHoldings.scope(manifest, &inputs.scope) =>
-                    {
-                        return Err("cannot open account from closed holdings archive".into());
-                    }
-                    Command::OpenHolding { .. }
-                        if AssetArchiveKind::ArchivedAccounts.scope(manifest, &inputs.scope) =>
-                    {
-                        return Err("cannot open holding from archived account scope".into());
-                    }
-                    Command::ValuationAction { target } => {
-                        command.check_permission(manifest, granted)?;
-                        let today = civil(&inputs.today).ok_or("invalid valuation action date")?;
-                        target.check(Some(today))?;
-                        if let Some((_, from, to)) =
-                            historical_rate_scope(manifest, &inputs.scope, today)
-                        {
-                            match target {
-                                ValuationAction::RetryHistoricalRate {} => {}
-                                ValuationAction::EditHistoricalRate { day }
-                                    if civil(day).is_some_and(|day| day >= from && day <= to) => {}
-                                _ => {
-                                    return Err("rate action exceeds exact historical scope".into());
-                                }
-                            }
-                        } else {
-                            let security = valuation_feature_scope(manifest, &inputs.scope).ok_or(
-                                "valuation action requires exact semantic feature owner scope",
-                            )?;
-                            if matches!(
-                                target,
-                                ValuationAction::EditHistoricalRate { .. }
-                                    | ValuationAction::RetryHistoricalRate {}
-                            ) {
-                                return Err(
-                                    "historical rate action requires exact historical scope".into(),
-                                );
-                            }
-                            if !security.is_empty() {
-                                return Err("rate action requires global valuation scope".into());
-                            }
-                        }
-                    }
-                    Command::HoldingAction { id, target } => {
-                        command.check_permission(manifest, granted)?;
-                        if crate::holding_detail::holding_feature_id(manifest, &inputs.scope)
-                            != Some(id.as_str())
-                        {
-                            return Err(
-                                "holding action requires exact semantic feature owner scope".into(),
-                            );
-                        }
-                        target.check(Some(
-                            civil(&inputs.today).ok_or("invalid holding action date")?,
-                        ))?;
-                    }
-                    Command::AccountAction { id, target } => {
-                        command.check_permission(manifest, granted)?;
-                        if crate::account_detail::account_feature_id(manifest, &inputs.scope)
-                            != Some(id.as_str())
-                        {
-                            return Err(
-                                "account action requires exact semantic feature owner scope".into(),
-                            );
-                        }
-                        target.check(Some(
-                            civil(&inputs.today).ok_or("invalid account action date")?,
-                        ))?;
-                    }
-                    Command::TodayAction { .. } => {
-                        command.check_permission(manifest, granted)?;
-                        QueryKind::TodaySummary.check_scope(manifest, granted, inputs)?;
-                    }
-                    Command::OpenReviewNote { selection, day } => {
-                        command.check_permission(manifest, granted)?;
-                        QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
-                        crate::review::check_review_day(*selection, day, &inputs.today)?;
-                    }
-                    Command::ReviewReading { .. } => {
-                        command.check_permission(manifest, granted)?;
-                        QueryKind::ReviewReading.check_scope(manifest, granted, inputs)?;
-                    }
-                    Command::OpenReviewEvent { selection, day, .. } => {
-                        command.check_permission(manifest, granted)?;
-                        QueryKind::ReviewEventDetail.check_scope(manifest, granted, inputs)?;
-                        crate::review::check_review_day(*selection, day, &inputs.today)?;
-                    }
-                    Command::OpenReviewBody { selection, target } => {
-                        command.check_permission(manifest, granted)?;
-                        QueryKind::ReviewBodyDetail.check_scope(manifest, granted, inputs)?;
-                        if let ReviewBodyTarget::WeightDay { day } = target {
-                            crate::review::check_body_weight_day(*selection, day, &inputs.today)?;
-                        }
-                    }
-                    Command::OpenReviewFinance { selection, target } => {
-                        command.check_permission(manifest, granted)?;
-                        QueryKind::ReviewFinanceDetail.check_scope(manifest, granted, inputs)?;
-                        if let ReviewFinanceTarget::Transaction { day, .. } = target {
-                            crate::review::check_review_day(*selection, day, &inputs.today)?;
-                        }
-                    }
-                    Command::OpenReview { .. }
-                    | Command::OpenReviewCategory { .. }
-                    | Command::OpenReviewDay { .. } => {
-                        command.check_permission(manifest, granted)?;
-                        QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
-                        if let Command::OpenReviewDay { selection, day } = command {
-                            crate::review::check_review_day(*selection, day, &inputs.today)?;
-                        }
-                    }
-                    Command::RecordUtility { target } => {
-                        command.check_permission(manifest, granted)?;
-                        let (first, last) = record_range(manifest, inputs)?;
-                        if let RecordUtility::SyncGarmin { from, to } = target {
-                            let (from, to) = checked_day_interval(from, to, 90)
-                                .ok_or("invalid Garmin sync interval")?;
-                            if from < first || to > last {
-                                return Err("Garmin sync exceeds granted records dates".into());
-                            }
-                        }
-                    }
-                    Command::RecordAction { record, .. } => {
-                        command.check_permission(manifest, granted)?;
-                        check_record_ref(manifest, inputs, record)?;
-                    }
-                    Command::PrivateTransaction { .. } => {
-                        command.check_permission(manifest, granted)?
-                    }
-                    _ => {}
-                }
-                Ok(())
+                command.check_context(manifest, granted, inputs)
             }
         }
+    }
+}
+
+impl Command {
+    /// Validate an owner-initiated native command without a scripted interaction envelope.
+    pub fn check_context(
+        &self,
+        manifest: &Manifest,
+        granted: &[Permission],
+        inputs: &Inputs,
+    ) -> Result<(), String> {
+        self.check_permission(manifest, granted)?;
+        if !general_scope(&inputs.scope) {
+            return Err("native command requires a page scope".into());
+        }
+        match self {
+            Command::RetryPortfolioQuotes {} | Command::OpenMissingPortfolioRate { .. } => {
+                if !matches!(
+                    inputs.scope,
+                    Scope::Page
+                        | Scope::Tab {
+                            tab: crate::PageTab::Assets
+                        }
+                ) {
+                    return Err("portfolio action requires the current portfolio page".into());
+                }
+            }
+            Command::AssetHistoryAction { target } => {
+                let today = civil(&inputs.today).ok_or("invalid history day")?;
+                let comparison = asset_history_scope(manifest, &inputs.scope, today)
+                    .ok_or("asset history action requires exact feature scope")?;
+                target.check_scope(today, comparison)?;
+            }
+            Command::OpenAccount { .. }
+                if AssetArchiveKind::ClosedHoldings.scope(manifest, &inputs.scope) =>
+            {
+                return Err("cannot open account from closed holdings archive".into());
+            }
+            Command::OpenHolding { .. }
+                if AssetArchiveKind::ArchivedAccounts.scope(manifest, &inputs.scope) =>
+            {
+                return Err("cannot open holding from archived account scope".into());
+            }
+            Command::ValuationAction { target } => {
+                let today = civil(&inputs.today).ok_or("invalid valuation action date")?;
+                target.check(Some(today))?;
+                if let Some((_, from, to)) = historical_rate_scope(manifest, &inputs.scope, today) {
+                    match target {
+                        ValuationAction::RetryHistoricalRate {} => {}
+                        ValuationAction::EditHistoricalRate { day }
+                            if civil(day).is_some_and(|day| day >= from && day <= to) => {}
+                        _ => {
+                            return Err("rate action exceeds exact historical scope".into());
+                        }
+                    }
+                } else {
+                    let security = valuation_feature_scope(manifest, &inputs.scope)
+                        .ok_or("valuation action requires exact semantic feature owner scope")?;
+                    if matches!(
+                        target,
+                        ValuationAction::EditHistoricalRate { .. }
+                            | ValuationAction::RetryHistoricalRate {}
+                    ) {
+                        return Err("historical rate action requires exact historical scope".into());
+                    }
+                    if !security.is_empty() {
+                        return Err("rate action requires global valuation scope".into());
+                    }
+                }
+            }
+            Command::HoldingAction { id, target } => {
+                if crate::holding_detail::holding_feature_id(manifest, &inputs.scope)
+                    != Some(id.as_str())
+                {
+                    return Err("holding action requires exact semantic feature owner scope".into());
+                }
+                target.check(Some(
+                    civil(&inputs.today).ok_or("invalid holding action date")?,
+                ))?;
+            }
+            Command::AccountAction { id, target } => {
+                if crate::account_detail::account_feature_id(manifest, &inputs.scope)
+                    != Some(id.as_str())
+                {
+                    return Err("account action requires exact semantic feature owner scope".into());
+                }
+                target.check(Some(
+                    civil(&inputs.today).ok_or("invalid account action date")?,
+                ))?;
+            }
+            Command::TodayAction { .. } => {
+                QueryKind::TodaySummary.check_scope(manifest, granted, inputs)?;
+            }
+            Command::OpenReviewNote { selection, day } => {
+                QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
+                crate::review::check_review_day(*selection, day, &inputs.today)?;
+            }
+            Command::ReviewReading { .. } => {
+                QueryKind::ReviewReading.check_scope(manifest, granted, inputs)?;
+            }
+            Command::OpenReviewEvent { selection, day, .. } => {
+                QueryKind::ReviewEventDetail.check_scope(manifest, granted, inputs)?;
+                crate::review::check_review_day(*selection, day, &inputs.today)?;
+            }
+            Command::OpenReviewBody { selection, target } => {
+                QueryKind::ReviewBodyDetail.check_scope(manifest, granted, inputs)?;
+                if let ReviewBodyTarget::WeightDay { day } = target {
+                    crate::review::check_body_weight_day(*selection, day, &inputs.today)?;
+                }
+            }
+            Command::OpenReviewFinance { selection, target } => {
+                QueryKind::ReviewFinanceDetail.check_scope(manifest, granted, inputs)?;
+                if let ReviewFinanceTarget::Transaction { day, .. } = target {
+                    crate::review::check_review_day(*selection, day, &inputs.today)?;
+                }
+            }
+            Command::OpenReview { .. }
+            | Command::OpenReviewCategory { .. }
+            | Command::OpenReviewDay { .. } => {
+                QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
+                if let Command::OpenReviewDay { selection, day } = self {
+                    crate::review::check_review_day(*selection, day, &inputs.today)?;
+                }
+            }
+            Command::RecordUtility { target } => {
+                let (first, last) = record_range(manifest, inputs)?;
+                if let RecordUtility::SyncGarmin { from, to } = target {
+                    let (from, to) =
+                        checked_day_interval(from, to, 90).ok_or("invalid Garmin sync interval")?;
+                    if from < first || to > last {
+                        return Err("Garmin sync exceeds granted records dates".into());
+                    }
+                }
+            }
+            Command::RecordAction { record, .. } => {
+                check_record_ref(manifest, inputs, record)?;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 }
 

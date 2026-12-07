@@ -2,8 +2,51 @@
 
 Extensions are independent TypeScript packages. The
 [Extension-first Architecture](../docs/architecture/extension-first.md) defines
-the target platform and feature ownership; this guide covers the SDK that is
-implemented today. Each extension has three distinct parts:
+the target platform and feature ownership.
+
+## Native page packages
+
+Use NSH's normal TSX component model as in
+[`apps/nsh-client/tsx/extensions/`](../apps/nsh-client/tsx/extensions/).
+Use `signal`, native components from `nsh` / `nsh/base`, and the
+[`useQuery` and `command` helpers](../apps/nsh-client/tsx/extensions/runtime.ts)
+for direct Rust domain services. The shell owns outer navigation and scrolling.
+An independently installable page needs its own `manifest.json` and
+`src/index.tsx` exporting `Page`. For a minimal example:
+
+```tsx
+import { signal, Text } from "nsh";
+import { Button } from "nsh/base";
+
+export function Page() {
+  const count = signal(0);
+  return <Button onPress={() => count.update(n => n + 1)}><Text>{count()}</Text></Button>;
+}
+```
+
+Declare `api: "2"`, `slots: ["extension-page"]`, and the package identity,
+version and permissions in the manifest; optionally declare a `page_tab`
+or named routes. The component receives `extension`, `scope` and `active`
+props. Native service calls use `NativePages` from `naviwealth/native`.
+`active` indicates whether the page is currently exposed, even if the
+component remains mounted underneath another page.
+
+```sh
+node tool/build-native-extension.mjs path/to/my-extension my-extension.nwx
+```
+
+The pinned NSH compiler emits a single ES module into NWX format 2. No
+JSON View, `handle(request)`, extra runtime bootstrap or preview contracts
+are required. Install the file in Settings → Extensions → Import from file,
+review its manifest and grants, then open its page or select it as a tab
+provider. Because native modules share the application runtime, install
+only code you trust. Metadata validation takes place before consent;
+module linking and execution occur when the approved page opens. See the
+[independently compiled example](../apps/nsh-client/tests/fixtures/native-page/src/index.tsx).
+
+## Existing handler packages during migration
+
+The remaining API 2 handler packages still use NWX format 1. Each has three distinct parts:
 
 ```text
 my-extension/

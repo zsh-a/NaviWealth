@@ -4,6 +4,7 @@ import { checkForUpdate, shellInfo } from "nsh/updater";
 import { App, Updates } from "naviwealth/native";
 import { ScalePanel } from "./tsx/ScalePanel";
 import { scaleNative } from "./tsx/scale-bridge";
+import { TabPage, FeaturePage } from "./tsx/extensions/Pages";
 
 async function connectUpdater() {
   if ((await shellInfo()).version != null) {
@@ -22,6 +23,18 @@ function MixedApp() {
         testMode={host.params.testMode === true}
         scaleEnabled={true}
         onOpenScale={() => open.set(true)}
+        todayPage={<TabPage tab="today" />}
+        recordsPage={<TabPage tab="records" />}
+        assetsPage={<TabPage tab="assets" />}
+        reviewPage={<TabPage tab="review" />}
+        extensionPageFirst={<FeaturePage depth={0} />}
+        extensionPageSecond={<FeaturePage depth={1} />}
+        extensionPageThird={<FeaturePage depth={2} />}
+        extensionPageFourth={<FeaturePage depth={3} />}
+        extensionPageFifth={<FeaturePage depth={4} />}
+        extensionPageSixth={<FeaturePage depth={5} />}
+        extensionPageSeventh={<FeaturePage depth={6} />}
+        extensionPageEighth={<FeaturePage depth={7} />}
       />
       <Sheet
         open={open()}

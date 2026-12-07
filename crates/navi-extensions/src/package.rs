@@ -16,6 +16,8 @@ pub struct Package {
 }
 
 pub const PACKAGE_FORMAT: u8 = 1;
+/// Compiled NSH ES module, loaded by the application's native runtime.
+pub const NATIVE_PACKAGE_FORMAT: u8 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
@@ -87,6 +89,10 @@ pub struct ViewCase {
 }
 
 impl Package {
+    pub fn is_native_module(&self) -> bool {
+        self.format == NATIVE_PACKAGE_FORMAT
+    }
+
     pub fn view_contracts(&self) -> impl Iterator<Item = (&str, &ViewCase)> {
         self.contracts.iter().filter_map(|contract| match contract {
             Contract::View { id, case } => Some((id.as_str(), case.as_ref())),
@@ -166,6 +172,34 @@ impl Package {
     }
 
     fn validate(&self) -> Result<(), String> {
+        if self.is_native_module() {
+            self.manifest.check().map_err(|e| e.to_string())?;
+            if self.manifest.slots != [Slot::ExtensionPage]
+                || self.manifest.importer.is_some()
+                || self.manifest.import_committed
+                || self.manifest.statement_enricher
+                || !self.manifest.tools.is_empty()
+                || !self.manifest.subscriptions.is_empty()
+                || !self.manifest.services.is_empty()
+                || !self.manifest.model_tasks.is_empty()
+                || !self.manifest.file_tasks.is_empty()
+                || !self.manifest.source_tasks.is_empty()
+                || self
+                    .manifest
+                    .dependencies
+                    .iter()
+                    .any(|dependency| !dependency.services.is_empty())
+                || !self.contracts.is_empty()
+            {
+                return Err("native modules currently declare page components only".into());
+            }
+            if self.script.trim().is_empty() || self.script.len() > 128 * 1024 {
+                return Err(
+                    "native module must contain 1–128 KB of compiled ES module source".into(),
+                );
+            }
+            return Ok(());
+        }
         if self.format != PACKAGE_FORMAT {
             return Err(format!("unsupported NWX format {}", self.format));
         }
@@ -573,6 +607,29 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn native_page_package_uses_module_source_not_view_contracts() {
+        let valid = json!({
+            "format": 2,
+            "manifest": {"id":"native-page","name":"Native page","version":"1","api":"2","slots":["extension-page"]},
+            "script":"export function Page() {}",
+            "contracts": []
+        });
+        let parse = |body: &serde_json::Value| Package::parse(body.to_string().as_bytes());
+        let package = parse(&valid).unwrap();
+        assert!(package.is_native_module());
+        assert_eq!(
+            Package::parse(package.encode().unwrap().as_bytes()).unwrap(),
+            package
+        );
+        let mut unsupported = valid.clone();
+        unsupported["manifest"]["slots"] = json!(["today-cards"]);
+        assert!(parse(&unsupported).is_err());
+        let mut empty = valid;
+        empty["script"] = json!("");
+        assert!(parse(&empty).is_err());
+    }
+
+    #[test]
     fn package_format_roundtrips_and_rejects_unknown_fields_or_permissions() {
         let bundle = br#"{
             "format":1,"manifest":{"id":"hello","name":"Hello","version":"1.0.0","api":"2","slots":["today-cards"]},
@@ -625,10 +682,10 @@ mod tests {
         legacy["samples"] = json!([]);
         assert!(parse(&legacy).is_err());
         let mut unknown_format = original.clone();
-        unknown_format["format"] = json!(2);
+        unknown_format["format"] = json!(3);
         assert_eq!(
             parse(&unknown_format).unwrap_err(),
-            "unsupported NWX format 2"
+            "unsupported NWX format 3"
         );
         let mut unknown_kind = original.clone();
         unknown_kind["contracts"][0]["type"] = json!("unknown");

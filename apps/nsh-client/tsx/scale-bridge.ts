@@ -178,6 +178,11 @@ const paletteKeys = {
   onAction: true,
   positive: true,
   scrim: true,
+  glassTop: true,
+  glassBottom: true,
+  glassRim: true,
+  timelineTop: true,
+  timelineBottom: true,
 } satisfies Record<Exclude<keyof Palette, "sheetRadius">, true>;
 
 function isPalette(value: unknown): value is Palette {

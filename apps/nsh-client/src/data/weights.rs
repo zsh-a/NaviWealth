@@ -18,6 +18,11 @@ fn weights() -> Signal<Weights> {
     global::<Weights>()
 }
 
+/// Subscribe to committed state changes without copying its rows.
+pub(super) fn observe_changes() {
+    weights().with(|_| ());
+}
+
 /// Reads the kept entries; the root calls it once, after [`db::open`].
 pub fn load() {
     let list = db::with(|connection| {

@@ -9,7 +9,7 @@ use crate::{
     pages::{body_profile_page, edit_meal_page, home_page, model_page, settings_page},
 };
 
-pub fn shell() -> impl IntoElement {
+pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement {
     let finance = crate::pages::finance::host();
     let meals = crate::pages::meal_detail::host();
     let health = crate::pages::home::health_record_host();
@@ -22,7 +22,7 @@ pub fn shell() -> impl IntoElement {
                 .child(each(
                     nav::open,
                     |route: &Route| route.key(),
-                    |route, depth| {
+                    move |route, depth| {
                         let page = match route.get_untracked() {
                             Route::EditMeal(id) => edit_meal_page(&id),
                             Route::Assistant => crate::pages::assistant::page(),
@@ -49,16 +49,25 @@ pub fn shell() -> impl IntoElement {
                             }
                             #[cfg(feature = "extensions")]
                             Route::ExtensionPage(id) => {
-                                crate::pages::extensions_page::extension_content_page(id)
+                                let slot =
+                                    native_slots.for_feature(&id, &navi_extensions::Scope::Page);
+                                crate::pages::extensions_page::extension_content_page(id, slot)
                             }
                             #[cfg(feature = "extensions")]
                             Route::ExtensionFeature {
                                 extension,
                                 route,
                                 params,
-                            } => crate::pages::extensions_page::extension_feature_page(
-                                extension, route, params,
-                            ),
+                            } => {
+                                let scope = navi_extensions::Scope::Feature {
+                                    route: route.clone(),
+                                    params: params.clone(),
+                                };
+                                let slot = native_slots.for_feature(&extension, &scope);
+                                crate::pages::extensions_page::extension_feature_page(
+                                    extension, route, params, slot,
+                                )
+                            }
                             #[cfg(feature = "extensions")]
                             Route::ProviderUnavailable { kind, params } => {
                                 crate::pages::extensions_page::provider_recovery_page(kind, params)

@@ -1,6 +1,6 @@
 //! Native portfolio query projection. Headline and historical values use the
 //! same domain valuation as Assets; pagination affects only the displayed rows.
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 use crate::{
     data::{
@@ -21,11 +21,12 @@ use navi_extensions::{
     PortfolioQuoteRefresh, PortfolioResult, PortfolioSubtotal,
 };
 use navi_finance::{
-    account::{Account, AccountKind},
+    account::{Account, AccountKind, AccountPurpose},
     assets,
     currency::{self, Currency, FxRate},
     holdings::{Book, Position, Security},
     journal::{self, Transaction},
+    repository::BalanceCheck,
 };
 use nsh_core::prelude::network;
 
@@ -279,27 +280,119 @@ pub(super) fn missing_rate(currency: Currency) -> bool {
         .is_ok_and(|value| value.missing.contains(&currency))
 }
 
+struct CurrentInputs {
+    day: Date,
+    entries: Rc<Vec<Transaction>>,
+    book: Rc<Book>,
+    rates: Rc<Vec<FxRate>>,
+    checks: Rc<Vec<BalanceCheck>>,
+    accounts: Rc<Vec<Account>>,
+    archived: Rc<Vec<Account>>,
+    purposes: Rc<BTreeMap<Account, AccountPurpose>>,
+}
+
+impl CurrentInputs {
+    fn capture() -> Self {
+        Self {
+            day: clock::today().0,
+            entries: finance::transactions_snapshot(),
+            book: finance::holdings_snapshot(),
+            rates: finance::rates_snapshot(),
+            checks: finance::checks_snapshot(),
+            accounts: finance::accounts_snapshot(),
+            archived: finance::archived_accounts(),
+            purposes: finance::purposes_snapshot(),
+        }
+    }
+}
+
+fn prepare_current(
+    entries: &[Transaction],
+    book: &Book,
+    rates: &[FxRate],
+    checks: &[BalanceCheck],
+    day: Date,
+) -> Result<(current::Overview, Option<PortfolioComparison>), String> {
+    let overview = current::compute(entries, book, rates, checks, day)?;
+    let comparison = overview
+        .has_values
+        .then(|| comparison(entries, book, rates, day))
+        .flatten();
+    Ok((overview, comparison))
+}
+
 pub(super) fn current(
     accounts_request: &PageRequest,
     holdings_request: &PageRequest,
     debts_request: &PageRequest,
 ) -> Result<PortfolioResult, String> {
-    let day = clock::today().0;
-    let entries = finance::transactions_snapshot();
-    let book = finance::holdings_snapshot();
-    let rates = finance::rates_snapshot();
-    let accounts = finance::accounts_snapshot();
-    let archived = finance::archived_accounts();
-    let checks = finance::checks_snapshot();
-    let overview = current::compute(&entries, &book, &rates, &checks, day)?;
+    let data = CurrentInputs::capture();
+    let (overview, comparison) = prepare_current(
+        &data.entries,
+        &data.book,
+        &data.rates,
+        &data.checks,
+        data.day,
+    )?;
+    project_current(
+        &data,
+        overview,
+        comparison,
+        accounts_request,
+        holdings_request,
+        debts_request,
+    )
+}
+
+/// Native pages request one immutable valuation; the complete account and
+/// holdings calculations run off the UI thread. The final small page still
+/// resolves current price provenance via the native SQLite owner.
+pub(super) async fn native_current(
+    accounts_request: &PageRequest,
+    holdings_request: &PageRequest,
+    debts_request: &PageRequest,
+) -> Result<PortfolioResult, String> {
+    let data = CurrentInputs::capture();
+    let entries = (*data.entries).clone();
+    let book = (*data.book).clone();
+    let rates = (*data.rates).clone();
+    let checks = (*data.checks).clone();
+    let day = data.day;
+    let (overview, comparison) =
+        nsh_core::prelude::blocking(move || prepare_current(&entries, &book, &rates, &checks, day))
+            .await
+            .map_err(|error| error.to_string())??;
+    project_current(
+        &data,
+        overview,
+        comparison,
+        accounts_request,
+        holdings_request,
+        debts_request,
+    )
+}
+
+fn project_current(
+    data: &CurrentInputs,
+    overview: current::Overview,
+    comparison: Option<PortfolioComparison>,
+    accounts_request: &PageRequest,
+    holdings_request: &PageRequest,
+    debts_request: &PageRequest,
+) -> Result<PortfolioResult, String> {
+    let day = data.day;
+    let rates = &data.rates;
+    let accounts = &data.accounts;
+    let archived = &data.archived;
+    let checks = &data.checks;
     let allocation = project_allocation(&Allocation::from_values(
         &overview.balances,
         &overview.positions.open,
-        &rates,
-        &finance::purposes_snapshot(),
+        rates,
+        &data.purposes,
         day,
     )?)?;
-    let checked_days = current::checked_days(&checks, day);
+    let checked_days = current::checked_days(checks, day);
     let account_row = |account: &Account| {
         let checked_day = checked_days.get(account).copied();
         let balance = overview
@@ -313,13 +406,12 @@ pub(super) fn current(
             archived.contains(account),
             balance,
             checked_day,
-            &rates,
+            rates,
             day,
         )
     };
-    let ranked = |kind| {
-        current::ranked_accounts(kind, &accounts, &archived, &overview.balances, &rates, day)
-    };
+    let ranked =
+        |kind| current::ranked_accounts(kind, accounts, archived, &overview.balances, rates, day);
     let account_page = page(accounts_request, ranked(AccountKind::Assets), &account_row)?;
     let debts = page(debts_request, ranked(AccountKind::Liabilities), account_row)?;
     // Resolve real mark provenance only for the requested rows.
@@ -332,7 +424,7 @@ pub(super) fn current(
                 .quote
                 .as_ref()
                 .and_then(|quote| sources.source(quote));
-            holding_row(security, position, source.as_ref(), &rates, day)
+            holding_row(security, position, source.as_ref(), rates, day)
         },
     )?;
     Ok(PortfolioResult {
@@ -350,14 +442,11 @@ pub(super) fn current(
         debt_subtotal: subtotal(&overview.debt_subtotal),
         has_values: overview.has_values,
         allocation,
-        unrealized: gain(&overview.positions.open, &rates, day)?,
+        unrealized: gain(&overview.positions.open, rates, day)?,
         archived_account_count: count(archived.len())?,
         closed_holding_count: count(overview.positions.closed_count)?,
         quote_refresh: quote_refresh(),
-        comparison: overview
-            .has_values
-            .then(|| comparison(&entries, &book, &rates, day))
-            .flatten(),
+        comparison,
     })
 }
 
@@ -476,6 +565,23 @@ pub(super) fn history(from: &str, to: &str) -> Result<PortfolioHistoryResult, St
         first,
         last,
     ))
+}
+
+/// Native TSX can keep the current chart mounted while a newly selected
+/// date window is valued on the runtime's blocking worker.
+pub(super) async fn native_history(from: &str, to: &str) -> Result<PortfolioHistoryResult, String> {
+    let first = from
+        .parse::<Date>()
+        .map_err(|_| "invalid portfolio history start")?;
+    let last = to
+        .parse::<Date>()
+        .map_err(|_| "invalid portfolio history end")?;
+    let book = Rc::unwrap_or_clone(finance::holdings_snapshot());
+    let entries = Rc::unwrap_or_clone(finance::transactions_snapshot());
+    let rates = Rc::unwrap_or_clone(finance::rates_snapshot());
+    nsh_core::prelude::blocking(move || estimated_history(&book, &entries, &rates, first, last))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 /// Domain history starts at the first journal entry. Fill preceding dates

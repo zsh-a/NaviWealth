@@ -25,6 +25,11 @@ fn metrics() -> Signal<Metrics> {
     global::<Metrics>()
 }
 
+/// Subscribe to committed state changes without copying its rows.
+pub(super) fn observe_changes() {
+    metrics().with(|_| ());
+}
+
 /// Reads the kept estimates; the root calls it once, after [`db::open`].
 pub fn load() {
     let list = db::with(|connection| {

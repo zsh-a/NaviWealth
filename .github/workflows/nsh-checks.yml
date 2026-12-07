@@ -9,8 +9,10 @@ on:
       - 'crates/**'
       - 'extensions/**'
       - 'tool/build-extensions.mjs'
+      - 'tool/build-native-extension.mjs'
       - 'tool/tests/build-extensions.test.mjs'
       - 'third_party/market-data-rs/**'
+      - 'third_party/nsh-engine/**'
       - 'rust-toolchain.toml'
       - '.cargo/config.toml'
       - '.github/actions/nsh-build-setup/**'
@@ -22,8 +24,10 @@ on:
       - 'crates/**'
       - 'extensions/**'
       - 'tool/build-extensions.mjs'
+      - 'tool/build-native-extension.mjs'
       - 'tool/tests/build-extensions.test.mjs'
       - 'third_party/market-data-rs/**'
+      - 'third_party/nsh-engine/**'
       - 'rust-toolchain.toml'
       - '.cargo/config.toml'
       - '.github/actions/nsh-build-setup/**'
@@ -76,6 +80,7 @@ jobs:
       - name: Check TSX types and mixed flows
         run: |
           nsh check
+          node ../../tool/build-native-extension.mjs tests/fixtures/native-page tests/fixtures/native-page.json --check
           # File arguments keep NSH from running cargo test a second time.
           for test in tests/*-mixed.test.ts tests/extension-defaults-native.test.ts; do
             nsh test "$test"

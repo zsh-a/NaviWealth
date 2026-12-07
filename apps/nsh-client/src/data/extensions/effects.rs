@@ -369,6 +369,68 @@ pub(super) async fn query(
     }
 }
 
+/// Direct native UI requests have no scripted continuation. Construct the
+/// relevant snapshot at most once, only for the requested domain projection.
+pub(super) async fn native_query(
+    request: &Query,
+    manifest: &Manifest,
+    inputs: &Inputs,
+    private: Option<&PrivateDatabase>,
+) -> Result<Value, String> {
+    if let Query::PortfolioHistory { from, to } = request {
+        return serde_json::to_value(portfolio::native_history(from, to).await?)
+            .map_err(|error| error.to_string());
+    }
+    if let Query::Portfolio {
+        accounts,
+        holdings,
+        debts,
+    } = request
+    {
+        return serde_json::to_value(portfolio::native_current(accounts, holdings, debts).await?)
+            .map_err(|error| error.to_string());
+    }
+    let review = match request {
+        Query::ReviewSummary { .. }
+        | Query::ReviewFinanceDetail { .. }
+        | Query::ReviewBodyDetail { .. }
+        | Query::ReviewEventDetail { .. }
+        | Query::ReviewReading { .. } => review_summary::snapshot_for(manifest, Some(request)),
+        _ => None,
+    };
+    if let Query::ReviewSummary { selection } = request {
+        return serde_json::to_value(
+            review
+                .ok_or("review snapshot not available")?
+                .native_summary(*selection)
+                .await?,
+        )
+        .map_err(|error| error.to_string());
+    }
+    let records = match request {
+        Query::Records { .. }
+        | Query::Record { .. }
+        | Query::RecordDays { .. }
+        | Query::PendingDrafts { .. } => record_snapshot(manifest, &inputs.scope),
+        _ => None,
+    };
+    let today = matches!(request, Query::TodaySummary {}).then(today_snapshot);
+    query(
+        request,
+        manifest,
+        inputs,
+        private,
+        &[],
+        &[],
+        QuerySnapshots {
+            review: review.as_ref(),
+            records: records.as_ref(),
+            today: today.as_ref(),
+        },
+    )
+    .await
+}
+
 pub(super) enum CommandOutcome {
     Native,
     PrivateChanged,

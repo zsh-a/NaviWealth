@@ -182,15 +182,32 @@ the app, not pi-rust. [Product Scope](../product/product-scope.md#extension-plat
 owns what they may do; [Extension-first Architecture](extension-first.md) owns
 the target design. This section records the current executable contracts.
 
-The native slice remains behind the client's physical-device `extensions`
-gate. A local `.nwx` file is compact UTF-8 JSON with four required fields:
+The mixed NSH application mounts the four bundled tab providers and the three
+asset feature providers as native TSX components. The Rust `NativePages` module
+handles their direct typed domain queries, commands and revision accessors.
+Only the matching bundled package revision selects these compiled components;
+an independently installed revision supplies its own native module. NWX
+format 2 uses `{format:2, manifest, script, contracts:[]}`, with `script`
+containing a compiled standalone ES module exporting `Page`. It accepts
+the `extension-page` slot, including semantic tabs and declared feature
+routes. Metadata is checked at package review, but the module executes only
+after the owner confirms installation and opens a page. The engine's source
+resolver loads the exact staged revision; normal NSH imports, signals and
+components work in the main application runtime. Native modules are trusted
+code, not isolated from the app. The direct query and command service still
+checks the manifest, grants and native domain context.
+
+The remaining API 2 package contracts below govern legacy contributions and
+non-page handlers until their migration is complete.
+
+A local `.nwx` file is compact UTF-8 JSON with four required fields:
 `{format:1, manifest, script, contracts}`. The installer format version is
 independent of the host API and the extension's own release version. Each
 entry in `contracts` is a tagged `{id, type, case}` object. IDs are unique
 within the package; `type` is `view`, `import`, `hook`, `enrichment`, `tool`,
 `event` or `service`, and `case` contains the corresponding typed fixture.
-Only NWX format 1 is accepted. The same package parser checks active and
-archived revision identities during loading, review, export and restore.
+The same package parser checks active and archived revision identities
+during loading, review, export and restore for both active formats.
 The manifest declares host API
 `"2"`, identity, version, slots, permissions, optional `page_tab` and named `routes`, typed
 `record_kinds`, optional `draft_kinds` and statement `importer`. A package with only record kinds may declare an

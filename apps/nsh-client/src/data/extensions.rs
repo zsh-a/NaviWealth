@@ -36,6 +36,7 @@ pub(crate) use hooks::{after_commit, cancel_undo};
 pub use hooks::{hook_suggestions, resolve_hook};
 mod export;
 pub use export::{Delivered, ExportMode, export};
+pub(crate) mod native_pages;
 mod pairs;
 mod private_data;
 pub mod providers;
@@ -79,6 +80,29 @@ impl Extension {
     pub fn manifest(&self) -> &Manifest {
         &self.package.manifest
     }
+
+    pub(crate) fn matches_bundled_module(&self) -> bool {
+        BUNDLED_PACKAGES
+            .with(|packages| packages.get(&self.manifest().id) == Some(self.package.as_ref()))
+    }
+
+    pub fn is_native_module(&self) -> bool {
+        self.package.is_native_module()
+    }
+
+    pub(crate) fn uses_native_page(&self) -> bool {
+        self.is_native_module()
+            || (matches!(
+                self.manifest().id.as_str(),
+                "today-overview"
+                    | "records-overview"
+                    | "asset-overview"
+                    | "review-overview"
+                    | "asset-history"
+                    | "recorded-net-worth"
+                    | "valuation-maintenance"
+            ) && self.matches_bundled_module())
+    }
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -94,6 +118,13 @@ fn host() -> Host {
 }
 
 thread_local! {
+    static BUNDLED_PACKAGES: HashMap<String, Package> = examples::BUILT_INS
+        .iter()
+        .map(|bytes| {
+            let package = Package::parse(bytes).expect("built-in package");
+            (package.manifest.id.clone(), package)
+        })
+        .collect();
     static HOST: Host = Host::start(Limits::default());
     static EPOCH: Cell<u64> = const { Cell::new(0) };
     static LATEST: RefCell<HashMap<String, u64>> = RefCell::new(HashMap::new());
@@ -118,6 +149,7 @@ fn revision(id: &str) -> (u64, u64) {
     )
 }
 fn revise(id: &str) {
+    native_pages::forget_pending(id);
     LIFECYCLE.with(|revisions| {
         *revisions.borrow_mut().entry(id.into()).or_default() += 1;
     });
@@ -267,6 +299,7 @@ async fn activate(package: Package) -> Result<(), String> {
 /// Once a restore commits, old packages must stop before the new ledger is
 /// published to its tracked views. A failed post-restore UI load leaves them off.
 pub fn suspend_for_restore() {
+    native_pages::clear_pending();
     model_tasks::discard();
     file_tasks::discard();
     source_tasks::discard();

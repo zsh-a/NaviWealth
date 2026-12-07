@@ -365,19 +365,20 @@ connectivity, credentials, storage, model transport and backup.
   Dependencies are declared; when a provider is disabled or revokes
   publishing, dependent contributions disappear without failing their
   extension.
-- **Views and controls.** Views are host-rendered from a vocabulary of cards,
+- **Views and controls.** New pages are native NSH TSX components with local
+  reactive state, running in the application's runtime. During migration,
+  legacy contributions are host-rendered from a vocabulary of cards,
   metrics, lists, rows, progress, charts (sparkline, bars, calendar heatmap,
   Sankey), controls (chips, stepper, toggle, date, single-line text) and
   action buttons. A current owner action invokes the extension handler with
   an event; typed effects request host queries or invoke scoped commands.
   Controls can write persisted private preferences or temporary page state.
   Business data still changes only through drafts and Confirm and save.
-- **Package.** A manifest (identity, version, permissions, contributions),
-  JavaScript run by an interpreter embedded in the app, and declarative views.
-  The host renders views with its own components, so extensions inherit both
-  themes, the type floor and touch targets; mounted content names the
-  extension that provided it. Native code and a device shell are not part of
-  the package model.
+- **Package.** A manifest (identity, version, permissions, contributions) and
+  an independently compiled NSH ES module for native pages. The existing
+  handler packages remain only until their migration. Extensions use the
+  shared NSH design components and native business services. Native binary
+  plugins and a device shell are not part of the package model.
 - **Permissions.** Each capability is granted per extension and can be revoked:
   namespaced storage; scoped, date-bounded local reads; drafts that pass
   existing domain validation and the ordinary Confirm and save; and files
@@ -385,11 +386,12 @@ connectivity, credentials, storage, model transport and backup.
   and explicit per-call consent. Source tasks use declared allowlisted native
   adapters (currently public search), explicit consent and bounded foreground
   execution; extensions cannot choose arbitrary network destinations.
-  Extensions cannot run in the background or on a
-  schedule, read another extension's private data or ungranted facts, or write
-  core business data directly. The platform requires time, memory and step
-  limits, with per-extension budgets for execution, model requests and drafts;
-  the current runtime and device gates define which bounds are verified.
+  The native service API permits only the declared foreground workflows and
+  authorized reads; core writes use confirmed domain operations. Native TSX
+  modules share the app runtime and are installed only as owner-trusted code,
+  not isolated processes. Per-invocation sandbox bounds apply to the legacy
+  handler runtime until it is retired; native model requests and drafts keep
+  their existing bounded contracts.
 - **AI-native.** In the conversation the assistant can draft an extension
   package as a proposal showing its mounts, the permissions it uses, the data it
   never accesses, a preview rendered with sample data, and its manifest and code.
@@ -402,11 +404,12 @@ connectivity, credentials, storage, model transport and backup.
 - **Lifecycle.** Packages come from a picked file or an assistant draft and are
   untrusted until reviewed. Updates show added permissions before applying.
   Disabling keeps data; uninstalling keeps or deletes it, with export first.
-  Failures stay inside the extension's own mount and repeated failures disable
-  it. A package may carry sample data and expected output; the host runs this
-  contract check, with a preview, before enabling or updating. Each extension's
-  page shows its API compatibility, contract results, budgets, published facts
-  and who may read them. Each run, draft and permission change leaves an audit entry. Packages,
+  Native modules receive metadata review and explicit trust consent before
+  their code is imported; a module-load or render error has its own recovery
+  surface. Legacy handlers retain their bounded sample contract preview and
+  repeated-failure disable behavior until migrated. Each extension's page
+  shows the applicable checks, declared access and published facts and who may
+  read them. Business operations and permission changes leave audit entries. Packages,
   grants and extension data enter encrypted backups; extension credentials stay
   in app-private storage and are not backed up. There is no marketplace,
   account or sync.

@@ -42,10 +42,10 @@ features. The migration became a reduced rewrite, not a port.
    | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, Garmin request/parsing contracts |
    | `crates/navi-assistant` | Embedded pi-rust Agent loop, provider adaptation, bounded execution and replay contracts |
    | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network, encrypted backup orchestration and cross-domain capture/scale transactions |
-   | `navi-extensions` (client feature `extensions`) | Extension manifest validation, embedded JavaScript sandbox, capability checks, namespaced extension storage and audit (decision 8) |
+   | `navi-extensions` (client feature `extensions`) | Extension manifest validation, capability checks, namespaced extension storage and audit; legacy handler runtime during migration (decision 8) |
 
    No `knowledge-core`, `execution-core` or domain registry; the extension
-   platform (decision 8) provides sandboxed contributions and owner-selected
+   platform (decision 8) provides contributions and owner-selected
    page implementations within the fixed four tabs; it is not a domain registry.
    Recognition and the general assistant use pinned pi-rust `rpi-agent` / `rpi-ai` through
    `navi-assistant`. Recognition is a single-turn draft operation; only the
@@ -74,10 +74,10 @@ features. The migration became a reduced rewrite, not a port.
    owner confirmation; business changes use the existing capture review and
    atomic commit. Conversation and memory tables enter encrypted backups;
    model/search keys do not. Process death never authorizes tool replay.
-8. **App extension platform (2026-12-05).** The owner authorized extending the
-   app itself, not the embedded agent runtime. Extensions run on the phone in an
-   interpreter embedded in the app, with per-extension capability grants,
-   namespaced storage and time, memory and step limits. They mount inside the
+8. **App extension platform (2026-12-05, native TSX direction 2026-12-07).** The
+   owner authorized extending the app itself, not the embedded agent runtime.
+   New native page modules run in NSH's existing application runtime, with
+   owner trust consent, native capability grants and namespaced storage. They mount inside the
    four tabs or supply the whole content of a tab selected by the owner
    (extension-first decision 2026-12-06), and change business data only through
    confirmed drafts.
@@ -85,16 +85,18 @@ features. The migration became a reduced rewrite, not a port.
    capability families and feature migration boundaries; the
    [current runtime](agent-runtime-current.md#app-extensions-and-the-assistant)
    owns the supported API and its implementation. Background or scheduled runs,
-   native extension code, direct business writes, new main tabs and
+   native binary plugins, direct business writes, new main tabs and
    model-initiated installs, grants or provider selection remain excluded.
    [Product Scope](../product/product-scope.md#extension-platform) defines the
    boundary. It is consistent with the local-only scope:
    - **No backend.** There is no marketplace, account, sync or remote code
      source. Packages come from owner-picked files or assistant drafts, and
      both are treated as untrusted until reviewed.
-   - **No native extension code or shell.** Packages cannot contain native
+   - **No native binary plugins or shell.** Packages cannot contain native
      executable plugins or access a device shell. Interpreting scripts avoids
      Android's restrictions on executing code from app-writable storage.
+     Native TSX means interpreted ES modules using NSH components, not an
+     extension process or a separate sandbox. Only install trusted modules.
    - **Network by consent.** Declared source tasks use fixed allowlisted
      host adapters, a separate grant and explicit per-call foreground
      consent. The current public search source reuses the existing Brave
@@ -116,7 +118,7 @@ native UI rendering in `apps/nsh-client` and feature declarations in
 - Removed features stay available only in the archived Flutter backup.
 - Garmin's Personal API was verified against Garmin's own documentation and
   a real key (2026-11-13).
-- The extension platform adds a runtime, permission model and manifest format
-  to maintain, and extension data to every backup and restore. Interpreter size,
-  startup cost and sandbox limits need physical-device evidence before the
-  platform ships.
+- The extension platform adds a module loader, permission model and manifest
+  format to maintain, and extension data to every backup and restore. Runtime
+  startup cost and frame pacing need physical-device evidence; remaining
+  legacy handlers retain their separate bounded runtime until migrated.

@@ -1,4 +1,13 @@
 {
   "extends": "./.nsh/tsconfig.json",
-  "include": ["App.tsx", "tsx/**/*.ts", "tsx/**/*.tsx", "tests/scale-mixed.test.ts", "tests/share-mixed.test.ts"]
+  "compilerOptions": { "resolveJsonModule": true },
+  "include": [
+    "App.tsx",
+    "tsx/**/*.ts",
+    "tsx/**/*.tsx",
+    "tests/*-mixed.test.ts",
+    "tests/fixtures/native-page/src/index.tsx",
+    "tests/extension-defaults-native.test.ts",
+    "../../extensions/sdk/index.d.ts"
+  ]
 }

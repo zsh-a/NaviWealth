@@ -88,6 +88,11 @@ export interface Palette {
   onAction: string;
   positive: string;
   scrim: string;
+  glassTop: string;
+  glassBottom: string;
+  glassRim: string;
+  timelineTop: string;
+  timelineBottom: string;
   sheetRadius: number;
 }
 

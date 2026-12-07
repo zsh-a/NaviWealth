@@ -47,6 +47,11 @@ fn readings() -> Signal<Readings> {
     global::<Readings>()
 }
 
+/// Subscribe to committed state changes without copying its rows.
+pub(super) fn observe_changes() {
+    readings().with(|_| ());
+}
+
 thread_local! {
     static RUNS: RefCell<HashMap<String, AbortHandle>> = RefCell::new(HashMap::new());
 }

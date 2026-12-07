@@ -8,6 +8,7 @@ compile_error!("NaviWealth requires the extension runtime");
 mod data;
 pub mod domain;
 mod i18n;
+mod native_slots;
 mod nav;
 mod pages;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -36,7 +37,9 @@ fn native(registry: &mut Registry) {
         .assets(assets!())
         .register::<App>()
         .module::<scale::Scale>()
-        .module::<updates::Updates>();
+        .module::<updates::Updates>()
+        .setup(data::extensions::native_pages::register_module_source)
+        .module::<data::extensions::native_pages::NativePages>();
 }
 
 /// For headless tests: no quotes or exchange rates from the public
@@ -68,6 +71,30 @@ pub struct AppProps {
     /// Disable live optional refreshes for local headless development hosts.
     #[prop(default)]
     pub test_mode: Prop<bool>,
+    /// Native TSX content for the today tab.
+    pub today_page: Prop<Option<Slot>>,
+    /// Native TSX content for the records tab.
+    pub records_page: Prop<Option<Slot>>,
+    /// Native TSX content for the assets tab.
+    pub assets_page: Prop<Option<Slot>>,
+    /// Native TSX content for the review tab.
+    pub review_page: Prop<Option<Slot>>,
+    /// Retained native TSX content for extension navigation frame 1.
+    pub extension_page_first: Prop<Option<Slot>>,
+    /// Retained native TSX content for extension navigation frame 2.
+    pub extension_page_second: Prop<Option<Slot>>,
+    /// Retained native TSX content for extension navigation frame 3.
+    pub extension_page_third: Prop<Option<Slot>>,
+    /// Retained native TSX content for extension navigation frame 4.
+    pub extension_page_fourth: Prop<Option<Slot>>,
+    /// Retained native TSX content for extension navigation frame 5.
+    pub extension_page_fifth: Prop<Option<Slot>>,
+    /// Retained native TSX content for extension navigation frame 6.
+    pub extension_page_sixth: Prop<Option<Slot>>,
+    /// Retained native TSX content for extension navigation frame 7.
+    pub extension_page_seventh: Prop<Option<Slot>>,
+    /// Retained native TSX content for extension navigation frame 8.
+    pub extension_page_eighth: Prop<Option<Slot>>,
 }
 
 /// Requests handled by the mixed TSX entry, outside the existing Rust pages.
@@ -85,6 +112,23 @@ pub fn App(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
 }
 
 fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
+    let native_slots = native_slots::NativeSlots {
+        today: props.today_page.get(),
+        records: props.records_page.get(),
+        assets: props.assets_page.get(),
+        review: props.review_page.get(),
+        features: [
+            props.extension_page_first.get(),
+            props.extension_page_second.get(),
+            props.extension_page_third.get(),
+            props.extension_page_fourth.get(),
+            props.extension_page_fifth.get(),
+            props.extension_page_sixth.get(),
+            props.extension_page_seventh.get(),
+            props.extension_page_eighth.get(),
+        ],
+    };
+    provide_context(native_slots);
     if cfg!(debug_assertions) && props.test_mode.get() {
         disable_live_market_data();
         use_host_model_transport();
@@ -185,6 +229,6 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
         .flex_1()
         .bg(color::CANVAS)
         .text_color(color::BODY)
-        .child(shell::shell())
+        .child(shell::shell(native_slots))
         .into_element()
 }

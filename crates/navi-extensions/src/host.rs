@@ -90,6 +90,7 @@ enum Job {
 struct Installed {
     manifest: Manifest,
     script: String,
+    native_module: bool,
     failures: u32,
 }
 
@@ -417,11 +418,13 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
         match job {
             Job::Activate { package, reply } => {
                 let result = check(&package, limits).map(|_| {
+                    let native_module = package.is_native_module();
                     installed.insert(
                         package.manifest.id.clone(),
                         Installed {
                             manifest: package.manifest,
                             script: package.script,
+                            native_module,
                             failures: 0,
                         },
                     );
@@ -442,11 +445,13 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
             } => {
                 if decision.recv().is_ok() {
                     let package = checked.package;
+                    let native_module = package.is_native_module();
                     installed.insert(
                         package.manifest.id.clone(),
                         Installed {
                             manifest: package.manifest,
                             script: package.script,
+                            native_module,
                             failures: 0,
                         },
                     );
@@ -470,6 +475,10 @@ fn serve(inbox: mpsc::Receiver<Job>, limits: Limits) {
                     reply.send(Err(ExtError::NotInstalled));
                     continue;
                 };
+                if ext.native_module {
+                    reply.send(Err(ExtError::CapabilityUnavailable));
+                    continue;
+                }
                 if ext.failures >= DISABLE_AFTER {
                     reply.send(Err(ExtError::Disabled));
                     continue;
@@ -1132,6 +1141,12 @@ fn run_tool(
 
 fn check(package: &Package, limits: Limits) -> Result<Vec<Outputs>, ExtError> {
     package.encode().map_err(ExtError::InvalidOutput)?;
+    // An approved native module is imported by NSH, never executed as a
+    // legacy handle(request) script. Review checks metadata only; module
+    // linking and evaluation happen in the real application after consent.
+    if package.is_native_module() {
+        return Ok(Vec::new());
+    }
     if !package.script.is_empty() {
         let start = Instant::now();
         let sandbox = Sandbox::new(&package.script, limits)?;

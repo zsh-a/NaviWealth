@@ -22,6 +22,11 @@ struct Drafts(Vec<Draft>);
 fn state() -> Signal<Drafts> {
     global::<Drafts>()
 }
+
+/// Subscribe to committed state changes without copying its rows.
+pub(super) fn observe_changes() {
+    state().with(|_| ());
+}
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub fn new() -> Draft {

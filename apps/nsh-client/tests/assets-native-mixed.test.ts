@@ -1,0 +1,77 @@
+import { open, test } from "nsh/test";
+
+// Use the actual Alipay reader and confirmation flow to place two entries in
+// the local ledger, then exercise native TSX query results and route state.
+test("native TSX Assets period, allocation and retained account navigation", async () => {
+  const app = await open("..", {
+    locale: "en-US",
+    clock: { time: Date.parse("2026-12-05T12:30:00Z") },
+    colorScheme: "light",
+    platform: "android",
+    reducedMotion: true,
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  app.onPick(() => [
+    {
+      name: "native-assets.csv",
+      type: "text/csv",
+      data: new TextEncoder().encode(
+        [
+          "支付宝交易记录明细",
+          "交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号",
+          "2026-12-04 12:00:00,其他,Native income,工资,收入,100.00,余额,交易成功,id-one,order-one",
+          "2026-12-05 12:00:00,其他,Native income,工资,收入,100.00,余额,交易成功,id-two,order-two",
+        ].join("\n"),
+      ),
+    },
+  ]);
+  await app.waitFor("label:Conversation");
+  await app.press("label:Assets");
+  await app.waitFor("id:native-assets-overview");
+  await app.waitFor("id:extension-action-tool-statement-import");
+  await app.press("id:extension-action-tool-statement-import");
+  await app.waitFor("Choose statement file");
+  await app.press("Choose statement file");
+  await app.waitFor("text:/^native-assets.csv · /");
+  await app.press("label:Map 余额");
+  await app.waitFor("task-sheet >> label:Account name");
+  await app.type("label:Account name", "Native test wallet");
+  await app.press("Use account");
+  await app.waitFor("id:import-summary >> text:Import 2");
+  await app.press("id:import-summary >> text:Import 2");
+  await app.waitFor("task-sheet >> text:Confirm import");
+  await app.press("task-sheet >> text:Confirm import");
+  await app.waitFor("2 records saved");
+  await app.press("Done");
+  await app.waitFor("label:Assets");
+  await app.press("label:Assets");
+  await app.waitFor("text:CNY 200.00");
+  await app.waitFor("id:extension-sparkline");
+  await app.press("id:extension-action-hero-week");
+  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+  await app.waitFor("text:CNY 200.00");
+  await app.scroll("id:pane-assets", 300);
+  await app.press("id:extension-action-overview-allocation-currency");
+  await app.press("id:extension-action-open-allocation");
+  await app.waitFor("id:native-assets-allocation");
+  await app.waitFor("text:当前按资产类型");
+  await app.press("id:extension-action-allocation-currency");
+  await app.waitFor("text:当前按原币种");
+  await app.press("id:extension-action-allocation-slice-0");
+  await app.waitFor("id:extension-action-allocation-account-0");
+  await app.scroll("id:extension-action-allocation-slice-0", 300);
+  await app.press("id:extension-action-allocation-account-0");
+  await app.waitFor("id:native-assets-account");
+  await app.waitFor("text:Native test wallet");
+  await app.waitFor("id:extension-action-account-check-balance");
+  await app.back();
+  await app.waitFor("text:当前按原币种");
+  await app.waitFor("id:extension-action-allocation-account-0");
+  await app.back();
+  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+  await app.waitFor("text:CNY 200.00");
+  await app.press("label:Today");
+  await app.press("label:Assets");
+  await app.waitFor("text:较 2026-12-04：CNY +100.00");
+}, 120000);

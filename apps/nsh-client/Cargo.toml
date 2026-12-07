@@ -8,6 +8,9 @@ publish = false
 
 [workspace]
 
+[patch.crates-io]
+nsh-engine = { path = "../../third_party/nsh-engine" }
+
 [lints.rust]
 unsafe_code = "forbid"
 
@@ -21,6 +24,7 @@ extensions = ["navi-extensions/runtime"]
 
 [dependencies]
 nsh-core = "=0.8.0"
+nsh-engine = { version = "=0.8.0", default-features = false }
 nsh-base = { version = "=0.8.0", default-features = false, features = ["plot"] }
 nsh-extra = { version = "=0.8.0", default-features = false, features = ["share"] }
 log = "0.4"
@@ -70,7 +74,6 @@ nsh-platform-windows = { version = "=0.8.0", default-features = false }
 tempfile = "3"
 rusqlite = { version = "0.43", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-nsh-engine = { version = "=0.8.0", default-features = false }
 nsh-testing = { version = "=0.8.0", default-features = false }
 
 # Line tables keep backtraces readable while test binaries stay small; full

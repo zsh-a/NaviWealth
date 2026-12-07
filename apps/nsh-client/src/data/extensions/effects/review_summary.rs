@@ -9,12 +9,12 @@ use crate::{
     i18n::s,
 };
 use navi_extensions::{
-    Manifest, Page, PageRequest, ReviewCashBucket, ReviewCashFlow, ReviewCategory,
-    ReviewContributions, ReviewCurrency, ReviewDay, ReviewFinance, ReviewFinanceDetail,
-    ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow, ReviewFinanceTarget,
-    ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes,
-    ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection, ReviewSelection, ReviewSpan,
-    ReviewSummary,
+    Manifest, Page, PageRequest, Query, ReviewCashBucket, ReviewCashFlow, ReviewCategory,
+    ReviewContributions, ReviewCurrency, ReviewDay, ReviewEventQuery, ReviewFinance,
+    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
+    ReviewFinanceTarget, ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote,
+    ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection, ReviewSelection,
+    ReviewSpan, ReviewSummary,
 };
 use navi_finance::{
     account::{Account, AccountKind},
@@ -72,19 +72,60 @@ struct HealthSnapshot {
 }
 
 pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<ReviewSnapshot> {
+    snapshot_for(manifest, None)
+}
+
+/// A direct native query knows its selected period and requested projection
+/// up front. Read just those sections rather than constructing every Review
+/// capability across the entire declared history on each interaction.
+pub(super) fn snapshot_for(manifest: &Manifest, query: Option<&Query>) -> Option<ReviewSnapshot> {
     let spec = manifest.inputs.review.as_ref()?;
     let today = clock::today();
     let strings = s();
     let week_start = strings.week_start();
-    // Even the earliest allowed week and its predecessor fit inside the
-    // corresponding monthly history. Weight trends require full history.
-    let earliest = health_review::period_days_starting(
-        Period::Month,
-        today,
-        i32::from(spec.max_back) + 1,
-        week_start,
-    )[0];
-    let includes = |section| spec.sections.contains(&section);
+    let selection = match query {
+        Some(
+            Query::ReviewSummary { selection }
+            | Query::ReviewBodyDetail { selection, .. }
+            | Query::ReviewFinanceDetail { selection, .. }
+            | Query::ReviewEventDetail { selection, .. }
+            | Query::ReviewReading { selection, .. },
+        ) => Some(*selection),
+        _ => None,
+    };
+    let (earliest, latest) = if let Some(selection) = selection {
+        let periods = Periods::new(selection, today, week_start);
+        (periods.previous_full.0, periods.current.1.min(today))
+    } else {
+        // Legacy full snapshot callers retain their declared window.
+        (
+            health_review::period_days_starting(
+                Period::Month,
+                today,
+                i32::from(spec.max_back) + 1,
+                week_start,
+            )[0],
+            today,
+        )
+    };
+    let includes = |section| {
+        spec.sections.contains(&section)
+            && match query {
+                None | Some(Query::ReviewSummary { .. }) => true,
+                Some(Query::ReviewFinanceDetail { .. }) => section == ReviewSection::Finance,
+                Some(Query::ReviewBodyDetail { .. }) => section == ReviewSection::Health,
+                Some(Query::ReviewEventDetail { detail, .. }) => {
+                    section == ReviewSection::Events
+                        || (section == ReviewSection::Health
+                            && matches!(detail, ReviewEventQuery::SleepAssociation { .. }))
+                }
+                _ => false,
+            }
+    };
+    let body_details = spec.health_details
+        && (query.is_none() || matches!(query, Some(Query::ReviewBodyDetail { .. })));
+    let reading_details = spec.reading_details
+        && (query.is_none() || matches!(query, Some(Query::ReviewReading { .. })));
     Some(ReviewSnapshot {
         today,
         week_start,
@@ -92,20 +133,18 @@ pub(in crate::data::extensions) fn snapshot(manifest: &Manifest) -> Option<Revie
         finance: includes(ReviewSection::Finance).then(FinanceSnapshot::current),
         finance_details: spec.finance_details,
         health: includes(ReviewSection::Health).then(|| HealthSnapshot {
-            meals: meals::summaries_between(earliest, today),
+            meals: meals::summaries_between(earliest, latest),
             weights: weights::all(),
-            garmin: garmin::between(earliest, today),
+            garmin: garmin::between(earliest, latest),
             connected: garmin::connected(),
             coverage: garmin::review_coverage(),
             goal: settings::goal(),
-            body: spec
-                .health_details
-                .then(|| BodySnapshot::current(earliest, today)),
+            body: body_details.then(|| BodySnapshot::current(earliest, latest)),
         }),
         events: includes(ReviewSection::Events)
             .then(|| EventSnapshot::current(spec.event_details, spec.event_associations)),
-        notes: includes(ReviewSection::Notes).then(|| notes::between(earliest, today)),
-        reading: spec.reading_details.then(ReadingSnapshot::current),
+        notes: includes(ReviewSection::Notes).then(|| notes::between(earliest, latest)),
+        reading: reading_details.then(ReadingSnapshot::current),
     })
 }
 
@@ -215,6 +254,42 @@ impl ReviewSnapshot {
                     .collect(),
             }),
         }
+    }
+
+    /// The selected-period health, notes and events are already small. The
+    /// ledger and holdings attribution may span the full journal: copy the
+    /// immutable financial slices once and calculate that part off the UI
+    /// thread, using the same domain implementation as the synchronous path.
+    pub(super) async fn native_summary(
+        mut self,
+        selection: ReviewSelection,
+    ) -> Result<ReviewSummary, String> {
+        let finance = self.finance.take();
+        let mut summary = self.summary(selection);
+        if let Some(finance) = finance {
+            let entries = Rc::unwrap_or_clone(finance.entries);
+            let book = Rc::unwrap_or_clone(finance.book);
+            let rates = Rc::unwrap_or_clone(finance.rates);
+            let budget = finance.budget;
+            let periods = Periods::new(selection, self.today, self.week_start);
+            let current = periods.current;
+            let previous = periods.previous;
+            let lang = self.lang;
+            summary.finance = Some(
+                nsh_core::prelude::blocking(move || {
+                    FinanceSnapshot {
+                        entries: Rc::new(entries),
+                        book: Rc::new(book),
+                        rates: Rc::new(rates),
+                        budget,
+                    }
+                    .summary(selection, current, previous, lang)
+                })
+                .await
+                .map_err(|error| error.to_string())?,
+            );
+        }
+        Ok(summary)
     }
 
     pub(super) fn finance_detail(

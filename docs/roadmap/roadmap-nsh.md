@@ -891,15 +891,55 @@ save/Undo/retry guarantees.
 The [Extension-first Architecture](../architecture/extension-first.md) owns
 feature ownership and completion criteria. The [current runtime](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
 and [extension development guide](../../extensions/README.md) own the executable
-contracts and authoring workflow. The platform uses API 2 and NWX format 1.
+contracts and authoring workflow. The platform uses API 2 data contracts,
+NWX format 2 for native page modules, and format 1 for unmigrated handlers.
 
 #### Current implementation (2026-12-07)
 
-The four semantic tabs have default first-party bundled providers using the same
+The native TSX migration replaces the whole-page invocation path for the four
+main tabs and the three independent asset features in the mixed app. Detail
+pages retain their own NSH component instances in the native navigation stack.
+The direct NativePages module preserves the typed native query and command
+contracts; revision subscriptions replace repeated preparation and equality
+checks of full data snapshots. Review snapshots follow the selected period;
+portfolio history, valuation and Review attribution computation run off the
+engine thread. The focused mixed Review and Assets flows exercise the actual
+native components and local records, including nested navigation and period
+changes. This is not a physical-device frame-pacing result.
+All 41 mixed-flow tests and the 188 extension runtime tests passed. An isolated
+Android x86_64 emulator APK rendered the four native tabs and Review scroll
+with live blur enabled; 118 of 147 frames were janky in the sampled interaction.
+That sample leaves frame pacing open and is not a comparable before/after
+benchmark or a substitute for physical-device testing.
+
+The pinned NSH 0.8.0 engine now accepts an app-owned source resolver from
+the native registry. Independently installed NWX format 2 page modules use
+this resolver and the ordinary NSH ES-module linker. The native page loader
+preserves owner review, exact package identity, provider selection and
+navigation frames. The remaining transition is to regenerate bundled page
+providers in format 2, migrate independent contributions and non-page
+handlers, then remove API 2's view protocol, renderer and secondary
+execution path.
+
+The independent compiled-package mixed test covers picker import, consent,
+real Rust queries, local state, nested navigation, tab selection and replacing
+the loaded namespace on an approved update. The extension kernel passed 189
+tests. An isolated Android x86_64 APK also installed the same NWX file through
+the system picker and rendered its native component; a counter stayed at 1
+after opening and returning from a separate native detail, and the query
+returned the device's actual day. Emulator display size was temporarily
+reduced for that functional check and restored afterwards. At the original
+1280 × 2856 resolution the emulator logged an input-dispatch ANR during
+Settings navigation (HWUI recorded a roughly 20-second draw frame). A second
+input-dispatch ANR occurred after reducing resolution, again before opening
+the independent page. Live blur remains enabled; this does not close
+the physical-device performance gate.
+
+Before the native TSX migration, the four semantic tabs had default first-party bundled providers using the same
 SDK, sandbox, permission review and native capability adapters as installed
 and AI-authored packages. Asset history, valuation maintenance and recorded
 net worth likewise have bundled defaults. The runtime is required by the
-client. Native duplicate pages are retired; the shell's management, recovery,
+client at that stage. Native duplicate pages were retired; the shell's management, recovery,
 system permissions and confirmed workflows remain available. Physical-device
 and signed-release acceptance remain open.
 
