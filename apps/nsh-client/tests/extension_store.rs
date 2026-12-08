@@ -229,6 +229,9 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     );
     app.press_ready("label:Back")?;
     app.press_ready("text:Store")?;
+    // Store retains the prior dependency search across tabs. Replace it before
+    // searching for a different package.
+    app.clear_ready("id:extension-store-search")?;
     app.type_ready("id:extension-store-search", "garmin-health")?;
     app.wait_for("id:store-garmin-health")?;
     app.press_ready("id:store-garmin-health >> text:Install")?;
