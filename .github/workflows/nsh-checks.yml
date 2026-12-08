@@ -60,7 +60,8 @@ jobs:
   client:
     name: Rust and mixed TSX flows
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # Full Rust and mixed-flow checks can exceed 45 minutes on a cold runner.
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: apps/nsh-client
