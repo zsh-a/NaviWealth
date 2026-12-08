@@ -563,7 +563,10 @@ and `write-health-observations` are independent, default-off grants. The host
 shows declared destinations and preserves credential isolation: the module
 receives no saved key. A task uses a current, unguessable lease to request
 bounded GET/POST transport with credential-header injection or a temporary
-bearer token, and to publish checked results. Redirects are disabled and
+bearer token, and to publish checked results. Integrations declare the expected
+textual media type (`any`, `json`, or `text`); the host translates it to a
+closed Accept header rather than forcing all services to return JSON.
+Redirects are disabled and
 origin, request, response, task duration and publication bounds are enforced.
 The generic native credential screen is rendered from the package declaration.
 

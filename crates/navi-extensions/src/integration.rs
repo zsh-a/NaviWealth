@@ -143,6 +143,26 @@ impl IntegrationMethod {
     }
 }
 
+/// The textual representation an integration requests from its service.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IntegrationAccept {
+    #[default]
+    Any,
+    Json,
+    Text,
+}
+
+impl IntegrationAccept {
+    pub const fn as_header(self) -> &'static str {
+        match self {
+            Self::Any => "*/*",
+            Self::Json => "application/json",
+            Self::Text => "text/plain",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum IntegrationAuth {
@@ -155,6 +175,8 @@ pub enum IntegrationAuth {
 pub struct IntegrationRequest {
     pub method: IntegrationMethod,
     pub url: String,
+    #[serde(default)]
+    pub accept: IntegrationAccept,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<IntegrationAuth>,
 }
@@ -395,6 +417,7 @@ mod tests {
         let request = |url: &str| IntegrationRequest {
             url: url.into(),
             method: IntegrationMethod::Post,
+            accept: IntegrationAccept::Any,
             auth: Some(IntegrationAuth::Credential {
                 prefix: "ApiKey ".into(),
             }),
@@ -426,6 +449,28 @@ mod tests {
         assert!(spec.allows_task("sync"));
         assert!(!spec.allows_task("connect"));
         assert!(!spec.allows_task("foreground"));
+    }
+
+    #[test]
+    fn integration_accept_is_closed_and_defaults_to_any_representation() {
+        let request = |accept: Option<&str>| {
+            let mut wire = json!({"method":"POST", "url":"https://service.example/token"});
+            if let Some(accept) = accept {
+                wire["accept"] = json!(accept);
+            }
+            serde_json::from_value::<IntegrationRequest>(wire)
+        };
+        assert_eq!(request(None).unwrap().accept.as_header(), "*/*");
+        for (accept, header) in [
+            ("any", "*/*"),
+            ("json", "application/json"),
+            ("text", "text/plain"),
+        ] {
+            let request = request(Some(accept)).unwrap();
+            assert_eq!(request.accept.as_header(), header);
+            assert!(request.check(&spec()).is_ok());
+        }
+        assert!(request(Some("application/json\r\nAuthorization: injected")).is_err());
     }
 
     #[test]

@@ -178,6 +178,8 @@ export declare namespace NaviExtension {
   interface IntegrationRequest {
     method: "GET" | "POST";
     url: string;
+    /** Expected textual response; any (the default) sends the HTTP wildcard media type. */
+    accept?: "any" | "json" | "text";
     auth?: IntegrationAuth;
   }
   interface IntegrationResponse {

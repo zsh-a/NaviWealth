@@ -28,6 +28,17 @@ use nsh_core::{
 };
 
 fn failure(message: &str) -> String {
+    if let Some(status) = message
+        .strip_prefix("http-")
+        .and_then(|value| value.rsplit_once('-'))
+        .and_then(|(_, status)| status.parse::<u16>().ok())
+        .filter(|status| (100..=599).contains(status))
+    {
+        return format!(
+            "{} (HTTP {status})",
+            copy("The service request failed.", "服务请求失败。")
+        );
+    }
     match message {
         "key-rejected" => copy(
             "The service rejected this key. Verify it or create a new one.",
@@ -44,7 +55,7 @@ fn failure(message: &str) -> String {
             "网络请求失败，请重试。",
         )
         .into(),
-        "unreadable" => copy(
+        code if code == "unreadable" || code.ends_with("-format") => copy(
             "The service returned an unreadable result.",
             "服务返回了无法读取的结果。",
         )

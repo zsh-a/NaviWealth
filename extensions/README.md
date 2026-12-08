@@ -995,14 +995,21 @@ explicit task IDs on owner action. The handler implements protocol and policy:
 
 - `NativePages.integrationFetch(input.ticket, request)` returns checked
   bounded response status and text; only declared HTTPS origins, GET/POST,
-  no redirects and bounded single-flight per-ticket requests.
+  no redirects and bounded single-flight per-ticket requests. Set `accept` to
+  `any` (the default), `json` or `text` for the expected response media type;
+  the host does not impose JSON on text token exchanges. The response body
+  remains bounded UTF-8 text.
 - `NativePages.integrationPublish(input.ticket, patch)` publishes bounded
   object state/progress and optional typed measured observations with a
   completed date range. The host checks the current lease and write grant and
   commits source-tagged observations atomically. Never store credentials or
   bearer tokens in `state`.
 - Return `{ok: true}` on completion or `{ok: false, message: ...}` on a handled
-  failure. Cancellation, grant changes and background invalidate the ticket.
+  failure. Use short locally generated diagnostic codes such as
+  `http-token-406` or `daily-format`; do not include a response body or key.
+  The credential page recognizes HTTP status and format error codes, while
+  the extension can render stage-specific guidance. Cancellation, grant changes
+  and background invalidate the ticket.
 
 A visual component uses `integration-status`, `open-integration-credentials`,
 `run-integration` (declared task and small JSON object input) and

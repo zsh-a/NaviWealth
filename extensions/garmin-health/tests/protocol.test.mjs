@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  failureLabel,
   mergeFeed,
   mergeSpans,
   planChunks,
@@ -74,8 +75,8 @@ test("three Garmin feeds merge measured fields and retain exact reported values"
     { day: "2026-11-12", resting_hr: 44, body_battery_high: 76, steps: 8614, stress_avg: 25 },
     { day: today, steps: 13794, burned_kcal: 0, sleep_seconds: 27120, sleep_score: 89, hrv_ms: 75, hrv_status: "LOW" },
   ]);
-  assert.throws(() => mergeFeed(days, "daily", "<html>", range), /unreadable/);
-  assert.throws(() => mergeFeed(days, "hrv", "{}", range), /unreadable/);
+  assert.throws(() => mergeFeed(days, "daily", "<html>", range), /daily-format/);
+  assert.throws(() => mergeFeed(days, "hrv", "{}", range), /hrv-format/);
 });
 
 test("connection tries the correct regional origin without persisting a secret or bearer", async () => {
@@ -84,7 +85,7 @@ test("connection tries the correct regional origin without persisting a secret o
   assert.equal(calls.length, 2);
   assert.ok(calls[0].url.startsWith("https://personal.connectapi.garmin.com/"));
   assert.ok(calls[1].url.startsWith("https://personal.connectapi.garmin.cn/"));
-  assert.ok(calls.every((request) => request.method === "POST" && request.auth.kind === "credential" && request.auth.prefix === "ApiKey "));
+  assert.ok(calls.every((request) => request.method === "POST" && request.accept === "any" && request.auth.kind === "credential" && request.auth.prefix === "ApiKey "));
   assert.deepEqual(patches, [{ state: { region: "china" } }]);
   const rejected = fixtureTransport(() => response(404, "missing"));
   assert.deepEqual(await runIntegration(input("connect"), rejected.transport), { ok: false, message: "key-rejected" });
@@ -95,7 +96,7 @@ test("foreground transfers a single thirty-day chunk and does not fetch while fr
   const { transport, calls, patches } = fixtureTransport((request) => request.method === "POST" ? ok("aaa.bbb.ccc") : bodyFor(request));
   assert.deepEqual(await runIntegration(input("foreground", { region: "china" }), transport), { ok: true });
   assert.equal(calls.length, 4);
-  assert.ok(calls.slice(1).every((request) => request.auth.kind === "bearer" && request.auth.token === "aaa.bbb.ccc"));
+  assert.ok(calls.slice(1).every((request) => request.accept === "json" && request.auth.kind === "bearer" && request.auth.token === "aaa.bbb.ccc"));
   const patch = patches[1];
   assert.deepEqual(patch.coverage, { from: "2026-10-15", to: today });
   assert.deepEqual(patch.observations, [{ day: today, steps: 13794, burned_kcal: 2314, active_burned_kcal: 546, resting_burned_kcal: 1768, sleep_seconds: 27120, sleep_score: 89, hrv_ms: 75, hrv_status: "BALANCED" }]);
@@ -119,8 +120,8 @@ test("range planning skips covered cold dates and splits one-year backfill newes
   assert.deepEqual(mergeSpans(chunks), [{ from: "2026-08-16", to: "2026-10-14" }, { from: "2026-11-11", to: today }]);
   assert.deepEqual(uncovered({ from: "2026-10-01", to: today }, state.covered), [{ from: "2026-10-01", to: "2026-10-14" }, { from: "2026-11-11", to: today }]);
   assert.equal(planChunks(input("backfill", {}, { days: 365 }), {}).length, 13);
-  assert.throws(() => planChunks(input("sync", {}, { from: "2026-10-13", to: today }), {}), /unreadable/);
-  assert.throws(() => planChunks(input("sync", {}, { from: "2026-01-01", to: "2026-02-30" }), {}), /unreadable/);
+  assert.throws(() => planChunks(input("sync", {}, { from: "2026-10-13", to: today }), {}), /invalid-range/);
+  assert.throws(() => planChunks(input("sync", {}, { from: "2026-01-01", to: "2026-02-30" }), {}), /invalid-range/);
 });
 
 test("rate limit keeps completed observations and never commits a partial chunk", async () => {
@@ -153,6 +154,33 @@ test("expired bearer gets one exchange and retry; malformed feeds never mark cov
   assert.deepEqual(await runIntegration(input("sync", { region: "china" }, { from: today, to: today }), fixture.transport), { ok: true });
   assert.equal(fixture.calls.filter((request) => request.method === "POST").length, 2);
   const malformed = fixtureTransport((request) => request.method === "POST" ? ok("aaa.bbb.ccc") : request.url.includes("sleep-service") ? ok("<html>") : bodyFor(request));
-  assert.deepEqual(await runIntegration(input("sync", { region: "china" }, { from: today, to: today }), malformed.transport), { ok: false, message: "unreadable" });
+  assert.deepEqual(await runIntegration(input("sync", { region: "china" }, { from: today, to: today }), malformed.transport), { ok: false, message: "sleep-format" });
   assert.ok(malformed.patches.every((patch) => !patch.coverage && !patch.observations));
+});
+
+// Real Garmin token responses are text/plain. A server enforcing Accept must
+// reject a JSON-only exchange before reading any data, and the diagnostic must
+// retain the HTTP status without echoing the remote response body.
+test("token and JSON feeds negotiate separately and diagnose errors by phase", async () => {
+  const strict = fixtureTransport((request) => {
+    if (request.method === "POST") return request.accept === "any" ? ok("aaa.bbb.ccc") : response(406, "not acceptable");
+    if (request.accept !== "json") return response(406, "not acceptable");
+    return bodyFor(request);
+  });
+  const task = input("sync", { region: "china" }, { from: today, to: today });
+  assert.deepEqual(await runIntegration(task, strict.transport), { ok: true });
+  assert.ok(strict.patches.some((patch) => patch.coverage));
+
+  const rejected = fixtureTransport(() => response(406, "private response"));
+  const result = await runIntegration(task, rejected.transport);
+  assert.deepEqual(result, { ok: false, message: "http-token-406" });
+  assert.match(failureLabel(result.message), /访问令牌.*HTTP 406/);
+  assert.equal(rejected.calls.length, 1);
+  assert.equal(rejected.patches.length, 0);
+
+  const badToken = fixtureTransport(() => ok("not a token"));
+  assert.deepEqual(await runIntegration(task, badToken.transport), { ok: false, message: "token-format" });
+  const failedFeed = fixtureTransport((request) => request.method === "POST" ? ok("aaa.bbb.ccc") : request.url.includes("hrv-service") ? response(503, "private response") : bodyFor(request));
+  assert.deepEqual(await runIntegration(task, failedFeed.transport), { ok: false, message: "http-hrv-503" });
+  assert.ok(failedFeed.patches.every((patch) => !patch.coverage && !patch.observations));
 });

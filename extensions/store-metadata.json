@@ -27,7 +27,7 @@
     "category": "health",
     "description_en": "Sleep, recovery, activity trends and Garmin sync.",
     "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-    "min_app_version": "0.31.27"
+    "min_app_version": "0.31.29"
   },
   "recorded-net-worth": {
     "category": "finance",

@@ -67,11 +67,11 @@ pub use importer::{
     ImporterSpec,
 };
 pub use integration::{
-    IntegrationAuth, IntegrationCoverage, IntegrationCredential, IntegrationMethod,
-    IntegrationPatch, IntegrationProgress, IntegrationRequest, IntegrationResponse,
-    IntegrationSpec, IntegrationStatus, IntegrationTaskInput, IntegrationTaskResult,
-    MAX_INTEGRATION_HISTORY_DAYS, MAX_INTEGRATION_INPUT_BYTES, MAX_INTEGRATION_OBSERVATIONS,
-    MAX_INTEGRATION_RESPONSE_BYTES, MAX_INTEGRATION_STATE_BYTES,
+    IntegrationAccept, IntegrationAuth, IntegrationCoverage, IntegrationCredential,
+    IntegrationMethod, IntegrationPatch, IntegrationProgress, IntegrationRequest,
+    IntegrationResponse, IntegrationSpec, IntegrationStatus, IntegrationTaskInput,
+    IntegrationTaskResult, MAX_INTEGRATION_HISTORY_DAYS, MAX_INTEGRATION_INPUT_BYTES,
+    MAX_INTEGRATION_OBSERVATIONS, MAX_INTEGRATION_RESPONSE_BYTES, MAX_INTEGRATION_STATE_BYTES,
 };
 pub use io::{
     EventInput, Fact, FactUnit, HoldingInput, Inputs, MAX_STORAGE, Scope, SharedInput, SharedKind,

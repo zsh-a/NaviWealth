@@ -233,11 +233,22 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     assert_eq!(stored_secret(&storage).as_deref(), Some("GCDC-test-key"));
     close_garmin_credentials(&mut app)?;
     app.wait_for("text:7时32分")?;
-    let data: Vec<_> = stub
-        .requests()
-        .into_iter()
-        .filter(|r| r.method == "GET")
-        .collect();
+    let requests = stub.requests();
+    assert!(requests.iter().any(|r| r.method == "POST"));
+    assert!(
+        requests.iter().all(|r| {
+            let expected = if r.method == "POST" {
+                "*/*"
+            } else {
+                "application/json"
+            };
+            r.headers
+                .iter()
+                .any(|(name, value)| name.eq_ignore_ascii_case("accept") && value == expected)
+        }),
+        "token exchange must accept plain text, while data feeds request JSON"
+    );
+    let data: Vec<_> = requests.into_iter().filter(|r| r.method == "GET").collect();
     assert_eq!(data.len(), 3, "daily, sleep and HRV");
     assert!(data.iter().all(|r| {
         r.url.starts_with(GARMIN_CN)
@@ -350,6 +361,25 @@ fn a_garmin_key_neither_region_knows_is_refused_and_not_kept() -> Result<(), Str
     app.press_ready("Connect")?;
     app.wait_for("text:The service rejected this key. Verify it or create a new one.")?;
     assert!(!storage.entries().contains_key(CREDENTIAL));
+    Ok(())
+}
+
+#[test]
+fn token_http_failure_exposes_status_without_saving_candidate_key() -> Result<(), String> {
+    let stub = Arc::new(StubNetwork::new([(
+        format!("POST {GARMIN_COM}/personalapitoken-service/*"),
+        raw(406, "private response body"),
+    )]));
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
+    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), Some(stub.clone()));
+    open_garmin_credentials(&mut app)?;
+    app.type_ready("text:粘贴 Garmin 密钥", "GCDC-candidate")?;
+    app.press_ready("Connect")?;
+    app.wait_for("text:The service request failed. (HTTP 406)")?;
+    assert!(!app.shows("text:private response body"));
+    assert!(!storage.entries().contains_key(CREDENTIAL));
+    assert_eq!(stub.requests().len(), 1);
     Ok(())
 }
 

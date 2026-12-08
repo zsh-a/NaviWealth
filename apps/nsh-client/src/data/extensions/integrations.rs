@@ -496,7 +496,7 @@ pub async fn fetch_for(
     ticket: String,
     request: IntegrationRequest,
 ) -> Result<IntegrationResponse, String> {
-    let (url, method, auth) = {
+    let (url, method, accept, auth) = {
         let table = jobs();
         let mut table = table.borrow_mut();
         let job = table
@@ -518,10 +518,11 @@ pub async fn fetch_for(
                 IntegrationMethod::Get => "GET",
                 IntegrationMethod::Post => "POST",
             },
+            request.accept.as_header(),
             auth,
         )
     };
-    let mut http = HttpRequest::new(method, url).header("Accept", "application/json");
+    let mut http = HttpRequest::new(method, url).header("Accept", accept);
     if let Some(auth) = auth {
         http = http.header("Authorization", auth);
     }

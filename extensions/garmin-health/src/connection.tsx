@@ -3,19 +3,12 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, ActionRow, DesignText, Note, ResourceState, Row } from "naviwealth-sdk/ui";
 import { signal, View } from "nsh";
 import type { Range } from "./observations";
-import { type Failure, rangeCovered, readState } from "./protocol";
+import { failureLabel, rangeCovered, readState } from "./protocol";
 import { type Actions, canConnect, canManage } from "./runtime";
-
-const FAILURE: Record<Failure, string> = {
-  "key-rejected": "Garmin 密钥被拒绝，请检查连接设置。",
-  "rate-limited": "Garmin 请求受限，请稍后重试。",
-  network: "无法连接 Garmin，请检查网络后重试。",
-  unreadable: "Garmin 响应无法读取，请重试。",
-};
 
 export function statusLabel(status: NaviExtension.IntegrationStatus): string {
   if (status.error) {
-    return FAILURE[status.error as Failure] ?? "Garmin 同步失败，请重试。";
+    return failureLabel(status.error);
   }
   if (status.running) {
     const progress = status.progress;
