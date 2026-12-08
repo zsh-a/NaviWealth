@@ -3,10 +3,18 @@ import fixture from "./fixtures/native-page.json";
 import update from "./fixtures/native-page-update.json";
 import type { App } from "nsh/test";
 
-function pickSigned(app: App, fixture: {package: string; root: string}, name: string) {
-  app.onPick(request => request.filters.some(filter => filter.extensions.includes("pub"))
-    ? [{ name: "publisher.pub", data: new TextEncoder().encode(fixture.root) }]
-    : [{ name, type: "application/octet-stream", data: Uint8Array.from(atob(fixture.package), char => char.charCodeAt(0)) }]);
+function pickSigned(app: App, fixture: { package: string; root: string }, name: string) {
+  app.onPick((request) =>
+    request.filters.some((filter) => filter.extensions.includes("pub"))
+      ? [{ name: "publisher.pub", data: new TextEncoder().encode(fixture.root) }]
+      : [
+          {
+            name,
+            type: "application/octet-stream",
+            data: Uint8Array.from(atob(fixture.package), (char) => char.charCodeAt(0)),
+          },
+        ],
+  );
 }
 
 // The fixture is compiled separately with nsh build --split and enters
