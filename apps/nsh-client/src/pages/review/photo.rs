@@ -34,7 +34,7 @@ fn header(draft: Draft, scroll: AnimatedValue, height: f32) -> impl IntoElement 
         .w_full()
         .h(px(height))
         .overflow_hidden()
-        .bg(color::PHOTO_WELL)
+        .bg(|| crate::ui::theme::active().photo_well)
         .child(
             view()
                 .absolute()

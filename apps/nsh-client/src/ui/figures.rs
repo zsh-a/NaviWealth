@@ -177,7 +177,8 @@ pub fn macro_ribbon(
     total: impl Fn() -> Nutrients + Copy + 'static,
     logged: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
-    let tints = [color::PROTEIN, color::CARBS, color::FAT];
+    let p = super::theme::active();
+    let tints = [p.protein, p.carbs, p.fat];
     view()
         .gap(px(10.0))
         .child(

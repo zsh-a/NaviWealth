@@ -41,46 +41,49 @@ pub enum Variant {
 
 impl Variant {
     fn fill(self) -> AdaptiveColor {
+        let p = super::theme::active();
         match self {
-            Variant::Primary => color::ACTION,
-            Variant::Tonal => color::SURFACE_2,
-            Variant::Secondary => color::SURFACE,
+            Variant::Primary => p.action,
+            Variant::Tonal => p.surface_2,
+            Variant::Secondary => p.surface,
             Variant::Ghost => AdaptiveColor::TRANSPARENT,
-            Variant::Danger => color::DANGER_SOFT,
-            Variant::Glass => color::MEDIA_SCRIM.opacity(material::MEDIA_OPACITY),
+            Variant::Danger => p.danger_soft,
+            Variant::Glass => p.media_scrim.opacity(material::MEDIA_OPACITY),
             Variant::Dock => AdaptiveColor::TRANSPARENT,
         }
     }
 
     fn pressed_fill(self) -> AdaptiveColor {
+        let p = super::theme::active();
         match self {
-            Variant::Primary => color::ACTION_PRESSED,
-            Variant::Tonal | Variant::Ghost => color::SUNKEN,
-            Variant::Secondary => color::SURFACE_2,
-            Variant::Danger => color::DANGER_SOFT.map(|c| c.darken(0.05)),
-            Variant::Glass => color::MEDIA_SCRIM.opacity(material::MEDIA_PRESSED_OPACITY),
+            Variant::Primary => p.action_pressed,
+            Variant::Tonal | Variant::Ghost => p.sunken,
+            Variant::Secondary => p.surface_2,
+            Variant::Danger => p.danger_soft.map(|c| c.darken(0.05)),
+            Variant::Glass => p.media_scrim.opacity(material::MEDIA_PRESSED_OPACITY),
             Variant::Dock => AdaptiveColor::TRANSPARENT,
         }
     }
 
     fn ink(self) -> AdaptiveColor {
+        let p = super::theme::active();
         match self {
-            Variant::Primary => color::ON_ACTION,
-            Variant::Tonal | Variant::Secondary | Variant::Ghost => color::INK,
-            Variant::Danger => color::DANGER,
-            Variant::Glass => color::ON_MEDIA,
-            Variant::Dock => color::INK,
+            Variant::Primary => p.on_action,
+            Variant::Tonal | Variant::Secondary | Variant::Ghost => p.ink,
+            Variant::Danger => p.danger,
+            Variant::Glass => p.on_media,
+            Variant::Dock => p.ink,
         }
     }
 
     /// Fill, sheen, edge and lift: the parts that make the surface.
     fn surface<E: Styled + Sized>(self, element: E) -> E {
-        let element = element.bg(self.fill());
+        let element = element.bg(move || self.fill());
         match self {
             Variant::Primary => element
                 .bg_linear_to_b()
-                .gradient_from(color::ACTION_SHEEN)
-                .gradient_to(color::ACTION)
+                .gradient_from(|| super::theme::active().action_sheen)
+                .gradient_to(|| super::theme::active().action)
                 .lift(&shadow::ACTION),
             Variant::Secondary => glass_control_face(element),
             Variant::Tonal => element,
@@ -92,7 +95,7 @@ impl Variant {
 
     /// A pressed primary loses its sheen and settles closer to the surface.
     fn pressed_surface<E: Styled>(self, element: E) -> E {
-        let element = element.bg(self.pressed_fill());
+        let element = element.bg(move || self.pressed_fill());
         match self {
             Variant::Primary | Variant::Tonal | Variant::Secondary => {
                 element.bg_gradient_none().lift(&shadow::CONTACT)
@@ -250,10 +253,15 @@ impl Btn {
             let is_busy = is_busy.clone();
             move || is_disabled() && !is_busy()
         };
-        let ink = variant.ink();
         let tint = {
             let dim = dim.clone();
-            move || if dim() { color::FAINT } else { ink }
+            move || {
+                if dim() {
+                    super::theme::active().faint
+                } else {
+                    variant.ink()
+                }
+            }
         };
         let mut element = button()
             .disabled(inactive)
@@ -308,12 +316,12 @@ impl Btn {
                 move || !is_busy(),
                 move || icon(glyph, icon_size, tint.clone()).into_element(),
             )
-            .otherwise(move || spinner(icon_size, ink).into_element())
+            .otherwise(move || spinner(icon_size, variant.ink()).into_element())
         });
         let busy_without_icon = glyph.is_none().then(|| {
             when(
                 move || busy.as_ref().is_some_and(|busy| busy()),
-                move || spinner(icon_size, ink),
+                move || spinner(icon_size, variant.ink()),
             )
         });
         element
@@ -420,12 +428,18 @@ impl IconBtn {
             ));
         element = variant.surface(element);
         if variant == Variant::Primary {
-            let quiet = move |dim: bool, on: AdaptiveColor| if dim { color::SUNKEN } else { on };
+            let quiet = move |dim: bool, on: AdaptiveColor| {
+                if dim {
+                    super::theme::active().sunken
+                } else {
+                    on
+                }
+            };
             let (bg, from, to) = (is_disabled.clone(), is_disabled.clone(), is_disabled);
             element
-                .bg(move || quiet(bg(), color::ACTION))
-                .gradient_from(move || quiet(from(), color::ACTION_SHEEN))
-                .gradient_to(move || quiet(to(), color::ACTION))
+                .bg(move || quiet(bg(), super::theme::active().action))
+                .gradient_from(move || quiet(from(), super::theme::active().action_sheen))
+                .gradient_to(move || quiet(to(), super::theme::active().action))
                 .disabled_style(|s| s.shadow_none())
         } else {
             element.disabled_style(|s| s.opacity(0.35))
@@ -459,21 +473,21 @@ pub fn chip(
         .hit_slop(EdgeInsets::all(px((size::TOUCH - size::SMALL) / 2.0)))
         .transition_colors()
         .duration(motion::FAST)
-        .hover(|s| s.bg(color::SUNKEN))
-        .active(|s| s.bg(color::SUNKEN))
-        .pressed_style(|s| s.bg(color::ACCENT_SOFT))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+        .hover(|s| s.bg(|| super::theme::active().sunken))
+        .active(|s| s.bg(|| super::theme::active().sunken))
+        .pressed_style(|s| s.bg(|| super::theme::active().accent_soft))
+        .focus_visible(|s| {
+            s.outline(px(2.0))
+                .outline_color(|| super::theme::active().ink)
+        })
         .child(
             text(label)
                 .typo(Type::Subhead)
                 .font_weight(FontWeight::SEMIBOLD)
                 .tabular_nums()
                 .text_color(move || {
-                    if selected() {
-                        color::ACCENT_INK
-                    } else {
-                        color::BODY
-                    }
+                    let p = super::theme::active();
+                    if selected() { p.accent_ink } else { p.body }
                 }),
         )
 }
@@ -484,7 +498,7 @@ pub fn suggestion_chip(
     selected: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> ToggleElement {
-    chip(label, selected, press).bg(color::SURFACE_2)
+    chip(label, selected, press).bg(|| super::theme::active().surface_2)
 }
 
 #[cfg(test)]

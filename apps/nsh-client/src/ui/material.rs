@@ -3,14 +3,14 @@
 
 use nsh_core::prelude::*;
 
-use super::theme::{color, material, shadow};
+use super::theme::{self, material, shadow};
 
 fn tint<E: Styled>(element: E) -> E {
     element
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
-        .gradient_from(color::GLASS_2_TOP)
-        .gradient_to(color::GLASS_2_BOTTOM)
+        .gradient_from(|| theme::active().glass_2_top)
+        .gradient_to(|| theme::active().glass_2_bottom)
         .gradient_to_position(percentage(0.66))
 }
 
@@ -39,17 +39,17 @@ pub(super) fn shared_backdrop() -> View {
 /// Content groups share a matte reading plane; the edge is their only depth.
 pub fn glass_card_face<E: Styled>(element: E) -> E {
     element
-        .bg(color::GROUP)
+        .bg(|| theme::active().group)
         .border(px(0.5))
-        .border_color(color::LINE)
+        .border_color(|| theme::active().line)
 }
 
 /// A small tonal action is distinct from a raised optical surface.
 pub fn glass_control_face<E: Styled>(element: E) -> E {
     element
-        .bg(color::SURFACE_2)
+        .bg(|| theme::active().surface_2)
         .border(px(0.5))
-        .border_color(color::LINE)
+        .border_color(|| theme::active().line)
 }
 
 /// Level 2: floating local-window surfaces.
@@ -61,7 +61,7 @@ pub fn glass_float<E: Styled>(element: E) -> E {
 pub fn glass_float_face<E: Styled>(element: E) -> E {
     tint(element)
         .border(px(0.5))
-        .border_color(color::GLASS_RIM)
+        .border_color(|| theme::active().glass_rim)
         .shadow(shadow::GLASS_2)
         .dark(|s| s.shadow(shadow::GLASS_2_DARK))
 }
@@ -69,9 +69,9 @@ pub fn glass_float_face<E: Styled>(element: E) -> E {
 /// A fixed header over a shared backdrop rather than its own sample.
 pub fn page_header_face<E: Styled>(element: E) -> E {
     element
-        .bg(color::CANVAS.opacity(0.94))
+        .bg(|| theme::active().canvas.opacity(0.94))
         .border_b(px(0.5))
-        .border_color(color::LINE)
+        .border_color(|| theme::active().line)
 }
 
 /// Sticky timeline date: a reading plane with no elevation.
@@ -79,13 +79,13 @@ pub fn date_band<E: Styled>(element: E) -> E {
     element
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
-        .gradient_from(color::TIMELINE_TOP)
-        .gradient_to(color::TIMELINE_BOTTOM)
+        .gradient_from(|| theme::active().timeline_top)
+        .gradient_to(|| theme::active().timeline_bottom)
         .gradient_to_position(percentage(0.46))
         .backdrop_blur(px(material::GLASS_BLUR))
         .backdrop_saturate(1.35)
         .border_b(px(0.5))
-        .border_color(color::LINE)
+        .border_color(|| theme::active().line)
 }
 
 /// Two sibling capsules sample the moving content directly. The gradient is
@@ -97,11 +97,11 @@ pub fn dock_face<E: Styled>(element: E) -> E {
             .rounded_full()
             .bg(AdaptiveColor::TRANSPARENT)
             .bg_linear_to_b()
-            .gradient_from(color::DOCK_TOP)
-            .gradient_via(color::DOCK_CENTER)
-            .gradient_to(color::DOCK_BOTTOM)
+            .gradient_from(|| theme::active().dock_top)
+            .gradient_via(|| theme::active().dock_center)
+            .gradient_to(|| theme::active().dock_bottom)
             .border(px(material::DOCK_EDGE))
-            .border_color(color::DOCK_EDGE)
+            .border_color(|| theme::active().dock_edge)
             .shadow(shadow::DOCK)
             .dark(|s| s.shadow(shadow::DOCK_DARK)),
         material::DOCK_BLUR,
@@ -116,10 +116,10 @@ pub fn dock_lens<E: Styled>(element: E) -> E {
         .rounded_full()
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
-        .gradient_from(color::LENS_TOP)
-        .gradient_to(color::LENS_BOTTOM)
+        .gradient_from(|| theme::active().lens_top)
+        .gradient_to(|| theme::active().lens_bottom)
         .border(px(0.75))
-        .border_color(color::LENS_EDGE)
+        .border_color(|| theme::active().lens_edge)
         .shadow(shadow::LENS)
         .dark(|s| s.shadow(shadow::LENS_DARK))
 }
@@ -129,10 +129,10 @@ pub fn dock_lens<E: Styled>(element: E) -> E {
 pub fn dialog_finish<E: Styled>(element: E) -> E {
     element
         .bg_linear_to_b()
-        .gradient_from(color::GLASS_DIALOG_TOP)
-        .gradient_to(color::GLASS_DIALOG_BOTTOM)
+        .gradient_from(|| theme::active().glass_dialog_top)
+        .gradient_to(|| theme::active().glass_dialog_bottom)
         .backdrop_blur(px(material::GLASS_BLUR))
         .backdrop_saturate(1.35)
         .border(px(0.5))
-        .border_color(color::GLASS_RIM)
+        .border_color(|| theme::active().glass_rim)
 }

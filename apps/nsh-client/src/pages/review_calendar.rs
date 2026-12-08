@@ -133,7 +133,10 @@ fn day_face(cell: CalendarDay, goal: Option<f64>, today: Day, can_pick: bool) ->
     let future = cell.day > today;
     let (fill, ink) = match cell.kcal {
         Some(_) if over => (Some(color::CAUTION_SOFT), color::CAUTION),
-        Some(kcal) => (Some(color::HEAT.opacity(shade(kcal, goal))), color::INK),
+        Some(kcal) => (
+            Some(crate::ui::theme::active().heat.opacity(shade(kcal, goal))),
+            crate::ui::theme::active().ink,
+        ),
         None if future => (None, color::FAINT.opacity(0.5)),
         None if cell.weighed && can_pick => (None, color::BODY),
         None => (None, color::MUTED),
@@ -200,7 +203,11 @@ pub fn legend(has_goal: bool, has_weights: bool) -> impl IntoElement {
         .gap_x(px(14.0))
         .gap_y(px(4.0))
         .accessibility_elements_hidden(true)
-        .child(swatch(color::HEAT, None, copy("Logged", "已记录")))
+        .child(swatch(
+            crate::ui::theme::active().heat,
+            None,
+            copy("Logged", "已记录"),
+        ))
         .child(has_goal.then(|| {
             swatch(
                 color::CAUTION_SOFT,

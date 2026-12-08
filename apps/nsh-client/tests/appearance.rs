@@ -75,6 +75,36 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
 }
 
 #[test]
+fn color_theme_selection_persists_across_restart() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Settings")?;
+    app.wait_for("text:Color theme")?;
+    for id in [
+        "theme-option-iris",
+        "theme-option-jade",
+        "theme-option-parchment",
+        "theme-option-terracotta",
+        "theme-option-graphite",
+    ] {
+        app.wait_for(&format!("id:{id}"))?;
+    }
+    app.press_ready("id:theme-option-parchment")?;
+    drop(app);
+    let entries: Vec<_> = storage.entries().into_iter().collect();
+    assert!(
+        entries
+            .iter()
+            .any(|(key, value)| key == "settings.v1" && value.contains(r#""theme":"parchment""#)),
+        "chosen color theme is persisted in settings.v1"
+    );
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    app.press_ready("label:Settings")?;
+    app.wait_for("id:theme-option-parchment")?;
+    Ok(())
+}
+
+#[test]
 fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;

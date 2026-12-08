@@ -1,19 +1,44 @@
 import { Design, DesignGlyph, DesignNotices, DesignSurface } from "naviwealth/native";
-import { type Accessor, colorScheme, computed, fontScale, Text, View } from "nsh";
+import { type Accessor, colorScheme, computed, effect, fontScale, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX, TextStyle } from "nsh/types";
 import { readPalette } from "./palette";
 import type { QueryResource } from "./runtime";
 
 // Native Rust and TSX resolve the same design roles; feature packages own layout.
-const palettes = new Map<boolean, ReturnType<typeof readPalette>>();
+const activeTheme = signal("");
+let themeSubscribed = false;
+function ensureThemeSubscription() {
+  if (themeSubscribed) {
+    return;
+  }
+  themeSubscribed = true;
+  if (typeof Design.theme === "function") {
+    void Design.theme().then((choice) => {
+      effect(() => {
+        const next = choice();
+        if (next) {
+          activeTheme.set(next);
+        }
+      });
+    });
+  }
+}
+const palettes = new Map<string, ReturnType<typeof readPalette>>();
 export function palette() {
+  ensureThemeSubscription();
   return () => {
+    const theme = activeTheme();
     const dark = colorScheme() === "dark";
-    let value = palettes.get(dark);
+    const key = theme ? `${theme}:${dark}` : "";
+    let value = key ? palettes.get(key) : undefined;
     if (!value) {
       value = readPalette(dark);
-      palettes.set(dark, value);
+      const resolved =
+        typeof value.theme === "string" && value.theme ? `${value.theme}:${dark}` : key;
+      if (resolved) {
+        palettes.set(resolved, value);
+      }
     }
     return value;
   };

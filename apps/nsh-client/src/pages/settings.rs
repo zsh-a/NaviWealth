@@ -128,20 +128,99 @@ pub(super) fn row_divider() -> impl IntoElement {
     inset_hairline(ROW_DIVIDER_INSET, compact::INSET)
 }
 
-/// Light, dark, or the device's choice. Each press applies at once: the
-/// root's effect hands the choice to the engine, and it is kept.
+/// Light, dark, or the device's choice, paired with curated built-in color themes.
+/// Each press applies immediately across both the native shell and extensions.
 fn appearance_group() -> impl IntoElement {
-    pill_segmented(
-        vec![
-            Segment::new(settings::Appearance::System, || {
-                s().appearance_system.into()
-            }),
-            Segment::new(settings::Appearance::Light, || s().appearance_light.into()),
-            Segment::new(settings::Appearance::Dark, || s().appearance_dark.into()),
-        ],
-        settings::appearance,
-        settings::save_appearance,
-    )
+    card()
+        .p(px(space::CARD))
+        .gap(px(14.0))
+        .child(pill_segmented(
+            vec![
+                Segment::new(settings::Appearance::System, || {
+                    s().appearance_system.into()
+                }),
+                Segment::new(settings::Appearance::Light, || s().appearance_light.into()),
+                Segment::new(settings::Appearance::Dark, || s().appearance_dark.into()),
+            ],
+            settings::appearance,
+            settings::save_appearance,
+        ))
+        .child(hairline(0.0))
+        .child(theme_picker())
+}
+
+fn theme_picker() -> impl IntoElement {
+    view()
+        .gap(px(10.0))
+        .child(
+            text(|| crate::i18n::catalog::copy("Color theme", "主题配色"))
+                .typo(Type::Label)
+                .text_color(|| crate::ui::theme::active().muted),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(8.0))
+                .children(settings::Theme::ALL.into_iter().map(theme_swatch)),
+        )
+}
+
+fn theme_swatch(choice: settings::Theme) -> impl IntoElement {
+    let preview = crate::ui::theme::palette_for(choice);
+    let is_selected = move || settings::theme() == choice;
+    nsh_base::button()
+        .test_id(choice.test_id())
+        .accessibility_label(move || Some(choice.label().into()))
+        .on_press(move || {
+            if settings::theme() != choice {
+                haptic(nsh_core::Haptic::Selection);
+                settings::save_theme(choice);
+            }
+        })
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .min_h(px(44.0))
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded_full()
+        .transition_colors()
+        .duration(motion::FAST)
+        .bg(move || {
+            let p = crate::ui::theme::active();
+            if is_selected() {
+                p.accent_soft
+            } else {
+                p.surface_2
+            }
+        })
+        .border(move || px(if is_selected() { 1.5 } else { 0.5 }))
+        .border_color(move || {
+            let p = crate::ui::theme::active();
+            if is_selected() { p.accent } else { p.line }
+        })
+        .child(
+            view()
+                .size(px(18.0))
+                .rounded_full()
+                .bg(preview.canvas)
+                .border(px(1.5))
+                .border_color(preview.line_strong)
+                .items_center()
+                .justify_center()
+                .child(view().size(px(10.0)).rounded_full().bg(preview.accent)),
+        )
+        .child(
+            text(move || choice.label())
+                .typo(Type::Subhead)
+                .font_weight(FontWeight::MEDIUM)
+                .style_when(is_selected, |s| s.font_weight(FontWeight::SEMIBOLD))
+                .text_color(move || {
+                    let p = crate::ui::theme::active();
+                    if is_selected() { p.accent_ink } else { p.body }
+                }),
+        )
 }
 
 /// Settings navigate through a single row with a trailing, adaptive state.

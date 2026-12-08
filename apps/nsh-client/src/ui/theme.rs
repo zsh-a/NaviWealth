@@ -10,6 +10,458 @@ use nsh_core::{
     geometry::px,
 };
 
+use crate::data::settings::{self, Theme};
+
+/// Complete semantic color palette for a built-in theme (light & dark).
+#[derive(Clone, Copy)]
+pub struct ThemePalette {
+    pub canvas: AdaptiveColor,
+    pub surface: AdaptiveColor,
+    pub surface_2: AdaptiveColor,
+    pub sunken: AdaptiveColor,
+    pub line: AdaptiveColor,
+    pub line_strong: AdaptiveColor,
+    pub ink: AdaptiveColor,
+    pub body: AdaptiveColor,
+    pub muted: AdaptiveColor,
+    pub faint: AdaptiveColor,
+    pub accent: AdaptiveColor,
+    pub accent_ink: AdaptiveColor,
+    pub accent_soft: AdaptiveColor,
+    pub action: AdaptiveColor,
+    pub action_pressed: AdaptiveColor,
+    pub action_sheen: AdaptiveColor,
+    pub on_action: AdaptiveColor,
+    pub on_glass_muted: AdaptiveColor,
+    pub dock_top: AdaptiveColor,
+    pub dock_center: AdaptiveColor,
+    pub dock_bottom: AdaptiveColor,
+    pub dock_edge: AdaptiveColor,
+    pub lens_top: AdaptiveColor,
+    pub lens_bottom: AdaptiveColor,
+    pub lens_edge: AdaptiveColor,
+    pub glass_edge: AdaptiveColor,
+    pub group: AdaptiveColor,
+    pub glass_2_top: AdaptiveColor,
+    pub glass_2_bottom: AdaptiveColor,
+    pub timeline_top: AdaptiveColor,
+    pub timeline_bottom: AdaptiveColor,
+    pub glass_dialog_top: AdaptiveColor,
+    pub glass_dialog_bottom: AdaptiveColor,
+    pub glass_rim: AdaptiveColor,
+    pub danger: AdaptiveColor,
+    pub danger_soft: AdaptiveColor,
+    pub caution: AdaptiveColor,
+    pub caution_soft: AdaptiveColor,
+    pub positive: AdaptiveColor,
+    pub positive_soft: AdaptiveColor,
+    pub protein: AdaptiveColor,
+    pub carbs: AdaptiveColor,
+    pub fat: AdaptiveColor,
+    pub heat: AdaptiveColor,
+    pub allocation: [AdaptiveColor; 6],
+    pub track: AdaptiveColor,
+    pub scrim: AdaptiveColor,
+    pub photo_well: AdaptiveColor,
+    pub on_media: AdaptiveColor,
+    pub media_scrim: AdaptiveColor,
+}
+
+/// Ambient radial light field pairs for each tab and secondary reading planes.
+#[derive(Clone, Copy)]
+pub struct LightFields {
+    pub today: (AdaptiveColor, AdaptiveColor),
+    pub records: (AdaptiveColor, AdaptiveColor),
+    pub assets: (AdaptiveColor, AdaptiveColor),
+    pub review: (AdaptiveColor, AdaptiveColor),
+    pub reading: (AdaptiveColor, AdaptiveColor),
+}
+
+impl LightFields {
+    pub const fn for_tab(&self, tab: crate::nav::Tab) -> (AdaptiveColor, AdaptiveColor) {
+        match tab {
+            crate::nav::Tab::Today => self.today,
+            crate::nav::Tab::Records => self.records,
+            crate::nav::Tab::Assets => self.assets,
+            crate::nav::Tab::Review => self.review,
+        }
+    }
+}
+
+const fn rgb(light: u32, dark: u32) -> AdaptiveColor {
+    AdaptiveColor::rgb(light, dark)
+}
+
+const fn ad(light: u32, dark: u32) -> AdaptiveColor {
+    AdaptiveColor {
+        light: rgba(light).to_hsla(),
+        dark: rgba(dark).to_hsla(),
+    }
+}
+
+const IRIS_PALETTE: ThemePalette = ThemePalette {
+    canvas: color::CANVAS,
+    surface: color::SURFACE,
+    surface_2: color::SURFACE_2,
+    sunken: color::SUNKEN,
+    line: color::LINE,
+    line_strong: color::LINE_STRONG,
+    ink: color::INK,
+    body: color::BODY,
+    muted: color::MUTED,
+    faint: color::FAINT,
+    accent: color::ACCENT,
+    accent_ink: color::ACCENT_INK,
+    accent_soft: color::ACCENT_SOFT,
+    action: color::ACTION,
+    action_pressed: color::ACTION_PRESSED,
+    action_sheen: color::ACTION_SHEEN,
+    on_action: color::ON_ACTION,
+    on_glass_muted: color::ON_GLASS_MUTED,
+    dock_top: color::DOCK_TOP,
+    dock_center: color::DOCK_CENTER,
+    dock_bottom: color::DOCK_BOTTOM,
+    dock_edge: color::DOCK_EDGE,
+    lens_top: color::LENS_TOP,
+    lens_bottom: color::LENS_BOTTOM,
+    lens_edge: color::LENS_EDGE,
+    glass_edge: color::GLASS_EDGE,
+    group: color::GROUP,
+    glass_2_top: color::GLASS_2_TOP,
+    glass_2_bottom: color::GLASS_2_BOTTOM,
+    timeline_top: color::TIMELINE_TOP,
+    timeline_bottom: color::TIMELINE_BOTTOM,
+    glass_dialog_top: color::GLASS_DIALOG_TOP,
+    glass_dialog_bottom: color::GLASS_DIALOG_BOTTOM,
+    glass_rim: color::GLASS_RIM,
+    danger: color::DANGER,
+    danger_soft: color::DANGER_SOFT,
+    caution: color::CAUTION,
+    caution_soft: color::CAUTION_SOFT,
+    positive: color::POSITIVE,
+    positive_soft: color::POSITIVE_SOFT,
+    protein: color::PROTEIN,
+    carbs: color::CARBS,
+    fat: color::FAT,
+    heat: color::HEAT,
+    allocation: color::ALLOCATION,
+    track: color::TRACK,
+    scrim: color::SCRIM,
+    photo_well: color::PHOTO_WELL,
+    on_media: color::ON_MEDIA,
+    media_scrim: color::MEDIA_SCRIM,
+};
+
+const JADE_PALETTE: ThemePalette = ThemePalette {
+    canvas: rgb(0xEFF4F2, 0x0D1412),
+    surface: rgb(0xFFFFFF, 0x151E1C),
+    surface_2: rgb(0xE8F0ED, 0x1E2926),
+    sunken: rgb(0xDFE9E5, 0x101816),
+    line: rgb(0xD3DFDA, 0x283733),
+    line_strong: rgb(0xB8CAC3, 0x3E524C),
+    ink: rgb(0x0E1614, 0xEEF5F2),
+    body: rgb(0x2A3834, 0xCEE0DA),
+    muted: rgb(0x50615C, 0x9CB3AC),
+    faint: rgb(0x7F928C, 0x6D827B),
+    accent: rgb(0x167460, 0x62D0B4),
+    accent_ink: rgb(0x115D4C, 0x9DE8D4),
+    accent_soft: rgb(0xD8EFE8, 0x18332C),
+    action: rgb(0x156E5B, 0x167460),
+    action_pressed: rgb(0x105D4C, 0x116250),
+    action_sheen: rgb(0x1E826D, 0x208872),
+    on_action: rgb(0xFFFFFF, 0xFFFFFF),
+    on_glass_muted: rgb(0x364440, 0xD2E2DC),
+    dock_top: ad(0xFFFFFFC4, 0x334C46D9),
+    dock_center: ad(0xF5FBF9B8, 0x20322ECC),
+    dock_bottom: ad(0xE6F4EFC9, 0x162623DE),
+    dock_edge: ad(0x52756B38, 0xB8DECFA2),
+    lens_top: ad(0xFFFFFFE8, 0x3B5952D4),
+    lens_bottom: ad(0xD7EFE7D9, 0x29443ED4),
+    lens_edge: ad(0xFFFFFFF0, 0xCCF0E455),
+    glass_edge: color::GLASS_EDGE,
+    group: ad(0xFFFFFFE8, 0x151E1CE8),
+    glass_2_top: ad(0xFFFFFFE2, 0x2E3D39D9),
+    glass_2_bottom: ad(0xF3F9F7BD, 0x182320C0),
+    timeline_top: ad(0xEFF4F2DC, 0x0D1412DC),
+    timeline_bottom: ad(0xEFF4F2E6, 0x0D1412E6),
+    glass_dialog_top: rgb(0xF8FCFA, 0x212D2A),
+    glass_dialog_bottom: rgb(0xEFF4F2, 0x151E1C),
+    glass_rim: ad(0x1B4A3E14, 0xFFFFFF12),
+    danger: color::DANGER,
+    danger_soft: color::DANGER_SOFT,
+    caution: color::CAUTION,
+    caution_soft: color::CAUTION_SOFT,
+    positive: rgb(0x16694A, 0x9AD8BB),
+    positive_soft: rgb(0xE1EFE8, 0x13261E),
+    protein: rgb(0x167460, 0x62D0B4),
+    carbs: rgb(0x63B3A0, 0x388573),
+    fat: rgb(0xB4DDD3, 0x224D43),
+    heat: rgb(0x6CC0AC, 0x2D7564),
+    allocation: [
+        rgb(0x115D4C, 0x9DE8D4),
+        rgb(0x3D8B79, 0x6FB1A0),
+        rgb(0x74B2A3, 0x4E7C71),
+        rgb(0xA6CFC5, 0x35534C),
+        rgb(0x8B9A96, 0x434F4C),
+        rgb(0xBAC6C2, 0x313A38),
+    ],
+    track: rgb(0xD3DFDA, 0x283733),
+    scrim: color::SCRIM,
+    photo_well: rgb(0xE0EAE6, 0x131B19),
+    on_media: color::ON_MEDIA,
+    media_scrim: color::MEDIA_SCRIM,
+};
+
+const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
+    canvas: rgb(0xF6F2EA, 0x141210),
+    surface: rgb(0xFFFDFA, 0x1E1B18),
+    surface_2: rgb(0xEFE9DE, 0x28231F),
+    sunken: rgb(0xE6DFD2, 0x181512),
+    line: rgb(0xDCD4C6, 0x352F29),
+    line_strong: rgb(0xC5BAA8, 0x4E463D),
+    ink: rgb(0x1A1713, 0xF5F1EB),
+    body: rgb(0x363029, 0xDAD2C8),
+    muted: rgb(0x61584D, 0xB2A79A),
+    faint: rgb(0x8F8578, 0x80766A),
+    accent: rgb(0x9A5B14, 0xE2AA5A),
+    accent_ink: rgb(0x7A460A, 0xF2CA8A),
+    accent_soft: rgb(0xF3E6D0, 0x332717),
+    action: rgb(0x8C510F, 0x945611),
+    action_pressed: rgb(0x77430B, 0x7E480D),
+    action_sheen: rgb(0xA06019, 0xA8661D),
+    on_action: rgb(0xFFFFFF, 0xFFFFFF),
+    on_glass_muted: rgb(0x463E35, 0xE2D9CE),
+    dock_top: ad(0xFFFDFAC4, 0x4C4136D9),
+    dock_center: ad(0xFAF6EEB8, 0x312A23CC),
+    dock_bottom: ad(0xEFE8DBC9, 0x241F1ADE),
+    dock_edge: ad(0x7E6D5838, 0xE6D5BE52),
+    lens_top: ad(0xFFFDFCE8, 0x5B4D3ED4),
+    lens_bottom: ad(0xF1E4CED9, 0x43372BD4),
+    lens_edge: ad(0xFFFFFFF0, 0xF4DFC055),
+    glass_edge: color::GLASS_EDGE,
+    group: ad(0xFFFDFAE8, 0x1E1B18E8),
+    glass_2_top: ad(0xFFFDFAE2, 0x3F372FD9),
+    glass_2_bottom: ad(0xF6F1E8BD, 0x24201BC0),
+    timeline_top: ad(0xF6F2EADC, 0x141210DC),
+    timeline_bottom: ad(0xF6F2EAE6, 0x141210E6),
+    glass_dialog_top: rgb(0xFBF8F2, 0x2B2621),
+    glass_dialog_bottom: rgb(0xF4EFE6, 0x1E1B18),
+    glass_rim: ad(0x5A452814, 0xFFFFFF12),
+    danger: rgb(0x9E352C, 0xF0ADA3),
+    danger_soft: rgb(0xF7E5E2, 0x2E1815),
+    caution: rgb(0x7A4F09, 0xE9C98F),
+    caution_soft: rgb(0xF6ECD9, 0x2D2414),
+    positive: rgb(0x166647, 0x9AD8BB),
+    positive_soft: rgb(0xE1EFE6, 0x16271F),
+    protein: rgb(0x9A5B14, 0xE2AA5A),
+    carbs: rgb(0xC69354, 0x9A6F37),
+    fat: rgb(0xE3C9A5, 0x5B4324),
+    heat: rgb(0xCB9A5E, 0x8C6432),
+    allocation: [
+        rgb(0x7A460A, 0xF2CA8A),
+        rgb(0xA67437, 0xB89362),
+        rgb(0xC59E6E, 0x866A48),
+        rgb(0xDFC6A6, 0x5A4935),
+        rgb(0x9B9388, 0x524C45),
+        rgb(0xC7C0B6, 0x3D3833),
+    ],
+    track: rgb(0xDCD4C6, 0x352F29),
+    scrim: color::SCRIM,
+    photo_well: rgb(0xEAE3D6, 0x1A1714),
+    on_media: color::ON_MEDIA,
+    media_scrim: color::MEDIA_SCRIM,
+};
+
+const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
+    canvas: rgb(0xF6F1EF, 0x151010),
+    surface: rgb(0xFFFFFF, 0x1F1818),
+    surface_2: rgb(0xEFE7E4, 0x292020),
+    sunken: rgb(0xE7DDD9, 0x181212),
+    line: rgb(0xDFD3CE, 0x372B2B),
+    line_strong: rgb(0xC8B8B2, 0x504040),
+    ink: rgb(0x191211, 0xF6F0EF),
+    body: rgb(0x382B29, 0xDFD3D1),
+    muted: rgb(0x655552, 0xB5A3A0),
+    faint: rgb(0x92817E, 0x82706E),
+    accent: rgb(0xB3493D, 0xEC9187),
+    accent_ink: rgb(0x94362C, 0xF7BCB5),
+    accent_soft: rgb(0xF5DFDC, 0x38201E),
+    action: rgb(0xA63F34, 0xAD4439),
+    action_pressed: rgb(0x90342A, 0x97382E),
+    action_sheen: rgb(0xB84E43, 0xBF5449),
+    on_action: rgb(0xFFFFFF, 0xFFFFFF),
+    on_glass_muted: rgb(0x473937, 0xE3D6D4),
+    dock_top: ad(0xFFFFFFC4, 0x503B39D9),
+    dock_center: ad(0xFAF5F4B8, 0x342625CC),
+    dock_bottom: ad(0xF1E6E4C9, 0x261B1BDE),
+    dock_edge: ad(0x825E5938, 0xEBCBC752),
+    lens_top: ad(0xFFFFFFE8, 0x5F4442D4),
+    lens_bottom: ad(0xF4DFDCD9, 0x47302ED4),
+    lens_edge: ad(0xFFFFFFF0, 0xF8D5D155),
+    glass_edge: color::GLASS_EDGE,
+    group: ad(0xFFFFFFE8, 0x1F1818E8),
+    glass_2_top: ad(0xFFFFFFE2, 0x423332D9),
+    glass_2_bottom: ad(0xF7F1EFBD, 0x261D1DC0),
+    timeline_top: ad(0xF6F1EFDC, 0x151010DC),
+    timeline_bottom: ad(0xF6F1EFE6, 0x151010E6),
+    glass_dialog_top: rgb(0xFCF8F7, 0x2D2323),
+    glass_dialog_bottom: rgb(0xF6F1EF, 0x1F1818),
+    glass_rim: ad(0x642C2614, 0xFFFFFF12),
+    danger: rgb(0x9E352C, 0xF0ADA3),
+    danger_soft: rgb(0xF7E5E2, 0x2E1815),
+    caution: rgb(0x7A520B, 0xE9C98F),
+    caution_soft: rgb(0xF6EDDB, 0x2A2314),
+    positive: rgb(0x16694A, 0x9AD8BB),
+    positive_soft: rgb(0xE1EFE8, 0x13261E),
+    protein: rgb(0xB3493D, 0xEC9187),
+    carbs: rgb(0xD5857B, 0xA4544C),
+    fat: rgb(0xECC0BA, 0x623430),
+    heat: rgb(0xD88D84, 0x944B43),
+    allocation: [
+        rgb(0x94362C, 0xF7BCB5),
+        rgb(0xBC6A60, 0xBF8680),
+        rgb(0xD69992, 0x8B605C),
+        rgb(0xE8C3BE, 0x5C413F),
+        rgb(0x9D9290, 0x534B4A),
+        rgb(0xC9BFBD, 0x3D3736),
+    ],
+    track: rgb(0xDFD3CE, 0x372B2B),
+    scrim: color::SCRIM,
+    photo_well: rgb(0xEBE2DF, 0x1B1414),
+    on_media: color::ON_MEDIA,
+    media_scrim: color::MEDIA_SCRIM,
+};
+
+const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
+    canvas: rgb(0xF3F4F6, 0x0F1115),
+    surface: rgb(0xFFFFFF, 0x181B21),
+    surface_2: rgb(0xECEEF2, 0x22262E),
+    sunken: rgb(0xE4E7EC, 0x13161C),
+    line: rgb(0xD9DDE4, 0x2D313B),
+    line_strong: rgb(0xC0C6D0, 0x454B58),
+    ink: rgb(0x101216, 0xF3F4F7),
+    body: rgb(0x2D3139, 0xD5D8E0),
+    muted: rgb(0x575D69, 0xA6ACB9),
+    faint: rgb(0x878D99, 0x747A86),
+    accent: rgb(0x2D3340, 0xC6CDD9),
+    accent_ink: rgb(0x1E222B, 0xE2E7F0),
+    accent_soft: rgb(0xE4E7EE, 0x262B35),
+    action: rgb(0x252A34, 0x4B5364),
+    action_pressed: rgb(0x1B1F27, 0x3E4554),
+    action_sheen: rgb(0x343B49, 0x596275),
+    on_action: rgb(0xFFFFFF, 0xFFFFFF),
+    on_glass_muted: rgb(0x3B404A, 0xD8DCE4),
+    dock_top: ad(0xFFFFFFC4, 0x3C414CD9),
+    dock_center: ad(0xF7F8FAB8, 0x262A32CC),
+    dock_bottom: ad(0xECEEF2C9, 0x1C1F26DE),
+    dock_edge: ad(0x5F667338, 0xCCD2DE52),
+    lens_top: ad(0xFFFFFFE8, 0x474D5AD4),
+    lens_bottom: ad(0xE4E7EED9, 0x343944D4),
+    lens_edge: ad(0xFFFFFFF0, 0xDDE2EC55),
+    glass_edge: color::GLASS_EDGE,
+    group: ad(0xFFFFFFE8, 0x181B21E8),
+    glass_2_top: ad(0xFFFFFFE2, 0x343944D9),
+    glass_2_bottom: ad(0xF4F5F8BD, 0x1E222AC0),
+    timeline_top: ad(0xF3F4F6DC, 0x0F1115DC),
+    timeline_bottom: ad(0xF3F4F6E6, 0x0F1115E6),
+    glass_dialog_top: rgb(0xFAFBFD, 0x252932),
+    glass_dialog_bottom: rgb(0xF3F4F6, 0x181B21),
+    glass_rim: ad(0x22262E14, 0xFFFFFF12),
+    danger: color::DANGER,
+    danger_soft: color::DANGER_SOFT,
+    caution: color::CAUTION,
+    caution_soft: color::CAUTION_SOFT,
+    positive: color::POSITIVE,
+    positive_soft: color::POSITIVE_SOFT,
+    protein: rgb(0x2D3340, 0xC6CDD9),
+    carbs: rgb(0x767E8E, 0x7A8294),
+    fat: rgb(0xB8BFC9, 0x444A57),
+    heat: rgb(0x7E8696, 0x626A7B),
+    allocation: [
+        rgb(0x1E222B, 0xE2E7F0),
+        rgb(0x4E5563, 0xACB3C2),
+        rgb(0x7A8190, 0x7D8494),
+        rgb(0xA4AAB6, 0x575E6B),
+        rgb(0xBEC3CC, 0x414651),
+        rgb(0xD5D9E0, 0x30343D),
+    ],
+    track: rgb(0xD9DDE4, 0x2D313B),
+    scrim: color::SCRIM,
+    photo_well: rgb(0xE6E8EC, 0x16181E),
+    on_media: color::ON_MEDIA,
+    media_scrim: color::MEDIA_SCRIM,
+};
+
+const IRIS_FIELDS: LightFields = LightFields {
+    today: field::TODAY,
+    records: field::RECORDS,
+    assets: field::ASSETS,
+    review: field::REVIEW,
+    reading: field::READING,
+};
+
+const JADE_FIELDS: LightFields = LightFields {
+    today: (ad(0x5CC8AF3E, 0x3FA89044), ad(0x7FD8C626, 0x58B49E26)),
+    records: (ad(0x52C0A632, 0x389D8638), ad(0x74CFC020, 0x4FA99420)),
+    assets: (ad(0x4ABFA238, 0x34A08940), ad(0x7ACFC822, 0x52ACA422)),
+    review: (ad(0x68CBB83A, 0x46A89642), ad(0x5EC0B422, 0x3D9E9222)),
+    reading: (ad(0x5CC8AF20, 0x3FA89022), ad(0x7FD8C612, 0x58B49E12)),
+};
+
+const PARCHMENT_FIELDS: LightFields = LightFields {
+    today: (ad(0xE2B4743E, 0xB8823A3E), ad(0xEAC59226, 0x9C6B2E26)),
+    records: (ad(0xDCB07032, 0xAC793634), ad(0xE6C49420, 0x90642A20)),
+    assets: (ad(0xDFAF6B38, 0xB47E383A), ad(0xE8C89922, 0x966A3022)),
+    review: (ad(0xE4BA7C3A, 0xBC86403C), ad(0xDCAD6E22, 0x98682C22)),
+    reading: (ad(0xE2B47420, 0xB8823A20), ad(0xEAC59212, 0x9C6B2E12)),
+};
+
+const TERRACOTTA_FIELDS: LightFields = LightFields {
+    today: (ad(0xE695883C, 0xB8584E40), ad(0xEBA99E26, 0x9E4B4224)),
+    records: (ad(0xDF8E8230, 0xAC524834), ad(0xE8A89D20, 0x92463E20)),
+    assets: (ad(0xE3928536, 0xB2564B3A), ad(0xECAFA422, 0x994B4322)),
+    review: (ad(0xE89B903A, 0xBC5D523C), ad(0xE0928622, 0x96494022)),
+    reading: (ad(0xE695881E, 0xB8584E20), ad(0xEBA99E12, 0x9E4B4212)),
+};
+
+const GRAPHITE_FIELDS: LightFields = LightFields {
+    today: (ad(0x9CA4B534, 0x60697C36), ad(0xB4BCCB22, 0x4E556622)),
+    records: (ad(0x949CAD2A, 0x5860722E), ad(0xAEB6C61C, 0x484F5E1C)),
+    assets: (ad(0x98A0B230, 0x5C657832), ad(0xB0B8C81E, 0x4A52621E)),
+    review: (ad(0xA0A7B832, 0x626A7E34), ad(0x969EAF1E, 0x4C54641E)),
+    reading: (ad(0x9CA4B51A, 0x60697C1C), ad(0xB4BCCB10, 0x4E556610)),
+};
+
+pub const fn palette_for(theme: Theme) -> &'static ThemePalette {
+    match theme {
+        Theme::Iris => &IRIS_PALETTE,
+        Theme::Jade => &JADE_PALETTE,
+        Theme::Parchment => &PARCHMENT_PALETTE,
+        Theme::Terracotta => &TERRACOTTA_PALETTE,
+        Theme::Graphite => &GRAPHITE_PALETTE,
+    }
+}
+
+pub const fn fields_for(theme: Theme) -> &'static LightFields {
+    match theme {
+        Theme::Iris => &IRIS_FIELDS,
+        Theme::Jade => &JADE_FIELDS,
+        Theme::Parchment => &PARCHMENT_FIELDS,
+        Theme::Terracotta => &TERRACOTTA_FIELDS,
+        Theme::Graphite => &GRAPHITE_FIELDS,
+    }
+}
+
+/// Active theme palette (tracked reactive read of `settings::theme()`).
+pub fn active() -> &'static ThemePalette {
+    palette_for(settings::theme())
+}
+
+/// Active ambient light fields (tracked reactive read of `settings::theme()`).
+pub fn active_fields() -> &'static LightFields {
+    fields_for(settings::theme())
+}
+
 /// Color roles.
 pub mod color {
     use super::AdaptiveColor;
@@ -301,15 +753,6 @@ pub mod field {
     /// Secondary screens share this quiet field, independent of the selected tab.
     pub const READING: (AdaptiveColor, AdaptiveColor) =
         (ad(0x8092FF24, 0x687AE824), ad(0xB098FF13, 0x8C74E213));
-
-    pub const fn for_tab(tab: crate::nav::Tab) -> (AdaptiveColor, AdaptiveColor) {
-        match tab {
-            crate::nav::Tab::Today => TODAY,
-            crate::nav::Tab::Records => RECORDS,
-            crate::nav::Tab::Assets => ASSETS,
-            crate::nav::Tab::Review => REVIEW,
-        }
-    }
 }
 
 /// Shadows belong only to what floats; everything else separates by tone
@@ -481,16 +924,27 @@ mod tests {
 
     #[test]
     fn dock_labels_remain_readable_on_extreme_backdrops() {
-        for dark in [false, true] {
-            for behind in [0x000000ff, 0xffffffff] {
-                for tint in [color::DOCK_TOP, color::DOCK_CENTER, color::DOCK_BOTTOM] {
-                    let face = composite(packed(tint, dark), behind);
-                    for ink in [color::ON_GLASS_MUTED, color::INK] {
-                        assert!(contrast(packed(ink, dark), face) >= 4.5);
-                    }
-                    for lens in [color::LENS_TOP, color::LENS_BOTTOM] {
-                        let selected = composite(packed(lens, dark), face);
-                        assert!(contrast(packed(color::ACCENT_INK, dark), selected) >= 4.5);
+        for theme in crate::data::settings::Theme::ALL {
+            let p = super::palette_for(theme);
+            for dark in [false, true] {
+                for behind in [0x000000ff, 0xffffffff] {
+                    for tint in [p.dock_top, p.dock_center, p.dock_bottom] {
+                        let face = composite(packed(tint, dark), behind);
+                        for ink in [p.on_glass_muted, p.ink] {
+                            let ratio = contrast(packed(ink, dark), face);
+                            assert!(
+                                ratio >= 4.5,
+                                "theme={theme:?} dark={dark} behind={behind:#x} ratio={ratio:.2}"
+                            );
+                        }
+                        for lens in [p.lens_top, p.lens_bottom] {
+                            let selected = composite(packed(lens, dark), face);
+                            let ratio = contrast(packed(p.accent_ink, dark), selected);
+                            assert!(
+                                ratio >= 4.5,
+                                "theme={theme:?} lens dark={dark} behind={behind:#x} ratio={ratio:.2}"
+                            );
+                        }
                     }
                 }
             }
@@ -536,42 +990,48 @@ mod tests {
 
     #[test]
     fn shared_reading_and_action_colors_have_text_contrast() {
-        let pairs = [
-            color::INK,
-            color::BODY,
-            color::MUTED,
-            color::ACCENT_INK,
-            color::POSITIVE,
-            color::DANGER,
-            color::CAUTION,
-        ]
-        .into_iter()
-        .flat_map(|foreground| {
-            [
-                color::CANVAS,
-                color::SURFACE,
-                color::SURFACE_2,
-                color::SUNKEN,
+        for theme in crate::data::settings::Theme::ALL {
+            let p = super::palette_for(theme);
+            let pairs = [
+                ("ink", p.ink),
+                ("body", p.body),
+                ("muted", p.muted),
+                ("accent_ink", p.accent_ink),
+                ("positive", p.positive),
+                ("danger", p.danger),
+                ("caution", p.caution),
             ]
             .into_iter()
-            .map(move |background| (foreground, background))
-        })
-        .chain([
-            (color::ON_ACTION, color::ACTION),
-            (color::ACCENT_INK, color::ACCENT_SOFT),
-            (color::POSITIVE, color::POSITIVE_SOFT),
-            (color::DANGER, color::DANGER_SOFT),
-            (color::CAUTION, color::CAUTION_SOFT),
-        ]);
-        for (foreground, background) in pairs {
-            for dark in [false, true] {
-                let l = |role: AdaptiveColor| {
-                    let value = if dark { role.dark } else { role.light };
-                    luminance(u32::from(value.to_rgb()))
-                };
-                let (a, b) = (l(foreground), l(background));
-                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-                assert!(ratio >= 4.5, "contrast {ratio:.2} in dark={dark}");
+            .flat_map(|(fg_name, foreground)| {
+                [
+                    ("canvas", p.canvas),
+                    ("surface", p.surface),
+                    ("surface_2", p.surface_2),
+                    ("sunken", p.sunken),
+                ]
+                .into_iter()
+                .map(move |(bg_name, background)| (fg_name, foreground, bg_name, background))
+            })
+            .chain([
+                ("on_action", p.on_action, "action", p.action),
+                ("accent_ink", p.accent_ink, "accent_soft", p.accent_soft),
+                ("positive", p.positive, "positive_soft", p.positive_soft),
+                ("danger", p.danger, "danger_soft", p.danger_soft),
+                ("caution", p.caution, "caution_soft", p.caution_soft),
+            ]);
+            for (fg_name, foreground, bg_name, background) in pairs {
+                for dark in [false, true] {
+                    let l = |role: AdaptiveColor| {
+                        let value = if dark { role.dark } else { role.light };
+                        luminance(u32::from(value.to_rgb()))
+                    };
+                    let (a, b) = (l(foreground), l(background));
+                    let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                    assert!(
+                        ratio >= 4.5,
+                        "theme={theme:?} {fg_name} on {bg_name} dark={dark} ratio={ratio:.2}"
+                    );
+                }
             }
         }
     }

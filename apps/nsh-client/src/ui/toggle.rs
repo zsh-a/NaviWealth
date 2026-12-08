@@ -33,16 +33,21 @@ pub fn checkbox_row(
                 .justify_center()
                 .rounded(px(radius::BADGE))
                 .border_2()
-                .border_color(color::LINE_STRONG)
+                .border_color(|| super::theme::active().line_strong)
                 .transition_colors()
                 .duration(motion::INSTANT)
-                .checked(|s| s.bg(color::ACTION).border_color(color::ACTION))
+                .checked(|s| {
+                    s.bg(|| super::theme::active().action)
+                        .border_color(|| super::theme::active().action)
+                })
         })
-        .indicator(when(checked, || icon(Icon::Check, 16.0, color::ON_ACTION)))
+        .indicator(when(checked, || {
+            icon(Icon::Check, 16.0, || super::theme::active().on_action)
+        }))
         .child(
             text(label)
                 .typo(Type::Callout)
-                .text_color(color::BODY)
+                .text_color(|| super::theme::active().body)
                 .flex_shrink(1.0),
         )
 }
@@ -106,18 +111,21 @@ fn switch_control(
                 .h(px(30.0))
                 .p(px(3.0))
                 .rounded_full()
-                .bg(color::LINE_STRONG)
+                .bg(|| super::theme::active().line_strong)
                 .transition_colors()
                 .duration(motion::FAST)
-                .checked(|s| s.bg(color::ACTION))
+                .checked(|s| s.bg(|| super::theme::active().action))
         })
         .thumb_style(move |s| {
             s.size(px(24.0))
                 .rounded_full()
-                .bg(color::SURFACE)
+                .bg(|| super::theme::active().surface)
                 .lift(&shadow::CONTACT)
                 .transition_transform()
                 .duration(motion::FAST)
-                .checked(move |s| s.translate_x(px(travel)).bg(color::ON_ACTION))
+                .checked(move |s| {
+                    s.translate_x(px(travel))
+                        .bg(|| super::theme::active().on_action)
+                })
         })
 }

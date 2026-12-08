@@ -8,14 +8,14 @@
       "category": "health",
       "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
       "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "api": "3",
       "min_app_version": "0.31.27",
       "dependencies": [],
-      "package": "afu-wl-scale-1.0.2-41312ec737a60b5de2d6a8900efb9912067b8f8c872188b234ab85ad4f45bc39.nshpkg",
-      "root": "RbPwcPpzEhgMtQt7RCL7D/uVDdKVdfRw7v0jnp7PTnY=",
-      "bytes": 50910,
-      "sha256": "41312ec737a60b5de2d6a8900efb9912067b8f8c872188b234ab85ad4f45bc39"
+      "package": "afu-wl-scale-1.0.3-3728ba8b2bf69710e29e0bffa35a06c6930d0450d3a8821daf3fac15b71521ec.nshpkg",
+      "root": "tVv0n588eDLYMc48yrXgSlv3ble4Sx24UO3LevlIxo4=",
+      "bytes": 51146,
+      "sha256": "3728ba8b2bf69710e29e0bffa35a06c6930d0450d3a8821daf3fac15b71521ec"
     },
     {
       "id": "ccb",
@@ -53,14 +53,14 @@
       "category": "health",
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "api": "3",
       "min_app_version": "0.31.29",
       "dependencies": [],
-      "package": "garmin-health-1.0.6-d4aa8ed10c6f82d4d4cf18db7065774aa77e51f45d164001b687c48a993c855a.nshpkg",
-      "root": "RdX2n7EViQStsz9jt0EiroEpr4R/snVXTj0VJ3hGdLk=",
-      "bytes": 45801,
-      "sha256": "d4aa8ed10c6f82d4d4cf18db7065774aa77e51f45d164001b687c48a993c855a"
+      "package": "garmin-health-1.0.7-287a099b3666fd7817b304c9ab60f480de6cd54055e769826e14819f17600c67.nshpkg",
+      "root": "RPxJSmn+XncfxonWc5hzb436rzy7rugXxr9uL+Bz9i8=",
+      "bytes": 46043,
+      "sha256": "287a099b3666fd7817b304c9ab60f480de6cd54055e769826e14819f17600c67"
     },
     {
       "id": "subs",
@@ -68,14 +68,14 @@
       "category": "finance",
       "description_en": "Track recurring charges and upcoming renewals.",
       "description_zh": "跟踪周期性扣款和即将续费的订阅。",
-      "version": "2.0.7",
+      "version": "2.0.8",
       "api": "3",
       "min_app_version": "0.31.24",
       "dependencies": [],
-      "package": "subs-2.0.7-198cd722c15137f4efc644e1207d979c599f139a97a4b8faff4ad898920d1c61.nshpkg",
-      "root": "d7YAxEomH4laKz0bhp1UnfwdLVR1QoXw0zjgcNNL1/o=",
-      "bytes": 20021,
-      "sha256": "198cd722c15137f4efc644e1207d979c599f139a97a4b8faff4ad898920d1c61"
+      "package": "subs-2.0.8-cc644bbf59e2fc546d98f85ac60673200d2ea9072f4ec6a8d1f619eb943c4697.nshpkg",
+      "root": "rLhjuw8EcrdAr/sDDy7dIYf6eT+8EL4wMHNmGY7ziww=",
+      "bytes": 20257,
+      "sha256": "cc644bbf59e2fc546d98f85ac60673200d2ea9072f4ec6a8d1f619eb943c4697"
     }
   ]
 }

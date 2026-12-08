@@ -39,13 +39,13 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     tabs()
         .flex_row()
         .border_b(px(HAIRLINE))
-        .border_color(color::LINE)
+        .border_color(|| super::theme::active().line)
         .indicator_style(move |s| {
             s.bottom(px(0.0))
                 .h(px(2.0))
                 .mx(inset)
                 .rounded_full()
-                .bg(color::ACCENT)
+                .bg(|| super::theme::active().accent)
         })
         .children(segments.into_iter().map(move |segment| {
             let value = segment.value;
@@ -68,9 +68,12 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                 .rounded_full()
                 .transition_colors()
                 .duration(motion::INSTANT)
-                .hover(|s| s.bg(color::SURFACE_2.opacity(0.6)))
-                .active(|s| s.bg(color::SURFACE_2))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                .hover(|s| s.bg(|| super::theme::active().surface_2.opacity(0.6)))
+                .active(|s| s.bg(|| super::theme::active().surface_2))
+                .focus_visible(|s| {
+                    s.outline(px(2.0))
+                        .outline_color(|| super::theme::active().ink)
+                })
                 .child(
                     text(move || label())
                         .typo(Type::Subhead)
@@ -78,11 +81,8 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                         .number_of_lines(2)
                         .text_center()
                         .text_color(move || {
-                            if is_selected() {
-                                color::ACCENT_INK
-                            } else {
-                                color::MUTED
-                            }
+                            let p = super::theme::active();
+                            if is_selected() { p.accent_ink } else { p.muted }
                         }),
                 )
         }))
@@ -101,9 +101,9 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
         .items_center()
         .p(px(3.0))
         .rounded_full()
-        .bg(color::SURFACE_2)
+        .bg(|| super::theme::active().surface_2)
         .border(px(HAIRLINE))
-        .border_color(color::LINE)
+        .border_color(|| super::theme::active().line)
         .indicator_style(|s| s.hidden())
         .children(segments.into_iter().map(move |segment| {
             let value = segment.value;
@@ -133,11 +133,14 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
                 .rounded_full()
                 .transition_colors()
                 .duration(motion::FAST)
-                .hover(|s| s.bg(color::SURFACE.opacity(0.5)))
-                .active(|s| s.bg(color::SUNKEN))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                .hover(|s| s.bg(|| super::theme::active().surface.opacity(0.5)))
+                .active(|s| s.bg(|| super::theme::active().sunken))
+                .focus_visible(|s| {
+                    s.outline(px(2.0))
+                        .outline_color(|| super::theme::active().ink)
+                })
                 .style_when(is_selected, |s| {
-                    s.bg(color::SURFACE)
+                    s.bg(|| super::theme::active().surface)
                         .border(px(HAIRLINE))
                         .border_color(color::LINE)
                         .lift(&shadow::CONTACT)

@@ -468,6 +468,17 @@ completed connection. Soft status fills hold their matching foreground.
 Absolute financial values stay in neutral ink. Signed gains and losses use
 positive/danger roles with an explicit sign; the accent never marks a gain.
 
+Five built-in color themes (`Theme` in `src/data/settings.rs`, persisted in
+`settings.v1` and orthogonal to Light / Dark / System appearance) switch live
+across native Rust surfaces, ambient light fields, the floating dock and every
+TSX extension via `Design.theme()` and `Design.palette(dark)`:
+**Iris** (default Glass & Iris), **Jade** (celadon mist & emerald-jade),
+**Parchment** (warm cream & burnished amber), **Terracotta** (mineral alabaster
+& terracotta), and **Graphite** (neutral paper & monochrome graphite). Every
+theme defines complete light and dark tokens, per-tab radial light fields, and
+6-step allocation ramps, and is verified by `ui::theme::tests` for WCAG AA
+(>= 4.5:1) text contrast on ordinary surfaces and extreme dock backdrops.
+
 - **Type** (`Type`): Display 52/58 300 (the page's one headline number),
   Lead 34/40 300 (a section's or record's lead figure: spending, the
   net-worth change, a record's amount, a chart readout, the amount being

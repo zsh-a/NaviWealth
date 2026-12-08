@@ -5,7 +5,7 @@
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
-use super::{Icon, Type, color, icon, material, radius, theme};
+use super::{Icon, Type, icon, material, radius, theme};
 
 /// Theme roles shared by every native and extension surface.
 #[module]
@@ -23,44 +23,52 @@ impl Design {
         })
     }
 
-    /// Resolve adaptive colors once for the active appearance.
+    /// Saved built-in color theme ID (tracked across Rust Settings changes).
+    pub fn theme(_cx: &mut ModuleCx) -> Memo<String> {
+        computed(|| crate::data::settings::theme().id().into())
+    }
+
+    /// Resolve adaptive colors once for the active theme and appearance.
     pub fn palette(dark: bool) -> Value {
+        let active = crate::data::settings::theme_snapshot();
+        let p = theme::palette_for(active);
         let hex = |role: AdaptiveColor| {
             let color = if dark { role.dark } else { role.light };
             format!("#{:08X}", u32::from(color.to_rgb()))
         };
         json!({
-            "canvas": hex(color::CANVAS),
-            "surface": hex(color::SURFACE),
-            "surface2": hex(color::SURFACE_2),
-            "ink": hex(color::INK),
-            "body": hex(color::BODY),
-            "muted": hex(color::MUTED),
-            "faint": hex(color::FAINT),
-            "line": hex(color::LINE),
-            "lineStrong": hex(color::LINE_STRONG),
-            "well": hex(color::SUNKEN),
-            "danger": hex(color::DANGER),
-            "dangerSoft": hex(color::DANGER_SOFT),
-            "caution": hex(color::CAUTION),
-            "cautionSoft": hex(color::CAUTION_SOFT),
-            "accent": hex(color::ACCENT),
-            "accentSoft": hex(color::ACCENT_SOFT),
-            "accentInk": hex(color::ACCENT_INK),
-            "action": hex(color::ACTION),
-            "actionPressed": hex(color::ACTION_PRESSED),
-            "onAction": hex(color::ON_ACTION),
-            "positive": hex(color::POSITIVE),
-            "scrim": hex(color::SCRIM),
-            "group": hex(color::GROUP),
-            "glassTop": hex(color::GROUP),
-            "glassBottom": hex(color::GROUP),
-            "glassRim": hex(color::GLASS_RIM),
-            "timelineTop": hex(color::TIMELINE_TOP),
-            "timelineBottom": hex(color::TIMELINE_BOTTOM),
-            "positiveSoft": hex(color::POSITIVE_SOFT),
-            "track": hex(color::TRACK),
-            "allocation": color::ALLOCATION.map(hex),
+            "theme": active.id(),
+            "canvas": hex(p.canvas),
+            "surface": hex(p.surface),
+            "surface2": hex(p.surface_2),
+            "ink": hex(p.ink),
+            "body": hex(p.body),
+            "muted": hex(p.muted),
+            "faint": hex(p.faint),
+            "line": hex(p.line),
+            "lineStrong": hex(p.line_strong),
+            "well": hex(p.sunken),
+            "danger": hex(p.danger),
+            "dangerSoft": hex(p.danger_soft),
+            "caution": hex(p.caution),
+            "cautionSoft": hex(p.caution_soft),
+            "accent": hex(p.accent),
+            "accentSoft": hex(p.accent_soft),
+            "accentInk": hex(p.accent_ink),
+            "action": hex(p.action),
+            "actionPressed": hex(p.action_pressed),
+            "onAction": hex(p.on_action),
+            "positive": hex(p.positive),
+            "scrim": hex(p.scrim),
+            "group": hex(p.group),
+            "glassTop": hex(p.group),
+            "glassBottom": hex(p.group),
+            "glassRim": hex(p.glass_rim),
+            "timelineTop": hex(p.timeline_top),
+            "timelineBottom": hex(p.timeline_bottom),
+            "positiveSoft": hex(p.positive_soft),
+            "track": hex(p.track),
+            "allocation": p.allocation.map(hex),
             "sheetRadius": radius::SHEET,
             "cardRadius": radius::CARD,
             "gutter": theme::space::GUTTER,
@@ -165,17 +173,18 @@ pub fn DesignGlyph(props: DesignGlyphProps) -> impl IntoElement {
             "bank" => Icon::Bank,
             _ => return view().into_element(),
         };
+        let p = theme::active();
         let tint = match props.tone.get().as_str() {
-            "muted" => color::MUTED,
-            "body" => color::BODY,
-            "accent" => color::ACCENT_INK,
-            "faint" => color::FAINT,
-            "positive" => color::POSITIVE,
-            "danger" => color::DANGER,
-            "caution" => color::CAUTION,
-            "onAction" => color::ON_ACTION,
-            "canvas" => color::CANVAS,
-            _ => color::INK,
+            "muted" => p.muted,
+            "body" => p.body,
+            "accent" => p.accent_ink,
+            "faint" => p.faint,
+            "positive" => p.positive,
+            "danger" => p.danger,
+            "caution" => p.caution,
+            "onAction" => p.on_action,
+            "canvas" => p.canvas,
+            _ => p.ink,
         };
         icon(glyph, props.size.get(), tint).into_element()
     })

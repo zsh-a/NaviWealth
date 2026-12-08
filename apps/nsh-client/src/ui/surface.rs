@@ -7,14 +7,14 @@ use nsh_core::{TransformKind, prelude::*};
 use super::{
     Typo,
     icons::{Icon, icon},
-    theme::{Type, color, motion, radius, space},
+    theme::{Type, motion, radius, space},
 };
 
 /// The tab pages' light field (V5): soft elliptical lights over the canvas, each tab its own
 /// pair, painted behind content and never interactive. The four radial lights
 /// use the prototype's final palette and full-page fall-off.
 fn light_field() -> View {
-    light_field_using(|| super::theme::field::READING)
+    light_field_using(|| super::theme::active_fields().reading)
 }
 
 /// The shared material viewport for native and extension pages. Place the
@@ -29,14 +29,14 @@ pub fn viewport() -> View {
 pub(crate) fn viewport_with_field(field: impl IntoElement) -> View {
     view()
         .flex_1()
-        .bg(color::CANVAS)
+        .bg(|| super::theme::active().canvas)
         .child(field)
         .child(super::material::shared_backdrop())
 }
 
 /// One fixed palette, composited by the home during a tab transition.
 pub(crate) fn light_field_for(tab: crate::nav::Tab) -> View {
-    light_field_using(move || super::theme::field::for_tab(tab))
+    light_field_using(move || super::theme::active_fields().for_tab(tab))
 }
 
 fn light_field_using(palette: impl Fn() -> (AdaptiveColor, AdaptiveColor) + 'static) -> View {
@@ -120,7 +120,7 @@ pub fn section() -> View {
         .pt(px(20.0))
         .pb(px(4.0))
         .border_t(px(HAIRLINE))
-        .border_color(color::LINE)
+        .border_color(|| super::theme::active().line)
 }
 
 /// A hairline between rows, with the same inset at both edges.
@@ -130,7 +130,7 @@ pub fn hairline(inset: f32) -> View {
         .h(|| px(HAIRLINE.max(pixel_ratio().recip())))
         .flex_shrink_0()
         .mx(px(inset))
-        .bg(color::LINE)
+        .bg(|| super::theme::active().line)
 }
 
 /// A hairline with independent leading and trailing insets (for aligning
@@ -141,7 +141,7 @@ pub fn inset_hairline(left: f32, right: f32) -> View {
         .flex_shrink_0()
         .ml(px(left))
         .mr(px(right))
-        .bg(color::LINE)
+        .bg(|| super::theme::active().line)
 }
 
 /// A section's title, a header for screen readers, with an optional
@@ -159,7 +159,7 @@ pub fn section_header(
         .child(
             text(title)
                 .typo(Type::Headline)
-                .text_color(color::INK)
+                .text_color(|| super::theme::active().ink)
                 .role(AccessibilityRole::Header),
         )
         .child(trailing)
@@ -178,9 +178,9 @@ pub fn row_button(press: impl Fn() + 'static) -> ButtonElement {
         .py_2()
         .transition_colors()
         .duration(motion::INSTANT)
-        .hover(|s| s.bg(color::SURFACE_2))
-        .active(|s| s.bg(color::SUNKEN))
-        .focus_visible(|s| s.bg(color::SURFACE_2))
+        .hover(|s| s.bg(|| super::theme::active().surface_2))
+        .active(|s| s.bg(|| super::theme::active().sunken))
+        .focus_visible(|s| s.bg(|| super::theme::active().surface_2))
 }
 
 /// A row that shows or hides the content under it; its chevron turns as
@@ -193,9 +193,16 @@ pub fn disclosure(open: Signal<bool>, label: impl Fn() -> SharedString + 'static
         .justify_between()
         .min_h(px(48.0))
         .rounded(px(radius::BADGE))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+        .focus_visible(|s| {
+            s.outline(px(2.0))
+                .outline_color(|| super::theme::active().ink)
+        })
         .active(|s| s.opacity(0.7))
-        .child(text(label).typo(Type::Headline).text_color(color::INK))
+        .child(
+            text(label)
+                .typo(Type::Headline)
+                .text_color(|| super::theme::active().ink),
+        )
         .child(disclosure_chevron(open))
 }
 
@@ -219,7 +226,9 @@ pub fn disclosure_chevron(open: Signal<bool>) -> impl IntoElement {
     });
     view()
         .bind_transform(TransformKind::Rotate, &angle)
-        .child(icon(Icon::ChevronDown, 18.0, color::MUTED))
+        .child(icon(Icon::ChevronDown, 18.0, || {
+            super::theme::active().muted
+        }))
 }
 
 /// A quiet label above a group of settings.
@@ -227,7 +236,7 @@ pub fn group_label(title: impl IntoReactive<SharedString>) -> impl IntoElement {
     text(title)
         .typo(Type::Subhead)
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(color::MUTED)
+        .text_color(|| super::theme::active().muted)
         // Aligned with the card row titles it names, not the card edge.
         .px(px(space::CARD))
         .role(AccessibilityRole::Header)
@@ -246,24 +255,29 @@ mod tests {
 
     #[component]
     fn MaterialFixture() -> impl IntoElement {
-        viewport_with_field(view().absolute().inset_0().bg(color::SURFACE))
-            .children((0..12).map(|_| {
-                card().child(card().child(Btn::tonal().label(|| "Action".into()).on_press(|| {})))
-            }))
-            .child(ToolbarIcon::new(Icon::ChevronLeft, || "Back".into()).on_press(|| {}))
-            // These surfaces intentionally intersect moving or unrelated
-            // foreground content, unlike the cards above.
-            .child(material::date_band(view().h(px(32.0))))
-            .child(material::glass_float(view().h(px(32.0))))
-            // The dock's bar and Agent button are disjoint local captures;
-            // its selection lens never recaptures the bar's backdrop.
-            .child(material::dock_face(view().h(px(56.0))).child(material::dock_lens(view())))
-            .child(material::dock_face(view().size(px(52.0))))
-            .child(
-                IconBtn::new(Icon::ChevronLeft, || "Photo".into())
-                    .variant(Variant::Glass)
-                    .on_press(|| {}),
-            )
+        viewport_with_field(
+            view()
+                .absolute()
+                .inset_0()
+                .bg(|| crate::ui::theme::active().surface),
+        )
+        .children((0..12).map(|_| {
+            card().child(card().child(Btn::tonal().label(|| "Action".into()).on_press(|| {})))
+        }))
+        .child(ToolbarIcon::new(Icon::ChevronLeft, || "Back".into()).on_press(|| {}))
+        // These surfaces intentionally intersect moving or unrelated
+        // foreground content, unlike the cards above.
+        .child(material::date_band(view().h(px(32.0))))
+        .child(material::glass_float(view().h(px(32.0))))
+        // The dock's bar and Agent button are disjoint local captures;
+        // its selection lens never recaptures the bar's backdrop.
+        .child(material::dock_face(view().h(px(56.0))).child(material::dock_lens(view())))
+        .child(material::dock_face(view().size(px(52.0))))
+        .child(
+            IconBtn::new(Icon::ChevronLeft, || "Photo".into())
+                .variant(Variant::Glass)
+                .on_press(|| {}),
+        )
     }
 
     #[test]

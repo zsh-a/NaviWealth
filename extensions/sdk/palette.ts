@@ -1,6 +1,7 @@
 import { Design } from "naviwealth/native";
 
 export interface Palette {
+  theme?: string;
   canvas: string;
   surface: string;
   surface2: string;
@@ -63,7 +64,7 @@ const paletteKeys = {
 } satisfies Record<
   Exclude<
     keyof Palette,
-    "sheetRadius" | "cardRadius" | "gutter" | "cardInset" | "touch" | "allocation"
+    "theme" | "sheetRadius" | "cardRadius" | "gutter" | "cardInset" | "touch" | "allocation"
   >,
   true
 >;

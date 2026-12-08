@@ -14,6 +14,65 @@ const KEY_SECRET: &str = "secret.model-key.v1";
 /// The lowest and highest daily goal accepted, in kcal.
 pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 500.0..=10_000.0;
 
+/// Built-in curated color themes. Every theme ships a WCAG AA-verified
+/// light and dark palette, matching ambient light field and chart ramps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Theme {
+    /// Cool mist & iris (default Glass & Iris).
+    #[default]
+    Iris,
+    /// Celadon mist & deep emerald-jade.
+    Jade,
+    /// Warm parchment paper & burnished amber.
+    Parchment,
+    /// Warm mineral alabaster & restrained terracotta.
+    Terracotta,
+    /// Neutral paper gray & monochrome graphite.
+    Graphite,
+}
+
+impl Theme {
+    pub const ALL: [Self; 5] = [
+        Self::Iris,
+        Self::Jade,
+        Self::Parchment,
+        Self::Terracotta,
+        Self::Graphite,
+    ];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Iris => "iris",
+            Self::Jade => "jade",
+            Self::Parchment => "parchment",
+            Self::Terracotta => "terracotta",
+            Self::Graphite => "graphite",
+        }
+    }
+
+    pub const fn test_id(self) -> &'static str {
+        match self {
+            Self::Iris => "theme-option-iris",
+            Self::Jade => "theme-option-jade",
+            Self::Parchment => "theme-option-parchment",
+            Self::Terracotta => "theme-option-terracotta",
+            Self::Graphite => "theme-option-graphite",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        use crate::i18n::catalog::copy;
+        match self {
+            Self::Iris => copy("Iris", "鸢尾蓝"),
+            Self::Jade => copy("Jade", "松石青"),
+            Self::Parchment => copy("Parchment", "暖纸琥珀"),
+            Self::Terracotta => copy("Terracotta", "赤陶霞红"),
+            Self::Graphite => copy("Graphite", "石墨极简"),
+        }
+    }
+}
+
 /// The appearance the app asks for, whatever the device is set to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Appearance {
@@ -77,6 +136,9 @@ pub struct Settings {
     /// Light, dark, or the device's choice.
     #[serde(default)]
     pub appearance: Appearance,
+    /// Active built-in color palette.
+    #[serde(default)]
+    pub theme: Theme,
     /// The default for new scale sessions, never a historical recalculation.
     #[serde(default, deserialize_with = "read_scale_algorithm")]
     pub scale_algorithm: Algorithm,
@@ -90,6 +152,16 @@ pub struct Settings {
 
 fn settings() -> Signal<Settings> {
     global::<Settings>()
+}
+
+thread_local! {
+    static ACTIVE_THEME: std::cell::Cell<Theme> = const { std::cell::Cell::new(Theme::Iris) };
+}
+
+/// Non-reactive snapshot of the active theme for synchronous JS bridge calls
+/// running on the engine thread outside a reactive component scope.
+pub fn theme_snapshot() -> Theme {
+    ACTIVE_THEME.with(|cell| cell.get())
 }
 
 /// Reads the kept settings; the root calls it once.
@@ -112,6 +184,7 @@ pub fn load() {
     loaded.monthly_budget_minor = loaded
         .monthly_budget_minor
         .filter(|budget| *budget > 0 && *budget <= 10_000_000_000);
+    ACTIVE_THEME.with(|cell| cell.set(loaded.theme));
     settings().set(loaded);
 }
 
@@ -394,6 +467,20 @@ pub fn stop_asking_in(id: &str) {
 pub fn save_appearance(appearance: Appearance) {
     settings().update(|s| {
         s.appearance = appearance;
+        persist(s);
+    });
+}
+
+/// The active built-in color theme (tracked).
+pub fn theme() -> Theme {
+    settings().with(|s| s.theme)
+}
+
+/// Persists the chosen built-in color theme immediately.
+pub fn save_theme(theme: Theme) {
+    ACTIVE_THEME.with(|cell| cell.set(theme));
+    settings().update(|s| {
+        s.theme = theme;
         persist(s);
     });
 }

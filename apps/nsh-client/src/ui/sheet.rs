@@ -429,7 +429,7 @@ fn shell_with_height(
                 .border_curve(BorderCurve::Continuous)
                 .border_t(px(0.75))
                 .border_color(color::LINE)
-                .dark(|d| d.border_color(color::GLASS_EDGE))
+                .dark(|d| d.border_color(|| super::theme::active().glass_edge))
         })
         .child(
             view()

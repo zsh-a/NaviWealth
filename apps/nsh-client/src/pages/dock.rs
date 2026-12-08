@@ -17,7 +17,7 @@ use nsh_core::{
 use crate::{
     i18n::s,
     nav::{self, Tab},
-    ui::{Icon, IconBtn, Type, Typo, Variant, color, icon, material, motion, theme::shadow},
+    ui::{Icon, IconBtn, Type, Typo, Variant, icon, material, motion, theme::shadow},
 };
 
 /// The bar's height.
@@ -247,9 +247,9 @@ pub(super) fn dock() -> impl IntoElement {
                                 .right(px(8.0))
                                 .size(px(9.0))
                                 .rounded_full()
-                                .bg(color::ACCENT)
+                                .bg(|| crate::ui::theme::active().accent)
                                 .border(px(1.5))
-                                .border_color(color::SURFACE)
+                                .border_color(|| crate::ui::theme::active().surface)
                                 .pointer_events(PointerEvents::None)
                                 .accessibility_elements_hidden(true)
                         }))
@@ -325,10 +325,11 @@ fn tab_item(
     let chosen = move || nav::tab() == tab_of;
     // The lens and its label share the same selection role as in-page tabs.
     let tint = move || {
+        let p = crate::ui::theme::active();
         if lens_tab() == tab_of {
-            color::ACCENT_INK
+            p.accent_ink
         } else {
-            color::ON_GLASS_MUTED
+            p.on_glass_muted
         }
     };
     let glyph = match tab_of {
