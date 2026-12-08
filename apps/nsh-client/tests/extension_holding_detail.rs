@@ -166,6 +166,31 @@ export function Contribution(props){
     app.wait_for("label:CNY 200.00")?;
     app.wait_for("text:Holding contribution fund-open")?;
     app.wait_for("id:extension-sparkline")?;
+    let holding_chart = |app: &mut Headless| -> Result<nsh_testing::LayoutNode, String> {
+        let nodes = app.screen().layout_nodes();
+        let page = nodes
+            .iter()
+            .find(|node| !node.hidden && node.test_id.as_deref() == Some("native-assets-holding"))
+            .ok_or("holding page missing")?;
+        nodes
+            .iter()
+            .find(|node| {
+                if node.hidden || node.test_id.as_deref() != Some("trend-inspector") {
+                    return false;
+                }
+                let mut parent = node.parent;
+                while let Some(ancestor) = nodes.iter().find(|candidate| candidate.id == parent) {
+                    if ancestor.id == page.id {
+                        return true;
+                    }
+                    parent = ancestor.parent;
+                }
+                false
+            })
+            .cloned()
+            .ok_or_else(|| "holding price chart missing".into())
+    };
+    let initial_chart = holding_chart(&mut app)?;
     assert!(!app.shows("Closed fund"));
     action(&mut app, "holding-trades-next")?;
     app.wait_for("id:extension-action-holding-trades-prev")?;
@@ -175,8 +200,15 @@ export function Contribution(props){
     app.wait_for("text:/本期共 100 个实际报价，图中抽样 90 点.*/")?;
     app.wait_for("id:extension-action-holding-trades-prev")?;
     app.wait_for("id:extension-sparkline")?;
+    let year_chart = holding_chart(&mut app)?;
+    assert_eq!(
+        initial_chart.id, year_chart.id,
+        "holding chart was remounted"
+    );
+    assert_eq!(initial_chart.bounds.size, year_chart.bounds.size);
     action(&mut app, "holding-prices-next")?;
     app.wait_for("id:extension-action-holding-prices-prev")?;
+    assert_eq!(initial_chart.id, holding_chart(&mut app)?.id);
     action(&mut app, "holding-prices-toggle")?;
     app.wait_for_gone("id:extension-action-holding-prices-prev", GONE)?;
     action(&mut app, "holding-trades-prev")?;

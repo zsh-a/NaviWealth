@@ -979,6 +979,29 @@ freshness, strict Clippy and documentation checks passed. Android ARM64
 library compilation passed; real Store publication and signed physical-device
 upgrade remain release work.
 
+#### Stable resource and chart presentation (2026-12-08)
+
+The SDK now distinguishes exact query results from the retained display of
+the same authorized subject; a period or pager edit no longer removes the
+current content while a worker runs. Native authority changes detach the
+display, and obsolete replies are cancelled or ignored. Asset overview
+uses one 366-day series with local exact period slices. Holding, estimated
+history, recorded net worth, valuation and Review keep their native plots
+mounted and label retained periods correctly. The five core providers and
+affected optional signed packages have been regenerated.
+
+Evidence: 35 focused Rust integration checks passed; native plot node
+identity and dimensions survive holding price-period/paging, estimate and
+snapshot history, valuation-rate currency changes, and Review trend changes.
+The NSH mixed Assets test exercised rapid 7/30/90-day, year and year-to-date
+switches with exact values and stable chart/metric/selector geometry.
+The shared resource fixture passed headless and on Android's native
+development host (pending, result, empty, and detach transitions).
+Review and default-provider mixed tests, SDK tools, installer freshness,
+type checks and strict Clippy passed. The full Android Assets import fixture
+stopped at the system picker before entering the chart; physical-device
+frame pacing and the complete real-device flow remain unmeasured.
+
 #### Native-only cutover evidence (2026-12-07)
 
 The extension kernel's 114 tests and strict Clippy passed. Native integration

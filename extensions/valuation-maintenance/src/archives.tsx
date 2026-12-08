@@ -1,13 +1,13 @@
 import { ActionButton, Caption, Card, Facts, Stack } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
-import { marketLabel, Pager, price, Sections, sourceLabel } from "./common";
+import { marketLabel, Pager, price, sourceLabel } from "./common";
 
 type Group = NaviExtension.ValuationCloseGroup;
 type Key = NaviExtension.ValuationCloseKey;
 type Bar = NaviExtension.ValuationBar;
 type Change = NaviExtension.ValuationChange;
-function GroupRow(props: { row: Group; index: number }): JSX.Element {
+function GroupRow(props: { row: Group; index: number; pending: boolean }): JSX.Element {
   return () => {
     const { row, index } = props;
     const { key, latest } = row;
@@ -17,6 +17,7 @@ function GroupRow(props: { row: Group; index: number }): JSX.Element {
           label={`${key.symbol} · ${key.day}`}
           action={`close-group-${index}`}
           payload={{ group: key }}
+          disabled={props.pending}
         />
         <Caption text={`${marketLabel(key.market)} · ${key.currency}`} />
         <Facts
@@ -31,24 +32,29 @@ function GroupRow(props: { row: Group; index: number }): JSX.Element {
     );
   };
 }
-export function ClosesPage(props: { data: NaviExtension.ValuationClosesResult }): JSX.Element {
-  return () => {
-    const { data } = props;
-    return (
-      <Stack>
-        <Sections security={data.security} section="closes" />
-        <Card title="收盘价分组">
-          <Caption text="按市场、标的和日期保存原始收盘价，点开分组可查看全部历史版本。" />
-          {data.page.total === 0 ? (
-            <Caption text="尚无收盘价记录。" />
-          ) : (
-            data.page.items.map((row, index) => <GroupRow row={row} index={index} />)
-          )}
-          <Pager page={data.page} prefix="close-groups" noun="个分组" label="分组" />
-        </Card>
-      </Stack>
-    );
-  };
+export function ClosesPage(props: {
+  data: NaviExtension.ValuationClosesResult;
+  pending: boolean;
+}): JSX.Element {
+  return (
+    <Card title="收盘价分组">
+      <Caption text="按市场、标的和日期保存原始收盘价，点开分组可查看全部历史版本。" />
+      {props.data.page.total === 0 ? (
+        <Caption text="尚无收盘价记录。" />
+      ) : (
+        props.data.page.items.map((row, index) => (
+          <GroupRow row={row} index={index} pending={props.pending} />
+        ))
+      )}
+      <Pager
+        page={props.data.page}
+        prefix="close-groups"
+        noun="个分组"
+        label="分组"
+        disabled={props.pending}
+      />
+    </Card>
+  );
 }
 function VersionRow(props: { bar: Bar; group: Key }): JSX.Element {
   return () => {
@@ -73,28 +79,29 @@ function VersionRow(props: { bar: Bar; group: Key }): JSX.Element {
 }
 export function VersionsPage(props: {
   data: NaviExtension.ValuationCloseVersionsResult;
+  pending: boolean;
 }): JSX.Element {
-  return () => {
-    const { data } = props;
-    return (
-      <Stack>
-        <Sections security={data.security} section="closes" />
-        <Card title="收盘价历史版本">
-          <Caption
-            text={`${marketLabel(data.group.market)} · ${data.group.symbol} · ${data.group.currency}`}
-          />
-          <Caption text={data.group.day} />
-          <ActionButton label="返回收盘价分组" action="close-back" />
-          {data.page.total === 0 ? (
-            <Caption text="此分组没有可显示的版本。" />
-          ) : (
-            data.page.items.map((bar) => <VersionRow bar={bar} group={data.group} />)
-          )}
-          <Pager page={data.page} prefix="close-versions" noun="个版本" label="版本" />
-        </Card>
-      </Stack>
-    );
-  };
+  return (
+    <Card title="收盘价历史版本">
+      <Caption
+        text={`${marketLabel(props.data.group.market)} · ${props.data.group.symbol} · ${props.data.group.currency}`}
+      />
+      <Caption text={props.data.group.day} />
+      <ActionButton label="返回收盘价分组" action="close-back" />
+      {props.data.page.total === 0 ? (
+        <Caption text="此分组没有可显示的版本。" />
+      ) : (
+        props.data.page.items.map((bar) => <VersionRow bar={bar} group={props.data.group} />)
+      )}
+      <Pager
+        page={props.data.page}
+        prefix="close-versions"
+        noun="个版本"
+        label="版本"
+        disabled={props.pending}
+      />
+    </Card>
+  );
 }
 function ChangeRow(props: { row: Change }): JSX.Element {
   return () => {
@@ -129,22 +136,25 @@ function ChangeRow(props: { row: Change }): JSX.Element {
     );
   };
 }
-export function ChangesPage(props: { data: NaviExtension.ValuationChangesResult }): JSX.Element {
-  return () => {
-    const { data } = props;
-    return (
-      <Stack>
-        <Sections security={data.security} section="changes" />
-        <Card title="估值变动记录">
-          <Caption text="保留实际收到的汇率与价格观察、来源及记录时间；这不是净值变化或收益计算。" />
-          {data.page.total === 0 ? (
-            <Caption text="尚无估值变动记录。" />
-          ) : (
-            data.page.items.map((row) => <ChangeRow row={row} />)
-          )}
-          <Pager page={data.page} prefix="changes" noun="条变动" label="变动" />
-        </Card>
-      </Stack>
-    );
-  };
+export function ChangesPage(props: {
+  data: NaviExtension.ValuationChangesResult;
+  pending: boolean;
+}): JSX.Element {
+  return (
+    <Card title="估值变动记录">
+      <Caption text="保留实际收到的汇率与价格观察、来源及记录时间；这不是净值变化或收益计算。" />
+      {props.data.page.total === 0 ? (
+        <Caption text="尚无估值变动记录。" />
+      ) : (
+        props.data.page.items.map((row) => <ChangeRow row={row} />)
+      )}
+      <Pager
+        page={props.data.page}
+        prefix="changes"
+        noun="条变动"
+        label="变动"
+        disabled={props.pending}
+      />
+    </Card>
+  );
 }

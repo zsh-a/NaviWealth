@@ -67,33 +67,34 @@ export function Pager(props: {
   prefix: string;
   noun: string;
   label: string;
+  disabled?: boolean;
 }): JSX.Element {
-  return () => {
-    const { page, prefix, noun, label } = props;
-    return (
-      <Stack>
-        <Caption
-          text={
-            page.total === 0
-              ? `共 0 ${noun}`
-              : `第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} ${noun}`
-          }
+  return (
+    <Stack>
+      <Caption
+        text={
+          (props.page.total === 0
+            ? `共 0 ${props.noun}`
+            : `第 ${props.page.offset + 1}–${props.page.offset + props.page.items.length} / 共 ${props.page.total} ${props.noun}`) +
+          (props.disabled ? " · 上次结果" : "")
+        }
+      />
+      <If when={props.page.offset > 0}>
+        <ActionButton
+          label={`上一页${props.label}`}
+          action={`${props.prefix}-prev`}
+          payload={{ offset: Math.max(0, props.page.offset - props.page.limit) }}
+          disabled={props.disabled}
         />
-        {page.offset > 0 && (
-          <ActionButton
-            label={`上一页${label}`}
-            action={`${prefix}-prev`}
-            payload={{ offset: Math.max(0, page.offset - page.limit) }}
-          />
-        )}
-        {page.offset + page.items.length < page.total && (
-          <ActionButton
-            label={`下一页${label}`}
-            action={`${prefix}-next`}
-            payload={{ offset: page.offset + page.limit }}
-          />
-        )}
-      </Stack>
-    );
-  };
+      </If>
+      <If when={props.page.offset + props.page.items.length < props.page.total}>
+        <ActionButton
+          label={`下一页${props.label}`}
+          action={`${props.prefix}-next`}
+          payload={{ offset: props.page.offset + props.page.limit }}
+          disabled={props.disabled}
+        />
+      </If>
+    </Stack>
+  );
 }

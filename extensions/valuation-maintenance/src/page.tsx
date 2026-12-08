@@ -22,6 +22,7 @@ import {
   type RateCurrency,
   refreshSupported,
   type Section,
+  Sections,
   VERSION_PAGE_SIZE,
 } from "./common";
 import { HistoricalRatesPage } from "./historical-rates";
@@ -36,10 +37,14 @@ function Historical(props: AssetPageProps): JSX.Element {
     () => props.scope,
     () => ({ type: "historical-rates", page: { offset: at(), limit: PAGE_SIZE } }),
     () => props.active !== false,
+    () => "historical-rates",
   );
   clamp(query.data, (data) => data.rates, at);
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
+    if (!query.data()) {
+      return;
+    }
     if (/^historical-rates-(prev|next)$/.test(name)) {
       at.set(offset(data.offset));
     } else if (name === "retry-historical-rate") {
@@ -54,7 +59,7 @@ function Historical(props: AssetPageProps): JSX.Element {
   return actionOwner(props, native.error, action, () => (
     <QueryView
       query={query}
-      render={(data: NaviExtension.HistoricalRatesResult) => <HistoricalRatesPage data={data} />}
+      render={(data) => <HistoricalRatesPage data={data()} pending={query.previous()} />}
     />
   ));
 }
@@ -109,6 +114,7 @@ function Maintenance(props: AssetPageProps) {
             affected: { offset: affected(), limit: PAGE_SIZE },
           },
     enabled,
+    () => "rate-collection",
   );
   const closeQuery = useQuery<NaviExtension.ValuationClosesResult>(
     EXT,
@@ -118,6 +124,7 @@ function Maintenance(props: AssetPageProps) {
         ? { type: "valuation-closes", security, page: { offset: groups(), limit: PAGE_SIZE } }
         : null,
     enabled,
+    () => JSON.stringify(["closes", security]),
   );
   const versionQuery = useQuery<NaviExtension.ValuationCloseVersionsResult>(
     EXT,
@@ -134,6 +141,7 @@ function Maintenance(props: AssetPageProps) {
         : null;
     },
     enabled,
+    () => JSON.stringify(["close-versions", security, selectedGroup()]),
   );
   const changeQuery = useQuery<NaviExtension.ValuationChangesResult>(
     EXT,
@@ -143,6 +151,7 @@ function Maintenance(props: AssetPageProps) {
         ? { type: "valuation-changes", security, page: { offset: changes(), limit: PAGE_SIZE } }
         : null,
     enabled,
+    () => JSON.stringify(["changes", security]),
   );
   clamp(rateQuery.data, (data) => data.rates, rates);
   clamp(closeQuery.data, (data) => data.page, groups);
@@ -162,6 +171,20 @@ function Maintenance(props: AssetPageProps) {
   }
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
+    // View controls are independent of results; object and date-bound actions
+    // require the exact current revision, never the retained presentation.
+    if (
+      !["section", "rate-period", "pair-usd", "pair-hkd", "close-back"].includes(name) &&
+      !(section() === "rates"
+        ? rateQuery.data()
+        : section() === "changes"
+          ? changeQuery.data()
+          : selectedGroup() === null
+            ? closeQuery.data()
+            : versionQuery.data())
+    ) {
+      return;
+    }
     switch (name) {
       case "section":
         if (
@@ -188,6 +211,9 @@ function Maintenance(props: AssetPageProps) {
       }
       case "pair-usd":
       case "pair-hkd":
+        if (currency() === (name === "pair-usd" ? "USD" : "HKD")) {
+          return;
+        }
         batch(() => {
           currency.set(name === "pair-usd" ? "USD" : "HKD");
           rates.set(0);
@@ -247,30 +273,36 @@ function Maintenance(props: AssetPageProps) {
   }
   return actionOwner(props, native.error, action, () => (
     <Stack>
+      <Sections security={security} section={section()} />
       <If when={section() === "rates"}>
         <QueryView
           query={rateQuery}
-          render={(data: NaviExtension.ValuationRatesResult) => <RatesPage data={data} />}
+          render={(data) => (
+            <RatesPage
+              data={data()}
+              requested={period()}
+              requestedCurrency={currency()}
+              pending={rateQuery.previous()}
+            />
+          )}
         />
       </If>
       <If when={section() === "closes" && selectedGroup() === null}>
         <QueryView
           query={closeQuery}
-          render={(data: NaviExtension.ValuationClosesResult) => <ClosesPage data={data} />}
+          render={(data) => <ClosesPage data={data()} pending={closeQuery.previous()} />}
         />
       </If>
       <If when={section() === "closes" && selectedGroup() !== null}>
         <QueryView
           query={versionQuery}
-          render={(data: NaviExtension.ValuationCloseVersionsResult) => (
-            <VersionsPage data={data} />
-          )}
+          render={(data) => <VersionsPage data={data()} pending={versionQuery.previous()} />}
         />
       </If>
       <If when={section() === "changes"}>
         <QueryView
           query={changeQuery}
-          render={(data: NaviExtension.ValuationChangesResult) => <ChangesPage data={data} />}
+          render={(data) => <ChangesPage data={data()} pending={changeQuery.previous()} />}
         />
       </If>
     </Stack>

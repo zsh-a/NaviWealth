@@ -1,0 +1,34 @@
+import { expect, open, test } from "nsh/test";
+
+test("continuous resource preserves chart instance and plot geometry through pending and empty results", async () => {
+  const app = await open("./fixtures/resource-view.tsx", { locale: "zh-CN", reducedMotion: true });
+  await app.waitFor("text:Mount 1");
+  await app.waitFor("label:CNY 20.00");
+  const initial = app.layout("id:trend-inspector");
+  if (!initial) throw new Error("Missing chart");
+  const after = app.layout("id:after-resource")?.y;
+  await app.press("Request");
+  await app.waitFor("text:正在更新…");
+  expect(app.shows("text:Mount 1")).toBe(true);
+  expect(app.shows("label:CNY 20.00")).toBe(true);
+  expect(app.layout("id:trend-inspector")?.y).toBe(initial.y);
+  expect(app.layout("id:trend-inspector")?.height).toBe(initial.height);
+  expect(app.layout("id:after-resource")?.y).toBe(after);
+  await app.press("Publish");
+  await app.waitFor("label:CNY 35.00");
+  expect(app.shows("text:Mount 1")).toBe(true);
+  expect(app.layout("id:trend-inspector")?.y).toBe(initial.y);
+  expect(app.layout("id:trend-inspector")?.height).toBe(initial.height);
+  expect(app.layout("id:after-resource")?.y).toBe(after);
+  await app.press("Empty");
+  await app.waitFor("text:暂无完整估值");
+  expect(app.shows("text:Mount 1")).toBe(true);
+  expect(app.layout("id:trend-inspector")?.y).toBe(initial.y);
+  expect(app.layout("id:trend-inspector")?.height).toBe(initial.height);
+  expect(app.layout("id:after-resource")?.y).toBe(after);
+  await app.press("Clear");
+  await app.waitFor("id:trend-inspector", { state: "gone" });
+  await app.press("Publish");
+  await app.waitFor("text:Mount 2");
+  await app.waitFor("label:CNY 35.00");
+});

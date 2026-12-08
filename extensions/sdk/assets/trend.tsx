@@ -1,4 +1,4 @@
-import { computed, signal, View } from "nsh";
+import { computed, effect, signal, View } from "nsh";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { Action, DesignText, palette } from "../ui";
 import { displayMoneyLabel } from "./money";
@@ -19,16 +19,23 @@ type TrendProps = {
 };
 type InspectionProps = TrendProps & {
   selectionKey?: string;
+  /** An empty or pending state is drawn inside the existing plot geometry. */
+  status?: string | null;
   readoutTestID?: string;
   onSelectionChange?: (day: string) => void;
 };
 type Row = ChartPoint & { x: number };
 type Observed = Row & { value: number };
 
-function plotModel(props: TrendProps) {
-  const rows: Row[] = props.points.map((point, index) => ({
+function plotModel(
+  points: ChartPoint[],
+  sparse: boolean,
+  connectObserved: boolean,
+  reference?: number,
+) {
+  const rows: Row[] = points.map((point, index) => ({
     ...point,
-    x: props.sparse ? Date.parse(point.day) / 86_400_000 : index,
+    x: sparse ? Date.parse(point.day) / 86_400_000 : index,
   }));
   const observed = rows.filter((row): row is Observed => row.value !== null);
   const segments: Observed[][] = [];
@@ -36,7 +43,7 @@ function plotModel(props: TrendProps) {
   for (const row of rows) {
     if (row.value !== null) {
       run.push(row as Observed);
-    } else if (!props.connect_observed && run.length) {
+    } else if (!connectObserved && run.length) {
       segments.push(run);
       run = [];
     }
@@ -57,12 +64,28 @@ function plotModel(props: TrendProps) {
     (best, row) => (!best || row.value > best.value ? row : best),
     undefined,
   );
-  const reference = props.reference?.value;
   const min = Math.min(low?.value ?? 0, reference ?? low?.value ?? 0);
   const max = Math.max(high?.value ?? 0, reference ?? high?.value ?? 0);
   const yPad = max === min ? Math.max(Math.abs(min) * 0.01, 0.001) : (max - min) * 0.06;
   const yDomain: [number, number] = [min - yPad, max + yPad];
   return { rows, observed, segments, xDomain, yDomain, low, high };
+}
+/** Pagination can return a fresh array of the same exact series. Do not
+ * invalidate native geometry or rebuild the mark children in that case. */
+function usePlotModel(props: TrendProps) {
+  const points = computed(() => props.points, {
+    equals: (previous, next) =>
+      previous === next ||
+      (previous.length === next.length &&
+        previous.every((point, index) => {
+          const other = next[index];
+          return (
+            point.day === other.day && point.value === other.value && point.amount === other.amount
+          );
+        })),
+  });
+  const reference = computed(() => props.reference?.value);
+  return computed(() => plotModel(points(), !!props.sparse, !!props.connect_observed, reference()));
 }
 type Model = ReturnType<typeof plotModel>;
 function fractionX(x: number, model: Model) {
@@ -141,7 +164,7 @@ function TrendMarks(props: {
 
 /** Static mini charts have no focus or touch interception. */
 export function Sparkline(props: TrendProps) {
-  const model = computed(() => plotModel(props));
+  const model = usePlotModel(props);
   return (
     <View testID="extension-sparkline" style={{ height: props.compact ? 72 : 112 }}>
       <TrendMarks
@@ -159,9 +182,17 @@ export function Sparkline(props: TrendProps) {
  * horizontal gestures, so vertical scrolling remains owned by the containing page. */
 export function InteractiveTrend(props: InspectionProps) {
   const p = palette();
-  const model = computed(() => plotModel(props));
+  const model = usePlotModel(props);
   const width = signal(0);
   const selection = signal<{ day: string; key?: string } | null>(null);
+  let previousKey = props.selectionKey;
+  effect(() => {
+    const key = props.selectionKey;
+    if (key !== previousKey) {
+      previousKey = key;
+      selection.set(null);
+    }
+  });
   const selected = computed(() => {
     const current = selection();
     return (
@@ -171,6 +202,7 @@ export function InteractiveTrend(props: InspectionProps) {
     );
   });
   const historical = () => selected()?.day !== model().rows.at(-1)?.day;
+  const status = () => props.status ?? (model().observed.length === 0 ? "暂无可用数据" : null);
   const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
   const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
   let origin: { x: number; y: number; locked: boolean } | null = null;
@@ -219,7 +251,7 @@ export function InteractiveTrend(props: InspectionProps) {
         tone="muted"
         variant="caption"
       >
-        {selected() ? dateLabel(selected()?.day ?? "") : ""}
+        {selected() ? dateLabel(selected()?.day ?? "") : "—"}
       </DesignText>
     </View>
   );
@@ -253,7 +285,7 @@ export function InteractiveTrend(props: InspectionProps) {
         }}
       >
         <DesignText tone="muted" variant="caption">
-          {displayMoneyLabel(model().high?.amount ?? "")}
+          {displayMoneyLabel(model().high?.amount ?? "—")}
         </DesignText>
         {props.reference && (
           <DesignText tone="accent" variant="caption">
@@ -304,6 +336,25 @@ export function InteractiveTrend(props: InspectionProps) {
             }}
           />
         )}
+        <If when={!!status()}>
+          <View
+            style={{
+              pointerEvents: "none",
+              position: "absolute",
+              top: model().observed.length === 0 ? 0 : 4,
+              bottom: model().observed.length === 0 ? 0 : undefined,
+              left: 0,
+              right: 0,
+              alignItems: model().observed.length === 0 ? "center" : "flex-end",
+              justifyContent: "center",
+              paddingHorizontal: 8,
+            }}
+          >
+            <DesignText tone="muted" variant="caption" testID="trend-status">
+              {status()}
+            </DesignText>
+          </View>
+        </If>
         <View
           testID="trend-inspector"
           focusable={false}
@@ -350,7 +401,7 @@ export function InteractiveTrend(props: InspectionProps) {
       </View>
       <View style={{ alignItems: "flex-end" }}>
         <DesignText tone="muted" variant="caption">
-          {displayMoneyLabel(model().low?.amount ?? "")}
+          {displayMoneyLabel(model().low?.amount ?? "—")}
         </DesignText>
       </View>
       <View
@@ -363,7 +414,7 @@ export function InteractiveTrend(props: InspectionProps) {
         }}
       >
         <DesignText tone="muted" variant="caption">
-          {model().rows[0] ? dateLabel(model().rows[0].day) : ""}
+          {model().rows[0] ? dateLabel(model().rows[0].day) : "—"}
         </DesignText>
         {props.compact ? (
           <>
@@ -372,7 +423,7 @@ export function InteractiveTrend(props: InspectionProps) {
           </>
         ) : (
           <DesignText tone="muted" variant="caption">
-            {model().rows.at(-1) ? dateLabel(model().rows.at(-1)?.day ?? "") : ""}
+            {model().rows.at(-1) ? dateLabel(model().rows.at(-1)?.day ?? "") : "—"}
           </DesignText>
         )}
       </View>

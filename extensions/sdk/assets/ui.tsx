@@ -106,7 +106,13 @@ export function Metric(props: { value: string; caption?: string }) {
   return <DesignMetric value={props.value} caption={props.caption} scale="lead" />;
 }
 
-type ActionProps = { label: string; action: string; payload?: NaviExtension.Json; icon?: IconName };
+type ActionProps = {
+  label: string;
+  action: string;
+  payload?: NaviExtension.Json;
+  icon?: IconName;
+  disabled?: boolean;
+};
 export function ActionButton(
   props: ActionProps & { variant?: "primary" | "tonal" | "ghost" | "glass" },
 ) {
@@ -115,6 +121,7 @@ export function ActionButton(
     <Action
       id={props.action}
       label={props.label}
+      disabled={props.disabled}
       variant={props.variant ?? "tonal"}
       leading={
         props.icon ? (
@@ -148,6 +155,7 @@ export function ActionRow(
     <DesignRow
       id={props.action}
       label={props.label}
+      disabled={props.disabled}
       subtitle={[props.subtitle, props.time].filter(Boolean).join(" · ") || undefined}
       value={props.value ? displayMoneyLabel(props.value) : undefined}
       valueAccessibilityLabel={props.value}

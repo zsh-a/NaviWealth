@@ -55,3 +55,19 @@ test("cancel discards undispatched work and suppresses results of running reads"
   await turn();
   assert.equal(started, 1);
 });
+
+test("presentation is retained for parameter changes, never another subject or authority", async () => {
+  const { presentedResult, queryAuthority } = await import("../../extensions/sdk/query-state.ts");
+  const authority = queryAuthority("1:4:10:0");
+  const result = { key: "month", subject: "portfolio", authority, identity: "month-10", value: [10, 20] };
+  const request = { key: "year", subject: "portfolio" };
+  // Ordinary committed data revision changes keep the last authorized result.
+  assert.equal(presentedResult(result, request, queryAuthority("1:4:11:0")), result);
+  assert.notEqual(result.key, request.key);
+  // New object, revoked scope, extension update or dependency grant change.
+  assert.equal(presentedResult(result, { key: "year", subject: "other" }, authority), undefined);
+  assert.equal(presentedResult(result, request, queryAuthority("unavailable:11")), undefined);
+  assert.equal(presentedResult(result, request, queryAuthority("1:5:11:0")), undefined);
+  assert.equal(presentedResult(result, request, queryAuthority("1:4:11:1")), undefined);
+  assert.equal(presentedResult(result, null, authority), undefined);
+});

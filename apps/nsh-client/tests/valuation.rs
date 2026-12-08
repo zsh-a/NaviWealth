@@ -46,6 +46,31 @@ fn period(app: &mut Headless, option: &str) -> Result<(), String> {
     app.press_ready(&selector)
 }
 
+fn visible_chart(app: &mut Headless, root_id: &str) -> Result<nsh_testing::LayoutNode, String> {
+    let nodes = app.screen().layout_nodes();
+    let root = nodes
+        .iter()
+        .find(|node| !node.hidden && node.test_id.as_deref() == Some(root_id))
+        .ok_or_else(|| format!("visible page {root_id} missing"))?;
+    nodes
+        .iter()
+        .find(|node| {
+            if node.hidden || node.test_id.as_deref() != Some("trend-inspector") {
+                return false;
+            }
+            let mut parent = node.parent;
+            while let Some(ancestor) = nodes.iter().find(|ancestor| ancestor.id == parent) {
+                if ancestor.id == root.id {
+                    return true;
+                }
+                parent = ancestor.parent;
+            }
+            false
+        })
+        .cloned()
+        .ok_or_else(|| format!("visible trend inspector missing in {root_id}"))
+}
+
 #[test]
 fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots()
 -> Result<(), String> {
@@ -95,11 +120,19 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     app.wait_for("text:较 2026-01-01：CNY +7.00")?;
     app.wait_for("text:/^留存于 2026-01-01/")?;
     assert!(!app.shows("text:/^留存于 2025-12-3/"));
+    let snapshot_chart = visible_chart(&mut app, "native-snapshot-history")?;
     period(&mut app, "近 1 年")?;
     app.wait_for("text:/^留存于 2025-12-30/")?;
     assert!(!app.shows("text:/^留存于 2024/"));
+    let year_chart = visible_chart(&mut app, "native-snapshot-history")?;
+    assert_eq!(year_chart.id, snapshot_chart.id);
+    assert_eq!(year_chart.bounds.size, snapshot_chart.bounds.size);
     period(&mut app, "全部")?;
     app.wait_for("text:/^留存于 2024-12-15/")?;
+    assert_eq!(
+        visible_chart(&mut app, "native-snapshot-history")?.id,
+        snapshot_chart.id
+    );
     app.press_ready("label:Back")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
     Ok(())
@@ -327,14 +360,30 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("text:7.1")?;
     app.wait_for("text:7.200015")?;
+    let rate_chart = visible_chart(&mut app, "native-valuation-rates")?;
     period(&mut app, "近 7 天")?;
     app.wait_for_gone("text:7.200015", GONE)?;
     app.wait_for("text:7.1")?;
+    let sparse_chart = visible_chart(&mut app, "native-valuation-rates")?;
+    assert_eq!(
+        sparse_chart.id, rate_chart.id,
+        "one-point window remounted chart"
+    );
+    assert_eq!(sparse_chart.bounds.size, rate_chart.bounds.size);
     period(&mut app, "全部")?;
     app.wait_for("text:7.200015")?;
+    assert_eq!(
+        visible_chart(&mut app, "native-valuation-rates")?.id,
+        rate_chart.id
+    );
     action(&mut app, "pair-hkd")?;
     app.wait_for("text:已选 HKD 汇率")?;
     app.wait_for("text:0.912345")?;
+    app.wait_for("text:1 HKD 兑人民币")?;
+    assert_eq!(
+        visible_chart(&mut app, "native-valuation-rates")?.id,
+        rate_chart.id
+    );
     app.press_ready("label:维护内容: 收盘价版本")?;
     app.wait_for(&format!("510300.SH · {day}"))?;
     action(&mut app, "close-group-0")?;

@@ -49,6 +49,7 @@ export function Page(props: AssetPageProps): JSX.Element {
       gaps: { offset: gaps(), limit: PAGE_SIZE },
     }),
     () => props.active !== false && selected() === null,
+    () => "snapshots",
   );
   const detail = useQuery<NaviExtension.SnapshotDetailResult>(
     EXT,
@@ -65,6 +66,7 @@ export function Page(props: AssetPageProps): JSX.Element {
           };
     },
     () => props.active !== false,
+    () => selected() ?? "",
   );
   clamp(query.data, (data) => data.page, at);
   clamp(query.data, (data) => data.gaps, gaps);
@@ -72,6 +74,13 @@ export function Page(props: AssetPageProps): JSX.Element {
   clamp(detail.data, (data) => data.holdings, holdings);
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
+    if (
+      name !== "snapshot-period" &&
+      name !== "snapshot-back" &&
+      !(selected() === null ? query.data() : detail.data())
+    ) {
+      return;
+    }
     switch (name) {
       case "snapshot-period": {
         const next = PERIODS.find((item) => item.value === payload)?.value;
@@ -118,13 +127,15 @@ export function Page(props: AssetPageProps): JSX.Element {
       <If when={selected() === null}>
         <QueryView
           query={query}
-          render={(data: NaviExtension.SnapshotHistoryResult) => <HistoryPage data={data} />}
+          render={(data) => (
+            <HistoryPage data={data()} requested={period()} pending={query.previous()} />
+          )}
         />
       </If>
       <If when={selected() !== null}>
         <QueryView
           query={detail}
-          render={(data: NaviExtension.SnapshotDetailResult) => <DetailPage data={data} />}
+          render={(data) => <DetailPage data={data()} pending={detail.previous()} />}
         />
       </If>
     </>

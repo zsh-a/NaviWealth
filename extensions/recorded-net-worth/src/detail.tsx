@@ -36,7 +36,7 @@ function HoldingRow(props: { row: NaviExtension.SnapshotHolding }): JSX.Element 
   };
 }
 
-function Balances(props: { page: Detail["balances"] }): JSX.Element {
+function Balances(props: { page: Detail["balances"]; pending: boolean }): JSX.Element {
   return () => {
     const { page } = props;
     return (
@@ -53,13 +53,13 @@ function Balances(props: { page: Detail["balances"] }): JSX.Element {
             }))}
           />
         )}
-        <Pager page={page} prefix="balances" noun="个账户" label="账户" />
+        <Pager page={page} prefix="balances" noun="个账户" label="账户" disabled={props.pending} />
       </Card>
     );
   };
 }
 
-function Holdings(props: { page: Detail["holdings"] }): JSX.Element {
+function Holdings(props: { page: Detail["holdings"]; pending: boolean }): JSX.Element {
   return () => {
     const { page } = props;
     return (
@@ -69,7 +69,7 @@ function Holdings(props: { page: Detail["holdings"] }): JSX.Element {
         ) : (
           page.items.map((row) => <HoldingRow row={row} />)
         )}
-        <Pager page={page} prefix="holdings" noun="个持仓" label="持仓" />
+        <Pager page={page} prefix="holdings" noun="个持仓" label="持仓" disabled={props.pending} />
       </Card>
     );
   };
@@ -101,39 +101,38 @@ function Rates(props: { rates: Detail["rates"] }): JSX.Element {
   };
 }
 
-export function DetailPage(props: { data: Detail }): JSX.Element {
-  return () => {
-    const { data } = props;
-    const partial = data.summary.missing_currencies.length > 0;
-    return (
-      <Stack>
-        <Card title="快照明细">
-          <Caption text={`留存日期 ${data.summary.day}`} />
-          <Caption text={`留存于 ${data.summary.captured_at}`} />
-          <Metric
-            value={summaryValue(data.summary)}
-            caption={partial ? "仅含可折算部分" : "完整留存净值"}
-          />
-          <Facts
-            items={[
-              {
-                title: partial ? "已知资产" : "资产",
-                value: formatNativeAmount(data.assets_minor, "CNY"),
-              },
-              {
-                title: partial ? "已知负债" : "负债",
-                value: formatNativeAmount(data.debt_minor, "CNY"),
-              },
-            ]}
-          />
-          {partial && <Caption text={missingLabel(data.summary.missing_currencies)} />}
-          <Caption text="以下是本次快照保存的原始名称、金额与价格来源，不随当前账本变动。" />
-          <ActionButton label="返回快照记录" action="snapshot-back" />
-        </Card>
-        <Balances page={data.balances} />
-        <Holdings page={data.holdings} />
-        <Rates rates={data.rates} />
-      </Stack>
-    );
-  };
+export function DetailPage(props: { data: Detail; pending: boolean }): JSX.Element {
+  const partial = () => props.data.summary.missing_currencies.length > 0;
+  return (
+    <Stack>
+      <Card title="快照明细">
+        <Caption text={`留存日期 ${props.data.summary.day}`} />
+        <Caption text={`留存于 ${props.data.summary.captured_at}`} />
+        <Metric
+          value={summaryValue(props.data.summary)}
+          caption={partial() ? "仅含可折算部分" : "完整留存净值"}
+        />
+        <Facts
+          items={[
+            {
+              title: partial() ? "已知资产" : "资产",
+              value: formatNativeAmount(props.data.assets_minor, "CNY"),
+            },
+            {
+              title: partial() ? "已知负债" : "负债",
+              value: formatNativeAmount(props.data.debt_minor, "CNY"),
+            },
+          ]}
+        />
+        <If when={partial()}>
+          <Caption text={missingLabel(props.data.summary.missing_currencies)} />
+        </If>
+        <Caption text="以下是本次快照保存的原始名称、金额与价格来源，不随当前账本变动。" />
+        <ActionButton label="返回快照记录" action="snapshot-back" />
+      </Card>
+      <Balances page={props.data.balances} pending={props.pending} />
+      <Holdings page={props.data.holdings} pending={props.pending} />
+      <Rates rates={props.data.rates} />
+    </Stack>
+  );
 }

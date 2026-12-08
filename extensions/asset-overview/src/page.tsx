@@ -10,16 +10,16 @@ import {
 } from "naviwealth-sdk/assets/page-tools";
 import { Page as AssetScreen, Caption } from "naviwealth-sdk/assets/ui";
 import { Contribution } from "naviwealth-sdk/contributions";
+import { shiftDay } from "naviwealth-sdk/dates";
 import { type NativePageProps, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, Screen } from "naviwealth-sdk/ui";
+import { Screen } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { batch, effect, signal, Text, untracked } from "nsh";
+import { batch, computed, effect, signal, Text, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
 import { ArchivePage } from "./archive";
-import type { HistoryPeriod, HistoryPoint } from "./history";
-import { historyAction, historyFrom } from "./history";
+import { type HistoryPeriod, historyAction, historyWindow } from "./history";
 import {
   PERIODS as HOLDING_PERIODS,
   HoldingPage,
@@ -65,25 +65,23 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       debts: { offset: debts(), limit: PAGE_SIZE },
     }),
     () => props.active !== false,
+    () => "portfolio",
   );
-  // The summary's day comes from the same actual native data. A history range
-  // change never requests a fresh account, debt or holding page.
+  // The native worker walks the authorized dated series once. Periods are
+  // presentation slices, not resource keys. Retaining the summary while its
+  // account pages change also keeps this independent resource subscribed.
   const history = useQuery<NaviExtension.PortfolioHistory>(
     EXT,
     () => props.scope,
     () => {
-      const day = portfolio.data()?.day;
+      const day = portfolio.display()?.day;
       return day && props.canHistory
-        ? { type: "portfolio-history", from: historyFrom(day, period()), to: day }
+        ? { type: "portfolio-history", from: shiftDay(day, -365), to: day }
         : null;
     },
     () => props.active !== false,
   );
-  const historyPoints = (): HistoryPoint[] =>
-    history.data()?.points.map((point) => ({
-      day: point.day,
-      minor: point.status === "complete" ? point.net_minor : null,
-    })) ?? [];
+  const historyPoints = computed(() => historyWindow(history.data(), period()));
   clamp(portfolio.data, (data) => data.accounts, accounts);
   clamp(portfolio.data, (data) => data.holdings, holdings);
   clamp(portfolio.data, (data) => data.debts, debts);
@@ -100,6 +98,16 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     }
     if (id === "overview-allocation-type" || id === "overview-allocation-currency") {
       dimension.set(id === "overview-allocation-type" ? "type" : "currency");
+      return;
+    }
+    const tool = ASSET_TOOLS.find((item) => item === data.tool && id === `tool-${item}`);
+    if (tool) {
+      native.run({ type: "open-asset-tool", tool });
+      return;
+    }
+    // Actions referring to a particular list row/page require the exact
+    // requested result, not a retained presentation.
+    if (!portfolio.data()) {
       return;
     }
     if (/^accounts-(prev|next)$/.test(id)) {
@@ -136,10 +144,6 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
         return;
       }
     }
-    const tool = ASSET_TOOLS.find((item) => item === data.tool && id === `tool-${item}`);
-    if (tool) {
-      native.run({ type: "open-asset-tool", tool });
-    }
   }
   return actionOwner(props, native.error, action, () => (
     <AssetScreen
@@ -161,20 +165,21 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     >
       <QueryView
         query={portfolio}
-        render={(data: NaviExtension.PortfolioSummary) => (
+        render={(data) => (
           <PortfolioPage
-            data={data}
+            data={data()}
             history={historyPoints}
             period={period}
+            historyLoading={history.loading()}
+            historyError={history.error()}
+            historyRetry={history.retry}
+            previous={portfolio.previous()}
+            loading={portfolio.loading()}
             canHistory={props.canHistory}
             dimension={dimension}
           />
         )}
       />
-      <If when={history.error()}>
-        <Caption text={history.error()} />
-        <Action label="重试趋势" run={history.retry} variant="ghost" />
-      </If>
     </AssetScreen>
   ));
 }
@@ -194,6 +199,7 @@ function Account(props: AssetPageProps) {
       checks: { offset: checks(), limit: ACCOUNT_PAGE_SIZE },
     }),
     () => props.active !== false,
+    id,
   );
   clamp(query.data, (data) => data.transactions, tx);
   clamp(query.data, (data) => data.checks, checks);
@@ -204,6 +210,9 @@ function Account(props: AssetPageProps) {
     );
     if (target) {
       native.run({ type: "account-action", id: id(), target: { type: target } });
+      return;
+    }
+    if (!query.data()) {
       return;
     }
     if (
@@ -228,8 +237,13 @@ function Account(props: AssetPageProps) {
   return actionOwner(props, native.error, action, () => (
     <QueryView
       query={query}
-      render={(data: NaviExtension.AccountDetailResult) => (
-        <AccountPage data={data} checksOpen={checksOpen} />
+      render={(data) => (
+        <AccountPage
+          data={data()}
+          checksOpen={checksOpen}
+          previous={query.previous()}
+          loading={query.loading()}
+        />
       )}
     />
   ));
@@ -252,18 +266,12 @@ function Holding(props: AssetPageProps) {
       prices: { offset: prices(), limit: PRICE_PAGE_SIZE },
     }),
     () => props.active !== false,
+    id,
   );
   clamp(query.data, (data) => data.trades, trades);
   clamp(query.data, (data) => data.prices, prices);
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
-    const target = (["record", "update-price", "bind-listing", "price-history"] as const).find(
-      (kind) => name === `holding-${kind}`,
-    );
-    if (target) {
-      native.run({ type: "holding-action", id: id(), target: { type: target } });
-      return;
-    }
     if (name === "holding-period") {
       const next = HOLDING_PERIODS.find((item) => item.value === payload)?.value;
       if (next) {
@@ -272,6 +280,16 @@ function Holding(props: AssetPageProps) {
           prices.set(0);
         });
       }
+      return;
+    }
+    const target = (["record", "update-price", "bind-listing", "price-history"] as const).find(
+      (kind) => name === `holding-${kind}`,
+    );
+    if (target) {
+      native.run({ type: "holding-action", id: id(), target: { type: target } });
+      return;
+    }
+    if (!query.data()) {
       return;
     }
     if (name === "holding-refresh-prices" && refreshSupported(period())) {
@@ -304,8 +322,14 @@ function Holding(props: AssetPageProps) {
   return actionOwner(props, native.error, action, () => (
     <QueryView
       query={query}
-      render={(data: NaviExtension.HoldingDetailResult) => (
-        <HoldingPage data={data} pricesOpen={pricesOpen} />
+      render={(data) => (
+        <HoldingPage
+          data={data()}
+          pricesOpen={pricesOpen}
+          period={period()}
+          loading={query.loading()}
+          previous={query.previous()}
+        />
       )}
     />
   ));
@@ -325,6 +349,7 @@ function Allocation(props: AssetPageProps) {
       page: { offset: at(), limit: ALLOCATION_PAGE_SIZE },
     }),
     () => props.active !== false,
+    () => "allocation",
   );
   effect(() => {
     const data = query.data();
@@ -354,6 +379,8 @@ function Allocation(props: AssetPageProps) {
         key.set(null);
         at.set(0);
       });
+    } else if (!query.data()) {
+      return;
     } else if (name === "allocation-all") {
       batch(() => {
         key.set(null);
@@ -375,7 +402,14 @@ function Allocation(props: AssetPageProps) {
   return actionOwner(props, native.error, action, () => (
     <QueryView
       query={query}
-      render={(data: NaviExtension.PortfolioAllocationResult) => <AllocationPage data={data} />}
+      render={(data) => (
+        <AllocationPage
+          data={data()}
+          dimension={dimension()}
+          previous={query.previous()}
+          loading={query.loading()}
+        />
+      )}
     />
   ));
 }
@@ -387,9 +421,13 @@ function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind 
     () => props.scope,
     () => ({ type: "asset-archive", kind: props.kind, page: { offset: at(), limit: PAGE_SIZE } }),
     () => props.active !== false,
+    () => props.kind,
   );
   clamp(query.data, (data) => data.page, at);
   function action(name: string, payload?: NaviExtension.Json) {
+    if (!query.data()) {
+      return;
+    }
     const data = object(payload);
     if (/^archive-(prev|next)$/.test(name)) {
       at.set(offset(data.offset));
@@ -400,10 +438,7 @@ function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind 
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <QueryView
-      query={query}
-      render={(data: NaviExtension.AssetArchiveResult) => <ArchivePage data={data} />}
-    />
+    <QueryView query={query} render={(data) => <ArchivePage data={data()} />} />
   ));
 }
 export function Page(props: NativePageProps): JSX.Element {

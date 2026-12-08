@@ -76,53 +76,53 @@ export function Entry(): JSX.Element {
   );
 }
 export function Sections(props: { security: string | null; section: Section }): JSX.Element {
-  return () => {
-    const { security, section } = props;
-    const options: { value: Section; label: string }[] = [
-      ...(security === null ? [{ value: "rates" as const, label: "汇率" }] : []),
-      { value: "closes", label: "收盘价版本" },
-      { value: "changes", label: "估值变动" },
-    ];
-    return (
-      <Card title="维护范围">
-        {security !== null && <Caption text="仅呈现当前持仓标的的记录。" />}
-        <Choice controlKey="section" label="维护内容" value={section} options={options} />
-      </Card>
-    );
-  };
+  const options: { value: Section; label: string }[] = [
+    ...(props.security === null ? [{ value: "rates" as const, label: "汇率" }] : []),
+    { value: "closes", label: "收盘价版本" },
+    { value: "changes", label: "估值变动" },
+  ];
+  return (
+    <Card title="维护范围">
+      <If when={props.security !== null}>
+        <Caption text="仅呈现当前持仓标的的记录。" />
+      </If>
+      <Choice controlKey="section" label="维护内容" value={props.section} options={options} />
+    </Card>
+  );
 }
 export function Pager(props: {
   page: NaviExtension.Page<unknown>;
   prefix: string;
   noun: string;
   label: string;
+  disabled?: boolean;
 }): JSX.Element {
-  return () => {
-    const { page, prefix, noun, label } = props;
-    return (
-      <Stack>
-        <Caption
-          text={
-            page.total === 0
-              ? `共 0 ${noun}`
-              : `第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} ${noun}`
-          }
+  return (
+    <Stack>
+      <Caption
+        text={
+          (props.page.total === 0
+            ? `共 0 ${props.noun}`
+            : `第 ${props.page.offset + 1}–${props.page.offset + props.page.items.length} / 共 ${props.page.total} ${props.noun}`) +
+          (props.disabled ? " · 上次结果" : "")
+        }
+      />
+      <If when={props.page.offset > 0}>
+        <ActionButton
+          label={`上一页${props.label}`}
+          action={`${props.prefix}-prev`}
+          payload={{ offset: Math.max(0, props.page.offset - props.page.limit) }}
+          disabled={props.disabled}
         />
-        {page.offset > 0 && (
-          <ActionButton
-            label={`上一页${label}`}
-            action={`${prefix}-prev`}
-            payload={{ offset: Math.max(0, page.offset - page.limit) }}
-          />
-        )}
-        {page.offset + page.items.length < page.total && (
-          <ActionButton
-            label={`下一页${label}`}
-            action={`${prefix}-next`}
-            payload={{ offset: page.offset + page.limit }}
-          />
-        )}
-      </Stack>
-    );
-  };
+      </If>
+      <If when={props.page.offset + props.page.items.length < props.page.total}>
+        <ActionButton
+          label={`下一页${props.label}`}
+          action={`${props.prefix}-next`}
+          payload={{ offset: props.page.offset + props.page.limit }}
+          disabled={props.disabled}
+        />
+      </If>
+    </Stack>
+  );
 }

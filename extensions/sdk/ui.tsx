@@ -1,5 +1,5 @@
 import { Design, DesignGlyph, DesignNotices, DesignSurface } from "naviwealth/native";
-import { colorScheme, fontScale, Text, View } from "nsh";
+import { type Accessor, colorScheme, computed, fontScale, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX, TextStyle } from "nsh/types";
 import { readPalette } from "./palette";
@@ -557,16 +557,34 @@ export function Tabs<T extends string>(props: {
   );
 }
 
+/** Stable content owner: parameter edits preserve the mounted result subtree
+ * while the next authorized projection loads. The callback receives a reactive
+ * accessor, not a snapshot that recreates the whole subtree on every update. */
+export function QueryContent<T>(props: {
+  query: QueryResource<T>;
+  render: (value: Accessor<T>) => JSX.Element;
+}) {
+  const ready = computed(() => props.query.display() !== undefined);
+  return (
+    <View style={{ gap: 4 }}>
+      <If when={ready()}>{props.render(() => props.query.display() as T)}</If>
+      <ResourceState resource={props.query} />
+    </View>
+  );
+}
+
 export function ResourceState<T>(props: { resource: QueryResource<T> }) {
   return (
     <>
-      {props.resource.error() && (
+      <If when={!!props.resource.error()}>
         <View style={{ gap: 4 }}>
           <Note error>{props.resource.error()}</Note>
           <Action label="重试" run={props.resource.retry} />
         </View>
-      )}
-      {!props.resource.data() && props.resource.loading() && <Note>正在读取…</Note>}
+      </If>
+      <If when={props.resource.loading() && props.resource.display() === undefined}>
+        <Note>正在读取…</Note>
+      </If>
     </>
   );
 }

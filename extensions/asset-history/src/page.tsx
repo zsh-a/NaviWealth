@@ -50,6 +50,7 @@ export function Page(props: AssetPageProps): JSX.Element {
       gaps: { offset: gaps(), limit: PAGE_SIZE },
     }),
     () => props.active !== false && end() === null,
+    () => "history",
   );
   const detail = useQuery<NaviExtension.AssetHistoryBreakdownResult>(
     EXT,
@@ -66,6 +67,7 @@ export function Page(props: AssetPageProps): JSX.Element {
           };
     },
     () => props.active !== false,
+    () => JSON.stringify([period(), end()]),
   );
   clamp(query.data, (data) => data.points, points);
   clamp(query.data, (data) => data.gaps, gaps);
@@ -75,6 +77,16 @@ export function Page(props: AssetPageProps): JSX.Element {
   }
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
+    // The period control is independent of the displayed result; every row,
+    // pager and range command must match the current completed request.
+    if (
+      name !== "history-period" &&
+      name !== "history-snapshots" &&
+      name !== "breakdown-back" &&
+      !(end() === null ? query.data() : detail.data())
+    ) {
+      return;
+    }
     switch (name) {
       case "history-period": {
         const next =
@@ -157,17 +169,20 @@ export function Page(props: AssetPageProps): JSX.Element {
       <If when={end() === null}>
         <QueryView
           query={query}
-          render={(data: NaviExtension.AssetHistoryResult) => (
-            <HistoryPage data={data} comparison={comparison} />
+          render={(data) => (
+            <HistoryPage
+              data={data()}
+              comparison={comparison}
+              requested={period()}
+              pending={query.previous()}
+            />
           )}
         />
       </If>
       <If when={end() !== null}>
         <QueryView
           query={detail}
-          render={(data: NaviExtension.AssetHistoryBreakdownResult) => (
-            <BreakdownPage data={data} />
-          )}
+          render={(data) => <BreakdownPage data={data()} pending={detail.previous()} />}
         />
       </If>
     </>

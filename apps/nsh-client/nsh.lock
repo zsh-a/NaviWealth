@@ -3,7 +3,7 @@
   "packages": [
     {
       "name": "naviwealth-sdk",
-      "version": "3.0.0",
+      "version": "4.0.0",
       "path": "../../extensions/sdk",
       "exports": {
         "naviwealth-sdk/assets/flow": "assets/flow.tsx",

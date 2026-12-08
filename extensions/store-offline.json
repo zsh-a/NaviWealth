@@ -8,14 +8,14 @@
       "category": "finance",
       "description_en": "Inspect estimated asset history, changes, and their dated valuation sources.",
       "description_zh": "查看各时期资产估算历史、变动及对应的估值来源。",
-      "version": "2.0.8",
+      "version": "2.0.9",
       "api": "3",
       "min_app_version": "0.31.24",
       "dependencies": [],
-      "package": "asset-history-2.0.8-a711f834d0b8cf60ccb7fe21aa0100a714586b169ea78f373264b96e20efba4a.nshpkg",
-      "root": "3ww5/04FFYHmNonUHDbhvgfLtjnAZ2iyXW3v20GeGv8=",
-      "bytes": 27534,
-      "sha256": "a711f834d0b8cf60ccb7fe21aa0100a714586b169ea78f373264b96e20efba4a"
+      "package": "asset-history-2.0.9-ae63b06a971014823146c0ec0a7ef3f2da3d6165a9bba7e737b36333caa39ba7.nshpkg",
+      "root": "uIfrtU9N0Zs2qWN0LNVQdhNNh7O1ELFYtOFDHYTB7sY=",
+      "bytes": 31570,
+      "sha256": "ae63b06a971014823146c0ec0a7ef3f2da3d6165a9bba7e737b36333caa39ba7"
     },
     {
       "id": "budget-spending",
@@ -23,14 +23,14 @@
       "category": "finance",
       "description_en": "Explore spending by category and review the budget against recorded expenses.",
       "description_zh": "按类别查看消费，并对照实际支出回顾预算。",
-      "version": "2.0.5",
+      "version": "2.0.6",
       "api": "3",
       "min_app_version": "0.31.24",
       "dependencies": [],
-      "package": "budget-spending-2.0.5-624dd2609db9fdf0a01253c9b4cf6b99ea03d42c3f88239c95c4dc7b08a1946c.nshpkg",
-      "root": "H+VOCgQJ2MDWvYK858lTpr+omoiWCz1heZNCZprjI+U=",
-      "bytes": 11431,
-      "sha256": "624dd2609db9fdf0a01253c9b4cf6b99ea03d42c3f88239c95c4dc7b08a1946c"
+      "package": "budget-spending-2.0.6-5ad3b1b38b3b001cd8ce2ea1e0a728c420b37b1dedb8b3cdeeb9a913243cf464.nshpkg",
+      "root": "YjjY2D1Kl3d7Bj9yTMxA+ByBKSM/wqiSNuLvqipzCkk=",
+      "bytes": 12717,
+      "sha256": "5ad3b1b38b3b001cd8ce2ea1e0a728c420b37b1dedb8b3cdeeb9a913243cf464"
     },
     {
       "id": "caffeine",
@@ -85,14 +85,14 @@
       "category": "finance",
       "description_en": "Inspect recorded net-worth observations and the inputs captured with them.",
       "description_zh": "查看已记录的净值快照及当时保存的估值依据。",
-      "version": "2.0.8",
+      "version": "2.0.9",
       "api": "3",
       "min_app_version": "0.31.24",
       "dependencies": [],
-      "package": "recorded-net-worth-2.0.8-3b4da0ee7ffa4d0af78224b3b0563680c8f36f5e4b1ace6971ada770b63e9bc6.nshpkg",
-      "root": "oL0e8TfIUFSwK+klJPnb8sbzFzYYj2eZJapUVd+uNxA=",
-      "bytes": 28262,
-      "sha256": "3b4da0ee7ffa4d0af78224b3b0563680c8f36f5e4b1ace6971ada770b63e9bc6"
+      "package": "recorded-net-worth-2.0.9-68879b852dd03aa015bf245fa4c464570b29d13fcf56140d031740efde1c9c6e.nshpkg",
+      "root": "Fu09aUW3PYZ6E7rQb96y9dUi41zb4+BMX5Tbkfu+gFU=",
+      "bytes": 31934,
+      "sha256": "68879b852dd03aa015bf245fa4c464570b29d13fcf56140d031740efde1c9c6e"
     },
     {
       "id": "subs",

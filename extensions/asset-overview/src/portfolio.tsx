@@ -13,9 +13,15 @@ import {
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { fontScale, View } from "nsh";
+import { computed, fontScale, View } from "nsh";
 import { AllocationOverview } from "./allocation";
-import { Comparison, HistoryOverview, type HistoryPeriod, type HistoryPoint } from "./history";
+import {
+  Comparison,
+  HistoryOverview,
+  type HistoryPeriod,
+  type HistoryPoint,
+  type PeriodComparison,
+} from "./history";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
@@ -37,56 +43,75 @@ function knownBalance(data: Portfolio): boolean {
   );
 }
 
-function PortfolioTotals(props: {
+type HeroProps = {
   data: Portfolio;
   history: () => HistoryPoint[];
   period: () => HistoryPeriod;
   canHistory: boolean;
-}): JSX.Element {
-  return () => {
-    const { data, history, period, canHistory } = props;
-    const partial = data.missing_currencies.length > 0;
-    const known = knownBalance(data);
-    return (
-      <Section>
-        <MoneyMetric
-          label={partial ? "可折算净资产" : "净资产"}
-          minor={known ? data.net_minor : null}
-          currency={data.currency}
-          scale="display"
-          testID="asset-net-worth"
+  historyLoading: boolean;
+  historyError: string | null;
+  historyRetry: () => void;
+};
+
+function PortfolioTotals(props: HeroProps): JSX.Element {
+  const data = () => props.data;
+  const partial = computed(() => data().missing_currencies.length > 0);
+  const known = computed(() => knownBalance(data()));
+  const comparison = computed<PeriodComparison | null>(() => {
+    const row = data().comparison;
+    return row
+      ? {
+          value: row.change_minor,
+          from: row.from,
+          baseline: row.start_minor,
+          day: data().day,
+          currency: data().currency,
+        }
+      : null;
+  });
+  return (
+    <Section>
+      <MoneyMetric
+        label={partial() ? "可折算净资产" : "净资产"}
+        minor={known() ? data().net_minor : null}
+        currency={data().currency}
+        scale="display"
+        testID="asset-net-worth"
+      />
+      {!known() && (
+        <Caption
+          text={data().has_values ? "暂无可折算的资产或负债金额。" : "尚无已确认资产余额或估值。"}
         />
-        {!known && (
-          <Caption
-            text={data.has_values ? "暂无可折算的资产或负债金额。" : "尚无已确认资产余额或估值。"}
-          />
-        )}
-        {partial && (
-          <Caption
-            text={`缺少 ${data.missing_currencies.join("、")} 汇率，以上仅为可折算部分。明细保留原币金额。`}
-          />
-        )}
-        {data.missing_currencies.map((currency) => (
-          <ActionRow
-            label={`查看 ${currency} 汇率`}
-            action={`missing-rate-${currency.toLowerCase()}`}
-            payload={{ currency }}
-          />
-        ))}
-        {data.comparison && (period() === "month" || !canHistory) && (
-          <Comparison
-            value={data.comparison.change_minor}
-            from={data.comparison.from}
-            baseline={data.comparison.start_minor}
-            day={data.day}
-            currency={data.currency}
-          />
-        )}
-        {canHistory && known && (() => <HistoryOverview period={period()} points={history()} />)}
-        {!data.comparison && !known && <Caption text={data.day} />}
-      </Section>
-    );
-  };
+      )}
+      {partial() && (
+        <Caption
+          text={`缺少 ${data().missing_currencies.join("、")} 汇率，以上仅为可折算部分。明细保留原币金额。`}
+        />
+      )}
+      {data().missing_currencies.map((currency) => (
+        <ActionRow
+          label={`查看 ${currency} 汇率`}
+          action={`missing-rate-${currency.toLowerCase()}`}
+          payload={{ currency }}
+        />
+      ))}
+      <If when={props.canHistory && known()}>
+        <HistoryOverview
+          period={props.period()}
+          points={props.history()}
+          comparison={comparison()}
+          loading={props.historyLoading}
+          error={props.historyError}
+          retry={props.historyRetry}
+        />
+      </If>
+      {() => {
+        const value = comparison();
+        return value && !props.canHistory ? <Comparison {...value} /> : null;
+      }}
+      {!data().comparison && !known() && <Caption text={data().day} />}
+    </Section>
+  );
 }
 
 function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
@@ -219,6 +244,8 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
 function Pager(props: {
   page: NaviExtension.Page<Account | Holding>;
   kind: "accounts" | "holdings" | "debts";
+  previous: boolean;
+  loading: boolean;
 }): JSX.Element {
   return () => {
     const { page, kind } = props;
@@ -229,7 +256,7 @@ function Pager(props: {
     return (
       <Stack gap={6}>
         <Caption
-          text={`第 ${page.offset + 1}–${page.offset + page.items.length} 个 / 共 ${page.total} 个${label}`}
+          text={`第 ${page.offset + 1}–${page.offset + page.items.length} 个 / 共 ${page.total} 个${label}${props.previous ? (props.loading ? " · 读取中" : " · 上次结果") : ""}`}
         />
         {(page.offset > 0 || page.offset + page.items.length < page.total) && (
           <Row>
@@ -238,6 +265,7 @@ function Pager(props: {
                 variant="ghost"
                 label={`上一页${label}`}
                 action={`${kind}-prev`}
+                disabled={props.previous}
                 payload={{ offset: Math.max(0, page.offset - page.limit) }}
               />
             )}
@@ -246,6 +274,7 @@ function Pager(props: {
                 variant="ghost"
                 label={`下一页${label}`}
                 action={`${kind}-next`}
+                disabled={props.previous}
                 payload={{ offset: page.offset + page.limit }}
               />
             )}
@@ -345,115 +374,145 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
   };
 }
 
-export function PortfolioPage(props: {
-  data: Portfolio;
-  history: () => HistoryPoint[];
-  period: () => HistoryPeriod;
-  canHistory: boolean;
-  dimension: () => NaviExtension.PortfolioAllocationDimension | null;
-}): JSX.Element {
-  return () => {
-    const { data, history, period, canHistory, dimension } = props;
-    return (
-      <Stack testID="native-assets-overview" gap={16}>
-        {data.quote_refresh === "loading" && <Caption text="正在刷新价格…" />}
-        {data.quote_refresh === "failed" && (
-          <Glass>
-            <Caption text="价格刷新失败" />
-            <ActionRow
-              label="重试刷新价格"
-              subtitle="仍使用已保存的价格（如有）。明细保留实际观测日期。"
-              action="retry-portfolio-quotes"
-            />
-          </Glass>
-        )}
-        <PortfolioTotals data={data} history={history} period={period} canHistory={canHistory} />
-        {() => <AllocationOverview allocation={data.allocation} dimension={dimension()} />}
-        <PortfolioBalance data={data} />
-        <Stack gap={16}>
-          <Hairline />
-          <Stack gap={6}>
-            <GroupHeader title="账户" count={data.accounts.total} value={data.cash_subtotal} />
-            {data.accounts.total === 0 ? (
-              <Caption text="暂无账户。" />
-            ) : (
-              [
-                data.accounts.items.map((row, i) => (
-                  <Stack gap={0}>
-                    {i > 0 && (
-                      <View style={{ marginLeft: 42 }}>
-                        <Hairline />
-                      </View>
-                    )}
-                    <AccountRow row={row} index={i} />
-                  </Stack>
-                )),
-                <Pager page={data.accounts} kind="accounts" />,
-              ]
-            )}
-          </Stack>
-          <Hairline />
-          <Stack gap={6}>
-            <GroupHeader title="持仓" count={data.holdings.total} value={data.holdings_subtotal} />
-            {data.holdings.total === 0 ? (
-              <Caption text="暂无持仓。" />
-            ) : (
-              [
-                (data.holdings.total > 1 || data.unrealized.unavailable_count > 0) && (
-                  <Unrealized data={data} />
-                ),
-                data.holdings.items.map((row, i) => (
-                  <Stack gap={0}>
-                    {i > 0 && (
-                      <View style={{ marginLeft: 42 }}>
-                        <Hairline />
-                      </View>
-                    )}
-                    <HoldingRow row={row} index={i} />
-                  </Stack>
-                )),
-                <Pager page={data.holdings} kind="holdings" />,
-              ]
-            )}
-          </Stack>
-          <Hairline />
-          <Stack gap={6}>
-            <GroupHeader title="负债" count={data.debts.total} value={data.debt_subtotal} />
-            {data.debts.total === 0 ? (
-              <Caption text="暂无负债。" />
-            ) : (
-              [
-                data.debts.items.map((row, i) => (
-                  <Stack gap={0}>
-                    {i > 0 && (
-                      <View style={{ marginLeft: 42 }}>
-                        <Hairline />
-                      </View>
-                    )}
-                    <AccountRow row={row} index={i} />
-                  </Stack>
-                )),
-                <Pager page={data.debts} kind="debts" />,
-              ]
-            )}
-          </Stack>
+export function PortfolioPage(
+  props: HeroProps & {
+    dimension: () => NaviExtension.PortfolioAllocationDimension | null;
+    previous: boolean;
+    loading: boolean;
+  },
+): JSX.Element {
+  const data = () => props.data;
+  // Pages of rows are bounded; unchanged groups retain their representation
+  // when another group is paged or the portfolio is refreshed.
+  const page = <K extends "accounts" | "holdings" | "debts">(kind: K) =>
+    computed(() => data()[kind], {
+      equals: (old, next) => JSON.stringify(old) === JSON.stringify(next),
+    });
+  const accounts = page("accounts");
+  const holdings = page("holdings");
+  const debts = page("debts");
+  return (
+    <Stack testID="native-assets-overview" gap={16}>
+      {data().quote_refresh === "loading" && <Caption text="正在刷新价格…" />}
+      {data().quote_refresh === "failed" && (
+        <Glass>
+          <Caption text="价格刷新失败" />
+          <ActionRow
+            label="重试刷新价格"
+            subtitle="仍使用已保存的价格（如有）。明细保留实际观测日期。"
+            action="retry-portfolio-quotes"
+          />
+        </Glass>
+      )}
+      <PortfolioTotals
+        data={data()}
+        history={props.history}
+        period={props.period}
+        canHistory={props.canHistory}
+        historyLoading={props.historyLoading}
+        historyError={props.historyError}
+        historyRetry={props.historyRetry}
+      />
+      <AllocationOverview allocation={data().allocation} dimension={props.dimension()} />
+      <PortfolioBalance data={data()} />
+      <Stack gap={16}>
+        <Hairline />
+        <Stack gap={6}>
+          <GroupHeader title="账户" count={accounts().total} value={data().cash_subtotal} />
+          {accounts().total === 0 ? (
+            <Caption text="暂无账户。" />
+          ) : (
+            <>
+              {accounts().items.map((row, i) => (
+                <Stack gap={0}>
+                  {i > 0 && (
+                    <View style={{ marginLeft: 42 }}>
+                      <Hairline />
+                    </View>
+                  )}
+                  <AccountRow row={row} index={i} />
+                </Stack>
+              ))}
+              <Pager
+                page={accounts()}
+                kind="accounts"
+                previous={props.previous}
+                loading={props.loading}
+              />
+            </>
+          )}
         </Stack>
-        <Section title="资产工具">
-          <Hairline />
-          {data.archived_account_count > 0 && (
-            <ToolButton
-              tool="archived-accounts"
-              label={`已归档账户（${data.archived_account_count}）`}
-            />
+        <Hairline />
+        <Stack gap={6}>
+          <GroupHeader title="持仓" count={holdings().total} value={data().holdings_subtotal} />
+          {holdings().total === 0 ? (
+            <Caption text="暂无持仓。" />
+          ) : (
+            <>
+              {(holdings().total > 1 || data().unrealized.unavailable_count > 0) && (
+                <Unrealized data={data()} />
+              )}
+              {holdings().items.map((row, i) => (
+                <Stack gap={0}>
+                  {i > 0 && (
+                    <View style={{ marginLeft: 42 }}>
+                      <Hairline />
+                    </View>
+                  )}
+                  <HoldingRow row={row} index={i} />
+                </Stack>
+              ))}
+              <Pager
+                page={holdings()}
+                kind="holdings"
+                previous={props.previous}
+                loading={props.loading}
+              />
+            </>
           )}
-          {data.closed_holding_count > 0 && (
-            <ToolButton tool="closed-holdings" label={`清仓记录（${data.closed_holding_count}）`} />
+        </Stack>
+        <Hairline />
+        <Stack gap={6}>
+          <GroupHeader title="负债" count={debts().total} value={data().debt_subtotal} />
+          {debts().total === 0 ? (
+            <Caption text="暂无负债。" />
+          ) : (
+            <>
+              {debts().items.map((row, i) => (
+                <Stack gap={0}>
+                  {i > 0 && (
+                    <View style={{ marginLeft: 42 }}>
+                      <Hairline />
+                    </View>
+                  )}
+                  <AccountRow row={row} index={i} />
+                </Stack>
+              ))}
+              <Pager
+                page={debts()}
+                kind="debts"
+                previous={props.previous}
+                loading={props.loading}
+              />
+            </>
           )}
-          <ToolButton tool="asset-history" label="查看资产估算历史" />
-          <ToolButton tool="prices-and-rates" label="价格与汇率" />
-          <ToolButton tool="asset-snapshots" label="净值快照" />
-        </Section>
+        </Stack>
       </Stack>
-    );
-  };
+      <Section title="资产工具">
+        <Hairline />
+        {data().archived_account_count > 0 && (
+          <ToolButton
+            tool="archived-accounts"
+            label={`已归档账户（${data().archived_account_count}）`}
+          />
+        )}
+        {data().closed_holding_count > 0 && (
+          <ToolButton tool="closed-holdings" label={`清仓记录（${data().closed_holding_count}）`} />
+        )}
+        <ToolButton tool="asset-history" label="查看资产估算历史" />
+        <ToolButton tool="prices-and-rates" label="价格与汇率" />
+        <ToolButton tool="asset-snapshots" label="净值快照" />
+      </Section>
+    </Stack>
+  );
 }

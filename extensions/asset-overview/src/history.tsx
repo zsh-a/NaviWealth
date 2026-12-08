@@ -1,11 +1,11 @@
 import { signedNativeAmount } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
-import { Caption, InteractiveTrend, Segments, Stack } from "naviwealth-sdk/assets/ui";
+import { AssetActions, Caption, InteractiveTrend, Stack } from "naviwealth-sdk/assets/ui";
 import { shiftDay } from "naviwealth-sdk/dates";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText } from "naviwealth-sdk/ui";
+import { Action, DesignText, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { View } from "nsh";
+import { computed, View } from "nsh";
 
 const PERIODS = [
   { value: "week", label: "7天", days: 7 },
@@ -16,7 +16,35 @@ const PERIODS = [
   { value: "year-to-date", label: "今年", days: 366 },
 ] as const;
 export type HistoryPeriod = (typeof PERIODS)[number]["value"];
+const HERO_OPTIONS = [
+  ...PERIODS.map((item) => ({ value: item.value, label: item.label, id: `hero-${item.value}` })),
+  { value: "all" as const, label: "全部 ›", id: "hero-full-history" },
+];
 export type HistoryPoint = { day: string; minor: string | null };
+export type PeriodComparison = {
+  value: string;
+  from: string;
+  baseline: string;
+  day: string;
+  currency: string;
+};
+
+/** All hero periods are slices of one authorized, dated 366-day series. */
+export function historyWindow(
+  history: NaviExtension.PortfolioHistory | undefined,
+  period: HistoryPeriod,
+): HistoryPoint[] {
+  if (!history) {
+    return [];
+  }
+  const from = historyFrom(history.to, period);
+  return history.points
+    .filter((point) => point.day >= from && point.day <= history.to)
+    .map((point) => ({
+      day: point.day,
+      minor: point.status === "complete" ? point.net_minor : null,
+    }));
+}
 
 export function periodFrom(value: NaviExtension.Json | undefined): HistoryPeriod {
   return PERIODS.find((period) => period.value === value)?.value ?? "month";
@@ -60,15 +88,12 @@ function percentChange(change: string, baseline: string): string | null {
   const tenths = (magnitude * 1000n + base / 2n) / base;
   return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${tenths / 10n}.${tenths % 10n}%`;
 }
-export function Comparison(props: {
-  value: string;
-  from: string;
-  baseline: string;
-  day: string;
-  currency: string;
-}) {
-  const amount = BigInt(props.value);
-  const percent = percentChange(props.value, props.baseline);
+export function Comparison(props: PeriodComparison) {
+  const tone = computed(() => {
+    const amount = BigInt(props.value);
+    return amount > 0n ? "positive" : amount < 0n ? "danger" : "muted";
+  });
+  const percent = computed(() => percentChange(props.value, props.baseline));
   return (
     <View
       style={{
@@ -82,15 +107,12 @@ export function Comparison(props: {
       <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
         <DesignText
           variant="subhead"
-          tone={amount > 0n ? "positive" : amount < 0n ? "danger" : "muted"}
+          tone={tone()}
           accessibilityLabel={`较 ${props.from}：${signedNativeAmount(props.value, props.currency)}`}
         >{`较 ${props.from}：${displayAmount(props.value, props.currency, true)}`}</DesignText>
-        {percent && (
-          <DesignText
-            variant="caption"
-            tone={amount > 0n ? "positive" : amount < 0n ? "danger" : "muted"}
-          >
-            {percent}
+        {percent() && (
+          <DesignText variant="caption" tone={tone()}>
+            {percent()}
           </DesignText>
         )}
       </View>
@@ -104,62 +126,91 @@ export function Comparison(props: {
 export function HistoryOverview(props: {
   period: HistoryPeriod;
   points: HistoryPoint[];
+  comparison: PeriodComparison | null;
+  loading: boolean;
+  error: string | null;
+  retry: () => void;
 }): JSX.Element {
-  return () => {
-    const { period, points } = props;
-    const first = points.findIndex((point) => point.minor !== null);
-    const observed = first < 0 ? [] : points.slice(first);
-    const chart = observed.map(({ day, minor }) => ({
+  const action = AssetActions();
+  const observed = computed(() => {
+    const first = props.points.findIndex((point) => point.minor !== null);
+    return first < 0 ? [] : props.points.slice(first);
+  });
+  const chart = computed(() =>
+    observed().map(({ day, minor }) => ({
       day,
       value: minor === null ? null : chartValue(minor),
       amount: minor === null ? null : formatNativeAmount(minor, "CNY"),
-    }));
-    const safe = observed.every((point, i) => point.minor === null || chart[i].value !== null);
-    const start = observed[0];
-    const end = observed[observed.length - 1];
-    return (
-      <Stack>
-        {period !== "month" &&
-          start?.minor != null &&
-          end?.minor != null &&
-          start.day !== end.day && (
-            <Comparison
-              value={(BigInt(end.minor) - BigInt(start.minor)).toString()}
-              from={start.day}
-              baseline={start.minor}
-              day={end.day}
-              currency="CNY"
-            />
-          )}
-        {chart.length >= 2 && first >= 0 && safe && (
-          <InteractiveTrend
-            label="净资产走势"
-            points={chart}
-            compact={true}
-            selectionKey={period}
-          />
-        )}
-        {!safe && <Caption text="金额超出图表的安全精度；资产历史保留完整金额。" />}
-        {points.length > 0 && observed.length === 0 && <Caption text="本期间暂无完整估值。" />}
-        {observed.some((point) => point.minor === null) && (
-          <Caption text="缺失估值日期保留空缺。" />
-        )}
-        <Segments
-          options={[
-            ...PERIODS.map((item) => ({
-              label: item.label,
-              selected: item.value === period,
-              action: `hero-${item.value}`,
-            })),
-            {
-              label: "全部 ›",
-              selected: false,
-              action: "hero-full-history",
-              payload: { tool: "asset-history-all" },
-            },
-          ]}
-        />
-      </Stack>
-    );
+    })),
+  );
+  const safe = computed(() =>
+    observed().every((point, i) => point.minor === null || chart()[i].value !== null),
+  );
+  const comparison = computed<PeriodComparison | null>(() => {
+    if (props.period === "month" && props.comparison) {
+      return props.comparison;
+    }
+    if (props.period === "month") {
+      return null;
+    }
+    const start = observed()[0];
+    const end = observed().at(-1);
+    if (start?.minor == null || end?.minor == null || start.day === end.day) {
+      return null;
+    }
+    return {
+      value: (BigInt(end.minor) - BigInt(start.minor)).toString(),
+      from: start.day,
+      baseline: start.minor,
+      day: end.day,
+      currency: "CNY",
+    };
+  });
+  const visiblePoints = computed(() => (chart().length >= 2 && safe() ? chart() : []));
+  const status = () => {
+    if (props.error) {
+      return visiblePoints().length > 0 ? "读取失败 · 保留上次结果" : props.error;
+    }
+    if (visiblePoints().length > 0) {
+      return observed().some((point) => point.minor === null) ? "缺失估值日期保留空缺。" : null;
+    }
+    if (!safe()) {
+      return "金额超出图表的安全精度；资产历史保留完整金额。";
+    }
+    if (props.loading) {
+      return "正在读取趋势…";
+    }
+    return "本期间暂无完整估值。";
   };
+  return (
+    <Stack testID="asset-hero-history">
+      <View style={{ minHeight: 24, justifyContent: "center" }}>
+        {() => {
+          const value = comparison();
+          return value ? <Comparison {...value} /> : <Caption text="期间变动 —" />;
+        }}
+      </View>
+      <View style={{ position: "relative" }}>
+        <InteractiveTrend
+          label="净资产走势"
+          points={visiblePoints()}
+          status={status()}
+          compact={true}
+          selectionKey={props.period}
+        />
+        <If when={!!props.error}>
+          <View style={{ position: "absolute", right: 0, top: 0 }}>
+            <Action label="重试趋势" run={props.retry} variant="ghost" />
+          </View>
+        </If>
+      </View>
+      <Tabs
+        selected={props.period}
+        options={HERO_OPTIONS}
+        onChange={(value) =>
+          value === "all" ? action("hero-full-history") : action(`hero-${value}`)
+        }
+      />
+    </Stack>
+  );
 }

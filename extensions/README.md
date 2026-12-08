@@ -59,14 +59,39 @@ content needs an additional native local effect. The bridge also supplies
 card geometry, page gutters and minimum touch size, independent of layout freedom.
 
 Use `useQuery` for native resources: pass the exact scope, typed request and
-an active accessor. Results are cached in the shared host runtime by the
-request's source revision and authorized projection; re-entering an unchanged
-page retains its data without a loading cycle. Equivalent reads share one
-native computation. A resource cancels its previous ticket when the request
-or visibility changes. Already-running shared work may finish, but cannot
-publish to the cancelled consumer. Debounce free-text search before changing
-the request and keep large result lists paged. The direct `NativePages.query`
-uses the same host queue.
+an active accessor. Results are cached by the committed source revision and
+authorized projection, and equivalent reads share one native computation.
+A resource cancels its previous ticket when the request or visibility changes.
+
+For related presentation variants of one authorized subject, pass a fifth
+argument naming that subject. For instance:
+
+```tsx
+const history = useQuery<NaviExtension.AssetHistoryResult>(
+  extension, scope,
+  () => ({ type: "asset-history", period: period(), page: page(), gaps: gaps() }),
+  active,
+  () => "asset-history",
+);
+return (
+  <QueryContent query={history} render={(value) =>
+    <History data={value()} pending={history.previous()} />
+  } />
+);
+```
+
+`display()` retains the previous authorized projection while a variant loads;
+`data()` exposes only the exact requested parameters. Include actual object
+identity for object-specific queries and never retain a different account,
+record, scope or permission. Label retained results with their actual period
+and guard commands against mismatched parameters. `QueryContent` keeps a
+mounted subtree while the display exists; keep individual JSX properties
+reactive rather than reconstructing the entire screen in a returned closure.
+A period selector remains usable during loading. `InteractiveTrend` accepts
+empty points and a `status` caption in its fixed plot geometry. Use the exact
+selected civil day for inspection, while a genuinely new accepted period
+resets to latest. Debounce free-text search and keep large results paged.
+
 Use `RecordPhoto` for a permitted saved meal: its exact `RecordRef` and active
 scope resolve the local image inside the host; the query exposes only
 `has_photo`, never file paths or image bytes. Today providers may place

@@ -13,6 +13,7 @@
     "tests/settings-native.test.ts",
     "tests/chart-flow.ts",
     "tests/fixtures/native-chart.tsx",
+    "tests/fixtures/resource-view.tsx",
     "tests/fixtures/native-page/src/index.tsx",
     "tests/extension-defaults-native.test.ts",
     "tests/extension-store-native.test.ts",

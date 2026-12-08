@@ -2,8 +2,8 @@
   "name": "naviwealth-nsh-tooling",
   "private": true,
   "scripts": {
-    "format": "prettier --write App.tsx \"tsx/**/*.{ts,tsx}\" \"tests/*-mixed.test.ts\" tests/extension-defaults-native.test.ts tests/chart-native.test.ts tests/dock-native.test.ts tests/chart-flow.ts tests/fixtures/native-chart.tsx \"tests/extension-store-*.ts\" \"tests/fixtures/native-page/src/**/*.{ts,tsx}\"",
-    "format:check": "prettier --check App.tsx \"tsx/**/*.{ts,tsx}\" \"tests/*-mixed.test.ts\" tests/extension-defaults-native.test.ts tests/chart-native.test.ts tests/dock-native.test.ts tests/chart-flow.ts tests/fixtures/native-chart.tsx \"tests/extension-store-*.ts\" \"tests/fixtures/native-page/src/**/*.{ts,tsx}\""
+    "format": "prettier --write App.tsx \"tsx/**/*.{ts,tsx}\" \"tests/*-mixed.test.ts\" tests/extension-defaults-native.test.ts tests/chart-native.test.ts tests/dock-native.test.ts tests/chart-flow.ts tests/fixtures/native-chart.tsx tests/fixtures/resource-view.tsx \"tests/extension-store-*.ts\" \"tests/fixtures/native-page/src/**/*.{ts,tsx}\"",
+    "format:check": "prettier --check App.tsx \"tsx/**/*.{ts,tsx}\" \"tests/*-mixed.test.ts\" tests/extension-defaults-native.test.ts tests/chart-native.test.ts tests/dock-native.test.ts tests/chart-flow.ts tests/fixtures/native-chart.tsx tests/fixtures/resource-view.tsx \"tests/extension-store-*.ts\" \"tests/fixtures/native-page/src/**/*.{ts,tsx}\""
   },
   "devDependencies": {
     "prettier": "3.10.1"

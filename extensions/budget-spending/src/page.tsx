@@ -12,7 +12,7 @@ import {
   Section,
   textStyle,
 } from "naviwealth-sdk/ui";
-import { signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 
 type Period = "month" | "week";
 
@@ -43,7 +43,10 @@ export function Page(props: NativePageProps) {
         : null;
     },
     () => props.active !== false,
+    () => "spending",
   );
+  const ready = computed(() => spending.display() !== undefined);
+  const displayed = () => spending.display() as NaviExtension.SpendingSummary;
   function propose() {
     error.set(null);
     void command(props.extension, props.scope, {
@@ -57,26 +60,19 @@ export function Page(props: NativePageProps) {
         <>
           <Section glass title="人民币净支出">
             <ResourceState resource={spending} />
-            {() => {
-              const data = spending.data();
-              return (
-                data && (
-                  <>
-                    <Text
-                      style={{
-                        color: p().ink,
-                        ...textStyle("lead"),
-                        fontVariant: ["tabular-nums"],
-                      }}
-                    >
-                      {currency(data.total_minor)}
-                    </Text>
-                    <Note>{`${data.from} — ${data.to}`}</Note>
-                    <Note>已确认的人民币支出，包含退款。</Note>
-                  </>
-                )
-              );
-            }}
+            <If when={ready()}>
+              <Text
+                style={{
+                  color: p().ink,
+                  ...textStyle("lead"),
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {currency(displayed().total_minor)}
+              </Text>
+              <Note>{`${displayed().from} — ${displayed().to}${spending.previous() ? " · 上次结果" : ""}`}</Note>
+              <Note>已确认的人民币支出，包含退款。</Note>
+            </If>
             <Row>
               <Action
                 label="本月至今"
@@ -90,35 +86,32 @@ export function Page(props: NativePageProps) {
               />
             </Row>
           </Section>
-          {() => {
-            const data = spending.data();
-            return (
-              data && (
-                <Section glass title="支出分类">
-                  {data.categories.length ? (
-                    data.categories.slice(0, 10).map(({ name, minor }) => (
-                      <View
-                        style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
-                      >
-                        <Text style={{ color: p().ink, flex: 1 }}>{name}</Text>
-                        <Text style={{ color: p().ink, fontVariant: ["tabular-nums"] }}>
-                          {currency(minor)}
-                        </Text>
-                      </View>
-                    ))
-                  ) : (
-                    <Note>这段时间没有人民币支出记录。</Note>
-                  )}
-                  {data.category_count > 10 && (
-                    <Note>
-                      仅显示 {data.category_count} 个分类中金额排序前 10
-                      项，净支出合计涵盖所有分类。
-                    </Note>
-                  )}
-                </Section>
-              )
-            );
-          }}
+          <If when={ready()}>
+            <Section glass title="支出分类">
+              {displayed().categories.length ? (
+                displayed()
+                  .categories.slice(0, 10)
+                  .map(({ name, minor }) => (
+                    <View
+                      style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
+                    >
+                      <Text style={{ color: p().ink, flex: 1 }}>{name}</Text>
+                      <Text style={{ color: p().ink, fontVariant: ["tabular-nums"] }}>
+                        {currency(minor)}
+                      </Text>
+                    </View>
+                  ))
+              ) : (
+                <Note>这段时间没有人民币支出记录。</Note>
+              )}
+              {displayed().category_count > 10 && (
+                <Note>
+                  仅显示 {displayed().category_count} 个分类中金额排序前 10
+                  项，净支出合计涵盖所有分类。
+                </Note>
+              )}
+            </Section>
+          </If>
         </>
       ) : (
         <Note>允许读取财务数据后，即可查看已确认账本的消费统计。</Note>

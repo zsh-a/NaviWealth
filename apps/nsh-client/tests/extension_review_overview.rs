@@ -25,6 +25,31 @@ fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
     common::review::press(app, selector)
 }
 
+fn visible_node(app: &Headless, root: &str, id: &str) -> Result<nsh_testing::LayoutNode, String> {
+    let nodes = app.screen().layout_nodes();
+    let root = nodes
+        .iter()
+        .find(|node| !node.hidden && node.test_id.as_deref() == Some(root))
+        .ok_or_else(|| format!("missing visible root {root}"))?;
+    nodes
+        .iter()
+        .find(|node| {
+            if node.hidden || node.test_id.as_deref() != Some(id) {
+                return false;
+            }
+            let mut parent = node.parent;
+            while let Some(ancestor) = nodes.iter().find(|ancestor| ancestor.id == parent) {
+                if ancestor.id == root.id {
+                    return true;
+                }
+                parent = ancestor.parent;
+            }
+            false
+        })
+        .cloned()
+        .ok_or_else(|| format!("missing visible node {id}"))
+}
+
 fn day(y: i16, m: i8, d: i8) -> Day {
     Day(date(y, m, d))
 }
@@ -361,9 +386,16 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
                 && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 360.1
         );
     }
+    let before = visible_node(&app, "native-review-overview", "review-metric-spending")?;
     ready(&mut app, "label:期间: 本周")?;
     common::review::selected(&mut app, "week-0")?;
     app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
+    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · CNY")?;
+    let after = visible_node(&app, "native-review-overview", "review-metric-spending")?;
+    assert_eq!(
+        before.id, after.id,
+        "period change remounted the overview metrics"
+    );
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:对比期间：2026-11-23 — 2026-11-28")?;
     app.press_ready("label:Back")?;
@@ -382,6 +414,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     }
     common::review::selected(&mut app, "week-4")?;
     app.wait_for("id:extension-action-period-week-4 >> text:11月2日—8日")?;
+    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08 · CNY")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
@@ -492,22 +525,38 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
                 && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 360.1
         );
     }
+    let before = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     ready(&mut app, "label:趋势窗口: 近 90 天")?;
     app.wait_for("text:2026-09-02 — 2026-11-30")?;
+    let after = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
+    assert_eq!(
+        before.id, after.id,
+        "window change remounted the weight chart"
+    );
+    assert_eq!(before.bounds.size, after.bounds.size);
     app.set_environment("normal trend text", |e| e.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     app.wait_for("text:七日滚动体重趋势")?;
+    let before = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     ready(&mut app, "label:曲线: 原始体重")?;
     app.wait_for("text:实测体重")?;
+    let after = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
+    assert_eq!(before.id, after.id, "weight curve mode remounted the chart");
     ready(&mut app, "label:曲线: 体脂估计")?;
     app.wait_for("text:Segal BIA")?;
     app.wait_for("text:同算法体脂趋势")?;
     app.wait_for("text:24.0 %")?;
+    let before = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     ready(&mut app, "id:extension-action-fat-next")?;
     app.wait_for("text:Wu 2015")?;
     app.wait_for("text:26.0 %")?;
     app.wait_for("text:该算法只有一次可用估计；不绘制变化曲线。")?;
-    assert!(!app.shows("id:extension-sparkline"));
+    let after = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
+    assert_eq!(
+        before.id, after.id,
+        "missing fat observations collapsed the chart"
+    );
+    assert_eq!(before.bounds.size, after.bounds.size);
     ready(&mut app, "id:extension-action-open-latest-weight")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;

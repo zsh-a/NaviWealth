@@ -1,10 +1,10 @@
-import type { JSX, Signal } from "nsh";
+import type { Accessor, JSX, Signal } from "nsh";
 import { effect, signal } from "nsh";
 import type { NaviExtension } from "../index";
 import type { QueryResource } from "../runtime";
 import { command } from "../runtime";
-import { Action, DesignText } from "../ui";
-import { AssetActions, AssetContributions, Caption, Stack } from "./ui";
+import { DesignText, QueryContent } from "../ui";
+import { AssetActions, AssetContributions } from "./ui";
 export interface AssetPageProps {
   scope: NaviExtension.Scope;
   active?: boolean;
@@ -32,27 +32,9 @@ export function ActionError(props: { error: () => string | null }): JSX.Element 
 }
 export function QueryView<T>(props: {
   query: QueryResource<T>;
-  render: (value: T) => JSX.Element;
+  render: (value: Accessor<T>) => JSX.Element;
 }) {
-  // Only this data-dependent section updates; its controls and owning route
-  // remain mounted, including on an unrelated query or tab change.
-  return (
-    <Stack>
-      {() => {
-        const value = props.query.data();
-        return value === undefined ? null : props.render(value);
-      }}
-      <If when={props.query.loading() && props.query.data() === undefined}>
-        <Caption text="正在读取…" />
-      </If>
-      <If when={props.query.error()}>
-        <DesignText tone="danger" variant="body">
-          {props.query.error()}
-        </DesignText>
-        <Action label="重试" run={props.query.retry} variant="ghost" />
-      </If>
-    </Stack>
-  );
+  return <QueryContent query={props.query} render={props.render} />;
 }
 export function pageOffset<T>(page: NaviExtension.Page<T>) {
   return Math.min(page.offset, Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit));

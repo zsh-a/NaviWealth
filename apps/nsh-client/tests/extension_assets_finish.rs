@@ -36,6 +36,30 @@ fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     common::tab::press(app, "pane-assets", &format!("id:extension-action-{id}"))
 }
+fn visible_chart(app: &mut Headless, root_id: &str) -> Result<nsh_testing::LayoutNode, String> {
+    let nodes = app.screen().layout_nodes();
+    let root = nodes
+        .iter()
+        .find(|node| !node.hidden && node.test_id.as_deref() == Some(root_id))
+        .ok_or_else(|| format!("visible page {root_id} missing"))?;
+    nodes
+        .iter()
+        .find(|node| {
+            if node.hidden || node.test_id.as_deref() != Some("trend-inspector") {
+                return false;
+            }
+            let mut parent = node.parent;
+            while let Some(ancestor) = nodes.iter().find(|ancestor| ancestor.id == parent) {
+                if ancestor.id == root.id {
+                    return true;
+                }
+                parent = ancestor.parent;
+            }
+            false
+        })
+        .cloned()
+        .ok_or_else(|| format!("visible trend inspector missing in {root_id}"))
+}
 fn entry(id: &str, day: jiff::civil::Date) -> Entry {
     Entry {
         id: id.into(),
@@ -124,11 +148,22 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("text:/.*40[.]00.*/")?;
     app.wait_for("text:/.*Correction.*/")?;
     action(&mut app, "breakdown-back")?;
+    app.wait_for("id:trend-inspector")?;
+    let before = visible_chart(&mut app, "native-asset-history")?;
     ready(&mut app, "label:期间: 全部")?;
     app.wait_for("text:2024-01-01 — 2026-12-05")?;
     app.wait_for("id:extension-sparkline")?;
+    let after_period = visible_chart(&mut app, "native-asset-history")?;
+    assert_eq!(
+        after_period.id, before.id,
+        "period switch remounted the chart"
+    );
+    assert_eq!(after_period.bounds.size, before.bounds.size);
     action(&mut app, "history-points-next")?;
     app.wait_for("id:extension-action-history-points-prev")?;
+    let after_page = visible_chart(&mut app, "native-asset-history")?;
+    assert_eq!(after_page.id, before.id, "pagination remounted the chart");
+    assert_eq!(after_page.bounds.size, before.bounds.size);
     action(&mut app, "history-gap-0")?;
     app.wait_for("text:2026-11-01 — 2026-11-14")?;
     app.press_ready("label:Back")?;

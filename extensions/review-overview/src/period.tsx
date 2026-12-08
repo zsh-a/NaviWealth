@@ -79,6 +79,8 @@ export function Period(props: {
   onChange: (selection: Selection) => void;
   overview?: boolean;
   currencies?: boolean;
+  pending?: boolean;
+  updating?: boolean;
 }) {
   const { day } = useDay();
   function setPeriod(value: string) {
@@ -125,6 +127,15 @@ export function Period(props: {
         onChange={setPeriod}
         options={options()}
       />
+      {props.overview && (
+        <View style={{ minHeight: 32 * fontScale(), justifyContent: "center" }}>
+          <DesignText variant="caption" tone="muted" testID="review-presented-period">
+            {props.summary
+              ? `${props.pending ? (props.updating ? "更新中 · 当前显示 " : "更新未完成 · 当前显示 ") : ""}${periodLabel(props.summary.selection)} · ${span(props.summary.current)} · ${props.summary.selection.currency}`
+              : "正在读取期间"}
+          </DesignText>
+        </View>
+      )}
       {!props.overview && (
         <PeriodControls
           selection={props.selection}
@@ -132,7 +143,7 @@ export function Period(props: {
           currencies={props.currencies}
           detail={
             props.summary
-              ? `${periodLabel(props.selection)} · ${span(props.summary.current)}${props.selection.back === 0 ? " · 进行中" : ""}`
+              ? `${props.pending ? (props.updating ? "更新中 · " : "未更新 · ") : ""}${periodLabel(props.summary.selection)} · ${span(props.summary.current)}${props.summary.selection.back === 0 ? " · 进行中" : ""}`
               : undefined
           }
         />
@@ -158,7 +169,14 @@ export function PeriodControls(props: {
           gap: 2,
         }}
       >
-        <View style={{ flex: 1, minWidth: 80 }}>
+        <View
+          style={{
+            flex: 1,
+            minWidth: 80,
+            minHeight: props.detail ? 36 * fontScale() : undefined,
+            justifyContent: "center",
+          }}
+        >
           <DesignText variant="caption" tone="muted">
             {props.detail ?? "回顾期间"}
           </DesignText>

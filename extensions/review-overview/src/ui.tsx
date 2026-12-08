@@ -1,15 +1,17 @@
 import { InteractiveTrend } from "naviwealth-sdk/assets/ui";
+import type { QueryResource } from "naviwealth-sdk/runtime";
 import {
   ActionRow,
   Action as DesignAction,
   DesignText,
   Metric,
   palette,
+  QueryContent,
   Surface,
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
-import { fontScale, locale, localeSettings, signal, View } from "nsh";
+import { type Accessor, computed, fontScale, locale, localeSettings, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 
@@ -255,15 +257,22 @@ export function Trend(props: {
   points: Point[];
   reference?: { value: number; label: string };
   connectObserved?: boolean;
+  status?: string | null;
+  selectionKey?: string;
 }) {
+  const points = computed(() =>
+    props.points.map(({ day, value }) => ({
+      day,
+      value,
+      amount: value === null ? null : `${value} ${props.unit}`,
+    })),
+  );
   return (
     <InteractiveTrend
       label={props.label}
-      points={props.points.map(({ day, value }) => ({
-        day,
-        value,
-        amount: value === null ? null : `${value} ${props.unit}`,
-      }))}
+      points={points()}
+      status={props.status}
+      selectionKey={props.selectionKey}
       reference={
         props.reference
           ? { ...props.reference, amount: `${props.reference.value} ${props.unit}` }
@@ -419,21 +428,25 @@ export function Heatmap(props: {
   onDay: (day: string) => void;
 }) {
   const p = palette();
-  const sunday = !locale().toLowerCase().startsWith("zh") && localeSettings().firstDayOfWeek === 7;
-  const offset = props.points.length
-    ? (new Date(`${props.points[0].day}T00:00:00Z`).getUTCDay() + (sunday ? 0 : 6)) % 7
-    : 0;
-  const cells = [...Array<null>(offset).fill(null), ...props.points];
-  while (cells.length % 7 !== 0) {
-    cells.push(null);
-  }
+  const sunday = () =>
+    !locale().toLowerCase().startsWith("zh") && localeSettings().firstDayOfWeek === 7;
+  const cells = computed(() => {
+    const offset = props.points.length
+      ? (new Date(`${props.points[0].day}T00:00:00Z`).getUTCDay() + (sunday() ? 0 : 6)) % 7
+      : 0;
+    const result = [...Array<null>(offset).fill(null), ...props.points];
+    while (result.length % 7 !== 0) {
+      result.push(null);
+    }
+    return result;
+  });
   return (
     <Stack gap={6} testID="extension-heatmap">
       <Label>
         {props.label} · {props.unit}
       </Label>
       <View style={{ flexDirection: "row", gap: 4 }}>
-        {(sunday
+        {(sunday()
           ? ["日", "一", "二", "三", "四", "五", "六"]
           : ["一", "二", "三", "四", "五", "六", "日"]
         ).map((day) => (
@@ -444,66 +457,68 @@ export function Heatmap(props: {
           </View>
         ))}
       </View>
-      {Array.from({ length: cells.length / 7 }, (_, week) => (
+      {Array.from({ length: cells().length / 7 }, (_, week) => (
         <View style={{ flexDirection: "row", gap: 4 }}>
-          {cells.slice(week * 7, week * 7 + 7).map((point) =>
-            point ? (
-              <Button
-                testID={
-                  point.value !== null || props.marks?.includes(point.day)
-                    ? `extension-action-${props.actionPrefix ?? "day"}-${point.day}`
-                    : undefined
-                }
-                accessibilityLabel={`${point.day} ${point.value === null ? "未记录" : `${point.value} ${props.unit}`}`}
-                disabled={point.value === null && !props.marks?.includes(point.day)}
-                onPress={() => props.onDay(point.day)}
-                style={{
-                  flex: 1,
-                  minHeight: 42,
-                  borderRadius: 6,
-                  padding: 0,
-                  backgroundColor: point.value === null ? colors().line : colors().soft,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <View
+          {cells()
+            .slice(week * 7, week * 7 + 7)
+            .map((point) =>
+              point ? (
+                <Button
+                  testID={
+                    point.value !== null || props.marks?.includes(point.day)
+                      ? `extension-action-${props.actionPrefix ?? "day"}-${point.day}`
+                      : undefined
+                  }
+                  accessibilityLabel={`${point.day} ${point.value === null ? "未记录" : `${point.value} ${props.unit}`}`}
+                  disabled={point.value === null && !props.marks?.includes(point.day)}
+                  onPress={() => props.onDay(point.day)}
                   style={{
-                    position: "absolute",
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                    left: 0,
+                    flex: 1,
+                    minHeight: 42,
                     borderRadius: 6,
-                    backgroundColor:
-                      props.goal != null && point.value != null && point.value > props.goal
-                        ? p().caution
-                        : colors().accent,
-                    opacity:
-                      point.value === null
-                        ? 0
-                        : props.goal != null && props.goal > 0
-                          ? 0.15 +
-                            Math.min(0.4, (Math.abs(point.value - props.goal) / props.goal) * 0.8)
-                          : Math.min(0.55, (Math.abs(point.value) / props.max) * 0.55),
+                    padding: 0,
+                    backgroundColor: point.value === null ? colors().line : colors().soft,
+                    alignItems: "center",
+                    justifyContent: "center",
                   }}
-                />
-                <DesignText variant="subhead">{Number(point.day.slice(-2))}</DesignText>
-                {props.marks?.includes(point.day) && (
+                >
                   <View
                     style={{
-                      backgroundColor: colors().accent,
-                      borderRadius: 999,
-                      width: 4,
-                      height: 4,
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
+                      borderRadius: 6,
+                      backgroundColor:
+                        props.goal != null && point.value != null && point.value > props.goal
+                          ? p().caution
+                          : colors().accent,
+                      opacity:
+                        point.value === null
+                          ? 0
+                          : props.goal != null && props.goal > 0
+                            ? 0.15 +
+                              Math.min(0.4, (Math.abs(point.value - props.goal) / props.goal) * 0.8)
+                            : Math.min(0.55, (Math.abs(point.value) / props.max) * 0.55),
                     }}
                   />
-                )}
-              </Button>
-            ) : (
-              <View style={{ flex: 1 }} />
-            ),
-          )}
+                  <DesignText variant="subhead">{Number(point.day.slice(-2))}</DesignText>
+                  {props.marks?.includes(point.day) && (
+                    <View
+                      style={{
+                        backgroundColor: colors().accent,
+                        borderRadius: 999,
+                        width: 4,
+                        height: 4,
+                      }}
+                    />
+                  )}
+                </Button>
+              ) : (
+                <View style={{ flex: 1 }} />
+              ),
+            )}
         </View>
       ))}
       {props.goal != null && (
@@ -552,33 +567,12 @@ export function Bars(props: {
   );
 }
 
-export function Resource<T>(props: {
-  data: () => T | undefined;
-  error: () => string | null;
-  loading: () => boolean;
-  retry: () => void;
-  children: (value: T) => JSX.Element;
-}) {
-  return (
-    <View>
-      {() => {
-        const error = props.error();
-        const value = props.data();
-        if (error) {
-          return (
-            <Stack>
-              <DesignText variant="body" tone="danger">
-                {error}
-              </DesignText>
-              <Action label="重试" onPress={props.retry} />
-            </Stack>
-          );
-        }
-        if (value === undefined) {
-          return <Label muted>正在加载…</Label>;
-        }
-        return props.children(value);
-      }}
-    </View>
-  );
+/** Share the SDK's mounted resource boundary; the render function receives a
+ * live accessor rather than rebuilding its chapter on every result. */
+export function Resource<T>(
+  props: QueryResource<T> & {
+    children: (value: Accessor<T>) => JSX.Element;
+  },
+) {
+  return <QueryContent query={props} render={props.children} />;
 }

@@ -57,7 +57,23 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.drag("id:trend-inspector", { x: -(chart?.width ?? 0) * 0.42, y: 0 });
   await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.name === "CNY 100.00");
   await app.waitUntil(() => app.accessibility("id:trend-date")?.label === "2026-12-04");
-  await app.press("id:extension-action-hero-week");
+  // Range switching is a presentation-only operation on the same dated
+  // series. Keep the plot and the surrounding page geometry intact.
+  const geometry = () =>
+    ["id:asset-net-worth", "id:trend-inspector", "id:extension-action-hero-week"].map((id) =>
+      app.layout(id)!,
+    );
+  const initialGeometry = geometry();
+  for (const range of ["week", "quarter", "year", "year-to-date", "month", "week"]) {
+    const control = `id:extension-action-hero-${range}`;
+    await app.press(control);
+    expect(app.accessibility(control)?.selected).toBe(true);
+    expect(app.accessibility("id:extension-trend-readout")?.name).toBe("CNY 200.00");
+    geometry().forEach((layout, index) => {
+      expect(Math.abs(layout.y - initialGeometry[index].y)).toBeLessThan(1);
+      expect(Math.abs(layout.height - initialGeometry[index].height)).toBeLessThan(1);
+    });
+  }
   await app.waitFor("label:较 2026-12-04：CNY +100.00");
   await app.waitFor("label:CNY 200.00");
   await app.scroll("id:pane-assets", 300);

@@ -1,7 +1,7 @@
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText } from "naviwealth-sdk/ui";
-import { signal, View } from "nsh";
+import { batch, computed, signal, View } from "nsh";
 import { DatePicker } from "nsh/base";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -18,28 +18,41 @@ export function NotesPage(props: PageProps) {
     () => props.scope,
     () => ({ type: "review-summary", selection: selection() }),
     () => props.active !== false,
+    () => "review-notes",
   );
   function change(value: Selection) {
-    chosen.set(null);
-    offset.set(0);
-    selection.set(value);
+    batch(() => {
+      chosen.set(null);
+      offset.set(0);
+      selection.set(value);
+    });
   }
-  const edit = (day: string) =>
-    props.run({ type: "open-review-note", selection: selection(), day });
+  const edit = (day: string) => {
+    const result = query.display();
+    if (result) {
+      props.run({ type: "open-review-note", selection: result.selection, day });
+    }
+  };
   return (
     <Stack>
-      <Period selection={selection()} summary={query.data()} onChange={change} />
+      <Period
+        selection={selection()}
+        summary={query.display()}
+        pending={query.previous()}
+        updating={query.loading()}
+        onChange={change}
+      />
       <Resource {...query}>
         {(summary) => {
-          const items = [...(summary.notes?.items ?? [])].reverse();
+          const items = computed(() => [...(summary().notes?.items ?? [])].reverse());
           const day = () => {
             const prior = chosen();
-            return prior && prior >= summary.current.from && prior <= summary.current.to
+            return prior && prior >= summary().current.from && prior <= summary().current.to
               ? prior
-              : (items[0]?.day ?? summary.current.to);
+              : (items()[0]?.day ?? summary().current.to);
           };
           const dateMatcher = (date: string) =>
-            date < summary.current.from || date > summary.current.to;
+            date < summary().current.from || date > summary().current.to;
           return (
             <Stack>
               <Panel title="写下本期观察">
@@ -70,7 +83,7 @@ export function NotesPage(props: PageProps) {
                 />
                 <Action
                   label={
-                    items.some((item) => item.day === day())
+                    items().some((item) => item.day === day())
                       ? "编辑所选日期笔记"
                       : "添加所选日期笔记"
                   }
@@ -83,9 +96,9 @@ export function NotesPage(props: PageProps) {
                 {() => {
                   const position = Math.min(
                     offset(),
-                    Math.max(0, Math.floor((items.length - 1) / SIZE) * SIZE),
+                    Math.max(0, Math.floor((items().length - 1) / SIZE) * SIZE),
                   );
-                  const page = items.slice(position, position + SIZE);
+                  const page = items().slice(position, position + SIZE);
                   return page.length ? (
                     <Stack>
                       {page.map((item, i) => (
@@ -101,7 +114,7 @@ export function NotesPage(props: PageProps) {
                         offset={position}
                         count={page.length}
                         limit={SIZE}
-                        total={items.length}
+                        total={items().length}
                         noun="条笔记"
                         id="notes"
                         onChange={offset.set}

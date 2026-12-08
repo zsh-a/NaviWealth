@@ -55,10 +55,34 @@ tickets, removing their queued work or detaching from shared running work. A run
 its permit until completion; its obsolete result cannot overwrite a newer
 source revision or a cancelled consumer.
 
-`useQuery` retains local presentation state and coalesces changes. It uses the
-native source accessor, result cache and cancellation queue rather than a
-separate cache in every extension. The native API also offers package-wide
-observation for custom consumers of multiple granted sources.
+The shared SDK resource distinguishes an exact requested result (`data`)
+from the displayed result (`display`). By default a new request detaches
+the preceding projection. A view can declare a stable presentation subject
+for period, paging or other read-only display variants of the same dataset.
+While the next request runs, `display` retains the last authorized projection
+and `previous` identifies a parameter mismatch. Commands and paging clamps
+use the exact result or the displayed result's own parameters; the UI never
+labels an old response as the newly requested period. A change of object,
+scope, installed revision, grant or dependency authorization removes the
+old projection immediately. Native requests and delivery remain independently
+validated. Successful publication batches the result and loading state.
+
+`QueryContent` mounts a result subtree once while an authorized display exists
+and hands children a reactive accessor. Pending feedback belongs in the
+existing controls or chart area. The shared trend retains its native plot,
+readout and touch layer; empty/error states preserve plot geometry and
+identical series do not invalidate geometry during pagination. Changing an
+accepted period resets inspection to the latest date, while same-period
+refresh retains the selected civil day when available.
+
+The Assets hero requests one bounded 366-civil-day portfolio-history series
+on the existing worker and projects the five preset periods locally. The
+current portfolio and individual account/holding/debt pages are independent
+resources. Source revisions invalidate the historical series; changing the
+period does not dispatch a native query or replace other page sections.
+Holding detail, estimated history, saved net worth, valuation maintenance
+and Review use the same presentation lifecycle for asynchronous variants.
+Live glass remains active.
 
 ## Durable conversation
 
