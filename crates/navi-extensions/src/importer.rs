@@ -10,23 +10,41 @@ pub const MAX_IMPORT_FILE_BYTES: usize = 256 * 1024;
 pub const MAX_IMPORT_REPORT_BYTES: usize = 256 * 1024;
 pub const MAX_IMPORT_CANDIDATES: usize = 2000;
 
+/// The app-owned offline importer accepts the native picker's 20 MiB files.
+/// Decoding Unicode or a workbook may expand them; bound the decoded text and
+/// inert report separately. These limits are only for the exact bundled
+/// provider and never relax a downloaded parser's resource budget.
+pub const BUNDLED_IMPORT_FILE_BYTES: usize = 32 * 1024 * 1024;
+pub const BUNDLED_IMPORT_REPORT_BYTES: usize = 64 * 1024 * 1024;
+pub const BUNDLED_IMPORT_CANDIDATES: usize = 100_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ImportSource {
+    Alipay,
+    Wechat,
+    CmbCredit,
+    Generic,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImporterSpec {
-    /// Lowercase filename suffixes without dots. External parsers take text;
-    /// native workbook decoding remains a built-in statement reader.
+    /// Lowercase filename suffixes without dots. The host decodes workbook
+    /// and text files before the parser sees the selected text.
     pub extensions: Vec<String>,
 }
 
 impl ImporterSpec {
     pub fn check(&self) -> Result<(), String> {
         if self.extensions.is_empty()
-            || self.extensions.len() > 2
+            || self.extensions.len() > 3
             || self.extensions.iter().enumerate().any(|(i, ext)| {
-                !matches!(ext.as_str(), "csv" | "txt") || self.extensions[..i].contains(ext)
+                !matches!(ext.as_str(), "csv" | "txt" | "xlsx")
+                    || self.extensions[..i].contains(ext)
             })
         {
-            return Err("importer needs unique csv or txt suffixes".into());
+            return Err("importer needs unique csv, txt or xlsx suffixes".into());
         }
         Ok(())
     }
@@ -38,11 +56,23 @@ pub struct ImportFile {
     /// Display filename only, never the source path.
     pub name: String,
     pub text: String,
+    /// Explicit canonical reader choice, never set for arbitrary extensions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ImportSource>,
 }
 
 impl ImportFile {
     pub fn check(&self, spec: &ImporterSpec) -> Result<(), String> {
+        self.check_for(spec, false)
+    }
+
+    pub fn check_for(&self, spec: &ImporterSpec, bundled: bool) -> Result<(), String> {
         spec.check()?;
+        let max = if bundled {
+            BUNDLED_IMPORT_FILE_BYTES
+        } else {
+            MAX_IMPORT_FILE_BYTES
+        };
         let suffix = self
             .name
             .rsplit_once('.')
@@ -56,7 +86,8 @@ impl ImportFile {
             || self.name.starts_with('.')
             || suffix.is_none_or(|ext| !spec.extensions.contains(&ext))
             || self.text.trim().is_empty()
-            || self.text.len() > MAX_IMPORT_FILE_BYTES
+            || self.text.len() > max
+            || (!bundled && self.source.is_some())
             || self.text.contains('\0')
             || self.text.trim_start().starts_with("%PDF")
         {
@@ -109,6 +140,11 @@ pub struct ImportRow {
     pub reference: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_hint: Option<String>,
+    /// Exact source description used for canonical duplicate fingerprints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_type: Option<String>,
 }
 
 impl ImportRow {
@@ -151,9 +187,21 @@ impl ImportRow {
     }
 
     pub(crate) fn check(&self) -> Result<(), String> {
+        self.check_for(false)
+    }
+
+    fn check_for(&self, bundled: bool) -> Result<(), String> {
         self.at()?;
         self.amount()?;
-        if !matches!(self.currency.as_str(), "CNY" | "HKD" | "USD") {
+        // Unsupported currencies remain unresolved in the canonical review;
+        // they can never become committed ledger postings.
+        if if bundled {
+            self.currency.trim().is_empty()
+                || self.currency.len() > 1024
+                || self.currency.chars().any(char::is_control)
+        } else {
+            !matches!(self.currency.as_str(), "CNY" | "HKD" | "USD")
+        } {
             return Err("unsupported statement currency".into());
         }
         for field in [
@@ -161,29 +209,47 @@ impl ImportRow {
             &self.item,
             &self.payment_method,
             &self.reference,
+            &self.provider_type,
         ]
         .into_iter()
         .flatten()
         {
-            if field.trim().is_empty() || field.len() > 1024 || field.chars().any(char::is_control)
+            if field.trim().is_empty()
+                || field.len() > if bundled { 16 * 1024 } else { 1024 }
+                || field
+                    .chars()
+                    .any(|c| c.is_control() && !(bundled && c == '\t'))
             {
                 return Err("invalid statement row text".into());
             }
         }
+        if bundled && self.description.is_none() {
+            return Err("canonical import requires its exact description".into());
+        }
+        if self.description.as_ref().is_some_and(|description| {
+            description.trim().is_empty()
+                || description.len() > if bundled { 64 * 1024 } else { 4096 }
+                || description
+                    .chars()
+                    .any(|c| c.is_control() && !(bundled && c == '\t'))
+        }) {
+            return Err("invalid statement description".into());
+        }
         if self.category_hint.as_deref().is_some_and(|hint| {
-            !matches!(
-                hint,
-                "dining"
-                    | "coffee"
-                    | "groceries"
-                    | "housing"
-                    | "utilities"
-                    | "shopping"
-                    | "entertainment"
-                    | "transport"
-                    | "other"
-                    | "salary"
-            )
+            !(bundled && matches!(hint, "interest" | "dividend"))
+                && !matches!(
+                    hint,
+                    "dining"
+                        | "coffee"
+                        | "groceries"
+                        | "housing"
+                        | "utilities"
+                        | "shopping"
+                        | "entertainment"
+                        | "transport"
+                        | "other"
+                        | "salary"
+                )
         }) {
             return Err("unknown category hint".into());
         }
@@ -204,23 +270,54 @@ pub struct ImportReport {
     pub rows: Vec<ImportRow>,
     pub issues: Vec<ImportIssue>,
     pub candidate_count: usize,
+    /// Actual canonical statement source. Only the app-owned parser may
+    /// identify a canonical source; all other parsers have their own namespace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ImportSource>,
 }
 
 impl ImportReport {
     pub fn parse(json: &str) -> Result<Self, String> {
-        if json.len() > MAX_IMPORT_REPORT_BYTES {
+        Self::parse_for(json, false)
+    }
+
+    pub fn parse_for(json: &str, bundled: bool) -> Result<Self, String> {
+        let max = if bundled {
+            BUNDLED_IMPORT_REPORT_BYTES
+        } else {
+            MAX_IMPORT_REPORT_BYTES
+        };
+        if json.len() > max {
             return Err("statement report over byte limit".into());
         }
         let report: Self = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        report.check()?;
+        report.check_for(bundled)?;
         Ok(report)
     }
 
     pub fn check(&self) -> Result<(), String> {
-        if self.candidate_count == 0
-            || self.candidate_count > MAX_IMPORT_CANDIDATES
+        self.check_for(false)
+    }
+
+    pub fn check_for(&self, bundled: bool) -> Result<(), String> {
+        let (max_candidates, max_report, max_file) = if bundled {
+            (
+                BUNDLED_IMPORT_CANDIDATES,
+                BUNDLED_IMPORT_REPORT_BYTES,
+                BUNDLED_IMPORT_FILE_BYTES,
+            )
+        } else {
+            (
+                MAX_IMPORT_CANDIDATES,
+                MAX_IMPORT_REPORT_BYTES,
+                MAX_IMPORT_FILE_BYTES,
+            )
+        };
+        if self.source.is_some() != bundled
+            || self.candidate_count == 0
+            || self.candidate_count > max_candidates
             || self.rows.len().checked_add(self.issues.len()) != Some(self.candidate_count)
-            || serde_json::to_vec(self).map_err(|e| e.to_string())?.len() > MAX_IMPORT_REPORT_BYTES
+            || serde_json::to_vec(self).map_err(|e| e.to_string())?.len() > max_report
         {
             return Err("statement report candidate count or size is invalid".into());
         }
@@ -231,12 +328,12 @@ impl ImportReport {
             .map(|r| r.line)
             .chain(self.issues.iter().map(|i| i.line))
         {
-            if line == 0 || line > MAX_IMPORT_FILE_BYTES || !lines.insert(line) {
+            if line == 0 || line > max_file || !lines.insert(line) {
                 return Err("statement report repeats or misnumbers a line".into());
             }
         }
         for row in &self.rows {
-            row.check()?;
+            row.check_for(bundled)?;
         }
         Ok(())
     }
@@ -244,7 +341,11 @@ impl ImportReport {
     /// Physical source evidence: a parser cannot invent line positions outside
     /// the actual picked file (or its declared test sample).
     pub fn check_file(&self, file: &ImportFile) -> Result<(), String> {
-        self.check()?;
+        self.check_file_for(file, false)
+    }
+
+    pub fn check_file_for(&self, file: &ImportFile, bundled: bool) -> Result<(), String> {
+        self.check_for(bundled)?;
         let lines = file.text.lines().count();
         if self
             .rows
@@ -278,6 +379,7 @@ mod tests {
         let file = ImportFile {
             name: "bank.csv".into(),
             text: "header\nrow\nzero".into(),
+            source: None,
         };
         file.check(&spec).unwrap();
         report.check_file(&file).unwrap();
@@ -322,5 +424,39 @@ mod tests {
         ] {
             assert!(ImportReport::parse(&malformed).is_err(), "{malformed}");
         }
+    }
+
+    #[test]
+    fn canonical_source_and_expanded_limits_are_reserved_for_the_bundled_parser() {
+        let spec = ImporterSpec {
+            extensions: vec!["csv".into(), "xlsx".into(), "txt".into()],
+        };
+        let file = ImportFile {
+            name: "bank.xlsx".into(),
+            text: "header\nrow\nzero\n".to_owned() + &"x".repeat(MAX_IMPORT_FILE_BYTES),
+            source: Some(ImportSource::Wechat),
+        };
+        file.check_for(&spec, true).unwrap();
+        assert!(file.check(&spec).is_err());
+        assert!(
+            ImportFile {
+                text: "row".into(),
+                ..file.clone()
+            }
+            .check(&spec)
+            .is_err()
+        );
+
+        let mut report = ImportReport::parse(GOOD).unwrap();
+        assert!(report.check_for(true).is_err());
+        report.source = Some(ImportSource::Wechat);
+        report.rows[0].description = Some("原始\t备注".into());
+        report.rows[0].provider_type = Some("商户消费".into());
+        report.rows[0].currency = "JPY".into();
+        report.rows[0].category_hint = Some("interest".into());
+        report.check_file_for(&file, true).unwrap();
+        assert!(report.check().is_err());
+        report.rows[0].description = None;
+        assert!(report.check_for(true).is_err());
     }
 }

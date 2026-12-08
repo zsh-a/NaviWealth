@@ -190,3 +190,11 @@ export function subscriptions(data: NativeData): Subscription[] {
   }
   return subs.sort((a, b) => b.minor - a.minor);
 }
+
+export function activeSubscriptions(data: NativeData): Subscription[] {
+  return subscriptions(data).filter((item) => !item.historical);
+}
+
+export function monthlyTotalMinor(items: readonly Subscription[]): bigint {
+  return items.reduce((sum, item) => sum + BigInt(item.minor), 0n);
+}

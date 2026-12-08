@@ -250,6 +250,14 @@ fn open_error(failure: data::OpenFailure) -> &'static str {
             "请先继续核对或放弃当前导入。",
         ),
         data::OpenFailure::Unreadable => tr::unreadable(),
+        data::OpenFailure::TooLarge => tr::copy(
+            "The statement exceeds the reader's size limit. Choose a smaller export.",
+            "账单超出解析器的大小限制，请选择较小的账单。",
+        ),
+        data::OpenFailure::ImporterUnavailable => tr::copy(
+            "The built-in statement importer is unavailable. Enable it or restore it in Extensions, then choose the file again.",
+            "内置账单导入器不可用。请在扩展中启用或恢复后重新选择文件。",
+        ),
         data::OpenFailure::ReaderMismatch => tr::copy(
             "This file does not match the chosen statement reader. Choose the correct reader or use automatic detection.",
             "文件与所选账单解析器不匹配。请选择正确解析器或自动识别。",
@@ -336,16 +344,33 @@ fn entry_body(
                 .child(icon(Icon::ChevronRight, 14.0, color::FAINT)),
         );
     }
-    view().gap_4()
-        .child(empty_state(Icon::Receipt, || tr::title().into())
+    let automatic = if data::canonical_available() {
+        empty_state(Icon::Receipt, || tr::title().into())
             .body(|| tr::formats().into())
-            .action(Btn::primary().label(|| tr::pick().into()).busy(move || busy.get()).on_press(move || pick(data::Reader::Automatic))))
+            .action(
+                Btn::primary()
+                    .label(|| tr::pick().into())
+                    .busy(move || busy.get())
+                    .on_press(move || pick(data::Reader::Automatic)),
+            )
+            .into_element()
+    } else {
+        empty_state(Icon::Receipt, || tr::title().into())
+            .body(|| open_error(data::OpenFailure::ImporterUnavailable).into())
+            .action(
+                Btn::primary()
+                    .label(|| tr::copy("Manage extensions", "管理扩展").into())
+                    .on_press(|| nav::push(nav::Route::Extensions)),
+            )
+            .into_element()
+    };
+    view().gap_4()
+        .child(automatic)
         .child(detail_kit::group(tr::copy("Choose a statement reader", "选择账单解析器"), list))
-        .child(text(if cfg!(feature = "extensions") {
-            tr::copy("The automatic reader handles native files. An extension receives only the file you choose here; imports do not use a model.", "自动识别用于内置账单。扩展只接收在此处明确选择的文件；导入不会使用模型。")
-        } else {
-            tr::copy("All readers process files locally without a model.", "所有账单解析均在本机进行，不使用模型。")
-        }).typo(Type::Caption).text_color(color::MUTED))
+        .child(text(tr::copy(
+            "Automatic detection uses the built-in importer. Other extensions receive only the file you choose for them. All imports process files locally without a model.",
+            "自动识别使用内置导入器。其他扩展仅接收明确选给它们的文件。所有账单在本机解析，不使用模型。",
+        )).typo(Type::Caption).text_color(color::MUTED))
 }
 
 fn error_message(error: Signal<Option<String>>) -> impl IntoElement {
@@ -430,12 +455,15 @@ fn receipt_body(
 }
 
 fn provider_title(provider: &Provider) -> String {
-    match provider {
-        Provider::Alipay => tr::copy("Alipay statement", "支付宝账单"),
-        Provider::WechatPay => tr::copy("WeChat Pay statement", "微信支付账单"),
-        Provider::CmbCreditCard => tr::copy("CMB credit card statement", "招行信用卡账单"),
-        Provider::Generic => tr::title(),
-        Provider::Extension(parser) => return parser.name.clone(),
+    match provider.key() {
+        "alipay" => tr::copy("Alipay statement", "支付宝账单"),
+        "wechat" => tr::copy("WeChat Pay statement", "微信支付账单"),
+        "cmb-credit" => tr::copy("CMB credit card statement", "招行信用卡账单"),
+        "generic" => tr::title(),
+        _ => match provider {
+            Provider::Extension(parser) => return parser.name.clone(),
+            _ => unreachable!("canonical provider key"),
+        },
     }
     .into()
 }
@@ -449,10 +477,7 @@ fn mapped_account<'a>(draft: &'a Draft, provider: &Provider, method: &str) -> Op
 }
 
 fn method_purpose(provider: &Provider, method: &str) -> Option<AccountPurpose> {
-    if matches!(provider, Provider::CmbCreditCard)
-        || method.contains("信用卡")
-        || method.contains("花呗")
-    {
+    if provider.key() == "cmb-credit" || method.contains("信用卡") || method.contains("花呗") {
         Some(AccountPurpose::Credit)
     } else if method.contains("储蓄卡") || method.contains("借记卡") {
         Some(AccountPurpose::Bank)

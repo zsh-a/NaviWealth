@@ -1,0 +1,11 @@
+{
+  "id": "statement-importers",
+  "name": "基础账单导入",
+  "version": "1.0.0",
+  "api": "3",
+  "slots": [],
+  "permissions": ["import-file"],
+  "importer": {
+    "extensions": ["csv", "xlsx", "txt"]
+  }
+}

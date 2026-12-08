@@ -163,10 +163,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
 }
 
 fn initial_bundled_grant(id: &str, permission: Permission) -> bool {
-    providers::ProviderKey::ALL
-        .into_iter()
-        .find(|provider| provider.is_core() && provider.default_id() == id)
-        .is_some_and(|provider| provider.default_grants().contains(&permission))
+    providers::core_default_grants(id).is_some_and(|grants| grants.contains(&permission))
 }
 
 /// Core built-in packages ship once. Only a fresh, app-bundled default provider
@@ -313,15 +310,43 @@ pub fn importers() -> Vec<Extension> {
         })
         .collect()
 }
-pub async fn parse_statement(
+/// Only the exact installed bytes of the bundled parser may claim a canonical
+/// statement source or use the bundled import limits. A same-ID file import
+/// signed by a different root never gains this identity.
+fn is_bundled_statement_importer(owner: &Extension) -> bool {
+    owner.manifest().id == providers::STATEMENT_IMPORTERS
+        && owner.package.bytes() == examples::STATEMENT_IMPORTERS
+}
+
+pub(super) fn canonical_statement_importer() -> Option<Extension> {
+    importers().into_iter().find(is_bundled_statement_importer)
+}
+
+/// Keep the authorization revision through native review preparation too.
+pub(super) struct StatementParserLease {
+    id: String,
+    revision: (u64, u64),
+}
+
+impl StatementParserLease {
+    pub(super) fn current(&self) -> bool {
+        revision(&self.id) == self.revision
+    }
+}
+
+pub(super) async fn parse_statement(
     id: &str,
     expected_version: &str,
     file: navi_extensions::ImportFile,
-) -> Result<navi_extensions::ImportReport, String> {
+    canonical: bool,
+) -> Result<(navi_extensions::ImportReport, StatementParserLease), String> {
     let ext = untracked(importers)
         .into_iter()
         .find(|e| e.manifest().id == id && e.manifest().version == expected_version)
         .ok_or("Statement importer is unavailable or its permission was revoked")?;
+    if canonical != is_bundled_statement_importer(&ext) {
+        return Err("Statement importer no longer has the selected identity".into());
+    }
     let before = revision(id);
     let report = async {
         let spec = ext
@@ -329,16 +354,27 @@ pub async fn parse_statement(
             .importer
             .as_ref()
             .ok_or("importer unavailable")?;
-        file.check(spec)?;
+        file.check_for(spec, canonical)?;
         let result = native_pages::call_handler(
             &ext,
             "parseStatement",
             serde_json::to_value(&file).map_err(|e| e.to_string())?,
         )
         .await?;
-        let report = navi_extensions::ImportReport::parse(&result.to_string())?;
-        report.check_file(&file)?;
-        Ok::<_, String>(report)
+        // Validate the typed result and source-line evidence once, on a worker.
+        let (send, receive) = futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let report = serde_json::from_value::<navi_extensions::ImportReport>(result)
+                .map_err(|e| e.to_string())
+                .and_then(|report| {
+                    report.check_file_for(&file, canonical)?;
+                    Ok(report)
+                });
+            let _ = send.send(report);
+        });
+        receive
+            .await
+            .map_err(|_| "statement validation was interrupted".to_owned())?
     }
     .await;
     if revision(id) != before {
@@ -347,7 +383,13 @@ pub async fn parse_statement(
     match report {
         Ok(report) => {
             audit(id, "statement-parsed");
-            Ok(report)
+            Ok((
+                report,
+                StatementParserLease {
+                    id: id.into(),
+                    revision: before,
+                },
+            ))
         }
         Err(error) => {
             audit(id, "statement-parse-failed");

@@ -216,6 +216,182 @@ fn shared_tool_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> R
 }
 
 #[test]
+fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only()
+-> Result<(), String> {
+    use navi_finance::{
+        account::{Account, defaults},
+        journal, repository,
+    };
+
+    const HEALTH: &str = "extc_garmin-health_health-history";
+    const SUBS: &str = "ext_subs_monthly-charges";
+    const HISTORY: &str = "extc_asset-history_period-summary";
+    const BREAKDOWN: &str = "extc_asset-history_period-breakdown";
+    let day = today().to_string();
+    let page = json!({"offset":0,"limit":4});
+    let model = Provider::new(vec![
+        Reply::Text("No optional agent tools."),
+        Reply::Tool("health", HEALTH, json!({"from":day,"to":day})),
+        Reply::Tool("subscriptions", SUBS, json!({})),
+        Reply::Tool(
+            "history",
+            HISTORY,
+            json!({"period":"month","page":page,"gaps":page}),
+        ),
+        Reply::Tool(
+            "breakdown",
+            BREAKDOWN,
+            json!({"period":"month","end":day,"page":page}),
+        ),
+        Reply::Text("Read the three optional sources."),
+        Reply::Tool("denied-subscriptions", SUBS, json!({})),
+        Reply::Text("The financial and health permissions were revoked."),
+        Reply::Text("The optional tools are no longer available."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(
+        dir.path(),
+        &[
+            OptionalFixture::GarminHealth,
+            OptionalFixture::Subscriptions,
+            OptionalFixture::AssetHistory,
+        ],
+    );
+    let db = prepared_db(dir.path());
+    let entry = |id: &str, days_ago: i32, payee: &str| journal::Entry {
+        id: id.into(),
+        at: today().plus_days(-days_ago).0.at(9, 0, 0, 0),
+        payee: payee.into(),
+        note: String::new(),
+        source: journal::Source::Manual,
+    };
+    let cash = Account::parse("资产:Agent ledger").unwrap();
+    repository::save(
+        &db,
+        &journal::opening(entry("opening", 40, "Opening"), &cash, 100_000).unwrap(),
+    )
+    .unwrap();
+    for (id, days_ago) in [("subscription-last", 1), ("subscription-first", 31)] {
+        repository::save(
+            &db,
+            &journal::spend(
+                entry(id, days_ago, "Test recurring"),
+                &cash,
+                &defaults::other_expense(),
+                1999,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    for (date, steps) in [
+        (day.clone(), 1234),
+        (today().plus_days(-1).to_string(), 9999),
+    ] {
+        db.execute(
+            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            rusqlite::params![date, json!({"day":date,"steps":steps}).to_string()],
+        )
+        .unwrap();
+    }
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    ask(
+        &mut app,
+        "What optional tools are available?",
+        "No optional agent tools.",
+    )?;
+    let all = [HEALTH, SUBS, HISTORY, BREAKDOWN];
+    assert!(
+        all.iter()
+            .all(|name| !advertised(&model.requests()[0], name))
+    );
+    for name in ["Garmin 健康", "订阅追踪", "资产估算历史"] {
+        manager(&mut app)?;
+        app.press_ready(&format!("text:{name}"))?;
+        app.press_ready(&format!("text:{GRANT}"))?;
+        leave_detail(&mut app)?;
+    }
+    ask(
+        &mut app,
+        "Read my health, recurring costs and asset change.",
+        "Read the three optional sources.",
+    )?;
+    let requests = model.requests();
+    assert!(all.iter().all(|name| advertised(&requests[1], name)));
+    let health: Value = serde_json::from_str(&result(&requests[2], "health")).unwrap();
+    let series = &health["data"]["series"];
+    assert_eq!(series["garmin"].as_array().unwrap().len(), 1, "{health}");
+    assert_eq!(series["garmin"][0]["steps"], 1234, "{health}");
+    assert!(series["weight"].is_null());
+    let subscriptions: Value =
+        serde_json::from_str(&result(&requests[3], "subscriptions")).unwrap();
+    assert!(
+        subscriptions["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("¥19.99")),
+        "{subscriptions}"
+    );
+    assert_eq!(subscriptions["facts"][1]["value"], 1999, "{subscriptions}");
+    let history: Value = serde_json::from_str(&result(&requests[4], "history")).unwrap();
+    assert_eq!(history["data"]["latest"]["net_minor"], "96002", "{history}");
+    assert_eq!(history["data"]["points"]["limit"], 4);
+    let breakdown: Value = serde_json::from_str(&result(&requests[5], "breakdown")).unwrap();
+    assert_eq!(breakdown["data"]["end_minor"], "96002", "{breakdown}");
+    assert_eq!(breakdown["data"]["details"]["limit"], 4);
+    let grant_rows = |permission: &str| -> i64 {
+        db.query_row("SELECT count(*) FROM ext_grants WHERE ext IN ('garmin-health','subs','asset-history') AND permission=?1 AND granted=1", [permission], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(grant_rows("assistant-tools"), 3);
+    for (name, selector) in [
+        ("Garmin 健康", "text:/^Read recent health series/"),
+        ("订阅追踪", "text:/^Read CNY transactions/"),
+        ("资产估算历史", "text:/^Read full estimated asset history/"),
+    ] {
+        manager(&mut app)?;
+        app.press_ready(&format!("text:{name}"))?;
+        app.press_ready(selector)?;
+        leave_detail(&mut app)?;
+    }
+    ask(
+        &mut app,
+        "Read those sources again.",
+        "The financial and health permissions were revoked.",
+    )?;
+    let requests = model.requests();
+    assert!(!advertised(&requests[6], HEALTH));
+    assert!(!advertised(&requests[6], HISTORY));
+    assert!(!advertised(&requests[6], BREAKDOWN));
+    let denied: Value =
+        serde_json::from_str(&result(&requests[7], "denied-subscriptions")).unwrap();
+    assert_eq!(denied["text"], "需要授权读取近期人民币交易。未查询订阅。");
+    assert!(denied["facts"].as_array().unwrap().is_empty());
+    for name in ["Garmin 健康", "订阅追踪", "资产估算历史"] {
+        manager(&mut app)?;
+        app.press_ready(&format!("text:{name}"))?;
+        app.press_ready(&format!("text:{GRANT}"))?;
+        leave_detail(&mut app)?;
+    }
+    ask(
+        &mut app,
+        "Read optional data again.",
+        "The optional tools are no longer available.",
+    )?;
+    assert!(
+        all.iter()
+            .all(|name| !advertised(&model.requests()[8], name))
+    );
+    assert_eq!(grant_rows("assistant-tools"), 0);
+    assert_eq!(repository::transactions(&db).unwrap().len(), 3);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM garmin_days", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
 fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), String> {
     let (release, gate) = std::sync::mpsc::channel();
     let model = Provider::new(vec![

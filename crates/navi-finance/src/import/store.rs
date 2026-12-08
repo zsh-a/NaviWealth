@@ -23,8 +23,8 @@ pub struct Correction {
 pub struct Draft {
     pub name: String,
     pub text: String,
-    /// New extension imports persist validated typed rows, not the picked file
-    /// or script. Older and native drafts retain their original text.
+    /// New imports persist validated typed rows, not the picked file or script.
+    /// Only drafts created by the retired native readers retain raw text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parsed: Option<statement::Report>,
     pub rules: Rules,
@@ -243,6 +243,8 @@ pub struct Prepared {
     pub report: statement::Report,
     pub rows: Vec<Candidate>,
 }
+/// Retired native reader, retained to exercise and recover legacy raw drafts.
+/// App imports use `read_parsed` with the approved extension report instead.
 pub fn read_file(
     name: &str,
     bytes: &[u8],
@@ -278,8 +280,8 @@ pub fn read_file(
         rows,
     })
 }
-/// An owner-selected extension parser has already run. Store the exact report,
-/// with stable package namespace and version provenance, not its script or file.
+/// The approved extension parser has already run. Store the exact report,
+/// with stable source key and version provenance, not its script or file.
 pub fn read_parsed(
     name: &str,
     report: statement::Report,

@@ -12,7 +12,7 @@ const MAX_CATALOG_BYTES = 64 * 1024;
 const MAX_PACKAGE_BYTES = 256 * 1024;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const categories = new Set(["finance", "health", "life", "import"]);
-const core = new Set(["today-overview", "records-overview", "asset-overview", "review-overview", "valuation-maintenance"]);
+const core = new Set(["today-overview", "records-overview", "asset-overview", "review-overview", "valuation-maintenance", "statement-importers"]);
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));

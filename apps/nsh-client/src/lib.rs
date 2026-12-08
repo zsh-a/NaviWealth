@@ -142,7 +142,8 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
         ],
     };
     provide_context(native_slots);
-    if cfg!(debug_assertions) && props.test_mode.get() {
+    let test_mode = cfg!(debug_assertions) && props.test_mode.get();
+    if test_mode {
         disable_live_market_data();
         use_host_model_transport();
         #[cfg(feature = "extensions")]
@@ -157,7 +158,7 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
     effect(move || set_color_scheme(settings::appearance().scheme()));
     let loaded = signal(None::<Result<(), String>>);
     spawn(async move {
-        let result = start_data().await;
+        let result = start_data(test_mode).await;
         if let Err(error) = &result {
             log::error!("startup: local data unavailable: {error}");
         }
@@ -195,7 +196,7 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
 
 /// Open and validate the local snapshot before exposing actionable UI. Heavy
 /// reads execute off the engine; only committed mirrors are published here.
-async fn start_data() -> Result<(), String> {
+async fn start_data(_test_mode: bool) -> Result<(), String> {
     let seed = data_dir().map(|dir| dir.join("catalog-seed.ndjson"));
     let (ledger, catalog) = db::initialize(move |c| {
         let ledger = finance::read_ledger(c)?;
@@ -221,6 +222,10 @@ async fn start_data() -> Result<(), String> {
     backup::load();
     #[cfg(feature = "extensions")]
     data::extensions::load();
+    #[cfg(all(debug_assertions, target_os = "linux"))]
+    if _test_mode {
+        preview::install_dev_package().await?;
+    }
     Ok(())
 }
 

@@ -191,8 +191,8 @@ fn review_filters_keep_original_row_selection_and_do_not_preselect_possible_dupl
 }
 
 #[test]
-fn explicit_native_readers_keep_provider_identity_and_reject_a_wrong_reader() -> Result<(), String>
-{
+fn explicit_canonical_readers_keep_provider_identity_and_reject_a_wrong_reader()
+-> Result<(), String> {
     use navi_finance::statement::Provider;
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
@@ -212,12 +212,106 @@ fn explicit_native_readers_keep_provider_identity_and_reject_a_wrong_reader() ->
     app.press_ready("label:Choose Alipay statement")?;
     app.wait_for("text:/^alipay.csv · /")?;
     let draft = store::active(&db).unwrap().unwrap();
-    assert_eq!(draft.report().provider, Provider::Alipay);
+    let report = draft.report();
+    assert_eq!(report.provider.key(), "alipay");
+    assert!(matches!(&report.provider, Provider::Extension(parser)
+        if parser.id() == "statement-importers"
+        && parser.source == Some(navi_finance::statement::CanonicalSource::Alipay)));
+    assert!(draft.parsed.is_some());
     assert!(
-        draft.parsed.is_none(),
-        "native drafts retain their established source format"
+        draft.text.is_empty(),
+        "draft keeps the validated report, not the file"
     );
     assert!(repository::transactions(&db).unwrap().is_empty());
+    Ok(())
+}
+
+#[test]
+fn canonical_import_reuses_legacy_rules_and_fingerprint_after_resuming_an_old_draft()
+-> Result<(), String> {
+    use navi_finance::statement::Provider;
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let file = text().replace("id-one,order-one", ",");
+    let wallet = Account::parse("资产:Old wallet").unwrap();
+    let mut rules = Rules::default();
+    rules.remember_method(Provider::Alipay, "余额", wallet.clone());
+    repository::save_rules(&db, &rules).unwrap();
+    let legacy = store::create(&db, "legacy.csv", file.as_bytes()).unwrap();
+    assert!(legacy.parsed.is_none());
+    let legacy_id = legacy.review()[0].id.clone();
+    assert!(legacy_id.starts_with("fp:"));
+
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    enter(&mut app)?;
+    app.wait_for("text:/^legacy.csv · /")?;
+    app.press_ready("id:import-summary >> text:Import 1")?;
+    app.press_ready("task-sheet >> text:Confirm import")?;
+    app.wait_for("1 records saved")?;
+    app.press_ready("Done")?;
+    assert_eq!(
+        repository::transactions(&db).unwrap()[0].id,
+        format!("alipay:{legacy_id}")
+    );
+
+    pick(&mut app, "same.csv", &file);
+    app.press_records_utility("statement-import")?;
+    app.press_ready("Choose statement file")?;
+    app.wait_for("text:/Already imported/")?;
+    let draft = store::active(&db).unwrap().unwrap();
+    assert!(draft.parsed.is_some());
+    let duplicate = &draft.review()[0];
+    assert_eq!(duplicate.id, legacy_id);
+    assert_eq!(duplicate.status, navi_finance::import::Status::Duplicate);
+    assert_eq!(draft.rules.methods["alipay"]["余额"], wallet);
+    assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn signed_canonical_reports_preserve_native_corpus_rows_and_issues() -> Result<(), String> {
+    use navi_finance::statement::{self, Provider};
+    let fixtures = [
+        (
+            "alipay.csv",
+            include_str!("../../../crates/navi-finance/tests/fixtures/alipay_representative.csv"),
+        ),
+        (
+            "wechat.csv",
+            include_str!(
+                "../../../crates/navi-finance/tests/fixtures/wechat_pay_representative.csv"
+            ),
+        ),
+        (
+            "cmb.txt",
+            include_str!(
+                "../../../crates/navi-finance/tests/fixtures/cmb_credit_card_representative.txt"
+            ),
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    for (name, text) in fixtures {
+        let expected = statement::review(text, "CNY");
+        pick(&mut app, name, text);
+        enter(&mut app)?;
+        app.press_ready("Choose statement file")?;
+        app.wait_for(&format!("text:/^{name} · /"))?;
+        let draft = store::active(&db).unwrap().unwrap();
+        let report = draft.report();
+        assert_eq!(report.provider.key(), expected.provider.key());
+        assert!(
+            matches!(&report.provider, Provider::Extension(parser) if parser.id() == "statement-importers")
+        );
+        assert_eq!(report.rows, expected.rows, "{name}");
+        assert_eq!(report.issues, expected.issues, "{name}");
+        assert_eq!(report.candidates, expected.candidates, "{name}");
+        app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
+        app.press_ready("id:import-summary >> text:Discard")?;
+        app.wait_for("label:Records")?;
+        assert!(store::active(&db).unwrap().is_none());
+    }
     Ok(())
 }
 

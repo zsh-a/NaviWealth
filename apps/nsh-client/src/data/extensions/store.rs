@@ -71,9 +71,7 @@ fn valid_text(value: &str, limit: usize) -> bool {
 }
 
 fn is_core(id: &str) -> bool {
-    super::providers::ProviderKey::ALL
-        .into_iter()
-        .any(|key| key.is_core() && key.default_id() == id)
+    super::providers::is_core_package(id)
 }
 
 fn filename(id: &str, version: &str, sha256: &str) -> String {
@@ -567,9 +565,12 @@ mod tests {
             .into_iter()
             .filter(|key| key.is_core())
             .map(|key| key.default_id().to_owned())
+            .chain(std::iter::once(
+                super::super::providers::STATEMENT_IMPORTERS.to_owned(),
+            ))
             .collect();
         assert_eq!(core, providers);
-        assert_eq!(core.len(), 5);
+        assert_eq!(core.len(), 6);
         assert!(catalog.entries.iter().all(|item| !core.contains(&item.id)));
         assert_eq!(
             catalog

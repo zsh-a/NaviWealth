@@ -124,7 +124,7 @@ for later file import, export **Package only (.nshpkg)** and **Public
 verification key (.pub)** from its detail page. The separate readable
 `.nshpkg-data.json` export is not an installer or a restore bundle.
 
-The five core packages and six optional Store packages use exactly the same
+The six core packages and six optional Store packages use exactly the same
 builder and loader as owner-installed packages. Core packages receive their
 explicit default read grants; Store packages require owner review. Native recovery remains
 available when a selected provider is unavailable. The package manager
@@ -302,7 +302,9 @@ any subsequent business write.
 Set the default-off `assistant-tools` permission and declare one or more
 `agent_contexts` entries. Each entry has an `id` (up to 18 ASCII identifier
 characters), `label` and one canonical `kind`:
-`today-summary`, `spending`, `health`, `review-summary`, `portfolio`.
+`today-summary`, `spending`, `health`, `review-summary`, `portfolio`,
+`asset-history`, `asset-history-breakdown`. Asset history contexts require
+the semantic asset-history route; the host derives its scope and bounds.
 The corresponding domain grant and declared input window are required too.
 No handler export or page mount is needed for a context. The host supplies a
 closed argument schema and performs the same bounded native query as a page.
@@ -943,8 +945,8 @@ use the ordinary capture editor and never commit without confirmation.
 
 ## Extension Store
 
-The five core packages are embedded in the application: Today, Records,
-Assets, Review and valuation maintenance. Everything else is distributed
+The six core packages are embedded in the application: Today, Records,
+Assets, Review, valuation maintenance and basic statement import. Everything else is distributed
 from the first-party Store. A Store package is the same signed NSH installer
 used by file import, which also needs the publisher's verified root. Changing
 an extension does not require a new APK unless it needs a newly introduced
@@ -961,6 +963,21 @@ Publishing is a separate, manual workflow; see
 [Extension Store publishing](../docs/operations/branch-protection.md#extension-store).
 Do not publish a different artifact under an existing extension ID/version;
 increase the version and review new declared permissions.
+
+### Statement importer
+
+Declare `import-file` and an `importer` with supported CSV, XLSX and TXT
+suffixes. The host decodes the chosen file; `parseStatement(file)` receives
+its display name and bounded text, not a path. Return exact signed decimal
+minor-unit strings, civil dates, original descriptions and source fields,
+and an issue or accepted row for every candidate line. Import results are
+inert until the ordinary owner-confirmed ledger review.
+
+The bundled [basic statement importer](statement-importers/src/handlers.ts)
+handles Alipay, WeChat Pay, CMB and generic statements. Its exact signed
+revision alone may return the optional canonical `source` identity and
+receives the larger bundled import limits. External packages such as CCB
+omit canonical source and remain confined to their package namespace.
 
 ### Garmin health and sync
 
@@ -980,6 +997,29 @@ Use the semantic `garmin-day` entry point with `day: day` route parameter
 to render exact dated records. Native credential storage and transport never
 enter the module. See [Garmin health](garmin-health/src/page.tsx).
 
+## Local authoring and preview
+
+From the repository root:
+
+```bash
+node tool/extension-dev.mjs check extensions/garmin-health
+node tool/extension-dev.mjs build extensions/garmin-health --out /tmp/nw-local
+node tool/extension-dev.mjs inspect /tmp/nw-local/garmin-health.nshpkg
+node tool/extension-dev.mjs preview extensions/garmin-health --seed garmin-health --wait-for id:native-garmin-dashboard --watch
+```
+
+The real NSH debug desktop host opens a fresh, isolated Linux test database,
+with declared permissions granted for fixture data and network disabled. It
+uses the same signed package compiler, verification and installation path as
+the app. `--placement` chooses `tab`, `page`, `today`, `review` or `settings` (auto
+selects a supported placement; context-only packages use metadata/Settings).
+`--scheme dark` selects the dark theme; `--out` selects the local output.
+Watch rebuilds and remounts a fresh test window after source or manifest edits.
+It does not retain page state or hot-swap production sessions. The local
+installer has a companion `.pub` trust root; a changed artifact at the same
+version requires `--replace-local`. Official generated installers are not
+overwritten by this workflow.
+
 ## Maintained extension packages
 
 Only packages with practical use are distributed. Capability tests use minimal
@@ -988,6 +1028,7 @@ installable package build.
 
 | Source package | Feature |
 |---|---|
+| `statement-importers` | Bundled automatic and explicit Alipay, WeChat, CMB and generic import parser |
 | `valuation-maintenance` | Default bundled feature provider: prices/rates, source versions and audit archive |
 | `recorded-net-worth` | Optional Store provider: historical snapshot archive, immutable detail and missing-FX gaps |
 | `asset-overview` | Default Assets provider: paginated portfolio, object details, archived accounts and closed holdings |

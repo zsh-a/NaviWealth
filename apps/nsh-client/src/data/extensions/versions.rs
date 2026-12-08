@@ -462,9 +462,7 @@ pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
         .collect()
 }
 fn is_bundled(id: &str) -> bool {
-    super::providers::ProviderKey::ALL
-        .into_iter()
-        .any(|key| key.is_core() && key.default_id() == id)
+    super::providers::is_core_package(id)
 }
 pub async fn prepare_bundled_recovery(id: &str) -> Result<Prepared, String> {
     if !recoverable_packages()

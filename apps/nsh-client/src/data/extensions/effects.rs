@@ -66,7 +66,7 @@ fn spending(from: &str, to: &str) -> Result<Value, String> {
 
 /// A health query projects the same validated series as the scoped snapshot,
 /// restricted to the exact requested dates. Missing days remain absent.
-fn health(from: &str, to: &str, manifest: &Manifest, inputs: &Inputs) -> Result<Value, String> {
+fn health(from: &str, to: &str, manifest: &Manifest) -> Result<Value, String> {
     let first = from.parse::<Date>().map_err(|_| "invalid health start")?;
     let last = to.parse::<Date>().map_err(|_| "invalid health end")?;
     let spec = manifest
@@ -74,10 +74,15 @@ fn health(from: &str, to: &str, manifest: &Manifest, inputs: &Inputs) -> Result<
         .health
         .as_ref()
         .ok_or("health series not declared")?;
-    let series = inputs
-        .health
-        .clone()
-        .and_then(|health| health.filter(spec, Some((first, last))))
+    let evidence = crate::data::ext_inputs::series_in_range(
+        spec,
+        Some((
+            crate::domain::meal::Day(first),
+            crate::domain::meal::Day(last),
+        )),
+    );
+    let series = evidence
+        .filter(spec, Some((first, last)))
         .ok_or("health series not available")?;
     Ok(json!({"from":from,"to":to,"series":series}))
 }
@@ -297,7 +302,7 @@ pub(super) async fn query(
             serde_json::to_value(asset_archive::query(*kind, page)?)
                 .map_err(|error| error.to_string())
         }
-        Query::Health { from, to } => health(from, to, manifest, inputs),
+        Query::Health { from, to } => health(from, to, manifest),
         Query::GarminStatus { from, to } => garmin_status(from, to),
         Query::TodaySummary {} => {
             serde_json::to_value(snapshots.today.ok_or("Today snapshot not available")?)
@@ -881,6 +886,31 @@ mod garmin_tests {
             let source =
                 super::super::query_sources::revision(super::super::query_sources::sources(&query));
             let revision = source.get_untracked();
+            let manifest: Manifest = serde_json::from_value(json!({
+                "id":"health-revision-test","name":"Health revision test","version":"1.0.0","api":"3",
+                "slots":["extension-page"],"permissions":["read-health-series"],
+                "inputs":{"health":{"days":366,"series":["garmin"]}}
+            })).unwrap();
+            let data_query = Query::Health {
+                from: today.clone(),
+                to: today.clone(),
+            };
+            let inputs = Inputs {
+                today: today.clone(),
+                scope: navi_extensions::Scope::Page,
+                ..Default::default()
+            };
+            data_query
+                .check_context(
+                    &manifest,
+                    &[navi_extensions::Permission::ReadHealthSeries],
+                    &inputs,
+                )
+                .unwrap();
+            let data_source = super::super::query_sources::revision(
+                super::super::query_sources::sources_for(&data_query, &manifest),
+            );
+            let data_revision = data_source.get_untracked();
             let disconnected = garmin_status(&today, &today).unwrap();
             assert_eq!(
                 disconnected,
@@ -916,7 +946,36 @@ mod garmin_tests {
                 "state":{"status":"idle"},"covered":true})
             );
             assert!(!linked.to_string().contains("fixture-only-key"));
-            assert_ne!(source.get_untracked(), revision);
+            let linked_revision = source.get_untracked();
+            assert_ne!(linked_revision, revision);
+            assert_eq!(
+                data_source.get_untracked(),
+                data_revision,
+                "connection state must not invalidate a pure measured-series query"
+            );
+            let yesterday = clock::today().plus_days(-1).to_string();
+            db::with(|connection| {
+                for (day, steps) in [(&today, 1234), (&yesterday, 5678)] {
+                    connection
+                        .execute(
+                            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+                            rusqlite::params![day, json!({"day":day,"steps":steps}).to_string()],
+                        )
+                        .unwrap();
+                }
+            })
+            .unwrap();
+            garmin::load();
+            assert_ne!(data_source.get_untracked(), data_revision);
+            assert_eq!(
+                source.get_untracked(),
+                linked_revision,
+                "measurement data must not invalidate a connection-only status query"
+            );
+            assert_eq!(
+                health(&today, &today, &manifest).unwrap()["series"]["garmin"],
+                json!([{"day":today,"steps":1234}])
+            );
             text("Garmin status and command guards checked")
         }
         let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();

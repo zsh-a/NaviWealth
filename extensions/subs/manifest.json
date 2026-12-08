@@ -1,7 +1,7 @@
 {
   "id": "subs",
   "name": "订阅追踪",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "api": "3",
   "slots": [
     "today-cards",
@@ -16,7 +16,9 @@
   "permissions": [
     "read-finance",
     "publish-facts",
-    "import-hook"
+    "import-hook",
+    "assistant-tools"
   ],
+  "tools": [{"id": "monthly-charges", "label": "订阅支出与续费", "description": "根据近90日人民币实际扣款识别月度订阅，返回预计每月合计和近期预计续费，非已确认续费。不修改记录。"}],
   "import_committed": true
 }

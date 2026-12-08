@@ -6,12 +6,16 @@ manifest asset (or empty source for metadata-only packages). Public verification
 roots are recorded in `roots.json`; private keys are never committed.
 Owners review identity, capabilities and trust before
 installing; review does not execute module code. Only maintained user-facing
-packages are distributed here. Only the four tab providers and valuation
-maintenance are embedded by the production client; all other installers are
+packages are distributed here. The four tab providers, valuation
+maintenance and basic statement import are embedded by the production client; all other installers are
 Store downloads or file imports. Generic capability tests use independent test
 fixtures. Do not edit generated installers by hand.
 
 ## Statement importer example
+
+`statement-importers.nshpkg` is the offline bundled parser for Alipay, WeChat
+Pay, CMB credit cards and generic statement tables. It uses the same signed
+handler and native confirmation flow as optional readers.
 
 `ccb-import.nshpkg` is an installable **建设银行导入** example for the extension-enabled client. Import the package from Settings → AI & extensions → Extensions, review its manifest and explicitly grant the file-import permission before enabling it. Then open Import statement, choose 建设银行导入, and select a matching UTF-8 CSV. No extension reads a file merely because it is installed or because a file is shared to the app.
 

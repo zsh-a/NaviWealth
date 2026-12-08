@@ -22,13 +22,13 @@ async function nativeHandler(name) {
   const pkg = inspectPackage(bytes, roots[name]);
   return {
     module: await import(`data:text/javascript,${encodeURIComponent(pkg.script)}`),
-    sample: JSON.parse(read(`extensions/${name}/tests/sample.json`)),
     read,
   };
 }
 
 test("native statement parser retains exact CSV decoding and independent sample", async () => {
-  const { module, sample, read } = await nativeHandler("ccb-import");
+  const { module, read } = await nativeHandler("ccb-import");
+  const sample = JSON.parse(read("extensions/ccb-import/tests/sample.json"));
   assert.deepEqual(module.parseStatement(sample.file), sample.expected);
   const report = module.parseStatement({
     name: "ccb-statement.csv",
@@ -40,6 +40,95 @@ test("native statement parser retains exact CSV decoding and independent sample"
   assert.equal(report.rows.reduce((sum, row) => sum + BigInt(row.amount_minor), 0n), 1119672n);
   assert.equal(report.rows[0].reference, "b1");
   assert.throws(() => module.parseStatement({ name: "other.csv", text: "other,columns\n1,2" }));
+});
+
+test("bundled statement handler matches the original native review corpus", async () => {
+  const { module, read } = await nativeHandler("statement-importers");
+  // These exact reports were captured from Rust statement::review, not the
+  // retired parse-only corpus that skipped unresolved refunds and transfers.
+  const expected = JSON.parse(read("extensions/statement-importers/tests/review-corpus.json"));
+  for (const [path, report] of Object.entries(expected)) {
+    const actual = module.parseStatement({ name: path.split("/").at(-1), text: read(path) });
+    // Named handler output crosses the native JSON wire (omitting undefined optionals).
+    assert.deepEqual(JSON.parse(JSON.stringify(actual)), report, path);
+  }
+  const wechat = Object.keys(expected).find((path) => path.includes("wechat"));
+  const actual = module.parseStatement({ name: "statement.xlsx", text: read(wechat), source: "alipay" });
+  assert.equal(actual.source, "wechat", "selection must not override detected provenance");
+});
+
+test("bundled delimited reader preserves civil dates, signed minor units and unresolved rows", async () => {
+  const { module } = await nativeHandler("statement-importers");
+  const text = [
+    "", "# export", "日期;商品;交易类型;金额(元);收/支;币种;交易单号;商户单号;状态",
+    '2024年2月29日 08:05;"早餐;咖啡";消费;(12.50);支出;HKD;--;merchant-1;成功',
+    "7/10/26;股息;其他;3.5;收入;USD;trade-2;;成功",
+    "2026-07-13;转账;转账;.5;收入;CNY;trade-3;;成功",
+    "2026-07-14;退款;退款;7.;收入;CNY;trade-4;;退款成功",
+    "2026-07-15;原付款;消费;9.00;支出;JPY;trade-5;;已退款",
+    "2026-02-30;日期错误;消费;1;支出;CNY;trade-6;;成功",
+    "2026-07-16;精度错误;消费;1.001;支出;CNY;trade-7;;成功",
+    "2026-07-17;零额;消费;0;支出;CNY;trade-8;;成功",
+    "2026-07-18;取消;消费;1;支出;CNY;trade-9;;取消",
+    "2026-07-19;最大金额;消费;92233720368547758.07;支出;CNY;trade-10;;成功",
+    "2026-07-20;越界;消费;-92233720368547758.08;支出;CNY;trade-11;;成功",
+  ].join("\r\n");
+  const result = module.parseStatement({ name: "statement.csv", text });
+  assert.equal(result.source, "generic");
+  assert.equal(result.candidate_count, 11);
+  assert.deepEqual(result.rows.map((row) => [row.line, row.date, row.kind, row.amount_minor, row.currency]), [
+    [4, "2024-02-29T08:05:00", "expense", "-1250", "HKD"],
+    [5, "2026-07-10", "income", "350", "USD"],
+    [6, "2026-07-13", "transfer-in", "50", "CNY"],
+    [7, "2026-07-14", "refund", "700", "CNY"],
+    [8, "2026-07-15", "needs-direction", "-900", "JPY"],
+    [13, "2026-07-19", "expense", "-9223372036854775807", "CNY"],
+  ]);
+  assert.equal(result.rows[0].description, "早餐;咖啡 · 消费");
+  assert.equal(result.rows[0].reference, "merchant:merchant-1");
+  assert.equal(result.rows[1].category_hint, "dividend");
+  assert.deepEqual(result.issues, [
+    { line: 9, code: "invalid-date" }, { line: 10, code: "invalid-amount" },
+    { line: 11, code: "zero-amount" }, { line: 12, code: "ignored-status" },
+    { line: 14, code: "invalid-amount" },
+  ]);
+
+  const oldAlipay = module.parseStatement({ name: "old.csv", text: [
+    "交易号,商家订单号,交易创建时间,付款时间,交易对方,商品名称,收/支,金额,交易状态",
+    "id-a,order-a,2026-01-01 22:00:01,2026-01-02 12:00:05,餐厅,午餐,支出,12.00,交易成功",
+  ].join("\n") });
+  assert.equal(oldAlipay.source, "alipay");
+  assert.equal(oldAlipay.rows[0].date, "2026-01-02T12:00:05");
+});
+
+test("bundled CMB reader retains settlement direction and year rollover", async () => {
+  const { module } = await nativeHandler("statement-importers");
+  const text = [
+    "招商银行信用卡对账单 2026年01月", "交易明细",
+    "12/31 01/01 滚动 2.50 0100 3.14(US)",
+    "01/02 退款 0.00 0001 -5.50",
+    "01/03 自动还款 -100.00 0002 -100.00",
+    "01/04 不明贷记 -10.00 0003 -10.00",
+    "01/05 不含记账日 1.00 0004 920,000.30",
+    "02/30 无效日期 1.00 1234 1.00",
+    "01/05 零额 0.00 1234 0.00", "01/06 malformed",
+    "01/07 极大金额 1.00 1234 92233720368547758.07",
+    "01/08 越界 1.00 1234 -92233720368547758.08",
+  ].join("\r\n");
+  const result = module.parseStatement({ name: "card.txt", text });
+  assert.equal(result.source, "cmb-credit");
+  assert.equal(result.candidate_count, 10);
+  assert.deepEqual(result.rows.map((row) => [row.line, row.date, row.kind, row.amount_minor]), [
+    [3, "2025-12-31", "expense", "-314"], [4, "2026-01-02", "refund", "550"],
+    [5, "2026-01-03", "transfer-in", "10000"], [6, "2026-01-04", "needs-direction", "1000"],
+    [7, "2026-01-05", "expense", "-92000030"], [11, "2026-01-07", "expense", "-9223372036854775807"],
+  ]);
+  assert.equal(result.rows[0].currency, "CNY");
+  assert.equal(result.rows[0].payment_method, "招商银行信用卡(0100)");
+  assert.deepEqual(result.issues, [
+    { line: 8, code: "invalid-date" }, { line: 9, code: "zero-amount" },
+    { line: 10, code: "malformed-row" }, { line: 12, code: "invalid-amount" },
+  ]);
 });
 
 test("freshness checks verified module contents without resigning an immutable revision", () => {

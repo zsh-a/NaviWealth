@@ -38,6 +38,11 @@ opening or restoring an authoritative snapshot and exceptional reloads.
 source dependencies. A finite set of shared native revision accessors provides
 the data version; record dependencies also follow the requested record kinds.
 Query-specific resource subscriptions do not observe unrelated package grants.
+Health queries use only their declared series' source masks and project the
+exact authorized date interval inside the shared queue. Equivalent health
+series share results across packages after independent permission validation.
+Garmin observation changes and connection/coverage/progress changes use
+separate memo revisions; a sync status update does not refresh a trend.
 Audit-only activity is separate from extension data revisions, so a successful
 read-only service call cannot invalidate its own result.
 

@@ -60,7 +60,8 @@ pub use holding_detail::{
     HoldingQuoteObservation, HoldingTrade, MAX_HOLDING_DETAIL_RESULT_BYTES,
 };
 pub use importer::{
-    ImportFile, ImportIssue, ImportIssueCode, ImportKind, ImportReport, ImportRow, ImporterSpec,
+    ImportFile, ImportIssue, ImportIssueCode, ImportKind, ImportReport, ImportRow, ImportSource,
+    ImporterSpec,
 };
 pub use io::{
     EventInput, Fact, FactUnit, HoldingInput, Inputs, MAX_STORAGE, Scope, SharedInput, SharedKind,

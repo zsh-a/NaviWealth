@@ -2,7 +2,7 @@
 //! nutrition sums and measured body/Garmin values remain the source of truth.
 
 use navi_extensions::{
-    BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthSeriesKind, Manifest,
+    BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthSeriesKind, HealthSpec, Manifest,
     MealFoodInput, NutritionDay, Permission, RecordInput, Scope, WeightDay,
 };
 use navi_health::{bodycomp::BodyMetrics, meal::MealSlot};
@@ -74,7 +74,12 @@ pub(super) fn series(
     if !granted.contains(&Permission::ReadHealthSeries) || !scope.allows_health_series() {
         return None;
     }
-    let range = bounds(today, spec.days, scope);
+    Some(series_in_range(spec, bounds(today, spec.days, scope)))
+}
+
+/// Project only the already authorized interval; callers of the typed query
+/// validate the exact range before it reaches this shared projector.
+pub(crate) fn series_in_range(spec: &HealthSpec, range: Option<(Day, Day)>) -> HealthInput {
     // A granted but empty period/series differs from a denied capability.
     let nutrition = spec.series.contains(&HealthSeriesKind::Nutrition).then(|| {
         range.map_or_else(Vec::new, |(first, last)| {
@@ -142,12 +147,12 @@ pub(super) fn series(
                 .collect()
         })
     });
-    Some(HealthInput {
+    HealthInput {
         nutrition,
         weight,
         body,
         garmin,
-    })
+    }
 }
 
 pub(super) fn record(

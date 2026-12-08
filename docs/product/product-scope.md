@@ -425,8 +425,8 @@ product packages; their generic contracts are tested using test-only fixtures.
   read them. Business operations and permission changes leave audit entries. Packages,
   grants and extension data enter encrypted backups; extension credentials stay
   in app-private storage and are not backed up. The Store has no account, third-party submissions or sync.
-- **Distribution.** A new installation includes only the four primary page
-  providers and valuation maintenance. The curated Store offers six optional
+- **Distribution.** A new installation includes the four primary page
+  providers, valuation maintenance and basic statement import. The curated Store offers six optional
   first-party packages: general events, subscriptions, recorded net worth,
   asset history, CCB importer and Garmin health. Spending is covered by the core Review;
   coffee and supplement check-ins can be recorded as general events.
@@ -483,17 +483,16 @@ conversation and photos fill gaps.
   amounts with currency-specific equity bridge postings. A purchase is `支出:餐饮 +31.50 / 资产:支付宝余额 −31.50`; a
   credit-card purchase posts to `负债:…`; a repayment or top-up moves money
   between own accounts; a refund reverses its purchase.
-- **Statement import (primary):** the system file picker opens an Alipay CSV,
-  WeChat XLSX or CMB credit-card statement text (PDF is not decoded); the
-  `navi-finance` parsers match the statement corpus fixtures exactly. The
-  native readers and automatic detection are available without extensions;
-  Android shares always use native detection. Optional installed extension
-  readers appear only with the owner's file-import grant, and run only on a
-  parser and file the owner explicitly selects. They receive bounded UTF-8
-  bounded CSV/text in the installed module, never a path, model request or ledger write
-  capability. Their validated typed report keeps the stable package source
-  identity, parser name and version in the local draft; revocation, update,
-  uninstall, restart and backup restore do not run that reader again.
+- **Statement import (primary):** the bundled statement importer handles Alipay
+  CSV, WeChat XLSX, CMB credit-card text and generic recognized tables (PDF
+  is not decoded). Automatic detection, including Android shares, and explicit
+  source selection use the same offline bundled extension. Optional installed
+  readers appear only with the owner's file-import grant and run on the selected
+  file. The native picker decodes bounded text; the module receives the display
+  name and text, never a path, model request or ledger write capability.
+  The validated report keeps stable source identity, parser name and version
+  in the local draft. Revocation, update, uninstall, restart and backup restore
+  do not run that reader again.
   Each row's payment method (`余额`, `花呗`, `招商银行储蓄卡(1234)`) maps to an
   asset or liability account, asked once and remembered; its category hint
   and payee map to an expense or income account through remembered rules.

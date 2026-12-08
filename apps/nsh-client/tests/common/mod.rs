@@ -633,7 +633,7 @@ pub fn prepared_db(dir: &Path) -> rusqlite::Connection {
 }
 
 /// An owner-reviewed optional Store extension for a feature-specific flow.
-/// General app startup fixtures deliberately keep just the five core packages.
+/// General app startup fixtures deliberately keep just the six core packages.
 #[derive(Clone, Copy)]
 pub enum OptionalFixture {
     Events,

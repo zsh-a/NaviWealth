@@ -248,6 +248,9 @@ const MIGRATIONS: &[&str] = &[
      DELETE FROM ext_pair_grants WHERE reader NOT IN (SELECT ext FROM ext_packages WHERE body IS NOT NULL);
      UPDATE ext_pair_grants SET granted=0 WHERE provider NOT IN (SELECT ext FROM ext_packages WHERE body IS NOT NULL);
      DELETE FROM ext_import_hook_batches WHERE ext NOT IN (SELECT ext FROM ext_packages WHERE body IS NOT NULL);",
+    // 60: typed statement reports retain canonical source; new agent contexts
+    // extend the serialized package manifest. Older apps cannot read these.
+    "SELECT 1;",
 ];
 
 #[derive(Clone, Default)]

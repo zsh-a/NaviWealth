@@ -381,7 +381,20 @@ fn query_key(owner: &Extension, scope: &Scope, query: &Query, source: u64) -> St
         | Query::ReviewEventDetail { .. }
         | Query::ReviewBodyDetail { .. }
         | Query::ReviewFinanceDetail { .. } => json!(manifest.inputs.review),
-        Query::Health { .. } | Query::PrivateRows { .. } | Query::ServiceCall { .. } => {
+        // Exact date/grant checks already ran. Equivalent declared series
+        // project the same data, independent of the granting package.
+        Query::Health { .. } => {
+            let mut kinds = manifest
+                .inputs
+                .health
+                .as_ref()
+                .expect("validated health spec")
+                .series
+                .clone();
+            kinds.sort_by_key(|kind| *kind as u8);
+            json!(kinds)
+        }
+        Query::PrivateRows { .. } | Query::ServiceCall { .. } => {
             json!([manifest.id, super::revision(&manifest.id), owner.granted])
         }
         _ => Value::Null,
@@ -414,10 +427,11 @@ async fn execute_query(
 /// active visual placement. The same bounded domain query queue is used.
 pub(super) async fn agent_query(
     extension: Extension,
+    scope: Scope,
     query: Query,
     ticket: query_runtime::Ticket,
 ) -> Result<Value, String> {
-    execute_query_for(extension, Scope::Page, query, Some(ticket), true).await
+    execute_query_for(extension, scope, query, Some(ticket), true).await
 }
 
 async fn execute_query_for(
@@ -433,15 +447,12 @@ async fn execute_query_for(
     }
     let lease = super::revision(&id);
     let manifest = extension.manifest();
-    let mut inputs = request_inputs(scope.clone());
-    if matches!(query, Query::Health { .. }) {
-        inputs = ext_inputs::build(manifest, &extension.granted, scope.clone());
-    }
+    let inputs = request_inputs(scope.clone());
     query.check_context(manifest, &extension.granted, &inputs)?;
     if super::pairs::snapshot(manifest, &scope).is_none() {
         return Err("extension dependencies are unavailable".into());
     }
-    let revision = query_sources::revision(query_sources::sources(&query));
+    let revision = query_sources::revision(query_sources::sources_for(&query, manifest));
     let source = revision.get_untracked();
     let key = query_key(&extension, &scope, &query, source);
     let work_scope = scope.clone();
@@ -799,16 +810,12 @@ impl NativePages {
         let query: Query = parse(query)?;
         let owner = visual_extension(&extension, &scope)?;
         let manifest = owner.manifest();
-        let inputs = if matches!(query, Query::Health { .. }) {
-            ext_inputs::build(manifest, &owner.granted, scope.clone())
-        } else {
-            request_inputs(scope.clone())
-        };
+        let inputs = request_inputs(scope.clone());
         query.check_context(manifest, &owner.granted, &inputs)?;
         Ok(data_revision(
             extension,
             scope,
-            query_sources::sources(&query),
+            query_sources::sources_for(&query, manifest),
         ))
     }
 

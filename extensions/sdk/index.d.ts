@@ -1351,9 +1351,11 @@ export declare namespace NaviExtension {
     subtitle: string;
   }
   // Statement imports, enrichments, hooks, and assistant tools.
+  type ImportSource = "alipay" | "wechat" | "cmb-credit" | "generic";
   interface ImportFile {
     name: string;
     text: string;
+    source?: ImportSource;
   }
   type ImportKind =
     | "expense"
@@ -1379,7 +1381,9 @@ export declare namespace NaviExtension {
     | "entertainment"
     | "transport"
     | "other"
-    | "salary";
+    | "salary"
+    | "interest"
+    | "dividend";
   interface ImportRow {
     line: number;
     date: string;
@@ -1391,11 +1395,14 @@ export declare namespace NaviExtension {
     payment_method?: string;
     reference?: string;
     category_hint?: Category;
+    description?: string;
+    provider_type?: string;
   }
   interface ImportReport {
     rows: ImportRow[];
     issues: { line: number; code: IssueCode }[];
     candidate_count: number;
+    source?: ImportSource;
   }
   interface HookInput {
     today: string;
@@ -1532,7 +1539,14 @@ export declare namespace NaviExtension {
     agent_contexts?: {
       id: string;
       label: string;
-      kind: "today-summary" | "spending" | "health" | "review-summary" | "portfolio";
+      kind:
+        | "today-summary"
+        | "spending"
+        | "health"
+        | "review-summary"
+        | "portfolio"
+        | "asset-history"
+        | "asset-history-breakdown";
     }[];
   }
   interface Inputs {

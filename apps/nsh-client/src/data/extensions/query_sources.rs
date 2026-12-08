@@ -2,7 +2,7 @@
 //! declared by its package. A finite source-mask memo is shared by all views.
 use std::{cell::Cell, collections::HashMap};
 
-use navi_extensions::{Permission, Query, RecordType};
+use navi_extensions::{HealthSeriesKind, Manifest, Permission, Query, RecordType};
 use nsh_core::prelude::*;
 
 use crate::data::{
@@ -19,7 +19,7 @@ const ARCHIVE: u32 = 1 << 5;
 const SNAPSHOTS: u32 = 1 << 6;
 const MEALS: u32 = 1 << 7;
 const WEIGHTS: u32 = 1 << 8;
-const GARMIN: u32 = 1 << 9;
+const GARMIN_DATA: u32 = 1 << 9;
 const BODY: u32 = 1 << 10;
 const GOAL: u32 = 1 << 11;
 const BUDGET: u32 = 1 << 12;
@@ -30,6 +30,8 @@ const READING: u32 = 1 << 16;
 const MODEL: u32 = 1 << 17;
 const SCALE: u32 = 1 << 18;
 const PRIVATE: u32 = 1 << 19;
+const GARMIN_STATUS: u32 = 1 << 20;
+const GARMIN: u32 = GARMIN_DATA | GARMIN_STATUS;
 
 const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
 const HEALTH: u32 = MEALS | WEIGHTS | GARMIN | BODY | GOAL;
@@ -70,13 +72,34 @@ pub(super) fn sources(query: &Query) -> u32 {
         | Query::AssetHistory { .. }
         | Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES,
         Query::Health { .. } => HEALTH,
-        Query::GarminStatus { .. } => GARMIN,
+        Query::GarminStatus { .. } => GARMIN_STATUS,
         Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => {
             kinds.iter().fold(0, |set, kind| set | record(*kind))
         }
         Query::Record { record: reference } => record(reference.kind),
         Query::PendingDrafts { .. } => DRAFTS,
         Query::PrivateRows { .. } | Query::ServiceCall { .. } => PRIVATE,
+    }
+}
+
+fn health_sources(manifest: &Manifest) -> u32 {
+    manifest.inputs.health.as_ref().map_or(0, |spec| {
+        spec.series.iter().fold(0, |set, kind| {
+            set | match kind {
+                HealthSeriesKind::Nutrition => MEALS,
+                HealthSeriesKind::Weight => WEIGHTS,
+                HealthSeriesKind::Body => WEIGHTS | BODY,
+                HealthSeriesKind::Garmin => GARMIN_DATA,
+            }
+        })
+    })
+}
+
+pub(super) fn sources_for(query: &Query, manifest: &Manifest) -> u32 {
+    if matches!(query, Query::Health { .. }) {
+        health_sources(manifest)
+    } else {
+        sources(query)
     }
 }
 
@@ -110,8 +133,14 @@ pub(super) fn package_sources(owner: &super::Extension) -> u32 {
     if can(Permission::ReadReview) {
         set |= FINANCIAL | HEALTH | BUDGET | EVENTS | NOTES | READING | MODEL;
     }
-    if can(Permission::ReadHealthSeries) || can(Permission::ReadHealth) {
-        set |= HEALTH;
+    if can(Permission::ReadHealthSeries) {
+        set |= health_sources(owner.manifest());
+        if set & GARMIN_DATA != 0 {
+            set |= GARMIN_STATUS;
+        }
+    }
+    if can(Permission::ReadHealth) {
+        set |= GARMIN_DATA;
     }
     if owner.manifest().private_data.is_some() || !owner.manifest().dependencies.is_empty() {
         set |= PRIVATE;
@@ -138,6 +167,18 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
         let budget = (set & BUDGET != 0).then(|| computed(settings::monthly_budget));
         let model = (set & MODEL != 0).then(|| computed(|| settings::ready_account().is_some()));
         let facts = (set & READING != 0).then(|| computed(super::reading_fact_state));
+        let garmin_data = (set & GARMIN_DATA != 0).then(|| computed(garmin::snapshot));
+        let garmin_status = (set & GARMIN_STATUS != 0).then(|| {
+            computed(|| {
+                (
+                    garmin::sync_state(),
+                    garmin::connected(),
+                    garmin::last_sync_ms(),
+                    garmin::progress(),
+                    garmin::review_coverage(),
+                )
+            })
+        });
         let event_providers = (set & EVENTS != 0).then(|| {
             computed(|| {
                 super::installed()
@@ -186,11 +227,11 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
             if has(WEIGHTS) {
                 weights::observe_changes();
             }
-            if has(GARMIN) {
-                // The Garmin service tracks observations, connection, coverage and
-                // progress in one signal. Reading its Arc snapshot subscribes to all
-                // of them without copying the date range or credential data.
-                garmin::snapshot();
+            if let Some(source) = garmin_data {
+                source.get();
+            }
+            if let Some(source) = garmin_status {
+                source.get();
             }
             if has(BODY) {
                 body_metrics::observe_changes();

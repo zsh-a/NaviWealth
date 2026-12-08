@@ -6,12 +6,13 @@ use navi_finance::{
         store::{self, Draft, Receipt},
     },
     repository,
-    statement::Provider,
+    statement::{self, CanonicalSource, Provider},
 };
 use nsh_core::prelude::*;
 use std::rc::Rc;
-/// The available statement readers. Native detection remains the automatic
-/// route (including Android shares); extensions run only after explicit choice.
+/// The available statement reader choices. Automatic and the three explicit
+/// source choices dispatch to the same signed offline package; all other
+/// imports are opt-in file choices in their own parser namespaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reader {
     Automatic,
@@ -29,7 +30,7 @@ pub enum Reader {
 
 impl Reader {
     pub fn suffixes(&self) -> Vec<String> {
-        let native = match self {
+        let formats = match self {
             Self::Automatic => &["csv", "xlsx", "txt"][..],
             Self::Alipay => &["csv"],
             Self::Wechat => &["xlsx", "csv"],
@@ -37,7 +38,7 @@ impl Reader {
             #[cfg(feature = "extensions")]
             Self::Extension { suffixes, .. } => return suffixes.clone(),
         };
-        native.iter().map(|suffix| (*suffix).to_owned()).collect()
+        formats.iter().map(|suffix| (*suffix).to_owned()).collect()
     }
 
     /// Apply the reader's actual parser limit before the native picker reads bytes.
@@ -49,48 +50,53 @@ impl Reader {
         }
     }
 
-    fn expected_provider(&self) -> Option<Provider> {
+    fn expected_source(&self) -> Option<navi_extensions::ImportSource> {
+        use navi_extensions::ImportSource;
         match self {
-            Self::Automatic => None,
-            Self::Alipay => Some(Provider::Alipay),
-            Self::Wechat => Some(Provider::WechatPay),
-            Self::Cmb => Some(Provider::CmbCreditCard),
-            #[cfg(feature = "extensions")]
-            Self::Extension { .. } => None,
+            Self::Alipay => Some(ImportSource::Alipay),
+            Self::Wechat => Some(ImportSource::Wechat),
+            Self::Cmb => Some(ImportSource::CmbCredit),
+            _ => None,
         }
+    }
+
+    fn is_canonical(&self) -> bool {
+        !matches!(self, Self::Extension { .. })
     }
 }
 
+pub fn canonical_available() -> bool {
+    super::extensions::canonical_statement_importer().is_some()
+}
+
 pub fn readers() -> Vec<Reader> {
-    let native = vec![
-        Reader::Automatic,
-        Reader::Alipay,
-        Reader::Wechat,
-        Reader::Cmb,
-    ];
-    #[cfg(feature = "extensions")]
-    {
-        native
+    let mut readers = if canonical_available() {
+        vec![
+            Reader::Automatic,
+            Reader::Alipay,
+            Reader::Wechat,
+            Reader::Cmb,
+        ]
+    } else {
+        Vec::new()
+    };
+    readers.extend(
+        super::extensions::importers()
             .into_iter()
-            .chain(
-                super::extensions::importers()
-                    .into_iter()
-                    .filter_map(|ext| {
-                        let manifest = ext.manifest();
-                        Some(Reader::Extension {
-                            id: manifest.id.clone(),
-                            name: manifest.name.clone(),
-                            version: manifest.version.clone(),
-                            suffixes: manifest.importer.as_ref()?.extensions.clone(),
-                        })
-                    }),
-            )
-            .collect()
-    }
-    #[cfg(not(feature = "extensions"))]
-    {
-        native
-    }
+            .filter_map(|ext| {
+                let manifest = ext.manifest();
+                if manifest.id == super::extensions::providers::STATEMENT_IMPORTERS {
+                    return None;
+                }
+                Some(Reader::Extension {
+                    id: manifest.id.clone(),
+                    name: manifest.name.clone(),
+                    version: manifest.version.clone(),
+                    suffixes: manifest.importer.as_ref()?.extensions.clone(),
+                })
+            }),
+    );
+    readers
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -99,6 +105,10 @@ pub enum OpenFailure {
     Busy,
     #[error("unreadable statement file")]
     Unreadable,
+    #[error("statement exceeds the reader size limit")]
+    TooLarge,
+    #[error("bundled statement importer is unavailable")]
+    ImporterUnavailable,
     #[error("statement is not from the selected reader")]
     ReaderMismatch,
     #[cfg(feature = "extensions")]
@@ -214,7 +224,8 @@ pub(super) fn publish_review(draft: Draft) {
     publish_state(State::new(Some(draft)));
 }
 pub async fn open_file(name: String, bytes: Vec<u8>) -> Result<(), OpenFailure> {
-    // A shared file never runs an extension, even if its suffix matches.
+    // Only the exact bundled automatic reader receives an explicitly shared
+    // statement. Arbitrary installed parsers never receive shared files.
     open_reader(Reader::Automatic, name, bytes).await
 }
 
@@ -223,63 +234,95 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
         return Err(OpenFailure::Busy);
     }
     if bytes.len() > reader.max_file_bytes() {
-        return Err(OpenFailure::Unreadable);
+        return Err(OpenFailure::TooLarge);
     }
-    let (rules, journal) = db::with(|c| -> Result<_, repository::Error> {
-        Ok((repository::rules(c)?, repository::transactions(c)?))
-    })
-    .ok_or(OpenFailure::Storage)?
-    .map_err(|_| OpenFailure::Storage)?;
-    let mut prepared = match reader {
-        #[cfg(feature = "extensions")]
+    let canonical = reader.is_canonical();
+    let source = reader.expected_source();
+    let (id, parser_name, version, suffixes) = match reader {
         Reader::Extension {
             id,
-            name: parser_name,
+            name,
             version,
             suffixes,
-        } => {
-            use navi_extensions::{ImportFile, ImporterSpec};
-            // A bounded UTF-8 text file, without its filesystem path. The
-            // selected version and grant are checked again by the host.
-            let text = String::from_utf8(
-                bytes
-                    .strip_prefix(b"\xef\xbb\xbf")
-                    .unwrap_or(&bytes)
-                    .to_vec(),
+        } => (id, name, version, suffixes),
+        _ => {
+            let owner = super::extensions::canonical_statement_importer()
+                .ok_or(OpenFailure::ImporterUnavailable)?;
+            let manifest = owner.manifest();
+            (
+                manifest.id.clone(),
+                manifest.name.clone(),
+                manifest.version.clone(),
+                manifest
+                    .importer
+                    .as_ref()
+                    .expect("canonical importer spec")
+                    .extensions
+                    .clone(),
             )
-            .map_err(|_| OpenFailure::Unreadable)?;
-            let file = ImportFile {
-                name: name.clone(),
-                text,
-            };
-            file.check(&ImporterSpec {
-                extensions: suffixes,
-            })
-            .map_err(|_| OpenFailure::Unreadable)?;
-            let output = super::extensions::parse_statement(&id, &version, file)
-                .await
-                .map_err(|_| OpenFailure::ExtensionFailed)?;
-            let report = external_report(&id, parser_name, version, output)?;
-            store::read_parsed(&name, report, rules, journal)
-                .map_err(|_| OpenFailure::ExtensionFailed)?
-        }
-        native => {
-            let expected = native.expected_provider();
-            let (send, receive) = futures::channel::oneshot::channel();
-            std::thread::spawn(move || {
-                let result = store::read_file(&name, &bytes, rules, journal)
-                    .map_err(|_| OpenFailure::Unreadable)
-                    .and_then(|prepared| {
-                        if expected.is_some_and(|expected| expected != prepared.report.provider) {
-                            return Err(OpenFailure::ReaderMismatch);
-                        }
-                        Ok(prepared)
-                    });
-                let _ = send.send(result);
-            });
-            receive.await.map_err(|_| OpenFailure::Unreadable)??
         }
     };
+    let max_decoded = if canonical {
+        navi_extensions::importer::BUNDLED_IMPORT_FILE_BYTES
+    } else {
+        navi_extensions::importer::MAX_IMPORT_FILE_BYTES
+    };
+    let file_name = name.clone();
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let result = if bytes.starts_with(b"%PDF") {
+            Err(OpenFailure::Unreadable)
+        } else {
+            statement::decode_bounded(&bytes, max_decoded).map_err(|error| match error {
+                statement::StatementError::TooLarge => OpenFailure::TooLarge,
+                _ => OpenFailure::Unreadable,
+            })
+        }
+        .and_then(|text| {
+            let file = navi_extensions::ImportFile {
+                name: file_name,
+                text,
+                source,
+            };
+            file.check_for(
+                &navi_extensions::ImporterSpec {
+                    extensions: suffixes,
+                },
+                canonical,
+            )
+            .map_err(|_| OpenFailure::Unreadable)?;
+            Ok(file)
+        });
+        let _ = send.send(result);
+    });
+    let file = receive.await.map_err(|_| OpenFailure::Unreadable)??;
+    let (output, lease) = super::extensions::parse_statement(&id, &version, file, canonical)
+        .await
+        .map_err(|_| OpenFailure::ExtensionFailed)?;
+    if source.is_some_and(|expected| Some(expected) != output.source) {
+        return Err(OpenFailure::ReaderMismatch);
+    }
+    // Snapshot the complete ledger and mapping rules off the event loop.
+    let (rules, journal) = db::read(|c| {
+        Ok((
+            repository::rules(c).map_err(|e| e.to_string())?,
+            repository::transactions(c).map_err(|e| e.to_string())?,
+        ))
+    })
+    .await
+    .map_err(|_| OpenFailure::Storage)?;
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let result = external_report(&id, parser_name, version, output).and_then(|report| {
+            store::read_parsed(&name, report, rules, journal)
+                .map_err(|_| OpenFailure::ExtensionFailed)
+        });
+        let _ = send.send(result);
+    });
+    let mut prepared = receive.await.map_err(|_| OpenFailure::ExtensionFailed)??;
+    if !lease.current() {
+        return Err(OpenFailure::ExtensionFailed);
+    }
     db::with(|c| store::keep_prepared(c, &mut prepared))
         .ok_or(OpenFailure::Storage)?
         .map_err(|_| {
@@ -304,19 +347,34 @@ fn external_report(
     version: String,
     output: navi_extensions::ImportReport,
 ) -> Result<navi_finance::statement::Report, OpenFailure> {
+    use navi_extensions::ImportSource;
     use navi_extensions::{ImportIssueCode, ImportKind};
-    use navi_finance::statement;
-    let parser = statement::ExtensionProvider::new(id, name, version)
-        .map_err(|_| OpenFailure::ExtensionFailed)?;
+    let parser = match output.source {
+        Some(source) => statement::ExtensionProvider::canonical(
+            id,
+            name,
+            version,
+            match source {
+                ImportSource::Alipay => CanonicalSource::Alipay,
+                ImportSource::Wechat => CanonicalSource::Wechat,
+                ImportSource::CmbCredit => CanonicalSource::CmbCredit,
+                ImportSource::Generic => CanonicalSource::Generic,
+            },
+        ),
+        None => statement::ExtensionProvider::new(id, name, version),
+    }
+    .map_err(|_| OpenFailure::ExtensionFailed)?;
     let mut rows = Vec::with_capacity(output.rows.len());
     for row in output.rows {
         let (at, has_time) = row.at().map_err(|_| OpenFailure::ExtensionFailed)?;
         let amount = row.amount().map_err(|_| OpenFailure::ExtensionFailed)?;
-        let description = [&row.payee, &row.item, &row.payment_method]
-            .into_iter()
-            .filter_map(|part| part.as_deref())
-            .collect::<Vec<_>>()
-            .join(" · ");
+        let description = row.description.unwrap_or_else(|| {
+            [&row.payee, &row.item, &row.payment_method]
+                .into_iter()
+                .filter_map(|part| part.as_deref())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        });
         rows.push(statement::Row {
             line: Some(row.line),
             at,
@@ -331,7 +389,7 @@ fn external_report(
             payee: row.payee,
             item: row.item,
             payment_method: row.payment_method,
-            provider_type: None,
+            provider_type: row.provider_type,
             reference: row.reference,
             category_hint: row.category_hint,
             kind: match row.kind {

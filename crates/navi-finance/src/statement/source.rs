@@ -23,11 +23,18 @@ pub enum StatementError {
 
 /// The text of a statement file.
 pub fn decode(bytes: &[u8]) -> Result<String, StatementError> {
+    decode_bounded(bytes, MAX_FILE_BYTES * 4)
+}
+
+/// The caller's declared decoded-text budget applies to expansion as well as
+/// ordinary files. In particular, a sparse XLSX row or repeated shared string
+/// cannot grow an unbounded CSV before a size check.
+pub fn decode_bounded(bytes: &[u8], max_decoded: usize) -> Result<String, StatementError> {
     if bytes.len() > MAX_FILE_BYTES {
         return Err(StatementError::TooLarge);
     }
     let text = if bytes.starts_with(b"PK\x03\x04") {
-        workbook_csv(bytes)?
+        workbook_csv(bytes, max_decoded)?
     } else {
         let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
         match std::str::from_utf8(bytes) {
@@ -35,6 +42,9 @@ pub fn decode(bytes: &[u8]) -> Result<String, StatementError> {
             Err(_) => encoding_rs::GB18030.decode(bytes).0.into_owned(),
         }
     };
+    if text.len() > max_decoded {
+        return Err(StatementError::TooLarge);
+    }
     if text.trim().is_empty() {
         return Err(StatementError::Empty);
     }
@@ -66,7 +76,7 @@ fn part(
 }
 
 /// The first worksheet of an XLSX workbook as RFC 4180 CSV.
-fn workbook_csv(bytes: &[u8]) -> Result<String, StatementError> {
+fn workbook_csv(bytes: &[u8], max_decoded: usize) -> Result<String, StatementError> {
     let mut archive =
         zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| StatementError::UnreadableWorkbook)?;
     let shared = match part(&mut archive, "xl/sharedStrings.xml")? {
@@ -84,11 +94,15 @@ fn workbook_csv(bytes: &[u8]) -> Result<String, StatementError> {
     {
         let mut values: Vec<(usize, String)> = Vec::new();
         let mut last: Option<usize> = None;
+        let mut row_bytes: usize = 0;
         for cell in row.children().filter(|n| n.has_tag_name_local("c")) {
             let column = match cell.attribute("r") {
                 Some(reference) => column_of(reference)?,
                 None => last.map_or(0, |c| c + 1),
             };
+            if column >= 16_384 {
+                return Err(StatementError::UnreadableWorkbook);
+            }
             let raw = cell_value(cell);
             let value = match cell.attribute("t") {
                 Some("s") => raw
@@ -99,15 +113,23 @@ fn workbook_csv(bytes: &[u8]) -> Result<String, StatementError> {
                 Some("b") => if raw == "1" { "TRUE" } else { "FALSE" }.to_owned(),
                 _ => raw,
             };
-            values.push((column, value));
+            let escaped = escape(&value);
+            row_bytes = row_bytes.saturating_add(escaped.len());
+            if row_bytes > max_decoded.saturating_sub(out.len()) {
+                return Err(StatementError::TooLarge);
+            }
+            values.push((column, escaped));
             last = Some(last.map_or(column, |l| l.max(column)));
         }
         let Some(width) = last else {
             continue;
         };
+        if row_bytes.saturating_add(width + 1) > max_decoded.saturating_sub(out.len()) {
+            return Err(StatementError::TooLarge);
+        }
         let mut cells = vec![String::new(); width + 1];
         for (column, value) in values {
-            cells[column] = escape(&value);
+            cells[column] = value;
         }
         out.push_str(&cells.join(","));
         out.push('\n');
@@ -237,5 +259,29 @@ mod tests {
         );
         assert_eq!(column_of("AA10"), Ok(26));
         assert!(column_of("10").is_err() && column_of("XFE1").is_err());
+    }
+
+    #[test]
+    fn decoded_budget_rejects_expansion_instead_of_returning_partial_text() {
+        let (gbk, _, _) = encoding_rs::GB18030.encode("交易时间,金额\n");
+        assert_eq!(
+            decode_bounded(&gbk, gbk.len()),
+            Err(StatementError::TooLarge)
+        );
+        let sparse = workbook(
+            "<sst/>",
+            r#"<worksheet><row><c r="XFD1"><v>1</v></c></row></worksheet>"#,
+        );
+        assert_eq!(decode_bounded(&sparse, 1024), Err(StatementError::TooLarge));
+        assert_eq!(decode_bounded(&sparse, 16_385).unwrap().len(), 16_385);
+        let repeated = workbook(
+            r#"<sst><si><t>abcdefghijk</t></si></sst>"#,
+            r#"<worksheet><row><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>0</v></c></row></worksheet>"#,
+        );
+        assert_eq!(decode_bounded(&repeated, 23), Err(StatementError::TooLarge));
+        assert_eq!(
+            decode_bounded(&repeated, 24).unwrap(),
+            "abcdefghijk,abcdefghijk\n"
+        );
     }
 }

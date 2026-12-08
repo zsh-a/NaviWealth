@@ -3,7 +3,7 @@
     "category": "finance",
     "description_en": "Estimated asset trends and sources of change.",
     "description_zh": "查看资产估算趋势及变动来源。",
-    "min_app_version": "0.31.24"
+    "min_app_version": "0.31.27"
   },
   "ccb-import": {
     "category": "import",

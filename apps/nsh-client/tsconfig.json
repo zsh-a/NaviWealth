@@ -31,6 +31,7 @@
     "../../extensions/valuation-maintenance/src/**/*",
     "../../extensions/ccb-import/src/**/*",
     "../../extensions/subs/src/**/*",
-    "../../extensions/garmin-health/src/**/*"
+    "../../extensions/garmin-health/src/**/*",
+    "../../extensions/statement-importers/src/**/*"
   ]
 }

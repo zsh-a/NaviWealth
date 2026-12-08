@@ -936,14 +936,14 @@ owner-reviewed reinstallation.
 | Platform | Native components, local reactive state, exact scopes, typed native data/query/command APIs, private tables, foreground metadata events, pair-granted services, consented model/file/source tasks, importers and tools |
 | Packaging | Independent manifest and TS module, signed NSH package with manifest asset and exact named-module source, permission/trust review, public root, exact revisions, export, audit and encrypted backup/restore |
 
-The curated extension inventory contains 11 practical packages (five core, six optional), including independent Garmin health presentation and scoped sync. Generic capability
+The curated extension inventory contains 12 practical packages (six core, six optional), including independent Garmin health presentation and scoped sync. Generic capability
 regressions use test fixtures outside the distribution. The 256 KiB package
 limit and existing domain data bounds remain.
 
 #### Store distribution
 
-The owner authorized a smaller default install: embed only the four tabs
-and valuation maintenance; publish the six optional packages through the
+The owner authorized a smaller default install: embed the four tabs,
+valuation maintenance and basic statement import; publish the six optional packages through the
 signed first-party Extension Store. The native management surface separates
 installed packages from the catalog, and a missing optional semantic provider
 can be installed from its original entry. All approval, grant and rollback
@@ -1193,9 +1193,11 @@ SDK and app version.
    multi-step layouts, wider scoped domain queries and native command families
    only where an in-scope feature needs them. Keep exact complete totals
    separate from bounded pages and preserve stale-result, grant and
-   cancellation guarantees. Move supported native statement readers
-   (including WeChat and CMB) to checked first-party importers when equivalent
-   decoding, duplicate review, atomic confirmation and Undo are covered.
+   cancellation guarantees. The bundled statement importer now unifies
+   Alipay, WeChat, CMB and generic review with the optional reader path;
+   large-export device latency and real Android file picking remain gates.
+   Exact-interval health queries and separate Garmin data/status revisions
+   remove unrelated snapshot work; physical-device latency remains unmeasured.
 4. **Private data, events and composition.** Extend the unified registry to
    additional General events/import consumers and general structured shared
    records when needed. Evaluate physical-index storage only if device
@@ -1204,12 +1206,24 @@ SDK and app version.
    consumers. Preserve receipt binding, atomic schema migration, retained
    kind semantics, exact service grants and dependency isolation; no
    automatic business writes or replay.
-5. **Developer experience.** Extend the current native TypeScript authoring with
-   integrated native visual preview, diagnostics and local development reload.
-   Verify a representative complete new feature can be authored, checked and
-   installed without an APK update when its native capabilities already exist.
+5. **Developer experience.** The local CLI now checks, signs, inspects and
+   previews independent TypeScript packages in the isolated native NSH desktop
+   test host. Watch rebuilds and remounts after source edits. A Garmin package
+   copied outside the repository was verified, previewed and edited without
+   replacing the official installer. Further authoring ergonomics should follow
+   concrete new feature needs.
    Each capability change updates SDK types, capability tests, AI authoring
    descriptions, permissions and integration tests together.
+
+Local next-release candidate verification (0.31.27): the signed statement
+handler matches the three native statement corpora row for row, including
+candidate accounting and review provenance. Native integration covers import,
+legacy pending-draft recovery, duplicate review, grant changes, Undo and
+backup/restore. The exact-date Garmin query and separate revision regression,
+new assistant context contract, four real installed assistant tools and
+signed Store install/replacement passed. The Android development host passed
+the default-provider flow in both themes with six bundled packages. The
+physical-device gates above remain open.
 
 R4 exits when the
 [architecture completion criteria](../architecture/extension-first.md#completion-criteria)
@@ -1307,8 +1321,10 @@ declared canonical native contexts and opted-in structured model tasks.
 The active model supplies validated structured task results without another
 provider call, and the host commits a durable artifact and receipt. New
 grants remain default-off, including the bundled Today 2.1.9 capability
-example.
-
+example. Garmin health, subscription estimates and asset history now supply
+owner-granted read-only capabilities. Asset history uses a host-derived
+semantic route and closed query parameters; subscription estimates reuse the
+page’s deterministic charge detection.
 
 Verification: the app library suite and corrected default-provider policy
 regression passed 292 checks (three existing ignored cases); the affected

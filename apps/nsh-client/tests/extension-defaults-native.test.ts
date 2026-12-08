@@ -104,7 +104,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.back();
     await app.waitFor("id:pane-today");
     await app.press("label:Settings");
-    await app.waitFor("text:5/5 extensions running");
+    await app.waitFor("text:6/6 extensions running");
     await app.waitUntil(() => app.layout("text:Extensions") !== null);
     const extensions = app.layout("text:Extensions")!;
     if (extensions.clipped) await app.scroll("text:Connections", 500);
@@ -115,6 +115,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       "asset-overview",
       "review-overview",
       "valuation-maintenance",
+      "statement-importers",
     ]) {
       expect(app.shows(`id:extension-${id}`)).toBe(true);
     }

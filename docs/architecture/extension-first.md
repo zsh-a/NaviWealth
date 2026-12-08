@@ -581,10 +581,38 @@ revoking the extension grant or uninstalling does not erase saved health
 observations. Credential management and native recovery remain available
 even if the optional feature is unavailable.
 
+## Unified statement import
+
+The offline `statement-importers` package owns the Alipay, WeChat Pay, CMB
+credit-card and generic statement mapping rules. Automatic detection and
+explicit source selection invoke the same installed signed `parseStatement`
+handler; the optional CCB and other reviewed import packages share this path.
+Rust decodes the explicitly picked file (UTF-8, GB18030, XLSX) on a worker and
+passes only bounded name/text and the selected canonical source, if any.
+
+The checked report retains exact signed minor units, civil dates, complete
+candidate-line accounting, original descriptions, payment methods, source
+references and parser revision. Only the exact bundled parser can claim
+canonical source identities (`alipay`, `wechat`, `cmb-credit`, `generic`).
+Other packages retain their own `ext:<id>` namespace. Ledger identity and
+mapping keys therefore remain independent of parser implementation. The
+common native review owns duplicate detection, mapping, correction, atomic
+entry and Undo. Persist validated draft reports rather than re-executing
+package code on resume. Older raw pending drafts retain their narrowly scoped
+read path; they do not create a second normal importer. Schema 60 marks the
+new typed source identity and extended agent-context declarations; older apps
+cannot read the new backup schema.
+
+External parsers retain the 256 KiB/2,000-candidate limits. The bundled reader
+accepts raw files up to 20 MiB, decoded text up to 32 MiB, reports up to
+64 MiB and 100,000 candidates. Over-limit inputs fail explicitly, never
+truncate; full-file JavaScript handler time for large statements remains a
+physical-device performance item.
+
 ## Extension Store and distribution
 
-Only five core extensions are embedded and seeded on a fresh installation:
-Today, Records, Assets, Review and valuation maintenance. The valuation
+Six core extensions are embedded and seeded on a fresh installation:
+Today, Records, Assets, Review, valuation maintenance and basic statement import. The valuation
 provider remains available offline because missing prices and FX must be
 repairable without installing another package. The six curated optional
 packages are general events, subscriptions, recorded net worth, asset
@@ -634,7 +662,9 @@ not delivery order and does not authorize additional product features.
 The current first-party providers are `today-overview`, `records-overview`,
 `asset-overview` and `review-overview`. Asset history, valuation maintenance
 and recorded net-worth snapshots have independently selected feature providers.
-These are canonical first-party defaults in the semantic provider registry; only the four tabs and valuation maintenance are embedded. Alternatives
+These are canonical first-party defaults in the semantic provider registry;
+the four tabs, valuation maintenance and the basic statement importer are embedded.
+The importer is a non-page package with its own reviewed file capability. Alternatives
 remain selectable. Device and release acceptance remain separately tracked.
 Current behavior and exact capability contracts
 are documented in the [runtime reference](agent-runtime-current.md#app-extensions-and-the-assistant);

@@ -221,7 +221,7 @@ owns what they may do; [Extension-first Architecture](extension-first.md) owns
 the target design. This section records the current executable contracts.
 
 The mixed NSH application loads the four bundled tab providers, valuation
-maintenance and installed independent feature providers as native TSX modules
+maintenance, basic statement import and installed independent feature providers as native TSX modules
 from verified `.nshpkg` packages. The same loader mounts owner-installed
 providers. The Rust `NativePages` module handles their typed domain queries,
 commands and revision accessors. The signed module source exports `Page`,
@@ -634,12 +634,16 @@ and params. The host permits only the same available package, no duplicate
 route instance, and at most eight extension page frames; native Back remains
 available. Opening a route does not grant new data access.
 
-The separate `importer` contribution declares supported CSV/TXT filename
-suffixes and requires `import-file`. The native `parseStatement(file)` export
-receives the explicitly picked UTF-8 file's name and text. Independent file
-samples exercise the compiled export during development. Live results pass
-row/issue schema and file-line validation before the host adapts them into
-the ordinary statement review; parsing alone cannot write the ledger.
+The separate `importer` contribution declares supported CSV/XLSX/TXT suffixes
+and requires `import-file`. The host decodes an explicitly chosen file into
+bounded text on a worker and invokes `parseStatement(file)`. The bundled
+basic reader detects or checks the selected canonical source; its provenance
+identifies the exact signed parser revision while source keys preserve ledger
+mapping and duplicate identities. External packages use their own namespaces.
+Independent fixtures compare the compiled module with the frozen native
+review corpus. Live rows and issues undergo schema, bounds and file-line
+validation before entering the single native statement review; parsing alone
+cannot write the ledger.
 
 ### Foreground statement contributions
 
@@ -1150,7 +1154,10 @@ native authoring flow and its available host capabilities.
   exposes `extc_<package>_<context>` and `extm_<package>_<task>` only when
   the required assistant-tools and exact domain/model grants are current.
   Context parameters are closed typed queries, with the existing date and
-  page bounds. The active model submits typed task input and output;
+  page bounds. Garmin exposes authorized health series; asset history exposes
+  period summaries and paged breakdowns through the host-derived semantic
+  feature scope. Subscription tracking provides a read-only charge estimate
+  handler using confirmed transactions. The active model submits typed task input and output;
   validation uses the existing model task contract and creates a typed
   receipt inside its current task. No second provider request, native command,
   business mutation or scheduled execution is authorized by the tool.

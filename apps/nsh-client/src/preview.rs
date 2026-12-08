@@ -27,6 +27,107 @@ use crate::{
     nav::{self, Route},
 };
 
+/// Local authoring packages use the same reviewed package installation as
+/// Store packages, with fresh fixture data and all declared permissions.
+/// This entry point is compiled exclusively for debug Linux test hosts.
+#[cfg(all(debug_assertions, target_os = "linux"))]
+pub async fn install_dev_package() -> Result<(), String> {
+    use crate::data::extensions::{self, providers};
+    use navi_extensions::{Package, PageTab, Slot};
+    use std::{fs, path::PathBuf};
+
+    let Some(work) = env::var_os("NW_EXTENSION_DEV_WORK") else {
+        return Ok(());
+    };
+    let work = PathBuf::from(work)
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let dir = data_dir()
+        .ok_or("Preview needs a dedicated data directory")?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let mut args = env::args_os();
+    let explicit = args
+        .find(|arg| arg == "--data-dir")
+        .and_then(|_| args.next())
+        .and_then(|p| PathBuf::from(p).canonicalize().ok());
+    if explicit.as_ref() != Some(&dir) || dir == work || !dir.starts_with(&work) {
+        return Err(format!(
+            "Extension preview requires an isolated NSH test directory; got {}",
+            dir.display()
+        ));
+    }
+    let read = |name: &str| fs::read(work.join(name)).map_err(|e| e.to_string());
+    let bytes = read("module.nshpkg")?;
+    let root = String::from_utf8(read("module.nshpkg.pub")?).map_err(|e| e.to_string())?;
+    let package = Package::parse_with_root(&bytes, root.trim())?;
+    let manifest = package.manifest.clone();
+    let id = &manifest.id;
+
+    // A fresh test DB may already contain this ID as a bundled provider.
+    // Replace it only here so authors can preview a same-version edit.
+    if untracked(|| extensions::get(id)).is_some() {
+        extensions::uninstall(id, false)?;
+    }
+    let prepared = extensions::prepare_package(package).await?;
+    let pairs = prepared
+        .added_pairs()
+        .into_iter()
+        .filter(|dep| untracked(|| extensions::get(&dep.provider)).is_some())
+        .map(|dep| dep.provider)
+        .collect();
+    let grants = prepared.added_permissions();
+    extensions::commit_pairs(prepared, grants, pairs).await?;
+
+    let placement = env::var("NW_EXTENSION_DEV_PLACEMENT").unwrap_or_else(|_| "auto".into());
+    let placement = if placement == "auto" {
+        if manifest.page_tab.is_some() {
+            "tab"
+        } else if manifest.slots.contains(&Slot::ExtensionPage) {
+            "page"
+        } else if manifest.slots.contains(&Slot::TodayCards)
+            || manifest.slots.contains(&Slot::TodaySuggestions)
+        {
+            "today"
+        } else if manifest.slots.contains(&Slot::ReviewSections) {
+            "review"
+        } else {
+            "settings"
+        }
+    } else {
+        &placement
+    };
+    match placement {
+        "tab" => {
+            let tab = manifest.page_tab.ok_or("No tab declared")?;
+            providers::choose(providers::ProviderKey::tab(tab), Some(id))?;
+            nav::select(match tab {
+                PageTab::Today => nav::Tab::Today,
+                PageTab::Records => nav::Tab::Records,
+                PageTab::Assets => nav::Tab::Assets,
+                PageTab::Review => nav::Tab::Review,
+            });
+        }
+        "page" => nav::open_extension_root(id)?,
+        "today"
+            if manifest.slots.contains(&Slot::TodayCards)
+                || manifest.slots.contains(&Slot::TodaySuggestions) =>
+        {
+            nav::select(nav::Tab::Today)
+        }
+        "review" if manifest.slots.contains(&Slot::ReviewSections) => nav::select(nav::Tab::Review),
+        // Also useful for handler-only packages: this displays the actual
+        // installed manifest, permissions and feature settings.
+        "settings" => nav::push(Route::ExtensionDetail(id.clone())),
+        _ => {
+            return Err(format!(
+                "Package does not declare the selected preview placement: {placement}"
+            ));
+        }
+    }
+    fs::write(work.join("installed"), id).map_err(|e| e.to_string())
+}
+
 /// Applies what the environment asks for; nothing without it.
 pub fn apply() {
     let flags = env::var("NW_PREVIEW").unwrap_or_default();

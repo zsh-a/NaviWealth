@@ -92,8 +92,9 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     assert_eq!(parse_count(), 0, "sample checks never run on a live file");
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
-    // A share with the same suffix is native-only, never an automatic grant
-    // to the installed reader. The built-in generic parser owns this draft.
+    // A share with the same suffix only reaches the bundled parser, never an
+    // automatic grant to the optional reader. The canonical generic source
+    // is preserved in the report.
     let incoming = source.path().join("naviwealth-incoming");
     std::fs::create_dir_all(&incoming).unwrap();
     let shared_file = incoming.join("ccb-share.csv");
@@ -103,10 +104,10 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
         json!({"files":[{"path":shared_file,"name":"shared-ccb.csv","mime":"text/csv"}]}),
     )?;
     app.wait_for("text:/^shared-ccb.csv · /")?;
-    assert_eq!(
-        store::active(&db).unwrap().unwrap().report().provider,
-        Provider::Generic
-    );
+    let report = store::active(&db).unwrap().unwrap().report();
+    assert_eq!(report.provider.key(), "generic");
+    assert!(matches!(&report.provider, Provider::Extension(parser)
+        if parser.id() == "statement-importers"));
     assert_eq!(parse_count(), 0);
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
     app.press_ready("id:import-summary >> text:Discard")?;
@@ -208,7 +209,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     let target = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(target.path()), Vec::new(), Some(network.clone()));
     app.press_ready("label:Settings")?;
-    app.wait_for("text:5/5 extensions running")?;
+    app.wait_for("text:6/6 extensions running")?;
     app.press_ready("label:/^Backup & restore, /")?;
     pick(&mut app, "statement.nwbk", &sealed);
     app.press_ready("Restore from file…")?;

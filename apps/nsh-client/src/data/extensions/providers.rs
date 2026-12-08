@@ -105,6 +105,23 @@ impl ProviderKey {
     }
 }
 
+/// The baseline includes non-page capabilities as well as semantic pages.
+pub const STATEMENT_IMPORTERS: &str = "statement-importers";
+
+pub fn core_default_grants(id: &str) -> Option<&'static [Permission]> {
+    if id == STATEMENT_IMPORTERS {
+        return Some(&[Permission::ImportFile]);
+    }
+    ProviderKey::ALL
+        .into_iter()
+        .find(|key| key.is_core() && key.default_id() == id)
+        .map(ProviderKey::default_grants)
+}
+
+pub fn is_core_package(id: &str) -> bool {
+    core_default_grants(id).is_some()
+}
+
 #[derive(Clone, Copy)]
 enum Declaration {
     Tab(PageTab),
@@ -256,7 +273,16 @@ mod tests {
         db::open().unwrap();
         tasks::mark_root();
         let extensions = super::super::stored().unwrap();
-        assert_eq!(extensions.len(), 5);
+        assert_eq!(extensions.len(), 6);
+        let importer = extensions
+            .iter()
+            .find(|extension| extension.manifest().id == STATEMENT_IMPORTERS)
+            .unwrap();
+        assert!(importer.enabled);
+        assert_eq!(
+            importer.granted,
+            core_default_grants(STATEMENT_IMPORTERS).unwrap()
+        );
         for key in ProviderKey::ALL.into_iter().filter(|key| key.is_core()) {
             let extension = extensions
                 .iter()

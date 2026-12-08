@@ -177,7 +177,9 @@ async fn open_statement(files: Vec<SharedFile>) -> Opened {
                 file.name
             };
             match statement_import::open_file(name, bytes).await {
-                Ok(()) => opened = Opened::Statement,
+                Ok(()) | Err(statement_import::OpenFailure::ImporterUnavailable) => {
+                    opened = Opened::Statement
+                }
                 Err(error) => log::warn!("incoming: statement not read: {error}"),
             }
         }

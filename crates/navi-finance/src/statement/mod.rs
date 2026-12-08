@@ -12,7 +12,7 @@ mod source;
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 
-pub use source::{MAX_FILE_BYTES, StatementError, decode};
+pub use source::{MAX_FILE_BYTES, StatementError, decode, decode_bounded};
 
 /// Who issued a statement.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,12 +28,36 @@ pub enum Provider {
     Extension(ExtensionProvider),
 }
 
+/// Stable source identity for the four sources recognized by the bundled
+/// statement parser. It is independent of the parser package's provenance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CanonicalSource {
+    Alipay,
+    Wechat,
+    CmbCredit,
+    Generic,
+}
+
+impl CanonicalSource {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Alipay => "alipay",
+            Self::Wechat => "wechat",
+            Self::CmbCredit => "cmb-credit",
+            Self::Generic => "generic",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExtensionProvider {
     key: String,
     pub name: String,
     pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<CanonicalSource>,
 }
 
 impl ExtensionProvider {
@@ -42,7 +66,22 @@ impl ExtensionProvider {
             key: format!("ext:{id}"),
             name,
             version,
+            source: None,
         };
+        provider.check()?;
+        Ok(provider)
+    }
+
+    /// The app has verified the exact bundled parser; retain its provenance
+    /// while preserving the original statement source's mapping/dedupe key.
+    pub fn canonical(
+        id: &str,
+        name: String,
+        version: String,
+        source: CanonicalSource,
+    ) -> Result<Self, &'static str> {
+        let mut provider = Self::new(id, name, version)?;
+        provider.source = Some(source);
         provider.check()?;
         Ok(provider)
     }
@@ -58,6 +97,7 @@ impl ExtensionProvider {
             || !id
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            || (self.source.is_some() && id != "statement-importers")
             || self.name.trim().is_empty()
             || self.name.chars().count() > 40
             || self.name.chars().any(char::is_control)
@@ -82,7 +122,10 @@ impl Provider {
             Provider::WechatPay => "wechat",
             Provider::CmbCreditCard => "cmb-credit",
             Provider::Generic => "generic",
-            Provider::Extension(parser) => &parser.key,
+            Provider::Extension(parser) => match parser.source {
+                Some(source) => source.key(),
+                None => parser.key.as_str(),
+            },
         }
     }
 }
@@ -179,10 +222,16 @@ impl Report {
             return Err("external parser provenance required");
         };
         parser.check()?;
+        let canonical = parser.source.is_some();
+        let (max_candidates, max_report, max_line) = if canonical {
+            (100_000, 64 * 1024 * 1024, 32 * 1024 * 1024)
+        } else {
+            (2000, 1024 * 1024, 256 * 1024)
+        };
         if self.candidates == 0
-            || self.candidates > 2000
+            || self.candidates > max_candidates
             || !self.accounts_for_every_candidate()
-            || serde_json::to_vec(self).map_or(true, |encoded| encoded.len() > 1024 * 1024)
+            || serde_json::to_vec(self).map_or(true, |encoded| encoded.len() > max_report)
         {
             return Err("invalid external statement size or candidate count");
         }
@@ -193,19 +242,27 @@ impl Report {
             .map(|row| row.line)
             .chain(self.issues.iter().map(|issue| Some(issue.line)))
         {
-            if line.is_none_or(|line| line == 0 || line > 256 * 1024 || !lines.insert(line)) {
+            if line.is_none_or(|line| line == 0 || line > max_line || !lines.insert(line)) {
                 return Err("invalid external statement line");
             }
         }
         for row in &self.rows {
             if row.amount == 0
                 || row.amount == i64::MIN
-                || crate::currency::Currency::parse(&row.currency).is_none()
+                || if canonical {
+                    row.currency.trim().is_empty()
+                        || row.currency.len() > 1024
+                        || row.currency.chars().any(char::is_control)
+                } else {
+                    crate::currency::Currency::parse(&row.currency).is_none()
+                }
                 || (!row.has_time && row.at.time() != jiff::civil::Time::MIN)
                 || row.description.trim().is_empty()
-                || row.description.len() > 4096
-                || row.description.chars().any(char::is_control)
-                || row.provider_type.is_some()
+                || row.description.len() > if canonical { 64 * 1024 } else { 4096 }
+                || row
+                    .description
+                    .chars()
+                    .any(|c| c.is_control() && !(canonical && c == '\t'))
                 || match row.kind {
                     Kind::Expense | Kind::TransferOut => row.amount > 0,
                     Kind::Income | Kind::Refund | Kind::TransferIn => row.amount < 0,
@@ -214,31 +271,40 @@ impl Report {
             {
                 return Err("invalid external statement row");
             }
-            for field in [&row.payee, &row.item, &row.payment_method, &row.reference]
-                .into_iter()
-                .flatten()
+            for field in [
+                &row.payee,
+                &row.item,
+                &row.payment_method,
+                &row.reference,
+                &row.provider_type,
+            ]
+            .into_iter()
+            .flatten()
             {
                 if field.trim().is_empty()
-                    || field.len() > 1024
-                    || field.chars().any(char::is_control)
+                    || field.len() > if canonical { 16 * 1024 } else { 1024 }
+                    || field
+                        .chars()
+                        .any(|c| c.is_control() && !(canonical && c == '\t'))
                 {
                     return Err("invalid external statement text");
                 }
             }
             if row.category_hint.as_deref().is_some_and(|hint| {
-                !matches!(
-                    hint,
-                    "dining"
-                        | "coffee"
-                        | "groceries"
-                        | "housing"
-                        | "utilities"
-                        | "shopping"
-                        | "entertainment"
-                        | "transport"
-                        | "other"
-                        | "salary"
-                )
+                !(canonical && matches!(hint, "interest" | "dividend"))
+                    && !matches!(
+                        hint,
+                        "dining"
+                            | "coffee"
+                            | "groceries"
+                            | "housing"
+                            | "utilities"
+                            | "shopping"
+                            | "entertainment"
+                            | "transport"
+                            | "other"
+                            | "salary"
+                    )
             }) {
                 return Err("invalid external statement category");
             }

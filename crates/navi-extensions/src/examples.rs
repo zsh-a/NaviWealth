@@ -36,19 +36,23 @@ pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nshpk
 #[cfg(any(test, not(target_os = "android")))]
 pub const GARMIN_HEALTH: &[u8] = include_bytes!("../examples/garmin-health.nshpkg");
 
+/// 基础账单导入: bundled Alipay, WeChat, CMB and generic statement mapping.
+pub const STATEMENT_IMPORTERS: &[u8] = include_bytes!("../examples/statement-importers.nshpkg");
+
 /// Only the offline baseline is packaged by the client and installed automatically.
 /// The remaining public installer artifacts are distributed through the Store.
-pub const BUILT_INS: [&[u8]; 5] = [
+pub const BUILT_INS: [&[u8]; 6] = [
     ASSET_OVERVIEW,
     TODAY_OVERVIEW,
     RECORDS_OVERVIEW,
     REVIEW_OVERVIEW,
     VALUATION_MAINTENANCE,
+    STATEMENT_IMPORTERS,
 ];
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 11] = [
+    const GENERATED: [&[u8]; 12] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::ASSET_OVERVIEW,
@@ -59,6 +63,7 @@ mod tests {
         super::RECORDED_NET_WORTH,
         super::ASSET_HISTORY,
         super::GARMIN_HEALTH,
+        super::STATEMENT_IMPORTERS,
         include_bytes!("../examples/ccb-import.nshpkg"),
     ];
 

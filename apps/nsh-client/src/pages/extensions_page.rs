@@ -843,6 +843,10 @@ mod enabled {
             Health => copy("Bounded health series", "限定日期健康序列"),
             ReviewSummary => copy("Declared Review sections", "已声明回顾分区"),
             Portfolio => copy("Current portfolio", "当前资产组合"),
+            AssetHistory => copy("Estimated net worth history", "净资产估算历史"),
+            AssetHistoryBreakdown => {
+                copy("Estimated net worth change breakdown", "净资产估算变动构成")
+            }
         }
     }
 
@@ -1050,9 +1054,7 @@ mod enabled {
             .child(text(title).typo(Type::Caption).text_color(tint))
     }
     fn is_core_extension(id: &str) -> bool {
-        ProviderKey::ALL
-            .into_iter()
-            .any(|key| key.is_core() && key.default_id() == id)
+        extensions::providers::is_core_package(id)
     }
 
     fn extension_icon(id: &str, category: &str) -> Icon {
@@ -1063,7 +1065,7 @@ mod enabled {
             "review-overview" => Icon::TabReview,
             "valuation-maintenance" | "asset-history" | "recorded-net-worth" => Icon::Chart,
             "events" | "subs" => Icon::Calendar,
-            "ccb" => Icon::Receipt,
+            "ccb" | "statement-importers" => Icon::Receipt,
             "garmin-health" => Icon::Watch,
             _ => match category {
                 "finance" => Icon::Wallet,

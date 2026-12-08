@@ -89,6 +89,8 @@ fn input(target: &Target) -> Option<EnrichmentInput> {
             kind,
             amount_minor: amount.to_string(),
             currency: c.currency.clone(),
+            description: None,
+            provider_type: None,
             payee: c.payee.clone(),
             item: c.item.clone(),
             payment_method: c.payment_method.clone(),

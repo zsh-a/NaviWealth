@@ -19,8 +19,17 @@ import {
   textStyle,
 } from "naviwealth-sdk/ui";
 import { fontScale, locale, signal, Text, View } from "nsh";
-import { accountName, dayNumber, hash, type Subscription, subscriptions } from "./model";
+import {
+  accountName,
+  activeSubscriptions,
+  dayNumber,
+  hash,
+  monthlyTotalMinor,
+  type Subscription,
+  subscriptions,
+} from "./model";
 
+export { assistantTool } from "./assistant-tool";
 export { importCommitted as onImportCommitted } from "./import-hook";
 
 const leadOptions = [
@@ -43,13 +52,9 @@ function leadChoice(storage: NativeData["storage"]): LeadChoice | null {
   return stored === "d1" || stored === "d3" || stored === "d7" ? stored : null;
 }
 
-function activeSubscriptions(data: NativeData) {
-  return subscriptions(data).filter((item) => !item.historical);
-}
-
 function monthlyTotal(items: readonly Subscription[]) {
-  const total = items.reduce((sum, item) => sum + item.minor, 0);
-  return Number.isSafeInteger(total) ? total : null;
+  const total = monthlyTotalMinor(items);
+  return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
 }
 
 /** Facts are independent of mounting or rendering the Today card. */

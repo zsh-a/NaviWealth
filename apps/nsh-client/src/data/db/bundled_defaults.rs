@@ -4,9 +4,7 @@ use navi_extensions::{Package, examples};
 use rusqlite::{Connection, OptionalExtension, params};
 
 fn bundled(id: &str) -> bool {
-    crate::data::extensions::providers::ProviderKey::ALL
-        .into_iter()
-        .any(|key| key.is_core() && key.default_id() == id)
+    crate::data::extensions::providers::is_core_package(id)
 }
 
 /// The provenance row is only present for packages deliberately installed from
@@ -68,12 +66,10 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
             )?;
             // Former grants do not authorize new code beyond the canonical
             // provider's ordinary local read scope. Explicit denials remain.
-            let provider = crate::data::extensions::providers::ProviderKey::ALL
-                .into_iter()
-                .find(|key| key.default_id() == id)
+            let defaults = crate::data::extensions::providers::core_default_grants(id)
                 .ok_or(rusqlite::Error::InvalidQuery)?;
             for permission in &next.manifest.permissions {
-                if !provider.default_grants().contains(permission) {
+                if !defaults.contains(permission) {
                     tx.execute(
                         "INSERT INTO ext_grants VALUES(?1,?2,0) ON CONFLICT(ext,permission) DO UPDATE SET granted=0",
                         params![id, permission.key()],
