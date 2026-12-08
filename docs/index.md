@@ -1,58 +1,56 @@
 # NaviWealth Documentation
 
 NaviWealth is a local-first personal finance and health app for one Android
-phone. The client is NSH (Rust); business truth lives in the `navi-finance`
-and `navi-health` crates. `navi-assistant` embeds pi-rust for recognition and persistent chat,
-confirmed memory and bounded tools. There is no backend,
-no sync and no account system; local backups only.
-[Personal Local Scope](architecture/personal-local-scope.md) records the
-scope decisions behind the personal, local-only app defined by
-[Product Scope](product/product-scope.md); the [roadmap](roadmap/roadmap-nsh.md)
-owns delivery gates. [Extension-first Architecture](architecture/extension-first.md)
-owns the target feature architecture, with native domain truth and shared SDK
-for bundled and installed packages.
+phone, built on NSH 0.8.1 with a Rust native shell/capability host and signed
+TypeScript/TSX feature extensions. Business truth lives in `navi-finance` and
+`navi-health`; `navi-assistant` embeds pinned pi-rust for the unified Personal
+Agent. There is no backend, no sync and no account system—only device-local
+SQLite and passphrase-encrypted backups.
 
-This documentation uses a docs-as-code structure:
+This documentation follows a strict single-source-of-truth (SSOT) layout:
 
-- Architecture ADRs define direction and scope decisions; target architecture
-  documents describe the accepted destination, not current implementation.
-- Product Scope and the roadmap own what is built and in which order.
-- `AGENTS.md` / `CLAUDE.md` is the compact AI-agent operating guide.
-- `llms.txt` is the LLM-friendly public entry point.
+- `docs/architecture/` holds four focused architectural pillars (scope policy,
+  extension platform, personal agent, data runtime).
+- `docs/product/` and `docs/roadmap/` own product scope and open acceptance gates.
+- Code-adjacent `README.md` files own engineering workflows and module APIs.
+- `AGENTS.md` (`CLAUDE.md`) is the compact AI operating guide; `llms.txt` is the
+  LLM entry point.
 
 ## Start Here
 
 | Need | Read |
 |---|---|
 | Route an Agent task to the minimum SSOT set | [Agent Task Map](agent-map.md) |
-| Change client direction | [Personal Local Scope](architecture/personal-local-scope.md), [NSH Roadmap](roadmap/roadmap-nsh.md) |
-| Understand what is built | [Product Scope](product/product-scope.md) |
-| Work on the NSH client | [`apps/nsh-client/README.md`](../apps/nsh-client/README.md), [Local Development](development/local-development.md) |
-| Work on finance truth | `crates/navi-finance/` (tests are the executable contract) |
-| Work on health truth | `crates/navi-health/` (tests are the executable contract) |
-| Design app extension capabilities or migrate feature ownership | [Extension-first Architecture](architecture/extension-first.md), [Extension Development](../extensions/README.md) |
-| Work on storage, query performance or mounted resources | [Local Data and Resource Runtime](architecture/data-runtime.md) |
-| Work on the Rust agent runtime | [Agent Runtime Current Architecture](architecture/agent-runtime-current.md) |
+| Understand product boundaries & removed features | [Product Scope](product/product-scope.md) |
+| Check active open gates & physical-device readiness | [NSH Roadmap](roadmap/roadmap-nsh.md) |
+| Review local-only, privacy & hardware/network policy | [Personal Local Scope](architecture/personal-local-scope.md) |
+| Design or work on extensions, Store, integrations or BLE | [Extension Platform Architecture](architecture/extension-platform.md), [Extension Development](../extensions/README.md) |
+| Work on Personal Agent, threads, tasks, tools or Review reading | [Personal Agent Architecture](architecture/personal-agent.md), [`crates/navi-assistant/README.md`](../crates/navi-assistant/README.md) |
+| Work on SQLite reads, query queue, caches or media lifecycle | [Local Data and Resource Runtime](architecture/data-runtime.md) |
+| Work on the NSH client, visual design or Android host | [`apps/nsh-client/README.md`](../apps/nsh-client/README.md), [`DESIGN.md`](../apps/nsh-client/DESIGN.md), [`android/README.md`](../apps/nsh-client/android/README.md) |
+| Work on finance or health domain truth | `crates/navi-finance/` & `crates/navi-health/` (tests are the executable contract) |
+| Set up local toolchains or WSL2 Android debugging | [Local Development](development/local-development.md) |
+| Understand CI checks, Extension Store & APK releases | [Branch Protection & Releases](operations/branch-protection.md) |
 | Refresh the securities catalog | [`tool/asset_catalog/README.md`](../tool/asset_catalog/README.md) |
-| Plan committed product work | [NSH Roadmap](roadmap/roadmap-nsh.md) |
 
-## Current Code Map
+## Code Roots
 
 ```text
-apps/nsh-client/           NSH (Rust) client: UI, storage, pages, headless tests
-crates/navi-finance/       double-entry ledger, holdings, catalog truth
-crates/navi-health/        health models, repositories, nutrition, review and source-tagged wearable observations
-crates/navi-storage/       neutral SQLite migrations, snapshots and table replacement
-crates/navi-assistant/     embedded pi-rust recognition, Agent loop and provider adaptation
-crates/navi-extensions/    manifest, typed effects, QuickJS kernel and package checks
-extensions/               TypeScript feature packages and shared SDK
+apps/nsh-client/            NSH 0.8.1 native shell, adapters, Android BLE/share host, tests
+crates/navi-finance/        double-entry ledger, holdings, attribution, securities catalog truth
+crates/navi-health/         meals, favorites, nutrition, review, body-composition & wearable models
+crates/navi-storage/        neutral SQLite migrations, snapshots and atomic table replacement
+crates/navi-assistant/      pinned pi-rust Agent loop, provider adaptation and single-turn calls
+crates/navi-extensions/     manifests, signed .nshpkg verification and typed capability contracts
+extensions/                 13 first-party TypeScript/TSX packages (6 core + 7 Store) & naviwealth-sdk
+third_party/nsh-engine/     pinned NSH 0.8.1 engine with native module source resolver
 third_party/market-data-rs/ market-data SDK (Tencent quotes)
-tool/asset_catalog/        catalog sources, build, validation and publish pipeline
+tool/asset_catalog/         catalog CSV sources, build, validation and publish pipeline
 ```
 
 ## Maintenance Policy
 
-Documents distinguish accepted target decisions from current implementation
-and unfinished delivery gates. When a document is superseded, update its
-active SSOT and remove the obsolete document and navigation entry. Retired Flutter-era documents remain reachable
-at the `flutter-final` tag.
+Keep each topic in one SSOT and point to code declarations/tests instead of
+duplicating field inventories in prose. When a document is superseded, update
+the owning SSOT and remove the obsolete file. Retired Flutter-era docs remain
+reachable at the `flutter-final` tag.

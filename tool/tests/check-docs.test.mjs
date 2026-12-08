@@ -34,7 +34,9 @@ test('checks first-party indexes and Android docs while excluding upstream docs'
 
   write('llms.txt', '# Documentation\n');
   write('third_party/README.md', '[SDK](missing/README.md)\n');
+  write('extensions/README.md', '`extensions/missing/src/page.tsx`\n');
   assert.deepEqual(checkDocs(root).failures, [
     'third_party/README.md: missing link target missing/README.md',
+    'extensions/README.md: missing code authority extensions/missing/src/page.tsx',
   ]);
 });

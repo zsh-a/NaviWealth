@@ -1,6 +1,6 @@
 # Agent Task Map
 
-Status: active documentation router.
+Status: active documentation router (revised 2026-12-08).
 
 Use this page to load the smallest authoritative context for a task. It is a
 router, not a second source of product or architecture truth.
@@ -9,51 +9,46 @@ router, not a second source of product or architecture truth.
 
 [Product Scope](product/product-scope.md),
 [Personal Local Scope](architecture/personal-local-scope.md) and the
-[roadmap](roadmap/roadmap-nsh.md) govern new work. The
-[Extension-first Architecture](architecture/extension-first.md) owns feature
-architecture: new user-facing features default to TypeScript extensions. The NSH client is
-personal and local-only: `navi-storage` supplies shared SQLite infrastructure,
-`navi-finance` owns the ledger and catalog repositories, and `navi-health`
-owns meals, nutrition and source-tagged wearable observations. Android is the only release target;
-desktop builds exist for development. Web and iOS are out of scope, and the
-Flutter client and Sync backend are retired (2026-11-15).
+[NSH Roadmap](roadmap/roadmap-nsh.md) govern scope and acceptance gates.
+[Extension Platform Architecture](architecture/extension-platform.md) owns the
+extension-first model: new user-facing features default to signed TypeScript/TSX
+extensions, while Rust crates own domain truth (`navi-finance`, `navi-health`,
+`navi-storage`), Personal Agent runtime (`navi-assistant`) and capability
+validation (`navi-extensions`). Android is the only release target; Flutter and
+Sync v3 retired on 2026-11-15 (`flutter-final` tag).
 
 ## Task Routing
 
 | Task | Read first | Code authority | Minimum verification |
 |---|---|---|---|
-| Plan or scope product work | [Product Scope](product/product-scope.md), [roadmap](roadmap/roadmap-nsh.md), relevant architecture decisions | `docs/product/`, `docs/roadmap/` | Phase exit evidence; archived plans do not authorize work |
-| Change NSH UI or pages | [`apps/nsh-client/README.md`](../apps/nsh-client/README.md), `apps/nsh-client/DESIGN.md` | `apps/nsh-client/src/`, `App.tsx`, `tsx/` | Headless `nsh-testing` flows; device evidence where the roadmap requires it |
-| Change ledger, holdings or catalog behavior | `crates/navi-finance/` tests | `crates/navi-finance/src/` | Focused `cargo test` fixtures; exact money/rounding invariants |
-| Change meals, nutrition or wearable observation truth | `crates/navi-health/` tests | `crates/navi-health/src/`, `apps/nsh-client/src/data/wearable.rs` | Focused `cargo test` fixtures |
-| Change Garmin API or sync policy | [External integrations](../extensions/README.md#external-integrations) | `extensions/garmin-health/` | Protocol fixtures and signed-package integration tests |
-| Change AFU-WL scale or Android hardware | [Extension Development](../extensions/README.md#bluetooth-measurements), [Android transport](../apps/nsh-client/android/README.md) | `extensions/afu-wl-scale/`, app `src/data/extensions/hardware.rs`, `src/data/measurements.rs`, `android/` | Protocol/storage fixtures, signed-package mixed flows, Android lint/unit tests; physical scale gate separately |
-| Change persistence, migrations or backup | `apps/nsh-client/src/data/db.rs`, owning crate tests | Domain repositories in `crates/navi-health/` and `crates/navi-finance/`; neutral `crates/navi-storage/`; app backup and cross-domain composition | Migration, backup roundtrip and restore atomicity tests |
-| Change local data, query or media performance | [Data and resource runtime](architecture/data-runtime.md), [Extension-first Architecture](architecture/extension-first.md) | `apps/nsh-client/src/data/`, domain repositories and native SDK | Committed change publication, worker consistency, bounded cache and lifecycle, large-data and device evidence |
-| Change AI recognition or provider calls | [Agent Runtime Current Architecture](architecture/agent-runtime-current.md) | `crates/navi-assistant/`, `crates/navi-health/`; unified capture in app `src/domain/capture.rs` and `src/data/vision.rs` | Adapter tests with fixed wire fixtures; capture headless flows |
-| Change the general assistant, memory or research tools | [Product Scope](product/product-scope.md), [Agent Runtime Current Architecture](architecture/agent-runtime-current.md) | `crates/navi-assistant/`, app `src/data/assistant*.rs`, `src/pages/assistant.rs` | Deterministic tool-loop and cancellation tests; session/backup/proposal contracts and assistant headless flows |
-| Design extension capabilities or migrate a native feature | [Extension-first Architecture](architecture/extension-first.md), [roadmap R4](roadmap/roadmap-nsh.md#r4--app-extension-platform) | `extensions/`, native capability adapters and owning domain crates | Feature coverage, exact domain contracts, recovery and physical-device gates |
-| Author an extension or change its host contract | [Extension Development](../extensions/README.md), [Agent Runtime Current Architecture](architecture/agent-runtime-current.md#app-extensions-and-the-assistant), [Extension-first Architecture](architecture/extension-first.md) | `extensions/<id>/src/page.tsx`, `extensions/sdk/`, `crates/navi-extensions/`, app `src/data/extensions/`; `src/ui/extension_surfaces.rs` for host-owned contextual surfaces | NSH TypeScript build freshness, installed module and scoped native flows; named operation tests |
-| Change the securities catalog | [`tool/asset_catalog/README.md`](../tool/asset_catalog/README.md) | `tool/asset_catalog/` | `python3 -m pytest tool/asset_catalog/tests`, catalog validator |
-| Change CI or release flow | [Branch Protection](operations/branch-protection.md) | `.github/workflows/` | The affected workflow's own gate |
-| Rust toolchain or workspace setup | [Local Development](development/local-development.md) | `rust-toolchain.toml`, `.cargo/config.toml` | `rtk cargo test` in the touched workspace |
+| Plan or scope product work | [Product Scope](product/product-scope.md), [Roadmap](roadmap/roadmap-nsh.md), [Personal Local Scope](architecture/personal-local-scope.md) | `docs/product/`, `docs/roadmap/` | Scope rules & phase exit evidence |
+| Change NSH shell UI, tokens or navigation | [`apps/nsh-client/README.md`](../apps/nsh-client/README.md), [`apps/nsh-client/DESIGN.md`](../apps/nsh-client/DESIGN.md) | `apps/nsh-client/src/`, `apps/nsh-client/App.tsx`, `apps/nsh-client/tsx/` | Headless `nsh-testing` & mixed flows; `nsh check`; device evidence where gated |
+| Change ledger, holdings, valuation or catalog truth | `crates/navi-finance/` tests | `crates/navi-finance/src/` | Focused `cargo test` fixtures; exact money/rounding invariants |
+| Change meals, nutrition, body-comp or wearable models | `crates/navi-health/` tests | `crates/navi-health/src/`, `apps/nsh-client/src/data/wearable.rs` | Focused `cargo test` fixtures |
+| Change statement import parsing or review | [Extension Platform](architecture/extension-platform.md#9-unified-statement-import), [Extension Development](../extensions/README.md) | `extensions/statement-importers/`, `extensions/ccb-import/`, `apps/nsh-client/src/data/statement_import.rs` | Parser fixtures, `npm --prefix extensions run check`, native import review tests |
+| Change Garmin integration or sync policy | [Extension Platform](architecture/extension-platform.md#7-external-integration-services--health-observations), [Extension Development](../extensions/README.md) | `extensions/garmin-health/`, `apps/nsh-client/src/data/extensions/integrations.rs` | Protocol tests, `npm --prefix extensions run check`, signed integration tests |
+| Change AFU-WL scale or Android BLE/share host | [Extension Platform](architecture/extension-platform.md#8-generic-ble-hardware--measured-records), [`apps/nsh-client/android/README.md`](../apps/nsh-client/android/README.md) | `extensions/afu-wl-scale/`, `apps/nsh-client/src/data/extensions/hardware.rs`, `apps/nsh-client/src/data/measurements.rs`, `apps/nsh-client/android/` | Protocol fixtures, `scale-mixed.test.ts`, Android JVM tests & lint; physical gate separately |
+| Change persistence, migrations or encrypted backup | [`apps/nsh-client/README.md`](../apps/nsh-client/README.md), [Data Runtime](architecture/data-runtime.md) | `crates/navi-storage/`, domain repositories, `apps/nsh-client/src/data/db.rs`, `apps/nsh-client/src/data/backup.rs` | Migration, backup roundtrip and atomic malformed-restore tests |
+| Change query scheduling, caching or media performance | [Data Runtime](architecture/data-runtime.md) | `apps/nsh-client/src/data/extensions/query_runtime.rs`, `apps/nsh-client/src/data/extensions/query_sources.rs`, `apps/nsh-client/src/data/photos/media.rs`, `apps/nsh-client/src/data/tasks.rs` | Revision invalidation, cancellation, bounded cache & large-data tests |
+| Change Personal Agent, threads, capture, tools or Review reading | [Personal Agent](architecture/personal-agent.md), [`crates/navi-assistant/README.md`](../crates/navi-assistant/README.md) | `crates/navi-assistant/`, `apps/nsh-client/src/data/assistant*.rs`, `apps/nsh-client/src/domain/capture.rs`, `apps/nsh-client/src/pages/assistant.rs` | Loopback HTTP/SSE provider fixtures, compaction/cancellation, `assistant_flow` & `capture` tests |
+| Author an extension or change host capability contracts | [Extension Platform](architecture/extension-platform.md), [Extension Development](../extensions/README.md) | `extensions/sdk/index.d.ts`, `extensions/`, `crates/navi-extensions/`, `apps/nsh-client/src/data/extensions/`, `apps/nsh-client/src/ui/extension_surfaces.rs` | `npm --prefix extensions run check`, `navi-extensions` tests, native/mixed flows |
+| Change the securities catalog | [`tool/asset_catalog/README.md`](../tool/asset_catalog/README.md) | `tool/asset_catalog/` | `python3 -m pytest tool/asset_catalog/tests`, `validate_release` |
+| Change CI, Extension Store or APK release flow | [Branch Protection & Releases](operations/branch-protection.md) | `.github/workflows/` | The affected workflow's own gate |
+| Change Rust toolchain or local workspace setup | [Local Development](development/local-development.md) | `rust-toolchain.toml`, `.cargo/config.toml` | `rtk cargo test --locked` in touched workspaces |
 
 ## Source-Of-Truth Rules
 
-- Code inventory comes from registries and tests, not copied Markdown lists.
-- Architecture decisions own direction and target boundaries; Product Scope
-  owns what is built; the current runtime and SDK own implemented contracts;
-  the roadmap owns outstanding sequencing and gates; crates own business
-  behavior through their tests.
-- When two documents overlap, follow the document whose contract explicitly
-  says it owns the topic. If neither does, resolve ownership before adding a
-  third description.
-- `Last reviewed` is maintenance metadata, not proof of authority. Prefer the
-  declared code authority and executable contracts.
+- Code declarations and tests own exact inventories; do not copy field lists
+  across Markdown files.
+- Architecture docs own boundaries and implemented runtime invariants; Product
+  Scope owns user-facing features; Roadmap owns open delivery/device gates.
+- When two documents overlap, resolve ownership in the designated SSOT rather
+  than maintaining duplicate prose.
 
 ## Verification
 
-Run the focused `cargo test` suite of the touched workspace plus clippy with
-`-D warnings`. For CI-equivalent commands, see
-[Local Development](development/local-development.md). Do not run every suite
-by default when a focused executable contract covers the change.
+Run the focused `cargo test --locked`, `cargo clippy --all-targets --locked -- -D warnings`
+and `cargo fmt --all -- --check` for touched workspaces, plus
+`npm --prefix extensions run check` when touching extensions and
+`node tool/check-docs.mjs` after doc changes. See
+[Local Development](development/local-development.md) for full commands.

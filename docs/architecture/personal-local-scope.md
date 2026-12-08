@@ -1,125 +1,47 @@
 # Personal, Local-Only Scope
 
-Status: accepted.
-
-Date: 2026-11-13. Updated 2026-11-27 for the owner-authorized local general assistant
-and 2026-12-05/06 for the owner-authorized app extension platform and
-extension-first direction.
+Status: accepted (2026-11-13; updated 2026-11-27 for Personal Agent, 2026-12-06/08 for the Extension-First platform and device/integration boundaries).
 
 ## Context
 
-The product owner decided how far the NSH rewrite goes:
+NaviWealth is built primarily for one owner on one Android phone:
 
-- The app is primarily for the owner's own use.
-- Holdings detail must be kept.
-- Health is meals, weight and Garmin data, using Garmin's official Personal
-  API launched in October 2026.
-- Only local backups for now; no Sync.
+- Holdings detail, double-entry accounting, meal/weight tracking and Garmin daily data stay in scope.
+- Data stays on-device; only passphrase-encrypted backups leave the app sandbox.
+- There is no parity goal with the retired Flutter client or Sync v3 backend (`flutter-final` tag, retired 2026-11-15).
 
-[Product Scope](../product/product-scope.md) lists the kept and removed
-features. The migration became a reduced rewrite, not a port.
+[Product Scope](../product/product-scope.md) owns what is built and omitted; this ADR owns the non-negotiable scope, privacy and security boundaries.
 
-## Decision
+## Decisions
 
-1. **No parity target.** The Flutter client was retired (2026-11-15) with its
-   source archived at the `flutter-final` tag. The NSH client implements only
-   Product Scope; KnowledgeOS, ExecutionOS, the Flutter named agents and Memory
-   Runtime, and the removed Finance tools are not ported. The owner authorized
-   a new general assistant on 2026-11-27 with persistent conversations,
-   cross-task memory, web research and multi-step tasks.
-2. **Local-only.** The NSH client has no Sync, account or login, and does not
-   call a backend. `sync-wire` was never built; Sync v3 and the
-   backend retired with Flutter.
-3. **Data continuity by archive.** The one-time Flutter import was cut
-   (2026-11-15). The exported Flutter backup archive is the record of removed
-   data; nothing imports it.
-4. **Small package set.**
+1. **No backend, no sync, no accounts.** The client makes no calls to a NaviWealth backend. Sync v3, user accounts and cloud relays are retired. Data continuity from Flutter was handled by archive export only; no one-time Flutter importer exists.
+2. **Android-only release target.** Desktop builds exist solely for development, previews and headless tests. Web and iOS are out of scope.
+3. **Small crate set with strict domain boundaries.**
 
    | Package | Owns |
    |---|---|
-   | `crates/navi-storage` | Neutral SQLite opening, migration execution, snapshots and atomic table replacement |
-   | `crates/navi-finance` | Accounts, transactions, categories, budget, statement parsers, securities, trades, quotes, FX, derived positions and net worth |
-   | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, measurement evidence and source-tagged wearable observation model |
-   | `crates/navi-assistant` | Embedded pi-rust Agent loop, provider adaptation, bounded execution and replay contracts |
-   | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network/BLE, encrypted backup orchestration and cross-domain capture/measurement transactions |
-   | `navi-extensions` (client feature `extensions`) | Extension manifest validation, capability checks, namespaced extension storage and audit; native module capability contracts (decision 8) |
+   | `crates/navi-storage` | Neutral SQLite opening, versioned migrations, snapshots and atomic table replacement |
+   | `crates/navi-finance` | Accounts, double-entry journal, categories, budget, securities catalog, trades, quotes, FX, derived positions and net worth |
+   | `crates/navi-health` | Meal/favorite models and repositories, nutrition, weight/review calculations, measurement evidence and source-tagged wearable observation models |
+   | `crates/navi-assistant` | Embedded pinned pi-rust (`rpi-agent` / `rpi-ai`) loop, provider adaptation, bounded execution, compaction and single-turn calls |
+   | `crates/navi-extensions` | Extension manifests, signed NSH package verification, typed capability contracts and schema validation |
+   | `apps/nsh-client` | Native NSH shell, four semantic tabs, Personal Agent, Settings, reactive data/query runtime, device adapters (clock, photos, network, generic BLE), encrypted backup orchestration and cross-domain confirmation transactions |
+   | `extensions/` | Independent TypeScript/TSX feature packages and shared `naviwealth-sdk` |
 
-   No `knowledge-core`, `execution-core` or domain registry; the extension
-   platform (decision 8) provides contributions and owner-selected
-   page implementations within the fixed four tabs; it is not a domain registry.
-   Recognition and the general assistant use pinned pi-rust `rpi-agent` / `rpi-ai` through
-   `navi-assistant`. Recognition is a single-turn draft operation; only the
-   general assistant uses the multi-step Agent loop. The app owns SQLite sessions,
-   memory, permissions and business tools; NSH remains the UI. The pi-rust CLI,
-   desktop shell/file tools, native plugin loader and server are not part of the
-   app; the app's own extension runtime (decision 8) is separate from them.
-5. **No SQLCipher, no Keystore (2026-11-13; host clarification 2026-11-18).**
-   The database is plain SQLite in the app's private directory, protected by
-   the Android sandbox and file-based encryption; model and Garmin credentials
-   stay in app-private storage. Exported backups are the files that leave the
-   sandbox, so they are encrypted with a passphrase. The app-owned Gradle host
-   supplies generic Kotlin BLE transport to owner-approved hardware extensions; native access is
-   technically available. That implementation does not expand the personal
-   single-device credential-storage policy or add Keystore to this scope.
-6. **Garmin through the Personal API.** Use the self-serve personal key and
-   its token flow, read-only. The key and tokens stay in app-private storage
-   and never enter exported backups. The reverse-engineered client is not
-   ported. Endpoint changes or failures keep the last imported data visible.
-7. **Assistant remains local-first.** Agent execution and durable state live on
-   the phone. Model requests go directly to the configured user-owned profile;
-   optional Brave Search queries and public-page fetches are explicit external
-   tool requests. There is no NaviWealth backend, AI relay or background daemon.
-   Before the first send to a model destination, separate consent covers chat,
-   retrieved memories and requested local records. Saving memory requires
-   owner confirmation; business changes use the existing capture review and
-   atomic commit. Conversation and memory tables enter encrypted backups;
-   model/search keys do not. Process death never authorizes tool replay.
-8. **App extension platform (2026-12-05, native TSX direction 2026-12-07).** The
-   owner authorized extending the app itself, not the embedded agent runtime.
-   Installed native modules run in NSH's existing application runtime, with
-   owner trust consent, native capability grants and namespaced storage. They mount inside the
-   four tabs or supply the whole content of a tab selected by the owner
-   (extension-first decision 2026-12-06), and change business data only through
-   confirmed drafts.
-   [Extension-first Architecture](extension-first.md) owns the target
-   capability families and feature migration boundaries; the
-   [current runtime](agent-runtime-current.md#app-extensions-and-the-assistant)
-   owns the supported API and its implementation. Background or scheduled runs,
-   native binary plugins, direct business writes, new main tabs and
-   model-initiated installs, grants or provider selection remain excluded.
-   [Product Scope](../product/product-scope.md#extension-platform) defines the
-   boundary. It is consistent with the local-only scope:
-   - **No backend.** The first-party Extension Store is a static signed
-     public catalog and package distribution on GitHub Releases, with no
-     account, third-party marketplace, sync, or personal data upload. The
-     owner explicitly downloads a package, and all Store, file and assistant
-     packages go through the same review before execution.
-   - **No native binary plugins or shell.** Packages cannot contain native
-     executable plugins or access a device shell. Interpreting scripts avoids
-     Android's restrictions on executing code from app-writable storage.
-     Native TSX means interpreted ES modules using NSH components, not an
-     extension process or a separate sandbox. Only install trusted modules.
-   - **Network by consent.** Declared source tasks use fixed allowlisted
-     host adapters, a separate grant and explicit per-call foreground
-     consent. The current public search source reuses the existing Brave
-     connection; arbitrary network access and script-visible keys are excluded.
-   - **Backups.** Packages, grants and extension data enter encrypted backups;
-     extension credentials stay in app-private storage outside backups.
-
-Also holds: Android only (no Web, no iOS), domain truth in Rust crates with
-native shell and capabilities in `apps/nsh-client` and feature modules in
-`extensions/`, no backend AI relay, NSH 0.8.1 pinned behind local UI adapters.
+   Domain crates depend only on neutral infrastructure, never on sibling domain business models.
+4. **No SQLCipher, no Keystore (2026-11-13; clarified 2026-11-18).** The active SQLite database lives unencrypted inside Android's app-private directory, relying on the OS sandbox and file-based encryption. Credentials (LLM, Brave Search, WebDAV, integration secrets, backup passphrase) stay in app-private storage and never enter exported backups. Only exported backup files (`NWBK`, Argon2id + XChaCha20-Poly1305) leave the sandbox and are passphrase-encrypted. Having an app-owned Gradle host for generic BLE does not add Keystore to this scope.
+5. **Direct, user-owned AI only.** [Personal Agent](personal-agent.md) runs on-device through `navi-assistant` against owner-configured LLM profiles (Anthropic Messages, OpenAI Chat Completions or OpenAI Responses). Optional Brave Search uses the owner's own key. No NaviWealth AI relay, background daemon, shell/file tool set or pi-rust dynamic plugin loader is permitted. Destination-scoped consent precedes sending; saved memories and business records require explicit confirmation; restart/restore never replays tools.
+6. **Extension-first native TSX platform (2026-12-06/08).** New user-facing features default to independent signed TypeScript/TSX packages running in NSH's shared application runtime ([Extension Platform](extension-platform.md)).
+   - **No backend or third-party marketplace:** The first-party Extension Store is a static Ed25519-signed catalog and asset set on GitHub Releases (`extension-store` prerelease). Downloads and grants are explicit owner actions.
+   - **No native binary plugins or device shell:** Packages contain only a business manifest and compiled ES module source. Modules share the NSH runtime rather than an instruction-level sandbox—install only trusted code.
+   - **Network and hardware by explicit consent:**
+     - `source-tasks` use fixed allowlisted host adapters (currently Brave Search) with per-call consent.
+     - `integration` extensions declare exact HTTPS origins, keep credentials host-isolated (never script-visible), disable redirects, enforce single-flight leases and run only under default-off `run-integration` (plus `write-health-observations` for source-tagged health data such as Garmin Personal API).
+     - `use-ble` hardware extensions declare exact reviewed GATT profiles; Android owns permissions and generic foreground BLE transport, while the host owns measurement validation and confirmation (`write-measurement-drafts`).
+   - **Backups:** Signed packages, verification roots, grants, audit logs and extension private/event data enter encrypted backups; integration credentials do not.
+7. **Deterministic truth stays native.** Money is exact integer minor units / decimal strings; postings balance per currency. Dated market quotes, FX and observations retain provenance and never overwrite manual entries on the same or newer day.
 
 ## Consequences
 
-- Delivery starts with Health on the existing meal client; Finance follows
-  (see the roadmap).
-- Losing Sync means one device: a lost phone without a recent exported backup
-  loses data. Automatic local backups plus manual export mitigate this;
-  reconsider Sync only if a second device becomes a real need (new decision).
-- Removed features stay available only in the archived Flutter backup.
-- Garmin's Personal API was verified against Garmin's own documentation and
-  a real key (2026-11-13).
-- The extension platform adds a module loader, permission model and manifest
-  format to maintain, and extension data to every backup and restore. Runtime
-  startup cost and frame pacing need physical-device evidence from the shared native runtime.
+- Single-device ownership means losing the phone without a recent encrypted backup loses local data; daily automatic WebDAV backups and local file export mitigate this. Reconsider Sync only if multi-device use becomes a real need (requires a new ADR).
+- Moving user-facing features, Garmin API protocol, AFU-WL BLE protocol and statement parsers into signed TS packages keeps the Rust host focused on reusable capabilities while requiring physical-device acceptance for startup latency, frame pacing, BLE lifecycle and signed APK upgrades (tracked in [roadmap](../roadmap/roadmap-nsh.md)).

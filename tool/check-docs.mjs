@@ -26,6 +26,9 @@ export const entryPoints = [
   'apps/nsh-client/README.md',
   'apps/nsh-client/DESIGN.md',
   'apps/nsh-client/android/README.md',
+  'crates/navi-assistant/README.md',
+  'crates/navi-extensions/examples/README.md',
+  'extensions/README.md',
   'tool/asset_catalog/README.md',
   'third_party/README.md',
 ];
@@ -59,7 +62,7 @@ export function checkDocs(repoRoot) {
   for (const file of markdownFiles.filter((file) => fs.existsSync(file))) {
     const source = fs.readFileSync(file, 'utf8');
     for (const match of source.matchAll(
-      /`((?:apps\/nsh-client|crates|tool|\.github\/workflows|third_party)\/[^`]+)`/g,
+      /`((?:apps\/nsh-client|crates|extensions|tool|\.github\/workflows|third_party)\/[^`]+)`/g,
     )) {
       const target = match[1];
       if (/[<*>\s]/.test(target)) continue;

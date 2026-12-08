@@ -1,101 +1,42 @@
-# Main Branch And Release Policy
+# Main Branch, CI And Release Policy
 
-`main` is the only long-lived branch. The repository currently permits direct
-pushes and has no GitHub branch-protection rule or Ruleset. CI therefore acts as
-post-push validation on `main` and as pre-merge validation when contributors
-choose to use pull requests.
+`main` is the only long-lived branch. Direct pushes are currently permitted without a GitHub branch-protection Ruleset, so CI acts as post-push validation on `main` and pre-merge validation on pull requests.
 
-## CI checks
+## Automatic CI Checks
 
-- `Rust domain crates`: fmt, clippy and tests for `navi-storage`, `navi-finance`,
-  `navi-health` and `navi-assistant`, including recognition provider contracts
-- `nsh checks`: client fmt, clippy and headless tests, TypeScript formatting,
-  and mixed NSH type and flow checks
-- `Documentation`: first-party document links/code paths, including `llms.txt`
-  and the Android host README, plus checker regression tests
-- `securities-catalog`: bakes the catalog from `tool/asset_catalog/sources/`
-  and republishes the rolling catalog release when they change
+| Workflow | File | Scope |
+|---|---|---|
+| **Rust domain crates** | `.github/workflows/crates.yml` | `fmt`, `clippy -D warnings` and `--locked` tests for all 5 crates (`navi-storage`, `navi-finance`, `navi-health`, `navi-assistant`, `navi-extensions`) |
+| **nsh checks** | `.github/workflows/nsh-checks.yml` | Client TS formatting, extension `npm run check`, `build-native-test-app.mjs --check`, client Rust `fmt`/`clippy`/`test`, `nsh check`, mixed & native extension TSX flows, and signed Store install test |
+| **Documentation** | `.github/workflows/docs.yml` | First-party link and code-path verification (`tool/check-docs.mjs`) plus checker regression tests (`tool/tests/check-docs.test.mjs`) on every push/PR |
+| **securities-catalog** | `.github/workflows/securities-catalog.yml` | Bakes, validates and republishes the rolling securities catalog prerelease when `tool/asset_catalog/sources/` changes |
 
-Rust checks use path filters. The documentation checker also runs on source
-changes so it can catch broken links after a move. The `nsh client` release
-workflow calls `nsh checks` on the dispatched ref. It runs each
-`*-mixed.test.ts` file directly because the Rust suite runs separately. CI uses an
-unoptimized dev profile for most NSH dependencies and can restore Rust caches
-saved on `main`. The arm64 APK is built with the Android release profile.
+If protected-main is re-enabled later, use a GitHub Ruleset requiring only checks triggered by the modified paths.
 
-## Optional protected-main setup
+## Repository Secrets & Variables
 
-If protected-main development is re-enabled, use a Ruleset and require only
-checks that are present for the changed paths.
+| Name | Kind | Used by |
+|---|---|---|
+| `KEYSTORE_BASE64` | Secret | Signed Android APK releases (`nsh-client.yml`) |
+| `KEYSTORE_PASSWORD` | Secret | Signed Android APK releases |
+| `KEY_ALIAS` | Secret | Signed Android APK releases |
+| `KEY_PASSWORD` | Secret | Signed Android APK releases |
+| `EXTENSION_STORE_SIGNING_KEY` | Secret | Base64 PKCS#8 DER Ed25519 private key (`extension-store.yml`) |
+| `EXTENSION_STORE_PUBLIC_KEY` | Variable | Standard base64 raw 32-byte Ed25519 public key embedded via `NW_EXTENSION_STORE_PUBLIC_KEY` |
 
-## Repository secrets
+## Extension Store Publishing
 
-| Name | Used by |
-|---|---|
-| `KEYSTORE_BASE64` | Signed NSH Android releases |
-| `KEYSTORE_PASSWORD` | Signed NSH Android releases |
-| `KEY_ALIAS` | Signed NSH Android releases |
-| `KEY_PASSWORD` | Signed NSH Android releases |
-| `EXTENSION_STORE_SIGNING_KEY` | Store publisher, base64 PKCS#8 DER Ed25519 private key |
+The manual `.github/workflows/extension-store.yml` workflow builds and verifies the 7 optional signed `.nshpkg` installers and publishes immutable assets plus an Ed25519-signed format-2 `catalog.json` to the rolling `extension-store` GitHub prerelease (never marked `latest`).
 
-## Extension Store
+- `catalog.json` is uploaded last, after all referenced package assets are present, pinning each package's public verification root, revision identity, minimum app version, size and SHA-256 digest.
+- The Android packaging job embeds `EXTENSION_STORE_PUBLIC_KEY` into `NW_EXTENSION_STORE_PUBLIC_KEY` and fails if absent or malformed. Local builds without that variable still display offline catalog metadata but disable downloads.
+- Do not rotate the Store signing key without planning a client trust-anchor update; installed packages and backups never depend on Store reachability.
 
-The manual `extension-store` workflow builds and verifies optional signed NSH installers, then publishes immutable assets and a signed `catalog.json`
-to the rolling `extension-store` prerelease (not the latest APK release).
-The catalog is uploaded last, after referenced package assets are present. Its format 2 entries authenticate public package roots alongside revision identity and digest. Publish this catalog together with the first APK supporting signed packages; the retired catalog format is not accepted.
-Packages are reviewed and downloaded only on owner request.
+## NSH Android Releases
 
-Before the first Store release, generate a dedicated Ed25519 key pair
-outside the repository on a trusted machine. Keep the private key in secure
-storage. Configure these two repository settings through GitHub's approved
-secret/variable mechanism:
+The manual `.github/workflows/nsh-client.yml` workflow runs `nsh checks` in parallel with `tool/build-nsh-android-host.sh release` (which also executes Gradle unit tests and strict release lint against the NSH 0.8.1 mixed bundle).
 
-- Actions secret `EXTENSION_STORE_SIGNING_KEY`: base64 of the private key in
-  PKCS#8 DER format.
-- Actions variable `EXTENSION_STORE_PUBLIC_KEY`: standard base64 of the raw
-  32-byte Ed25519 public key, corresponding to that private key.
-
-The Android packaging job embeds the public pin through
-`NW_EXTENSION_STORE_PUBLIC_KEY` and fails if the variable is absent or
-malformed. The Store publishing job checks the signer corresponds to that pin.
-Local development can set the same public variable before the NSH build;
-without it, offline catalog entries remain visible but downloads are disabled.
-No signing private key is needed in the application, developer build or test.
-
-Publish the first signed Store catalog before distributing the Store-enabled
-APK. Do not replace the key without planning a client trust-anchor update;
-clients keep trusting the public key with which they were built. Existing
-installed packages and backups do not depend on Store reachability.
-
-## NSH releases
-
-The `nsh client` manual workflow runs the Linux client checks in parallel with
-`tool/build-nsh-android-host.sh release`. Its Gradle unit tests, lint and
-assembly are the Android host checks for release.
-The app-owned host packages the app-linked NSH 0.8.1 native library and TSX
-bundle. The signing job waits for both jobs to pass, downloads the unsigned
-APK from a one-day workflow artifact, and uses the fixed repository keystore.
-It verifies the certificate and APK before uploading `naviwealth-release-arm64-v8a`
-or, for a diagnostic dispatch, `naviwealth-diagnostic-arm64-v8a`.
-Missing credentials, debug certificates or signature verification failures
-stop publication. `tool/sign-nsh-apk.sh` keeps passwords out of command
-arguments and removes temporary key material. Do not replace this with
-freshly generated debug keys.
-
-A standard build of an `nsh-vX.Y.Z` tag verifies that the tag, app metadata
-in `apps/nsh-client/nsh.json` and Rust package version match. The release is
-titled after the tag subject and uses the tagged commit's notes plus a link to
-the build. It publishes `NaviWealth.apk`, the pinned `nsh update-manifest`
-output `latest.json`, and `SHA256SUMS` covering both files. The manifest points
-to the tagged release page for installation. Branch and diagnostic dispatches
-stop after uploading the signed workflow artifact.
-
-The package id is `com.naviwealth.app` (2026-11-15; the earlier
-`com.naviwealth.health.nsh` installs migrate by clean-install restore from a
-WebDAV backup). New NSH releases are marked latest so the official updater can
-read `releases/latest/download/latest.json`. The rolling securities catalog is
-always a prerelease with `--latest=false`.
-Existing historical Flutter release artifacts are not overwritten. Subsequent
-releases must retain the fixed key.
-
-Version 0.21.0 is the first release configured to publish the update manifest.
+- **Signing:** After both jobs pass, the signing job downloads the 1-day unsigned APK artifact and signs it via `tool/sign-nsh-apk.sh` using the fixed repository release keystore (keeping passwords out of argv, verifying certificate identity, rejecting debug certificates and wiping temporary key material on exit).
+- **Diagnostics dispatch:** Setting the `diagnostics` input compiles `NW_DIAG=1` (enabling Settings keyboard diagnostics) and uploads `naviwealth-diagnostic-arm64-v8a` without publishing a release. Release builds compile none of it.
+- **Tag releases (`nsh-vX.Y.Z`):** Verifies tag, `apps/nsh-client/nsh.json` version and Cargo package version match, then publishes a GitHub Release marked `latest` containing `NaviWealth.apk`, `latest.json` (generated by `nsh update-manifest` for the official in-app updater, introduced in v0.21.0) and `SHA256SUMS`. Branch and diagnostic dispatches stop after uploading the signed workflow artifact.
+- **Package identity:** Production package ID is `com.naviwealth.app` (fixed certificate since v0.2.1 build 4; keep this key for all future in-place updates). The rolling securities catalog and `extension-store` releases always use `--latest=false` so the in-app updater only reads APK releases. Historical Flutter releases remain untouched.
