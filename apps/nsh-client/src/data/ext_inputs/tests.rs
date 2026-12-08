@@ -323,6 +323,12 @@ fn HealthProjectionProbe() -> impl IntoElement {
         .is_none()
     );
 
+    // A worker retaining a previous committed projection remains coherent,
+    // while a new source revision rejects the now-invalid persisted evidence.
+    let spec = manifest.inputs.health.as_ref().unwrap();
+    let captured = super::HealthProjection::capture(spec, None);
+    let original = captured.series(spec, Some((first, today)));
+    assert_eq!(original.body.as_ref().unwrap().len(), 1);
     // If scale provenance no longer agrees with kept evidence, the adapter
     // must not fall back to the otherwise-valid mirror for that day.
     db::with(|c| {
@@ -333,6 +339,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     })
     .unwrap()
     .unwrap();
+    weights::reflect_day(first); // Reload the explicitly tampered persisted evidence.
     let rejected = build(&manifest, grants, body_scope);
     assert!(matches!(
         rejected.record,
@@ -345,6 +352,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     let series = build(&manifest, grants, Scope::Today).health.unwrap();
     assert!(series.body.unwrap().is_empty());
     assert_eq!(series.weight.unwrap().len(), 2);
+    assert_eq!(captured.series(spec, Some((first, today))), original);
     text("Health projection checked")
 }
 

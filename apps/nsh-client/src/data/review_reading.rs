@@ -59,17 +59,25 @@ thread_local! {
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY, body TEXT NOT NULL, facts TEXT NOT NULL, by TEXT NOT NULL, created_at_ms INTEGER NOT NULL)";
 
 pub(super) fn stored(key: &str) -> Option<Status> {
-    db::with(|c| -> rusqlite::Result<Option<(String, String, String)>> {
-        let mut q = c.prepare("SELECT body, facts, by FROM review_readings WHERE period=?1")?;
-        let mut rows = q.query([key])?;
-        Ok(match rows.next()? {
-            Some(r) => Some((r.get(0)?, r.get(1)?, r.get(2)?)),
-            None => None,
-        })
-    })?
-    .ok()
-    .flatten()
-    .and_then(|(body, facts, by)| decoded(&body, &facts, by))
+    db::with(|c| stored_in(c, key))?.ok().flatten()
+}
+
+/// Decode the selected persisted reading on a consistent storage worker.
+pub(super) fn stored_in(c: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Status>> {
+    let mut q = c.prepare("SELECT body, facts, by FROM review_readings WHERE period=?1")?;
+    let mut rows = q.query([key])?;
+    Ok(match rows.next()? {
+        Some(row) => {
+            let body: String = row.get(0)?;
+            let facts: String = row.get(1)?;
+            decoded(&body, &facts, row.get(2)?)
+        }
+        None => None,
+    })
+}
+
+pub(super) fn cached(key: &str) -> Option<Status> {
+    readings().with(|readings| readings.0.get(key).cloned())
 }
 
 fn decoded(body: &str, facts: &str, by: String) -> Option<Status> {
@@ -128,6 +136,7 @@ pub fn status(key: &str) -> Status {
 
 /// Observe one period without altering the reactive cache or creating its
 /// lazy persistence table. Today uses this for its reading invitation.
+#[cfg(test)]
 pub(crate) fn peek_status(key: &str) -> Status {
     let cached = readings().with(|readings| readings.0.get(key).cloned());
     let status = cached

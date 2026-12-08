@@ -50,6 +50,18 @@ pub fn flow_in(
     currency: Currency,
     kind: FlowKind,
 ) -> FlowTotals {
+    flow_in_refs(entries, from, to, currency, kind)
+}
+
+/// The same accounting rule over borrowed rows selected by a projection.
+/// This avoids cloning complete transactions only to aggregate one day.
+pub fn flow_in_refs<'a>(
+    entries: impl IntoIterator<Item = &'a Transaction>,
+    from: Date,
+    to: Date,
+    currency: Currency,
+    kind: FlowKind,
+) -> FlowTotals {
     let (account_kind, sign) = match kind {
         FlowKind::Spending => (AccountKind::Expenses, 1),
         FlowKind::Income => (AccountKind::Income, -1),
@@ -57,7 +69,7 @@ pub fn flow_in(
     let mut categories = BTreeMap::<String, i128>::new();
     let mut records = 0;
     for entry in entries
-        .iter()
+        .into_iter()
         .filter(|t| t.at.date() >= from && t.at.date() <= to)
     {
         let mut present = false;

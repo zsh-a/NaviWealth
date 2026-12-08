@@ -127,17 +127,17 @@ impl DayRecords {
 
 /// Whether the timeline has any confirmed data, across enabled record kinds.
 pub(super) fn has_records() -> bool {
-    #[cfg(feature = "extensions")]
-    let has_events = !crate::data::extensions::events().is_empty();
-    #[cfg(not(feature = "extensions"))]
-    let has_events = false;
-    !meals::all().is_empty()
-        || !weights::all().is_empty()
+    if meals::has_any_data()
+        || weights::has_any_data()
         || !finance::transactions_snapshot().is_empty()
-        || wearable::all()
-            .iter()
-            .any(|(_, summary)| !summary.is_empty())
-        || has_events
+        || wearable::has_any_data()
+    {
+        return true;
+    }
+    #[cfg(feature = "extensions")]
+    return crate::data::extensions::has_visible_events();
+    #[cfg(not(feature = "extensions"))]
+    false
 }
 
 fn day_index() -> Vec<DayRecords> {

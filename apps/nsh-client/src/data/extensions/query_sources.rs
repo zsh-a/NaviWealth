@@ -32,10 +32,13 @@ const PRIVATE: u32 = 1 << 19;
 const WEARABLE_STATUS: u32 = 1 << 20;
 const INTEGRATION_STATUS: u32 = 1 << 21;
 const WEARABLE_OWN_DATA: u32 = 1 << 22;
-const WEARABLE: u32 = WEARABLE_DATA | WEARABLE_STATUS;
+const WEARABLE_COVERAGE: u32 = 1 << 23;
+const WEIGHT_GOAL: u32 = 1 << 24;
+const WEARABLE: u32 = WEARABLE_DATA | WEARABLE_STATUS | WEARABLE_COVERAGE;
 
 const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
-const HEALTH: u32 = MEALS | WEIGHTS | WEARABLE | BODY | GOAL;
+const HEALTH_OBSERVATIONS: u32 = MEALS | WEIGHTS | WEARABLE_DATA | GOAL;
+const HEALTH: u32 = HEALTH_OBSERVATIONS | WEARABLE_STATUS | WEARABLE_COVERAGE | BODY | WEIGHT_GOAL;
 
 fn record(kind: RecordType) -> u32 {
     match kind {
@@ -50,7 +53,16 @@ fn record(kind: RecordType) -> u32 {
 
 pub(super) fn sources(query: &Query) -> u32 {
     match query {
-        Query::TodaySummary {} => JOURNAL | HEALTH | DRAFTS | EVENTS | READING | MODEL,
+        Query::TodaySummary {} => {
+            JOURNAL
+                | HEALTH_OBSERVATIONS
+                | BODY
+                | WEARABLE_STATUS
+                | DRAFTS
+                | EVENTS
+                | READING
+                | MODEL
+        }
         Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
         Query::ValuationRates { .. } => FINANCIAL | PRICES,
         Query::HistoricalRates { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
@@ -60,10 +72,14 @@ pub(super) fn sources(query: &Query) -> u32 {
         Query::HoldingDetail { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
         Query::AccountDetail { .. } => FINANCIAL,
         Query::Spending { .. } => JOURNAL,
-        Query::ReviewSummary { .. } => FINANCIAL | BUDGET | HEALTH | EVENTS | NOTES,
+        // The period summary includes measured values, connection and range
+        // coverage, not in-flight progress or the body trend's target.
+        Query::ReviewSummary { .. } => {
+            FINANCIAL | BUDGET | HEALTH_OBSERVATIONS | WEARABLE_COVERAGE | EVENTS | NOTES
+        }
         Query::ReviewFinanceDetail { .. } => FINANCIAL | BUDGET,
         Query::ReviewBodyDetail { .. } => HEALTH,
-        Query::ReviewEventDetail { .. } => EVENTS | WEARABLE,
+        Query::ReviewEventDetail { .. } => EVENTS | WEARABLE_DATA,
         Query::ReviewReading { .. } => {
             READING | MODEL | FINANCIAL | MEALS | WEIGHTS | WEARABLE | EVENTS | NOTES | SNAPSHOTS
         }
@@ -77,7 +93,10 @@ pub(super) fn sources(query: &Query) -> u32 {
         Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => {
             kinds.iter().fold(0, |set, kind| set | record(*kind))
         }
-        Query::Record { record: reference } => record(reference.kind),
+        Query::Record { record: reference } => match reference.kind {
+            RecordType::Garmin => WEARABLE_DATA,
+            _ => record(reference.kind),
+        },
         Query::PendingDrafts { .. } => DRAFTS,
         Query::PrivateRows { .. } | Query::ServiceCall { .. } => PRIVATE,
     }
@@ -140,7 +159,7 @@ pub(super) fn package_sources(owner: &super::Extension) -> u32 {
     if can(Permission::ReadHealthSeries) {
         set |= health_sources(owner.manifest());
         if set & WEARABLE_DATA != 0 {
-            set |= WEARABLE_STATUS;
+            set |= WEARABLE_STATUS | WEARABLE_COVERAGE;
         }
     }
     if can(Permission::RunIntegration) {
@@ -171,6 +190,7 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
         let day = computed(clock::today);
         let lang = computed(|| crate::i18n::s().lang);
         let goal = (set & GOAL != 0).then(|| computed(settings::goal));
+        let weight_goal = (set & WEIGHT_GOAL != 0).then(|| computed(settings::goal_kg));
         let budget = (set & BUDGET != 0).then(|| computed(settings::monthly_budget));
         let model = (set & MODEL != 0).then(|| computed(|| settings::ready_account().is_some()));
         let facts = (set & READING != 0).then(|| computed(super::reading_fact_state));
@@ -182,10 +202,11 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
                     wearable::connected(),
                     wearable::last_sync_ms(),
                     wearable::progress(),
-                    wearable::review_coverage(),
                 )
             })
         });
+        let wearable_coverage = (set & WEARABLE_COVERAGE != 0)
+            .then(|| computed(|| (wearable::connected(), wearable::review_coverage())));
         let event_providers = (set & EVENTS != 0).then(|| {
             computed(|| {
                 super::installed()
@@ -240,6 +261,9 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
             if let Some(source) = garmin_status {
                 source.get();
             }
+            if let Some(source) = wearable_coverage {
+                source.get();
+            }
             if has(WEARABLE_OWN_DATA) {
                 wearable::observe_sources();
             }
@@ -250,6 +274,9 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
                 body_metrics::observe_changes();
             }
             if let Some(goal) = goal {
+                goal.get();
+            }
+            if let Some(goal) = weight_goal {
                 goal.get();
             }
             if let Some(budget) = budget {

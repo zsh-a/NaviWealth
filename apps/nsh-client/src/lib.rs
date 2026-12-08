@@ -181,30 +181,39 @@ pub fn App(props: AppProps) -> impl IntoElement {
 /// reads execute off the engine; only committed mirrors are published here.
 async fn start_data(_test_mode: bool) -> Result<(), String> {
     let seed = data_dir().map(|dir| dir.join("catalog-seed.ndjson"));
-    let (ledger, catalog) = db::initialize(move |c| {
+    let (ledger, catalog, extensions) = db::initialize(move |c| {
         let ledger = finance::read_ledger(c)?;
         let seed = seed.and_then(|path| std::fs::read_to_string(path).ok());
         let catalog = data::catalog::read_catalog(c, seed)?;
-        Ok((ledger, catalog))
+        Ok((ledger, catalog, data::extensions::read_startup(c)))
     })
     .await?;
     finance::publish_loaded(ledger);
     data::catalog::publish_loaded(catalog);
     data::assistant::migrate_pending_meals()?;
-    capture::load_async().await?;
-    data::statement_import::load_async().await?;
-    data::market::load_async().await?;
-    meals::load_async().await?;
-    favorites::load_async().await?;
-    data::assistant::load_async().await?;
-    notes::load_async().await?;
-    weights::load_async().await?;
-    body_metrics::load_async().await?;
+    // Capture must be published before conversation migration adopts old
+    // drafts. The other stores in each group are independent, with at most
+    // three WAL readers running together and no actionable UI yet.
+    futures::try_join!(
+        capture::load_async(),
+        data::statement_import::load_async(),
+        data::market::load_async(),
+    )?;
+    futures::try_join!(
+        meals::load_async(),
+        favorites::load_async(),
+        data::assistant::load_async(),
+    )?;
+    futures::try_join!(
+        notes::load_async(),
+        weights::load_async(),
+        body_metrics::load_async(),
+    )?;
     wearable::load_async().await?;
     updates::load();
     backup::load();
     #[cfg(feature = "extensions")]
-    data::extensions::load();
+    data::extensions::load_startup(extensions);
     #[cfg(all(debug_assertions, target_os = "linux"))]
     if _test_mode {
         preview::install_dev_package().await?;

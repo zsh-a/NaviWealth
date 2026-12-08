@@ -297,12 +297,13 @@ fn extension_settings_group() -> Option<AnyElement> {
     use crate::{data::extensions, i18n::catalog::copy};
     use navi_extensions::Slot;
     let owners = computed(|| {
+        let status = extensions::management_status();
         let mut rows = extensions::installed()
             .into_iter()
             .filter(|owner| {
                 owner.enabled
                     && owner.manifest().slots.contains(&Slot::Settings)
-                    && extensions::dependencies_available(&owner.manifest().id)
+                    && status.running.contains(&owner.manifest().id)
             })
             .map(|owner| (owner.manifest().name.clone(), owner.manifest().id.clone()))
             .collect::<Vec<_>>();

@@ -5,11 +5,12 @@ use navi_extensions::{
     BodyDay, HealthInput, HealthRecordKind, HealthSeriesKind, HealthSpec, Manifest, MealFoodInput,
     NutritionDay, Permission, RecordInput, Scope, WearableDayInput, WeightDay,
 };
-use navi_health::{bodycomp::BodyMetrics, meal::MealSlot};
+use navi_health::{bodycomp::BodyMetrics, meal::MealSlot, weight::records::Weight};
+use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
     data::{body_metrics, meals, measurements, wearable, weights},
-    domain::meal::Day,
+    domain::meal::{Day, DaySummary},
 };
 
 fn bounds(today: Day, days: u16, scope: &Scope) -> Option<(Day, Day)> {
@@ -28,11 +29,7 @@ fn bounds(today: Day, days: u16, scope: &Scope) -> Option<(Day, Day)> {
 /// This is the same day-specific evidence rule used by the body detail:
 /// never estimate composition from a manually entered weight or today's profile.
 fn composition(day: Day, legacy: Option<BodyMetrics>) -> Option<BodyDay> {
-    let metrics = match measurements::evidence_on(day) {
-        measurements::MeasurementEvidence::Confirmed(measured) => measured.metrics,
-        measurements::MeasurementEvidence::Legacy => legacy,
-        measurements::MeasurementEvidence::Rejected => None,
-    }?;
+    let metrics = measurements::evidence_snapshot().composition(day, legacy)?;
     Some(BodyDay {
         day: day.to_string(),
         body_fat_percent: metrics.body_fat_percent,
@@ -83,83 +80,130 @@ pub(super) fn series(
 
 /// Project only the already authorized interval; callers of the typed query
 /// validate the exact range before it reaches this shared projector.
-pub(crate) fn series_in_range(
+fn series_in_range(
     spec: &HealthSpec,
     range: Option<(Day, Day)>,
     source: Option<&str>,
 ) -> HealthInput {
-    // A granted but empty period/series differs from a denied capability.
-    let nutrition = spec.series.contains(&HealthSeriesKind::Nutrition).then(|| {
-        range.map_or_else(Vec::new, |(first, last)| {
-            meals::summaries_between(first, last)
-                .into_iter()
-                .map(|(day, summary)| NutritionDay {
-                    day: day.to_string(),
-                    meals: summary.meals,
-                    kcal: summary.total.kcal,
-                    protein_g: summary.total.protein,
-                    carbs_g: summary.total.carbs,
-                    fat_g: summary.total.fat,
+    HealthProjection::capture(spec, source).series(spec, range)
+}
+
+/// Only requested data sources are captured on the application thread.
+/// Query filtering, formatting and joins are pure and worker-safe.
+pub(in crate::data) struct HealthProjection {
+    nutrition: Arc<BTreeMap<Day, DaySummary>>,
+    weights: Arc<Vec<Weight>>,
+    metrics: Arc<Vec<body_metrics::Metric>>,
+    evidence: measurements::EvidenceSnapshot,
+    wearable: wearable::Days,
+}
+impl HealthProjection {
+    pub(in crate::data) fn capture(spec: &HealthSpec, source: Option<&str>) -> Self {
+        let body = spec.series.contains(&HealthSeriesKind::Body);
+        Self {
+            nutrition: if spec.series.contains(&HealthSeriesKind::Nutrition) {
+                meals::summaries_snapshot()
+            } else {
+                Arc::default()
+            },
+            weights: if body || spec.series.contains(&HealthSeriesKind::Weight) {
+                weights::snapshot()
+            } else {
+                Arc::default()
+            },
+            metrics: if body {
+                body_metrics::snapshot()
+            } else {
+                Arc::default()
+            },
+            evidence: if body {
+                measurements::evidence_snapshot()
+            } else {
+                Default::default()
+            },
+            wearable: if spec.series.contains(&HealthSeriesKind::Garmin) {
+                source.map_or_else(wearable::snapshot, wearable::snapshot_for)
+            } else {
+                Arc::default()
+            },
+        }
+    }
+
+    pub(in crate::data) fn series(
+        &self,
+        spec: &HealthSpec,
+        range: Option<(Day, Day)>,
+    ) -> HealthInput {
+        let range = range.filter(|(first, last)| first <= last);
+        let nutrition = spec.series.contains(&HealthSeriesKind::Nutrition).then(|| {
+            range.map_or_else(Vec::new, |(first, last)| {
+                self.nutrition
+                    .range(first..=last)
+                    .map(|(day, summary)| NutritionDay {
+                        day: day.to_string(),
+                        meals: summary.meals,
+                        kcal: summary.total.kcal,
+                        protein_g: summary.total.protein,
+                        carbs_g: summary.total.carbs,
+                        fat_g: summary.total.fat,
+                    })
+                    .collect()
+            })
+        });
+        let measured = range.map_or(&self.weights[0..0], |(first, last)| {
+            let start = self.weights.partition_point(|w| w.day < first);
+            let end = self.weights.partition_point(|w| w.day <= last);
+            &self.weights[start..end]
+        });
+        let weight = spec.series.contains(&HealthSeriesKind::Weight).then(|| {
+            measured
+                .iter()
+                .map(|w| WeightDay {
+                    day: w.day.to_string(),
+                    kg: w.kg,
                 })
                 .collect()
-        })
-    });
-    let weight_requested = spec.series.contains(&HealthSeriesKind::Weight);
-    let body_requested = spec.series.contains(&HealthSeriesKind::Body);
-    // Reuse the bounded weight snapshot for both series, with no full-store
-    // clone or repeated scan by day.
-    let measured = if weight_requested || body_requested {
-        range.map_or_else(Vec::new, |(first, last)| {
-            weights::window(last, last.days_since(first) + 1)
-        })
-    } else {
-        Vec::new()
-    };
-    let weight = weight_requested.then(|| {
-        measured
-            .iter()
-            .map(|w| WeightDay {
-                day: w.day.to_string(),
-                kg: w.kg,
-            })
-            .collect()
-    });
-    let body = body_requested.then(|| {
-        range.map_or_else(Vec::new, |(first, last)| {
-            let mut metrics = body_metrics::window(last, last.days_since(first) + 1)
-                .into_iter()
-                .peekable();
+        });
+        let body = spec.series.contains(&HealthSeriesKind::Body).then(|| {
+            let Some((first, last)) = range else {
+                return Vec::new();
+            };
+            let start = self.metrics.partition_point(|m| m.day < first);
+            let end = self.metrics.partition_point(|m| m.day <= last);
+            let mut metrics = self.metrics[start..end].iter().peekable();
             measured
                 .iter()
                 .filter_map(|weight| {
-                    // Both mirrors are ordered by day. Join only a weight and
-                    // composition from the same actual observation.
                     while metrics.peek().is_some_and(|m| m.day < weight.day) {
                         metrics.next();
                     }
-                    if metrics.peek().is_some_and(|m| m.day == weight.day) {
-                        let metric = metrics.next()?;
-                        composition(weight.day, Some(metric.metrics))
-                    } else {
-                        None
-                    }
+                    let metric = metrics.next_if(|m| m.day == weight.day)?;
+                    let composition = self
+                        .evidence
+                        .composition(weight.day, Some(metric.metrics.clone()))?;
+                    Some(BodyDay {
+                        day: weight.day.to_string(),
+                        body_fat_percent: composition.body_fat_percent,
+                        muscle_percent: composition.muscle_percent,
+                        water_percent: composition.water_percent,
+                    })
                 })
                 .collect()
-        })
-    });
-    let garmin = spec.series.contains(&HealthSeriesKind::Garmin).then(|| {
-        range.map_or_else(Vec::new, |(first, last)| {
-            wearable::between_source(source, first, last)
-                .into_iter()
-                .filter_map(|(day, measured)| garmin_day(day, measured))
-                .collect()
-        })
-    });
-    HealthInput {
-        nutrition,
-        weight,
-        body,
-        garmin,
+        });
+        let garmin = spec.series.contains(&HealthSeriesKind::Garmin).then(|| {
+            range.map_or_else(Vec::new, |(first, last)| {
+                self.wearable
+                    .range(first..=last)
+                    .filter_map(|(&day, row)| garmin_day(day, row.clone()))
+                    .collect()
+            })
+        });
+        HealthInput {
+            nutrition,
+            weight,
+            body,
+            garmin,
+        }
     }
 }
 

@@ -2,8 +2,9 @@
 //! The UI carries opaque identifiers; it cannot supply a replacement estimate.
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     rc::Rc,
+    sync::Arc,
 };
 
 use navi_health::bodycomp::Algorithm;
@@ -202,10 +203,114 @@ pub enum MeasurementEvidence {
     Rejected,
 }
 
-/// Reads scale evidence without changing storage or consulting today's profile.
-/// Callers track weight/body-metrics signals to refresh this read-only lookup.
+/// All persisted provenance is decoded and validated once per committed
+/// revision. Missing rows are legacy only after a successful authoritative load.
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct EvidenceSnapshot(Option<Arc<BTreeMap<Day, MeasurementEvidence>>>);
+
+impl EvidenceSnapshot {
+    pub(super) fn evidence(&self, day: Day) -> MeasurementEvidence {
+        self.0
+            .as_ref()
+            .map_or(MeasurementEvidence::Rejected, |rows| {
+                rows.get(&day)
+                    .cloned()
+                    .unwrap_or(MeasurementEvidence::Legacy)
+            })
+    }
+
+    pub(super) fn composition(
+        &self,
+        day: Day,
+        legacy: Option<navi_health::bodycomp::BodyMetrics>,
+    ) -> Option<navi_health::bodycomp::BodyMetrics> {
+        match self.0.as_ref()?.get(&day) {
+            None | Some(MeasurementEvidence::Legacy) => legacy,
+            Some(MeasurementEvidence::Confirmed(measurement)) => measurement.metrics.clone(),
+            Some(MeasurementEvidence::Rejected) => None,
+        }
+    }
+}
+
+pub(super) fn observe_changes() {
+    global::<EvidenceSnapshot>().with(|_| ());
+}
+
+pub(super) fn evidence_snapshot() -> EvidenceSnapshot {
+    global::<EvidenceSnapshot>().get()
+}
+
+pub(super) fn read_snapshot(c: &Connection) -> rusqlite::Result<EvidenceSnapshot> {
+    let mut query = c.prepare(
+        "SELECT m.day,m.session_id,m.body,w.kg,b.body
+         FROM scale_measurements m
+         LEFT JOIN weights w ON w.day=m.day
+         LEFT JOIN body_metrics b ON b.day=m.day ORDER BY m.day",
+    )?;
+    let mut rows = query.query([])?;
+    let mut evidence = BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let day: String = row.get(0)?;
+        let Ok(key) = day.parse::<Day>() else {
+            continue;
+        };
+        let id: String = row.get(1)?;
+        let body: String = row.get(2)?;
+        let kg: Option<f64> = row.get(3)?;
+        let metrics: Option<String> = row.get(4)?;
+        let observation = validate_evidence(&day, &id, &body, kg, metrics.as_deref())
+            .map_or(MeasurementEvidence::Rejected, |saved| {
+                MeasurementEvidence::Confirmed(saved.preview.measurement)
+            });
+        evidence.insert(key, observation);
+    }
+    Ok(EvidenceSnapshot(Some(evidence.into())))
+}
+
+pub(super) fn publish_snapshot(snapshot: EvidenceSnapshot) {
+    global::<EvidenceSnapshot>().set(snapshot);
+}
+
+/// Read only the day affected by a committed transaction. Publishing inside
+/// the owning signal avoids cloning the whole index unless a worker still
+/// retains its previous immutable revision.
+pub(super) enum EvidenceUpdate {
+    Replace(EvidenceSnapshot),
+    Day(Day, MeasurementEvidence),
+}
+
+pub(super) fn read_day_update(c: &Connection, day: Day) -> rusqlite::Result<EvidenceUpdate> {
+    if global::<EvidenceSnapshot>().with_untracked(|snapshot| snapshot.0.is_none()) {
+        return Ok(EvidenceUpdate::Replace(read_snapshot(c)?));
+    }
+    Ok(EvidenceUpdate::Day(day, read_day_evidence(c, day)?))
+}
+
+pub(super) fn publish_update(update: EvidenceUpdate) {
+    match update {
+        EvidenceUpdate::Replace(snapshot) => publish_snapshot(snapshot),
+        EvidenceUpdate::Day(day, evidence) => {
+            let signal = global::<EvidenceSnapshot>();
+            if signal.with_untracked(|snapshot| snapshot.evidence(day) == evidence) {
+                return;
+            }
+            signal.update(|snapshot| {
+                if let Some(rows) = snapshot.0.as_mut() {
+                    if evidence == MeasurementEvidence::Legacy {
+                        Arc::make_mut(rows).remove(&day);
+                    } else {
+                        Arc::make_mut(rows).insert(day, evidence);
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// Read-only projection over the exact committed evidence, without a SQLite
+/// statement on render or on a worker's per-day series calculation.
 pub fn evidence_on(day: Day) -> MeasurementEvidence {
-    db::with(|c| evidence_on_in(c, day)).unwrap_or(MeasurementEvidence::Rejected)
+    evidence_snapshot().evidence(day)
 }
 
 /// Returns only confirmed evidence, retaining its original precision and profile.
@@ -236,30 +341,31 @@ pub(super) fn latest_confirmed(source: &Source) -> Option<Preview> {
     .flatten()
 }
 
+fn read_day_evidence(c: &Connection, day: Day) -> rusqlite::Result<MeasurementEvidence> {
+    let key = day.to_string();
+    let row: Option<(String, String, Option<f64>, Option<String>)> = c
+        .query_row(
+            "SELECT m.session_id,m.body,w.kg,b.body FROM scale_measurements m
+         LEFT JOIN weights w ON w.day=m.day LEFT JOIN body_metrics b ON b.day=m.day
+         WHERE m.day=?1",
+            [&key],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    Ok(match row {
+        None => MeasurementEvidence::Legacy,
+        Some((id, body, kg, metrics)) => {
+            validate_evidence(&key, &id, &body, kg, metrics.as_deref())
+                .map_or(MeasurementEvidence::Rejected, |saved| {
+                    MeasurementEvidence::Confirmed(saved.preview.measurement)
+                })
+        }
+    })
+}
+
+#[cfg(test)]
 fn evidence_on_in(c: &Connection, day: Day) -> MeasurementEvidence {
-    // Keep provenance and both associated records in one consistent read snapshot.
-    let read = || -> Result<MeasurementEvidence, String> {
-        let tx = c.unchecked_transaction().map_err(sql_error)?;
-        let row: Option<(String, String)> = tx
-            .query_row(
-                "SELECT session_id,body FROM scale_measurements WHERE day=?1",
-                [day.to_string()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(sql_error)?;
-        let evidence = match row {
-            Some((id, body)) => MeasurementEvidence::Confirmed(
-                validate_record(&tx, &day.to_string(), &id, &body)?
-                    .preview
-                    .measurement,
-            ),
-            None => MeasurementEvidence::Legacy,
-        };
-        tx.commit().map_err(sql_error)?;
-        Ok(evidence)
-    };
-    read().unwrap_or(MeasurementEvidence::Rejected)
+    read_day_evidence(c, day).unwrap_or(MeasurementEvidence::Rejected)
 }
 
 /// Starts a fresh foreground session, snapshotting the owner profile and today's entry.
@@ -770,25 +876,40 @@ pub(super) fn validate_saved(c: &Connection) -> Result<(), String> {
 }
 
 fn validate_record(c: &Connection, day: &str, id: &str, body: &str) -> Result<Saved, String> {
+    let kg: Option<f64> = c
+        .query_row("SELECT kg FROM weights WHERE day=?1", [day], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(sql_error)?;
+    let metrics: Option<String> = c
+        .query_row("SELECT body FROM body_metrics WHERE day=?1", [day], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(sql_error)?;
+    validate_evidence(day, id, body, kg, metrics.as_deref())
+}
+
+fn validate_evidence(
+    day: &str,
+    id: &str,
+    body: &str,
+    kg: Option<f64>,
+    metrics: Option<&str>,
+) -> Result<Saved, String> {
     let saved: Saved = serde_json::from_str(body).map_err(|_| "Invalid scale provenance")?;
     let p = &saved.preview;
     if !p.valid()
         || p.day.to_string() != day
         || p.session_id != id
         || saved.confirmed_at_ms < p.measured_at_ms
-        || weight_on(c, p.day).map_err(sql_error)?
-            != Some(weight::rounded(p.measurement.weight_kg()))
+        || kg != Some(weight::rounded(p.measurement.weight_kg()))
     {
         return Err("Scale provenance does not match the kept weight".into());
     }
-    let body: Option<String> = c
-        .query_row("SELECT body FROM body_metrics WHERE day=?1", [day], |r| {
-            r.get(0)
-        })
-        .optional()
-        .map_err(sql_error)?;
-    let metrics = body
-        .map(|b| serde_json::from_str(&b))
+    let metrics = metrics
+        .map(serde_json::from_str)
         .transpose()
         .map_err(|_| "Invalid composition")?;
     if metrics != p.measurement.metrics {
@@ -1484,6 +1605,33 @@ mod tests {
             assert_eq!(weight_on(&c, d.preview.day).unwrap(), Some(58.1));
         }
     }
+    #[test]
+    fn validated_evidence_snapshots_reject_changed_rows_without_mutating_previous_readers() {
+        let c = database();
+        let d = draft(&c, true);
+        keep(&c, &d);
+        confirm_draft(&c, &d, false).unwrap();
+        let day = d.preview.day;
+        let original = read_snapshot(&c).unwrap();
+        assert!(
+            original.evidence(day) == MeasurementEvidence::Confirmed(d.preview.measurement.clone())
+        );
+        c.execute(
+            "UPDATE body_metrics SET body='{}' WHERE day=?1",
+            [day.to_string()],
+        )
+        .unwrap();
+        let rejected = read_snapshot(&c).unwrap();
+        assert!(rejected.evidence(day) == MeasurementEvidence::Rejected);
+        assert!(
+            original.evidence(day) == MeasurementEvidence::Confirmed(d.preview.measurement.clone())
+        );
+        reconcile_weight_in_transaction(&c, &day.to_string(), Some(70.0)).unwrap();
+        assert!(read_snapshot(&c).unwrap().evidence(day) == MeasurementEvidence::Legacy);
+        // An unreadable source never grants legacy fallback.
+        assert!(EvidenceSnapshot::default().evidence(day) == MeasurementEvidence::Rejected);
+    }
+
     #[test]
     fn measurement_lookup_is_read_only_and_retains_original_precision() {
         for with_impedance in [false, true] {

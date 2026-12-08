@@ -2,8 +2,14 @@
 //! connecting Garmin): spawned under the app's root, so closing a page does
 //! not cancel it half way. Such tasks end only with the app.
 
-use std::{cell::Cell, future::Future};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    future::Future,
+    rc::Rc,
+};
 
+use futures::channel::oneshot;
 use nsh_core::prelude::*;
 
 thread_local! {
@@ -25,5 +31,132 @@ pub fn spawn_app(future: impl Future<Output = ()> + 'static) {
         None => {
             spawn(future);
         }
+    }
+}
+
+/// Automatic foreground services share an admission budget. Manual work and
+/// the visual query lanes do not wait behind a remote refresh or backup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AutomaticTask {
+    Market,
+    Backup,
+    Integration(String),
+    Updates,
+}
+
+impl AutomaticTask {
+    fn maintenance(&self) -> bool {
+        matches!(self, Self::Backup | Self::Updates)
+    }
+}
+
+const AUTOMATIC_LIMIT: usize = 2;
+
+#[derive(Default)]
+struct AutomaticQueue {
+    running: Vec<AutomaticTask>,
+    pending: VecDeque<(AutomaticTask, oneshot::Sender<AutomaticPermit>)>,
+}
+
+#[derive(Clone, Default)]
+struct AutomaticRuntime(Rc<RefCell<AutomaticQueue>>);
+
+pub(crate) struct AutomaticPermit {
+    state: Rc<RefCell<AutomaticQueue>>,
+    task: AutomaticTask,
+}
+
+impl Drop for AutomaticPermit {
+    fn drop(&mut self) {
+        self.state
+            .borrow_mut()
+            .running
+            .retain(|task| task != &self.task);
+        pump_automatic(self.state.clone());
+    }
+}
+
+impl AutomaticQueue {
+    fn contains(&self, task: &AutomaticTask) -> bool {
+        self.running.contains(task) || self.pending.iter().any(|(pending, _)| pending == task)
+    }
+
+    fn next(&mut self) -> Option<(AutomaticTask, oneshot::Sender<AutomaticPermit>)> {
+        self.pending.retain(|(_, sender)| !sender.is_canceled());
+        if self.running.len() >= AUTOMATIC_LIMIT {
+            return None;
+        }
+        // Refreshes win over maintenance, and no two maintenance jobs occupy
+        // both slots. A backup cannot delay a foreground device refresh alone.
+        let refresh = self
+            .pending
+            .iter()
+            .position(|(task, _)| !task.maintenance());
+        let index = match refresh {
+            Some(index) => index,
+            None if self.running.iter().any(AutomaticTask::maintenance) => return None,
+            None => 0,
+        };
+        let (task, sender) = self.pending.remove(index)?;
+        self.running.push(task.clone());
+        Some((task, sender))
+    }
+}
+
+fn pump_automatic(state: Rc<RefCell<AutomaticQueue>>) {
+    loop {
+        let next = state.borrow_mut().next();
+        let Some((task, sender)) = next else {
+            return;
+        };
+        // A dropped waiting future also releases its granted slot, outside
+        // the RefCell borrow. The scheduler never blocks the engine.
+        let _ = sender.send(AutomaticPermit {
+            state: state.clone(),
+            task,
+        });
+    }
+}
+
+/// Coalesce duplicate automatic triggers while a service waits or runs.
+/// Callers recheck their own foreground, freshness and owner revision once
+/// admitted. A cancelled wait has no effect on an admitted service.
+pub(crate) async fn automatic(task: AutomaticTask) -> Option<AutomaticPermit> {
+    let state = global::<AutomaticRuntime>().get_untracked().0;
+    let (sender, receiver) = oneshot::channel();
+    {
+        let mut queue = state.borrow_mut();
+        queue.pending.retain(|(_, sender)| !sender.is_canceled());
+        if queue.contains(&task) {
+            return None;
+        }
+        queue.pending.push_back((task, sender));
+    }
+    pump_automatic(state);
+    receiver.await.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_services_deduplicate_and_reserve_refresh_capacity() {
+        let mut queue = AutomaticQueue::default();
+        let (backup, _backup_wait) = oneshot::channel();
+        queue.pending.push_back((AutomaticTask::Backup, backup));
+        assert!(queue.contains(&AutomaticTask::Backup));
+        let (task, _) = queue.next().unwrap();
+        assert_eq!(task, AutomaticTask::Backup);
+        let (updates, _updates_wait) = oneshot::channel();
+        queue.pending.push_back((AutomaticTask::Updates, updates));
+        assert!(queue.next().is_none());
+        let (market, _market_wait) = oneshot::channel();
+        queue.pending.push_back((AutomaticTask::Market, market));
+        let (task, _) = queue.next().unwrap();
+        assert_eq!(task, AutomaticTask::Market);
+        assert!(queue.next().is_none());
+        queue.running.clear();
+        assert_eq!(queue.next().unwrap().0, AutomaticTask::Updates);
     }
 }

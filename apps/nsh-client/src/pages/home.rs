@@ -146,6 +146,10 @@ pub fn home_page() -> NavPage {
     };
     provide_context(sheets);
     open_shared(sheets);
+    // A tab's content and its light field use the same animated handle. A
+    // switch schedules one transition/timer per tab, not a second set of
+    // frame updates for the backdrop.
+    let fades = Tab::ALL.map(|tab| fade_tab(tab, TAB_FADE_MS));
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::preview::home_opened(sheets.finance);
     nav_page()
@@ -153,8 +157,13 @@ pub fn home_page() -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            crate::ui::surface::viewport_with_field(home_field(sheets))
-                .children(Tab::ALL.map(pane))
+            crate::ui::surface::viewport_with_field(home_field(sheets, fades))
+                .children(
+                    Tab::ALL
+                        .into_iter()
+                        .zip(fades)
+                        .map(|(tab, fade)| pane(tab, fade)),
+                )
                 .child(dock::dock())
                 .child(
                     view()
@@ -380,8 +389,7 @@ fn fade_tab(tab: Tab, duration: f32) -> (Signal<bool>, AnimatedValue) {
 /// visited, retain its component state (including extension-local signals
 /// and the exact scroll offset) while it is warm. Only the active provider
 /// can issue new visual queries; the SDK observes the shared navigation.
-fn pane(tab: Tab) -> impl IntoElement {
-    let (visible, shown) = fade_tab(tab, TAB_FADE_MS);
+fn pane(tab: Tab, (visible, shown): (Signal<bool>, AnimatedValue)) -> impl IntoElement {
     let visited = signal(untracked(|| nav::tab() == tab));
     effect(move || {
         if nav::tab() == tab && !visited.get_untracked() {
@@ -419,10 +427,23 @@ fn field_offset(scroll: f32, height: f32) -> f32 {
     -(scroll.max(0.0) * 0.22).min(height.max(0.0) * 0.06)
 }
 
+// The diffuse field has no sub-point features. Half-point transform steps
+// bound the resampling rate without changing the live glass or its motion.
+fn field_sample_offset(scroll: f32, height: f32) -> f32 {
+    ((field_offset(scroll, height) * 2.0).round() * 0.5).max(-height.max(0.0) * 0.06)
+}
+
 /// Static radial canvases are composited rather than repainted during motion.
 /// The overhang keeps all four edges behind the viewport even on long lists.
-fn home_field(sheets: Sheets) -> impl IntoElement {
+fn home_field(sheets: Sheets, fades: [(Signal<bool>, AnimatedValue); 4]) -> impl IntoElement {
     let height = signal(0.0_f32);
+    let field_y = computed(move || {
+        if reduce_motion() {
+            0.0
+        } else {
+            field_sample_offset(dock::scroll_offset(nav::tab()), height.get())
+        }
+    });
     // A 48-second drift moves at most 0.27 pt between these quarter-second
     // samples. That is imperceptible on the broad radial light, and avoids
     // invalidating Android's backdrop layers at display refresh while idle.
@@ -464,37 +485,47 @@ fn home_field(sheets: Sheets) -> impl IntoElement {
                 .bottom(relative(-0.08))
                 .left(relative(-0.04))
                 .right(relative(-0.04))
-                .translate_y(move || {
-                    px(if reduce_motion() {
-                        0.0
-                    } else {
-                        field_offset(dock::scroll_offset(nav::tab()), height.get())
-                    })
-                })
+                .translate_y(move || px(field_y.get()))
                 .child(
                     view()
                         .absolute()
                         .inset_0()
                         .translate_x(move || px(6.0 * drift()))
                         .translate_y(move || px(8.0 * drift()))
-                        .children(Tab::ALL.into_iter().map(|tab| {
-                            let (visible, shown) = fade_tab(tab, TAB_FADE_MS);
-                            crate::ui::surface::light_field_for(tab)
-                                .bind_opacity(&shown)
-                                .style_when(move || !visible.get(), |s| s.hidden())
-                        })),
+                        .children(Tab::ALL.into_iter().zip(fades).map(
+                            |(tab, (visible, shown))| {
+                                crate::ui::surface::light_field_for(tab)
+                                    .bind_opacity(&shown)
+                                    .style_when(move || !visible.get(), |s| s.hidden())
+                            },
+                        )),
                 ),
         )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::field_offset;
+    use super::{field_offset, field_sample_offset};
     #[test]
     fn parallax_is_proportional_and_stays_inside_the_overhang() {
         assert_eq!(field_offset(-40.0, 640.0), 0.0);
         assert_eq!(field_offset(100.0, 640.0), -22.0);
         assert!((field_offset(1600.0, 640.0) + 38.4).abs() < 0.001);
         assert_eq!(field_offset(1600.0, 0.0), 0.0);
+    }
+    #[test]
+    fn diffuse_field_samples_only_visible_changes_and_never_exceeds_overhang() {
+        assert_eq!(
+            field_sample_offset(100.0, 640.0),
+            field_sample_offset(100.5, 640.0)
+        );
+        assert_eq!(
+            field_sample_offset(1000.0, 640.0),
+            field_sample_offset(1600.0, 640.0)
+        );
+        for scroll in 0..400 {
+            let y = scroll as f32;
+            assert!((field_sample_offset(y, 640.0) - field_offset(y, 640.0)).abs() <= 0.251);
+        }
     }
 }

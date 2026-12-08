@@ -1,6 +1,9 @@
 //! Signed app-bundled defaults follow app releases without replacing
 //! owner-installed revisions or expanding their authority.
-use navi_extensions::{Package, examples};
+use crate::data::extensions::registry_snapshot;
+use navi_extensions::Package;
+#[cfg(test)]
+use navi_extensions::examples;
 use rusqlite::{Connection, OptionalExtension, params};
 
 fn bundled(id: &str) -> bool {
@@ -35,8 +38,8 @@ pub(super) fn validate(connection: &Connection) -> rusqlite::Result<()> {
 
 pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
     let tx = connection.unchecked_transaction()?;
-    for bytes in examples::BUILT_INS {
-        let next = Package::parse(bytes).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    for bundle in registry_snapshot::bundled().map_err(|_| rusqlite::Error::InvalidQuery)? {
+        let next = &bundle.package;
         let id = &next.manifest.id;
         let active = tx
             .query_row("SELECT body FROM ext_packages WHERE ext=?1", [id], |row| {
@@ -58,7 +61,7 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
                 |row| row.get::<_, bool>(0),
             )?
         {
-            let body = next.encode().map_err(|_| rusqlite::Error::InvalidQuery)?;
+            let body = &bundle.body;
             tx.execute("INSERT INTO ext_packages VALUES(?1,?2)", params![id, body])?;
             tx.execute(
                 "INSERT INTO ext_bundled VALUES(?1,?2)",
@@ -81,7 +84,7 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
         let (Some(Some(body)), Some(root)) = (active, root) else {
             continue;
         };
-        let Ok(current) = Package::parse_revision(body.as_bytes(), id, None) else {
+        let Ok(current) = registry_snapshot::decode(&body, id) else {
             continue;
         };
         if current.root() != root {
@@ -107,7 +110,7 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
             .optional()?;
         if archived
             .as_ref()
-            .is_some_and(|body| Package::decode(body).ok().as_ref() != Some(&next))
+            .is_some_and(|body| registry_snapshot::decode(body, id).ok().as_ref() != Some(next))
         {
             continue;
         }
@@ -124,7 +127,7 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
             "DELETE FROM ext_versions WHERE ext=?1 AND version=?2",
             params![id, next.manifest.version],
         )?;
-        let body = next.encode().map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let body = &bundle.body;
         tx.execute(
             "UPDATE ext_packages SET body=?2 WHERE ext=?1",
             params![id, body],

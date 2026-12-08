@@ -401,7 +401,23 @@ fn launch(
         e.error = None;
         e.progress = None;
     });
+    let automatic = task == "foreground";
     tasks::spawn_app(async move {
+        let _permit = if automatic {
+            let Some(permit) =
+                tasks::automatic(tasks::AutomaticTask::Integration(ticket.clone())).await
+            else {
+                cancel_ticket(&ticket);
+                return;
+            };
+            if !jobs().borrow().get(&ticket).is_some_and(valid_job) {
+                cancel_ticket(&ticket);
+                return;
+            }
+            Some(permit)
+        } else {
+            None
+        };
         let call = native_pages::call_handler(
             &package,
             "integrationTask",

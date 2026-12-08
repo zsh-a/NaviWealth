@@ -1117,6 +1117,24 @@ for pre-restore safety snapshots and observes both device and trading dates
 for quote freshness. The unpublished 0.31.11 tag omitted the refreshed
 versioned mixed-app fixture; 0.31.12 includes it.
 
+#### Runtime contention and large-history indexes (2026-12-08)
+
+The shared runtime now reserves query capacity for active interaction and
+signals cancellation when the last consumer detaches. Foreground automatic
+services share a separate two-slot admission queue. Verified extension metadata
+and grouped repository loading reduce work at startup and in Settings. Record
+queries reuse revision-bound date/ID indexes; nutrition and measurement evidence
+are maintained by affected day. Today and Review project immutable snapshots on
+workers and finance Review calculations are independent of wearable progress.
+Native tab and ambient field fades share one animation per tab; live glass
+remains enabled. The [runtime contract](../architecture/data-runtime.md) defines
+these budgets and invalidation boundaries. The 50,000-record fixture checks
+exact pagination, range summaries and index reuse; 20,000 meals exercise the
+nutrition day index. Finance verifies cancellation without partial historical
+valuations. On the Android development host, both themes passed dock drag,
+tab and Conversation navigation, scroll clearance and expanded/compact states.
+Physical-device latency and frame pacing remain open acceptance items.
+
 #### Compact native visual composition (2026-12-07)
 
 The 0.31.14 candidate returns the Today, Records, Assets and Review providers

@@ -1,8 +1,8 @@
 //! Owner-approved reads between two extension namespaces. The declaration
 //! and exact pair decision are stored together; storage is never shared.
 use super::{
-    Activity, activity_changed, append_audit, clear, events, forget_inputs, get, installed,
-    publications, revise, with_db,
+    activity_changed, append_audit, clear, events, forget_inputs, get, installed, publications,
+    revise, with_db,
 };
 use crate::{data::clock, domain::meal::Day};
 use navi_extensions::{
@@ -46,7 +46,7 @@ pub(super) fn decisions_in(
         .collect()
 }
 pub(super) fn decisions(manifest: &Manifest) -> Vec<(Dependency, bool)> {
-    global::<Activity>().get();
+    super::activity_changed_dependency();
     with_db(|c| decisions_in(c, manifest)).unwrap_or_else(|_| {
         manifest
             .dependencies
@@ -232,9 +232,9 @@ fn collect(
                 // not the provider's event history. The exact selected event
                 // travels separately through RecordInput with its pair grant.
                 let all = if scope.is_nonfinance_record() {
-                    Vec::new()
+                    None
                 } else {
-                    events::events()
+                    Some(events::visible_snapshot())
                 };
                 dep.record_kinds
                     .iter()
@@ -242,6 +242,7 @@ fn collect(
                         let kind = kinds.iter().find(|kind| &kind.kind.id == id)?.kind.clone();
                         let rows = all
                             .iter()
+                            .flat_map(|snapshot| snapshot.iter())
                             .filter(|event| {
                                 event.extension_id == dep.provider
                                     && &event.kind_id == id
@@ -256,6 +257,7 @@ fn collect(
                                 at_ms: event.at_ms,
                                 value: event.value,
                             })
+                            .take(4097)
                             .collect::<Vec<_>>();
                         if rows.len() > 4096 {
                             return None;

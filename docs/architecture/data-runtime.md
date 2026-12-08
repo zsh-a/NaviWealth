@@ -16,6 +16,13 @@ read transaction per operation. Only the committed result reaches an
 application signal. In-memory headless tests use their isolated connection.
 
 The initial screen shows loading until its authoritative stores are ready.
+Independent repository reads run in groups of at most three, with capture
+published before conversation draft migration. Built-in archives are decoded
+once per process. Installed archive verification, grant/state reads and the
+version metadata index are prepared before publishing the extension registry.
+Settings and Store status use the committed metadata index, including recovery
+readiness; installing, rolling back, uninstalling and restoring update it only
+after their transaction succeeds.
 Catalog installation and compression remain inside that initialization
 because they can mutate the catalog. The primary connection belongs to the
 application thread for short, explicit atomic confirmation transactions and
@@ -31,6 +38,10 @@ ledger. An imported batch publishes the committed entries and accounts. The
 application batches related signals so a cross-domain transaction is observed
 as one logical change. Full validation and rebuilding mirrors are reserved for
 opening or restoring an authoritative snapshot and exceptional reloads.
+Nutrition totals are indexed by civil day and recomputed only for affected
+days; measured weight/body evidence is validated in bulk when loading and
+refreshed by committed date on mutation. Read-only health projections take
+immutable source snapshots instead of reading evidence from SQLite per point.
 
 ## Query runtime
 
@@ -41,14 +52,18 @@ Query-specific resource subscriptions do not observe unrelated package grants.
 Health queries use only their declared series' source masks and project the
 exact authorized date interval inside the shared queue. Equivalent health
 series share results across packages after independent permission validation.
-Wearable observation changes and integration connection/coverage/progress
-changes use separate memo revisions; a sync status update does not refresh a
-trend. Integration status queries retain their own package cache identity.
+Wearable observation data, connection/coverage and transient sync status
+use separate memo revisions. Progress does not invalidate a historical trend or
+Review summary; changes to the body weight goal do not invalidate finance or
+unrelated health projections. Integration status queries retain their own package cache identity.
 Audit-only activity is separate from extension data revisions, so a successful
 read-only service call cannot invalidate its own result.
 
 `data/extensions/query_runtime.rs` owns the shared query queue. It allows
-three running jobs and up to 64 pending distinct jobs. Equal authorized
+three running jobs and up to 64 pending distinct jobs. Interactive requests
+outrank visible-page and background requests; at most two running jobs may
+be non-interactive and at most one may be background. This reserves capacity
+for interaction without serializing all queries. Equal authorized
 projections of the same query, scope and source revision share computation;
 private and service requests additionally retain their owner identity. Each
 caller is independently validated on entry and again before result delivery.
@@ -57,9 +72,20 @@ portfolio and historical valuation models retain only their latest immutable
 snapshot/view, so bounded pagination does not repeatedly calculate the same
 valuation. Imperative native reads bypass the result cache so explicit stale
 selection checks see the current data. Native consumers can cancel individual
-tickets, removing their queued work or detaching from shared running work. A running worker retains
-its permit until completion; its obsolete result cannot overwrite a newer
-source revision or a cancelled consumer.
+tickets, removing their queued work or detaching from shared running work.
+When no consumer remains, cancellation is signaled to the running job. A
+running worker retains its permit until completion; a canceled job neither
+accepts new waiters nor warms the result cache. Record index construction,
+range projection and serialization check cancellation cooperatively; historical
+portfolio valuation stops at observation and date checkpoints. Queue
+wait and execution durations are available in debug logs without payloads.
+
+Record browsing indexes each authorized record kind by immutable source
+identity, date/time and stable ID. A merged index supports normalized search,
+binary date ranges, nearest-day navigation, exact counts, page slices and
+lazy daily totals. Source replacement invalidates obsolete derived indexes.
+Today, spending and health/Review projections use worker computation; review
+finance totals are cached independently of health, event and reading changes.
 
 The shared SDK resource distinguishes an exact requested result (`data`)
 from the displayed result (`display`). By default a new request detaches
@@ -90,6 +116,17 @@ Holding detail, estimated history, saved net worth, valuation maintenance
 and Review use the same presentation lifecycle for asynchronous variants.
 Live glass remains active.
 
+## Automatic foreground services
+
+`data/tasks.rs` provides a separate admission queue for automatic quote/rate
+refreshes, extension foreground integrations, scheduled backup and update
+checks. At most two services run simultaneously, including at most one
+maintenance task (backup or updates). Refresh work takes precedence and
+waiting duplicate launches coalesce; each service revalidates its own current
+state before execution. Manual operations keep their own path and authority.
+Historical price requests keep their existing interactive priority and pacing.
+The visual query queue is independent of network service admission.
+
 ## Durable conversation
 
 `assistant_store` uses schema 56 normalized tables: session headers,
@@ -119,7 +156,9 @@ Visited pages retain scroll, controls and local signals; inactive query and
 media resources stop requesting new work. This avoids rebuilding the view
 tree to recover an owner's unsent input or period selection. The common
 glass viewport continues to provide live sampling, separately from the
-data and media runtime.
+data and media runtime. Each tab shares one fade with its ambient field;
+background parallax samples use half-point increments to avoid redundant
+native transforms of the diffuse field.
 
 ## Verification
 

@@ -481,6 +481,23 @@ impl Book {
         first: Date,
         last: Date,
     ) -> Vec<(Date, Result<ValuedOverview, Error>)> {
+        self.valuation_range_until(entries, rates, first, last, || false)
+            .expect("uninterrupted valuation")
+    }
+
+    /// An abandoned historical projection yields no partial series. The caller
+    /// supplies cancellation independently of any UI or async runtime.
+    pub fn valuation_range_until(
+        &self,
+        entries: &[Transaction],
+        rates: &[crate::currency::FxRate],
+        first: Date,
+        last: Date,
+        cancelled: impl Fn() -> bool,
+    ) -> Option<Vec<(Date, Result<ValuedOverview, Error>)>> {
+        if cancelled() {
+            return None;
+        }
         let Some(start) = entries
             .iter()
             .map(|entry| entry.at.date())
@@ -488,7 +505,7 @@ impl Book {
             .map(|day| day.max(first))
             .filter(|day| *day <= last)
         else {
-            return vec![];
+            return Some(vec![]);
         };
         let mut balances = crate::journal::BalanceTotals::default();
         #[derive(Default)]
@@ -499,6 +516,9 @@ impl Book {
         }
         let mut changes = BTreeMap::<Date, Changes>::new();
         for entry in entries {
+            if cancelled() {
+                return None;
+            }
             let day = entry.at.date();
             if day < start {
                 balances.add(entry);
@@ -507,12 +527,18 @@ impl Book {
             }
         }
         for trade in &self.trades {
+            if cancelled() {
+                return None;
+            }
             let day = trade.at.date();
             if (start..=last).contains(&day) {
                 changes.entry(day).or_default();
             }
         }
         for quote in self.quotes.iter().filter(|q| q.day <= last) {
+            if cancelled() {
+                return None;
+            }
             changes
                 .entry(quote.day.max(start))
                 .or_default()
@@ -520,6 +546,9 @@ impl Book {
                 .push(quote);
         }
         for rate in rates.iter().filter(|r| r.day <= last && r.rate > 0) {
+            if cancelled() {
+                return None;
+            }
             changes
                 .entry(rate.day.max(start))
                 .or_default()
@@ -538,6 +567,9 @@ impl Book {
         std::iter::successors(Some(start), |day| day.tomorrow().ok())
             .take_while(|day| *day <= last)
             .map(|day| {
+                if cancelled() {
+                    return None;
+                }
                 if let Some(changes) = changes.remove(&day) {
                     for entry in changes.entries {
                         balances.add(entry);
@@ -558,7 +590,7 @@ impl Book {
                         .value_balances(balances.balances(), day, &fx, &marks)
                         .inspect(|value| previous = Some(value.clone())),
                 };
-                (day, value)
+                Some((day, value))
             })
             .collect()
     }

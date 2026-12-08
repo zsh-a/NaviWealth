@@ -2,6 +2,7 @@
 //! same domain valuation as Assets; pagination affects only the displayed rows.
 use std::{collections::BTreeMap, sync::Arc};
 
+use super::super::query_runtime::Cancellation;
 use crate::{
     data::{
         clock, finance,
@@ -651,18 +652,23 @@ pub(super) fn history(from: &str, to: &str) -> Result<PortfolioHistoryResult, St
     let last = to
         .parse::<Date>()
         .map_err(|_| "invalid portfolio history end")?;
-    Ok(estimated_history(
+    estimated_history(
         &finance::holdings_snapshot(),
         &finance::transactions_snapshot(),
         &finance::rates_snapshot(),
         first,
         last,
-    ))
+        &Cancellation::default(),
+    )
 }
 
 /// Native TSX can keep the current chart mounted while a newly selected
 /// date window is valued on the runtime's blocking worker.
-pub(super) async fn native_history(from: &str, to: &str) -> Result<PortfolioHistoryResult, String> {
+pub(super) async fn native_history(
+    from: &str,
+    to: &str,
+    cancellation: Cancellation,
+) -> Result<PortfolioHistoryResult, String> {
     let first = from
         .parse::<Date>()
         .map_err(|_| "invalid portfolio history start")?;
@@ -672,9 +678,11 @@ pub(super) async fn native_history(from: &str, to: &str) -> Result<PortfolioHist
     let book = finance::holdings_snapshot();
     let entries = finance::transactions_snapshot();
     let rates = finance::rates_snapshot();
-    nsh_core::prelude::blocking(move || estimated_history(&book, &entries, &rates, first, last))
-        .await
-        .map_err(|error| error.to_string())
+    nsh_core::prelude::blocking(move || {
+        estimated_history(&book, &entries, &rates, first, last, &cancellation)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Domain history starts at the first journal entry. Fill preceding dates
@@ -686,9 +694,11 @@ fn estimated_history(
     rates: &[FxRate],
     from: Date,
     to: Date,
-) -> PortfolioHistoryResult {
+    cancellation: &Cancellation,
+) -> Result<PortfolioHistoryResult, String> {
     let mut values = book
-        .valuation_range(entries, rates, from, to)
+        .valuation_range_until(entries, rates, from, to, || cancellation.is_cancelled())
+        .ok_or("query cancelled")?
         .into_iter()
         .peekable();
     let points = std::iter::successors(Some(from), |day| day.tomorrow().ok())
@@ -716,13 +726,14 @@ fn estimated_history(
             }
         })
         .collect();
-    PortfolioHistoryResult {
+    cancellation.check()?;
+    Ok(PortfolioHistoryResult {
         from: from.to_string(),
         to: to.to_string(),
         currency: "CNY".into(),
         basis: "estimated".into(),
         points,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -1104,7 +1115,15 @@ mod tests {
             rate: 7_000_000,
             source: "manual".into(),
         }];
-        let history = estimated_history(&Book::default(), &entries, &rates, from, to);
+        let history = estimated_history(
+            &Book::default(),
+            &entries,
+            &rates,
+            from,
+            to,
+            &Cancellation::default(),
+        )
+        .unwrap();
         history.check().unwrap();
         assert_eq!(history.points.len(), 4);
         assert_eq!(history.points[0].status, "unavailable");
@@ -1116,7 +1135,15 @@ mod tests {
         assert_eq!(history.points[2].missing_currencies, ["USD"]);
         assert_eq!(history.points[3].status, "complete");
         assert_eq!(history.points[3].net_minor.as_deref(), Some("24000"));
-        let empty = estimated_history(&Book::default(), &[], &[], from, to);
+        let empty = estimated_history(
+            &Book::default(),
+            &[],
+            &[],
+            from,
+            to,
+            &Cancellation::default(),
+        )
+        .unwrap();
         assert!(
             empty
                 .points

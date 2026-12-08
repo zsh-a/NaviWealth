@@ -104,6 +104,16 @@ pub fn check(force: bool) {
     }
     state().update(|s| s.status = Check::Running);
     tasks::spawn_app(async move {
+        let _permit = if force {
+            None
+        } else {
+            let permit = tasks::automatic(tasks::AutomaticTask::Updates).await;
+            if permit.is_none() || lifecycle() != nsh_core::platform::Lifecycle::Active {
+                state().update(|s| s.status = Check::Idle);
+                return;
+            }
+            permit
+        };
         let result = async {
             let value = checker.call_async(()).await?;
             let release = serde_json::from_value::<Option<Release>>(value)

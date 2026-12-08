@@ -14,19 +14,21 @@ pub use meal_labels::{meal_title, slot_name};
 pub use wearable::wearable_sheet;
 pub use weight::weight_editor;
 
-use crate::{data::finance, domain::meal::Day, i18n::s};
+use crate::{domain::meal::Day, i18n::s};
 
 pub(crate) fn first_use() -> bool {
     !super::records::has_records() && !crate::data::wearable::connected()
 }
 
 /// Complete native-currency spending, including observed net-zero categories.
-pub(crate) fn today_spending(day: Day) -> Vec<(i128, navi_finance::currency::Currency)> {
+pub(crate) fn today_spending(
+    entries: &[navi_finance::journal::Transaction],
+    day: Day,
+) -> Vec<(i128, navi_finance::currency::Currency)> {
     use navi_finance::{
         currency::Currency,
         review::{FlowKind, flow_in},
     };
-    let entries = finance::transactions_snapshot();
     let start = entries.partition_point(|entry| entry.at.date() < day.0);
     let end = entries.partition_point(|entry| entry.at.date() <= day.0);
     let entries = &entries[start..end];
@@ -74,14 +76,7 @@ fn last_week(day: crate::domain::meal::Day) -> Vec<crate::domain::meal::Day> {
 
 /// The last completed locale week is ready for its first native reading.
 /// This is a read-only status check (never starts a model or warms the cache).
-pub(crate) fn review_ready(day: crate::domain::meal::Day, account_ready: bool) -> bool {
-    if !account_ready {
-        return false;
-    }
+pub(crate) fn review_key(day: Day) -> String {
     let days = last_week(day);
-    let key = super::review_reading::key(crate::domain::review::Period::Week, &days);
-    matches!(
-        crate::data::review_reading::peek_status(&key),
-        crate::data::review_reading::Status::Idle
-    )
+    super::review_reading::key(crate::domain::review::Period::Week, &days)
 }

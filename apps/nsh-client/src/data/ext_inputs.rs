@@ -10,7 +10,7 @@ use super::{clock, extensions, finance};
 
 mod health;
 use crate::domain::meal::Day;
-pub(super) use health::{garmin_day, series_in_range};
+pub(super) use health::{HealthProjection, garmin_day};
 
 /// Exact bounded owner-event projection, shared by native subscriptions and
 /// handler snapshots. No other package's event namespace enters the result.

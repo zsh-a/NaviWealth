@@ -1,9 +1,10 @@
 //! Reviewed package revisions. The current body and its archived siblings are
 //! switched atomically; data and permission decisions are not version snapshots.
 
+use super::registry_snapshot::{self, Index, RevisionIndex};
 use super::{
-    Activity, Extension, activity_changed, append_audit, clear, events, forget_inputs, get, pairs,
-    registry, revise, revision, with_db,
+    Extension, activity_changed, append_audit, clear, events, forget_inputs, get, pairs, registry,
+    revise, revision, with_db,
 };
 use crate::data::clock;
 use navi_extensions::{Dependency, Manifest, Package, Permission, examples};
@@ -286,8 +287,17 @@ pub struct VersionInfo {
     pub version: String,
     pub archived_at_ms: Option<i64>,
 }
+pub(super) fn publish_index(index: Index) {
+    global::<Index>().set(index);
+}
+
+pub(super) fn replace_index(id: &str, revision: RevisionIndex) {
+    global::<Index>().update(|index| {
+        index.0.insert(id.to_owned(), revision);
+    });
+}
+
 pub fn history(id: &str) -> Vec<VersionInfo> {
-    global::<Activity>().with(|_| ());
     let mut versions = get(id)
         .map(|ext| {
             vec![VersionInfo {
@@ -296,12 +306,11 @@ pub fn history(id: &str) -> Vec<VersionInfo> {
             }]
         })
         .unwrap_or_default();
-    let archived = with_db(|c| {
-        let mut q = c.prepare("SELECT version,archived_at_ms FROM ext_versions WHERE ext=?1 ORDER BY archived_at_ms DESC,version")?;
-        q.query_map([id], |r| Ok(VersionInfo { version:r.get(0)?, archived_at_ms:Some(r.get(1)?) }))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-    }).unwrap_or_default();
-    versions.extend(archived);
+    global::<Index>().with(|index| {
+        if let Some(entry) = index.0.get(id) {
+            versions.extend(entry.history.iter().cloned());
+        }
+    });
     versions
 }
 fn archived(id: &str, version: &str) -> Result<Option<Package>, String> {
@@ -397,98 +406,73 @@ pub async fn prepare_rollback(id: &str, version: &str) -> Result<Prepared, Strin
     review(package, true).await
 }
 
-fn bundled_candidate(id: &str) -> Option<Package> {
+fn bundle(id: &str) -> Option<&'static registry_snapshot::Bundle> {
+    registry_snapshot::bundled()
+        .ok()?
+        .iter()
+        .find(|bundle| bundle.package.manifest.id == id)
+}
+
+fn bundled_candidate(id: &str) -> Option<&'static Package> {
     let current = get(id)?;
-    let package = examples::BUILT_INS
-        .into_iter()
-        .map(|bytes| Package::parse(bytes).expect("built-in package"))
-        .find(|p| p.manifest.id == id)?;
+    let package = &bundle(id)?.package;
     let installed = semver::Version::parse(&current.manifest().version).ok()?;
     let offered = semver::Version::parse(&package.manifest.version).ok()?;
-    if offered <= installed || archived(id, &package.manifest.version).ok()?.is_some() {
+    if offered <= installed
+        || global::<Index>().with(|index| {
+            index.0.get(id).is_some_and(|entry| {
+                entry
+                    .history
+                    .iter()
+                    .any(|rev| rev.version == package.manifest.version)
+            })
+        })
+    {
         return None;
     }
     Some(package)
 }
 pub fn bundled_update(id: &str) -> Option<String> {
-    global::<Activity>().with(|_| ());
-    bundled_candidate(id).map(|p| p.manifest.version)
+    bundled_candidate(id).map(|p| p.manifest.version.clone())
 }
-/// Incompatible packages and removed core providers stay visible in
-/// management. Core IDs have an offline replacement; optional IDs can use
-/// the Store or a local file.
+
+/// Recovery inventory is classified on startup and reviewed mutations, never
+/// by reading signed bodies in a Settings render.
+pub(super) fn recoverable_count() -> usize {
+    global::<Index>().with(|index| index.0.values().filter(|entry| entry.recoverable).count())
+}
+
 pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
-    global::<Activity>().with(|_| ());
-    // A valid active package has already passed identity and manifest checks
-    // when the registry loaded or committed it. Opening Settings must not
-    // re-read or deserialize every compiled module just to count problems.
-    let installed = super::installed();
-    let ids = with_db(|c| {
-        let mut ids = std::collections::BTreeSet::new();
-        let mut q = c.prepare("SELECT ext, body IS NOT NULL FROM ext_packages")?;
-        let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?;
-        for row in rows {
-            let (id, active) = row?;
-            if active && !installed.iter().any(|ext| ext.manifest().id == id)
-                || !active && is_bundled(&id)
-            {
-                ids.insert(id);
-            }
-        }
-        // Only inactive archived revisions still need to be classified;
-        // the normal registry has no copy of their bodies.
-        let mut q = c.prepare(
-            "SELECT ext,body,version FROM ext_versions AS archived
-             WHERE NOT EXISTS (SELECT 1 FROM ext_packages AS active WHERE active.ext=archived.ext AND active.body IS NOT NULL)"
-        )?;
-        let rows = q.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
-        })?;
-        for row in rows {
-            let (id, body, version) = row?;
-            if !ids.contains(&id) && Package::parse_revision(body.as_bytes(), &id, Some(&version)).is_err() {
-                ids.insert(id);
-            }
-        }
-        Ok(ids)
-    }).unwrap_or_default();
-    // The usual incompatible optional package needs no bundled module parse.
-    let bundled = if ids.iter().any(|id| is_bundled(id)) {
-        examples::BUILT_INS
-            .into_iter()
-            .map(|bytes| Package::parse(bytes).expect("built-in package").manifest)
-            .map(|m| (m.id, m.name))
-            .collect::<std::collections::HashMap<_, _>>()
-    } else {
-        std::collections::HashMap::new()
-    };
-    ids.into_iter()
-        .map(|id| {
-            let name = bundled.get(&id).cloned();
-            (id, name)
-        })
-        .collect()
+    global::<Index>().with(|index| {
+        index
+            .0
+            .iter()
+            .filter(|(_, entry)| entry.recoverable)
+            .map(|(id, _)| {
+                (
+                    id.clone(),
+                    bundle(id).map(|bundle| bundle.package.manifest.name.clone()),
+                )
+            })
+            .collect()
+    })
 }
-fn is_bundled(id: &str) -> bool {
-    super::providers::is_core_package(id)
-}
+
 pub async fn prepare_bundled_recovery(id: &str) -> Result<Prepared, String> {
-    if !recoverable_packages()
-        .iter()
-        .any(|(candidate, name)| candidate == id && name.is_some())
-    {
+    if !global::<Index>().with(|index| index.0.get(id).is_some_and(|entry| entry.recoverable)) {
         return Err("No recoverable built-in package".into());
     }
-    let package = examples::BUILT_INS
-        .into_iter()
-        .map(|bytes| Package::parse(bytes).expect("built-in package"))
-        .find(|p| p.manifest.id == id)
-        .ok_or("Built-in package unavailable")?;
+    let package = bundle(id)
+        .ok_or("Built-in package unavailable")?
+        .package
+        .clone();
     review(package, false).await
 }
 
 pub async fn prepare_bundled(id: &str) -> Result<Prepared, String> {
-    let package = bundled_candidate(id).ok_or("No newer built-in version")?;
+    let package = bundled_candidate(id)
+        .ok_or("No newer built-in version")?
+        .clone();
     review(package, false).await
 }
 
@@ -602,7 +586,7 @@ pub async fn commit_with_pairs<T>(
     let enabled = prepared.previous.as_ref().is_none_or(|old| old.enabled);
     let body = package.encode()?;
     // Do not publish the package until the durable transaction commits.
-    let written = super::db::with(|c| -> rusqlite::Result<T> {
+    let written = super::db::with(|c| -> rusqlite::Result<(T, RevisionIndex)> {
         let tx = c.unchecked_transaction()?;
         if prepared.mode == ReviewMode::Install && incompatible_revisions(&tx, &id)? != prepared.recovery {
             return Err(rusqlite::Error::InvalidQuery);
@@ -714,10 +698,11 @@ pub async fn commit_with_pairs<T>(
             },
         )?;
         let completion = finish(&tx)?;
+        let metadata = registry_snapshot::after_change(&tx, &id, true)?;
         tx.commit()?;
-        Ok(completion)
+        Ok((completion, metadata))
     }).ok_or("database unavailable")?;
-    let completion = written.map_err(|error| match error {
+    let (completion, metadata) = written.map_err(|error| match error {
         rusqlite::Error::InvalidQuery => "Extension changed; review again".into(),
         other => other.to_string(),
     })?;
@@ -731,12 +716,15 @@ pub async fn commit_with_pairs<T>(
 
         granted,
     };
-    registry().update(|r| {
-        if let Some(ext) = r.0.iter_mut().find(|ext| ext.manifest().id == id) {
-            *ext = next;
-        } else {
-            r.0.push(next);
-        }
+    batch(|| {
+        replace_index(&id, metadata);
+        registry().update(|r| {
+            if let Some(ext) = r.0.iter_mut().find(|ext| ext.manifest().id == id) {
+                *ext = next;
+            } else {
+                r.0.push(next);
+            }
+        });
     });
     events::invalidate_namespace(&id);
     activity_changed();

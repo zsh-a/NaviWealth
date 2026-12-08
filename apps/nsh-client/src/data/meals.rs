@@ -4,7 +4,7 @@
 //! and [`restore`]; each change is written to its row before returning.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -25,7 +25,56 @@ use crate::domain::{
 const LEGACY_KEY: &str = "meals.v1";
 
 #[derive(Clone, Default, PartialEq)]
-struct Meals(Arc<Vec<Meal>>);
+struct Meals(Arc<Vec<Meal>>, Arc<BTreeMap<Day, DaySummary>>);
+
+impl Meals {
+    fn from_rows(rows: Vec<Meal>) -> Self {
+        let mut summaries = BTreeMap::<Day, DaySummary>::new();
+        for meal in &rows {
+            let day = summaries.entry(meal.day).or_default();
+            day.total += meal.total();
+            day.meals += 1;
+        }
+        Self(rows.into(), summaries.into())
+    }
+
+    fn refresh_day(&mut self, day: Day) {
+        let summary = summarize(self.0.iter(), day);
+        let summaries = Arc::make_mut(&mut self.1);
+        if summary.meals == 0 {
+            summaries.remove(&day);
+        } else {
+            summaries.insert(day, summary);
+        }
+    }
+
+    fn reflect(&mut self, meal: Meal) {
+        let day = meal.day;
+        let rows = Arc::make_mut(&mut self.0);
+        let old_day = match rows.iter_mut().find(|kept| kept.id == meal.id) {
+            Some(kept) => {
+                let old = kept.day;
+                *kept = meal;
+                old
+            }
+            None => {
+                rows.push(meal);
+                day
+            }
+        };
+        self.refresh_day(day);
+        if old_day != day {
+            self.refresh_day(old_day);
+        }
+    }
+
+    fn forget(&mut self, id: &str) {
+        if let Some(index) = self.0.iter().position(|meal| meal.id == id) {
+            let old = Arc::make_mut(&mut self.0).remove(index);
+            self.refresh_day(old.day);
+        }
+    }
+}
 
 fn meals() -> Signal<Meals> {
     global::<Meals>()
@@ -43,7 +92,7 @@ pub fn load() -> Result<(), String> {
         store::meals(connection).map_err(|error| error.to_string())
     })
     .ok_or("the database is not open")??;
-    meals().set(Meals(list.into()));
+    meals().set(Meals::from_rows(list));
     Ok(())
 }
 
@@ -51,8 +100,13 @@ pub fn load() -> Result<(), String> {
 /// records are decoded on the storage reader.
 pub(crate) async fn load_async() -> Result<(), String> {
     db::with(move_legacy).ok_or("the database is not open")??;
-    let rows = db::read(|c| store::meals(c).map_err(|e| e.to_string())).await?;
-    meals().set(Meals(rows.into()));
+    let state = db::read(|c| {
+        store::meals(c)
+            .map(Meals::from_rows)
+            .map_err(|e| e.to_string())
+    })
+    .await?;
+    meals().set(state);
     Ok(())
 }
 
@@ -80,17 +134,11 @@ fn move_legacy(connection: &Connection) -> Result<(), String> {
 /// Publish only a committed meal. Cross-domain confirmation uses this after
 /// its host-owned transaction succeeds.
 pub(super) fn reflect(meal: Meal) {
-    meals().update(|meals| {
-        let rows = Arc::make_mut(&mut meals.0);
-        match rows.iter_mut().find(|kept| kept.id == meal.id) {
-            Some(kept) => *kept = meal,
-            None => rows.push(meal),
-        }
-    });
+    meals().update(|rows| rows.reflect(meal));
 }
 
 pub(super) fn forget(id: &str) {
-    meals().update(|meals| Arc::make_mut(&mut meals.0).retain(|meal| meal.id != id));
+    meals().update(|rows| rows.forget(id));
 }
 
 /// `day`'s meals in the order they were logged (tracked).
@@ -100,33 +148,33 @@ pub fn on(day: Day) -> Vec<Meal> {
 
 /// What `day`'s meals add up to (tracked).
 pub fn summary(day: Day) -> DaySummary {
-    meals().with(|meals| summarize(meals.0.as_ref(), day))
+    meals().with(|meals| meals.1.get(&day).copied().unwrap_or_default())
 }
 
-/// Civil record marks only; no foods or nutrient totals are needed by the picker.
+pub(crate) fn has_any_data() -> bool {
+    meals().with(|meals| !meals.0.is_empty())
+}
+
+/// Civil day marks come from the same committed daily index.
 pub(crate) fn record_days(from: Day, to: Day) -> impl Iterator<Item = Day> {
-    meals()
-        .with(|m| {
-            m.0.iter()
-                .map(|meal| meal.day)
-                .filter(|&day| (from..=to).contains(&day))
-                .collect::<std::collections::BTreeSet<_>>()
-        })
-        .into_iter()
+    let rows = summaries_between(from, to);
+    rows.into_iter().map(|(day, _)| day)
 }
 
-/// Only days with kept meals, summarized without cloning food or photo
-/// records. The shared domain calculation still owns nutrient totals.
-#[cfg(feature = "extensions")]
+/// The compact daily index is published together with the committed meals.
+pub(super) fn summaries_snapshot() -> Arc<BTreeMap<Day, DaySummary>> {
+    meals().with(|meals| meals.1.clone())
+}
+
 pub(super) fn summaries_between(from: Day, to: Day) -> Vec<(Day, DaySummary)> {
-    use std::collections::BTreeMap;
-    meals().with(|m| {
-        let mut days = BTreeMap::<Day, Vec<&Meal>>::new();
-        for meal in m.0.iter().filter(|m| m.day >= from && m.day <= to) {
-            days.entry(meal.day).or_default().push(meal);
-        }
-        days.into_iter()
-            .map(|(day, meals)| (day, summarize(meals, day)))
+    if from > to {
+        return Vec::new();
+    }
+    meals().with(|meals| {
+        meals
+            .1
+            .range(from..=to)
+            .map(|(&day, &summary)| (day, summary))
             .collect()
     })
 }
@@ -156,7 +204,9 @@ pub fn remove(id: &str) -> Result<Option<Meal>, String> {
     let removed = db::with(|c| store::remove_meal(c, id))
         .ok_or("the database is not open")?
         .map_err(|e| e.to_string())?;
-    meals().update(|meals| Arc::make_mut(&mut meals.0).retain(|meal| meal.id != id));
+    if removed.is_some() {
+        forget(id);
+    }
     Ok(removed)
 }
 
@@ -165,7 +215,9 @@ pub fn remove_expected(expected: &Meal) -> Result<Option<Meal>, String> {
     let removed = db::with(|c| store::remove_meal_expected(c, expected))
         .ok_or("the database is not open")?
         .map_err(|e| e.to_string())?;
-    meals().update(|meals| Arc::make_mut(&mut meals.0).retain(|meal| meal.id != expected.id));
+    if removed.is_some() {
+        forget(&expected.id);
+    }
     Ok(removed)
 }
 
@@ -261,6 +313,49 @@ mod tests {
             prompt_version: None,
             extension_origin: None,
         }
+    }
+
+    #[test]
+    fn daily_index_queries_a_bounded_window_of_a_large_history() {
+        let mut rows = Vec::with_capacity(20_000);
+        let first: Day = "2000-01-01".parse().unwrap();
+        for i in 0..20_000 {
+            let mut row = meal(&format!("fixture-{i}"), i + 1, &["Rice"]);
+            row.day = first.plus_days((i / 5) as i32);
+            rows.push(row);
+        }
+        let state = Meals::from_rows(rows);
+        assert_eq!(state.0.len(), 20_000);
+        assert_eq!(state.1.len(), 4_000);
+        let last = first.plus_days(3999);
+        let week: Vec<_> = state.1.range(last.plus_days(-6)..=last).collect();
+        assert_eq!(week.len(), 7);
+        assert!(
+            week.iter()
+                .all(|(_, day)| day.meals == 5 && day.total.kcal == 500.0)
+        );
+        let captured = state.1.clone();
+        assert!(Arc::ptr_eq(&captured, &state.1));
+    }
+
+    #[test]
+    fn daily_summary_index_tracks_edits_moves_removals_and_retained_snapshots() {
+        let mut a = meal("a", 1, &["Rice"]);
+        let b = meal("b", 2, &["Egg"]);
+        let first = a.day;
+        let second = first.plus_days(1);
+        let mut state = Meals::from_rows(vec![a.clone(), b.clone()]);
+        let old = state.1.clone();
+        assert_eq!(old[&first], summarize([&a, &b], first));
+        a.day = second;
+        state.reflect(a.clone());
+        assert_eq!(state.1[&first], summarize([&b], first));
+        assert_eq!(state.1[&second], summarize([&a], second));
+        assert_eq!(old[&first].meals, 2);
+        state.forget("b");
+        assert!(!state.1.contains_key(&first));
+        state.forget("a");
+        assert!(state.1.is_empty());
     }
 
     #[test]

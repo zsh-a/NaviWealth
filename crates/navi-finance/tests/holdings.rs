@@ -425,6 +425,15 @@ fn daily_range_matches_individual_valuations_across_changes_gaps_and_overflow() 
         rate,
         source: source.into(),
     });
+    let checks = std::cell::Cell::new(0);
+    assert!(
+        book.valuation_range_until(&entries, &rates, day(1), day(15), || {
+            let count = checks.get() + 1;
+            checks.set(count);
+            count > 16
+        })
+        .is_none()
+    );
     // Cover both first-entry clipping and the running balance at a mid-history start.
     for start in [1, 6, 10, 12] {
         let series = book.valuation_range(&entries, &rates, day(start), day(15));

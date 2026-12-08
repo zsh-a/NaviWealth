@@ -3,6 +3,8 @@
 //! [`super::weights`]. Scale confirmation writes composition and measuring
 //! evidence atomically; manually entered weights never produce estimates.
 
+use std::sync::Arc;
+
 use nsh_core::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -19,7 +21,7 @@ pub struct Metric {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct Metrics(Vec<Metric>);
+struct Metrics(Arc<Vec<Metric>>);
 
 fn metrics() -> Signal<Metrics> {
     global::<Metrics>()
@@ -28,6 +30,7 @@ fn metrics() -> Signal<Metrics> {
 /// Subscribe to committed state changes without copying its rows.
 pub(super) fn observe_changes() {
     metrics().with(|_| ());
+    super::measurements::observe_changes();
 }
 
 /// Reads the kept estimates; the root calls it once, after [`db::open`].
@@ -39,12 +42,12 @@ pub fn load() {
         })
     })
     .unwrap_or_default();
-    metrics().set(Metrics(list));
+    metrics().set(Metrics(list.into()));
 }
 
 pub(crate) async fn load_async() -> Result<(), String> {
     let rows = db::read(|c| read_all(c).map_err(|e| e.to_string())).await?;
-    metrics().set(Metrics(rows));
+    metrics().set(Metrics(rows.into()));
     Ok(())
 }
 
@@ -71,10 +74,13 @@ pub(super) fn reflect_day(day: Day, metric: Option<Metric>) {
         return;
     }
     metrics().update(|m| {
-        m.0.retain(|kept| kept.day != day);
+        let rows = Arc::make_mut(&mut m.0);
+        let at = rows.partition_point(|kept| kept.day < day);
+        if rows.get(at).is_some_and(|kept| kept.day == day) {
+            rows.remove(at);
+        }
         if let Some(metric) = metric {
-            let at = m.0.partition_point(|kept| kept.day < day);
-            m.0.insert(at, metric);
+            rows.insert(at, metric);
         }
     });
 }
@@ -106,17 +112,28 @@ fn read_all(connection: &Connection) -> rusqlite::Result<Vec<Metric>> {
 
 /// The estimate of `day` (tracked).
 pub fn on(day: Day) -> Option<Metric> {
-    metrics().with(|m| m.0.iter().find(|m| m.day == day).cloned())
+    metrics().with(|m| {
+        m.0.binary_search_by_key(&day, |m| m.day)
+            .ok()
+            .map(|i| m.0[i].clone())
+    })
 }
 
 /// The estimates of the `days` days ending on `day` (tracked).
+pub(super) fn snapshot() -> Arc<Vec<Metric>> {
+    metrics().with(|m| m.0.clone())
+}
+
+/// The estimates of the bounded requested interval, in day order.
 pub fn window(day: Day, days: i32) -> Vec<Metric> {
+    if days <= 0 {
+        return Vec::new();
+    }
     let first = day.plus_days(1 - days);
     metrics().with(|m| {
-        m.0.iter()
-            .filter(|m| m.day >= first && m.day <= day)
-            .cloned()
-            .collect()
+        let start = m.0.partition_point(|m| m.day < first);
+        let end = m.0.partition_point(|m| m.day <= day);
+        m.0[start..end].to_vec()
     })
 }
 
@@ -165,11 +182,7 @@ pub fn set(day: Day, value: BodyMetrics) -> bool {
         log::error!("body_metrics: {day} was not kept");
         return false;
     }
-    metrics().update(|m| {
-        m.0.retain(|kept| kept.day != day);
-        let at = m.0.partition_point(|kept| kept.day < day);
-        m.0.insert(at, metric);
-    });
+    super::weights::reflect_day(day);
     true
 }
 

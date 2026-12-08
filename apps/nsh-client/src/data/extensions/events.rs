@@ -126,9 +126,14 @@ pub(super) fn clear() {
     rows().set(Rows::default());
     owner_kinds().set(OwnerKinds::default());
 }
-pub(super) fn load() -> Result<(), String> {
-    let bodies = with_db(|c| {
-        let mut q = c.prepare("SELECT id,ext,body FROM ext_events")?;
+pub(super) struct Loaded {
+    events: Vec<EventRecord>,
+    definitions: Vec<(String, OwnerKind)>,
+}
+
+pub(super) fn read_loaded(connection: &rusqlite::Connection) -> Result<Loaded, String> {
+    let bodies = (|| -> rusqlite::Result<_> {
+        let mut q = connection.prepare("SELECT id,ext,body FROM ext_events")?;
         q.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -137,7 +142,8 @@ pub(super) fn load() -> Result<(), String> {
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()
-    })?;
+    })()
+    .map_err(|error| error.to_string())?;
     let mut events = Vec::new();
     for (id, extension, body) in bodies {
         let stored: StoredEvent = serde_json::from_str(&body).map_err(|e| e.to_string())?;
@@ -146,8 +152,8 @@ pub(super) fn load() -> Result<(), String> {
         }
         events.push(EventRecord::from_stored(stored)?);
     }
-    let kinds = with_db(|c| {
-        let mut q = c.prepare("SELECT ext,id,body FROM ext_event_kinds ORDER BY rowid")?;
+    let kinds = (|| -> rusqlite::Result<_> {
+        let mut q = connection.prepare("SELECT ext,id,body FROM ext_event_kinds ORDER BY rowid")?;
         q.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -156,7 +162,8 @@ pub(super) fn load() -> Result<(), String> {
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()
-    })?;
+    })()
+    .map_err(|error| error.to_string())?;
     let mut definitions = Vec::new();
     for (extension, id, body) in kinds {
         let stored: OwnerKind = serde_json::from_str(&body).map_err(|e| e.to_string())?;
@@ -167,10 +174,30 @@ pub(super) fn load() -> Result<(), String> {
         definitions.push((extension, stored));
     }
     events.sort_by_key(|e| (std::cmp::Reverse(e.at_ms), e.id.clone()));
+    Ok(Loaded {
+        events,
+        definitions,
+    })
+}
+
+pub(super) fn publish_loaded(mut loaded: Loaded) {
+    // Epoch and namespace generations belong to the application thread.
+    // The worker has validated every durable field before this publication.
+    let epoch = EPOCH.with(std::cell::Cell::get);
+    for event in &mut loaded.events {
+        event.epoch = epoch;
+        event.namespace_generation = namespace_generation(&event.extension_id);
+    }
     batch(|| {
-        rows().set(Rows(events.into()));
-        owner_kinds().set(OwnerKinds(definitions));
+        rows().set(Rows(loaded.events.into()));
+        owner_kinds().set(OwnerKinds(loaded.definitions));
     });
+}
+
+#[cfg(test)]
+pub(super) fn load() -> Result<(), String> {
+    let loaded = super::db::with(read_loaded).ok_or("database unavailable")??;
+    publish_loaded(loaded);
     Ok(())
 }
 
@@ -400,6 +427,11 @@ pub fn events() -> Vec<EventRecord> {
     visible_snapshot().iter().cloned().collect()
 }
 
+/// Existence check for Today/Review invitations, without cloning event rows.
+pub(crate) fn has_visible_events() -> bool {
+    visible_snapshot().iter().next().is_some()
+}
+
 /// Immutable rows and their current visibility rule. Workers can filter the
 /// package/kind grant without copying unrelated history on the UI thread.
 #[derive(Clone, PartialEq)]
@@ -409,14 +441,33 @@ pub(super) struct VisibleEvents {
 }
 
 impl VisibleEvents {
-    pub(super) fn iter(&self) -> impl Iterator<Item = &EventRecord> {
-        self.rows.iter().filter(|event| {
-            self.mounted.iter().any(|kind| {
-                kind.extension_id == event.extension_id
-                    && kind.kind.id == event.kind_id
-                    && kind.kind.value == event.kind.value
-            })
+    fn visible(&self, event: &EventRecord) -> bool {
+        self.mounted.iter().any(|kind| {
+            kind.extension_id == event.extension_id
+                && kind.kind.id == event.kind_id
+                && kind.kind.value == event.kind.value
         })
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = &EventRecord> {
+        self.rows.iter().filter(|event| self.visible(event))
+    }
+
+    /// The record projection's indexes retain this exact immutable visibility
+    /// snapshot. Positions identify source rows without cloning event bodies.
+    pub(super) fn indexed(&self) -> impl Iterator<Item = (usize, Option<&EventRecord>)> {
+        self.rows
+            .iter()
+            .enumerate()
+            .map(|(position, event)| (position, self.visible(event).then_some(event)))
+    }
+
+    pub(super) fn at(&self, position: usize) -> &EventRecord {
+        &self.rows[position]
+    }
+
+    pub(super) fn same_revision(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.rows, &other.rows) && self.mounted == other.mounted
     }
 }
 

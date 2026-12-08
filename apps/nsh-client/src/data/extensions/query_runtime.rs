@@ -6,7 +6,11 @@ use std::{
     cell::RefCell,
     collections::VecDeque,
     rc::Rc,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
 };
 
 use futures::{channel::oneshot, future::LocalBoxFuture};
@@ -16,6 +20,11 @@ use serde_json::Value;
 use crate::data::tasks;
 
 const MAX_RUNNING: usize = 3;
+// Leave capacity for an immediate interaction even while several large
+// visible projections are running, and prevent assistant/background queries
+// from consuming more than one of those slots.
+const MAX_NON_INTERACTIVE: usize = 2;
+const MAX_BACKGROUND: usize = 1;
 const MAX_PENDING: usize = 64;
 const MAX_RESULTS: usize = 96;
 const MAX_CACHE_BYTES: usize = 8 * 1024 * 1024;
@@ -58,7 +67,35 @@ impl<K: PartialEq, V> DerivedCache<K, V> {
 }
 
 type ResultValue = Result<Rc<Value>, String>;
-type Work = Box<dyn FnOnce() -> LocalBoxFuture<'static, Result<Value, String>>>;
+type Work = Box<dyn FnOnce(Cancellation) -> LocalBoxFuture<'static, Result<Value, String>>>;
+
+#[derive(Clone, Default)]
+pub(super) struct Cancellation(Arc<AtomicBool>);
+
+impl Cancellation {
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
+    pub(super) fn check(&self) -> Result<(), String> {
+        if self.is_cancelled() {
+            Err("query cancelled".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(super) fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Priority {
+    Background,
+    Visible,
+    Interactive,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Ticket {
@@ -68,18 +105,25 @@ pub(super) struct Ticket {
 
 struct Waiter {
     ticket: Option<Ticket>,
+    priority: Priority,
     reply: oneshot::Sender<ResultValue>,
 }
 
 struct Pending {
+    id: u64,
     key: String,
     work: Work,
     waiters: Vec<Waiter>,
+    queued: Instant,
 }
 
 struct Running {
+    id: u64,
     key: String,
     waiters: Vec<Waiter>,
+    priority: Priority,
+    cancellation: Cancellation,
+    started: Instant,
 }
 
 struct Cached {
@@ -90,6 +134,7 @@ struct Cached {
 
 #[derive(Default)]
 struct Hub {
+    next_id: u64,
     pending: VecDeque<Pending>,
     running: Vec<Running>,
     results: VecDeque<Cached>,
@@ -143,17 +188,24 @@ impl Hub {
     fn enqueue(&mut self, key: String, waiter: Waiter, work: Work, force: bool) {
         if !force && let Some(value) = self.cached(&key) {
             let _ = waiter.reply.send(Ok(value));
-        } else if let Some(job) = self.running.iter_mut().find(|job| job.key == key) {
+        } else if let Some(job) = self
+            .running
+            .iter_mut()
+            .find(|job| job.key == key && !job.cancellation.is_cancelled())
+        {
             job.waiters.push(waiter);
         } else if let Some(job) = self.pending.iter_mut().find(|job| job.key == key) {
             job.waiters.push(waiter);
         } else if self.pending.len() >= MAX_PENDING {
             let _ = waiter.reply.send(Err("query queue is full".into()));
         } else {
+            self.next_id = self.next_id.wrapping_add(1);
             self.pending.push_back(Pending {
+                id: self.next_id,
                 key,
                 work,
                 waiters: vec![waiter],
+                queued: Instant::now(),
             });
         }
     }
@@ -176,17 +228,82 @@ impl Hub {
         self.pending.retain(|job| !job.waiters.is_empty());
         for job in &mut self.running {
             remove(&mut job.waiters);
+            if job.waiters.is_empty() {
+                job.cancellation.cancel();
+            }
         }
     }
 
-    fn settle(&mut self, key: String, result: Result<Value, String>) {
-        let Some(index) = self.running.iter().position(|job| job.key == key) else {
+    fn start_next(&mut self) -> Option<(u64, Work, Cancellation)> {
+        if self.running.len() >= MAX_RUNNING {
+            return None;
+        }
+        let non_interactive = self
+            .running
+            .iter()
+            .filter(|job| job.priority != Priority::Interactive)
+            .count();
+        let background = self
+            .running
+            .iter()
+            .filter(|job| job.priority == Priority::Background)
+            .count();
+        let allowed = |priority| match priority {
+            Priority::Interactive => true,
+            Priority::Visible => non_interactive < MAX_NON_INTERACTIVE,
+            Priority::Background => {
+                non_interactive < MAX_NON_INTERACTIVE && background < MAX_BACKGROUND
+            }
+        };
+        // Choose the highest eligible lane. For equal priority retain FIFO.
+        let mut selected = None;
+        for (index, job) in self.pending.iter().enumerate() {
+            let Some(priority) = job.waiters.iter().map(|w| w.priority).max() else {
+                continue;
+            };
+            if allowed(priority) && selected.is_none_or(|(_, previous)| priority > previous) {
+                selected = Some((index, priority));
+            }
+        }
+        let (index, priority) = selected?;
+        let job = self.pending.remove(index)?;
+        let cancellation = Cancellation::default();
+        let started = Instant::now();
+        log::debug!(
+            "query start: lane={priority:?} queue_ms={} running={} pending={}",
+            started.duration_since(job.queued).as_millis(),
+            self.running.len() + 1,
+            self.pending.len()
+        );
+        self.running.push(Running {
+            id: job.id,
+            key: job.key,
+            waiters: job.waiters,
+            priority,
+            cancellation: cancellation.clone(),
+            started,
+        });
+        Some((job.id, job.work, cancellation))
+    }
+
+    fn settle(&mut self, id: u64, result: Result<Value, String>) {
+        let Some(index) = self.running.iter().position(|job| job.id == id) else {
             return;
         };
         let job = self.running.swap_remove(index);
+        log::debug!(
+            "query finish: lane={:?} work_ms={} cancelled={} consumers={}",
+            job.priority,
+            job.started.elapsed().as_millis(),
+            job.cancellation.is_cancelled(),
+            job.waiters.len()
+        );
+        if job.cancellation.is_cancelled() {
+            return;
+        }
         let result = result.map(Rc::new);
         if let Ok(value) = &result {
-            self.keep(key, value.clone());
+            self.keep(job.key, value.clone());
         }
         for waiter in job.waiters {
             let _ = waiter.reply.send(result.clone());
@@ -196,24 +313,13 @@ impl Hub {
 
 fn pump(hub: Rc<RefCell<Hub>>) {
     loop {
-        let job = {
-            let mut state = hub.borrow_mut();
-            if state.running.len() >= MAX_RUNNING {
-                return;
-            }
-            let Some(job) = state.pending.pop_front() else {
-                return;
-            };
-            state.running.push(Running {
-                key: job.key.clone(),
-                waiters: job.waiters,
-            });
-            (job.key, job.work)
+        let Some((id, work, cancellation)) = hub.borrow_mut().start_next() else {
+            return;
         };
         let hub = hub.clone();
         tasks::spawn_app(async move {
-            let result = job.1().await;
-            hub.borrow_mut().settle(job.0, result);
+            let result = work(cancellation).await;
+            hub.borrow_mut().settle(id, result);
             pump(hub);
         });
     }
@@ -222,13 +328,22 @@ fn pump(hub: Rc<RefCell<Hub>>) {
 pub(super) async fn read(
     key: String,
     ticket: Option<Ticket>,
+    priority: Priority,
     force: bool,
     work: Work,
 ) -> ResultValue {
     let hub = runtime();
     let (reply, receive) = oneshot::channel();
-    hub.borrow_mut()
-        .enqueue(key, Waiter { ticket, reply }, work, force);
+    hub.borrow_mut().enqueue(
+        key,
+        Waiter {
+            ticket,
+            priority,
+            reply,
+        },
+        work,
+        force,
+    );
     pump(hub);
     receive
         .await
@@ -246,6 +361,10 @@ mod tests {
     use serde_json::json;
 
     fn waiter(id: &str) -> (Waiter, oneshot::Receiver<ResultValue>) {
+        waiter_in(id, Priority::Interactive)
+    }
+
+    fn waiter_in(id: &str, priority: Priority) -> (Waiter, oneshot::Receiver<ResultValue>) {
         let (reply, receive) = oneshot::channel();
         (
             Waiter {
@@ -253,6 +372,7 @@ mod tests {
                     owner: "test".into(),
                     id: id.into(),
                 }),
+                priority,
                 reply,
             },
             receive,
@@ -260,7 +380,13 @@ mod tests {
     }
 
     fn work() -> Work {
-        Box::new(|| async { Ok(json!(42)) }.boxed_local())
+        Box::new(|cancel| {
+            async move {
+                cancel.check()?;
+                Ok(json!(42))
+            }
+            .boxed_local()
+        })
     }
 
     #[test]
@@ -277,12 +403,9 @@ mod tests {
         });
         assert!(first_result.try_recv().unwrap().unwrap().is_err());
         assert_eq!(hub.pending[0].waiters.len(), 1);
-        let pending = hub.pending.pop_front().unwrap();
-        hub.running.push(Running {
-            key: pending.key,
-            waiters: pending.waiters,
-        });
-        hub.settle("same".into(), Ok(json!(42)));
+        let (id, _, cancel) = hub.start_next().unwrap();
+        assert!(!cancel.is_cancelled());
+        hub.settle(id, Ok(json!(42)));
         assert_eq!(
             *second_result.try_recv().unwrap().unwrap().unwrap(),
             json!(42)
@@ -291,6 +414,73 @@ mod tests {
         hub.enqueue("same".into(), cached, work(), false);
         assert_eq!(*result.try_recv().unwrap().unwrap().unwrap(), json!(42));
         assert!(hub.pending.is_empty());
+    }
+
+    #[test]
+    fn cancelled_running_job_keeps_slot_until_exit_and_cannot_publish_or_capture_new_waiters() {
+        let mut hub = Hub::default();
+        let (old, mut old_result) = waiter("old");
+        hub.enqueue("same".into(), old, work(), false);
+        let (old_id, _, old_cancel) = hub.start_next().unwrap();
+        hub.cancel(&Ticket {
+            owner: "test".into(),
+            id: "old".into(),
+        });
+        assert!(old_cancel.check().is_err());
+        assert_eq!(hub.running.len(), 1);
+        assert!(old_result.try_recv().unwrap().unwrap().is_err());
+        let (new, mut new_result) = waiter("new");
+        hub.enqueue("same".into(), new, work(), false);
+        let (new_id, _, new_cancel) = hub.start_next().unwrap();
+        assert_ne!(old_id, new_id);
+        assert!(new_cancel.check().is_ok());
+        hub.settle(old_id, Ok(json!("obsolete")));
+        assert!(hub.cached("same").is_none());
+        assert!(new_result.try_recv().unwrap().is_none());
+        hub.settle(new_id, Ok(json!("current")));
+        assert_eq!(
+            *new_result.try_recv().unwrap().unwrap().unwrap(),
+            json!("current")
+        );
+    }
+
+    #[test]
+    fn large_and_background_queries_leave_capacity_for_interactions() {
+        let mut hub = Hub::default();
+        for (key, priority) in [
+            ("background1", Priority::Background),
+            ("background2", Priority::Background),
+            ("visible1", Priority::Visible),
+            ("visible2", Priority::Visible),
+        ] {
+            let (waiter, _) = waiter_in(key, priority);
+            hub.enqueue(key.into(), waiter, work(), false);
+        }
+        let (visible, _, _) = hub.start_next().unwrap();
+        let (_, _, _) = hub.start_next().unwrap();
+        assert!(hub.start_next().is_none());
+        assert!(
+            hub.running
+                .iter()
+                .all(|job| job.priority == Priority::Visible)
+        );
+        let (waiter, _) = waiter("tap");
+        hub.enqueue("tap".into(), waiter, work(), false);
+        let (tap, _, _) = hub.start_next().unwrap();
+        assert_eq!(
+            hub.running.iter().find(|job| job.id == tap).unwrap().key,
+            "tap"
+        );
+        hub.settle(visible, Ok(json!(1)));
+        let (_, _, _) = hub.start_next().unwrap();
+        assert!(hub.start_next().is_none());
+        assert_eq!(
+            hub.running
+                .iter()
+                .filter(|job| job.priority == Priority::Background)
+                .count(),
+            1
+        );
     }
 
     #[test]

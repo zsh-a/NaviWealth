@@ -1,10 +1,10 @@
 //! Grant-scoped projection of the same saved records and pending drafts as the
 //! native timeline. The native repositories retain all write authority.
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-};
+use std::{collections::BTreeMap, sync::Arc};
+
+use super::super::query_runtime::Cancellation;
+mod index;
+use index::{KindIndex, MatchIndex, ProjectionCache, Source as IndexSource};
 
 use crate::{
     data::{capture, clock, extensions, finance, meals, wearable, weights},
@@ -46,6 +46,7 @@ struct DraftIndex {
 #[derive(Clone, PartialEq)]
 pub(in crate::data::extensions) struct RecordSnapshot {
     sources: RecordSources,
+    cache: ProjectionCache,
     zone: TimeZone,
     lang: Lang,
     first: Day,
@@ -242,16 +243,19 @@ impl NativeRecord<'_> {
             Self::Draft(_) => RecordType::Draft,
         }
     }
+    fn id(&self) -> String {
+        match self {
+            Self::Transaction(row) => row.id.clone(),
+            Self::Meal(row) => row.id.clone(),
+            Self::Event(row) => row.id.clone(),
+            Self::Draft(row) => row.id.clone(),
+            Self::Weight(_) | Self::Garmin(..) => self.day().to_string(),
+        }
+    }
     fn reference(&self) -> RecordRef {
         RecordRef {
             kind: self.kind(),
-            id: match self {
-                Self::Transaction(row) => row.id.clone(),
-                Self::Meal(row) => row.id.clone(),
-                Self::Event(row) => row.id.clone(),
-                Self::Draft(row) => row.id.clone(),
-                Self::Weight(_) | Self::Garmin(..) => self.day().to_string(),
-            },
+            id: self.id(),
             day: self.day().to_string(),
         }
     }
@@ -473,6 +477,7 @@ pub(super) fn snapshot_for(
     };
     Some(RecordSnapshot {
         sources,
+        cache: nsh_core::prelude::global::<ProjectionCache>().get_untracked(),
         zone,
         lang: s().lang,
         first,
@@ -498,30 +503,44 @@ fn parse_range(from: &str, to: &str, authorized: (Day, Day)) -> Result<(Day, Day
     Ok((first, last))
 }
 
-fn project_day(day: Day, rows: &[&NativeRecord]) -> Result<RecordDay, String> {
+fn project_day(
+    day: Day,
+    rows: &[NativeRecord<'_>],
+    cancellation: &Cancellation,
+) -> Result<RecordDay, String> {
     let mut ledger = Vec::new();
     let mut kcal = None;
     let mut weight_kg = None;
     let mut garmin = false;
-    for row in rows {
+    for (position, row) in rows.iter().enumerate() {
+        if position.is_multiple_of(256) {
+            cancellation.check()?;
+        }
         match row {
-            NativeRecord::Transaction(row) => ledger.push((*row).clone()),
+            NativeRecord::Transaction(row) => ledger.push(*row),
             NativeRecord::Meal(row) => *kcal.get_or_insert(0.0) += row.total().kcal,
             NativeRecord::Weight(row) => weight_kg = Some(row.kg),
             NativeRecord::Garmin(..) => garmin = true,
             NativeRecord::Event(_) | NativeRecord::Draft(_) => {}
         }
     }
-    let spending = Currency::ALL
-        .into_iter()
-        .filter_map(|currency| {
-            let flow = finance_review::flow_in(&ledger, day.0, day.0, currency, FlowKind::Spending);
-            (flow.records > 0).then(|| RecordDaySpending {
+    let mut spending = Vec::new();
+    for currency in Currency::ALL {
+        cancellation.check()?;
+        let flow = finance_review::flow_in_refs(
+            ledger.iter().copied(),
+            day.0,
+            day.0,
+            currency,
+            FlowKind::Spending,
+        );
+        if flow.records > 0 {
+            spending.push(RecordDaySpending {
                 currency: currency.code().into(),
                 minor: flow.total.to_string(),
-            })
-        })
-        .collect();
+            });
+        }
+    }
     Ok(RecordDay {
         day: day.to_string(),
         records: u32::try_from(rows.len()).map_err(|_| "record count exceeds limit")?,
@@ -533,53 +552,33 @@ fn project_day(day: Day, rows: &[&NativeRecord]) -> Result<RecordDay, String> {
 }
 
 impl RecordSnapshot {
-    /// Build the working index on the worker from immutable shared slices.
-    /// The journal and weights are day-ordered, Garmin uses a day-keyed map;
-    /// no row outside the authorized window needs a cloned payload.
-    fn rows(&self) -> Vec<NativeRecord<'_>> {
-        let mut rows = Vec::new();
-        if self.first > self.last {
-            return rows;
-        }
-        let allowed = |day| (self.first..=self.last).contains(&day);
-        if let Some(entries) = &self.sources.transactions {
-            let start = entries.partition_point(|entry| entry.at.date() < self.first.0);
-            let end = entries.partition_point(|entry| entry.at.date() <= self.last.0);
-            rows.extend(entries[start..end].iter().map(NativeRecord::Transaction));
-        }
-        if let Some(meals) = &self.sources.meals {
-            rows.extend(
-                meals
-                    .iter()
-                    .filter(|row| allowed(row.day))
-                    .map(NativeRecord::Meal),
-            );
-        }
-        if let Some(weights) = &self.sources.weights {
-            rows.extend(
-                weights[weights.partition_point(|row| row.day < self.first)
-                    ..weights.partition_point(|row| row.day <= self.last)]
-                    .iter()
-                    .map(NativeRecord::Weight),
-            );
-        }
-        if let Some(days) = &self.sources.garmin {
-            rows.extend(
-                days.range(self.first..=self.last)
-                    .filter(|(_, row)| !row.is_empty())
-                    .map(|(&day, row)| NativeRecord::Garmin(day, row)),
-            );
-        }
-        if let Some(events) = &self.sources.events {
-            rows.extend(
-                events
-                    .iter()
-                    .filter(|row| allowed(row.day))
-                    .map(NativeRecord::Event),
-            );
-        }
-        rows.extend(self.sources.drafts.iter().map(NativeRecord::Draft));
-        rows
+    fn kind_index(
+        &self,
+        kind: RecordType,
+        cancellation: &Cancellation,
+    ) -> Result<Option<Arc<KindIndex>>, String> {
+        let source = match kind {
+            RecordType::Transaction => self
+                .sources
+                .transactions
+                .clone()
+                .map(IndexSource::Transactions),
+            RecordType::Meal => self.sources.meals.clone().map(IndexSource::Meals),
+            RecordType::Weight => self.sources.weights.clone().map(IndexSource::Weights),
+            RecordType::Garmin => self.sources.garmin.clone().map(IndexSource::Garmin),
+            RecordType::Event => self.sources.events.clone().map(IndexSource::Events),
+            RecordType::Draft => Some(IndexSource::Drafts(self.sources.drafts.clone())),
+        };
+        source
+            .map(|source| {
+                self.cache.kind(
+                    source,
+                    (self.first, self.last),
+                    self.zone.clone(),
+                    cancellation,
+                )
+            })
+            .transpose()
     }
 
     fn range(&self, from: &str, to: &str) -> Result<(Day, Day), String> {
@@ -591,7 +590,8 @@ impl RecordSnapshot {
         kinds: &[RecordType],
         search: Option<&str>,
         weights_only: bool,
-    ) -> Result<Vec<NativeRecord<'_>>, String> {
+        cancellation: &Cancellation,
+    ) -> Result<Arc<MatchIndex>, String> {
         if kinds.is_empty()
             || kinds
                 .iter()
@@ -608,74 +608,33 @@ impl RecordSnapshot {
         {
             return Err("weights-only records require the declared Weight and Garmin index".into());
         }
-        let rows = self.rows();
-        let weight_days: BTreeSet<_> = if weights_only {
-            rows.iter()
-                .filter(|row| row.kind() == RecordType::Weight)
-                .map(NativeRecord::day)
-                .collect()
-        } else {
-            BTreeSet::new()
-        };
-        let needle = search.unwrap_or_default().trim().to_lowercase();
-        Ok(rows
-            .into_iter()
-            .filter(|row| {
-                kinds.contains(&row.kind())
-                    && (!weights_only || weight_days.contains(&row.day()))
-                    && row.matches(&needle, self.lang)
-            })
-            .collect())
-    }
-
-    fn ordered_page<'a>(
-        &self,
-        mut matching: Vec<&'a NativeRecord<'a>>,
-        page: &PageRequest,
-    ) -> Result<(u32, Vec<&'a NativeRecord<'a>>), String> {
-        page.check()?;
-        matching.sort_by_cached_key(|row| {
-            (
-                Reverse(row.day()),
-                Reverse(row.wire_time(&self.zone)),
-                row.kind(),
-                row.reference().id,
-            )
-        });
-        let total = u32::try_from(matching.len()).map_err(|_| "record count exceeds limit")?;
-        let items = matching
-            .into_iter()
-            .skip(page.offset as usize)
-            .take(usize::from(page.limit))
-            .collect();
-        Ok((total, items))
+        let mut indexes = Vec::new();
+        for kind in kinds {
+            if let Some(index) = self.kind_index(*kind, cancellation)? {
+                indexes.push(index);
+            }
+        }
+        self.cache.matching(
+            indexes,
+            search.unwrap_or_default().trim().to_lowercase(),
+            self.lang,
+            weights_only,
+            cancellation,
+        )
     }
 
     fn index(
         &self,
         requested: (Day, Day),
         kinds: &[RecordType],
-        matching: &[NativeRecord<'_>],
+        matching: &MatchIndex,
         days: Vec<Day>,
+        cancellation: &Cancellation,
     ) -> Result<RecordIndex, String> {
-        let mut groups: BTreeMap<_, Vec<&NativeRecord>> =
-            days.iter().copied().map(|day| (day, Vec::new())).collect();
-        let mut previous = None;
-        let mut next = None;
-        for row in matching {
-            let day = row.day();
-            if day < requested.0 {
-                previous = Some(previous.map_or(day, |old: Day| old.max(day)));
-            } else if day > requested.1 {
-                next = Some(next.map_or(day, |old: Day| old.min(day)));
-            }
-            if let Some(rows) = groups.get_mut(&day) {
-                rows.push(row);
-            }
-        }
+        let (previous, next) = matching.neighbors(requested);
         let days = days
             .into_iter()
-            .map(|day| project_day(day, &groups[&day]))
+            .map(|day| matching.summary(day, cancellation))
             .collect::<Result<_, _>>()?;
         let garmin = if kinds.contains(&RecordType::Garmin) {
             Some(
@@ -697,20 +656,25 @@ impl RecordSnapshot {
 
     fn prepare_query(
         &self,
-        from: &str,
-        to: &str,
+        range: (&str, &str),
         kinds: &[RecordType],
         search: Option<&str>,
         weights_only: bool,
         page: &PageRequest,
+        cancellation: &Cancellation,
     ) -> Result<PreparedRecords, String> {
+        let (from, to) = range;
         let requested = self.range(from, to)?;
-        let matching = self.matching(kinds, search, weights_only)?;
-        let selected = matching
-            .iter()
-            .filter(|row| (requested.0..=requested.1).contains(&row.day()))
-            .collect();
-        let (total, native) = self.ordered_page(selected, page)?;
+        page.check()?;
+        let matching = self.matching(kinds, search, weights_only, cancellation)?;
+        let range = matching.range(requested);
+        let total = u32::try_from(range.len()).map_err(|_| "record count exceeds limit")?;
+        let start = range
+            .start
+            .saturating_add(page.offset as usize)
+            .min(range.end);
+        let end = start.saturating_add(usize::from(page.limit)).min(range.end);
+        let native: Vec<_> = matching.page(start..end).collect();
         let index = if self.day_index && !kinds.contains(&RecordType::Draft) {
             let mut days = Vec::new();
             for row in &native {
@@ -719,11 +683,11 @@ impl RecordSnapshot {
                     days.push(day);
                 }
             }
-            Some(self.index(requested, kinds, &matching, days)?)
+            Some(self.index(requested, kinds, &matching, days, cancellation)?)
         } else {
             None
         };
-        let items = native.into_iter().map(|row| (*row).into_owned()).collect();
+        let items = native.into_iter().map(NativeRecord::into_owned).collect();
         Ok(PreparedRecords {
             from: from.into(),
             to: to.into(),
@@ -738,16 +702,54 @@ impl RecordSnapshot {
         })
     }
 
-    fn prepare_detail(&self, record: &RecordRef) -> Result<SelectedRecord, String> {
-        self.rows()
-            .into_iter()
-            .find(|row| &row.reference() == record)
-            .map(NativeRecord::into_owned)
+    fn prepare_detail(
+        &self,
+        record: &RecordRef,
+        cancellation: &Cancellation,
+    ) -> Result<SelectedRecord, String> {
+        let (day, _) = self
+            .range(&record.day, &record.day)
+            .map_err(|_| "record no longer available")?;
+        if !self.kinds.contains(&record.kind) {
+            return Err("record no longer available".into());
+        }
+        self.kind_index(record.kind, cancellation)?
+            .and_then(|index| index.detail(record, day).map(NativeRecord::into_owned))
             .ok_or_else(|| "record no longer available".into())
     }
 
     pub(super) fn detail(&self, record: &RecordRef) -> Result<RecordRow, String> {
-        Ok(self.prepare_detail(record)?.project(&self.zone))
+        Ok(self
+            .prepare_detail(record, &Cancellation::default())?
+            .project(&self.zone))
+    }
+
+    fn prepare_days(
+        &self,
+        from: &str,
+        to: &str,
+        kinds: &[RecordType],
+        search: Option<&str>,
+        weights_only: bool,
+        cancellation: &Cancellation,
+    ) -> Result<RecordDaysResult, String> {
+        if !self.day_index || kinds.contains(&RecordType::Draft) {
+            return Err("record calendar requires the declared confirmed-record index".into());
+        }
+        let requested = self.range(from, to)?;
+        if requested.1.days_since(requested.0) >= 42 {
+            return Err("record calendar requires at most 42 inclusive days".into());
+        }
+        let matching = self.matching(kinds, search, weights_only, cancellation)?;
+        let days = (0..=requested.1.days_since(requested.0))
+            .map(|offset| requested.0.plus_days(offset))
+            .collect();
+        Ok(RecordDaysResult {
+            from: from.into(),
+            to: to.into(),
+            kinds: kinds.to_vec(),
+            index: self.index(requested, kinds, &matching, days, cancellation)?,
+        })
     }
 
     pub(super) fn days(
@@ -758,46 +760,50 @@ impl RecordSnapshot {
         search: Option<&str>,
         weights_only: bool,
     ) -> Result<RecordDaysResult, String> {
-        if !self.day_index || kinds.contains(&RecordType::Draft) {
-            return Err("record calendar requires the declared confirmed-record index".into());
-        }
-        let requested = self.range(from, to)?;
-        if requested.1.days_since(requested.0) >= 42 {
-            return Err("record calendar requires at most 42 inclusive days".into());
-        }
-        let matching = self.matching(kinds, search, weights_only)?;
-        let days = (0..=requested.1.days_since(requested.0))
-            .map(|offset| requested.0.plus_days(offset))
-            .collect();
-        Ok(RecordDaysResult {
-            from: from.into(),
-            to: to.into(),
-            kinds: kinds.to_vec(),
-            index: self.index(requested, kinds, &matching, days)?,
-        })
+        self.prepare_days(
+            from,
+            to,
+            kinds,
+            search,
+            weights_only,
+            &Cancellation::default(),
+        )
     }
 
-    fn prepare_drafts(&self, page: &PageRequest) -> Result<Page<SelectedRecord>, String> {
+    fn prepare_drafts(
+        &self,
+        page: &PageRequest,
+        cancellation: &Cancellation,
+    ) -> Result<Page<SelectedRecord>, String> {
         if !self.day_index || !self.kinds.contains(&RecordType::Draft) {
             return Err("pending drafts require the declared Draft index".into());
         }
-        let drafts = self.rows();
-        let selected = drafts
-            .iter()
-            .filter(|row| row.kind() == RecordType::Draft)
-            .collect();
-        let (total, rows) = self.ordered_page(selected, page)?;
+        page.check()?;
+        let matching = self.matching(&[RecordType::Draft], None, false, cancellation)?;
+        let range = matching.range((self.first, self.last));
+        let total = u32::try_from(range.len()).map_err(|_| "record count exceeds limit")?;
+        let start = range
+            .start
+            .saturating_add(page.offset as usize)
+            .min(range.end);
+        let end = start.saturating_add(usize::from(page.limit)).min(range.end);
         Ok(Page {
             offset: page.offset,
             limit: page.limit,
             total,
-            items: rows.into_iter().map(|row| (*row).into_owned()).collect(),
+            items: matching
+                .page(start..end)
+                .map(NativeRecord::into_owned)
+                .collect(),
         })
     }
 
     pub(super) fn pending_drafts(&self, page: &PageRequest) -> Result<PendingDraftsResult, String> {
         Ok(PendingDraftsResult {
-            page: project_page(self.prepare_drafts(page)?, &self.zone),
+            page: project_page(
+                self.prepare_drafts(page, &Cancellation::default())?,
+                &self.zone,
+            ),
         })
     }
 
@@ -811,7 +817,14 @@ impl RecordSnapshot {
         page: &PageRequest,
     ) -> Result<RecordsResult, String> {
         Ok(self
-            .prepare_query(from, to, kinds, search, weights_only, page)?
+            .prepare_query(
+                (from, to),
+                kinds,
+                search,
+                weights_only,
+                page,
+                &Cancellation::default(),
+            )?
             .project(&self.zone))
     }
 }
@@ -854,6 +867,7 @@ impl PreparedRecords {
 pub(super) async fn native_query(
     snapshot: RecordSnapshot,
     request: navi_extensions::Query,
+    cancellation: Cancellation,
 ) -> Result<serde_json::Value, String> {
     use navi_extensions::Query;
     let zone = snapshot.zone.clone();
@@ -863,7 +877,9 @@ pub(super) async fn native_query(
         Days(RecordDaysResult),
         Drafts(Page<SelectedRecord>),
     }
+    let worker_cancellation = cancellation.clone();
     let prepared = nsh_core::prelude::blocking(move || -> Result<Prepared, String> {
+        worker_cancellation.check()?;
         Ok(match request {
             Query::Records {
                 from,
@@ -873,33 +889,39 @@ pub(super) async fn native_query(
                 weights_only,
                 page,
             } => Prepared::Records(snapshot.prepare_query(
-                &from,
-                &to,
+                (&from, &to),
                 &kinds,
                 search.as_deref(),
                 weights_only,
                 &page,
+                &worker_cancellation,
             )?),
-            Query::Record { record } => Prepared::Detail(snapshot.prepare_detail(&record)?),
+            Query::Record { record } => {
+                Prepared::Detail(snapshot.prepare_detail(&record, &worker_cancellation)?)
+            }
             Query::RecordDays {
                 from,
                 to,
                 kinds,
                 search,
                 weights_only,
-            } => Prepared::Days(snapshot.days(
+            } => Prepared::Days(snapshot.prepare_days(
                 &from,
                 &to,
                 &kinds,
                 search.as_deref(),
                 weights_only,
+                &worker_cancellation,
             )?),
-            Query::PendingDrafts { page } => Prepared::Drafts(snapshot.prepare_drafts(&page)?),
+            Query::PendingDrafts { page } => {
+                Prepared::Drafts(snapshot.prepare_drafts(&page, &worker_cancellation)?)
+            }
             _ => return Err("not a record query".into()),
         })
     })
     .await
     .map_err(|error| error.to_string())??;
+    cancellation.check()?;
     match prepared {
         Prepared::Records(rows) => serde_json::to_value(rows.project(&zone)),
         Prepared::Detail(row) => serde_json::to_value(row.project(&zone)),
@@ -1376,15 +1398,15 @@ mod tests {
     }
 
     #[test]
-    fn large_journal_selects_only_the_requested_rows_without_native_owner() {
+    fn large_journal_reuses_range_search_and_identity_indexes_without_native_owner() {
         let today: Day = "2026-12-07".parse().unwrap();
         let cash = Account::new_in(AccountKind::Assets, "Scale cash", Currency::CNY).unwrap();
         let expense =
             Account::new_in(AccountKind::Expenses, "Scale expense", Currency::CNY).unwrap();
         let rows = Arc::new(
-            (0..10_000)
+            (0..50_000)
                 .map(|index| {
-                    let day = today.plus_days(-999 + index / 10);
+                    let day = today.plus_days(-999 + index / 50);
                     journal::spend(
                         Entry {
                             id: format!("txn-{index:05}"),
@@ -1406,6 +1428,7 @@ mod tests {
                 transactions: Some(rows.clone()),
                 ..Default::default()
             },
+            cache: ProjectionCache::default(),
             zone: TimeZone::UTC,
             lang: Lang::En,
             first: today.plus_days(-3659),
@@ -1426,20 +1449,66 @@ mod tests {
             offset: 2,
             limit: 3,
         };
+        let queried_day = today.plus_days(-1);
         let prepared = std::thread::spawn(move || {
-            copied
-                .prepare_query(&local, &local, &kinds, Some("fixture"), false, &request)
-                .unwrap()
-        })
-        .join()
-        .unwrap();
-        assert_eq!(prepared.page.total, 10);
+            let cancellation = Cancellation::default();
+            let cancelled = Cancellation::default();
+            cancelled.cancel();
+            assert!(copied.matching(&kinds, None, false, &cancelled).is_err());
+            let original = copied.matching(&kinds, None, false, &cancellation).unwrap();
+            let kind = copied.kind_index(RecordType::Transaction, &cancellation).unwrap().unwrap();
+            let range = original.range((queried_day, queried_day));
+            assert_eq!(range.len(), 50); // 50,000 source rows, exactly one partition.
+            assert_eq!(original.cached_days(), 0);
+            let result = copied.prepare_query((&local, &local), &kinds, None, false, &request, &cancellation).unwrap();
+            let ids: Vec<_> = original.page(range.start + 2..range.start + 5).map(|row| row.id()).collect();
+            assert_eq!(ids, ["txn-49902", "txn-49903", "txn-49904"]);
+            assert_eq!(original.cached_days(), 1);
+            // Deep offset does not walk or sort previous records. It reuses the
+            // same immutable range and the complete day's exact summary.
+            let tail = copied.prepare_query((&local, &local), &kinds, Some("   "), false, &PageRequest { offset: 47, limit: 3 }, &cancellation).unwrap();
+            assert_eq!(tail.page.total, 50);
+            assert_eq!(tail.page.items.len(), 3);
+            assert_eq!(tail.index, result.index);
+            assert_eq!(original.cached_days(), 1);
+            assert!(Arc::ptr_eq(&original, &copied.matching(&kinds, None, false, &cancellation).unwrap()));
+            let detail_ref = RecordRef { kind: RecordType::Transaction, id: "txn-49999".into(), day: today.to_string() };
+            assert!(matches!(copied.prepare_detail(&detail_ref, &cancellation).unwrap(), SelectedRecord::Transaction(row) if row.id == detail_ref.id));
+            assert!(Arc::ptr_eq(&kind,&copied.kind_index(RecordType::Transaction,&cancellation).unwrap().unwrap()));
+            let wrong_day = RecordRef { day: local.clone(), ..detail_ref.clone() };
+            assert!(copied.prepare_detail(&wrong_day, &cancellation).is_err());
+            let calendar = copied.prepare_days(&today.plus_days(-41).to_string(), &today.to_string(), &kinds, None, false, &cancellation).unwrap();
+            assert_eq!(calendar.index.days.len(), 42);
+            assert_eq!(original.cached_days(), 42);
+            // Search is a distinct exact filter, normalized once. Repeated
+            // pagination and calendar requests share its match projection.
+            let search = copied.matching(&kinds, Some(" fixture "), false, &cancellation).unwrap();
+            assert!(Arc::ptr_eq(&search, &copied.matching(&kinds, Some("FIXTURE"), false, &cancellation).unwrap()));
+            assert!(!Arc::ptr_eq(&original, &search));
+            assert_eq!(search.range((queried_day, queried_day)).len(), 50);
+            assert_eq!(copied.matching(&kinds, Some("not present"), false, &cancellation).unwrap().range((copied.first,copied.last)).len(), 0);
+            // Replacement of the immutable source evicts old revision slots;
+            // an already running reader can still use its own original Arc.
+            let mut revised = copied.clone();
+            let mut journal = revised.sources.transactions.take().unwrap().as_ref().clone();
+            journal.pop();
+            revised.sources.transactions = Some(Arc::new(journal));
+            assert!(revised.matching(&kinds,None,false,&cancelled).is_err());
+            assert!(Arc::ptr_eq(&original,&copied.matching(&kinds,None,false,&cancellation).unwrap()));
+            let next = revised.matching(&kinds, None, false, &cancellation).unwrap();
+            assert!(!Arc::ptr_eq(&next,&original));
+            assert_eq!(next.range((today,today)).len(), 49);
+            assert_eq!(original.range((today,today)).len(), 50);
+            assert!(revised.prepare_detail(&detail_ref, &cancellation).is_err());
+            result
+        }).join().unwrap();
+        assert_eq!(prepared.page.total, 50);
         assert_eq!(prepared.page.items.len(), 3);
         let index = prepared.index.unwrap();
         assert_eq!(index.previous, Some(today.plus_days(-2).to_string()));
         assert_eq!(index.next, Some(today.to_string()));
-        assert_eq!(index.days[0].records, 10);
-        assert_eq!(index.days[0].spending[0].minor, "30");
+        assert_eq!(index.days[0].records, 50);
+        assert_eq!(index.days[0].spending[0].minor, "150");
     }
 
     #[test]

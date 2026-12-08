@@ -1077,7 +1077,7 @@ mod enabled {
     fn status(ext: &Extension) -> &'static str {
         if !ext.enabled {
             copy("Disabled", "已停用")
-        } else if !extensions::dependencies_available(&ext.manifest().id) {
+        } else if !extensions::management_running(&ext.manifest().id) {
             copy("Waiting for dependency", "等待依赖扩展")
         } else {
             copy("Running", "运行中")
@@ -1086,7 +1086,7 @@ mod enabled {
     fn status_tint(ext: &Extension) -> AdaptiveColor {
         if !ext.enabled {
             color::MUTED
-        } else if !extensions::dependencies_available(&ext.manifest().id) {
+        } else if !extensions::management_running(&ext.manifest().id) {
             color::CAUTION
         } else {
             color::POSITIVE
@@ -2504,7 +2504,7 @@ mod enabled {
                         .label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() })
                         .busy(move || busy.get())
                         .on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error))))
-                .child(dynamic(move || view().children((can_open_page && extensions::dependencies_available(&open_id)).then(|| {
+                .child(dynamic(move || view().children((can_open_page && extensions::management_running(&open_id)).then(|| {
                     let page_id = open_id.clone();
                     Btn::primary().label(||copy("Open extension page","打开扩展页面").into()).on_press(move || if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); })
                 })))))

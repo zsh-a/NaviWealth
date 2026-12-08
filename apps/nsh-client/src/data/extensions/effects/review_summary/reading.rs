@@ -30,16 +30,55 @@ pub(super) struct ReadingSnapshot {
     // Dependency-only fingerprint: a newly settled or revoked fact provider
     // must invalidate the accepted reading status, including Preparing.
     fact_state: Vec<extensions::ReadingFactState>,
+    selected: Option<SelectedReading>,
 }
+#[derive(Clone, PartialEq)]
+struct SelectedReading {
+    key: String,
+    status: Option<Status>,
+    pending: bool,
+}
+
 impl ReadingSnapshot {
-    pub(super) fn current() -> Self {
+    pub(super) fn current(selection: Option<(ReviewSelection, &Periods)>) -> Self {
+        let selected = selection.map(|(selection, periods)| {
+            let key = reading_ui::key(selection_period(selection), &periods.days);
+            SelectedReading {
+                status: review_reading::cached(&key),
+                pending: review_facts::pending(&periods.days),
+                key,
+            }
+        });
         Self {
-            statuses: review_reading::snapshot(),
+            statuses: if selected.is_some() {
+                HashMap::new()
+            } else {
+                review_reading::snapshot()
+            },
             has_data: reading_ui::has_review_data(),
             model_ready: settings::ready_account().is_some(),
             fact_state: extensions::reading_fact_state(),
+            selected,
         }
     }
+
+    pub(super) async fn prepare_native(&mut self) -> Result<(), String> {
+        if let Some(selected) = self.selected.as_mut()
+            && selected.status.is_none()
+            && self.has_data
+        {
+            let key = selected.key.clone();
+            // The lazily-created table may not exist yet. As with the old
+            // read-only lookup, an absent/unreadable row means no saved reading.
+            let status = crate::data::db::read(move |c| {
+                Ok(review_reading::stored_in(c, &key).unwrap_or_default())
+            })
+            .await?;
+            selected.status = Some(status.unwrap_or(Status::Idle));
+        }
+        Ok(())
+    }
+
     fn status(&self, key: &str) -> Status {
         let status = self
             .statuses
@@ -185,8 +224,27 @@ impl ReviewSnapshot {
             ReviewReadingStatus::InProgress
         } else {
             let key = reading_ui::key(selection_period(selection), &periods.days);
-            let pending = review_facts::pending(&periods.days);
-            project_status(reading.status(&key), pending, page)?
+            if let Some(selected) = reading
+                .selected
+                .as_ref()
+                .filter(|selected| selected.key == key)
+            {
+                project_status(
+                    review_reading::effective(
+                        selected.status.clone().unwrap_or(Status::Idle),
+                        reading.model_ready,
+                    ),
+                    selected.pending,
+                    page,
+                )?
+            } else {
+                // Legacy synchronous snapshot callers know no exact period.
+                project_status(
+                    reading.status(&key),
+                    review_facts::pending(&periods.days),
+                    page,
+                )?
+            }
         };
         Ok(ReviewReadingDetail {
             selection,

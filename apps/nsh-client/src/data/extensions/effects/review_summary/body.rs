@@ -2,7 +2,7 @@
 //! only reads an immutable snapshot, never starts a Garmin request.
 use super::{HealthSnapshot, Periods, ReviewSnapshot, count, span};
 use crate::{
-    data::{body_metrics, clock, settings, wearable, weights},
+    data::{body_metrics, clock, measurements, settings, wearable, weights},
     domain::{meal::Day, recognition::Lang},
     i18n::s,
 };
@@ -36,12 +36,16 @@ impl BodySnapshot {
     /// Earliest possible period, plus enough trailing days for either trend.
     /// Only the fields exposed in the advanced projection participate.
     pub(super) fn current(earliest: Day, today: Day) -> Self {
+        let evidence = measurements::evidence_snapshot();
         let fat = body_metrics::window(today, today.days_since(earliest) + 90)
             .into_iter()
-            .map(|metric| FatObservation {
-                day: metric.day,
-                model: metric.metrics.model,
-                percent: metric.metrics.body_fat_percent,
+            .filter_map(|metric| {
+                let valid = evidence.composition(metric.day, Some(metric.metrics))?;
+                Some(FatObservation {
+                    day: metric.day,
+                    model: valid.model,
+                    percent: valid.body_fat_percent,
+                })
             })
             .collect();
         Self {
@@ -54,7 +58,9 @@ impl BodySnapshot {
 
     fn trend(&self, weights: &[Weight], last: Day, days: u8, lang: Lang) -> ReviewWeightTrend {
         let first = last.plus_days(1 - i32::from(days));
-        let history = records::window(weights, last, i32::from(days) + 6);
+        let start = weights.partition_point(|w| w.day < first.plus_days(-6));
+        let end = weights.partition_point(|w| w.day <= last);
+        let history = &weights[start..end];
         let raw_at = |day: Day| {
             history
                 .binary_search_by_key(&day, |weight| weight.day)
@@ -67,12 +73,14 @@ impl BodySnapshot {
                 ReviewWeightPoint {
                     day: day.to_string(),
                     kg: raw_at(day),
-                    trend_kg: records::trend_weight(&history, day),
+                    trend_kg: records::trend_weight(history, day),
                 }
             })
             .collect();
         let latest_trend = points.iter().rev().find_map(|point| point.trend_kg);
-        let latest = records::latest_until(weights, last)
+        let latest = end
+            .checked_sub(1)
+            .map(|i| weights[i])
             .filter(|weight| weight.day >= last.plus_days(-89))
             .map(|weight| ReviewWeightReading {
                 day: weight.day.to_string(),
@@ -83,7 +91,7 @@ impl BodySnapshot {
             to: last.to_string(),
             latest,
             goal_kg: self.goal_kg,
-            change_kg: records::trend_change(&history, first, last),
+            change_kg: records::trend_change(history, first, last),
             goal_delta_kg: latest_trend
                 .zip(self.goal_kg)
                 .map(|(trend, goal)| trend - goal),
@@ -328,7 +336,7 @@ mod tests {
     fn body_detail_uses_native_trend_history_and_keeps_algorithm_groups_stable() {
         let today = day("2026-12-03");
         let first = today.plus_days(-29);
-        let weights = (-4..=29)
+        let weights: Vec<_> = (-4..=29)
             .filter(|n| n % 2 == 0 || *n == 29)
             .map(|n| weight(first.plus_days(n), 80.0 - f64::from(n) * 0.1))
             .collect();
@@ -360,7 +368,7 @@ mod tests {
             notes: None,
             health: Some(HealthSnapshot {
                 meals: Vec::new(),
-                weights,
+                weights: weights.into(),
                 garmin: vec![
                     (
                         day("2026-11-20"),
@@ -489,7 +497,7 @@ mod tests {
         // The readout uses the trailing 90 days even if the 30-day curve is
         // empty, and the goal does not invent a trend.
         let health = snapshot.health.as_mut().unwrap();
-        health.weights = vec![weight(today.plus_days(-60), 83.0)];
+        health.weights = vec![weight(today.plus_days(-60), 83.0)].into();
         health.body.as_mut().unwrap().sync =
             wearable::SyncState::Failed(wearable::Failure::RateLimited);
         let sparse = snapshot.body_detail(selection(), 30).unwrap();

@@ -47,7 +47,7 @@ pub fn status_card() -> impl IntoElement {
         let last = backup::last_backup_ms().max(backup::last_export_ms());
         let today = clock::today();
         #[cfg(feature = "extensions")]
-        let extensions = crate::data::extensions::installed();
+        let extensions = crate::data::extensions::management_status();
         untracked(move || {
             let stale = last.is_none_or(|ms| {
                 clock::day_of(ms).days_since(today) > STALE_BACKUP_DAYS
@@ -94,14 +94,8 @@ pub fn status_card() -> impl IntoElement {
             }
             #[cfg(feature = "extensions")]
             {
-                let running = extensions
-                    .iter()
-                    .filter(|e| {
-                        e.enabled
-                            && crate::data::extensions::dependencies_available(&e.manifest().id)
-                    })
-                    .count();
-                if !crate::data::extensions::recoverable_packages().is_empty() {
+                let running = extensions.running.len();
+                if extensions.recoverable > 0 {
                     needs.push(
                         attention(
                             copy("Check extensions", "检查扩展"),
@@ -116,7 +110,7 @@ pub fn status_card() -> impl IntoElement {
                 }
                 healthy.push(format!(
                     "{running}/{} {}",
-                    extensions.len(),
+                    extensions.installed,
                     copy("extensions running", "个扩展运行中")
                 ));
             }
@@ -368,6 +362,7 @@ fn extension_flow() -> Option<AnyElement> {
     Some(
         dynamic(|| {
             let installed = crate::data::extensions::installed();
+            let status = crate::data::extensions::management_status();
             let external_actions = installed.iter().any(|e| {
                 e.enabled
                     && (e.granted.contains(&Permission::ModelCalls)
@@ -378,9 +373,7 @@ fn extension_flow() -> Option<AnyElement> {
             });
             let rows = installed
                 .into_iter()
-                .filter(|e| {
-                    e.enabled && crate::data::extensions::dependencies_available(&e.manifest().id)
-                })
+                .filter(|e| status.running.contains(&e.manifest().id))
                 .map(|e| {
                     let mut grants: Vec<String> = e
                         .granted

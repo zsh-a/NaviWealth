@@ -1,8 +1,10 @@
 //! Typed native effects for the extension kernel. Only the owning domain
 //! calculates financial figures; scripted business actions prepare review cards.
+use super::query_runtime::Cancellation;
 use crate::{
     data::{assistant, clock, finance},
     domain::extension_proposal::ExtensionReceipt,
+    domain::{meal::Day, recognition::Lang},
     nav::{self, Route},
 };
 use jiff::civil::Date;
@@ -11,7 +13,7 @@ use navi_extensions::{
     RecordType, RecordUtility, ReviewBodyTarget, ReviewFinanceTarget, ReviewSelection, Scope,
     ServiceCall, TodayAction, TodaySummary,
 };
-use navi_finance::{account::Account, review};
+use navi_finance::{account::Account, journal::Transaction, review};
 use serde_json::{Value, json};
 
 mod account_detail;
@@ -30,7 +32,6 @@ pub(super) use records::RecordSnapshot;
 pub(super) use review_summary::ReviewSnapshot;
 #[cfg(test)]
 pub(super) use review_summary::snapshot as review_snapshot;
-pub(super) use today::snapshot as today_snapshot;
 
 pub(crate) fn selected_review_scope(selection: ReviewSelection) -> Scope {
     let days = review_summary::selected_days(selection);
@@ -43,9 +44,22 @@ pub(crate) fn selected_review_scope(selection: ReviewSelection) -> Scope {
 /// The kernel has already validated the requested capability and exact date
 /// range. Read the complete journal, not a filtered transaction projection.
 fn spending(from: &str, to: &str) -> Result<Value, String> {
+    spending_in(
+        &finance::transactions_snapshot(),
+        from,
+        to,
+        crate::i18n::s().lang,
+    )
+}
+
+fn spending_in(entries: &[Transaction], from: &str, to: &str, lang: Lang) -> Result<Value, String> {
     let first = from.parse::<Date>().map_err(|_| "invalid spending start")?;
     let last = to.parse::<Date>().map_err(|_| "invalid spending end")?;
-    let summary = review::spending(&finance::transactions_snapshot(), first, last);
+    let start = entries.partition_point(|entry| entry.at.date() < first);
+    let end = entries
+        .partition_point(|entry| entry.at.date() <= last)
+        .max(start);
+    let summary = review::spending(&entries[start..end], first, last);
     let category_count = summary.categories.len();
     let categories = summary
         .categories
@@ -53,7 +67,7 @@ fn spending(from: &str, to: &str) -> Result<Value, String> {
         .take(64)
         .map(|(name, minor)| {
             let label = Account::parse(&name).ok().map_or(name.clone(), |account| {
-                crate::pages::finance::rows::category_label(&account)
+                crate::pages::finance::rows::category_label_for(&account, lang)
             });
             json!({"name": label, "minor": minor.to_string()})
         })
@@ -67,22 +81,28 @@ fn spending(from: &str, to: &str) -> Result<Value, String> {
 /// A health query projects the same validated series as the scoped snapshot,
 /// restricted to the exact requested dates. Missing days remain absent.
 fn health(from: &str, to: &str, manifest: &Manifest) -> Result<Value, String> {
-    let first = from.parse::<Date>().map_err(|_| "invalid health start")?;
-    let last = to.parse::<Date>().map_err(|_| "invalid health end")?;
     let spec = manifest
         .inputs
         .health
         .as_ref()
         .ok_or("health series not declared")?;
-    let evidence = crate::data::ext_inputs::series_in_range(
+    let projection = crate::data::ext_inputs::HealthProjection::capture(
         spec,
-        Some((
-            crate::domain::meal::Day(first),
-            crate::domain::meal::Day(last),
-        )),
         crate::data::wearable::integration_source(manifest),
     );
-    let series = evidence
+    project_health(from, to, spec, &projection)
+}
+
+fn project_health(
+    from: &str,
+    to: &str,
+    spec: &navi_extensions::HealthSpec,
+    projection: &crate::data::ext_inputs::HealthProjection,
+) -> Result<Value, String> {
+    let first = from.parse::<Date>().map_err(|_| "invalid health start")?;
+    let last = to.parse::<Date>().map_err(|_| "invalid health end")?;
+    let series = projection
+        .series(spec, Some((Day(first), Day(last))))
         .filter(spec, Some((first, last)))
         .ok_or("health series not available")?;
     Ok(json!({"from":from,"to":to,"series":series}))
@@ -367,7 +387,56 @@ pub(super) async fn native_query(
     manifest: &Manifest,
     inputs: &Inputs,
     private: Option<&PrivateDatabase>,
+    cancellation: Cancellation,
 ) -> Result<Value, String> {
+    cancellation.check()?;
+    if let Query::Spending { from, to } = request {
+        let entries = finance::transactions_snapshot();
+        let lang = crate::i18n::s().lang;
+        let (from, to) = (from.clone(), to.clone());
+        return nsh_core::prelude::blocking(move || {
+            cancellation.check()?;
+            let value = spending_in(&entries, &from, &to, lang)?;
+            cancellation.check()?;
+            Ok(value)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    if let Query::Health { from, to } = request {
+        let spec = manifest
+            .inputs
+            .health
+            .clone()
+            .ok_or("health series not declared")?;
+        let projection = crate::data::ext_inputs::HealthProjection::capture(
+            &spec,
+            crate::data::wearable::integration_source(manifest),
+        );
+        let (from, to) = (from.clone(), to.clone());
+        return nsh_core::prelude::blocking(move || {
+            cancellation.check()?;
+            let value = project_health(&from, &to, &spec, &projection)?;
+            cancellation.check()?;
+            Ok(value)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
+    if matches!(request, Query::TodaySummary {}) {
+        let mut snapshot = today::TodaySnapshot::current();
+        snapshot.prepare_native().await?;
+        cancellation.check()?;
+        return nsh_core::prelude::blocking(move || {
+            cancellation.check()?;
+            let value =
+                serde_json::to_value(snapshot.project()).map_err(|error| error.to_string())?;
+            cancellation.check()?;
+            Ok(value)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    }
     if let Query::SnapshotHistory { period, page, gaps } = request {
         return serde_json::to_value(snapshots::native_history(*period, *page, *gaps).await?)
             .map_err(|error| error.to_string());
@@ -405,7 +474,7 @@ pub(super) async fn native_query(
         .map_err(|error| error.to_string());
     }
     if let Query::PortfolioHistory { from, to } = request {
-        return serde_json::to_value(portfolio::native_history(from, to).await?)
+        return serde_json::to_value(portfolio::native_history(from, to, cancellation).await?)
             .map_err(|error| error.to_string());
     }
     if let Query::Portfolio {
@@ -417,22 +486,48 @@ pub(super) async fn native_query(
         return serde_json::to_value(portfolio::native_current(accounts, holdings, debts).await?)
             .map_err(|error| error.to_string());
     }
-    let review = match request {
+    if matches!(
+        request,
         Query::ReviewSummary { .. }
-        | Query::ReviewFinanceDetail { .. }
-        | Query::ReviewBodyDetail { .. }
-        | Query::ReviewEventDetail { .. }
-        | Query::ReviewReading { .. } => review_summary::snapshot_for(manifest, Some(request)),
-        _ => None,
-    };
-    if let Query::ReviewSummary { selection } = request {
-        return serde_json::to_value(
-            review
-                .ok_or("review snapshot not available")?
-                .native_summary(*selection)
-                .await?,
-        )
-        .map_err(|error| error.to_string());
+            | Query::ReviewFinanceDetail { .. }
+            | Query::ReviewBodyDetail { .. }
+            | Query::ReviewEventDetail { .. }
+            | Query::ReviewReading { .. }
+    ) {
+        let mut snapshot = review_summary::snapshot_for(manifest, Some(request))
+            .ok_or("review snapshot not available")?;
+        if matches!(request, Query::ReviewReading { .. }) {
+            snapshot.prepare_native_reading().await?;
+        }
+        let request = request.clone();
+        return nsh_core::prelude::blocking(move || {
+            cancellation.check()?;
+            let result = match request {
+                Query::ReviewSummary { selection } => {
+                    serde_json::to_value(snapshot.summary(selection))
+                }
+                Query::ReviewFinanceDetail {
+                    selection,
+                    kind,
+                    page,
+                } => serde_json::to_value(snapshot.finance_detail(selection, kind, &page)?),
+                Query::ReviewBodyDetail { selection, days } => {
+                    serde_json::to_value(snapshot.body_detail(selection, days)?)
+                }
+                Query::ReviewEventDetail { selection, detail } => {
+                    serde_json::to_value(snapshot.event_detail(selection, &detail)?)
+                }
+                Query::ReviewReading { selection, page } => {
+                    serde_json::to_value(snapshot.reading_detail(selection, &page)?)
+                }
+                _ => unreachable!("guarded review query"),
+            }
+            .map_err(|error| error.to_string())?;
+            cancellation.check()?;
+            Ok(result)
+        })
+        .await
+        .map_err(|error| error.to_string())?;
     }
     if matches!(
         request,
@@ -443,22 +538,7 @@ pub(super) async fn native_query(
     ) {
         let snapshot = records::snapshot_for(manifest, &inputs.scope, Some(request))
             .ok_or("record snapshot not available")?;
-        return records::native_query(snapshot, request.clone()).await;
-    }
-    if let Query::ReviewFinanceDetail {
-        selection,
-        kind,
-        page,
-    } = request
-    {
-        let snapshot = review.ok_or("review snapshot not available")?;
-        let (selection, kind, page) = (*selection, *kind, *page);
-        return nsh_core::prelude::blocking(move || {
-            serde_json::to_value(snapshot.finance_detail(selection, kind, &page)?)
-                .map_err(|error| error.to_string())
-        })
-        .await
-        .map_err(|error| error.to_string())?;
+        return records::native_query(snapshot, request.clone(), cancellation).await;
     }
     if let Query::PortfolioAllocation {
         dimension,
@@ -473,18 +553,19 @@ pub(super) async fn native_query(
     }
     if let Query::AssetHistory { period, page, gaps } = request {
         return serde_json::to_value(
-            asset_history::native_history(&inputs.scope, *period, page, gaps).await?,
+            asset_history::native_history(&inputs.scope, *period, page, gaps, cancellation).await?,
         )
         .map_err(|error| error.to_string());
     }
     if let Query::AssetHistoryBreakdown { period, end, page } = request {
         return serde_json::to_value(
-            asset_history::native_breakdown(&inputs.scope, *period, end, page).await?,
+            asset_history::native_breakdown(&inputs.scope, *period, end, page, cancellation)
+                .await?,
         )
         .map_err(|error| error.to_string());
     }
-    let today = matches!(request, Query::TodaySummary {}).then(today_snapshot);
-    query(
+    cancellation.check()?;
+    let result = query(
         request,
         manifest,
         inputs,
@@ -492,12 +573,14 @@ pub(super) async fn native_query(
         &[],
         &[],
         QuerySnapshots {
-            review: review.as_ref(),
+            review: None,
             records: None,
-            today: today.as_ref(),
+            today: None,
         },
     )
-    .await
+    .await;
+    cancellation.check()?;
+    result
 }
 
 pub(super) enum CommandOutcome {

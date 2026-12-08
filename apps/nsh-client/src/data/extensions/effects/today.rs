@@ -2,66 +2,132 @@
 //! pending-draft labels, spending and exact-date body evidence helpers.
 use crate::{
     data::{clock, ext_inputs, finance, meals, settings, wearable},
+    domain::meal::Day,
     pages::today,
 };
 use navi_extensions::{
     RecordDaySpending, TodayNutrition, TodaySummary, TodayWearable, WearableDayInput,
 };
 
-pub(in crate::data::extensions) fn snapshot() -> TodaySummary {
-    let day = clock::today();
-    let first_use = today::first_use();
-    let (pending_count, pending_names) = today::pending_summary();
-    let account_ready = settings::ready_account().is_some();
-    let summary = meals::summary(day);
-    let nutrition = (summary.meals > 0).then(|| TodayNutrition {
-        meals: u32::try_from(summary.meals).unwrap_or(u32::MAX),
-        kcal: summary.total.kcal,
-        protein_g: summary.total.protein,
-        carbs_g: summary.total.carbs,
-        fat_g: summary.total.fat,
-    });
-    let garmin_summary = wearable::on(day)
-        .filter(|reading| !reading.is_empty())
-        .map(|reading| {
-            // A retained row can contain only native metrics not exposed in this
-            // projection. Keep its date and omit unavailable/invalid readings.
-            let mut summary =
-                ext_inputs::garmin_day(day, reading).unwrap_or_else(|| WearableDayInput {
-                    day: day.to_string(),
-                    ..Default::default()
-                });
-            summary.sanitize();
-            summary
+use std::sync::Arc;
+
+pub(super) struct TodaySnapshot {
+    day: Day,
+    entries: Arc<Vec<navi_finance::journal::Transaction>>,
+    summary: TodaySummary,
+    reading_key: Option<String>,
+}
+
+impl TodaySnapshot {
+    pub(super) fn current() -> Self {
+        let day = clock::today();
+        let first_use = today::first_use();
+        let (pending_count, pending_names) = today::pending_summary();
+        let account_ready = settings::ready_account().is_some();
+        let summary = meals::summary(day);
+        let nutrition = (summary.meals > 0).then(|| TodayNutrition {
+            meals: u32::try_from(summary.meals).unwrap_or(u32::MAX),
+            kcal: summary.total.kcal,
+            protein_g: summary.total.protein,
+            carbs_g: summary.total.carbs,
+            fat_g: summary.total.fat,
         });
-    TodaySummary {
-        day: day.to_string(),
-        first_use,
-        pending_count: u32::try_from(pending_count).unwrap_or(u32::MAX),
-        pending_names,
-        review_ready: !first_use && today::review_ready(day, account_ready),
-        account_ready,
-        ledger_present: !finance::transactions_snapshot().is_empty(),
-        spending: today::today_spending(day)
+        let garmin_summary =
+            wearable::on(day)
+                .filter(|reading| !reading.is_empty())
+                .map(|reading| {
+                    // A retained row can contain only native metrics not exposed in this
+                    // projection. Keep its date and omit unavailable/invalid readings.
+                    let mut summary =
+                        ext_inputs::garmin_day(day, reading).unwrap_or_else(|| WearableDayInput {
+                            day: day.to_string(),
+                            ..Default::default()
+                        });
+                    summary.sanitize();
+                    summary
+                });
+        let reading_key = (!first_use && account_ready).then(|| today::review_key(day));
+        let reading_cached = reading_key
+            .as_deref()
+            .and_then(crate::data::review_reading::cached);
+        let review_ready = reading_key.is_some()
+            && reading_cached.as_ref().is_some_and(|status| {
+                matches!(
+                    crate::data::review_reading::effective(status.clone(), account_ready),
+                    crate::data::review_reading::Status::Idle
+                )
+            });
+        let reading_key = reading_key.filter(|_| reading_cached.is_none());
+        let entries = finance::transactions_snapshot();
+        let summary = TodaySummary {
+            day: day.to_string(),
+            first_use,
+            pending_count: u32::try_from(pending_count).unwrap_or(u32::MAX),
+            pending_names,
+            review_ready,
+            account_ready,
+            ledger_present: !entries.is_empty(),
+            spending: Vec::new(),
+            nutrition,
+            goal_kcal: settings::goal(),
+            body: today::today_body(day),
+            garmin: TodayWearable {
+                connected: wearable::connected(),
+                state: wearable::projected_sync_state(wearable::sync_state(), wearable::progress()),
+                last_sync_day: wearable::last_sync_ms()
+                    .map(clock::day_of)
+                    .filter(|last| *last <= day)
+                    .map(|last| last.to_string()),
+                summary: garmin_summary,
+            },
+        };
+        Self {
+            day,
+            entries,
+            summary,
+            reading_key,
+        }
+    }
+
+    pub(super) async fn prepare_native(&mut self) -> Result<(), String> {
+        if let Some(key) = self.reading_key.take() {
+            let status = crate::data::db::read(move |c| {
+                Ok(crate::data::review_reading::stored_in(c, &key).unwrap_or_default())
+            })
+            .await?;
+            self.summary.review_ready = matches!(
+                crate::data::review_reading::effective(
+                    status.unwrap_or(crate::data::review_reading::Status::Idle),
+                    self.summary.account_ready
+                ),
+                crate::data::review_reading::Status::Idle
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn project(mut self) -> TodaySummary {
+        self.summary.spending = today::today_spending(&self.entries, self.day)
             .into_iter()
             .map(|(amount, currency)| RecordDaySpending {
                 currency: currency.code().into(),
                 minor: amount.to_string(),
             })
-            .collect(),
-        nutrition,
-        goal_kcal: settings::goal(),
-        body: today::today_body(day),
-        garmin: TodayWearable {
-            connected: wearable::connected(),
-            state: wearable::projected_sync_state(wearable::sync_state(), wearable::progress()),
-            last_sync_day: wearable::last_sync_ms()
-                .map(clock::day_of)
-                .filter(|last| *last <= day)
-                .map(|last| last.to_string()),
-            summary: garmin_summary,
-        },
+            .collect();
+        self.summary
     }
+}
+
+#[cfg(test)]
+fn snapshot() -> TodaySummary {
+    let mut captured = TodaySnapshot::current();
+    if let Some(key) = captured.reading_key.take() {
+        captured.summary.review_ready = matches!(
+            crate::data::review_reading::peek_status(&key),
+            crate::data::review_reading::Status::Idle
+        );
+    }
+    captured.project()
 }
 
 #[cfg(test)]

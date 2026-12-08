@@ -29,7 +29,10 @@ use navi_health::{
     wearable::WearableDay,
     weight::records::Weight,
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex, Weak},
+};
 
 mod body;
 mod event_detail;
@@ -63,7 +66,7 @@ struct FinanceSnapshot {
 #[derive(Clone, PartialEq)]
 struct HealthSnapshot {
     meals: Vec<(Day, DaySummary)>,
-    weights: Vec<Weight>,
+    weights: Arc<Vec<Weight>>,
     garmin: Vec<(Day, WearableDay)>,
     connected: bool,
     coverage: wearable::ReviewCoverage,
@@ -135,7 +138,7 @@ pub(super) fn snapshot_for(manifest: &Manifest, query: Option<&Query>) -> Option
         finance_details: spec.finance_details,
         health: includes(ReviewSection::Health).then(|| HealthSnapshot {
             meals: meals::summaries_between(earliest, latest),
-            weights: weights::all(),
+            weights: weights::snapshot(),
             garmin: wearable::between(earliest, latest),
             connected: wearable::connected(),
             coverage: wearable::review_coverage(),
@@ -145,7 +148,10 @@ pub(super) fn snapshot_for(manifest: &Manifest, query: Option<&Query>) -> Option
         events: includes(ReviewSection::Events)
             .then(|| EventSnapshot::current(spec.event_details, spec.event_associations)),
         notes: includes(ReviewSection::Notes).then(|| notes::between(earliest, latest)),
-        reading: reading_details.then(ReadingSnapshot::current),
+        reading: reading_details.then(|| {
+            let periods = selection.map(|selection| Periods::new(selection, today, week_start));
+            ReadingSnapshot::current(selection.zip(periods.as_ref()))
+        }),
     })
 }
 
@@ -218,7 +224,94 @@ impl Periods {
     }
 }
 
+/// Keep only the latest immutable finance projection. Health and note
+/// revisions cannot force its journal/valuation calculation to repeat.
+struct FinanceSummaryCache {
+    entries: Weak<Vec<Transaction>>,
+    book: Weak<Book>,
+    rates: Weak<Vec<FxRate>>,
+    budget: Option<i64>,
+    selection: ReviewSelection,
+    current: (Day, Day),
+    previous: (Day, Day),
+    lang: Lang,
+    value: Arc<ReviewFinance>,
+}
+impl FinanceSummaryCache {
+    fn matches(
+        &self,
+        source: &FinanceSnapshot,
+        selection: ReviewSelection,
+        current: (Day, Day),
+        previous: (Day, Day),
+        lang: Lang,
+    ) -> bool {
+        Weak::ptr_eq(&self.entries, &Arc::downgrade(&source.entries))
+            && Weak::ptr_eq(&self.book, &Arc::downgrade(&source.book))
+            && Weak::ptr_eq(&self.rates, &Arc::downgrade(&source.rates))
+            && self.budget == source.budget
+            && self.selection == selection
+            && self.current == current
+            && self.previous == previous
+            && self.lang == lang
+    }
+
+    fn new(
+        source: &FinanceSnapshot,
+        selection: ReviewSelection,
+        current: (Day, Day),
+        previous: (Day, Day),
+        lang: Lang,
+        value: Arc<ReviewFinance>,
+    ) -> Self {
+        Self {
+            entries: Arc::downgrade(&source.entries),
+            book: Arc::downgrade(&source.book),
+            rates: Arc::downgrade(&source.rates),
+            budget: source.budget,
+            selection,
+            current,
+            previous,
+            lang,
+            value,
+        }
+    }
+}
+
+static FINANCE_SUMMARY: Mutex<Option<FinanceSummaryCache>> = Mutex::new(None);
+
+impl FinanceSnapshot {
+    fn cached_summary(
+        &self,
+        selection: ReviewSelection,
+        current: (Day, Day),
+        previous: (Day, Day),
+        lang: Lang,
+    ) -> Arc<ReviewFinance> {
+        if let Some(hit) = FINANCE_SUMMARY
+            .lock()
+            .expect("finance projection cache")
+            .as_ref()
+            .filter(|entry| entry.matches(self, selection, current, previous, lang))
+        {
+            return hit.value.clone();
+        }
+        let value = Arc::new(self.summary(selection, current, previous, lang));
+        *FINANCE_SUMMARY.lock().expect("finance projection cache") = Some(
+            FinanceSummaryCache::new(self, selection, current, previous, lang, value.clone()),
+        );
+        value
+    }
+}
+
 impl ReviewSnapshot {
+    pub(super) async fn prepare_native_reading(&mut self) -> Result<(), String> {
+        if let Some(reading) = self.reading.as_mut() {
+            reading.prepare_native().await?;
+        }
+        Ok(())
+    }
+
     pub(super) fn summary(&self, selection: ReviewSelection) -> ReviewSummary {
         let periods = Periods::new(selection, self.today, self.week_start);
         let (from, to) = periods.current;
@@ -230,12 +323,13 @@ impl ReviewSnapshot {
             previous: span(previous_from, comparable_to),
             previous_full: span(previous_from, previous_to),
             finance: self.finance.as_ref().map(|snapshot| {
-                snapshot.summary(
+                (*snapshot.cached_summary(
                     selection,
                     (from, to),
                     (previous_from, comparable_to),
                     self.lang,
-                )
+                ))
+                .clone()
             }),
             health: self.health.as_ref().map(|snapshot| {
                 snapshot.summary(&periods.days, &periods.previous_days, self.today)
@@ -255,17 +349,6 @@ impl ReviewSnapshot {
                     .collect(),
             }),
         }
-    }
-
-    /// Reuse the already-captured immutable financial slices on the runtime
-    /// worker; there is no journal/book copy at the UI boundary.
-    pub(super) async fn native_summary(
-        self,
-        selection: ReviewSelection,
-    ) -> Result<ReviewSummary, String> {
-        nsh_core::prelude::blocking(move || self.summary(selection))
-            .await
-            .map_err(|error| error.to_string())
     }
 
     pub(super) fn finance_detail(
@@ -906,7 +989,13 @@ impl HealthSnapshot {
                 fat_g: n.fat,
             }),
             weight_days: count(daily.iter().filter(|day| day.weight_kg.is_some()).count()),
-            weight_change_kg: health_review::weight_change(&self.weights, first, last),
+            weight_change_kg: {
+                let start = self
+                    .weights
+                    .partition_point(|w| w.day < first.plus_days(-6));
+                let end = self.weights.partition_point(|w| w.day <= last);
+                health_review::weight_change(&self.weights[start..end], first, last)
+            },
             recovery: ReviewRecovery {
                 measured_days: count(r.days),
                 sleep_seconds: r.sleep_seconds,
@@ -984,7 +1073,7 @@ mod tests {
                         },
                     ),
                 ],
-                weights: vec![
+                weights: Arc::new(vec![
                     Weight {
                         day: day("2026-11-15"),
                         kg: 72.0,
@@ -995,7 +1084,7 @@ mod tests {
                         kg: 71.0,
                         logged_at_ms: 2,
                     },
-                ],
+                ]),
                 garmin: vec![(
                     day("2026-11-15"),
                     WearableDay {
@@ -1221,6 +1310,42 @@ mod tests {
             currency: ReviewCurrency::Cny,
         };
         (manifest, snapshot, selection)
+    }
+
+    #[test]
+    fn review_finance_cache_identity_is_independent_of_health_and_rejects_changed_sources() {
+        let (_, snapshot, selection) = finance_fixture(Vec::new(), Vec::new());
+        let finance = snapshot.finance.unwrap();
+        let periods = Periods::new(selection, snapshot.today, snapshot.week_start);
+        let cache = FinanceSummaryCache::new(
+            &finance,
+            selection,
+            periods.current,
+            periods.previous,
+            Lang::En,
+            Arc::new(finance.summary(selection, periods.current, periods.previous, Lang::En)),
+        );
+        let matches = |source: &FinanceSnapshot, lang| {
+            cache.matches(source, selection, periods.current, periods.previous, lang)
+        };
+        assert!(matches(&finance.clone(), Lang::En));
+        assert!(!matches(&finance, Lang::Zh));
+        let mut altered = finance.clone();
+        altered.budget = Some(100);
+        assert!(!matches(&altered, Lang::En));
+        altered = finance.clone();
+        altered.entries = Arc::new(Vec::new());
+        assert!(!matches(&altered, Lang::En));
+        altered = finance.clone();
+        altered.rates = Arc::new(Vec::new());
+        assert!(!matches(&altered, Lang::En));
+        assert!(!cache.matches(
+            &finance,
+            selection,
+            (periods.current.0, periods.current.1.plus_days(1)),
+            periods.previous,
+            Lang::En
+        ));
     }
 
     #[test]

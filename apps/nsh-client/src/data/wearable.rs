@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use super::{clock, db};
 use crate::domain::meal::Day;
 
-type Days = Arc<BTreeMap<Day, WearableDay>>;
+pub(super) type Days = Arc<BTreeMap<Day, WearableDay>>;
 
 #[derive(Clone, Default, PartialEq)]
 struct Observations(BTreeMap<String, Days>);
@@ -113,7 +113,7 @@ pub(crate) fn integration_source(manifest: &navi_extensions::Manifest) -> Option
         .then_some(manifest.id.as_str())
 }
 
-fn snapshot_for(source: &str) -> Days {
+pub(super) fn snapshot_for(source: &str) -> Days {
     observations().with(|rows| rows.0.get(source).cloned().unwrap_or_default())
 }
 
@@ -126,7 +126,7 @@ pub fn on(day: Day) -> Option<WearableDay> {
 }
 
 pub fn has_any_data() -> bool {
-    !snapshot().is_empty()
+    snapshot().values().any(|row| !row.is_empty())
 }
 
 pub fn all() -> Vec<(Day, WearableDay)> {

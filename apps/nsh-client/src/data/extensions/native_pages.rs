@@ -416,7 +416,35 @@ async fn execute_query(
     force: bool,
 ) -> Result<Value, String> {
     let extension = visual_extension(id, &scope)?;
-    let result = execute_query_for(extension.clone(), scope.clone(), query, ticket, force).await?;
+    // A covered page may retain its data, but must not compete with the
+    // active interaction for the last execution slot. Large visible
+    // projections leave that slot available for lightweight and exact reads.
+    use query_runtime::Priority;
+    let priority = if !active(id, &scope) {
+        Priority::Background
+    } else if !force
+        && matches!(
+            query,
+            Query::PortfolioHistory { .. }
+                | Query::AssetHistory { .. }
+                | Query::AssetHistoryBreakdown { .. }
+                | Query::ReviewSummary { .. }
+                | Query::Health { .. }
+        )
+    {
+        Priority::Visible
+    } else {
+        Priority::Interactive
+    };
+    let result = execute_query_for(
+        extension.clone(),
+        scope.clone(),
+        query,
+        ticket,
+        priority,
+        force,
+    )
+    .await?;
     if visual_extension(id, &scope).as_ref() != Ok(&extension) {
         return Err("extension page changed while the query was running".into());
     }
@@ -431,7 +459,15 @@ pub(super) async fn agent_query(
     query: Query,
     ticket: query_runtime::Ticket,
 ) -> Result<Value, String> {
-    execute_query_for(extension, scope, query, Some(ticket), true).await
+    execute_query_for(
+        extension,
+        scope,
+        query,
+        Some(ticket),
+        query_runtime::Priority::Background,
+        true,
+    )
+    .await
 }
 
 async fn execute_query_for(
@@ -439,6 +475,7 @@ async fn execute_query_for(
     scope: Scope,
     query: Query,
     ticket: Option<query_runtime::Ticket>,
+    priority: query_runtime::Priority,
     force: bool,
 ) -> Result<Value, String> {
     let id = extension.manifest().id.clone();
@@ -459,9 +496,11 @@ async fn execute_query_for(
     let result = query_runtime::read(
         key,
         ticket,
+        priority,
         force,
-        Box::new(move || {
+        Box::new(move |cancellation| {
             Box::pin(async move {
+                cancellation.check()?;
                 if revision.get_untracked() != source {
                     return Err("query data changed".into());
                 }
@@ -503,8 +542,16 @@ async fn execute_query_for(
                     )
                     .await?
                 } else {
-                    effects::native_query(&query, manifest, &inputs, private.as_ref()).await?
+                    effects::native_query(
+                        &query,
+                        manifest,
+                        &inputs,
+                        private.as_ref(),
+                        cancellation.clone(),
+                    )
+                    .await?
                 };
+                cancellation.check()?;
                 if revision.get_untracked() != source {
                     return Err("query data changed".into());
                 }

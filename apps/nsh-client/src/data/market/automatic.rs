@@ -160,11 +160,18 @@ fn start_with(fetch_rates: super::FetchRates) {
         }
         running.set(true);
         tasks::spawn_app(async move {
-            while let Some(mut work) = pending.get_untracked() {
-                pending.set(None);
+            while pending.get_untracked().is_some() {
+                let Some(_permit) = tasks::automatic(tasks::AutomaticTask::Market).await else {
+                    break;
+                };
                 if lifecycle() != Lifecycle::Active {
+                    pending.set(None);
                     break;
                 }
+                let Some(mut work) = pending.get_untracked() else {
+                    break;
+                };
+                pending.set(None);
                 let history_currencies = work.currencies.clone();
                 attempts.update(|cache| cache.take_due(&mut work, clock::now_ms()));
                 super::update(

@@ -27,27 +27,53 @@ pub(super) fn observe_changes() {
 
 /// Reads the kept entries; the root calls it once, after [`db::open`].
 pub fn load() {
-    let list = db::with(|connection| {
-        read_all(connection).unwrap_or_else(|error| {
+    let read = db::with(|c| {
+        let tx = c.unchecked_transaction()?;
+        let result = read_with_evidence(&tx)?;
+        tx.commit()?;
+        Ok::<_, rusqlite::Error>(result)
+    });
+    let (list, evidence) = match read {
+        Some(Ok(rows)) => rows,
+        Some(Err(error)) => {
             log::error!("weights: cannot read the database: {error}");
-            Vec::new()
-        })
-    })
-    .unwrap_or_default();
-    weights().set(Weights(list.into()));
+            (Vec::new(), measurements::EvidenceSnapshot::default())
+        }
+        None => (Vec::new(), measurements::EvidenceSnapshot::default()),
+    };
+    batch(|| {
+        weights().set(Weights(list.into()));
+        measurements::publish_snapshot(evidence);
+    });
 }
 
 pub(crate) async fn load_async() -> Result<(), String> {
-    let rows = db::read(|c| read_all(c).map_err(|e| e.to_string())).await?;
-    weights().set(Weights(rows.into()));
+    let (rows, evidence) =
+        db::read(|c| read_with_evidence(c).map_err(|error| error.to_string())).await?;
+    batch(|| {
+        weights().set(Weights(rows.into()));
+        measurements::publish_snapshot(evidence);
+    });
     Ok(())
+}
+
+fn read_with_evidence(
+    c: &Connection,
+) -> rusqlite::Result<(Vec<Weight>, measurements::EvidenceSnapshot)> {
+    let rows = read_all(c)?;
+    let evidence = measurements::read_snapshot(c).unwrap_or_else(|error| {
+        log::error!("measurement provenance unavailable: {error}");
+        measurements::EvidenceSnapshot::default()
+    });
+    Ok((rows, evidence))
 }
 
 /// Publish only the civil day affected by an already committed measurement
 /// transaction. Weight and its derived composition become visible together.
 pub(super) fn reflect_day(day: Day) {
     let read = db::with(|c| -> rusqlite::Result<_> {
-        let weight = c
+        let tx = c.unchecked_transaction()?;
+        let weight = tx
             .query_row(
                 "SELECT kg, logged_at_ms FROM weights WHERE day=?1",
                 [day.to_string()],
@@ -60,11 +86,16 @@ pub(super) fn reflect_day(day: Day) {
                 },
             )
             .optional()?;
-        let metric = body_metrics::read_day(c, day)?;
-        Ok((weight, metric))
+        let metric = body_metrics::read_day(&tx, day)?;
+        let evidence = measurements::read_day_update(&tx, day).unwrap_or_else(|error| {
+            log::error!("measurement provenance refresh failed for {day}: {error}");
+            measurements::EvidenceUpdate::Replace(measurements::EvidenceSnapshot::default())
+        });
+        tx.commit()?;
+        Ok((weight, metric, evidence))
     });
     match read {
-        Some(Ok((weight, metric))) => batch(|| {
+        Some(Ok((weight, metric, evidence))) => batch(|| {
             if untracked(|| on(day)) != weight {
                 weights().update(|state| {
                     let rows = Arc::make_mut(&mut state.0);
@@ -78,6 +109,7 @@ pub(super) fn reflect_day(day: Day) {
                 });
             }
             body_metrics::reflect_day(day, metric);
+            measurements::publish_update(evidence);
         }),
         Some(Err(error)) => log::error!("weights: committed day {day} could not refresh: {error}"),
         None => log::error!("weights: database unavailable after commit"),
@@ -111,22 +143,39 @@ fn read_all(connection: &Connection) -> rusqlite::Result<Vec<Weight>> {
 
 /// The entry of `day` (tracked).
 pub fn on(day: Day) -> Option<Weight> {
-    weights().with(|w| w.0.iter().find(|w| w.day == day).copied())
+    weights().with(|w| {
+        w.0.binary_search_by_key(&day, |w| w.day)
+            .ok()
+            .map(|i| w.0[i])
+    })
 }
 
 /// The latest entry on or before `day` (tracked).
 pub fn latest_until(day: Day) -> Option<Weight> {
-    weights().with(|w| weight::latest_until(&w.0, day))
+    weights().with(|w| {
+        w.0.partition_point(|w| w.day <= day)
+            .checked_sub(1)
+            .map(|i| w.0[i])
+    })
 }
 
 /// The change over about a week to `latest` (tracked).
 pub fn weekly_change(latest: Weight) -> Option<f64> {
-    weights().with(|w| weight::trend_change(&w.0, latest.day.plus_days(-7), latest.day))
+    weights().with(|w| {
+        let first = latest.day.plus_days(-7);
+        let start = w.0.partition_point(|w| w.day < first.plus_days(-6));
+        let end = w.0.partition_point(|w| w.day <= latest.day);
+        weight::trend_change(&w.0[start..end], first, latest.day)
+    })
 }
 
 /// Share the committed weights with background queries in ascending day order.
 pub(super) fn snapshot() -> Arc<Vec<Weight>> {
     weights().with(|w| w.0.clone())
+}
+
+pub(crate) fn has_any_data() -> bool {
+    weights().with(|w| !w.0.is_empty())
 }
 
 /// Every entry in day order (tracked).
@@ -136,7 +185,15 @@ pub fn all() -> Vec<Weight> {
 
 /// The entries of the `days` days ending on `day` (tracked).
 pub fn window(day: Day, days: i32) -> Vec<Weight> {
-    weights().with(|w| weight::window(&w.0, day, days))
+    if days <= 0 {
+        return Vec::new();
+    }
+    let first = day.plus_days(1 - days);
+    weights().with(|w| {
+        let start = w.0.partition_point(|w| w.day < first);
+        let end = w.0.partition_point(|w| w.day <= day);
+        w.0[start..end].to_vec()
+    })
 }
 
 /// Keeps `kg` (rounded to 0.1) as `day`'s weight, replacing its entry.

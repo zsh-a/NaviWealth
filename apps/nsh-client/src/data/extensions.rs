@@ -2,7 +2,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     rc::Rc,
 };
 
@@ -43,16 +43,17 @@ pub mod providers;
 mod publications;
 mod query_runtime;
 mod query_sources;
+pub(super) mod registry_snapshot;
 mod services;
 pub mod store;
 mod versions;
 pub use event_review::{event_review_snapshot, review_event};
-pub(crate) use events::selected_event;
 pub use events::{
     EventRecord, EventStat, MountedKind, add_owner_kind, can_manage_kinds, event_facts, events,
     events_on, headache_sleep_observation, log_event, managed_kinds, package_kinds, record_count,
     remove_event, restore_event, review_stats, update_owner_kind, writable_kinds,
 };
+pub(crate) use events::{has_visible_events, selected_event};
 pub use pairs::{
     PairDecision, dependencies_available, incoming as incoming_pairs, outgoing as outgoing_pairs,
     set_pair_granted,
@@ -97,6 +98,23 @@ impl Extension {
 
 #[derive(Clone, Default, PartialEq)]
 struct Registry(Vec<Extension>);
+/// A display-only projection of exact dependency readiness. Command and
+/// query authorization still check their own current scope.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct ManagementStatus {
+    pub installed: usize,
+    pub running: BTreeSet<String>,
+    pub recoverable: usize,
+}
+
+pub(crate) fn management_status() -> ManagementStatus {
+    global::<ManagementStatus>().get()
+}
+
+pub(crate) fn management_running(id: &str) -> bool {
+    global::<ManagementStatus>().with(|status| status.running.contains(id))
+}
+
 #[derive(Clone, Default, PartialEq)]
 struct Activity(u64);
 #[derive(Clone, Default, PartialEq)]
@@ -174,86 +192,54 @@ fn initial_bundled_grant(id: &str, permission: Permission) -> bool {
     providers::core_default_grants(id).is_some_and(|grants| grants.contains(&permission))
 }
 
-/// Core built-in packages ship once. Only a fresh, app-bundled default provider
-/// receives its explicit local read grants; existing decisions are retained.
-/// A null body is an explicit uninstall marker, so removing a package does
-/// not bring it back on every restart.
-fn stored() -> Result<Vec<Extension>, String> {
-    let packages = examples::BUILT_INS
+fn extensions_from(loaded: Vec<registry_snapshot::Installed>) -> Vec<Extension> {
+    loaded
         .into_iter()
-        .map(|p| {
-            let package = Package::parse(p).expect("built-in package");
-            let encoded = package.encode()?;
-            Ok((package, encoded))
+        .map(|row| Extension {
+            package: Rc::new(row.package),
+            enabled: row.enabled,
+            granted: row.granted,
         })
-        .collect::<Result<Vec<_>, String>>()?;
-    let rows = with_db(|c| {
-        let tx = c.unchecked_transaction()?;
-        for (package, encoded) in packages {
-            let id = &package.manifest.id;
-            if tx.execute(
-                "INSERT OR IGNORE INTO ext_packages(ext,body) VALUES(?1,?2)",
-                params![id, encoded],
-            )? > 0
-            {
-                private_data::install(&tx, id, None, package.manifest.private_data.as_ref())
-                    .map_err(|_| rusqlite::Error::InvalidQuery)?;
-                for p in &package.manifest.permissions {
-                    tx.execute(
-                        "INSERT OR IGNORE INTO ext_grants VALUES(?1,?2,?3)",
-                        params![id, p.key(), initial_bundled_grant(id, *p)],
-                    )?;
-                }
-                tx.execute("INSERT OR IGNORE INTO ext_state VALUES(?1,1)", [id])?;
-                tx.execute(
-                    "INSERT OR REPLACE INTO ext_bundled(ext,root) VALUES(?1,?2)",
-                    params![id, package.root()],
-                )?;
-            }
-        }
-        tx.commit()?;
-        let mut q =
-            c.prepare("SELECT ext,body FROM ext_packages WHERE body IS NOT NULL ORDER BY rowid")?;
-        q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-    })?;
-    let mut installed = Vec::new();
-    for (id, body) in rows {
-        let package = match Package::parse_revision(body.as_bytes(), &id, None) {
-            Ok(p) => p,
-            _ => {
-                log::warn!("extensions: stored package is incompatible or invalid");
-                continue;
-            }
-        };
-        let granted = with_db(|c| {
-            let mut q =
-                c.prepare("SELECT permission FROM ext_grants WHERE ext=?1 AND granted=1")?;
-            q.query_map([&id], |r| r.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()
-        })?;
-        let grants = package
-            .manifest
-            .permissions
-            .iter()
-            .copied()
-            .filter(|p| granted.iter().any(|g| g == p.key()))
-            .collect();
-        let enabled = with_db(|c| {
-            c.query_row("SELECT enabled FROM ext_state WHERE ext=?1", [&id], |r| {
-                r.get::<_, bool>(0)
-            })
-            .optional()
-        })?
-        .unwrap_or(false);
-        installed.push(Extension {
-            package: Rc::new(package),
-            enabled,
+        .collect()
+}
 
-            granted: grants,
-        });
+fn publish_registry(loaded: registry_snapshot::Loaded) {
+    versions::publish_index(loaded.index);
+    registry().set(Registry(extensions_from(loaded.installed)));
+}
+
+#[cfg(test)]
+fn stored() -> Result<Vec<Extension>, String> {
+    let loaded = db::with(registry_snapshot::load).ok_or("database unavailable")??;
+    versions::publish_index(loaded.index);
+    Ok(extensions_from(loaded.installed))
+}
+
+pub(crate) struct Startup {
+    registry: Result<registry_snapshot::Loaded, String>,
+    events: Result<events::Loaded, String>,
+}
+
+/// Seed the built-ins and validate stored signed revisions on the startup
+/// worker, not the engine. Event rows are decoded in the same worker.
+pub(crate) fn read_startup(connection: &rusqlite::Connection) -> Startup {
+    Startup {
+        events: events::read_loaded(connection),
+        registry: registry_snapshot::load(connection),
     }
-    Ok(installed)
+}
+
+fn publish_startup(startup: Startup) {
+    batch(|| {
+        match startup.events {
+            Ok(loaded) => events::publish_loaded(loaded),
+            Err(error) => log::warn!("extensions: cannot load event records: {error}"),
+        }
+        match startup.registry {
+            Ok(loaded) => publish_registry(loaded),
+            Err(error) => log::error!("extensions: cannot load local packages: {error}"),
+        }
+    });
 }
 
 /// Once a restore commits, old packages must stop before the new ledger is
@@ -267,29 +253,49 @@ pub fn suspend_for_restore() {
     EPOCH.with(|epoch| epoch.set(epoch.get() + 1));
     publications::reset();
     foreground::reset();
-    registry().set(Registry::default());
-    events::clear();
+    batch(|| {
+        registry().set(Registry::default());
+        versions::publish_index(registry_snapshot::Index::default());
+        events::clear();
+    });
 }
 
 /// Reload after restoration without creating a second foreground effect.
 pub fn reload() {
     suspend_for_restore();
-    if let Err(error) = events::load() {
-        log::warn!("extensions: cannot load event records: {error}");
+    if let Some(startup) = db::with(read_startup) {
+        publish_startup(startup);
     }
-    let extensions = match stored() {
-        Ok(v) => v,
-        Err(_) => {
-            log::error!("extensions: cannot load local packages");
-            Vec::new()
-        }
-    };
-    registry().set(Registry(extensions));
 }
 
-/// The app root calls this once after the ledger is loaded.
+#[cfg(test)]
 pub fn load() {
     reload();
+    observe();
+}
+
+/// Adopt an already validated initial snapshot, then install foreground observers.
+pub(crate) fn load_startup(startup: Startup) {
+    suspend_for_restore();
+    publish_startup(startup);
+    observe();
+}
+
+fn observe() {
+    effect(|| {
+        let installed = installed();
+        let running = installed
+            .iter()
+            .filter(|owner| owner.enabled && pairs::dependencies_available(&owner.manifest().id))
+            .map(|owner| owner.manifest().id.clone())
+            .collect();
+        let recoverable = versions::recoverable_count();
+        global::<ManagementStatus>().set(ManagementStatus {
+            installed: installed.len(),
+            running,
+            recoverable,
+        });
+    });
     hardware::watch();
     emissions::observe();
     tasks::spawn_app(export::sweep_exports());
@@ -440,7 +446,8 @@ pub async fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
         audit(id, "disabled");
         return Ok(());
     }
-    ext.package.encode()?;
+    // Registry packages are immutable signed revisions validated at load or
+    // reviewed commit. Enabling does not deserialize the same bytes again.
     persist_enabled(id, true)?;
     revise(id);
     registry().update(|r| {
@@ -497,7 +504,7 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
         .into_iter()
         .map(|pair| pair.reader)
         .collect::<Vec<_>>();
-    with_db(|c| {
+    let metadata = with_db(|c| {
         let tx = c.unchecked_transaction()?;
         crate::data::measurements::discard_source_drafts(&tx, id)?;
         if keep_data {
@@ -524,7 +531,9 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
             tx.execute("DELETE FROM ext_event_kinds WHERE ext=?1", [id])?;
             tx.execute("DELETE FROM ext_dismissals WHERE ext=?1", [id])?;
         }
-        tx.commit()
+        let metadata = registry_snapshot::after_change(&tx, id, false)?;
+        tx.commit()?;
+        Ok(metadata)
     })?;
     revise(id);
     for reader in readers {
@@ -532,7 +541,10 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
     }
     forget_inputs(id);
     clear(id);
-    registry().update(|r| r.0.retain(|e| e.manifest().id != id));
+    batch(|| {
+        versions::replace_index(id, metadata);
+        registry().update(|r| r.0.retain(|e| e.manifest().id != id));
+    });
     events::invalidate_namespace(id);
     if !keep_data {
         events::forget(id);

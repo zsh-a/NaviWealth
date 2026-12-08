@@ -14,7 +14,7 @@ use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    body_metrics, clock, db, favorites, finance, meals, notes, photos, wearable,
+    body_metrics, clock, db, favorites, finance, meals, notes, photos, tasks, wearable,
     webdav::{DavError, Folder},
     weights,
 };
@@ -334,6 +334,23 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
     let due = force
         || state().with_untracked(|s| s.kept.last_backup_day.as_deref() != Some(today.as_str()));
     if !due {
+        return Ok(());
+    }
+    let _permit = if force {
+        None
+    } else {
+        let Some(permit) = tasks::automatic(tasks::AutomaticTask::Backup).await else {
+            return Ok(());
+        };
+        if lifecycle() != nsh_core::platform::Lifecycle::Active || !untracked(automatic_enabled) {
+            return Ok(());
+        }
+        Some(permit)
+    };
+    let today = clock::today().to_string();
+    if !force
+        && state().with_untracked(|s| s.kept.last_backup_day.as_deref() == Some(today.as_str()))
+    {
         return Ok(());
     }
     let (folder, passphrase) = begin()?;

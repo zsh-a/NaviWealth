@@ -1,6 +1,7 @@
 //! Estimated history is recalculated by the native ledger. The selected
 //! interval, its actual daily observations and the attributable detail are
 //! projected without supplying raw transaction/holding data to the script.
+use super::super::query_runtime::Cancellation;
 use super::portfolio::{page, sample_indices};
 use crate::{
     data::{clock, finance, history},
@@ -153,13 +154,19 @@ impl HistoryInputs {
 }
 
 fn projection(scope: &Scope, period: AssetHistoryPeriod) -> Result<Projection, String> {
-    project(HistoryInputs::capture(), scope, period)
+    project(
+        HistoryInputs::capture(),
+        scope,
+        period,
+        &Cancellation::default(),
+    )
 }
 
 fn project(
     data: HistoryInputs,
     scope: &Scope,
     period: AssetHistoryPeriod,
+    cancellation: &Cancellation,
 ) -> Result<Projection, String> {
     let HistoryInputs {
         today,
@@ -178,7 +185,8 @@ fn project(
         .bounds(today, first, comparison)
         .ok_or("Invalid asset history period")?;
     let observations: Vec<_> = book
-        .valuation_range(&entries, &rates, from, to)
+        .valuation_range_until(&entries, &rates, from, to, || cancellation.is_cancelled())
+        .ok_or("query cancelled")?
         .into_iter()
         .map(|(day, result)| match result {
             Ok(value) if value.missing.is_empty() => Observation {
@@ -235,14 +243,16 @@ pub(super) async fn native_history(
     period: AssetHistoryPeriod,
     points: &PageRequest,
     gaps: &PageRequest,
+    cancellation: Cancellation,
 ) -> Result<AssetHistoryResult, String> {
     let data = HistoryInputs::capture();
     let (scope, points, gaps) = (scope.clone(), *points, *gaps);
     let cache = nsh_core::prelude::global::<HistoryCache>().get_untracked();
     nsh_core::prelude::blocking(move || {
         let model = cache.resolve((data.clone(), scope.clone(), period), || {
-            project(data, &scope, period)
+            project(data, &scope, period, &cancellation)
         })?;
+        cancellation.check()?;
         history_from_projection(&model, period, &points, &gaps)
     })
     .await
@@ -441,6 +451,7 @@ pub(super) async fn native_breakdown(
     period: AssetHistoryPeriod,
     end: &str,
     request: &PageRequest,
+    cancellation: Cancellation,
 ) -> Result<AssetHistoryBreakdownResult, String> {
     request.check()?;
     let data = HistoryInputs::capture();
@@ -450,8 +461,9 @@ pub(super) async fn native_breakdown(
     let cache = nsh_core::prelude::global::<HistoryCache>().get_untracked();
     nsh_core::prelude::blocking(move || {
         let model = cache.resolve((data.clone(), scope.clone(), period), || {
-            project(data, &scope, period)
+            project(data, &scope, period, &cancellation)
         })?;
+        cancellation.check()?;
         let detail = explain(&model, end)?;
         project_breakdown(&model, detail, &request)
     })
