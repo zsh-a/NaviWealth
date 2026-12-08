@@ -123,7 +123,6 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("label:历史口径: 留存快照");
   await app.waitFor("id:native-snapshot-history");
   await app.back();
-  await app.scroll("id:pane-assets", 350);
   await app.press("id:extension-action-tool-prices-and-rates");
   await app.waitFor("id:extension-control-section");
   await app.waitFor("text:本期汇率记录");

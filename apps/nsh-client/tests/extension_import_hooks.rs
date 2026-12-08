@@ -153,10 +153,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
             r.get(0)
         })
         .unwrap();
-    app.scroll(
-        "text:Apple Music 换了扣款账户？",
-        nsh_core::geometry::Points(400.0),
-    )?;
+    // The pane scrolls on demand; a shorter Today page needs no manual scroll.
     app.press_ready(&format!("id:extension-hook-subs-{receipt} >> text:Update"))?;
     assert_eq!(pending(&db), 0, "private update failed: {:?}", private(&db));
     app.wait_for_gone("text:Apple Music 换了扣款账户？", GONE)?;

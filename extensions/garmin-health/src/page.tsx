@@ -528,11 +528,12 @@ type ViewTab = (typeof VIEW_TABS)[number]["value"];
 
 export function Page(props: NativePageProps) {
   const clock = useDay();
-  const isDayRoute =
-    props.scope.type === "feature" &&
-    props.scope.route === "day" &&
-    typeof props.scope.params.day === "string";
-  const initialDay = isDayRoute ? (props.scope.params.day as string) : "";
+  const routeDay =
+    props.scope.type === "feature" && props.scope.route === "day"
+      ? props.scope.params.day
+      : undefined;
+  const isDayRoute = typeof routeDay === "string";
+  const initialDay = typeof routeDay === "string" ? routeDay : "";
   const view = signal<ViewTab>(isDayRoute ? "day" : "dashboard");
   const day = () => initialDay || clock.day();
   return (
