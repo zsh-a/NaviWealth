@@ -149,20 +149,32 @@ export function DateBand(props: {
         <View
           style={{
             paddingHorizontal: 20,
-            paddingVertical: 7,
-            gap: 3,
+            paddingVertical: 8,
+            gap: 4,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 7 }}>
-            <DesignText variant="headline">{label().date}</DesignText>
-            <DesignText variant="subhead" tone="muted">
-              {label().weekday}
-            </DesignText>
-            {label().relative && (
-              <DesignText variant="subhead" tone="muted">
-                {label().relative}
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 4,
+            }}
+          >
+            <View
+              style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}
+            >
+              <DesignText variant="headline">{label().date}</DesignText>
+              <DesignText variant="caption" tone="muted">
+                {label().weekday}
               </DesignText>
-            )}
+              {label().relative && (
+                <DesignText variant="caption" tone="muted">
+                  {label().relative}
+                </DesignText>
+              )}
+            </View>
             <DesignText variant="caption" tone="muted">
               {props.filtered
                 ? `当日符合筛选 ${props.day.records} 条 · 全日汇总`
@@ -174,7 +186,7 @@ export function DateBand(props: {
               style={{
                 flexDirection: fontScale() > 1.3 ? "column" : "row",
                 flexWrap: "wrap",
-                gap: 4,
+                gap: 8,
                 minWidth: 0,
               }}
             >
@@ -203,6 +215,10 @@ export function TimelineRow(props: {
   const p = palette();
   const large = () => fontScale() > 1.2;
   const timeWidth = () => Math.min(88, 44 * Math.max(1, fontScale()));
+  const values = () =>
+    props.row.summary.type === "transaction"
+      ? props.row.summary.postings.map((posting) => displayAmount(posting.minor, posting.currency))
+      : [recordValue(props.row)];
   return (
     <View style={{ flexDirection: "row", gap: 8, alignItems: "stretch" }}>
       <View style={{ width: timeWidth(), paddingTop: 13, flexShrink: 0 }}>
@@ -247,7 +263,7 @@ export function TimelineRow(props: {
             width: 6,
             height: 6,
             borderRadius: 3,
-            backgroundColor: p().ink,
+            backgroundColor: p().muted,
           }}
         />
         <Button
@@ -293,15 +309,13 @@ export function TimelineRow(props: {
                 maxWidth: large() ? "100%" : "48%",
                 flexShrink: 1,
                 alignSelf: "flex-start",
+                alignItems: large() ? "flex-start" : "flex-end",
+                gap: 2,
               }}
             >
-              <DesignText variant="body">
-                {props.row.summary.type === "transaction"
-                  ? props.row.summary.postings
-                      .map((p) => displayAmount(p.minor, p.currency))
-                      .join(" · ")
-                  : recordValue(props.row)}
-              </DesignText>
+              {values().map((value) => (
+                <DesignText variant="callout">{value}</DesignText>
+              ))}
             </View>
           </View>
           {props.row.summary.type === "meal" && props.row.summary.has_photo && (

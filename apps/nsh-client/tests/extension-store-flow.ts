@@ -22,6 +22,13 @@ export async function exerciseStore(capture: boolean) {
     await app.waitFor("id:extension-asset-overview");
     expect(app.shows("id:extension-caffeine")).toBe(false);
     await snap("installed");
+    await app.press("id:extension-asset-overview >> text:资产概览");
+    await app.waitFor("text:Open extension page");
+    await app.waitFor("text:Disable");
+    expect(app.enabled("text:Open extension page")).toBe(true);
+    await snap("detail");
+    await app.back();
+    await app.waitFor("id:extension-asset-overview");
     await app.press("text:Store");
     await app.waitFor("id:store-asset-history");
     await snap("catalog");
@@ -33,6 +40,11 @@ export async function exerciseStore(capture: boolean) {
     await app.back();
     await app.press("label:Assets");
     await app.waitFor("id:extension-action-tool-asset-history");
+    const tool = app.layout("id:extension-action-tool-asset-history");
+    const dock = app.layout("label:Assets");
+    if (tool && dock && (tool.clipped || tool.y + tool.height > dock.y)) {
+      await app.scroll("id:pane-assets", Math.max(48, tool.y + tool.height - dock.y + 16));
+    }
     await app.press("id:extension-action-tool-asset-history");
     await app.waitFor("text:Install and open");
     await snap("recovery");

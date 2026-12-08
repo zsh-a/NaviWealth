@@ -1,6 +1,5 @@
-//! One optical material system: a translucent face, a reflected edge, and
-//! depth appropriate to the surface. Share live backdrop sampling wherever
-//! faces see the same background; sample locally only over overlapping content.
+//! Three reading depths: flat content, tonal groups, and live floating glass.
+//! Sample moving content only where a floating or sticky surface overlaps it.
 
 use nsh_core::prelude::*;
 
@@ -14,29 +13,13 @@ pub enum Glass {
     Sheet,
 }
 
-#[derive(Clone, Copy)]
-enum Level {
-    Content,
-    Floating,
-}
-
-impl Level {
-    fn face(self) -> (AdaptiveColor, AdaptiveColor) {
-        match self {
-            Self::Content => (color::GLASS_1_TOP, color::GLASS_1_BOTTOM),
-            Self::Floating => (color::GLASS_2_TOP, color::GLASS_2_BOTTOM),
-        }
-    }
-}
-
-fn tint<E: Styled>(element: E, level: Level) -> E {
-    let (top, bottom) = level.face();
+fn tint<E: Styled>(element: E) -> E {
     element
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
-        .gradient_from(top)
-        .gradient_to(bottom)
-        .gradient_to_position(percentage(0.46))
+        .gradient_from(color::GLASS_2_TOP)
+        .gradient_to(color::GLASS_2_BOTTOM)
+        .gradient_to_position(percentage(0.66))
 }
 
 fn sample<E: Styled>(element: E, radius: f32, saturation: f32) -> E {
@@ -57,37 +40,34 @@ pub(super) fn shared_backdrop() -> View {
             .pointer_events(PointerEvents::None)
             .accessibility_elements_hidden(true),
         material::GLASS_BLUR,
-        2.0,
+        1.35,
     )
 }
 
-/// Level 1: a coherent group of content, not a wrapper for every row.
-/// In-flow cards share the containing viewport or sheet's live sample.
+/// Content groups share a matte reading plane; the edge is their only depth.
 pub fn glass_card_face<E: Styled>(element: E) -> E {
-    tint(element, Level::Content)
+    element
+        .bg(color::GROUP)
         .border(px(0.5))
-        .border_color(color::GLASS_RIM)
-        .shadow(shadow::GLASS_1)
-        .dark(|s| s.shadow(shadow::GLASS_1_DARK))
+        .border_color(color::LINE)
 }
 
-/// A control inside a glass plane inherits its live backdrop sampling.
+/// A small tonal action is distinct from a raised optical surface.
 pub fn glass_control_face<E: Styled>(element: E) -> E {
-    tint(element, Level::Content)
+    element
+        .bg(color::SURFACE_2)
         .border(px(0.5))
-        .border_color(color::GLASS_RIM)
-        .shadow(shadow::GLASS_CONTROL)
-        .dark(|s| s.shadow(shadow::GLASS_CONTROL_DARK))
+        .border_color(color::LINE)
 }
 
 /// Level 2: floating local-window surfaces.
 pub fn glass_float<E: Styled>(element: E) -> E {
-    sample(glass_float_face(element), material::GLASS_BLUR, 2.0)
+    sample(glass_float_face(element), material::GLASS_BLUR, 1.35)
 }
 
 /// Floating finish over a backdrop already sampled by the host.
 pub fn glass_float_face<E: Styled>(element: E) -> E {
-    tint(element, Level::Floating)
+    tint(element)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
         .shadow(shadow::GLASS_2)
@@ -96,9 +76,10 @@ pub fn glass_float_face<E: Styled>(element: E) -> E {
 
 /// A fixed header over a shared backdrop rather than its own sample.
 pub fn page_header_face<E: Styled>(element: E) -> E {
-    tint(element, Level::Floating)
+    element
+        .bg(color::CANVAS.opacity(0.94))
         .border_b(px(0.5))
-        .border_color(color::GLASS_RIM)
+        .border_color(color::LINE)
 }
 
 /// Sticky timeline date: a reading plane with no elevation.
@@ -110,7 +91,7 @@ pub fn date_band<E: Styled>(element: E) -> E {
         .gradient_to(color::TIMELINE_BOTTOM)
         .gradient_to_position(percentage(0.46))
         .backdrop_blur(px(material::GLASS_BLUR))
-        .backdrop_saturate(2.0)
+        .backdrop_saturate(1.35)
         .border_b(px(0.5))
         .border_color(color::LINE)
 }
@@ -120,11 +101,11 @@ pub fn date_band<E: Styled>(element: E) -> E {
 pub fn dock_feather<E: Styled>(element: E) -> E {
     element
         .bg_linear_to_t()
-        .gradient_from(color::CANVAS.opacity(0.88))
-        .gradient_via(color::CANVAS.opacity(0.66))
+        .gradient_from(color::CANVAS.opacity(0.97))
+        .gradient_via(color::CANVAS.opacity(0.88))
         .gradient_to(color::CANVAS.opacity(0.0))
         .backdrop_blur(px(material::GLASS_BLUR))
-        .backdrop_saturate(2.0)
+        .backdrop_saturate(1.35)
         .mask_linear(
             deg(0.0),
             [
@@ -144,7 +125,7 @@ fn dialog_finish<E: Styled>(element: E) -> E {
         .gradient_from(color::GLASS_DIALOG_TOP)
         .gradient_to(color::GLASS_DIALOG_BOTTOM)
         .backdrop_blur(px(material::GLASS_BLUR))
-        .backdrop_saturate(2.0)
+        .backdrop_saturate(1.35)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
 }
@@ -153,7 +134,7 @@ pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
     match kind {
         Glass::Sheet => dialog_finish(element),
         Glass::Dock | Glass::DockAction => {
-            let element = tint(element, Level::Floating)
+            let element = tint(element)
                 .border(px(material::EDGE))
                 .border_color(color::GLASS_EDGE)
                 .shadow(shadow::GLASS_2)

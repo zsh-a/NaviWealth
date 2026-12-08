@@ -15,6 +15,7 @@ test("Assistant native visual", async () => {
     await app.press("label:Personal Agent");
     await app.waitFor("What can I help with?");
     await app.waitFor("text:Personal Agent");
+    await app.waitFor("text:No model configured");
     expect(app.shows("text:New topic")).toBe(false);
     await app.screenshot(`.nsh/assistant-${colorScheme}-chat.png`);
     await app.press("label:Threads");

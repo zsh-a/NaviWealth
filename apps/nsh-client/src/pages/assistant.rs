@@ -138,6 +138,82 @@ fn report(error: Signal<Option<String>>, result: Result<(), String>) {
     error.try_set(result.err());
 }
 
+/// A live thread's context occupies the same reading plane as pushed-page
+/// headers, with the model and execution state beneath the thread name.
+fn chat_toolbar(
+    conversation_title: impl Fn() -> String + 'static,
+    back: impl Fn() + 'static,
+    directory: impl Fn() + 'static,
+) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .pt_safe_area_plus(px(6.0))
+        .pb(px(6.0))
+        .px(px(space::GUTTER))
+        .style_with(crate::ui::material::page_header_face)
+        .z_index(1)
+        .child(
+            crate::ui::toolbar::ToolbarIcon::new(Icon::ChevronLeft, || s().back.into())
+                .on_press(back),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(2.0))
+                .child(
+                    text(conversation_title)
+                        .typo(Type::Title)
+                        .text_color(color::INK)
+                        .role(AccessibilityRole::Header)
+                        .number_of_lines(1),
+                )
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            view()
+                                .size(px(6.0))
+                                .rounded_full()
+                                .bg(|| {
+                                    if assistant::busy() {
+                                        color::ACCENT
+                                    } else {
+                                        color::MUTED
+                                    }
+                                })
+                                .accessibility_elements_hidden(true),
+                        )
+                        .child(
+                            text(|| {
+                                if assistant::busy() {
+                                    copy("Working", "处理中").into()
+                                } else {
+                                    crate::data::settings::ready_account()
+                                        .map(|account| account.model)
+                                        .unwrap_or_else(|| {
+                                            copy("No model configured", "未配置模型").into()
+                                        })
+                                }
+                            })
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .typo(Type::Caption)
+                            .text_color(color::MUTED)
+                            .number_of_lines(1),
+                        ),
+                ),
+        )
+        .child(
+            crate::ui::toolbar::ToolbarIcon::new(Icon::List, || copy("Threads", "主题").into())
+                .on_press(directory),
+        )
+}
+
 fn keyboard_remainder(window_height: f32, root_height: Option<f32>, reported: f32) -> f32 {
     let native_shrink = root_height.map_or(0.0, |height| (window_height - height).max(0.0));
     (reported - native_shrink).max(0.0)
@@ -282,57 +358,15 @@ pub(crate) fn page() -> NavPage {
                 })
                 .pb(move || px(keyboard_padding()))
                 .child(dynamic(move || match panel.get() {
-                    Panel::Chat => view()
-                        .z_index(1)
-                        .child(
-                            view()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .bottom(px(-12.0))
-                                .h(px(12.0))
-                                .pointer_events(PointerEvents::None)
-                                .accessibility_elements_hidden(true)
-                                .bg_linear_to_b()
-                                .gradient_from(color::CANVAS)
-                                .gradient_to(color::CANVAS.opacity(0.0)),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_1()
-                                .pt_safe_area_plus(px(10.0))
-                                .pb(px(10.0))
-                                .px(px(space::GUTTER))
-                                .child(
-                                    crate::ui::toolbar::ToolbarIcon::new(Icon::ChevronLeft, || {
-                                        s().back.into()
-                                    })
-                                    .on_press(back),
-                                )
-                                .child(
-                                    text(move || conversation_title.get())
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .typo(Type::Headline)
-                                        .text_color(color::INK)
-                                        .text_center()
-                                        .number_of_lines(1),
-                                )
-                                .child(
-                                    crate::ui::toolbar::ToolbarIcon::new(Icon::List, || {
-                                        copy("Threads", "主题").into()
-                                    })
-                                    .on_press(move || {
-                                        dismiss_keyboard();
-                                        assistant::refresh_directory();
-                                        panel.set(Panel::Directory);
-                                    }),
-                                ),
-                        )
-                        .into_element(),
+                    Panel::Chat => chat_toolbar(
+                        move || conversation_title.get(),
+                        back,
+                        move || {
+                            dismiss_keyboard();
+                            assistant::refresh_directory();
+                            panel.set(Panel::Directory);
+                        },
+                    ).into_element(),
                     Panel::Directory => {
                         top_bar(|| copy("Threads", "主题").into(), back, None).into_element()
                     }
@@ -448,8 +482,8 @@ pub(crate) fn page() -> NavPage {
                                                 })
                                                 .px(px(space::GUTTER))
                                                 .pt_3()
-                                                .pb(px(40.0))
-                                                .gap_3()
+                                                .pb(px(28.0))
+                                                .gap_4()
                                                 .child(when(
                                                     move || {
                                                         messages.rows.with(Vec::is_empty)
@@ -481,36 +515,18 @@ pub(crate) fn page() -> NavPage {
                                                     |message, _| message_row(message),
                                                 ))
                                                 .child(when(
-                                                    || !assistant::status_text().is_empty(),
+                                                    || !assistant::busy() && !assistant::status_text().is_empty(),
                                                     || {
                                                         view()
                                                             .flex_row()
                                                             .items_center()
                                                             .gap_2()
                                                             .py_1()
-                                                            .child(dynamic(|| {
-                                                                if assistant::busy() {
-                                                                    spinner(14.0, color::ACCENT_INK)
-                                                                        .into_element()
-                                                                } else {
-                                                                    icon(
-                                                                        Icon::Alert,
-                                                                        14.0,
-                                                                        color::CAUTION,
-                                                                    )
-                                                                    .into_element()
-                                                                }
-                                                            }))
+                                                            .child(icon(Icon::Alert, 14.0, color::CAUTION))
                                                             .child(
                                                                 text(assistant::status_text)
                                                                     .typo(Type::Subhead)
-                                                                    .text_color(move || {
-                                                                        if assistant::busy() {
-                                                                            color::MUTED
-                                                                        } else {
-                                                                            color::CAUTION
-                                                                        }
-                                                                    }),
+                                                                    .text_color(color::CAUTION),
                                                             )
                                                     },
                                                 ))
@@ -677,9 +693,9 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
             )
     };
     view()
-        .items_center()
+        .items_start()
         .gap_3()
-        .pt_10()
+        .pt_6()
         .pb_6()
         .child(
             text(move || match tab {
@@ -687,9 +703,8 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                 nav::Tab::Review => copy("Ask about your records", "问问你的记录。"),
                 _ => copy("What can I help with?", "今天想做什么？"),
             })
-                .typo(Type::Title)
-                .text_color(color::INK)
-                .text_center(),
+                .typo(Type::LargeTitle)
+                .text_color(color::INK),
         )
         .child(
             text(move || match tab {
@@ -707,22 +722,18 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                 ),
             })
             .typo(Type::Body)
-            .text_color(color::MUTED)
-            .text_center()
-            .max_w(px(300.0)),
+            .text_color(color::MUTED),
         )
         .child(when(
             assistant::ready,
             move || {
                 view()
-                    .items_center()
                     .gap_3()
                     .pt_2()
                     .child(
                         view()
                             .flex_row()
                             .flex_wrap()
-                            .justify_center()
                             .gap_2()
                             .children(match tab {
                                 nav::Tab::Assets => [
@@ -777,8 +788,7 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                             )
                         })
                         .typo(Type::Caption)
-                        .text_color(color::MUTED)
-                        .text_center(),
+                        .text_color(color::MUTED),
                     )
             },
         ))
@@ -787,7 +797,7 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
             || {
                 card()
                     .w_full()
-                    .mt_3()
+                    .mt_2()
                     .p_4()
                     .gap_3()
                     .child(
@@ -799,7 +809,7 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                         .text_color(color::MUTED),
                     )
                     .child(
-                        Btn::tonal()
+                        Btn::primary()
                             .icon(Icon::Sliders)
                             .label(|| copy("Set up model", "设置模型").into())
                             .on_press(|| nav::push(Route::ModelSettings)),
@@ -925,12 +935,15 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
             .child(when(
                 move || message.with(|row| !row.message.text.is_empty()),
                 move || {
-                    crate::ui::surface::card()
+                    view()
+                        .rounded(px(radius::WELL))
+                        .border_curve(BorderCurve::Continuous)
+                        .bg(color::ACCENT_SOFT)
                         .style_when(
                             move || message.with(|row| !row.message.images.is_empty()),
                             |s| s.mt_2(),
                         )
-                        .px_4()
+                        .px_3()
                         .py(px(10.0))
                         .child(
                             text(move || message.with(|row| row.message.text.clone()))
@@ -1021,6 +1034,12 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
             },
         ))
         .child(body)
+        // The run belongs to the submitted owner message or retry marker.
+        // Display it after the request, before the separately indexed reply.
+        .child(when(
+            move || message.with(|row| !row.message.run_steps.is_empty()),
+            move || view().mt_2().child(trace::run_details(message)),
+        ))
         .child(dynamic(move || {
             extension_receipt
                 .get()
@@ -1057,10 +1076,6 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 })
                 .unwrap_or_else(|| view().into_element())
         }))
-        .child(when(
-            move || message.with(|row| !row.message.run_steps.is_empty()),
-            move || view().mt_2().child(trace::run_details(message)),
-        ))
         .child(dynamic(move || {
             let Some((id, latest)) = capture_card.get() else {
                 return view().into_element();
@@ -1216,6 +1231,32 @@ fn composer(
                 })
         })
         .gap_2()
+        .child(when(
+            move || busy.get(),
+            || {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .child(spinner(14.0, color::ACCENT_INK))
+                    .child(
+                        text(|| {
+                            let activity = assistant::status_text();
+                            if activity.is_empty() {
+                                copy("Working…", "正在处理…").to_owned()
+                            } else {
+                                activity
+                            }
+                        })
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED)
+                        .number_of_lines(2),
+                    )
+            },
+        ))
         .child(when(
             || {
                 assistant::editing_capture()
@@ -1383,8 +1424,7 @@ fn composer(
             view()
                 .rounded(px(28.0))
                 .border_curve(BorderCurve::Continuous)
-                .style_with(crate::ui::material::glass_float_face)
-                .lift(&shadow::CONTACT)
+                .style_with(crate::ui::material::glass_float)
                 .focus_within(|s| s.border_color(color::LINE_STRONG))
                 .child(when(
                     || !assistant::attachments().is_empty(),
@@ -1498,11 +1538,17 @@ fn composer(
                                     height.set((size.height.0 + 16.0).clamp(48.0, 120.0))
                                 })
                                 .label(|| copy("Message", "消息"))
-                                .placeholder(|| copy("Record or ask…", "记点什么，或问个问题…")),
+                                .placeholder(move || {
+                                    if busy.get() {
+                                        copy("Write a follow-up…", "继续输入…")
+                                    } else {
+                                        copy("Record or ask…", "记点什么，或问个问题…")
+                                    }
+                                }),
                         )
                         .child(dynamic(move || {
                             if busy.get() {
-                                Btn::tonal()
+                                Btn::primary()
                                     .size(Size::Small)
                                     .label(|| copy("Stop", "停止").into())
                                     .on_press(assistant::cancel)

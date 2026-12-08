@@ -23,14 +23,15 @@ export interface Palette {
   onAction: string;
   positive: string;
   scrim: string;
-  glassTop: string;
-  glassBottom: string;
-  glassRim: string;
-  timelineTop: string;
-  timelineBottom: string;
+  group: string;
+  positiveSoft: string;
   track: string;
   allocation: readonly string[];
   sheetRadius: number;
+  cardRadius: number;
+  gutter: number;
+  cardInset: number;
+  touch: number;
 }
 
 const paletteKeys = {
@@ -56,13 +57,16 @@ const paletteKeys = {
   onAction: true,
   positive: true,
   scrim: true,
-  glassTop: true,
-  glassBottom: true,
-  glassRim: true,
-  timelineTop: true,
-  timelineBottom: true,
+  group: true,
+  positiveSoft: true,
   track: true,
-} satisfies Record<Exclude<keyof Palette, "sheetRadius" | "allocation">, true>;
+} satisfies Record<
+  Exclude<
+    keyof Palette,
+    "sheetRadius" | "cardRadius" | "gutter" | "cardInset" | "touch" | "allocation"
+  >,
+  true
+>;
 
 function isPalette(value: unknown): value is Palette {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -70,8 +74,9 @@ function isPalette(value: unknown): value is Palette {
   }
   const fields = value as Record<string, unknown>;
   return (
-    typeof fields.sheetRadius === "number" &&
-    Number.isFinite(fields.sheetRadius) &&
+    ["sheetRadius", "cardRadius", "gutter", "cardInset", "touch"].every(
+      (key) => typeof fields[key] === "number" && Number.isFinite(fields[key]),
+    ) &&
     Array.isArray(fields.allocation) &&
     fields.allocation.length === 6 &&
     fields.allocation.every((item) => typeof item === "string") &&

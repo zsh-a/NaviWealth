@@ -5,6 +5,7 @@ import {
   Action as DesignAction,
   DesignIcon,
   DesignText,
+  Hairline,
   IconAction,
   palette,
   Surface,
@@ -39,9 +40,9 @@ function ReadingContent(props: {
       return <Label>正在准备扩展汇总数字…</Label>;
     case "idle":
       return (
-        <Stack>
-          <DesignText variant="headline">让 AI 读一读所选期间，看看哪里变了。</DesignText>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+        <Stack gap={8}>
+          <DesignText variant="body">比较这一期与上一期，看看哪里变了。</DesignText>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <DesignAction
               label="生成解读"
               variant="tonal"
@@ -52,7 +53,9 @@ function ReadingContent(props: {
             {props.open && <DesignAction label="完整解读" id="open-reading" run={props.open} />}
           </View>
           <DesignText variant="caption" tone="muted">
-            只发送所选期间与对比期的汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。
+            {props.compact
+              ? "仅发送两期汇总，不发送逐条记录、笔记或照片。"
+              : "只发送所选期间与对比期的汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。"}
           </DesignText>
         </Stack>
       );
@@ -169,11 +172,13 @@ function ReadingContent(props: {
           <Label small muted>
             数字来自你的记录，查看来源可核对应用计算依据。
           </Label>
-          <Action
-            label="重新生成"
-            id="generate-reading"
-            onPress={() => props.execute({ type: "generate" })}
-          />
+          {!props.compact && (
+            <Action
+              label="重新生成"
+              id="generate-reading"
+              onPress={() => props.execute({ type: "generate" })}
+            />
+          )}
         </Stack>
       );
     }
@@ -196,8 +201,12 @@ export function ReadingOverview(props: PageProps) {
   const open = () => openPage(props.run, "reading", props.selection);
   const ask = (question: string) => execute({ type: "ask", question });
   return (
-    <View style={{ gap: 12, marginHorizontal: -4 }}>
-      <Surface kind="content" padding={16} radius={24} gap={4}>
+    <Stack gap={8}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <DesignIcon icon="sparkle" tone="accent" size={18} />
+        <DesignText variant="headline">AI 解读</DesignText>
+      </View>
+      <Surface kind="content" padding={12} radius={18} gap={8}>
         <Resource {...reading}>
           {(result) => (
             <ReadingContent compact status={result.status} execute={execute} open={open} />
@@ -208,29 +217,30 @@ export function ReadingOverview(props: PageProps) {
             <DesignAction label="完整解读与依据" id="open-reading" run={open} />
           </View>
         )}
+        <Hairline />
+        <AskComposer ask={ask} inline />
+        <QuestionCapsules ask={ask} />
       </Surface>
-      <AskComposer ask={ask} />
-      <QuestionCapsules ask={ask} />
-    </View>
+    </Stack>
   );
 }
 
 export function QuestionCapsules(props: { ask: (question: string) => void }) {
   return (
-    <Stack gap={6}>
+    <Stack gap={4}>
       {[QUESTIONS.slice(0, 2), QUESTIONS.slice(2)].map((questions, group) => (
         <View
           style={{
             flexDirection: fontScale() > 1.2 ? "column" : "row",
             alignItems: "flex-start",
             flexWrap: "wrap",
-            gap: 6,
+            gap: 4,
           }}
         >
           {questions.map((question, i) => (
             <DesignAction
               label={question}
-              variant="glass"
+              variant="ghost"
               id={`reading-suggestion-${group * 2 + i}`}
               run={() => props.ask(question)}
             />
@@ -244,49 +254,56 @@ export function QuestionCapsules(props: { ask: (question: string) => void }) {
 /** The same contextual composer in the overview and the full reading. A
  * question opens an unsent conversation; a note is only written by the host
  * after confirmation. Keeping the draft lets the owner cancel and retry. */
-function AskComposer(props: { ask: (question: string) => void }) {
+function AskComposer(props: { ask: (question: string) => void; inline?: boolean }) {
   const question = signal("");
   const p = palette();
   const problem = () => askError(question().trim());
   const ready = () => !!question().trim() && !problem();
+  const input = () => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 10 }}>
+      <Input
+        testID="extension-control-reading-question"
+        accessibilityLabel="问问这一期"
+        value={question()}
+        maxLength={400}
+        multiline
+        placeholder="问问这一期，或记一下：…"
+        onChange={({ value }) => question.set(value)}
+        style={{
+          ...textStyle("body"),
+          minWidth: 0,
+          flex: 1,
+          minHeight: 44,
+          maxHeight: 132,
+          padding: 4,
+          borderWidth: 0,
+          backgroundColor: "transparent",
+          color: p().ink,
+        }}
+      />
+      <IconAction
+        icon="send"
+        variant="contrast"
+        label="发送问题或笔记"
+        id="reading-ask"
+        disabled={!ready()}
+        run={() => {
+          if (ready()) {
+            props.ask(question().trim());
+          }
+        }}
+      />
+    </View>
+  );
   return (
     <Stack gap={4}>
-      <Surface kind="floating" radius={28} padding={4} gap={0}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 10 }}>
-          <Input
-            testID="extension-control-reading-question"
-            accessibilityLabel="问问这一期"
-            value={question()}
-            maxLength={400}
-            multiline
-            placeholder="问问这一期，或记一下：…"
-            onChange={({ value }) => question.set(value)}
-            style={{
-              ...textStyle("body"),
-              minWidth: 0,
-              flex: 1,
-              minHeight: 44,
-              maxHeight: 132,
-              padding: 4,
-              borderWidth: 0,
-              backgroundColor: "transparent",
-              color: p().ink,
-            }}
-          />
-          <IconAction
-            icon="send"
-            variant="contrast"
-            label="发送问题或笔记"
-            id="reading-ask"
-            disabled={!ready()}
-            run={() => {
-              if (ready()) {
-                props.ask(question().trim());
-              }
-            }}
-          />
-        </View>
-      </Surface>
+      {props.inline ? (
+        <View style={{ borderRadius: 16, padding: 4, backgroundColor: p().well }}>{input()}</View>
+      ) : (
+        <Surface kind="floating" radius={28} padding={4} gap={0}>
+          {input()}
+        </Surface>
+      )}
       {problem() && (
         <DesignText variant="caption" tone="danger">
           {problem()}

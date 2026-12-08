@@ -128,7 +128,7 @@ function Glance(props: TodayActions) {
     const value = digits?.slice(0, -3) ?? "—";
     const small = wideMetrics();
     return (
-      <View style={{ gap: 10 }}>
+      <View style={{ gap: 8 }}>
         <View style={{ flexDirection: small ? "row" : "column", gap: 16, alignItems: "stretch" }}>
           <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
             {n ? (
@@ -161,7 +161,7 @@ function Glance(props: TodayActions) {
                 flex: 0.9,
                 minWidth: 0,
                 paddingLeft: small ? 15 : 0,
-                paddingTop: small ? 8 : 0,
+                paddingTop: 0,
                 borderLeftWidth: small ? 0.5 : 0,
                 borderColor: p().line,
                 justifyContent: "center",
@@ -194,7 +194,7 @@ function Glance(props: TodayActions) {
               style={{
                 height: 4,
                 width: `${Math.min(100, (n.kcal / goal) * 100)}%`,
-                backgroundColor: n.kcal > goal ? p().caution : p().ink,
+                backgroundColor: n.kcal > goal ? p().caution : p().accent,
                 borderRadius: 2,
               }}
             />
@@ -289,6 +289,7 @@ function Body(props: TodayActions) {
     return (
       <View style={{ gap: 8 }}>
         <Hairline />
+        <DesignText variant="headline">身体</DesignText>
         {!b && <Note>尚未记录体重。</Note>}
         {figures.length > 0 && (
           <View
@@ -345,7 +346,7 @@ function Body(props: TodayActions) {
           <Action
             label="记录体重"
             id="log-weight"
-            variant="ghost"
+            variant="tonal"
             leading={<DesignIcon icon="scale" size={16} tone="muted" />}
             run={() => props.action("log-weight")}
           />
@@ -435,7 +436,7 @@ export function Page(props: NativePageProps) {
               </Section>
             )}
             {s.review_ready && !s.first_use && (
-              <Surface padding={12} gap={0}>
+              <View style={{ gap: 4 }}>
                 <ActionRow
                   label="上周回顾已就绪"
                   leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
@@ -443,7 +444,8 @@ export function Page(props: NativePageProps) {
                   id="review"
                   run={() => action("review")}
                 />
-              </Surface>
+                <Hairline />
+              </View>
             )}
             <TodaySuggestions extension={ID} scope={props.scope} />
             <Glance summary={s} action={action} />
@@ -456,6 +458,7 @@ export function Page(props: NativePageProps) {
             />
             {!s.first_use && (
               <Section>
+                <Hairline />
                 <DesignText variant="headline">今日记录</DesignText>
                 {!canReadRecords && <Note>请授权读取今日记录，可在扩展权限中更改授权。</Note>}
                 <ResourceState resource={records} />

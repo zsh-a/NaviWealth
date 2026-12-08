@@ -14,13 +14,12 @@ import {
   Choice,
   Contributions,
   Facts,
-  Glass,
   InteractiveTrend,
   MoneyMetric,
   Section,
   Stack,
 } from "../../native-sdk/assets/ui";
-import { DesignIcon, DesignText, Hairline, Surface } from "../../native-sdk/ui";
+import { DesignText, Hairline } from "../../native-sdk/ui";
 import { HistoryDisclosure } from "./detail";
 
 type Detail = NaviExtension.HoldingDetailResult;
@@ -80,18 +79,10 @@ function Valuation(props: { data: Detail }): JSX.Element {
         ? "—"
         : `${displayAmount(gain, currency, true)}${holding.unrealized_tenths === null ? "" : ` · ${percentTenths(holding.unrealized_tenths)}`}`;
     return (
-      <Stack gap={9}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <Surface kind="control" padding={11} radius={14}>
-            <DesignIcon icon="chart" size={22} />
-          </Surface>
-          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <DesignText variant="headline">{holding.name}</DesignText>
-            <Caption
-              text={`${currency}${binding === null ? "" : ` · ${binding.symbol}`} · ${scaledUnits(holding.quantity_scaled, true)}${open ? "" : closed !== null ? " · 已清仓" : " · 尚无在持数量"}`}
-            />
-          </View>
-        </View>
+      <Stack gap={8}>
+        <Caption
+          text={`${currency}${binding === null ? "" : ` · ${binding.symbol}`}${open ? "" : closed !== null ? " · 已清仓" : " · 尚无在持数量"}`}
+        />
         {closed !== null && !open && <Caption text={`清仓时间 ${closed.replace("T", " ")}`} />}
         <MoneyMetric
           minor={
@@ -99,7 +90,7 @@ function Valuation(props: { data: Detail }): JSX.Element {
           }
           currency={currency}
           scale="display"
-          label={open ? (holding.basis === "cost" ? "成本估值" : undefined) : "累计实现收益"}
+          label={open ? (holding.basis === "cost" ? "成本估值" : "当前市值") : "累计实现收益"}
           signed={!open}
           testID="asset-holding-value"
         />
@@ -132,14 +123,14 @@ function HoldingActions(props: { data: Detail }) {
   const open = BigInt(props.data.holding.quantity_scaled) > 0n;
   return (
     <Stack gap={8}>
-      <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 10 }}>
+      <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
-          <ActionButton variant="glass" icon="pencil" label="记录交易" action="holding-record" />
+          <ActionButton variant="tonal" icon="pencil" label="记录交易" action="holding-record" />
         </View>
         {open && (
           <View style={{ flex: 1 }}>
             <ActionButton
-              variant="glass"
+              variant="ghost"
               icon="chart"
               label="更新价格"
               action="holding-update-price"
@@ -162,7 +153,7 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
     ];
     return (
       <Section title="持仓信息">
-        <Glass padding={14} gap={0}>
+        <Stack gap={0}>
           <Facts
             items={[
               { title: "数量", value: scaledUnits(holding.quantity_scaled, true) },
@@ -185,7 +176,7 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
           />
           <Hairline />
           <Facts items={realized} />
-        </Glass>
+        </Stack>
       </Section>
     );
   };
@@ -194,26 +185,35 @@ function PriceTrend(props: { data: Detail }): JSX.Element {
   return () => {
     const { data } = props;
     const currency = data.holding.currency;
-    if (data.trend.length < 2) {
-      return null;
-    }
     const points = data.trend.map((point) => ({
       day: point.day,
       value: chartMillionths(point.price_scaled),
       amount: nativePrice(point.price_scaled, currency),
     }));
-    if (!points.every((point) => point.value !== null)) {
-      return <Caption text="价格超出图形精确范围，完整价格可在价格记录中查看。" />;
-    }
     return (
-      <InteractiveTrend
-        label="单位价格走势"
-        points={points}
-        selectionKey={data.period}
-        compact={true}
-        connect_observed={true}
-        sparse={true}
-      />
+      <Stack gap={8}>
+        <DesignText variant="headline">单位价格走势</DesignText>
+        {!points.every((point) => point.value !== null) ? (
+          <Caption text="价格超出图形精确范围，完整价格可在价格记录中查看。" />
+        ) : points.length >= 2 ? (
+          <InteractiveTrend
+            label="单位价格走势"
+            points={points}
+            selectionKey={data.period}
+            compact={true}
+            connect_observed={true}
+            sparse={true}
+          />
+        ) : (
+          <Caption text="本期没有足够的报价绘制趋势。" />
+        )}
+        <Choice
+          controlKey="holding-period"
+          label="价格期间"
+          value={data.period}
+          options={PERIODS}
+        />
+      </Stack>
     );
   };
 }
@@ -267,12 +267,6 @@ function PriceHistory(props: { data: Detail; expanded: Signal<boolean> }): JSX.E
         />
         <If when={expanded()}>
           <Hairline />
-          <Choice
-            controlKey="holding-period"
-            label="价格期间"
-            value={data.period}
-            options={PERIODS}
-          />
           <Caption text={`${data.from} — ${data.to}`} />
           {data.holding.binding !== null && refreshSupported(data.period) && (
             <ActionRow label="刷新本期价格" action="holding-refresh-prices" />
@@ -348,15 +342,18 @@ export function HoldingPage(props: { data: Detail; pricesOpen: Signal<boolean> }
     const { data } = props;
     return (
       <Stack testID="native-assets-holding" gap={20}>
-        <Stack gap={10}>
+        <Stack gap={12}>
           <Valuation data={data} />
-          <PriceTrend data={data} />
           <HoldingActions data={data} />
+          <Hairline />
+          <PriceTrend data={data} />
         </Stack>
+        <Hairline />
         <HoldingFacts data={data} />
         <Contributions />
+        <Hairline />
         <Section title="交易记录">
-          <Glass padding={14} gap={0}>
+          <Stack gap={0}>
             {data.trades.total === 0 ? (
               <Caption text="尚无交易记录。" />
             ) : (
@@ -368,8 +365,9 @@ export function HoldingPage(props: { data: Detail; pricesOpen: Signal<boolean> }
               ))
             )}
             <Pager page={data.trades} kind="trades" />
-          </Glass>
+          </Stack>
         </Section>
+        <Hairline />
         <PricingDetails data={data} pricesOpen={props.pricesOpen} />
       </Stack>
     );

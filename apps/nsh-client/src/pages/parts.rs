@@ -5,10 +5,7 @@ use nsh_core::prelude::*;
 
 use crate::{
     i18n::s,
-    ui::{
-        Icon, Type, Typo, color, space,
-        toolbar::{BAR_CONTROL, ToolbarIcon},
-    },
+    ui::{Icon, Type, Typo, color, space, toolbar::ToolbarIcon},
 };
 
 /// The height a [`bottom_bar`]'s controls take above the safe area.
@@ -17,9 +14,8 @@ pub const BOTTOM_BAR: f32 = 56.0 + 14.0;
 /// The fade over the content just above a [`bottom_bar`]'s controls.
 const FADE: f32 = 40.0;
 
-/// A pushed page's top bar: a circular light-surface Back button, the title
-/// centered, and an optional trailing control (or a matching spacer so the
-/// title stays balanced). The page's system header is hidden, so this is what
+/// A pushed page's top bar: Back, a leading-aligned title, and an optional
+/// trailing control. The page's system header is hidden, so this is what
 /// every platform shows; the system back gesture and button still pop the page.
 pub fn top_bar(
     title: impl Fn() -> SharedString + 'static,
@@ -29,9 +25,9 @@ pub fn top_bar(
     view()
         .flex_row()
         .items_center()
-        .gap_3()
-        .pt_safe_area_plus(px(10.0))
-        .pb(px(10.0))
+        .gap_2()
+        .pt_safe_area_plus(px(6.0))
+        .pb(px(6.0))
         .px(px(space::GUTTER))
         .style_with(crate::ui::material::page_header_face)
         .z_index(1)
@@ -39,14 +35,14 @@ pub fn top_bar(
         .child(
             text(title)
                 .test_id("page-title")
-                .typo(Type::Headline)
+                .typo(Type::Title)
                 .text_color(color::INK)
                 .number_of_lines(1)
-                .text_center()
                 .flex_1()
+                .min_w(px(0.0))
                 .role(AccessibilityRole::Header),
         )
-        .child(trailing.unwrap_or_else(|| view().size(px(BAR_CONTROL)).into_element()))
+        .child(trailing)
 }
 
 /// A bar pinned to the bottom of a page, fading the content that scrolls
@@ -74,15 +70,13 @@ pub fn bottom_bar(content: impl IntoElement) -> View {
 pub(crate) fn task_footer(content: impl IntoElement) -> View {
     view()
         .flex_shrink_0()
+        .border_t(px(crate::ui::surface::HAIRLINE))
+        .border_color(color::LINE)
         .px(px(space::GUTTER))
-        .pt_2()
+        .pt_3()
         .pb_safe_area_plus(px(12.0))
-        .child(
-            crate::ui::material::glass_float_face(
-                view().rounded(px(crate::ui::radius::CARD)).p_3().gap_2(),
-            )
-            .child(content),
-        )
+        .bg(color::CANVAS)
+        .child(content)
 }
 
 /// Explicit-save forms share the same Back path for their header and system.

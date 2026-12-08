@@ -1,11 +1,8 @@
 //! The app's design tokens, the only place raw colors and sizes live.
 //!
-//! V5 (2026-12-05): one glass material, one iris accent, numbers first. A
-//! cool near-white (or deep near-black) canvas, content grouped by space and
-//! hairlines, and iris reserved for what can be pressed and for "now" (the
-//! chosen tab, today, the latest point). Money stays in neutral ink, gains
-//! and losses included. Every color is an `AdaptiveColor`, so light and dark
-//! switch natively; text roles keep 4.5:1 on CANVAS and SURFACE.
+//! Glass & Iris: quiet reading planes, tonal content groups and lifted glass
+//! overlays. Iris marks interaction and selection; status and signed changes
+//! have semantic colors. Adaptive tokens are shared with extension TSX.
 
 use nsh_core::{
     color::rgba,
@@ -22,26 +19,26 @@ pub mod color {
     }
 
     /// The page: a cool near-white / a deep blue-black.
-    pub const CANVAS: AdaptiveColor = c(0xF2F2F7, 0x06080D);
+    pub const CANVAS: AdaptiveColor = c(0xF2F3F7, 0x0D0F15);
     /// Objects on the page: sheets, the rows of a group, a pending draft.
-    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x111217);
+    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x171A22);
     /// A well inside a surface: detail rows, chips, quiet buttons.
-    pub const SURFACE_2: AdaptiveColor = c(0xF4F4F6, 0x1A1B21);
+    pub const SURFACE_2: AdaptiveColor = c(0xF0F1F6, 0x20242D);
     /// Fields: recessed beneath SURFACE in both appearances.
-    pub const SUNKEN: AdaptiveColor = c(0xECECF1, 0x0D0E13);
+    pub const SUNKEN: AdaptiveColor = c(0xE8EAF1, 0x11141C);
     /// Hairlines.
-    pub const LINE: AdaptiveColor = c(0xE2E2E7, 0x181B20);
+    pub const LINE: AdaptiveColor = c(0xDFE1E8, 0x292D37);
     /// Stronger edges: unchecked boxes, the grabber.
-    pub const LINE_STRONG: AdaptiveColor = c(0xCDCDD2, 0x2F3237);
+    pub const LINE_STRONG: AdaptiveColor = c(0xC7CAD4, 0x414752);
 
     /// Titles and figures.
     pub const INK: AdaptiveColor = c(0x0C0C0E, 0xF3F5F9);
     /// Copy.
-    pub const BODY: AdaptiveColor = c(0x2C2C32, 0xCCD0D6);
+    pub const BODY: AdaptiveColor = c(0x2D303A, 0xD5D9E2);
     /// Secondary text.
-    pub const MUTED: AdaptiveColor = c(0x585861, 0xC2C5D0);
+    pub const MUTED: AdaptiveColor = c(0x5A5E6C, 0xA6ADBD);
     /// Tertiary marks and inactive controls; readable secondary text uses MUTED.
-    pub const FAINT: AdaptiveColor = c(0x96969B, 0x595C61);
+    pub const FAINT: AdaptiveColor = c(0x8B8F9B, 0x747B89);
 
     /// The accent: iris, for what can be pressed and for "now" (as a glyph).
     pub const ACCENT: AdaptiveColor = c(0x4D56D1, 0x8C98FF);
@@ -49,7 +46,7 @@ pub mod color {
     /// included), a step deeper so small labels keep their contrast.
     pub const ACCENT_INK: AdaptiveColor = c(0x3D46B8, 0xC3C9FF);
     /// A soft accent fill: the chosen tab's platter, an accent chip.
-    pub const ACCENT_SOFT: AdaptiveColor = c(0xE2E2F3, 0x1B1F34);
+    pub const ACCENT_SOFT: AdaptiveColor = c(0xDFE3F8, 0x252B48);
 
     /// The primary action's fill: iris, a deeper step than the dark-appearance
     /// glyph accent so white text keeps 4.5:1 on it.
@@ -71,37 +68,32 @@ pub mod color {
         dark: super::rgba(0xFFFFFF29).to_hsla(),
     };
 
-    /// V5 glass, level 1 (in-page cards): a vertical tint over a translucent base, a 0.5 pt rim
-    /// and a specular top highlight (the prototype's `--glass-1-*`, composited).
-    pub const GLASS_1_TOP: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xFFFFFFA8).to_hsla(),
-        dark: super::rgba(0x42455457).to_hsla(),
+    /// A content group sits on the reading plane, without elevation.
+    pub const GROUP: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFFFFFFE8).to_hsla(),
+        dark: super::rgba(0x171A22E8).to_hsla(),
     };
-    pub const GLASS_1_BOTTOM: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xFEFEFF75).to_hsla(),
-        dark: super::rgba(0x25283A4F).to_hsla(),
-    };
-    /// Level 2 (floating: dock, sheets, toasts): the same recipe, denser.
+    /// Floating glass: dense enough for text over moving content, but still translucent.
     pub const GLASS_2_TOP: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xFFFFFFCA).to_hsla(),
-        dark: super::rgba(0x3C3F4D8C).to_hsla(),
+        light: super::rgba(0xFFFFFFE2).to_hsla(),
+        dark: super::rgba(0x333849D9).to_hsla(),
     };
     pub const GLASS_2_BOTTOM: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xFEFEFFA3).to_hsla(),
-        dark: super::rgba(0x1F223282).to_hsla(),
+        light: super::rgba(0xF6F7FCBD).to_hsla(),
+        dark: super::rgba(0x1C202EC0).to_hsla(),
     };
     /// A date band is part of the reading plane, not elevated floating glass.
     pub const TIMELINE_TOP: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xEFEFF7FC).to_hsla(),
-        dark: super::rgba(0x181C2AFC).to_hsla(),
+        light: super::rgba(0xF2F3F7DC).to_hsla(),
+        dark: super::rgba(0x0D0F15DC).to_hsla(),
     };
     pub const TIMELINE_BOTTOM: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xEFEFF7FA).to_hsla(),
-        dark: super::rgba(0x131623FA).to_hsla(),
+        light: super::rgba(0xF2F3F7E6).to_hsla(),
+        dark: super::rgba(0x0D0F15E6).to_hsla(),
     };
     /// Dense glass face in a separate native dialog window.
-    pub const GLASS_DIALOG_TOP: AdaptiveColor = c(0xFBFBFF, 0x242633);
-    pub const GLASS_DIALOG_BOTTOM: AdaptiveColor = c(0xEFF0FA, 0x171923);
+    pub const GLASS_DIALOG_TOP: AdaptiveColor = c(0xFAFBFE, 0x242835);
+    pub const GLASS_DIALOG_BOTTOM: AdaptiveColor = c(0xF2F3F7, 0x171A22);
     /// The glass rim.
     pub const GLASS_RIM: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0x2A2E6012).to_hsla(),
@@ -140,7 +132,7 @@ pub mod color {
         c(0xC4C4CC, 0x33353C),
     ];
     /// Empty tracks for rings, ribbons and bar charts; distinct from CANVAS in dark.
-    pub const TRACK: AdaptiveColor = c(0xE2E2E7, 0x1B1D22);
+    pub const TRACK: AdaptiveColor = c(0xDFE1E8, 0x292D37);
 
     /// Behind modal surfaces. The alpha is part of the material on both hosts.
     pub const SCRIM: AdaptiveColor = AdaptiveColor {
@@ -162,7 +154,7 @@ pub mod radius {
     /// Sheets' top corners and the content rising over a photo.
     pub const SHEET: f32 = 28.0;
     /// Cards.
-    pub const CARD: f32 = 22.0;
+    pub const CARD: f32 = 18.0;
     /// Wells inside cards: tiles, detail groups.
     pub const WELL: f32 = 14.0;
     /// Fields.
@@ -178,7 +170,7 @@ pub mod space {
     /// The page's leading and trailing inset on phones.
     pub const GUTTER: f32 = 20.0;
     /// A card's inset.
-    pub const CARD: f32 = 18.0;
+    pub const CARD: f32 = 16.0;
 }
 
 /// Control heights (touch: at least 48 pt).
@@ -197,7 +189,7 @@ pub mod size {
 pub mod material {
     /// Initial dock-button tint before the shared optical gradient is applied.
     pub const DOCK_OPACITY: f32 = 0.84;
-    /// V5 glass blur behind cards, sheets and toasts.
+    /// Live optical blur for floating, sticky and modal surfaces.
     pub const GLASS_BLUR: f32 = 40.0;
     /// Readable even over an entirely white photo, with or without blur.
     pub const MEDIA_OPACITY: f32 = 0.64;
@@ -240,15 +232,15 @@ impl Type {
         match self {
             Type::Display => (52.0, 58.0, 300, -1.5),
             Type::Lead => (34.0, 40.0, 300, -1.0),
-            Type::LargeTitle => (24.0, 30.0, 560, -0.4),
+            Type::LargeTitle => (24.0, 30.0, 600, -0.4),
             Type::Title => (19.0, 25.0, 560, -0.2),
             Type::Figure => (22.0, 28.0, 400, -0.3),
             Type::Headline => (15.5, 21.0, 500, -0.1),
-            Type::Body => (14.5, 21.0, 400, 0.0),
-            Type::Callout => (14.5, 20.0, 400, 0.0),
-            Type::Subhead => (13.0, 18.0, 500, 0.0),
+            Type::Body => (15.0, 22.0, 400, 0.0),
+            Type::Callout => (14.5, 20.0, 500, 0.0),
+            Type::Subhead => (13.0, 18.0, 400, 0.0),
             Type::Label => (12.0, 16.0, 600, 0.2),
-            Type::Caption => (12.0, 16.0, 500, 0.1),
+            Type::Caption => (12.0, 16.0, 400, 0.1),
         }
     }
 }
@@ -267,13 +259,17 @@ pub mod field {
 
     /// (first light, second light) for Today, Records, Assets and Review.
     pub const TODAY: (AdaptiveColor, AdaptiveColor) =
-        (ad(0x8092FF75, 0x687AE8B3), ad(0xB098FF4D, 0x8C74E261));
+        (ad(0x8092FF48, 0x687AE84C), ad(0xB098FF29, 0x8C74E229));
     pub const RECORDS: (AdaptiveColor, AdaptiveColor) =
-        (ad(0x7C8EFA66, 0x6074E09E), ad(0x96A0FF47, 0x7680E657));
+        (ad(0x7C8EFA36, 0x6074E03C), ad(0x96A0FF22, 0x7680E622));
     pub const ASSETS: (AdaptiveColor, AdaptiveColor) =
-        (ad(0x7696FF70, 0x5C80ECA8), ad(0xA894FF47, 0x8470DE57));
+        (ad(0x7696FF40, 0x5C80EC46), ad(0xA894FF24, 0x8470DE24));
     pub const REVIEW: (AdaptiveColor, AdaptiveColor) =
-        (ad(0xA08CFF75, 0x7C70E8AD), ad(0x7E96FF4D, 0x647CE65C));
+        (ad(0xA08CFF42, 0x7C70E848), ad(0x7E96FF24, 0x647CE624));
+
+    /// Secondary screens share this quiet field, independent of the selected tab.
+    pub const READING: (AdaptiveColor, AdaptiveColor) =
+        (ad(0x8092FF24, 0x687AE824), ad(0xB098FF13, 0x8C74E213));
 
     pub const fn for_tab(tab: crate::nav::Tab) -> (AdaptiveColor, AdaptiveColor) {
         match tab {
@@ -309,35 +305,29 @@ pub mod shadow {
     pub const FLOAT: [BoxShadow; 2] = [CONTACT[0], layer(8.0, 18.0, -6.0, 0x1111131A)];
     /// Floating navigation depth in dark appearance so glass clears dark surfaces.
     pub const FLOAT_DARK: [BoxShadow; 1] = [layer(8.0, 22.0, -4.0, 0x0000008C)];
-    /// Level-1 glass: a specular top line inside, and a soft fall below.
-    pub const GLASS_1: [BoxShadow; 2] = [
-        BoxShadow {
-            offset_x: px(0.0),
-            offset_y: px(0.5),
-            blur: px(0.0),
-            spread: px(0.0),
-            color: rgba(0xFFFFFFFF).to_packed(),
-            inset: true,
-        },
-        layer(8.0, 22.0, -14.0, 0x2A2E6029),
-    ];
-    pub const GLASS_1_DARK: [BoxShadow; 2] = [
-        BoxShadow {
-            offset_x: px(0.0),
-            offset_y: px(0.5),
-            blur: px(0.0),
-            spread: px(0.0),
-            color: rgba(0xFFFFFF33).to_packed(),
-            inset: true,
-        },
-        layer(8.0, 20.0, -14.0, 0x02030C99),
-    ];
+    /// Specular top lines for the lifted lens and floating glass only.
+    const SPECULAR: BoxShadow = BoxShadow {
+        offset_x: px(0.0),
+        offset_y: px(0.5),
+        blur: px(0.0),
+        spread: px(0.0),
+        color: rgba(0xFFFFFFFF).to_packed(),
+        inset: true,
+    };
+    const SPECULAR_DARK: BoxShadow = BoxShadow {
+        offset_x: px(0.0),
+        offset_y: px(0.5),
+        blur: px(0.0),
+        spread: px(0.0),
+        color: rgba(0xFFFFFF33).to_packed(),
+        inset: true,
+    };
     /// Smaller glass faces take the same specular line and a short contact shadow.
-    pub const GLASS_CONTROL: [BoxShadow; 2] = [GLASS_1[0], layer(2.0, 6.0, -2.0, 0x2A2E6029)];
+    pub const GLASS_CONTROL: [BoxShadow; 2] = [SPECULAR, layer(2.0, 6.0, -2.0, 0x2A2E6029)];
     pub const GLASS_CONTROL_DARK: [BoxShadow; 2] =
-        [GLASS_1_DARK[0], layer(2.0, 6.0, -2.0, 0x02030C80)];
-    pub const GLASS_2: [BoxShadow; 2] = [GLASS_1[0], layer(8.0, 22.0, -6.0, 0x2A2E6038)];
-    pub const GLASS_2_DARK: [BoxShadow; 2] = [GLASS_1_DARK[0], FLOAT_DARK[0]];
+        [SPECULAR_DARK, layer(2.0, 6.0, -2.0, 0x02030C80)];
+    pub const GLASS_2: [BoxShadow; 2] = [SPECULAR, layer(8.0, 22.0, -6.0, 0x2A2E6038)];
+    pub const GLASS_2_DARK: [BoxShadow; 2] = [SPECULAR_DARK, FLOAT_DARK[0]];
     /// The dock's lifted lens.
     pub const LENS: [BoxShadow; 1] = [layer(6.0, 16.0, -6.0, 0x1111131A)];
 }
@@ -407,4 +397,100 @@ pub mod motion {
     pub const PRESS_SCALE_CARD: f32 = 0.98;
     /// How far a pressed icon button shrinks.
     pub const PRESS_SCALE_ICON: f32 = 0.96;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AdaptiveColor, color};
+
+    fn luminance(packed: u32) -> f64 {
+        let channel = |shift: u32| {
+            let value = ((packed >> shift) & 0xff) as f64 / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(24) + 0.7152 * channel(16) + 0.0722 * channel(8)
+    }
+
+    #[test]
+    fn native_and_base_theme_share_color_roles() {
+        let base: serde_json::Value =
+            serde_json::from_str(include_str!("../../theme.json")).unwrap();
+        let roles = [
+            ("background", color::CANVAS),
+            ("foreground", color::INK),
+            ("card", color::SURFACE),
+            ("card-foreground", color::INK),
+            ("popover", color::SURFACE),
+            ("popover-foreground", color::INK),
+            ("primary", color::ACTION),
+            ("primary-foreground", color::ON_ACTION),
+            ("secondary", color::SURFACE_2),
+            ("secondary-foreground", color::INK),
+            ("muted", color::SUNKEN),
+            ("muted-foreground", color::MUTED),
+            ("accent", color::ACCENT_SOFT),
+            ("accent-foreground", color::ACCENT_INK),
+            ("destructive", color::DANGER),
+            ("border", color::LINE),
+            ("input", color::LINE_STRONG),
+            ("ring", color::ACCENT),
+        ];
+        for (appearance, dark) in [("light", false), ("dark", true)] {
+            for (role, token) in roles {
+                let value = if dark { token.dark } else { token.light };
+                let expected = format!("#{:06X}", u32::from(value.to_rgb()) >> 8);
+                assert_eq!(
+                    base["cssVars"][appearance][role].as_str(),
+                    Some(expected.as_str()),
+                    "{appearance} {role}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shared_reading_and_action_colors_have_text_contrast() {
+        let pairs = [
+            color::INK,
+            color::BODY,
+            color::MUTED,
+            color::ACCENT_INK,
+            color::POSITIVE,
+            color::DANGER,
+            color::CAUTION,
+        ]
+        .into_iter()
+        .flat_map(|foreground| {
+            [
+                color::CANVAS,
+                color::SURFACE,
+                color::SURFACE_2,
+                color::SUNKEN,
+            ]
+            .into_iter()
+            .map(move |background| (foreground, background))
+        })
+        .chain([
+            (color::ON_ACTION, color::ACTION),
+            (color::ACCENT_INK, color::ACCENT_SOFT),
+            (color::POSITIVE, color::POSITIVE_SOFT),
+            (color::DANGER, color::DANGER_SOFT),
+            (color::CAUTION, color::CAUTION_SOFT),
+        ]);
+        for (foreground, background) in pairs {
+            for dark in [false, true] {
+                let l = |role: AdaptiveColor| {
+                    let value = if dark { role.dark } else { role.light };
+                    luminance(u32::from(value.to_rgb()))
+                };
+                let (a, b) = (l(foreground), l(background));
+                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(ratio >= 4.5, "contrast {ratio:.2} in dark={dark}");
+            }
+        }
+    }
 }

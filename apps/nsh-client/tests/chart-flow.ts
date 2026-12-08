@@ -27,6 +27,13 @@ export async function verifyCharts(capture: boolean) {
   await read("CNY 180.12", "2026-12-04");
   if (capture) await app.screenshot(".nsh/chart-native-selected.png");
   await app.drag("id:trend-inspector", { x: 0, y: -85 });
+  await read("CNY 180.12", "2026-12-04");
+  // GTK's native test agent drives a mouse, not a finger: even an ordinary
+  // row does not pan with a mouse drag. Verify non-interception by scrolling
+  // the containing native Scroll there. Android/headless must pan on drag.
+  if (app.accessibility("id:chart-fixture-scroll")?.label === "linux") {
+    await app.scroll("id:chart-fixture-scroll", 85);
+  }
   expect(app.layout("id:trend-inspector")?.y).toBeLessThan(chart.y);
   await app.scroll("id:chart-fixture-scroll", -120);
   await read("CNY 180.12", "2026-12-04");
@@ -35,6 +42,8 @@ export async function verifyCharts(capture: boolean) {
     position: { x: chart.width * 0.5, y: chart.height * 0.5 },
   });
   await read("—", "2026-12-03");
+  await app.press("id:extension-action-trend-reset");
+  await read("CNY 200.97", "2026-12-05");
   const flow = app.layout("id:allocation-flow-canvas");
   if (!flow) throw new Error("allocation chart missing");
   await app.press("id:allocation-flow-canvas", {

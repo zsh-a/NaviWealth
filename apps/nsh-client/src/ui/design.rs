@@ -52,14 +52,20 @@ impl Design {
             "onAction": hex(color::ON_ACTION),
             "positive": hex(color::POSITIVE),
             "scrim": hex(color::SCRIM),
-            "glassTop": hex(color::GLASS_1_TOP),
-            "glassBottom": hex(color::GLASS_1_BOTTOM),
+            "group": hex(color::GROUP),
+            "glassTop": hex(color::GROUP),
+            "glassBottom": hex(color::GROUP),
             "glassRim": hex(color::GLASS_RIM),
             "timelineTop": hex(color::TIMELINE_TOP),
             "timelineBottom": hex(color::TIMELINE_BOTTOM),
+            "positiveSoft": hex(color::POSITIVE_SOFT),
             "track": hex(color::TRACK),
             "allocation": color::ALLOCATION.map(hex),
             "sheetRadius": radius::SHEET,
+            "cardRadius": radius::CARD,
+            "gutter": theme::space::GUTTER,
+            "cardInset": theme::space::CARD,
+            "touch": theme::size::TOUCH,
         })
     }
 

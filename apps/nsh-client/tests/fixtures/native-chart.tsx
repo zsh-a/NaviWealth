@@ -1,4 +1,4 @@
-import { mount, Scroll, signal, View } from "nsh";
+import { mount, platform, Scroll, signal, View } from "nsh";
 import { FlowChart } from "../../../../extensions/native-sdk/assets/flow";
 import { InteractiveTrend } from "../../../../extensions/native-sdk/assets/trend";
 import { DesignText, palette } from "../../../../extensions/native-sdk/ui";
@@ -16,7 +16,11 @@ function Charts() {
     { day: "2026-12-05", value: 200.97, amount: "CNY 200.97" },
   ];
   return (
-    <Scroll testID="chart-fixture-scroll" style={{ flex: 1, backgroundColor: p().canvas }}>
+    <Scroll
+      testID="chart-fixture-scroll"
+      accessibilityLabel={platform.os}
+      style={{ flex: 1, backgroundColor: p().canvas }}
+    >
       <View style={{ padding: 20, gap: 16 }}>
         <DesignText variant="largeTitle">资产趋势</DesignText>
         <InteractiveTrend label="净资产走势" points={points} selectionKey="month" />

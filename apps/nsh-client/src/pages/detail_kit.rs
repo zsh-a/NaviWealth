@@ -9,13 +9,13 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
     view()
         .flex_row()
         .items_center()
-        .gap_2()
+        .gap_3()
         .child(
             view()
                 .w(px(40.0))
                 .h(px(40.0))
-                .rounded(px(12.0))
-                .bg(color::ACCENT_SOFT)
+                .rounded(px(crate::ui::radius::WELL))
+                .bg(color::SURFACE_2)
                 .items_center()
                 .justify_center()
                 .child(icon(glyph, 20.0, color::INK)),
@@ -27,7 +27,7 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
                 .gap(px(2.0))
                 .child(
                     text(title)
-                        .typo(Type::Headline)
+                        .typo(Type::Title)
                         .text_color(color::INK)
                         .number_of_lines(2),
                 )
@@ -73,7 +73,7 @@ pub fn delete_action(
         .on_press(press)
         .disabled(disabled)
         .accessibility_label(move || Some(spoken()))
-        .min_h(px(44.0))
+        .min_h(px(48.0))
         .items_center()
         .justify_center()
         .rounded(px(12.0))
@@ -101,13 +101,17 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
                                 .items_center()
                                 .justify_between()
                                 .gap_3()
+                                .style_when(
+                                    || font_scale() > 1.2,
+                                    |s| s.flex_col().items_start().gap_1(),
+                                )
                                 .min_h(px(44.0))
                                 .py_1()
                                 .child(
                                     text(label)
                                         .typo(Type::Subhead)
                                         .text_color(color::MUTED)
-                                        .flex_1()
+                                        .style_when(|| font_scale() <= 1.2, |s| s.flex_1())
                                         .min_w(px(0.0)),
                                 )
                                 .child(
@@ -115,8 +119,10 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
                                         .typo(Type::Subhead)
                                         .tabular_nums()
                                         .text_color(color::INK)
-                                        .text_right()
-                                        .max_w(relative(0.6))
+                                        .style_when(
+                                            || font_scale() <= 1.2,
+                                            |s| s.text_right().max_w(relative(0.6)),
+                                        )
                                         .flex_shrink(0.0),
                                 ),
                         )
@@ -129,13 +135,13 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
 /// A section header and its contents on the common sheet reading plane.
 pub fn group(title: &'static str, content: impl IntoElement) -> impl IntoElement {
     view()
-        .gap_1()
+        .gap_2()
         .pt_2()
         .child(hairline(0.0))
         .child(
             text(title)
-                .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .typo(Type::Headline)
+                .text_color(color::INK)
                 .role(AccessibilityRole::Header),
         )
         .child(content)

@@ -12,7 +12,7 @@ use crate::{
         Btn, Icon, Size, Type, Typo, color,
         feedback::spinner,
         icon, space,
-        surface::{hairline, row_button},
+        surface::{card, hairline, inset_hairline, row_button},
     },
 };
 use nsh_core::prelude::*;
@@ -337,13 +337,26 @@ fn detail(
             .gap_3()
             .child(
                 view()
-                    .gap_1()
+                    .gap_2()
                     .child(
                         text(task.title.clone())
-                            .typo(Type::Title)
+                            .typo(Type::LargeTitle)
                             .text_color(color::INK),
                     )
-                    .child(text(status.0).typo(Type::Headline).text_color(status.1))
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .size(px(6.0))
+                                    .rounded_full()
+                                    .bg(status.1)
+                                    .accessibility_elements_hidden(true),
+                            )
+                            .child(text(status.0).typo(Type::Subhead).text_color(status.1)),
+                    )
                     .child(text(metadata).typo(Type::Caption).text_color(color::MUTED))
                     .child(
                         text(
@@ -373,6 +386,7 @@ fn detail(
                     .child(
                         Btn::tonal()
                             .size(Size::Small)
+                            .icon(Icon::Conversation)
                             .label(|| copy("View in thread", "在对话中查看").into())
                             .disabled(assistant::busy)
                             .on_press(move || {
@@ -382,7 +396,8 @@ fn detail(
                                     error,
                                     thread,
                                 )
-                            }),
+                            })
+                            .self_start(),
                     ),
             )
             .child(hairline(0.0))
@@ -402,61 +417,79 @@ fn detail(
                     .text_color(color::MUTED)
                 },
             ))
-            .child(each(
+            .child(when(
+                move || !artifacts.with(Vec::is_empty),
                 move || {
-                    artifacts
-                        .with(|rows| rows.iter().take(shown.get()).cloned().collect::<Vec<_>>())
-                },
-                |artifact| artifact.id.clone(),
-                move |artifact, index| {
-                    view()
-                        .child(when(move || index.get() > 0, || hairline(0.0)))
-                        .child(
-                            row_button(move || {
-                                thread_directory::open(
-                                    assistant::open_task_artifact(&artifact.get_untracked()),
-                                    panel,
-                                    error,
-                                    thread,
-                                )
+                    card().child(each(
+                        move || {
+                            artifacts.with(|rows| {
+                                rows.iter().take(shown.get()).cloned().collect::<Vec<_>>()
                             })
-                            .test_id(&artifact.with_untracked(|a| {
-                                format!("assistant-task-artifact-{:?}-{}", a.kind, a.source_id)
-                            }))
-                            .px_0()
-                            .disabled(move || {
-                                assistant::busy()
-                                    || artifact.with(|a| a.status == ArtifactStatus::Unavailable)
-                            })
-                            .child(dynamic(move || {
-                                icon(artifact_glyph(&artifact.get().kind), 18.0, color::MUTED)
-                                    .into_element()
-                            }))
-                            .child(
-                                view()
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .gap_1()
+                        },
+                        |artifact| artifact.id.clone(),
+                        move |artifact, index| {
+                            view()
+                                .child(when(move || index.get() > 0, || inset_hairline(40.0, 12.0)))
+                                .child(
+                                    row_button(move || {
+                                        thread_directory::open(
+                                            assistant::open_task_artifact(
+                                                &artifact.get_untracked(),
+                                            ),
+                                            panel,
+                                            error,
+                                            thread,
+                                        )
+                                    })
+                                    .test_id(&artifact.with_untracked(|a| {
+                                        format!(
+                                            "assistant-task-artifact-{:?}-{}",
+                                            a.kind, a.source_id
+                                        )
+                                    }))
+                                    .disabled(move || {
+                                        assistant::busy()
+                                            || artifact
+                                                .with(|a| a.status == ArtifactStatus::Unavailable)
+                                    })
+                                    .child(dynamic(move || {
+                                        icon(
+                                            artifact_glyph(&artifact.get().kind),
+                                            18.0,
+                                            color::MUTED,
+                                        )
+                                        .into_element()
+                                    }))
                                     .child(
-                                        text(move || artifact.get().label)
-                                            .typo(Type::Body)
-                                            .text_color(color::INK),
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .gap_1()
+                                            .child(
+                                                text(move || artifact.get().label)
+                                                    .typo(Type::Body)
+                                                    .text_color(color::INK),
+                                            )
+                                            .child(
+                                                text(move || {
+                                                    artifact.with(|a| artifact_status(&a.status).0)
+                                                })
+                                                .typo(Type::Caption)
+                                                .text_color(move || {
+                                                    artifact.with(|a| artifact_status(&a.status).1)
+                                                }),
+                                            ),
                                     )
-                                    .child(
-                                        text(move || {
-                                            artifact.with(|a| artifact_status(&a.status).0)
-                                        })
-                                        .typo(Type::Caption)
-                                        .text_color(
-                                            move || artifact.with(|a| artifact_status(&a.status).1),
-                                        ),
-                                    ),
-                            )
-                            .child(when(
-                                move || artifact.with(|a| a.status != ArtifactStatus::Unavailable),
-                                || icon(Icon::ChevronRight, 16.0, color::MUTED),
-                            )),
-                        )
+                                    .child(when(
+                                        move || {
+                                            artifact
+                                                .with(|a| a.status != ArtifactStatus::Unavailable)
+                                        },
+                                        || icon(Icon::ChevronRight, 16.0, color::MUTED),
+                                    )),
+                                )
+                        },
+                    ))
                 },
             ))
             .child(when(move || loading.get(), loading_row))

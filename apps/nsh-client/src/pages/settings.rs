@@ -42,7 +42,7 @@ pub fn settings_page() -> NavPage {
                                 .px(px(space::GUTTER))
                                 .pt_2()
                                 .pb(move || px(safe_area().bottom.0 + 32.0))
-                                .gap_4()
+                                .gap(px(20.0))
                                 .child(super::settings_status::status_card())
                                 .child(settings_group(
                                     || s().body_and_weight,
@@ -60,8 +60,12 @@ pub fn settings_page() -> NavPage {
                                         .child(row_divider())
                                         .child(super::settings_garmin::garmin_row())
                                         .child(row_divider())
-                                        .child(super::settings_connections::scale_row())
-                                        .child(row_divider())
+                                        .child(super::settings_connections::scale_row()),
+                                ))
+                                .child(settings_group(
+                                    || crate::i18n::catalog::copy("Data & privacy", "数据与隐私"),
+                                    card()
+                                        .overflow_hidden()
                                         .child(super::settings_backup::backup_row())
                                         .child(row_divider())
                                         .child(super::settings_status::data_flow_row()),
@@ -70,8 +74,6 @@ pub fn settings_page() -> NavPage {
                                     || crate::i18n::catalog::copy("AI & extensions", "AI 与扩展"),
                                     card()
                                         .overflow_hidden()
-                                        .child(consent_controls())
-                                        .child(row_divider())
                                         .child(entry_list_row(
                                             Icon::Conversation,
                                             || {
@@ -91,20 +93,20 @@ pub fn settings_page() -> NavPage {
                                             || color::MUTED,
                                             || nav::push(Route::SavedMemories),
                                         ))
-                                        .child(extensions_row()),
+                                        .child(extensions_row())
+                                        .child(row_divider())
+                                        .child(consent_controls()),
+                                ))
+                                .child(settings_group(
+                                    || s().appearance,
+                                    appearance_group(),
                                 ))
                                 .child(settings_group(
                                     || s().settings_about,
                                     view()
                                         .gap_3()
-                                        .child(
-                                            view()
-                                                .gap_2()
-                                                .child(group_label(|| s().appearance))
-                                                .child(appearance_group()),
-                                        )
                                         .child(super::settings_updates::updates_section())
-                                        .child(card().p(px(space::CARD)).gap_2()
+                                        .child(view().px_1().gap_2()
                                             .child(text("NaviWealth").typo(Type::Headline).text_color(color::INK))
                                             .child(text(|| crate::i18n::catalog::copy("Personal and local-first. No NaviWealth account, server or sync.", "个人、本地优先 · 无 NaviWealth 账号、服务器或同步。"))
                                                 .typo(Type::Subhead).text_color(color::MUTED))),

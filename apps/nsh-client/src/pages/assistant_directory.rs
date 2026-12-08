@@ -10,7 +10,7 @@ use crate::{
         Btn, Icon, IconBtn, Size, Type, Typo, color,
         field::text_input,
         icon, space,
-        surface::{hairline, row_button},
+        surface::{card, hairline, inset_hairline, row_button},
     },
 };
 use nsh_core::prelude::*;
@@ -73,20 +73,22 @@ fn heading(label: &'static str) -> impl IntoElement {
 fn shortcut(
     glyph: Icon,
     label: &'static str,
-    count: impl Fn() -> usize + 'static,
+    count: impl Fn() -> usize + Copy + 'static,
     action: impl Fn() + 'static,
 ) -> impl IntoElement {
     row_button(action)
-        .min_h(px(52.0))
-        .px_0()
+        .min_h(px(48.0))
         .child(icon(glyph, 19.0, color::MUTED))
         .child(text(label).typo(Type::Body).text_color(color::INK).flex_1())
-        .child(
-            text(move || count().to_string())
-                .typo(Type::Subhead)
-                .tabular_nums()
-                .text_color(color::MUTED),
-        )
+        .child(when(
+            move || count() > 0,
+            move || {
+                text(move || count().to_string())
+                    .typo(Type::Subhead)
+                    .tabular_nums()
+                    .text_color(color::MUTED)
+            },
+        ))
         .child(icon(Icon::ChevronRight, 16.0, color::MUTED))
 }
 
@@ -289,11 +291,10 @@ pub(super) fn directory(
                         view()
                             .gap_4()
                             .child(
-                                view()
+                                card()
                                     .child(
                                         row_button(move || panel.set(Panel::Tasks))
-                                            .min_h(px(52.0))
-                                            .px_0()
+                                            .min_h(px(48.0))
                                             .child(icon(Icon::List, 19.0, color::MUTED))
                                             .child(
                                                 text(copy("Tasks", "任务"))
@@ -303,7 +304,7 @@ pub(super) fn directory(
                                             )
                                             .child(icon(Icon::ChevronRight, 16.0, color::MUTED)),
                                     )
-                                    .child(hairline(27.0))
+                                    .child(inset_hairline(40.0, 12.0))
                                     .child(shortcut(
                                         Icon::Check,
                                         copy("Pending review", "待确认"),
@@ -314,7 +315,7 @@ pub(super) fn directory(
                                         },
                                         move || panel.set(Panel::Pending),
                                     ))
-                                    .child(hairline(27.0))
+                                    .child(inset_hairline(40.0, 12.0))
                                     .child(shortcut(
                                         Icon::Bookmark,
                                         copy("Saved memories", "已保存的记忆"),
@@ -432,13 +433,19 @@ fn thread_row(
             })
             .px_3()
             .py_2()
-            .min_h(px(62.0))
+            .min_h(px(56.0))
             .flex_1()
             .min_w(px(0.0))
             .rounded(px(14.0))
             .style_when(active, |s| s.bg(color::ACCENT_SOFT))
             .disabled(assistant::busy)
-            .child(icon(Icon::Conversation, 19.0, color::MUTED))
+            .child(icon(Icon::Conversation, 19.0, move || {
+                if active() {
+                    color::ACCENT_INK
+                } else {
+                    color::MUTED
+                }
+            }))
             .child(
                 view()
                     .flex_1()

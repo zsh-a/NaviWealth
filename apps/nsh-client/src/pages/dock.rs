@@ -1,7 +1,7 @@
 //! The home's floating dock, after prism_ui's `NavigationDock` (FlClash):
 //! one glass bar of the four tabs beside one round glass capture button.
 //!
-//! The chosen tab rests on a clear monochrome platter. A press lifts the platter into a lens that grows and
+//! The chosen tab rests on a soft iris platter. A press lifts the platter into a lens that grows and
 //! magnifies the glyph under it; the lens follows the finger across the
 //! tabs, stretching like jelly as it travels, and lifting the finger
 //! chooses the tab under it. Every tab stays an ordinary `Tab` of one
@@ -331,18 +331,18 @@ fn lens(
         .top(px(PAD))
         .bottom(px(PAD))
         .rounded_full()
-        .bg(color::SURFACE.opacity(0.82))
+        .bg(color::ACCENT_SOFT.opacity(0.92))
         .border(px(0.75))
         .border_color(color::GLASS_EDGE)
         .shadow(shadow::GLASS_CONTROL)
         .dark(|s| {
-            s.bg(color::INK.opacity(0.11))
+            s.bg(color::ACCENT_SOFT.opacity(0.86))
                 .shadow(shadow::GLASS_CONTROL_DARK)
         })
         .transition_colors()
         .duration(motion::FAST)
         .style_when(lifted, |s| {
-            s.bg(color::SURFACE.opacity(0.46))
+            s.bg(color::ACCENT_SOFT.opacity(0.70))
                 .border_color(color::GLASS_EDGE)
                 .lift(&shadow::LENS)
         })
@@ -357,10 +357,10 @@ fn tab_item(
     lens_tab: impl Fn() -> Tab + Copy + 'static,
 ) -> impl IntoElement {
     let chosen = move || nav::tab() == tab_of;
-    // The lens marks selection through material and contrast, not color.
+    // The lens and its label share the same selection role as in-page tabs.
     let tint = move || {
         if lens_tab() == tab_of {
-            color::INK
+            color::ACCENT_INK
         } else {
             color::ON_GLASS_MUTED
         }

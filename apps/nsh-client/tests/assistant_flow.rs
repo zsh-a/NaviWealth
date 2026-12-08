@@ -50,6 +50,7 @@ fn native_partial_message_displays_thinking_before_completion() -> Result<(), St
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "Check this image description")?;
+    app.wait_for("text:Working")?;
     app.wait_for("text:Run details · Running")?;
     app.press_ready("text:Run details · Running")?;
     app.wait_for("Round 1")?;

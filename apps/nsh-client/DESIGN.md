@@ -7,7 +7,8 @@ packages and share the native SDK's UI and tokens. Independent contributions are
 rules come from `docs/product/product-scope.md`: personal use, local-first,
 AI capture drafts and a general assistant using the owner's model account.
 
-The V5 visual references below guide feature presentation. The current
+The approved V5 prototype establishes the visual lineage. The December 8
+refinement defines the current Glass & Iris reading and interaction system. The current
 feature-specific layouts and controls are defined by the bundled extension
 sources, not parallel Rust page implementations. See the extension-first
 architecture for ownership and recovery rules.
@@ -21,7 +22,7 @@ architecture for ownership and recovery rules.
   `NavigationDock`) beside one round 52 pt conversation button of the same glass,
   its speech bubble in neutral ink (`IconBtn`, `Variant::Dock`). Its accessible name
   is Personal Agent / 个人助理; it resumes the selected logical thread. The chosen
-  tab rests on a soft accent platter with its line glyph and label in neutral ink. A finger on the bar lifts the platter into a clear lens that grows,
+  tab rests on a soft accent platter with its line glyph and label in accent ink. A finger on the bar lifts the platter into a clear lens that grows,
   magnifies the glyph under it and follows the finger across the tabs;
   lifting after a drag onto another tab chooses that tab, while a tap is
   left to the tab's own press. Every tab stays a `Tab` of one `Tabs` list,
@@ -43,7 +44,8 @@ architecture for ownership and recovery rules.
   The task directory lists actual durable runs with pending/completed/failed states
   and links each saved result or approval back to its exact source. Web search
   belongs only to Connections.
-  Owner messages indent slightly, assistant Markdown uses the content width,
+  The leading title shows the logical thread and configured model or actual
+  running state. Owner messages use a tonal bubble, assistant Markdown uses the content width,
   and sent images remain beside their message. Remote model-supplied images
   never fetch automatically. The thread follows output near its end; scrolling
   upward preserves reading position. Earlier messages loads saved display
@@ -63,6 +65,9 @@ architecture for ownership and recovery rules.
   edit controls; logging keeps the conversation's unsent input and offers Undo.
   Without model setup, the empty state opens the model settings.
   Send accepts an image-only message; Stop replaces it during a bounded task.
+  A live status directly above the composer describes the actual worker stage.
+  Execution summaries follow the owner request and precede its reply; settled
+  runs collapse to one quiet disclosure with an explicit outcome.
   Unsent content is saved locally as it changes. Back does not show a discard
   dialog for a durable draft. Switching threads or context sections keeps
   their separate input, images and pending cards; the pending directory is
@@ -222,7 +227,7 @@ architecture for ownership and recovery rules.
   the date alongside the security name. Their history and trade actions remain available;
   buying again returns a position to the overview automatically. A row opens
   a detail page with the shared identity and valuation hero, Record trade and Update
-  price actions, unrealized gain, a titled glass holding facts group, pricing/listing
+  price actions, unrealized gain, a compact holding facts group, pricing/listing
   controls and newest-first activity.
   An unpriced open holding labels its cost fallback in caution ink.
   The edit action belongs to the object top bar. Quote and holding facts
@@ -389,23 +394,22 @@ architecture for ownership and recovery rules.
 Missing records never read as zero: an empty day shows "—" and "Nothing
 logged yet", never 0 kcal; a day without meals has no filled bar and no shade.
 
-## Visual language: V5 · glass and iris
+## Visual language: Glass & Iris · quiet instruments
 
-V5 (2026-12-05, from the approved prototype in
-`output/ui-prototypes/2026-12-05/v5-refined`): one glass material, one iris
-accent, numbers first. A cool near-white canvas (a deep blue-black in dark),
-content grouped by space and hairlines, and iris reserved for what can be
-pressed and for "now": the chosen tab, today's bar, the latest point of a
-trend and the progress toward today's goal. Data never takes decorative color;
-the macronutrients and the allocation ramp are steps of iris. Amber is
-reserved past a goal or for estimates to check, red for destructive actions,
-green for a passed connection. Every text role keeps 4.5:1 on `CANVAS` and
-`SURFACE` in both appearances; the action fill is a deeper iris in dark so
-white text keeps 4.5:1.
+The approved V5 prototype (`output/ui-prototypes/2026-12-05/v5-refined`)
+provides the visual lineage. The December 8 refinement keeps the iris light,
+exact-number typography and optical dock while separating the reading plane
+from raised controls. The main tabs have restrained per-tab ambient colors;
+pushed pages share a quieter neutral field independent of the originating tab.
+Iris marks actions, selection and current data. Amber marks a value to check;
+red marks errors, destructive actions or negative signed changes; green marks
+completion or positive signed changes. The signed number and its label always
+convey the meaning independently of color. Absolute balances, amounts and
+accounting facts remain neutral. Text roles keep 4.5:1 on ordinary surfaces.
 
 | Role | Tokens |
 |---|---|
-| Surfaces | `CANVAS`, `SURFACE`, `SURFACE_2` (wells), `SUNKEN` (fields, tracks), `LINE`, `LINE_STRONG` |
+| Surfaces | `CANVAS`, `SURFACE`, `GROUP` (tonal content), `SURFACE_2` (wells), `SUNKEN` (fields, tracks), `LINE`, `LINE_STRONG` |
 | Text | `INK` (titles, figures), `BODY`, `MUTED` |
 | Decorative / inactive | `FAINT` (tertiary marks such as chevrons, disabled controls and unavailable dates) |
 | Accent | `ACCENT` (glyphs, chart lines, the goal ring), `ACCENT_INK` (accent text, on the platter too), `ACCENT_SOFT` (the chosen tab's platter, selected chips) |
@@ -414,28 +418,28 @@ white text keeps 4.5:1.
 | Status | `DANGER(_SOFT)`, `CAUTION(_SOFT)` (past a goal, estimates to check), `POSITIVE` |
 | Data | `PROTEIN` / `CARBS` / `FAT` (iris steps), `ALLOCATION` (6-step iris-to-stone ramp), `TRACK`, `HEAT` (calendar shade) |
 | Media | `ON_MEDIA`, `MEDIA_SCRIM`, `PHOTO_WELL` |
-| Immersion | `FIELD`: four full-height iris radial lights behind content (`surface::light_field`; the home composites the per-tab palettes). Pointer-transparent, never an interactive surface. |
+| Immersion | `FIELD`: subtle iris radial lights behind content (`surface::light_field`; the home composites the per-tab palettes; secondary pages use `READING`). Pointer-transparent, never an interactive surface. |
 
 Core palette from `src/ui/theme.rs`; each adaptive token switches with the
 chosen or system appearance.
 
 | Token | Light | Dark |
 |---|---|---|
-| `CANVAS` | `#F2F2F7` | `#06080D` |
-| `SURFACE` | `#FFFFFF` | `#111217` |
-| `SURFACE_2` | `#F4F4F6` | `#1A1B21` |
-| `SUNKEN` | `#ECECF1` | `#0D0E13` |
-| `TRACK` | `#E2E2E7` | `#1B1D22` |
-| `LINE` | `#E2E2E7` | `#181B20` |
-| `LINE_STRONG` | `#CDCDD2` | `#2F3237` |
+| `CANVAS` | `#F2F3F7` | `#0D0F15` |
+| `SURFACE` | `#FFFFFF` | `#171A22` |
+| `SURFACE_2` | `#F0F1F6` | `#20242D` |
+| `SUNKEN` | `#E8EAF1` | `#11141C` |
+| `TRACK` | `#DFE1E8` | `#292D37` |
+| `LINE` | `#DFE1E8` | `#292D37` |
+| `LINE_STRONG` | `#C7CAD4` | `#414752` |
 | `INK` | `#0C0C0E` | `#F3F5F9` |
-| `BODY` | `#2C2C32` | `#CCD0D6` |
-| `MUTED` | `#585861` | `#C2C5D0` |
-| `FAINT` | `#96969B` | `#595C61` |
+| `BODY` | `#2D303A` | `#D5D9E2` |
+| `MUTED` | `#5A5E6C` | `#A6ADBD` |
+| `FAINT` | `#8B8F9B` | `#747B89` |
 | `ACCENT` | `#4D56D1` | `#8C98FF` |
 | `ACTION` | `#4D56D1` | `#545DD8` |
 | `ACCENT_INK` | `#3D46B8` | `#C3C9FF` |
-| `ACCENT_SOFT` | `#E2E2F3` | `#1B1F34` |
+| `ACCENT_SOFT` | `#DFE3F8` | `#252B48` |
 | `ACTION_PRESSED` | `#464FC6` | `#4A52CC` |
 | `ACTION_SHEEN` | `#5A63DC` | `#5F68E4` |
 | `ON_ACTION` | `#FFFFFF` | `#FFFFFF` |
@@ -453,15 +457,15 @@ future dates without records; it is outside the text contrast checks below.
 Status color conveys meaning: `DANGER` for errors and destructive actions,
 `CAUTION` for estimates to check or a goal exceeded, and `POSITIVE` for a
 completed connection. Soft status fills hold their matching foreground.
-Financial values, including gains and losses, stay in neutral ink; the accent
-never marks a gain.
+Absolute financial values stay in neutral ink. Signed gains and losses use
+positive/danger roles with an explicit sign; the accent never marks a gain.
 
 - **Type** (`Type`): Display 52/58 300 (the page's one headline number),
   Lead 34/40 300 (a section's or record's lead figure: spending, the
   net-worth change, a record's amount, a chart readout, the amount being
-  entered), LargeTitle 24/30 560 (page titles), Title 19/25 560 (sheet titles,
+  entered), LargeTitle 24/30 600 (page titles), Title 19/25 560 (sheet titles,
   empty states), Figure 22/28 400 (figures among others), Headline 15.5/21 500
-  (rows and section headers), Body 14.5, Callout 14.5, Subhead 13, Label 12/16 600 +0.2 tracking, Caption
+  (rows and section headers), Body 15/22 400, Callout 14.5/20 500, Subhead 13, Label 12/16 600 +0.2 tracking, Caption
   12; tabular numerals everywhere numbers move. Display, Lead and Figure roles
   use bundled Adwaita Sans (`assets/AdwaitaSans-Regular.ttf`, `"Adwaita Sans, sans-serif"`, SIL OFL 1.1)
   so light weights and tabular figures carry an authored Instrument voice while falling back to system sans for CJK. Large numbers are light and
@@ -492,13 +496,13 @@ never marks a gain.
   with a stacked layout for large text or long exact amounts. Asset rows use
   existing semantic icons: Wallet for cash accounts, CreditCard for debt accounts
   and Chart for holdings, without inferring account subtypes from names.
-- **Shape:** controls are pills; sheet 28 > card 20 > well 14 > field 12 >
+- **Shape:** controls are pills; sheet 28 > card 18 > well 14 > field 12 >
   thumbnail 12 > badge 6, concentric where they nest. Cards and sheet top
   corners use continuous curves.
 - **Depth:** only what floats casts a shadow (the dock, its capture button
   and lifted lens, raised buttons); content separates by tone and hairlines.
   Dark uses tone and edges without shadows.
-- **Spacing:** the 4 pt scale; page gutter 20, card inset 18, hairlines 0.5 pt.
+- **Spacing:** the 4 pt scale; page gutter 20, card inset 16, hairlines 0.5 pt.
 
 ## App mark: Threshold · 门径
 
@@ -526,32 +530,26 @@ behavior.
 
 ### Materials
 
-Field wells remain matte. The iris light field sits behind all content; its
-radial light opacity is applied exactly once. `src/ui/material.rs` owns the
-shared finish, `src/ui/theme.rs` owns the adaptive tokens. Glass uses live
-backdrop sampling on every platform, including Android. In-flow surfaces
-share a sample of the viewport's light field; surfaces over moving foreground
-content sample that content separately.
+Reading planes, tonal groups and floating glass share the same adaptive
+palette. `src/ui/material.rs` owns the native finish. Preserve live blur for
+overlapping controls instead of adding optical depth to every button or row.
 
-| Material | Surface | Edge and light |
+| Layer | Use | Treatment |
 |---|---|---|
-| Level 1 content | `GLASS_1_TOP`/`GLASS_1_BOTTOM` translucent gradient, 40 pt backdrop blur and 2× saturation | 0.5 pt rim, inset specular line, soft contact fall |
-| Control | Level-1 gradient and live blur | Specular line and short contact shadow; row icons, toolbar controls and tonal capsules |
-| Level 2 floating | `GLASS_2_TOP`/`GLASS_2_BOTTOM` gradient and 40 pt backdrop blur | Denser tint, reflected rim and floating shadow; dock, conversation button and toasts |
-| Date band | `TIMELINE_TOP`/`TIMELINE_BOTTOM` canvas-tinted gradient, 40 pt blur | Full-width reading band, subtle bottom hairline, no elevation |
-| Page bars | Level-2 tint with live blur | Hairline only |
-| Dock lens | Translucent face over the dock's shared live blur, reflected rim and small contact shadow; lifts while touched | `shadow::LENS` while pressed |
-| Sheet | Dense gradient and local blur in Android native dialog windows; level-2 local blur on other hosts | Shared blurred modal scrim, no large moving shadow |
-| Media controls | `MEDIA_SCRIM` with local blur | White `ON_MEDIA` |
+| L0 reading plane | Text, metrics, charts, timelines | Flat canvas; space and hairlines; quiet secondary-screen ambient field |
+| L1 group | Settings, decisions, task outputs, related rows | `GROUP` neutral translucent face, 18 pt corners, 0.5 pt edge; no cast shadow |
+| L1 control | Secondary actions and toolbar buttons | Tonal face, no optical lift; one 48 pt touch target |
+| L2 floating | Dock, conversation action, composer, toast | Denser glass tint, 40 pt live backdrop blur, 1.35× saturation, reflected rim and soft offset depth |
+| Date band | Sticky day header | Canvas-matched translucent tint, live blur, no lift |
+| Page bar | Pushed page header | Quiet canvas face, hairline, stable Back and optional action |
+| Sheet | Selection, editor and receipt | Dense neutral finish and local blur over scrim; stable header and fixed actions |
+| Media | Controls over photos | Local blur plus `MEDIA_SCRIM` for legibility |
 
-The native `surface::viewport()` (or `viewport_with_field` for Home) samples
-its light field once. Native and extension pages use the same viewport
-contract. In-flow cards and nested controls retain their tint, rim and shadow
-without repeatedly capturing the same background. The dock, conversation
-button and lens share the masked bottom feather's live sample of scrolling
-content. Sticky date bands, media controls and independent overlays keep
-local sampling. Extensions can use native backdrop effects when their
-composition overlaps other content.
+Native and TSX use the same viewport and design bridge. In-flow groups are
+matte; a single background sample can support in-flow floating faces without
+recursively capturing each other. The dock, conversation button and lens
+share the bottom feather's live sample of scrolling content. Sticky bands,
+media and independent overlays retain their local samples.
 A separate Android dialog cannot sample the underlying activity through a
 local filter; its dense face prevents duplicate legible text behind the form.
 The native compositor determines actual filter support. Physical-device
@@ -611,14 +609,15 @@ Contribution cards retain
 attribution; full feature pages do not add a provider-name frame. On large
 text, columns stack and long amounts reflow without changing their precision.
 
-V5 visual treatment:
-- **Material:** the light field is a set of elliptical radial lights per tab (the prototype's
-  `.phone::before`), behind every tab and pushed page. `card()` is level-1 glass:
-  the translucent level-1 finish and 22 pt corners. Row icons, toolbar
-  controls and tonal buttons share the live optical material. Sheets use a dense native dialog finish in both appearances over the live
-  scrim; toasts use level 2; date bands use a dense canvas-matched reading tint so
-  moving text remains legible. Independent overlapping surfaces sample
-  locally; repeated in-flow faces share the viewport's sample.
+Current composition patterns:
+- **Material:** flat reading content, tonal groups, floating optical surfaces.
+  Native `card()` and TSX `Surface` use the same group face and geometry;
+  `Design.palette()` shares the gutter, card inset, radius and touch size.
+- **Navigation:** the four-tab dock is the only home navigation. Push a full
+  page for a sustained detail or settings task; use a sheet for a bounded
+  selection, edit or receipt, and the centralized confirmation for destructive
+  or sensitive actions. Keep the title and Back/Close stable. Actions stay in
+  reach above the keyboard and system inset while the body scrolls.
 - **Today:** the default Today provider presents dated summaries, pending drafts,
   intake and goal, money, body and device facts, contribution cards and today's records.
 - **Records:** the default Records provider owns search and compact tools, category selection, calendar, complete day
@@ -646,7 +645,9 @@ V5 visual treatment:
   Finance, Body, Events, notes and reading detail routes. Period navigation
   is compact; currency choices appear only on financial views. Weekly intake
   bars and monthly heatmap use the daily energy goal as their reference.
-  Chart selection reveals exact values in place; chapter rows share one grouped surface. Native consent and confirmation
+  Chart selection reveals exact values in place with an explicit return to latest;
+  chapter rows use the flat reading plane. Period facts and detail links precede
+  the single AI reading, question and suggestions group. Native consent and confirmation
   stay independent of the rendering.
 
 V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow
@@ -665,7 +666,7 @@ needs-attention rows with a `CAUTION` alert glyph.
 `Btn` (primary accent with sheen / tonal / secondary raised / ghost /
 danger / glass / dock; three pill sizes), `IconBtn` (circles of the same
 variants), `ToolbarIcon` / `ToolbarPill` / `toolbar_cluster` (40 pt visual,
-48 pt touch light-surface header controls echoing the floating dock, joining
+48 pt touch light-surface header controls with a quiet tonal face, joining
 multi-action corners with `0.5 pt` vertical dividers), `chip` (selected:
 `ACCENT_SOFT` with `ACCENT_INK`), `card`, `section`, `row_button`, `hairline`,
 `inset_hairline`, `section_header`, `group_label`, `disclosure`, `segmented`
@@ -697,8 +698,7 @@ over `motion::FAST` (instant with reduced motion). Flat canvas list rows use an
 share the quiet `SUNKEN`/`FAINT` disabled state of primary buttons. Account details label the account purpose and currency separately. Compact choices such as
 food portions and chart ranges use an accent fill on the current value. Portion
 shortcuts wrap in groups of three when space is tight. Pushed pages use
-light-surface `ToolbarIcon` / `toolbar_cluster` header controls and a centered
-title. Meal controls use glass over a photo. The shared date picker
+tonal `ToolbarIcon` header controls and a leading title. Meal controls use glass over a photo. The shared date picker
 (`ui/date_picker.rs`) uses the local week-start preference, 44 pt day targets,
 accent today/selection, quiet record-day dots, date-naming confirmation, and
 caller-owned bounds. Review retains a separate calendar heat visualization
@@ -736,7 +736,7 @@ when history starts later. The plotted axis starts at the window's first observa
 history fills the plot; axis ends and dates read as local short dates
 (Oct 23 / 10月23日), adding the year only when the ends span years.
 An empty recent window shows the latest available observation date. History fills automatically while the app is active. A missing FX rate or valuation error breaks the line. Isolated valid days get a dot. The chart lists missing currencies and affected dates in the displayed window. Money keeps
-tabular numerals and neutral ink, including gains and losses. Overview
+tabular numerals; balances use neutral ink and signed gains/losses use semantic tones. Overview
 amounts and primary balance/value figures use grouped thousands and two
 decimal places through a display-only formatter that preserves exact minor
 units and editable input. Every financial display uses the shared exact currency formatter: CNY has
@@ -876,7 +876,14 @@ row-icon and quieter-dock refinement is captured in
 `.impeccable/review/assets-polished/`. These are desktop development evidence
 only; Android device verification remains outstanding.
 
-The November 22 Instrument palette audit included the since-retired raised
+The palette regression tests compare all NSH base theme roles to the native
+roles and verify 66 ordinary foreground/background pairs across both
+appearances. The current source-token minimum is 5.34:1. For a rendered
+regression, `tests/design-system-native.test.ts` captures the actual tab
+and asset-detail providers in both appearances at mobile widths; the
+settings, Agent and chart native tests exercise their interactive states.
+
+The historical November 22 Instrument palette audit included the since-retired raised
 segment surface. It replaced Ink & Daylight. Calculated from
 the source tokens in `src/ui/theme.rs` with the WCAG 2 formula, 90
 text/background pairs across both appearances are all at least 4.5:1: `INK`,
@@ -952,7 +959,7 @@ action is labelled Price history / 价格记录. Assets has a
 visible Manage text button. Settings rows use semantic members of the same 24 pt, 1.8 pt
 line family: Profile for body profile, Target for daily energy goal, Scale for
 goal weight and scale hardware, Watch for Garmin, Server for recognition and
-CloudLock for encrypted backups. Icons share the same round strokes. Financial signs never change ink color.
+CloudLock for encrypted backups. Icons share the same round strokes. Signed changes use the semantic color roles; balances and unsigned amounts remain neutral.
 
 Weight and body-fat plots use the accent and its 55% step, with the latest
 point marked by a dot. Their fixed readout above the line uses the same selection

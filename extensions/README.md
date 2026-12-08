@@ -41,13 +41,15 @@ Use shared [native UI helpers](native-sdk/ui.tsx), host palette and the
 [design system](../apps/nsh-client/DESIGN.md) for consistent surfaces.
 
 Use `Screen` for the standard 20 pt gutter and header, `Surface` for native
-content/control/floating/date glass, `DesignText` and `DesignIcon` for native
+content/control/floating/date material, `DesignText` and `DesignIcon` for native
 roles, `Metric` for exact numbers and units, and `Tabs` for selection. These are
 optional components, not a host-enforced view schema. `Design.palette()` and
 `Design.typography()` expose the same design tokens as native Rust surfaces.
-Content, control and floating faces share the host's live background sample.
-Use the date role for a sticky reading band and native local effects when
-your composition covers independently moving content.
+Use content for a related group, control for tonal actions, and flat for
+ordinary data and lists. Floating faces share the host's live background
+sample; date is a sticky reading band. Only independently overlapping
+content needs an additional native local effect. The bridge also supplies
+card geometry, page gutters and minimum touch size, independent of layout freedom.
 
 Use `useQuery` for native resources: pass the exact scope, typed request and
 an active accessor. Results are cached in the shared host runtime by the

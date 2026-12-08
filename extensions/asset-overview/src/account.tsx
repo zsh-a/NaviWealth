@@ -8,13 +8,12 @@ import {
   Caption,
   Contributions,
   Facts,
-  Glass,
   InteractiveTrend,
   MoneyMetric,
   Section,
   Stack,
 } from "../../native-sdk/assets/ui";
-import { DesignIcon, DesignText, Hairline, Surface } from "../../native-sdk/ui";
+import { DesignText, Hairline } from "../../native-sdk/ui";
 import { HistoryDisclosure } from "./detail";
 
 type Detail = NaviExtension.AccountDetailResult;
@@ -41,25 +40,16 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
     const { purpose } = account;
     const currency = account.currency;
     const kind = account.kind === "asset" ? "资产账户" : "负债账户";
-    const icon = purpose === "bank" ? "bank" : account.kind === "liability" ? "card" : "wallet";
     return (
-      <Stack gap={9}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <Surface kind="control" padding={11} radius={14}>
-            <DesignIcon icon={icon} size={22} />
-          </Surface>
-          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <DesignText variant="headline">{account.name}</DesignText>
-            <Caption
-              text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? " · 已归档" : ""}`}
-            />
-          </View>
-        </View>
+      <Stack gap={8}>
+        <Caption
+          text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? " · 已归档" : ""}`}
+        />
         <MoneyMetric
           scale="display"
           minor={account.balance_minor}
           currency={currency}
-          label={account.kind === "liability" ? "负债余额" : undefined}
+          label={account.kind === "liability" ? "负债余额" : "当前余额"}
           testID="asset-account-balance"
         />
         {account.balance_minor === null ? <Caption text="未设置起始余额" /> : null}
@@ -90,17 +80,17 @@ function AccountActions(props: { data: Detail }) {
   return (
     <Stack gap={8}>
       {!account.archived && (
-        <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 10 }}>
+        <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 8 }}>
           <View style={{ flex: 1 }}>
             <ActionButton
-              variant="glass"
+              variant="tonal"
               icon="check"
               label={account.balance_minor === null ? "设置起始余额" : "核对余额"}
               action="account-check-balance"
             />
           </View>
           <View style={{ flex: 1 }}>
-            <ActionButton variant="glass" icon="pencil" label="记一笔" action="account-record" />
+            <ActionButton variant="ghost" icon="pencil" label="记一笔" action="account-record" />
           </View>
         </View>
       )}
@@ -112,7 +102,7 @@ function AccountFacts(props: { data: Detail; checksOpen: Signal<boolean> }) {
   const latest = props.data.checks.offset === 0 ? props.data.checks.items[0] : undefined;
   return (
     <Section title="信息">
-      <Glass padding={14} gap={0}>
+      <Stack gap={0}>
         <Facts
           items={[
             {
@@ -151,7 +141,7 @@ function AccountFacts(props: { data: Detail; checksOpen: Signal<boolean> }) {
             <ActionRow label="补录起始余额" action="account-backfill-opening" />
           </>
         )}
-      </Glass>
+      </Stack>
     </Section>
   );
 }
@@ -286,15 +276,17 @@ export function AccountPage(props: { data: Detail; checksOpen: Signal<boolean> }
     const { data } = props;
     return (
       <Stack testID="native-assets-account" gap={20}>
-        <Stack gap={10}>
+        <Stack gap={12}>
           <AccountSummary data={data} />
-          <Trend data={data} />
           <AccountActions data={data} />
+          <Trend data={data} />
         </Stack>
+        <Hairline />
         <AccountFacts data={data} checksOpen={props.checksOpen} />
         <Contributions />
+        <Hairline />
         <Section title="账户交易记录">
-          <Glass padding={14} gap={0}>
+          <Stack gap={0}>
             {data.transactions.total === 0 ? (
               <Caption text="尚无交易。" />
             ) : (
@@ -306,7 +298,7 @@ export function AccountPage(props: { data: Detail; checksOpen: Signal<boolean> }
               ))
             )}
             <Pager page={data.transactions} kind="transactions" />
-          </Glass>
+          </Stack>
         </Section>
       </Stack>
     );

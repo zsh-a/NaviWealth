@@ -106,12 +106,13 @@ export function Surface(
     radius?: number;
   },
 ) {
+  const p = palette();
   return (
     <DesignSurface
       kind={props.kind ?? "content"}
-      padding={props.padding ?? 18}
+      padding={props.padding ?? p().cardInset}
       gap={props.gap ?? 12}
-      radius={props.radius ?? 22}
+      radius={props.radius ?? p().cardRadius}
       content={props.children}
     />
   );
@@ -126,16 +127,17 @@ export function Screen(
     notices?: "today" | "none";
   },
 ) {
+  const p = palette();
   return (
-    <View testID={props.testID} style={{ paddingHorizontal: 20, paddingTop: 8 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44, gap: 8 }}>
+    <View testID={props.testID} style={{ paddingHorizontal: p().gutter, paddingTop: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", minHeight: p().touch, gap: 8 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <DesignText variant="largeTitle">{props.title}</DesignText>
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>{props.actions}</View>
       </View>
       {props.notices !== "none" && <DesignNotices today={props.notices === "today"} />}
-      <View style={{ gap: 16, paddingTop: 8 }}>{props.children}</View>
+      <View style={{ gap: 16, paddingTop: 4 }}>{props.children}</View>
     </View>
   );
 }
@@ -277,9 +279,9 @@ export function Action(props: ActionProps) {
         gap: 6,
         alignItems: "center",
         justifyContent: "center",
-        minHeight: 42,
-        paddingHorizontal: 14,
-        paddingVertical: 7,
+        minHeight: p().touch,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
       }}
     >
       {props.leading}
@@ -306,11 +308,12 @@ export function Action(props: ActionProps) {
       disabled={props.disabled}
       onPress={props.run}
       style={{
-        minHeight: 44,
+        minHeight: p().touch,
         justifyContent: "center",
         borderRadius: 999,
-        backgroundColor:
-          variant() === "primary"
+        backgroundColor: props.disabled
+          ? p().well
+          : variant() === "primary"
             ? p().action
             : variant() === "tonal"
               ? p().accentSoft
@@ -341,7 +344,14 @@ export function IconAction(props: {
 }) {
   const p = palette();
   const glyph = () => (
-    <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}>
+    <View
+      style={{
+        width: p().touch,
+        height: p().touch,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
       <DesignIcon
         icon={props.icon}
         size={22}
@@ -367,9 +377,9 @@ export function IconAction(props: {
       onPress={props.run}
       activeStyle={{ opacity: 0.65 }}
       style={{
-        width: 44,
-        height: 44,
-        borderRadius: 22,
+        width: p().touch,
+        height: p().touch,
+        borderRadius: p().touch / 2,
         alignItems: "center",
         justifyContent: "center",
         opacity: props.variant === "contrast" && props.disabled ? 0.45 : 1,
@@ -384,7 +394,7 @@ export function IconAction(props: {
       }}
     >
       {props.variant === "glass" ? (
-        <Surface kind="control" padding={0} radius={22}>
+        <Surface kind="control" padding={0} radius={p().touch / 2}>
           {glyph()}
         </Surface>
       ) : (
@@ -514,7 +524,7 @@ export function Tabs<T extends string>(props: {
           style={{
             flex: 1,
             minWidth: fontScale() > 1.25 ? 75 : 0,
-            minHeight: 44,
+            minHeight: p().touch,
             alignItems: props.alignment === "start" ? "flex-start" : "center",
             justifyContent: props.alignment === "start" ? "flex-start" : "center",
             gap: 3,
@@ -524,7 +534,7 @@ export function Tabs<T extends string>(props: {
         >
           <DesignText
             variant={option.value === props.selected ? "headline" : "callout"}
-            tone={option.disabled ? "faint" : option.value === props.selected ? "ink" : "muted"}
+            tone={option.disabled ? "faint" : option.value === props.selected ? "accent" : "muted"}
           >
             {option.label}
           </DesignText>
@@ -538,7 +548,7 @@ export function Tabs<T extends string>(props: {
               width: 18,
               height: 2,
               borderRadius: 1,
-              backgroundColor: option.value === props.selected ? p().ink : "transparent",
+              backgroundColor: option.value === props.selected ? p().accent : "transparent",
             }}
           />
         </Button>

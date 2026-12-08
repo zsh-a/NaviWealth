@@ -14,7 +14,7 @@ use super::{
 /// pair, painted behind content and never interactive. The four radial lights
 /// use the prototype's final palette and full-page fall-off.
 fn light_field() -> View {
-    light_field_using(|| super::theme::field::for_tab(crate::nav::tab()))
+    light_field_using(|| super::theme::field::READING)
 }
 
 /// The shared material viewport for native and extension pages. Place the
@@ -50,8 +50,8 @@ fn light_field_using(palette: impl Fn() -> (AdaptiveColor, AdaptiveColor) + 'sta
         let lights = [
             (0.82, 0.0, 0.95, 0.44, l1, 1.0, 0.72),
             (-0.04, 0.32, 0.72, 0.38, l2, 1.0, 0.72),
-            (0.18, 0.96, 0.90, 0.42, l2, 0.85, 0.74),
-            (1.04, 0.82, 0.70, 0.34, l1, 0.55, 0.72),
+            (0.18, 0.96, 0.90, 0.42, l2, 0.50, 0.74),
+            (1.04, 0.82, 0.70, 0.34, l1, 0.35, 0.72),
         ];
         let mut p = Painter::new();
         if w <= 0.0 || h <= 0.0 {
@@ -173,9 +173,9 @@ pub fn row_button(press: impl Fn() + 'static) -> ButtonElement {
         .flex_row()
         .items_center()
         .gap_3()
-        .min_h(px(68.0))
+        .min_h(px(56.0))
         .px(px(space::CARD))
-        .py_3()
+        .py_2()
         .transition_colors()
         .duration(motion::INSTANT)
         .hover(|s| s.bg(color::SURFACE_2))

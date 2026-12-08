@@ -1,6 +1,6 @@
 import { computed, signal, View } from "nsh";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
-import { DesignText, palette } from "../ui";
+import { Action, DesignText, palette } from "../ui";
 import { displayMoneyLabel } from "./money";
 
 /** Numeric values are chart coordinates only; the caller owns each exact label. */
@@ -170,6 +170,7 @@ export function InteractiveTrend(props: InspectionProps) {
         : undefined) ?? model().rows.at(-1)
     );
   });
+  const historical = () => selected()?.day !== model().rows.at(-1)?.day;
   const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
   const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
   let origin: { x: number; y: number; locked: boolean } | null = null;
@@ -202,12 +203,46 @@ export function InteractiveTrend(props: InspectionProps) {
       ? `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`
       : day;
   };
+  const readout = (compact: boolean) => (
+    <View style={{ gap: 2, flex: 1, minWidth: 0, alignItems: compact ? "flex-end" : "flex-start" }}>
+      <DesignText
+        testID={props.readoutTestID ?? "extension-trend-readout"}
+        accessibilityLabel={selected()?.amount ?? "—"}
+        variant={compact ? "caption" : "headline"}
+        tone={historical() ? "accent" : compact ? "muted" : "ink"}
+      >
+        {displayMoneyLabel(selected()?.amount ?? "—")}
+      </DesignText>
+      <DesignText
+        testID="trend-date"
+        accessibilityLabel={selected()?.day}
+        tone="muted"
+        variant="caption"
+      >
+        {selected() ? dateLabel(selected()?.day ?? "") : ""}
+      </DesignText>
+    </View>
+  );
+  const reset = () => (
+    <Action
+      id="trend-reset"
+      label="回到最新"
+      variant="ghost"
+      run={() => select(model().rows.length - 1)}
+    />
+  );
   return (
     <View testID="extension-sparkline" style={{ gap: 4 }}>
       {!props.compact && (
-        <DesignText variant="subhead" tone="muted">
-          {props.label}
-        </DesignText>
+        <>
+          <DesignText variant="subhead" tone="muted">
+            {props.label}
+          </DesignText>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48 }}>
+            {readout(false)}
+            {historical() && reset()}
+          </View>
+        </>
       )}
       <View
         style={{
@@ -246,8 +281,8 @@ export function InteractiveTrend(props: InspectionProps) {
               top: 0,
               bottom: 0,
               left: selectedX(),
-              width: 0.8,
-              backgroundColor: p().lineStrong,
+              width: 1,
+              backgroundColor: historical() ? p().accent : p().lineStrong,
             }}
           />
         )}
@@ -258,13 +293,13 @@ export function InteractiveTrend(props: InspectionProps) {
               position: "absolute",
               top: selectedY(),
               left: selectedX(),
-              marginLeft: -3.5,
-              marginTop: -3.5,
-              width: 7,
-              height: 7,
+              marginLeft: -4,
+              marginTop: -4,
+              width: 8,
+              height: 8,
               borderRadius: 4,
-              backgroundColor: p().ink,
-              borderWidth: 0.5,
+              backgroundColor: p().accent,
+              borderWidth: 1,
               borderColor: p().canvas,
             }}
           />
@@ -311,7 +346,6 @@ export function InteractiveTrend(props: InspectionProps) {
           onTouchCancel={() => {
             origin = null;
           }}
-          onMouseMove={(e) => inspect(e.position.x)}
         />
       </View>
       <View style={{ alignItems: "flex-end" }}>
@@ -323,39 +357,24 @@ export function InteractiveTrend(props: InspectionProps) {
         style={{
           flexDirection: "row",
           justifyContent: "space-between",
-          alignItems: "baseline",
-          flexWrap: "wrap",
-          gap: 5,
+          alignItems: "center",
+          gap: 8,
+          minHeight: props.compact ? 48 : undefined,
         }}
       >
         <DesignText tone="muted" variant="caption">
           {model().rows[0] ? dateLabel(model().rows[0].day) : ""}
         </DesignText>
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            justifyContent: "flex-end",
-            gap: 5,
-            alignItems: "baseline",
-          }}
-        >
-          <DesignText
-            testID="trend-date"
-            accessibilityLabel={selected()?.day}
-            tone="muted"
-            variant="caption"
-          >
-            {selected() ? dateLabel(selected()?.day ?? "") : ""}
+        {props.compact ? (
+          <>
+            {readout(true)}
+            {historical() && reset()}
+          </>
+        ) : (
+          <DesignText tone="muted" variant="caption">
+            {model().rows.at(-1) ? dateLabel(model().rows.at(-1)?.day ?? "") : ""}
           </DesignText>
-          <DesignText
-            testID={props.readoutTestID ?? "extension-trend-readout"}
-            accessibilityLabel={selected()?.amount ?? "—"}
-            variant="caption"
-          >
-            {displayMoneyLabel(selected()?.amount ?? "—")}
-          </DesignText>
-        </View>
+        )}
       </View>
     </View>
   );

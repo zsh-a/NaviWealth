@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "4.1.7",
+  "version": "4.1.8",
   "api": "3",
   "slots": [
     "extension-page"

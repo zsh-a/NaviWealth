@@ -8,13 +8,13 @@
       "category": "finance",
       "description_en": "Inspect estimated asset history, changes, and their dated valuation sources.",
       "description_zh": "查看各时期资产估算历史、变动及对应的估值来源。",
-      "version": "2.0.6",
+      "version": "2.0.7",
       "api": "3",
-      "min_app_version": "0.31.15",
+      "min_app_version": "0.31.21",
       "dependencies": [],
-      "package": "asset-history-2.0.6-7f813e318d52a55e391d5ffa45ed8d33573f1fe436784e455f1b7098cc2d8040.nwx",
-      "bytes": 26546,
-      "sha256": "7f813e318d52a55e391d5ffa45ed8d33573f1fe436784e455f1b7098cc2d8040"
+      "package": "asset-history-2.0.7-e42d7c93b5b7568e87842ee4d05f113cf6d26c7129c34932a128182bdca4552c.nwx",
+      "bytes": 27113,
+      "sha256": "e42d7c93b5b7568e87842ee4d05f113cf6d26c7129c34932a128182bdca4552c"
     },
     {
       "id": "budget-spending",
@@ -22,13 +22,13 @@
       "category": "finance",
       "description_en": "Explore spending by category and review the budget against recorded expenses.",
       "description_zh": "按类别查看消费，并对照实际支出回顾预算。",
-      "version": "2.0.3",
+      "version": "2.0.4",
       "api": "3",
-      "min_app_version": "0.31.12",
+      "min_app_version": "0.31.21",
       "dependencies": [],
-      "package": "budget-spending-2.0.3-2e2246b3c3f1e6b8242d5054971041d674d6463d2b5192d9212d6856b5adc7e0.nwx",
-      "bytes": 10653,
-      "sha256": "2e2246b3c3f1e6b8242d5054971041d674d6463d2b5192d9212d6856b5adc7e0"
+      "package": "budget-spending-2.0.4-786bef5debe6033f63c0216823e39b30b9e7c4b3f3b3051eabdb1096492ff976.nwx",
+      "bytes": 10765,
+      "sha256": "786bef5debe6033f63c0216823e39b30b9e7c4b3f3b3051eabdb1096492ff976"
     },
     {
       "id": "caffeine",
@@ -36,15 +36,15 @@
       "category": "health",
       "description_en": "Estimate daily caffeine intake from your recorded cups of coffee.",
       "description_zh": "根据已记录的咖啡杯数估算每日咖啡因摄入量。",
-      "version": "2.0.3",
+      "version": "2.0.4",
       "api": "3",
-      "min_app_version": "0.31.12",
+      "min_app_version": "0.31.21",
       "dependencies": [
         "events"
       ],
-      "package": "caffeine-2.0.3-36b154244c23968e9c61d882d6bec2ed90f16f2a1abf3a30231d5f0a46df19db.nwx",
-      "bytes": 10839,
-      "sha256": "36b154244c23968e9c61d882d6bec2ed90f16f2a1abf3a30231d5f0a46df19db"
+      "package": "caffeine-2.0.4-0f615f82713cdbce47e468d752792ed80db22ea8e1485ba947f626317a6297a3.nwx",
+      "bytes": 10914,
+      "sha256": "0f615f82713cdbce47e468d752792ed80db22ea8e1485ba947f626317a6297a3"
     },
     {
       "id": "ccb",
@@ -80,13 +80,13 @@
       "category": "finance",
       "description_en": "Inspect recorded net-worth observations and the inputs captured with them.",
       "description_zh": "查看已记录的净值快照及当时保存的估值依据。",
-      "version": "2.0.6",
+      "version": "2.0.7",
       "api": "3",
-      "min_app_version": "0.31.15",
+      "min_app_version": "0.31.21",
       "dependencies": [],
-      "package": "recorded-net-worth-2.0.6-4b616f51b190df7056d12e8e368be8fea011107cd8e8fab6e07876b17ade8491.nwx",
-      "bytes": 27441,
-      "sha256": "4b616f51b190df7056d12e8e368be8fea011107cd8e8fab6e07876b17ade8491"
+      "package": "recorded-net-worth-2.0.7-76ed6be7f83b740b82e485ec9f2d662842fc571a315b5501e7c06cb693a3a8a9.nwx",
+      "bytes": 28008,
+      "sha256": "76ed6be7f83b740b82e485ec9f2d662842fc571a315b5501e7c06cb693a3a8a9"
     },
     {
       "id": "subs",
@@ -94,13 +94,13 @@
       "category": "finance",
       "description_en": "Identify recurring charges and keep track of subscription spending.",
       "description_zh": "识别周期性扣款，跟踪订阅费用和相关消费。",
-      "version": "2.0.3",
+      "version": "2.0.4",
       "api": "3",
-      "min_app_version": "0.31.12",
+      "min_app_version": "0.31.21",
       "dependencies": [],
-      "package": "subs-2.0.3-aa800e308f02832b62b4ef30c7738e380420a4f0c3cd0691aaeace4d6e669bf0.nwx",
-      "bytes": 14378,
-      "sha256": "aa800e308f02832b62b4ef30c7738e380420a4f0c3cd0691aaeace4d6e669bf0"
+      "package": "subs-2.0.4-fde16ad555f3b3d813478028beec09b64c4010850f2db998c3a41723c30ac524.nwx",
+      "bytes": 14453,
+      "sha256": "fde16ad555f3b3d813478028beec09b64c4010850f2db998c3a41723c30ac524"
     },
     {
       "id": "supplement-tracker",
@@ -108,13 +108,13 @@
       "category": "health",
       "description_en": "Record vitamin and supplement check-ins as daily events.",
       "description_zh": "快速记录维生素和其他补充剂的每日使用情况。",
-      "version": "2.0.3",
+      "version": "2.0.4",
       "api": "3",
-      "min_app_version": "0.31.12",
+      "min_app_version": "0.31.21",
       "dependencies": [],
-      "package": "supplement-tracker-2.0.3-e14a558e06fbac973af5edaae67f45cffb3a52bdb815c00d992d377022e10626.nwx",
-      "bytes": 3367,
-      "sha256": "e14a558e06fbac973af5edaae67f45cffb3a52bdb815c00d992d377022e10626"
+      "package": "supplement-tracker-2.0.4-eed5f950eac356df2317e67031412b8a9e3026925cecaf6476a4f7987cdef2db.nwx",
+      "bytes": 3402,
+      "sha256": "eed5f950eac356df2317e67031412b8a9e3026925cecaf6476a4f7987cdef2db"
     }
   ]
 }

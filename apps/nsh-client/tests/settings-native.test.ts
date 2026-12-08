@@ -32,6 +32,7 @@ test("V5 native Settings and connection details", async () => {
     await snap("goals");
     await app.press("label:Back");
     await reveal(app, "text:Connections", 460);
+    await app.waitFor("text:Data & privacy");
     await app.press("label:/^Data flow, /");
     await app.waitFor("text:This phone");
     await snap("data-flow");

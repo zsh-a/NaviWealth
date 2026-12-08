@@ -1,7 +1,7 @@
 import { fontScale, signal, View, windowSize } from "nsh";
 import { displayMoneyLabel } from "../../native-sdk/assets/money";
 import { useQuery } from "../../native-sdk/runtime";
-import { Metric, palette, Surface } from "../../native-sdk/ui";
+import { DesignText, Hairline, Metric } from "../../native-sdk/ui";
 import { eventAmount } from "./event-format";
 import { flowAmount, measured, short, signedMoney, weight } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
@@ -120,7 +120,6 @@ function bodySummary(health: NaviExtension.ReviewHealth): string {
 }
 
 function Topics(props: { summary: NaviExtension.ReviewSummary; open: (route: string) => void }) {
-  const p = palette();
   const { finance, health, events, notes, selection } = props.summary;
   const rows: { title: string; subtitle: string; route: string }[] = [];
   if (finance) {
@@ -154,12 +153,13 @@ function Topics(props: { summary: NaviExtension.ReviewSummary; open: (route: str
     });
   }
   return rows.length ? (
-    <View style={{ marginHorizontal: -20 }}>
-      <Surface kind="content" padding={16} gap={0} radius={26}>
+    <Stack gap={8}>
+      <Hairline />
+      <DesignText variant="headline">本期明细</DesignText>
+      <Stack gap={0}>
         {rows.map((row, index) => (
-          <View
-            style={{ borderTopWidth: index ? 0.5 : 0, borderColor: p().line, paddingVertical: 2 }}
-          >
+          <View style={{ gap: 0 }}>
+            {index > 0 && <Hairline />}
             <Row
               title={row.title}
               subtitle={row.subtitle}
@@ -168,8 +168,8 @@ function Topics(props: { summary: NaviExtension.ReviewSummary; open: (route: str
             />
           </View>
         ))}
-      </Surface>
-    </View>
+      </Stack>
+    </Stack>
   ) : null;
 }
 
@@ -185,12 +185,12 @@ export function Overview(props: PageProps) {
     <Stack gap={16}>
       <Period overview selection={selection()} summary={summary.data()} onChange={selection.set} />
       <Resource {...summary}>{(value) => <Figures summary={value} />}</Resource>
-      <ReadingOverview {...props} active={props.active} selection={selection()} />
       <Resource {...summary}>
         {(value) => (
           <Topics summary={value} open={(route) => openPage(props.run, route, value.selection)} />
         )}
       </Resource>
+      <ReadingOverview {...props} active={props.active} selection={selection()} />
       <PeriodControls currencies selection={selection()} onChange={selection.set} />
     </Stack>
   );

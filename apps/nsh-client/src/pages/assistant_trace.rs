@@ -17,7 +17,7 @@ use crate::{
         Icon, Type, Typo, color,
         feedback::spinner,
         icon,
-        surface::{HAIRLINE, hairline},
+        surface::hairline,
         theme::{motion, radius, size},
     },
 };
@@ -26,72 +26,84 @@ fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TraceTone {
     Running,
     Failed,
+    Interrupted,
     Settled,
 }
 
-fn trace_tone(steps: &[RunStep]) -> TraceTone {
-    let mut failed = false;
-    let mut running = false;
-    for step in steps {
-        match step {
-            RunStep::Round { outcome, .. } => {
-                running |= *outcome == RoundOutcome::Running;
-                failed |= *outcome == RoundOutcome::Error;
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct TraceSummary {
+    rounds: usize,
+    tools: usize,
+    failures: usize,
+    running: bool,
+    interrupted: bool,
+}
+
+impl TraceSummary {
+    fn from_steps(steps: &[RunStep]) -> Self {
+        let mut summary = Self::default();
+        for step in steps {
+            match step {
+                RunStep::Round { outcome, .. } => {
+                    summary.rounds += 1;
+                    summary.running |= *outcome == RoundOutcome::Running;
+                    summary.failures += usize::from(*outcome == RoundOutcome::Error);
+                    summary.interrupted |=
+                        matches!(outcome, RoundOutcome::Aborted | RoundOutcome::Length);
+                }
+                RunStep::Tool { phase, .. } => {
+                    summary.tools += 1;
+                    summary.running |= *phase == ToolPhase::Running;
+                    summary.failures += usize::from(*phase == ToolPhase::Failed);
+                    summary.interrupted |=
+                        matches!(phase, ToolPhase::Interrupted | ToolPhase::NoResult);
+                }
+                RunStep::Thinking(_) | RunStep::Reply { .. } | RunStep::MoreStepsOmitted => {}
             }
-            RunStep::Tool { phase, .. } => {
-                running |= *phase == ToolPhase::Running;
-                failed |= *phase == ToolPhase::Failed;
-            }
-            RunStep::Thinking(_) | RunStep::Reply { .. } | RunStep::MoreStepsOmitted => {}
         }
+        summary
     }
-    if failed {
-        TraceTone::Failed
-    } else if running {
-        TraceTone::Running
-    } else {
-        TraceTone::Settled
+
+    fn tone(self) -> TraceTone {
+        if self.running {
+            TraceTone::Running
+        } else if self.failures > 0 {
+            TraceTone::Failed
+        } else if self.interrupted {
+            TraceTone::Interrupted
+        } else {
+            TraceTone::Settled
+        }
     }
 }
 
 pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     let open = signal(false);
     let steps = computed(move || message.with(|row| row.message.run_steps.clone()));
-    let tone = computed(move || steps.with(|steps| trace_tone(steps)));
+    let summary = computed(move || steps.with(|steps| TraceSummary::from_steps(steps)));
+    let tone = computed(move || summary.get().tone());
     let tint = move || match tone.get() {
         TraceTone::Running => color::ACCENT_INK,
         TraceTone::Failed => color::DANGER,
+        TraceTone::Interrupted => color::CAUTION,
         TraceTone::Settled => color::MUTED,
     };
-    let slop = (size::TOUCH - 32.0) / 2.0;
+    let slop = (size::TOUCH - 28.0) / 2.0;
     view()
         .gap_2()
         .child(
             button()
                 .on_press(move || open.update(|open| *open = !*open))
-                .self_start()
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .min_h(px(32.0))
-                .px_3()
+                .min_h(px(28.0))
                 .py_1()
-                .rounded_full()
-                .bg(move || match tone.get() {
-                    TraceTone::Failed => color::DANGER_SOFT,
-                    TraceTone::Running => color::ACCENT_SOFT,
-                    TraceTone::Settled => color::SURFACE_2,
-                })
-                .border(px(HAIRLINE))
-                .border_color(move || match tone.get() {
-                    TraceTone::Failed => color::DANGER.opacity(0.25),
-                    TraceTone::Running => color::ACCENT.opacity(0.25),
-                    TraceTone::Settled => color::LINE,
-                })
+                .rounded(px(radius::BADGE))
                 .hit_slop(EdgeInsets::all(px(slop)))
                 .transition_colors()
                 .duration(motion::INSTANT)
@@ -101,12 +113,17 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 .child(dynamic(move || match tone.get() {
                     TraceTone::Running => spinner(13.0, color::ACCENT_INK).into_element(),
                     TraceTone::Failed => icon(Icon::Alert, 13.0, color::DANGER).into_element(),
-                    TraceTone::Settled => icon(Icon::Chip, 13.0, color::MUTED).into_element(),
+                    TraceTone::Interrupted => {
+                        icon(Icon::Alert, 13.0, color::CAUTION).into_element()
+                    }
+                    TraceTone::Settled => icon(Icon::Check, 13.0, color::MUTED).into_element(),
                 }))
                 .child(
-                    text(move || steps.with(|steps| summary_label(steps)))
+                    text(move || summary_label(summary.get()))
                         .typo(Type::Caption)
                         .text_color(tint)
+                        .flex_1()
+                        .min_w(px(0.0))
                         .number_of_lines(1),
                 )
                 .child({
@@ -136,12 +153,8 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
             move || open.get(),
             move || {
                 view()
-                    .bg(color::SURFACE_2)
-                    .rounded(px(radius::WELL))
-                    .border(px(HAIRLINE))
-                    .border_color(color::LINE)
-                    .px_3()
-                    .py_3()
+                    .px_1()
+                    .pb_2()
                     .gap_2()
                     .child(dynamic(move || {
                         view()
@@ -149,42 +162,35 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                             .children(steps.get().into_iter().map(step_node))
                             .into_element()
                     }))
+                    .child(hairline(0.0))
             },
         ))
 }
 
-fn summary_label(steps: &[RunStep]) -> String {
-    let mut rounds = 0usize;
-    let mut tools = 0usize;
-    let mut failures = 0usize;
-    let mut running = false;
-    for step in steps {
-        match step {
-            RunStep::Round { outcome, .. } => {
-                rounds += 1;
-                running |= *outcome == RoundOutcome::Running;
-            }
-            RunStep::Tool { phase, .. } => {
-                tools += 1;
-                failures += usize::from(*phase == ToolPhase::Failed);
-                running |= *phase == ToolPhase::Running;
-            }
-            RunStep::Thinking(_) | RunStep::Reply { .. } | RunStep::MoreStepsOmitted => {}
-        }
-    }
+fn summary_label(
+    TraceSummary {
+        rounds,
+        tools,
+        failures,
+        running,
+        interrupted,
+    }: TraceSummary,
+) -> String {
     if s().lang == Lang::Zh {
-        if failures > 0 {
-            if rounds > 0 {
-                format!("执行链路 · {rounds} 轮 · {failures} 次失败")
-            } else {
-                format!("执行链路 · {failures} 次失败")
-            }
-        } else if running {
+        if running {
             if rounds > 1 {
                 format!("执行链路 · 第 {rounds} 轮进行中")
             } else {
                 "执行链路 · 进行中".into()
             }
+        } else if failures > 0 {
+            if rounds > 0 {
+                format!("执行链路 · {rounds} 轮 · {failures} 次失败")
+            } else {
+                format!("执行链路 · {failures} 次失败")
+            }
+        } else if interrupted {
+            "执行链路 · 未完全完成".into()
         } else if tools > 0 && rounds > 1 {
             format!("执行链路 · {rounds} 轮 · {tools} 次工具")
         } else if tools > 0 {
@@ -192,18 +198,20 @@ fn summary_label(steps: &[RunStep]) -> String {
         } else {
             "执行链路".into()
         }
-    } else if failures > 0 {
-        if rounds > 1 {
-            format!("Run details · {rounds} rounds · {failures} failed")
-        } else {
-            format!("Run details · {failures} failed")
-        }
     } else if running {
         if rounds > 1 {
             format!("Run details · Round {rounds} running")
         } else {
             "Run details · Running".into()
         }
+    } else if failures > 0 {
+        if rounds > 1 {
+            format!("Run details · {rounds} rounds · {failures} failed")
+        } else {
+            format!("Run details · {failures} failed")
+        }
+    } else if interrupted {
+        "Run details · Incomplete".into()
     } else if tools > 0 && rounds > 1 {
         format!("Run details · {rounds} rounds · {tools} tools")
     } else if tools == 1 {
@@ -311,13 +319,13 @@ fn tool_node(name: String, call_id: String, phase: ToolPhase, error: Option<Stri
                     .gap_2()
                     .child(icon(glyph, 14.0, tint))
                     .child(text(action).typo(Type::Subhead).text_color(color::INK))
-                    .child(text(name).typo(Type::Caption).text_color(color::FAINT)),
+                    .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
             )
             .child(text(outcome).typo(Type::Caption).text_color(tint))
             .child((!call_id.is_empty()).then(|| {
                 text(format!("{} {call_id}", copy("Call ID", "调用 ID")))
                     .typo(Type::Caption)
-                    .text_color(color::FAINT)
+                    .text_color(color::MUTED)
             })),
     )
 }
@@ -391,5 +399,37 @@ fn tool_outcome(phase: ToolPhase, error: Option<&str>) -> &'static str {
         Some("too_many_proposals") => copy("Pending draft limit reached", "待确认草稿已达上限"),
         Some("search_not_configured") => copy("Search key missing", "未配置搜索密钥"),
         _ => copy("Tool call failed", "工具调用失败"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trace_summary_distinguishes_active_failed_and_incomplete_runs() {
+        let prior_failure = RunStep::Tool {
+            name: "example".into(),
+            call_id: "1".into(),
+            phase: ToolPhase::Failed,
+            error: None,
+        };
+        let round = |outcome| RunStep::Round { number: 2, outcome };
+        let active =
+            TraceSummary::from_steps(&[prior_failure.clone(), round(RoundOutcome::Running)]);
+        assert_eq!(active.tone(), TraceTone::Running);
+        assert_eq!(active.failures, 1);
+        assert_eq!(
+            TraceSummary::from_steps(&[prior_failure, round(RoundOutcome::Stop)]).tone(),
+            TraceTone::Failed
+        );
+        assert_eq!(
+            TraceSummary::from_steps(&[round(RoundOutcome::Aborted)]).tone(),
+            TraceTone::Interrupted
+        );
+        assert_eq!(
+            TraceSummary::from_steps(&[round(RoundOutcome::Stop)]).tone(),
+            TraceTone::Settled
+        );
     }
 }

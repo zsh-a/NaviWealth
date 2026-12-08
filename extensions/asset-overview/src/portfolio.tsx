@@ -12,7 +12,7 @@ import {
   Section,
   Stack,
 } from "../../native-sdk/assets/ui";
-import { DesignText, Hairline, palette } from "../../native-sdk/ui";
+import { DesignText, Hairline } from "../../native-sdk/ui";
 import { AllocationOverview } from "./allocation";
 import { Comparison, HistoryOverview, type HistoryPeriod, type HistoryPoint } from "./history";
 
@@ -353,7 +353,6 @@ export function PortfolioPage(props: {
 }): JSX.Element {
   return () => {
     const { data, history, period, canHistory, dimension } = props;
-    const p = palette();
     return (
       <Stack testID="native-assets-overview" gap={16}>
         {data.quote_refresh === "loading" && <Caption text="正在刷新价格…" />}
@@ -370,80 +369,76 @@ export function PortfolioPage(props: {
         <PortfolioTotals data={data} history={history} period={period} canHistory={canHistory} />
         {() => <AllocationOverview allocation={data.allocation} dimension={dimension()} />}
         <PortfolioBalance data={data} />
-        <View style={{ marginHorizontal: -20 }}>
-          <Glass padding={20} radius={28} gap={14}>
-            <Stack gap={6}>
-              <GroupHeader title="账户" count={data.accounts.total} value={data.cash_subtotal} />
-              {data.accounts.total === 0 ? (
-                <Caption text="暂无账户。" />
-              ) : (
-                [
-                  data.accounts.items.map((row, i) => (
-                    <Stack gap={0}>
-                      {i > 0 && (
-                        <View style={{ marginLeft: 42 }}>
-                          <Hairline />
-                        </View>
-                      )}
-                      <AccountRow row={row} index={i} />
-                    </Stack>
-                  )),
-                  <Pager page={data.accounts} kind="accounts" />,
-                ]
-              )}
-            </Stack>
-            <View style={{ height: 0.5, backgroundColor: p().line }} />
-            <Stack gap={6}>
-              <GroupHeader
-                title="持仓"
-                count={data.holdings.total}
-                value={data.holdings_subtotal}
-              />
-              {data.holdings.total === 0 ? (
-                <Caption text="暂无持仓。" />
-              ) : (
-                [
-                  (data.holdings.total > 1 || data.unrealized.unavailable_count > 0) && (
-                    <Unrealized data={data} />
-                  ),
-                  data.holdings.items.map((row, i) => (
-                    <Stack gap={0}>
-                      {i > 0 && (
-                        <View style={{ marginLeft: 42 }}>
-                          <Hairline />
-                        </View>
-                      )}
-                      <HoldingRow row={row} index={i} />
-                    </Stack>
-                  )),
-                  <Pager page={data.holdings} kind="holdings" />,
-                ]
-              )}
-            </Stack>
-            <View style={{ height: 0.5, backgroundColor: p().line }} />
-            <Stack gap={6}>
-              <GroupHeader title="负债" count={data.debts.total} value={data.debt_subtotal} />
-              {data.debts.total === 0 ? (
-                <Caption text="暂无负债。" />
-              ) : (
-                [
-                  data.debts.items.map((row, i) => (
-                    <Stack gap={0}>
-                      {i > 0 && (
-                        <View style={{ marginLeft: 42 }}>
-                          <Hairline />
-                        </View>
-                      )}
-                      <AccountRow row={row} index={i} />
-                    </Stack>
-                  )),
-                  <Pager page={data.debts} kind="debts" />,
-                ]
-              )}
-            </Stack>
-          </Glass>
-        </View>
-        <Section>
+        <Stack gap={16}>
+          <Hairline />
+          <Stack gap={6}>
+            <GroupHeader title="账户" count={data.accounts.total} value={data.cash_subtotal} />
+            {data.accounts.total === 0 ? (
+              <Caption text="暂无账户。" />
+            ) : (
+              [
+                data.accounts.items.map((row, i) => (
+                  <Stack gap={0}>
+                    {i > 0 && (
+                      <View style={{ marginLeft: 42 }}>
+                        <Hairline />
+                      </View>
+                    )}
+                    <AccountRow row={row} index={i} />
+                  </Stack>
+                )),
+                <Pager page={data.accounts} kind="accounts" />,
+              ]
+            )}
+          </Stack>
+          <Hairline />
+          <Stack gap={6}>
+            <GroupHeader title="持仓" count={data.holdings.total} value={data.holdings_subtotal} />
+            {data.holdings.total === 0 ? (
+              <Caption text="暂无持仓。" />
+            ) : (
+              [
+                (data.holdings.total > 1 || data.unrealized.unavailable_count > 0) && (
+                  <Unrealized data={data} />
+                ),
+                data.holdings.items.map((row, i) => (
+                  <Stack gap={0}>
+                    {i > 0 && (
+                      <View style={{ marginLeft: 42 }}>
+                        <Hairline />
+                      </View>
+                    )}
+                    <HoldingRow row={row} index={i} />
+                  </Stack>
+                )),
+                <Pager page={data.holdings} kind="holdings" />,
+              ]
+            )}
+          </Stack>
+          <Hairline />
+          <Stack gap={6}>
+            <GroupHeader title="负债" count={data.debts.total} value={data.debt_subtotal} />
+            {data.debts.total === 0 ? (
+              <Caption text="暂无负债。" />
+            ) : (
+              [
+                data.debts.items.map((row, i) => (
+                  <Stack gap={0}>
+                    {i > 0 && (
+                      <View style={{ marginLeft: 42 }}>
+                        <Hairline />
+                      </View>
+                    )}
+                    <AccountRow row={row} index={i} />
+                  </Stack>
+                )),
+                <Pager page={data.debts} kind="debts" />,
+              ]
+            )}
+          </Stack>
+        </Stack>
+        <Section title="资产工具">
+          <Hairline />
           {data.archived_account_count > 0 && (
             <ToolButton
               tool="archived-accounts"

@@ -23,11 +23,11 @@ fn attention(title: &'static str, detail: &'static str, route: Route) -> impl In
         .accessibility_label(move || Some(format!("{title}, {detail}").into()))
         .child(
             view()
-                .size(px(compact::GLYPH_SLOT))
+                .size(px(20.0))
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .child(icon(Icon::Alert, 20.0, color::CAUTION)),
+                .child(icon(Icon::Alert, 18.0, color::CAUTION)),
         )
         .child(
             view()
@@ -35,7 +35,7 @@ fn attention(title: &'static str, detail: &'static str, route: Route) -> impl In
                 .min_w(px(0.0))
                 .gap(px(2.0))
                 .child(text(title).typo(Type::Headline).text_color(color::INK))
-                .child(text(detail).typo(Type::Caption).text_color(color::MUTED)),
+                .child(text(detail).typo(Type::Subhead).text_color(color::MUTED)),
         )
         .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
 }
@@ -166,8 +166,9 @@ pub fn status_card() -> impl IntoElement {
             let has_attention = !needs.is_empty();
             let mut group = card().overflow_hidden().test_id("settings-status").child(
                 view()
-                    .p(px(space::CARD))
-                    .gap_2()
+                    .px(px(compact::INSET))
+                    .py_3()
+                    .gap_1()
                     .child(
                         view()
                             .flex_row()
@@ -180,16 +181,22 @@ pub fn status_card() -> impl IntoElement {
                                     color::POSITIVE
                                 },
                             ))
-                            .child(text(heading).typo(Type::Headline).text_color(color::INK)),
+                            .child(text(heading).typo(Type::Headline).text_color(
+                                if has_attention {
+                                    color::CAUTION
+                                } else {
+                                    color::INK
+                                },
+                            )),
                     )
                     .child((!healthy.is_empty()).then(|| {
                         text(healthy.join(" · "))
                             .typo(Type::Subhead)
-                            .text_color(color::BODY)
+                            .text_color(color::MUTED)
                     })),
             );
             for item in needs {
-                group = group.child(hairline(0.0)).child(item);
+                group = group.child(hairline(compact::INSET)).child(item);
             }
             group.into_element()
         })
@@ -352,9 +359,9 @@ fn flow_card(flow: Flow) -> impl IntoElement {
     let adjust = format!("{} {}", copy("Adjust", "调整"), flow.name);
     let name = flow.name;
     let route = flow.route;
-    card()
-        .p(px(space::CARD))
+    view()
         .gap_2()
+        .child(hairline(0.0))
         .child(
             view()
                 .flex_row()
@@ -375,11 +382,11 @@ fn flow_card(flow: Flow) -> impl IntoElement {
                         ),
                 )
                 .child(
-                    Btn::secondary()
+                    Btn::ghost()
                         .size(Size::Small)
                         .label(|| copy("Adjust", "调整").into())
                         .on_press(move || nav::push(route.clone()))
-                        .min_h(px(44.0))
+                        .min_h(px(48.0))
                         .accessibility_label(move || Some(adjust.clone().into())),
                 ),
         )
@@ -390,14 +397,14 @@ fn flow_card(flow: Flow) -> impl IntoElement {
 
 pub fn data_flow_page() -> NavPage {
     super::settings_connections::connection_page(|| copy("Data flow", "数据流向"),
-        view().gap_3()
+        view().gap_4()
             .child(card().p(px(space::CARD)).gap_2()
                 .child(view().flex_row().items_center().gap_3()
                     .child(icon(Icon::Lock, 20.0, color::INK))
                     .child(text(|| copy("This phone", "这台手机")).typo(Type::Headline).text_color(color::INK)))
                 .child(text(|| copy("Ledger, meals, body records, conversations and memories are kept in local SQLite. There is no NaviWealth account, server or sync.", "账本、餐食、身体记录、对话与记忆保存在本机 SQLite 中。没有 NaviWealth 账号、服务器或同步。"))
                     .typo(Type::Subhead).text_color(color::BODY)))
-            .child(view().ml(px(15.0)).pl(px(12.0)).gap_3().border_l(px(1.0)).border_color(color::LINE)
+            .child(view().gap_4()
                 .children(flows().into_iter().map(flow_card))
                 .child(extension_flow())))
 }
@@ -545,9 +552,9 @@ fn extension_flow() -> Option<AnyElement> {
                     )
                 })
                 .collect::<Vec<_>>();
-            card()
-                .p(px(space::CARD))
+            view()
                 .gap_2()
+                .child(hairline(0.0))
                 .child(
                     row_button(|| nav::push(Route::Extensions))
                         .px_0()
@@ -577,9 +584,10 @@ fn extension_flow() -> Option<AnyElement> {
                 } else {
                     view()
                         .gap_2()
-                        .children(rows.into_iter().map(|(name, grants)| {
+                        .children(rows.into_iter().enumerate().map(|(index, (name, grants))| {
                             view()
                                 .gap_1()
+                                .children((index > 0).then(|| hairline(0.0)))
                                 .child(text(name).typo(Type::Subhead).text_color(color::INK))
                                 .child(text(grants).typo(Type::Caption).text_color(color::MUTED))
                         }))
