@@ -26,7 +26,7 @@ If protected-main is re-enabled later, use a GitHub Ruleset requiring only check
 
 ## Extension Store Publishing
 
-The manual `.github/workflows/extension-store.yml` workflow builds and verifies the 7 optional signed `.nshpkg` installers and publishes immutable assets plus an Ed25519-signed format-2 `catalog.json` to the rolling `extension-store` GitHub prerelease (never marked `latest`).
+The manual `.github/workflows/extension-store.yml` workflow builds and verifies the 5 optional signed `.nshpkg` installers and publishes immutable assets plus an Ed25519-signed format-2 `catalog.json` to the rolling `extension-store` GitHub prerelease (never marked `latest`).
 
 - `catalog.json` is uploaded last, after all referenced package assets are present, pinning each package's public verification root, revision identity, minimum app version, size and SHA-256 digest.
 - The Android packaging job embeds `EXTENSION_STORE_PUBLIC_KEY` into `NW_EXTENSION_STORE_PUBLIC_KEY` and fails if absent or malformed. Local builds without that variable still display offline catalog metadata but disable downloads.
