@@ -154,7 +154,8 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     app.wait_for("text:较 2026-03-12：CNY 0.00")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:2026-03-12 — 2026-03-16")?;
-    app.wait_for("text:CNY 0.00")?;
+    app.wait_for("text:CNY 100.00 → CNY 100.00")?;
+    app.wait_for("label:CNY 0.00")?;
     Ok(())
 }
 
@@ -189,19 +190,22 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2026-03-12：CNY +14.00")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
-    app.wait_for("缺少 USD 汇率 · 2025-12-31 — 2026-03-11")?;
+    app.wait_for("id:extension-action-history-gap-0 >> text:缺少 USD 汇率")?;
+    app.wait_for("id:extension-action-history-gap-0 >> text:2025-12-31 — 2026-03-11")?;
     action(&mut app, "history-gap-0")?;
     app.wait_for("2025-12-31 — 2026-03-11")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:较 2026-03-12：CNY +14.00")?;
     // Missing days are explicit rows, not fabricated chart values.
-    app.wait_for("text:2026-03-11 · 缺少汇率：USD")?;
+    app.wait_for("id:extension-action-history-day-5 >> text:2026-03-11")?;
+    app.wait_for("id:extension-action-history-day-5 >> text:缺少汇率：USD")?;
     action(&mut app, "history-day-5")?;
     app.wait_for("text:区间估值不完整")?;
     action(&mut app, "breakdown-back")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:2026-03-12 — 2026-03-16")?;
-    app.wait_for("text:CNY +14.00")?;
+    app.wait_for("text:CNY 700.00 → CNY 714.00")?;
+    app.wait_for("label:CNY +14.00")?;
     action(&mut app, "breakdown-back")?;
     app.wait_for("text:较 2026-03-12：CNY +14.00")?;
     Ok(())
@@ -228,7 +232,8 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     action(&mut app, "tool-asset-history")?;
-    app.wait_for("根据所选日期前的账本、持仓、价格及汇率重新计算。没有行情的持仓按成本估值。该结果不是历史留存快照。")?;
+    app.wait_for("text:按历史账本、持仓、价格和汇率重算；无行情时按成本估值。")?;
+    app.wait_for("id:extension-action-history-snapshots >> text:实际留存记录，不随估算变化")?;
     action(&mut app, "history-snapshots")?;
     app.wait_for("text:/^留存于 /")?;
     assert!(!app.shows("Record current valuation"));
@@ -459,20 +464,24 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
     action(&mut app, "tool-asset-history")?;
-    let warning = format!(
-        "缺少 USD 汇率 · {missing_day} — {}",
+    let warning = "id:extension-action-history-gap-0 >> text:缺少 USD 汇率";
+    let range = format!(
+        "id:extension-action-history-gap-0 >> text:{missing_day} — {}",
         today().plus_days(-8).0
     );
-    app.wait_for(&warning)?;
-    app.wait_for("text:CNY 7.00")?;
+    app.wait_for(warning)?;
+    app.wait_for(&range)?;
+    app.wait_for("id:native-asset-history >> label:CNY 7.00")?;
     action(&mut app, "history-gap-0")?;
     app.wait_for("text:USD → CNY")?;
     app.wait_for(&format!("text:{missing_day} — {}", today().plus_days(-8).0))?;
     app.press_ready("label:Back")?;
-    app.wait_for(&warning)?;
+    app.wait_for(warning)?;
+    app.wait_for(&range)?;
     period(&mut app, "近 7 天")?;
-    app.wait_for_gone(&warning, GONE)?;
-    app.wait_for("text:CNY 7.00")?;
+    app.wait_for_gone(warning, GONE)?;
+    app.wait_for_gone(&range, GONE)?;
+    app.wait_for("id:native-asset-history >> label:CNY 7.00")?;
     action(&mut app, "history-snapshots")?;
     app.wait_for("text:缺少汇率：USD")?;
     app.wait_for("text:/.*已知金额.*/")?;
@@ -532,7 +541,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     app.wait_for(&overview_comparison)?;
     action(&mut app, "tool-asset-history")?;
     app.wait_for(&comparison)?;
-    app.wait_for("text:CNY 195.00")?;
+    app.wait_for("id:native-asset-history >> label:CNY 195.00")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:CNY 100.00 → CNY 195.00")?;
     action(&mut app, "breakdown-back")?;

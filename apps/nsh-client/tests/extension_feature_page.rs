@@ -377,8 +377,9 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.press_ready("id:extension-action-tool-asset-history")?;
     // The independently installed history provider is available.
     app.wait_for("text:资产估算历史")?;
+    app.wait_for("id:extension-action-history-gap-0 >> text:缺少 USD 汇率")?;
     app.wait_for(&format!(
-        "缺少 USD 汇率 · {first} — {}",
+        "id:extension-action-history-gap-0 >> text:{first} — {}",
         first.tomorrow().unwrap()
     ))?;
     app.press_ready("label:Back")?;

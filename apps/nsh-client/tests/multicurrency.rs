@@ -318,13 +318,14 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     app.wait_for(&comparison)?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:期初录入")?;
-    app.wait_for("text:CNY +7,000.00")?;
+    app.wait_for("text:+¥7,000.00")?;
     action(&mut app, "breakdown-back")?;
     assert!(!app.shows("text:/^缺少 USD 汇率/"));
     app.wait_for("label:期间: 近 30 天")?;
     app.press_ready("label:期间: 近 30 天")?;
+    app.wait_for("id:extension-action-history-gap-0 >> text:缺少 USD 汇率")?;
     app.wait_for(&format!(
-        "缺少 USD 汇率 · {start} — {}",
+        "id:extension-action-history-gap-0 >> text:{start} — {}",
         first_complete.yesterday().unwrap()
     ))?;
     app.press_ready("label:期间: 本次对比")?;

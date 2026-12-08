@@ -119,7 +119,15 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.wait_for("text:记录日期")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:6,500")?;
-    app.press_ready("label:Next day")?;
+    // A phone without Garmin Health still opens an exact read-only receipt.
+    // Adjacent record days are navigated by the owning Records provider.
+    app.press_ready("label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    action(&mut app, "focus-next")?;
+    app.wait_for(&format!("text:{d1}"))?;
+    action(&mut app, "body-garmin")?;
+    app.wait_for("text:9200 步")?;
+    action(&mut app, "record-0")?;
     app.wait_for("text:9,200")?;
     app.press_ready("label:Close")?;
     Ok(())

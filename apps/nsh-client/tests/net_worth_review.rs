@@ -25,8 +25,6 @@ fn entry(id: &str, day: jiff::civil::Date, source: Source) -> Entry {
 fn seeded(seed: impl FnOnce(&rusqlite::Connection)) -> (Headless, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
-    let (app, _) = start_in(Some(dir.path()), vec![], None);
-    drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     seed(&db);
     drop(db);
@@ -145,7 +143,7 @@ fn a_missing_rate_is_said_instead_of_a_partial_split() -> Result<(), String> {
 #[test]
 fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<(), String> {
     let cash = Account::parse("资产:Wallet").unwrap();
-    let (mut app, _) = seeded(|db| {
+    let (mut app, _dir) = seeded(|db| {
         let day = today();
         for t in [
             journal::opening(
@@ -172,24 +170,29 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     let start_day = today().plus_days(-2).0;
     app.wait_for(&format!("text:较 {start_day}：CNY −12.50"))?;
     action(&mut app, "history-breakdown")?;
-    app.wait_for("text:CNY −12.50")?;
+    app.wait_for("label:CNY −12.50")?;
+    app.wait_for("text:−¥12.50")?;
+    app.wait_for("text:净资产变化")?;
+    app.wait_for("text:CNY 100.00 → CNY 87.50")?;
     app.wait_for("text:−¥2.50")?;
     app.wait_for("text:−¥10.00")?;
-    app.wait_for("text:/^Correction · /")?;
-    app.press_ready("查看 Correction")?;
+    let correction = "id:extension-action-breakdown-row-0";
+    app.wait_for(&format!("{correction} >> text:Correction"))?;
+    app.wait_for(&format!("{correction} >> text:{}", today().0))?;
+    app.wait_for(&format!("{correction} >> text:−¥10.00"))?;
+    action(&mut app, "breakdown-row-0")?;
     app.wait_for("text:Balance adjustment")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:/^Correction · /")?;
+    app.wait_for(&format!("{correction} >> text:Correction"))?;
     action(&mut app, "breakdown-back")?;
     app.wait_for("text:每日估值")?;
     let day = today().plus_days(-1).0;
-    let selector = format!("查看 {day} 变化来源");
-    app.wait_for(&selector)?;
-    app.press_ready(&selector)?;
+    app.wait_for(&format!("id:extension-action-history-day-1 >> text:{day}"))?;
+    action(&mut app, "history-day-1")?;
     app.wait_for("text:CNY 100.00 → CNY 97.50")?;
     app.wait_for("text:−¥2.50")?;
-    assert!(!app.shows("text:/^Correction · /"));
+    assert!(!app.shows("text:Correction"));
     Ok(())
 }
 
@@ -197,7 +200,7 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
 fn assets_does_not_shift_the_baseline_past_a_missing_dated_rate() -> Result<(), String> {
     use navi_finance::currency::{self, FxRate};
     let usd = Account::parse("资产/USD:Broker").unwrap();
-    let (mut app, _) = seeded(|db| {
+    let (mut app, _dir) = seeded(|db| {
         repository::save(
             db,
             &journal::opening(
@@ -253,7 +256,9 @@ fn disjoint_missing_currency_ranges_open_their_own_dates() -> Result<(), String>
             today().plus_days(from).0,
             today().plus_days(to).0
         );
-        app.wait_for(&format!("text:缺少 USD 汇率 · {span}"))?;
+        let gap = format!("id:extension-action-history-gap-{index}");
+        app.wait_for(&format!("{gap} >> text:缺少 USD 汇率"))?;
+        app.wait_for(&format!("{gap} >> text:{span}"))?;
         action(&mut app, &format!("history-gap-{index}"))?;
         app.wait_for(&format!("text:缺少汇率 · {span}"))?;
         app.press_ready("label:Back")?;
@@ -266,7 +271,7 @@ fn disjoint_missing_currency_ranges_open_their_own_dates() -> Result<(), String>
 fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills()
 -> Result<(), String> {
     let own = Account::parse("负债:Card").unwrap();
-    let (mut app, _) = seeded(|db| {
+    let (mut app, _dir) = seeded(|db| {
         let day = today().plus_days(-2).0;
         repository::create_account(db, &own).unwrap();
         repository::save(
