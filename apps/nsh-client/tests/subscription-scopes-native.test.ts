@@ -9,7 +9,7 @@ async function reveal(app: App, selector: string, distance: number) {
   }
 }
 
-// NW_PREVIEW=subscription-scopes nsh test --target linux tests/extension-scopes-native.test.ts
+// NW_PREVIEW=subscription-scopes nsh test --target linux tests/subscription-scopes-native.test.ts
 // Subscription contributions, actual synthetic ledger values; extensions feature required.
 test("Subscription contributions and owner dismissal", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -26,13 +26,18 @@ test("Subscription contributions and owner dismissal", async () => {
     await snap("suggestion");
     await app.press("text:Dismiss");
     await app.waitFor("text:Renewal service 预计 2 天后续费", {state:"gone"});
-    await app.press("text:Open extension page");
+    await app.press("id:extension-action-subscription-page");
     await app.waitFor("text:订阅明细");
     await snap("page");
-    expect(app.shows("text:Open extension page")).toBe(false);
+    expect(app.shows("id:extension-action-subscription-page")).toBe(false);
+    await app.waitFor("text:Renewal service");
+    await app.waitFor("text:Other subscription");
+    await app.press("id:extension-action-d7");
     await app.press("label:Back");
     await app.press("label:Assets");
-    await app.press("label:/^Renewal card, /");
+    await app.waitFor("id:extension-action-account-1 >> text:Renewal card");
+    await reveal(app,"id:extension-action-account-1",500);
+    await app.press("id:extension-action-account-1");
     await app.waitFor("text:订阅扣款");
     await reveal(app,"text:订阅扣款",360);
     await snap("account");
@@ -42,8 +47,8 @@ test("Subscription contributions and owner dismissal", async () => {
     await reveal(app,"text:Connections",530);
     await app.press("text:Extensions");
     await app.press("text:订阅追踪");
-    await app.waitFor("text:订阅分布");
-    await reveal(app,"text:订阅分布",colorScheme === "light" ? 630 : 930);
+    await app.waitFor("text:订阅设置");
+    await reveal(app,"text:订阅设置",colorScheme === "light" ? 630 : 930);
     await snap("settings");
   }
 }, 180000);

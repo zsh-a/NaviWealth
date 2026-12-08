@@ -1296,21 +1296,19 @@ fn append_active_model_receipt(
 pub(crate) fn preview_extension_proposal() {
     tasks::spawn_app(async {
         let result = async {
-            let example = navi_extensions::Package::parse(include_bytes!(
-                "../../../../crates/navi-extensions/examples/supplement-tracker.nshpkg"
-            ))?;
+            let source = include_str!("../../tests/fixtures/extensions/event-contribution-probe.json");
             let args = json!({
-                "summary":copy("Track supplements with one tap and review daily check-ins.", "一键记录补充剂，并查看每日打卡。"),
-                "source_json":json!({"manifest":example.manifest,"script":example.script}).to_string()
+                "summary":copy("Track two check-ins and show today’s progress.", "记录两项打卡，查看今日进度。"),
+                "source_json":source
             });
             let proposal = super::assistant_extension::prepare(&args).await?;
             new_topic()?;
             let session = current().ok_or("session_missing")?;
             let at = clock::now_ms();
             mutate_session(&session.id, |s| {
-                s.title = copy("Supplements", "补充剂追踪扩展");
+                s.title = copy("Event contribution probe", "打卡扩展示例");
                 s.messages.push(Message {
-                    id: id(), role: Role::User, text: copy("Build a daily supplement tracker.", "帮我创建每日补充剂追踪扩展。"), created_at_ms: at, ..Default::default()
+                    id: id(), role: Role::User, text: copy("Build a daily check-in extension.", "帮我创建每日打卡扩展。"), created_at_ms: at, ..Default::default()
                 });
             });
             save(&session.id)?;

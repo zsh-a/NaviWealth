@@ -38,7 +38,7 @@ pub fn apply() {
     #[cfg(feature = "extensions")]
     {
         use navi_extensions::{Permission::*, examples};
-        if has("event-review") || has("caffeine") || has("extension-upgrade") || has("events") {
+        if has("event-review") || has("extension-upgrade") || has("events") {
             seed_optional_extension(examples::GENERAL_EVENTS, &[WriteEvents, PublishFacts]);
         }
         if has("subscription-scopes")
@@ -61,10 +61,6 @@ pub fn apply() {
     #[cfg(feature = "extensions")]
     if has("subscription-scopes") {
         seed_subscription_scopes();
-    }
-    #[cfg(feature = "extensions")]
-    if has("caffeine") {
-        seed_caffeine();
     }
     #[cfg(feature = "extensions")]
     if has("event-review") && !untracked(garmin::has_any_data) {
@@ -779,28 +775,6 @@ fn seed_extension_upgrade() {
     if changed {
         extensions::reload();
     }
-}
-
-#[cfg(feature = "extensions")]
-fn seed_caffeine() {
-    use crate::data::{extensions, tasks};
-    if extensions::get("caffeine").is_some() {
-        return;
-    }
-    // The flag is only a desktop visual fixture. The actual package is
-    // checked and installed, with its explicit pair grant; no events are
-    // seeded. The native test logs coffee through the real owner action.
-    tasks::spawn_app(async {
-        let bytes = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nshpkg");
-        let package =
-            navi_extensions::Package::parse(bytes).expect("preview signed caffeine package");
-        let prepared = extensions::prepare_package(package)
-            .await
-            .expect("preview caffeine sample contract");
-        extensions::commit_pairs(prepared, Vec::new(), vec!["events".into()])
-            .await
-            .expect("preview caffeine pair grant");
-    });
 }
 
 #[cfg(feature = "extensions")]

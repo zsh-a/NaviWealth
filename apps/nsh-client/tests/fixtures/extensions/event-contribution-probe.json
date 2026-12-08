@@ -1,0 +1,36 @@
+{
+  "manifest": {
+    "id": "event-contribution-probe",
+    "version": "1.0.0",
+    "api": "3",
+    "name": "Event contribution probe",
+    "slots": [
+      "today-cards"
+    ],
+    "permissions": [
+      "write-events"
+    ],
+    "inputs": {
+      "events_days": 1
+    },
+    "record_kinds": [
+      {
+        "id": "check-a",
+        "name": "Check A",
+        "value": {
+          "type": "occurrence"
+        },
+        "pinned": true
+      },
+      {
+        "id": "check-b",
+        "name": "Check B",
+        "value": {
+          "type": "occurrence"
+        },
+        "pinned": true
+      }
+    ]
+  },
+  "script": "import {element,text,append,insert} from \"nsh:rt\";\nimport {signal} from \"nsh\";\nimport {NativePages} from \"naviwealth/native\";\nfunction label(value){const node=element(\"text\");append(node,text(value));return node;}\nexport function Contribution({extension,scope}){\n  const source=signal(null),root=element(\"view\");\n  NativePages.ownEvents(extension,scope).then(value=>source.set(value));\n  append(root,label(\"Fixture check-in\"));\n  insert(root,()=>{const data=source()?.();if(!data)return null;\n    return label(`${new Set(data.events.filter(event=>event.day===data.today).map(event=>event.kind_id)).size} / 2`);\n  });\n  return root;\n}\n"
+}

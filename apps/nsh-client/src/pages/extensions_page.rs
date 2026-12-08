@@ -1043,10 +1043,7 @@ mod enabled {
             "asset-overview" => Icon::TabAssets,
             "review-overview" => Icon::TabReview,
             "valuation-maintenance" | "asset-history" | "recorded-net-worth" => Icon::Chart,
-            "budget-spending" => Icon::Wallet,
             "events" | "subs" => Icon::Calendar,
-            "caffeine" => Icon::Flame,
-            "supplement-tracker" => Icon::Pulse,
             "ccb" => Icon::Receipt,
             _ => match category {
                 "finance" => Icon::Wallet,
@@ -1553,19 +1550,19 @@ mod enabled {
         let installed = extensions::get(&id);
         let update = store::update_available(&id);
         let compatible = store::compatible(&entry);
-        let details = format!(
-            "v{} · {}",
-            entry.version,
-            if !compatible {
-                copy("Requires a newer app", "需要更新应用")
-            } else if update {
-                copy("Update available", "有更新")
-            } else if installed.is_some() {
-                copy("Installed", "已安装")
-            } else {
-                copy("Available", "可安装")
-            }
-        );
+        let state = if !compatible {
+            Some(copy("Requires a newer app", "需要更新应用"))
+        } else if update {
+            Some(copy("Update available", "有更新"))
+        } else if installed.is_some() {
+            Some(copy("Installed", "已安装"))
+        } else {
+            None
+        };
+        let details = match state {
+            Some(state) => format!("v{} · {state}", entry.version),
+            None => format!("v{}", entry.version),
+        };
         let state_tint = if !compatible || update {
             color::CAUTION
         } else if installed.is_some() {
@@ -1615,30 +1612,25 @@ mod enabled {
         };
         view()
             .test_id(&format!("store-{id}"))
-            .gap_1()
-            .py_2()
+            .flex_row()
+            .items_center()
+            .gap(px(compact::GAP))
+            .py_3()
+            .child(compact::glyph(glyph))
             .child(
                 view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(compact::GAP))
-                    .child(compact::glyph(glyph))
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap_1()
+                    .child(text(entry.name).typo(Type::Headline).text_color(color::INK))
                     .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .gap(px(2.0))
-                            .child(text(entry.name).typo(Type::Headline).text_color(color::INK))
-                            .child(text(details).typo(Type::Caption).text_color(state_tint)),
+                        text(description)
+                            .typo(Type::Subhead)
+                            .text_color(color::BODY),
                     )
-                    .child(action),
+                    .child(text(details).typo(Type::Caption).text_color(state_tint)),
             )
-            .child(
-                text(description)
-                    .typo(Type::Subhead)
-                    .text_color(color::BODY)
-                    .pl(px(compact::GLYPH_SLOT + compact::GAP)),
-            )
+            .child(action)
             .into_element()
     }
 
@@ -1729,16 +1721,14 @@ mod enabled {
                                                 .text_color(color::INK)
                                                 .role(AccessibilityRole::Header),
                                         )
-                                        .child(card().px(px(space::CARD)).child(view().children(
-                                            group.into_iter().enumerate().map(
-                                                move |(index, entry)| {
-                                                    view()
-                                                        .children(
-                                                            (index > 0).then(|| hairline(0.0)),
-                                                        )
-                                                        .child(store_row(entry, ui))
-                                                },
-                                            ),
+                                        .child(view().children(group.into_iter().enumerate().map(
+                                            move |(index, entry)| {
+                                                view()
+                                                    .children((index > 0).then(|| {
+                                                        hairline(compact::GLYPH_SLOT + compact::GAP)
+                                                    }))
+                                                    .child(store_row(entry, ui))
+                                            },
                                         )))
                                 })
                             }),

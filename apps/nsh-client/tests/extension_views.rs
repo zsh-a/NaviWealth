@@ -179,28 +179,28 @@ fn installed_native_contribution_reacts_to_own_events() -> Result<(), String> {
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;
-    pick_bundled_extension(
+    pick_extension_source(
         &mut app,
-        "supplement-tracker.nshpkg",
-        include_bytes!("../../../crates/navi-extensions/examples/supplement-tracker.nshpkg"),
+        "event-contribution-probe.nshpkg",
+        include_bytes!("fixtures/extensions/event-contribution-probe.json"),
     );
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     assert!(
-        !app.shows("text:Supplements today"),
+        !app.shows("text:Fixture check-in"),
         "review never executes the native component"
     );
     app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-supplement-tracker")?;
+    app.wait_for("id:extension-event-contribution-probe")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:Supplements today")?;
+    app.wait_for("text:Fixture check-in")?;
     app.wait_for("text:0 / 2")?;
-    tab::press(&mut app, "pane-today", "text:Vitamin D")?;
+    tab::press(&mut app, "pane-today", "text:Check A")?;
     app.wait_for("text:1 / 2")?;
     app.press_ready("text:咖啡 +1 杯")?;
     app.wait_for("text:1 / 2")?;
-    tab::press(&mut app, "pane-today", "text:Fish oil")?;
+    tab::press(&mut app, "pane-today", "text:Check B")?;
     app.wait_for("text:2 / 2")?;
     app.press_ready("label:Assets")?;
     app.press_ready("label:Today")?;
@@ -208,7 +208,7 @@ fn installed_native_contribution_reacts_to_own_events() -> Result<(), String> {
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let count: i64 = db
         .query_row(
-            "SELECT count(*) FROM ext_events WHERE ext='supplement-tracker'",
+            "SELECT count(*) FROM ext_events WHERE ext='event-contribution-probe'",
             [],
             |row| row.get(0),
         )

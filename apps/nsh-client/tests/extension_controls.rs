@@ -1,13 +1,13 @@
 //! Native extension settings write only the accepted owner's private key,
-//! and shared coffee estimates remain scoped to the current day/pair grant.
+//! and shared event summaries remain scoped to the current day/pair grant.
 #![cfg(feature = "extensions")]
 mod common;
 use common::*;
 use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
 
-const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nshpkg");
+const PROBE: &[u8] = include_bytes!("fixtures/extensions/shared-event-probe.json");
 fn pick(app: &mut Headless, bytes: &[u8]) {
-    pick_bundled_extension(app, "extension.nshpkg", bytes);
+    pick_extension_source(app, "extension.nshpkg", bytes);
 }
 fn extensions(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
@@ -29,8 +29,8 @@ fn event_count(db: &rusqlite::Connection) -> i64 {
 }
 
 #[test]
-fn caffeine_settings_change_exact_estimates_and_pair_revocation_removes_controls()
--> Result<(), String> {
+fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() -> Result<(), String>
+{
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let db = prepared_db(dir.path());
@@ -67,99 +67,99 @@ fn caffeine_settings_change_exact_estimates_and_pair_revocation_removes_controls
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
     app.press_ready("text:咖啡 +1 杯")?;
     assert_eq!(event_count(&db), 3);
-    pick(&mut app, CAFFEINE);
+    pick(&mut app, PROBE);
     extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     assert!(
-        !app.shows("text:估算设置"),
+        !app.shows("text:Fixture settings"),
         "review does not execute native code"
     );
     assert!(
-        !app.shows("label:Increase 每日个人上限"),
+        !app.shows("label:Increase Fixture limit"),
         "package review does not mount controls"
     );
-    assert_eq!(private(&db, "caffeine"), json!({}));
+    assert_eq!(private(&db, "shared-event-probe"), json!({}));
     app.press_ready("Install and enable")?;
-    app.wait_for("id:extension-caffeine")?;
-    app.press_ready("text:咖啡因估算")?;
+    app.wait_for("id:extension-shared-event-probe")?;
+    app.press_ready("text:Shared event probe")?;
     app.wait_for("text:Waiting for dependency")?;
-    assert!(!app.shows("label:Increase 每日个人上限"));
-    assert_eq!(private(&db, "caffeine"), json!({}));
+    assert!(!app.shows("label:Increase Fixture limit"));
+    assert_eq!(private(&db, "shared-event-probe"), json!({}));
     app.press_ready("text:Read from 通用事件")?;
-    app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
-    app.wait_for("id:extension-control-mgPerCup >> text:95 mg")?;
-    app.press_ready("label:Increase 每日个人上限")?;
-    app.wait_for("id:extension-control-limitMg >> text:275 mg")?;
-    assert_eq!(private(&db, "caffeine")["limitMg"], 275);
-    app.press_ready("label:Increase 每杯咖啡因")?;
-    app.wait_for("id:extension-control-mgPerCup >> text:100 mg")?;
+    app.wait_for("id:extension-control-limit >> text:250 points")?;
+    app.wait_for("id:extension-control-weight >> text:95 points")?;
+    app.press_ready("label:Increase Fixture limit")?;
+    app.wait_for("id:extension-control-limit >> text:275 points")?;
+    assert_eq!(private(&db, "shared-event-probe")["limit"], 275);
+    app.press_ready("label:Increase Fixture weight")?;
+    app.wait_for("id:extension-control-weight >> text:100 points")?;
     assert_eq!(
-        private(&db, "caffeine"),
-        json!({"limitMg":275,"mgPerCup":100})
+        private(&db, "shared-event-probe"),
+        json!({"limit":275,"weight":100})
     );
     assert_eq!(private(&db, "events"), json!({"private":"unchanged"}));
     app.press_ready("Open extension page")?;
-    app.wait_for("text:200 mg")?;
+    app.wait_for("text:200 points")?;
     app.wait_for("text:200 / 275")?;
-    app.press_ready("label:Decrease 每日个人上限")?;
+    app.press_ready("label:Decrease Fixture limit")?;
     app.wait_for("text:200 / 250")?;
-    app.press_ready("label:Increase 每杯咖啡因")?;
-    app.wait_for("text:210 mg")?;
+    app.press_ready("label:Increase Fixture weight")?;
+    app.wait_for("text:210 points")?;
     assert_eq!(
-        private(&db, "caffeine"),
-        json!({"limitMg":250,"mgPerCup":105})
+        private(&db, "shared-event-probe"),
+        json!({"limit":250,"weight":105})
     );
     assert_eq!(event_count(&db), 3);
 
     // A same-key change outside this previously accepted result cannot be
     // overwritten by its old control, even though the route is still open.
     db.execute(
-        "UPDATE ext_storage SET body=?1 WHERE ext='caffeine'",
-        [json!({"limitMg":300,"mgPerCup":105}).to_string()],
+        "UPDATE ext_storage SET body=?1 WHERE ext='shared-event-probe'",
+        [json!({"limit":300,"weight":105}).to_string()],
     )
     .unwrap();
-    app.press_ready("label:Increase 每日个人上限")?;
+    app.press_ready("label:Increase Fixture limit")?;
     app.wait_for("text:/This extension setting has changed/")?;
-    assert_eq!(private(&db, "caffeine")["limitMg"], 300);
+    assert_eq!(private(&db, "shared-event-probe")["limit"], 300);
     app.press_ready("label:Back")?;
-    app.wait_for("id:extension-control-limitMg >> text:300 mg")?;
+    app.wait_for("id:extension-control-limit >> text:300 points")?;
     app.press_ready("text:Read from 通用事件")?;
-    app.wait_for_gone("id:extension-control-limitMg", GONE)?;
-    assert!(app.press("label:Increase 每日个人上限").is_err());
-    assert_eq!(private(&db, "caffeine")["limitMg"], 300);
+    app.wait_for_gone("id:extension-control-limit", GONE)?;
+    assert!(app.press("label:Increase Fixture limit").is_err());
+    assert_eq!(private(&db, "shared-event-probe")["limit"], 300);
     app.wait_for("text:Waiting for dependency")?;
     app.press_ready("text:Read from 通用事件")?;
-    app.wait_for("id:extension-control-limitMg >> text:300 mg")?;
+    app.wait_for("id:extension-control-limit >> text:300 points")?;
     let audit: i64 = db
         .query_row(
-            "SELECT count(*) FROM ext_audit WHERE ext='caffeine' AND event='control-changed'",
+            "SELECT count(*) FROM ext_audit WHERE ext='shared-event-probe' AND event='control-changed'",
             [],
             |row| row.get(0),
         )
         .unwrap();
     assert_eq!(audit, 4);
     // A failed audit must roll back the exact preference in the same transaction.
-    db.execute_batch("CREATE TRIGGER reject_control_audit BEFORE INSERT ON ext_audit WHEN NEW.ext='caffeine' AND NEW.event='control-changed' BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
-    app.press_ready("label:Decrease 每日个人上限")?;
+    db.execute_batch("CREATE TRIGGER reject_control_audit BEFORE INSERT ON ext_audit WHEN NEW.ext='shared-event-probe' AND NEW.event='control-changed' BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
+    app.press_ready("label:Decrease Fixture limit")?;
     app.wait_for("text:/disk failure/")?;
-    assert_eq!(private(&db, "caffeine")["limitMg"], 300);
+    assert_eq!(private(&db, "shared-event-probe")["limit"], 300);
     db.execute_batch("DROP TRIGGER reject_control_audit")
         .unwrap();
-    app.press_ready("label:Decrease 每日个人上限")?;
-    app.wait_for("id:extension-control-limitMg >> text:275 mg")?;
-    assert_eq!(private(&db, "caffeine")["limitMg"], 275);
-    app.press_ready("label:Increase 每日个人上限")?;
-    app.wait_for("id:extension-control-limitMg >> text:300 mg")?;
+    app.press_ready("label:Decrease Fixture limit")?;
+    app.wait_for("id:extension-control-limit >> text:275 points")?;
+    assert_eq!(private(&db, "shared-event-probe")["limit"], 275);
+    app.press_ready("label:Increase Fixture limit")?;
+    app.wait_for("id:extension-control-limit >> text:300 points")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
-    app.wait_for("text:210 mg")?;
+    app.wait_for("text:210 points")?;
     app.wait_for("text:210 / 300")?;
     app.press_ready("text:咖啡 +1 杯")?;
-    app.wait_for("text:315 mg")?;
+    app.wait_for("text:315 points")?;
     app.wait_for("text:315 / 300")?;
-    app.wait_for("text:已超过你设定的个人上限。")?;
+    app.wait_for("text:Fixture limit exceeded")?;
     assert_eq!(event_count(&db), 4);
     assert_eq!(private(&db, "events"), json!({"private":"unchanged"}));
     assert!(
@@ -169,7 +169,7 @@ fn caffeine_settings_change_exact_estimates_and_pair_revocation_removes_controls
     );
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:315 mg")?;
+    app.wait_for("text:315 points")?;
     app.wait_for("text:315 / 300")?;
     Ok(())
 }

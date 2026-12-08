@@ -710,7 +710,7 @@ Further native delivery:
 - Settings and the one-level extension page support bounded native chips,
   steppers, toggles, dates and single-line text. Only the owner can change an
   accepted current control; its private storage and audit commit together.
-  The installable caffeine example reads the granted coffee kind and estimates
+  The former caffeine example demonstrated reading the granted coffee kind and estimating
   cups × the owner-selected mg per cup, with editable personal limit and
   estimate parameters (250 and 95 mg initially).
 - Extension detail exports the reviewed portable installer or its own data as
@@ -730,7 +730,7 @@ Further native delivery:
   version changes invalidate pending suggestions. Statement enrichment is
   owner-requested on a selected row and changes only the checked draft.
 - Explicit assistant-tool grants expose bounded, read-only extension tools
-  to the assistant. The caffeine example reports today's recorded cups,
+  to the assistant. The former caffeine example reported today's recorded cups,
   configured estimate and limit; the fact-reading tool also requires a
   separate publishing grant and does not read the selected Review period.
 - Sparklines, calendar heatmaps and conserved Sankey diagrams use typed native
@@ -751,7 +751,7 @@ account/holding/transaction sections, selected-period Review and extension
 Settings, the CCB reader's mapping, exact import totals and Undo, and the AI
 proposal, owner install review and receipt. Model and backup
 credential forms are exercised with saved and mismatched passphrases.
-Both themes now exercise the caffeine estimate and controls, both sides of
+Historical validation in both themes exercised the caffeine estimate and controls, both sides of
 the pair grant and revocation, extension data export confirmation, pending
 proposal edit prefill, and the event-detail review through the real provider
 codec with a fixed HTTP reply. The quick-log Undo remains available in the
@@ -904,7 +904,7 @@ exposing filesystem paths. The shell retains system navigation and recovery.
 The native component architecture uses the pinned NSH engine's app-owned
 source resolver to link the exact installed module revision. The seven
 semantic provider families, alternate Review provider, subscription
-tracking, caffeine, supplements and statement handlers use that same linker.
+tracking and statement handlers use that same linker.
 The host mounts native `Page` and `Contribution` exports for tabs, feature
 routes, Today, Review, account/holding, Settings and record details. Local
 signals retain independent component state; typed observation/query resources
@@ -936,14 +936,14 @@ owner-reviewed reinstallation.
 | Platform | Native components, local reactive state, exact scopes, typed native data/query/command APIs, private tables, foreground metadata events, pair-granted services, consented model/file/source tasks, importers and tools |
 | Packaging | Independent manifest and TS module, signed NSH package with manifest asset and exact named-module source, permission/trust review, public root, exact revisions, export, audit and encrypted backup/restore |
 
-The extension inventory retains 13 practical packages. Generic capability
+The curated extension inventory contains 10 practical packages (five core, five optional). Generic capability
 regressions use test fixtures outside the distribution. The 256 KiB package
 limit and existing domain data bounds remain.
 
 #### Store distribution
 
 The owner authorized a smaller default install: embed only the four tabs
-and valuation maintenance; publish the eight optional packages through the
+and valuation maintenance; publish the five optional packages through the
 signed first-party Extension Store. The native management surface separates
 installed packages from the catalog, and a missing optional semantic provider
 can be installed from its original entry. All approval, grant and rollback

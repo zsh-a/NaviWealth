@@ -7,8 +7,18 @@ import {
   useExtensionData,
 } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, Note, palette, Row, Section, textStyle } from "naviwealth-sdk/ui";
-import { locale, signal, Text, View } from "nsh";
+import {
+  ActionRow,
+  DesignText,
+  Hairline,
+  Metric,
+  Note,
+  palette,
+  Section,
+  Tabs,
+  textStyle,
+} from "naviwealth-sdk/ui";
+import { fontScale, locale, signal, Text, View } from "nsh";
 import { accountName, dayNumber, hash, type Subscription, subscriptions } from "./model";
 
 export { importCommitted as onImportCommitted } from "./import-hook";
@@ -70,28 +80,93 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     }));
 }
 
-function ChargeRow(props: { item: Subscription; subtitle?: string }) {
+function ChargeRow(props: { item: Subscription; showAccount?: boolean; share?: number }) {
   const p = palette();
+  const large = () => fontScale() > 1.25;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ ...textStyle("headline"), color: p().ink }}>{props.item.name}</Text>
-        {props.subtitle && <Note>{props.subtitle}</Note>}
+    <View style={{ gap: 8 }}>
+      <View
+        style={{
+          flexDirection: large() ? "column" : "row",
+          alignItems: large() ? "stretch" : "center",
+          gap: 10,
+          minHeight: 48,
+          paddingVertical: 4,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <DesignText variant="body">{props.item.name}</DesignText>
+          <DesignText variant="caption" tone="muted">
+            {props.showAccount
+              ? accountName(props.item.account)
+              : props.item.historical
+                ? "此前扣款"
+                : `预计下次 ${props.item.next}`}
+          </DesignText>
+        </View>
+        <View
+          style={{
+            maxWidth: large() ? "100%" : "47%",
+            alignItems: large() ? "flex-start" : "flex-end",
+            minWidth: 0,
+            gap: 3,
+          }}
+        >
+          <Text style={{ ...textStyle("headline"), fontVariant: ["tabular-nums"], color: p().ink }}>
+            {yuan(props.item.minor)}
+          </Text>
+          {props.showAccount && (
+            <DesignText variant="caption" tone="muted">{`预计 ${props.item.next}`}</DesignText>
+          )}
+        </View>
       </View>
-      <Text style={{ ...textStyle("headline"), fontVariant: ["tabular-nums"], color: p().ink }}>
-        {yuan(props.item.minor)}
-      </Text>
+      {props.share !== undefined && (
+        <View style={{ height: 3, borderRadius: 2, overflow: "hidden", backgroundColor: p().well }}>
+          <View
+            style={{
+              height: 3,
+              borderRadius: 2,
+              backgroundColor: p().accent,
+              width: `${props.share * 100}%`,
+            }}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function ChargeList(props: {
+  items: readonly Subscription[];
+  showAccount?: boolean;
+  total?: number;
+}) {
+  return (
+    <View style={{ gap: 8 }}>
+      {props.items.slice(0, 24).map((item, index) => (
+        <>
+          {index > 0 && <Hairline />}
+          <ChargeRow
+            item={item}
+            showAccount={props.showAccount}
+            share={props.total ? item.minor / props.total : undefined}
+          />
+        </>
+      ))}
+      {props.items.length > 24 && <Note>{`显示前 24 项，共 ${props.items.length} 项`}</Note>}
     </View>
   );
 }
 
 function LeadControl(props: NativePageProps & { data: NativeData }) {
-  const p = palette();
   const pending = signal(false);
   const error = signal<string | null>(null);
   const choice = () => leadChoice(props.data.storage);
 
   function choose(value: LeadChoice) {
+    if (pending() || props.active === false || value === choice()) {
+      return;
+    }
     const current = props.data.storage.leadDays ?? null;
     pending.set(true);
     error.set(null);
@@ -101,36 +176,46 @@ function LeadControl(props: NativePageProps & { data: NativeData }) {
   }
 
   return (
-    <View testID="extension-control-leadDays" style={{ gap: 8 }}>
-      {choice() === null ? (
-        <Note error>保存的提前提醒设置无效。</Note>
-      ) : (
-        <>
-          <Text style={{ ...textStyle("headline"), color: p().ink }}>提前提醒</Text>
-          <Row>
-            {leadOptions.map((option) => (
-              <Action
-                label={option.label}
-                accessibilityLabel={`提前提醒: ${option.label}`}
-                selected={choice() === option.value}
-                disabled={pending() || props.active === false || choice() === option.value}
-                run={() => choose(option.value)}
-              />
-            ))}
-          </Row>
-        </>
-      )}
+    <View testID="extension-control-leadDays" style={{ gap: 6 }}>
+      <DesignText variant="headline">提前提醒</DesignText>
+      {choice() === null && <Note error>保存的提前提醒设置无效，请重新选择。</Note>}
+      <Tabs
+        label="提前提醒"
+        options={leadOptions.map((option) => ({
+          ...option,
+          disabled: pending() || props.active === false,
+        }))}
+        selected={choice() ?? "d3"}
+        onChange={choose}
+      />
+      <Note>在打开应用时显示即将续费的提醒。</Note>
       {error() && <Note error>{error()}</Note>}
     </View>
   );
 }
 
-function ContributionFooter(props: { extension: string }) {
+function OpenSubscriptions(props: {
+  extension: string;
+  label: string;
+  subtitle?: string;
+  value?: string;
+}) {
   const error = signal<string | null>(null);
   return (
     <View style={{ gap: 4 }}>
-      <Action
-        label={locale().startsWith("zh") ? "打开扩展页面" : "Open extension page"}
+      <ActionRow
+        id="subscription-page"
+        label={props.label}
+        subtitle={props.subtitle}
+        value={props.value}
+        accessibilityLabel={[
+          props.label,
+          props.subtitle,
+          props.value,
+          locale().startsWith("zh") ? "查看订阅明细" : "Open extension page",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         run={() => {
           error.set(null);
           void NativePages.openExtension(props.extension).catch((problem: unknown) =>
@@ -138,30 +223,24 @@ function ContributionFooter(props: { extension: string }) {
           );
         }}
       />
-      <Note>由扩展「订阅追踪」提供</Note>
       {error() && <Note error>{error()}</Note>}
     </View>
   );
 }
 
 function TodayCard(props: { extension: string; data: NativeData }) {
-  const p = palette();
   const items = activeSubscriptions(props.data);
   const total = monthlyTotal(items);
   if (!items.length || total === null) {
     return null;
   }
   return (
-    <Section glass title="订阅">
-      <Text style={{ ...textStyle("lead"), fontVariant: ["tabular-nums"], color: p().ink }}>
-        {yuan(total)}
-      </Text>
-      <Note>{`${items.length} 个订阅 · 每月`}</Note>
-      {items.slice(0, 3).map((item) => (
-        <ChargeRow item={item} subtitle={item.confirmed ? accountName(item.account) : undefined} />
-      ))}
-      <ContributionFooter extension={props.extension} />
-    </Section>
+    <OpenSubscriptions
+      extension={props.extension}
+      label="订阅"
+      subtitle={`${items.length} 个订阅 · 每月`}
+      value={yuan(total)}
+    />
   );
 }
 
@@ -177,103 +256,79 @@ function AccountCard(props: { extension: string; data: NativeData }) {
     return null;
   }
   return (
-    <Section glass title="订阅扣款">
-      {active.slice(0, 24).map((item) => (
-        <ChargeRow item={item} subtitle={`预计下次 ${item.next}`} />
-      ))}
-      {active.length > 0 && <Note>{`预计每月合计 ${yuan(total)}`}</Note>}
-      {history.length > 0 && (
+    <Section title="订阅扣款">
+      {active.length > 0 && (
         <>
-          <Note>历史扣款 · 已确认过账户变更</Note>
-          {history.slice(0, 24).map((item) => (
-            <ChargeRow item={item} subtitle="此前扣款" />
-          ))}
+          <Note>{`预计每月合计 ${yuan(total)}`}</Note>
+          <ChargeList items={active} />
         </>
       )}
-      <ContributionFooter extension={props.extension} />
+      {history.length > 0 && (
+        <>
+          {active.length > 0 && <Hairline />}
+          <Note>历史扣款 · 已确认过账户变更</Note>
+          <ChargeList items={history} />
+        </>
+      )}
+      <Hairline />
+      <OpenSubscriptions extension={props.extension} label="全部订阅" />
     </Section>
-  );
-}
-
-function Distribution(props: { items: Subscription[] }) {
-  const p = palette();
-  const max = props.items[0]?.minor;
-  if (!max) {
-    return null;
-  }
-  return (
-    <View style={{ gap: 12 }}>
-      {props.items.slice(0, 24).map((item) => (
-        <View style={{ gap: 5 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ flex: 1, minWidth: 0, ...textStyle("callout"), color: p().muted }}>
-              {item.name}
-            </Text>
-            <Text
-              style={{ ...textStyle("callout"), fontVariant: ["tabular-nums"], color: p().ink }}
-            >
-              {yuan(item.minor)}
-            </Text>
-          </View>
-          <View
-            style={{ height: 6, borderRadius: 3, backgroundColor: p().well, overflow: "hidden" }}
-          >
-            <View
-              style={{
-                height: 6,
-                width: `${(item.minor / max) * 100}%`,
-                backgroundColor: p().accentInk,
-                borderRadius: 3,
-              }}
-            />
-          </View>
-        </View>
-      ))}
-    </View>
   );
 }
 
 function SettingsCard(props: NativePageProps & { data: NativeData }) {
   return (
-    <Section glass title="订阅分布">
+    <Section title="订阅设置">
       <LeadControl {...props} />
-      <Distribution items={activeSubscriptions(props.data)} />
-      <Note>按实际扣款识别 · 仅在打开应用时提醒</Note>
-      <ContributionFooter extension={props.extension} />
     </Section>
+  );
+}
+
+function SubscriptionDetails(props: { data: NativeData }) {
+  const items = activeSubscriptions(props.data);
+  const total = monthlyTotal(items);
+  if (!props.data.permissions.includes("read-finance")) {
+    return <Note>请在扩展设置中允许读取近期人民币交易。</Note>;
+  }
+  if (!items.length) {
+    return <Note>暂无可识别的月度订阅。按近期实际扣款自动识别。</Note>;
+  }
+  return (
+    <>
+      <Metric
+        label="预计每月"
+        value={total === null ? "—" : yuan(total)}
+        caption={`${items.length} 个订阅 · 按实际扣款识别`}
+        scale="lead"
+      />
+      <View style={{ gap: 8 }}>
+        <DesignText variant="headline">订阅明细</DesignText>
+        <Note>按金额排序 · 色条表示月度金额占比</Note>
+        <ChargeList items={items} total={total ?? undefined} showAccount />
+      </View>
+    </>
   );
 }
 
 export function Page(props: NativePageProps) {
   const resource = useExtensionData(props.extension, () => props.scope);
   return (
-    <Section glass title="订阅明细">
+    <View style={{ gap: 20 }}>
       {resource.error() && <Note error>{resource.error()}</Note>}
       {() => {
         const data = resource.data();
         if (!data) {
           return !resource.error() && <Note>正在读取…</Note>;
         }
-        const items = activeSubscriptions(data);
         return (
           <>
+            <SubscriptionDetails data={data} />
+            <Hairline />
             <LeadControl {...props} data={data} />
-            {items.length > 0 ? (
-              items
-                .slice(0, 24)
-                .map((item) => (
-                  <ChargeRow
-                    item={item}
-                    subtitle={`${accountName(item.account)} · 预计下次 ${item.next}`}
-                  />
-                ))
-            ) : (
-              <Note>暂无可识别的月度订阅</Note>
-            )}
           </>
         );
       }}
-    </Section>
+    </View>
   );
 }
 

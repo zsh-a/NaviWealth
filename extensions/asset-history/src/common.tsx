@@ -1,16 +1,17 @@
 import { formatNativeAmount, minorParts } from "naviwealth-sdk/assets/money";
-import { ActionButton, Caption, Card, Stack } from "naviwealth-sdk/assets/ui";
+import { ActionButton, ActionRow, Caption, Section, Stack } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
+import { View } from "nsh";
 
 export const PAGE_SIZE = 8;
 export type Period = NaviExtension.AssetHistoryPeriod;
-export const PERIODS: readonly { value: Period; label: string }[] = [
-  { value: "week", label: "近 7 天" },
-  { value: "month", label: "近 30 天" },
-  { value: "quarter", label: "近 90 天" },
-  { value: "year-to-date", label: "今年以来" },
-  { value: "year", label: "近 1 年" },
+export const PERIODS: readonly { value: Period; label: string; shortLabel?: string }[] = [
+  { value: "week", label: "近 7 天", shortLabel: "7天" },
+  { value: "month", label: "近 30 天", shortLabel: "30天" },
+  { value: "quarter", label: "近 90 天", shortLabel: "90天" },
+  { value: "year-to-date", label: "今年以来", shortLabel: "今年" },
+  { value: "year", label: "近 1 年", shortLabel: "1年" },
   { value: "all", label: "全部" },
 ];
 
@@ -43,17 +44,17 @@ export function chartValue(minor: string | null): number | null {
 }
 export function Entry(): JSX.Element {
   return (
-    <Card title="资产估算历史">
+    <Section title="资产估算历史">
       <Caption text="按账本、持仓与当时已知汇率重新计算历史日期的净资产。" />
-      <ActionButton label="查看资产估算历史" action="open-history" />
-    </Card>
+      <ActionRow label="查看资产估算历史" action="open-history" />
+    </Section>
   );
 }
 export function Denied(): JSX.Element {
   return (
-    <Card title="资产估算历史">
+    <Section title="资产估算历史">
       <Caption text="请允许读取完整资产历史，才能查看长期估值及变化来源。" />
-    </Card>
+    </Section>
   );
 }
 export function Pager(props: {
@@ -63,7 +64,7 @@ export function Pager(props: {
   disabled?: boolean;
 }): JSX.Element {
   return (
-    <Stack>
+    <Stack gap={4}>
       <Caption
         text={
           (props.page.total === 0
@@ -72,22 +73,26 @@ export function Pager(props: {
           (props.disabled ? " · 上次结果" : "")
         }
       />
-      <If when={props.page.offset > 0}>
-        <ActionButton
-          label={`上一页${props.noun}`}
-          action={`${props.prefix}-prev`}
-          payload={{ offset: Math.max(0, props.page.offset - props.page.limit) }}
-          disabled={props.disabled}
-        />
-      </If>
-      <If when={props.page.offset + props.page.items.length < props.page.total}>
-        <ActionButton
-          label={`下一页${props.noun}`}
-          action={`${props.prefix}-next`}
-          payload={{ offset: props.page.offset + props.page.limit }}
-          disabled={props.disabled}
-        />
-      </If>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        <If when={props.page.offset > 0}>
+          <ActionButton
+            label={`上一页${props.noun}`}
+            action={`${props.prefix}-prev`}
+            payload={{ offset: Math.max(0, props.page.offset - props.page.limit) }}
+            variant="ghost"
+            disabled={props.disabled}
+          />
+        </If>
+        <If when={props.page.offset + props.page.items.length < props.page.total}>
+          <ActionButton
+            label={`下一页${props.noun}`}
+            action={`${props.prefix}-next`}
+            payload={{ offset: props.page.offset + props.page.limit }}
+            variant="ghost"
+            disabled={props.disabled}
+          />
+        </If>
+      </View>
     </Stack>
   );
 }

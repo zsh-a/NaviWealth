@@ -34,6 +34,8 @@ test("V5 subscription account-move proposal", async () => {
     await snap("suggestion");
     await app.press("text:Update");
     await app.waitFor("text:Apple Music 换了扣款账户？", {state:"gone"});
+    await app.press("id:extension-action-subscription-page");
+    await app.waitFor("text:订阅明细");
     await app.waitFor("text:New wallet");
     await snap("updated");
   }

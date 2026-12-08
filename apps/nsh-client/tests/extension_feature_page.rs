@@ -44,8 +44,23 @@ fn press_asset_action(app: &mut Headless, selector: &str) -> Result<(), String> 
 fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confirmation()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::Budget]);
     let db = prepared_db(dir.path());
+    let package = navi_extensions::Package::from_source_json(include_bytes!(
+        "fixtures/extensions/review-provider-probe.json"
+    ))
+    .unwrap();
+    db.execute(
+        "INSERT INTO ext_packages VALUES(?1,?2)",
+        rusqlite::params![package.manifest.id, package.encode().unwrap()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO ext_grants VALUES(?1,'propose-records',0)",
+        [&package.manifest.id],
+    )
+    .unwrap();
+    db.execute("INSERT INTO ext_state VALUES(?1,1)", [&package.manifest.id])
+        .unwrap();
     let account = Account::parse("资产:Cash").unwrap();
     for (id, currency, minor) in [
         ("domestic", Currency::CNY, 12_345),
@@ -83,23 +98,15 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
     };
     app.press_ready("label:Review")?;
     assert!(!app.shows("Use default page"));
-    manager(&mut app, "budget-spending", "消费与预算")?;
+    manager(&mut app, "review-provider-probe", "Alternate Review probe")?;
     app.press_ready("Use as main page · Review")?;
     app.press_ready("text:/^Prepare record drafts/")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Review")?;
-    app.wait_for("text:人民币净支出")?;
-    app.wait_for("text:¥123.45")?;
-    app.press_ready("近 7 天")?;
-    let week = format!("text:{} — {}", today().plus_days(-6), today());
-    app.wait_for(&week)?;
-    app.press_ready("label:Increase 拟设月预算")?;
-    app.wait_for("id:extension-control-budget-yuan >> text:3100 元")?;
-    app.wait_for(&week)?;
-    app.wait_for("预览月预算草稿")?;
-    app.press_ready("预览月预算草稿")?;
+    app.wait_for("text:Alternate Review fixture")?;
+    app.press_ready("Prepare budget fixture")?;
     app.wait_for("text:Monthly budget")?;
     app.wait_for("Confirm and save")?;
     assert_eq!(
@@ -114,19 +121,19 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
     app.wait_for("Save undone")?;
     assert_eq!(budget(), 200_000);
     app.press_ready("label:Back")?;
-    app.wait_for("text:人民币净支出")?;
+    app.wait_for("text:Alternate Review fixture")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 2);
-    manager(&mut app, "budget-spending", "消费与预算")?;
+    manager(&mut app, "review-provider-probe", "Alternate Review probe")?;
     app.press_ready("Use built-in provider")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Review")?;
-    app.wait_for_gone("text:人民币净支出", GONE)?;
+    app.wait_for_gone("text:Alternate Review fixture", GONE)?;
     app.wait_for("text:回顾期间")?;
 
     // Disabling an optional provider restores the bundled extension.
-    manager(&mut app, "budget-spending", "消费与预算")?;
+    manager(&mut app, "review-provider-probe", "Alternate Review probe")?;
     app.press_ready("Use as main page · Review")?;
     app.press_ready("Disable")?;
     app.wait_for("Enable")?;
@@ -135,7 +142,7 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
     }
     app.press_ready("label:Review")?;
     app.wait_for("text:回顾期间")?;
-    assert!(!app.shows("text:人民币净支出"));
+    assert!(!app.shows("text:Alternate Review fixture"));
     Ok(())
 }
 

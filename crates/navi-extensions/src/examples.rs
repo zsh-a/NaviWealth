@@ -9,10 +9,6 @@ pub const SUBSCRIPTIONS: &[u8] = include_bytes!("../examples/subs.nshpkg");
 #[cfg(any(test, not(target_os = "android")))]
 pub const GENERAL_EVENTS: &[u8] = include_bytes!("../examples/events.nshpkg");
 
-/// 消费与预算: interactive ledger query and confirmed budget draft, with an optional Review page.
-#[cfg(any(test, not(target_os = "android")))]
-pub const BUDGET_SPENDING: &[u8] = include_bytes!("../examples/budget-spending.nshpkg");
-
 /// 资产概览: bundled Assets provider and exact account/holding details.
 pub const ASSET_OVERVIEW: &[u8] = include_bytes!("../examples/asset-overview.nshpkg");
 
@@ -48,10 +44,9 @@ pub const BUILT_INS: [&[u8]; 5] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 13] = [
+    const GENERATED: [&[u8]; 10] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
-        super::BUDGET_SPENDING,
         super::ASSET_OVERVIEW,
         super::RECORDS_OVERVIEW,
         super::REVIEW_OVERVIEW,
@@ -59,9 +54,7 @@ mod tests {
         super::VALUATION_MAINTENANCE,
         super::RECORDED_NET_WORTH,
         super::ASSET_HISTORY,
-        include_bytes!("../examples/caffeine.nshpkg"),
         include_bytes!("../examples/ccb-import.nshpkg"),
-        include_bytes!("../examples/supplement-tracker.nshpkg"),
     ];
 
     #[test]
@@ -176,7 +169,6 @@ mod tests {
             super::ASSET_HISTORY,
             super::RECORDED_NET_WORTH,
             super::VALUATION_MAINTENANCE,
-            super::BUDGET_SPENDING,
         ] {
             let package = crate::Package::parse(bytes).unwrap();
             assert!(!package.script.is_empty(), "{}", package.manifest.id);

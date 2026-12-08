@@ -581,8 +581,6 @@ estimates. The existing Confirm and save and Undo remain authoritative.
 Effects never replay on restore/restart; the general snapshot path remains a
 cheap read path, not a parallel compatibility runtime.
 
-The optional `budget-spending` TypeScript package demonstrates query results,
-period changes and budget proposals on an extension page or selected Review tab;
 `asset-overview` composes independent cash, open-position and debt pages,
 allocation by type/currency with paged member detail, a declared history
 feature page and native maintenance navigation on the selected Assets
@@ -949,13 +947,8 @@ disable/revocation state; other older data is restored normally. This avoids
 re-enabling a provider to a reader through an older backup that cannot
 express the pair grant.
 
-The installable caffeine example demonstrates composition and controls: it
-requests only today's `coffee` kind from General events, with the pair grant
-off until chosen. The default owner-selected estimate is 95 mg per cup and
-250 mg personal limit. It counts confirmed coffee quantities, verifies their
-unit, shows the estimate and comparison to the chosen limit, and exposes two
-integer controls in Settings and its full page. These are personal estimates,
-not recommended intake limits. Revoking the pair removes the contributions.
+Generic pair-grant, private-control and composition contracts are exercised
+by isolated test fixtures rather than extra distributed packages.
 
 Restore validates records before replacement. Current components recompute from restored observations; past actions are not replayed. Uninstalling removes the package
 and grants, with an explicit choice to retain or delete its private data.

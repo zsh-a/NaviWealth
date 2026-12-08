@@ -1,0 +1,19 @@
+{
+  "manifest": {
+    "id": "review-provider-probe",
+    "version": "1.0.0",
+    "api": "3",
+    "name": "Alternate Review probe",
+    "slots": [
+      "extension-page"
+    ],
+    "page_tab": "review",
+    "permissions": [
+      "propose-records"
+    ],
+    "draft_kinds": [
+      "budget"
+    ]
+  },
+  "script": "import {element,text,append,insert,component} from \"nsh:rt\";\nimport {Button} from \"nsh/base\";\nimport {signal} from \"nsh\";\nimport {NativePages} from \"naviwealth/native\";\nfunction label(value){const node=element(\"text\");append(node,text(value));return node;}\nfunction button(title,onPress){return component(Button,{onPress,get children(){return label(title)}});}\nexport function Page({extension,scope,granted}){\n  const root=element(\"view\"),day=signal(null),error=signal(\"\");\n  NativePages.currentDay().then(value=>day.set(value));\n  append(root,label(\"Alternate Review fixture\"));\n  insert(root,()=>granted.includes(\"propose-records\")&&day()?button(\"Prepare budget fixture\",async()=>{\n    try{await NativePages.command(extension,scope,{type:\"propose-records\",records:[{kind:\"budget\",day:day()(),budget:{monthly:\"3100.00\"}}]});}catch(problem){error.set(String(problem));}\n  }):null);\n  insert(root,()=>label(error()));return root;\n}\n"
+}

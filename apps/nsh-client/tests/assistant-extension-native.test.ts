@@ -23,16 +23,19 @@ test("V5 AI extension proposal and explicit install review", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (name: string) => app.screenshot(`.nsh/v5-ai-extension-${colorScheme}-${name}.png`);
-    await app.waitFor("text:Supplements");
+    const snap = (name: string) =>
+      app.screenshot(`.nsh/v5-ai-extension-${colorScheme}-${name}.png`);
+    await app.waitFor("text:Event contribution probe");
     await app.waitFor("text:Review extension");
-    await reveal(app, "text:Supplements", -640);
+    await reveal(app, "text:Event contribution probe", -640);
     await snap("proposal");
-    await reveal(app, "text:Supplements", 600);
+    await reveal(app, "text:Event contribution probe", 600);
     await app.waitFor("text:Metadata checked · not executed");
     await snap("metadata");
     await app.press("text:Edit proposal");
-    expect(app.value("label:Message")).toContain("Revise the pending extension Supplements");
+    expect(app.value("label:Message")).toContain(
+      "Revise the pending extension Event contribution probe",
+    );
     await snap("revise");
     await app.clear("label:Message");
     await app.press("text:Review extension");
@@ -50,15 +53,15 @@ test("V5 AI extension proposal and explicit install review", async () => {
     await snap("receipt");
     await app.press("label:Back");
     await app.waitFor("id:native-today-overview");
-    await app.waitFor("text:Vitamin D");
-    const vitamin = app.layout("text:Vitamin D");
+    await app.waitFor("text:Check A");
+    const check = app.layout("text:Check A");
     const dock = app.layout("label:Records");
-    if (vitamin && dock && (vitamin.clipped || vitamin.y + vitamin.height >= dock.y)) {
-      await reveal(app, "id:pane-today", vitamin.y + vitamin.height - dock.y + 64);
+    if (check && dock && (check.clipped || check.y + check.height >= dock.y)) {
+      await reveal(app, "id:pane-today", check.y + check.height - dock.y + 64);
     }
     await snap("quick-log");
-    await app.press("text:Vitamin D");
-    await app.waitFor("text:Logged · Vitamin D");
-    await app.waitFor("label:Daily check-in");
+    await app.press("text:Check A");
+    await app.waitFor("text:Logged · Check A");
+    await app.waitFor("text:1 / 2");
   }
 }, 120000);

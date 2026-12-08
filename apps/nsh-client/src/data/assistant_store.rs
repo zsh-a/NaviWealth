@@ -1722,15 +1722,15 @@ mod tests {
         let connection =
             navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut original = chat();
-        let package = navi_extensions::Package::parse(include_bytes!(
-            "../../../../crates/navi-extensions/examples/supplement-tracker.nshpkg"
+        let package = navi_extensions::Package::from_source_json(include_bytes!(
+            "../../tests/fixtures/extensions/event-contribution-probe.json"
         ))
         .unwrap();
         original.pending.push(PendingAction {
             id: "extension-proposal".into(),
             kind: PendingKind::Extension {
                 proposal: Box::new(ExtensionDraft {
-                    summary: "Track supplements".into(),
+                    summary: "Track check-ins".into(),
                     package,
                 }),
             },
@@ -1770,7 +1770,7 @@ mod tests {
         let mut obsolete = serde_json::to_value(&kept).unwrap();
         obsolete["pending"][0]["kind"]["proposal"]["package"] = serde_json::json!({
             "format": 2,
-            "manifest": {"id":"supplement-tracker","name":"Supplements","version":"1.0.0","api":"3","slots":[]},
+            "manifest": {"id":"event-contribution-probe","name":"Event contribution probe","version":"1.0.0","api":"3","slots":[]},
             "script":"",
             "contracts":[]
         });

@@ -18,6 +18,8 @@
     "tests/extension-defaults-native.test.ts",
     "tests/extension-store-native.test.ts",
     "tests/extension-store-visual.test.ts",
+    "tests/extension-store-android.test.ts",
+    "tests/asset-history-native.test.ts",
     "../../extensions/sdk/**/*",
     "../../extensions/today-overview/src/**/*",
     "../../extensions/records-overview/src/**/*",
@@ -26,10 +28,7 @@
     "../../extensions/asset-history/src/**/*",
     "../../extensions/recorded-net-worth/src/**/*",
     "../../extensions/valuation-maintenance/src/**/*",
-    "../../extensions/supplement-tracker/src/**/*",
     "../../extensions/ccb-import/src/**/*",
-    "../../extensions/budget-spending/src/**/*",
-    "../../extensions/subs/src/**/*",
-    "../../extensions/caffeine/src/**/*"
+    "../../extensions/subs/src/**/*"
   ]
 }

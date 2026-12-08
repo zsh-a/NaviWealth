@@ -77,8 +77,13 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
     app.wait_for("text:订阅")?;
     app.wait_for("text:¥246.00")?;
     app.wait_for("text:4 个订阅 · 每月")?;
+    common::tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-subscription-page",
+    )?;
+    app.wait_for("text:订阅明细")?;
     app.wait_for("text:健身房月卡")?;
-    app.wait_for("text:由扩展「订阅追踪」提供")?;
     Ok(())
 }
 
@@ -124,11 +129,7 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥44.00")?;
     app.wait_for("text:Scoped renewal 预计 2 天后续费")?;
-    app.scroll(
-        "text:Scoped renewal 预计 2 天后续费",
-        nsh_core::geometry::Points(270.0),
-    )?;
-    app.press_ready("Dismiss")?;
+    common::tab::press(&mut app, "pane-today", "Dismiss")?;
     // Dismissal persists in a host-owned table.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
@@ -142,9 +143,13 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     );
     assert!(!app.shows("text:Scoped renewal 预计 2 天后续费"));
     app.wait_for("text:¥44.00")?;
-    app.press_ready("Open extension page")?;
+    common::tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-subscription-page",
+    )?;
     app.wait_for("text:订阅明细")?;
-    assert!(!app.shows("Open extension page"));
+    assert!(!app.shows("id:extension-action-subscription-page"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Assets")?;
     app.scroll("text:Renewal card", nsh_core::geometry::Points(350.0))?;
@@ -380,7 +385,7 @@ fn without_subscriptions_there_is_no_card() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.wait_for("label:Today")?;
     app.wait(std::time::Duration::from_millis(500))?;
-    assert!(!app.shows("text:由扩展「订阅追踪」提供"));
+    assert!(!app.shows("id:extension-action-subscription-page"));
     Ok(())
 }
 

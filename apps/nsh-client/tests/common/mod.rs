@@ -638,7 +638,6 @@ pub fn prepared_db(dir: &Path) -> rusqlite::Connection {
 pub enum OptionalFixture {
     Events,
     Subscriptions,
-    Budget,
     AssetHistory,
     NetWorth,
 }
@@ -658,7 +657,6 @@ pub fn install_optional_fixtures(dir: &Path, features: &[OptionalFixture]) {
             OptionalFixture::Subscriptions => {
                 (examples::SUBSCRIPTIONS, &[ReadFinance, PublishFacts])
             }
-            OptionalFixture::Budget => (examples::BUDGET_SPENDING, &[ReadFinance]),
             OptionalFixture::AssetHistory => (examples::ASSET_HISTORY, &[ReadAssetHistory]),
             OptionalFixture::NetWorth => (examples::RECORDED_NET_WORTH, &[ReadValuationSnapshots]),
         };

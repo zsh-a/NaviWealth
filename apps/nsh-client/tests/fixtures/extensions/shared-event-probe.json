@@ -1,0 +1,34 @@
+{
+  "manifest": {
+    "id": "shared-event-probe",
+    "version": "1.0.0",
+    "api": "3",
+    "name": "Shared event probe",
+    "slots": [
+      "today-cards",
+      "settings",
+      "extension-page"
+    ],
+    "permissions": [
+      "assistant-tools"
+    ],
+    "dependencies": [
+      {
+        "provider": "events",
+        "record_kinds": [
+          "coffee"
+        ],
+        "events_days": 1,
+        "facts": []
+      }
+    ],
+    "tools": [
+      {
+        "id": "today-summary",
+        "label": "Fixture summary",
+        "description": "Read shared event count and synthetic owner preferences for this test."
+      }
+    ]
+  },
+  "script": "import {element,text,append,insert,component,prop} from \"nsh:rt\";\nimport {signal} from \"nsh\";\nimport {Button} from \"nsh/base\";\nimport {NativePages} from \"naviwealth/native\";\nfunction label(value){const node=element(\"text\");append(node,text(value));return node;}\nfunction button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}\nfunction count(data){return data.shared.find(p=>p.provider===\"events\").records.find(r=>r.kind.id===\"coffee\").events.reduce((sum,event)=>sum+event.value.value,0);}\nconst fields=[{key:\"limit\",title:\"Fixture limit\",initial:250,step:25},{key:\"weight\",title:\"Fixture weight\",initial:95,step:5}];\nfunction field(data,key){return data.storage[key]??fields.find(f=>f.key===key).initial;}\nfunction Content(props,controls,summary){\n  const root=element(\"view\"),source=signal(null),error=signal(\"\");\n  const data=()=>source()?.().data;\n  NativePages.data(props.extension,props.scope).then(value=>source.set(value));\n  if(summary){\n    insert(root,()=>data()?label(\"Fixture summary\"):null);\n    insert(root,()=>data()?label(`${count(data())*field(data(),\"weight\")} points`):null);\n    insert(root,()=>data()?label(`${count(data())*field(data(),\"weight\")} / ${field(data(),\"limit\")}`):null);\n    insert(root,()=>data()&&count(data())*field(data(),\"weight\")>field(data(),\"limit\")?label(\"Fixture limit exceeded\"):null);\n  }\n  if(controls){\n    insert(root,()=>data()?label(\"Fixture settings\"):null);\n    for(const {key,title,step} of fields){\n      const row=element(\"view\");prop(row,\"testID\",`extension-control-${key}`);prop(row,\"style\",{flexDirection:\"row\",alignItems:\"center\"});\n      const change=async delta=>{const previous=data().storage[key]??null;try{await NativePages.setPreference(props.extension,props.scope,key,field(data(),key)+delta,previous);error.set(\"\");}catch(problem){error.set(String(problem));}};\n      insert(row,()=>data()?button(\"−\",()=>change(-step),`Decrease ${title}`):null);\n      insert(row,()=>data()?label(`${field(data(),key)} points`):null);\n      insert(row,()=>data()?button(\"+\",()=>change(step),`Increase ${title}`):null);\n      append(root,row);\n    }\n    insert(root,()=>label(error()));\n  }\n  if(props.scope.type===\"today\")insert(root,()=>data()?button(\"Open extension page\",()=>NativePages.openExtension(props.extension)):null);\n  return root;\n}\nexport function Page(props){return Content(props,true,true);}\nexport function Contribution(props){return Content(props,props.scope.type===\"settings\",props.scope.type===\"today\");}\nexport function assistantTool({data}){\n  return {text:\"Synthetic test result\",facts:[\n    {id:\"shared-count\",label:\"Shared count\",value:count(data),unit:\"count\"},\n    {id:\"weighted-count\",label:\"Weighted count\",value:count(data)*field(data,\"weight\"),unit:\"count\"},\n    {id:\"limit\",label:\"Fixture limit\",value:field(data,\"limit\"),unit:\"count\"},\n    {id:\"weight\",label:\"Fixture weight\",value:field(data,\"weight\"),unit:\"count\"}\n  ]};\n}\n"
+}

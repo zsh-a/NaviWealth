@@ -1,14 +1,15 @@
 import {
-  ActionButton,
+  ActionRow,
   Caption,
-  Card,
   Choice,
   Facts,
   InteractiveTrend,
-  Metric,
+  MoneyMetric,
+  Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, effect, signal, untracked, View } from "nsh";
 import { change, chartValue, money, Pager, PERIODS, type Period, pointStatus } from "./common";
@@ -31,7 +32,7 @@ function Trend(props: {
     }
   });
   const options = props.comparison
-    ? [...PERIODS, { value: "comparison", label: "本次对比" }]
+    ? [...PERIODS, { value: "comparison", label: "本次对比", shortLabel: "本期" }]
     : PERIODS;
   const complete = computed(() =>
     props.data.trend.map(({ day, net_minor }) => ({
@@ -57,16 +58,14 @@ function Trend(props: {
         ? "完整估值不足，暂无法绘制趋势。"
         : null;
   return (
-    <Card title="资产估算历史">
-      <Choice controlKey="history-period" label="期间" value={props.requested} options={options} />
-      <Caption
-        text={`${props.data.from} — ${props.data.to}${props.pending ? " · 上次结果" : ""}`}
-      />
+    <Section>
       <View style={{ minHeight: 60 }}>
         {() =>
           props.data.latest !== null ? (
-            <Metric
-              value={money(props.data.latest.net_minor)}
+            <MoneyMetric
+              minor={props.data.latest.net_minor}
+              currency="CNY"
+              scale="display"
               caption={`${props.data.latest.day} · ${props.data.latest.net_minor === null ? pointStatus(props.data.latest) : "期末估算净资产"}`}
             />
           ) : (
@@ -85,6 +84,10 @@ function Trend(props: {
           }
         />
       </View>
+      <Choice controlKey="history-period" label="期间" value={props.requested} options={options} />
+      <Caption
+        text={`${props.data.from} — ${props.data.to}${props.pending ? " · 上次结果" : ""}`}
+      />
       <InteractiveTrend
         label="资产估算趋势"
         points={chartPoints()}
@@ -96,16 +99,15 @@ function Trend(props: {
       />
       <Caption text={`${props.data.complete_days} / ${props.data.points.total} 日完整估值`} />
       <If when={props.data.complete_days > props.data.trend.length}>
-        <Caption
-          text={`趋势抽取 ${props.data.trend.length} 个代表日期（含首末）；下方每日估值完整分页。`}
-        />
+        <Caption text={`图表取 ${props.data.trend.length} 个代表日期（含首末）。`} />
       </If>
       <If when={props.data.complete_days !== props.data.points.total}>
-        <Caption text="趋势仅连接完整估值日期，缺失日期不参与；完整的缺失区间与每日估值见下方。" />
+        <Caption text="趋势仅连接完整估值日期。" />
       </If>
       <If when={props.data.latest !== null}>
-        <ActionButton
+        <ActionRow
           label="查看区间变化来源"
+          subtitle={selectedDay()}
           action="history-breakdown"
           payload={{ end: selectedDay() ?? "" }}
           disabled={props.pending}
@@ -118,66 +120,79 @@ function Trend(props: {
           props.data.period !== "month"
         }
       >
-        <ActionButton
-          label="请求此区间历史行情"
-          action="history-refresh"
-          disabled={props.pending}
-        />
+        <ActionRow label="请求此区间历史行情" action="history-refresh" disabled={props.pending} />
       </If>
-    </Card>
+    </Section>
   );
 }
 
 function Daily(props: { data: History; pending: boolean }): JSX.Element {
   return (
-    <Card title="每日估值">
-      {props.data.points.items.map((row, index) => (
-        <Stack>
-          <Caption text={`${row.day} · ${pointStatus(row)}`} />
-          <ActionButton
-            label={`查看 ${row.day} 变化来源`}
-            action={`history-day-${index}`}
-            payload={{ end: row.day }}
-            disabled={props.pending}
-          />
-        </Stack>
-      ))}
+    <Section title="每日估值">
+      <Stack gap={0}>
+        {props.data.points.items.map((row, index) => (
+          <>
+            <If when={index > 0}>
+              <Hairline />
+            </If>
+            <ActionRow
+              label={row.day}
+              value={row.net_minor === null ? undefined : pointStatus(row)}
+              subtitle={row.net_minor === null ? pointStatus(row) : undefined}
+              action={`history-day-${index}`}
+              accessibilityLabel={`查看 ${row.day} 变化来源 · ${pointStatus(row)}`}
+              payload={{ end: row.day }}
+              disabled={props.pending}
+            />
+          </>
+        ))}
+      </Stack>
       <Pager
         page={props.data.points}
         prefix="history-points"
         noun="日估值"
         disabled={props.pending}
       />
-    </Card>
+    </Section>
   );
 }
 
 function Gaps(props: { data: History; pending: boolean }): JSX.Element {
   return (
     <If when={props.data.gaps.total > 0}>
-      <Card title="估值缺失区间">
-        {props.data.gaps.items.map((gap, index) => (
-          <Stack>
-            <Caption
-              text={`${gap.kind === "missing-fx" ? `缺少 ${gap.currency} 汇率` : "无法估值"} · ${gap.from}${gap.from === gap.to ? "" : ` — ${gap.to}`}`}
-            />
-            {gap.currency !== null && (
-              <ActionButton
-                label="查看该区间汇率"
-                action={`history-gap-${index}`}
-                payload={{ currency: gap.currency, from: gap.from, to: gap.to }}
-                disabled={props.pending}
-              />
-            )}
-          </Stack>
-        ))}
+      <Section title="估值缺失区间">
+        <Stack gap={0}>
+          {props.data.gaps.items.map((gap, index) => (
+            <>
+              <If when={index > 0}>
+                <Hairline />
+              </If>
+              {gap.currency !== null ? (
+                <ActionRow
+                  label={`缺少 ${gap.currency} 汇率`}
+                  subtitle={`${gap.from}${gap.from === gap.to ? "" : ` — ${gap.to}`}`}
+                  action={`history-gap-${index}`}
+                  payload={{ currency: gap.currency, from: gap.from, to: gap.to }}
+                  disabled={props.pending}
+                />
+              ) : (
+                <Stack gap={4}>
+                  <DesignText variant="body" tone="caution">
+                    无法估值
+                  </DesignText>
+                  <Caption text={`${gap.from}${gap.from === gap.to ? "" : ` — ${gap.to}`}`} />
+                </Stack>
+              )}
+            </>
+          ))}
+        </Stack>
         <Pager
           page={props.data.gaps}
           prefix="history-gaps"
           noun="缺失区间"
           disabled={props.pending}
         />
-      </Card>
+      </Section>
     </If>
   );
 }
@@ -189,7 +204,7 @@ export function HistoryPage(props: {
   pending: boolean;
 }): JSX.Element {
   return (
-    <Stack testID="native-asset-history">
+    <Stack testID="native-asset-history" gap={20}>
       <Trend
         data={props.data}
         comparison={props.comparison}
@@ -198,10 +213,14 @@ export function HistoryPage(props: {
       />
       <Gaps data={props.data} pending={props.pending} />
       <Daily data={props.data} pending={props.pending} />
-      <Card title="估值依据">
-        <Caption text="根据所选日期前的账本、持仓、价格及汇率重新计算。没有行情的持仓按成本估值。该结果不是历史留存快照。" />
-        <ActionButton label="查看净值快照" action="history-snapshots" />
-      </Card>
+      <Section title="估值依据">
+        <Caption text="按历史账本、持仓、价格和汇率重算；无行情时按成本估值。" />
+        <ActionRow
+          label="查看净值快照"
+          subtitle="实际留存记录，不随估算变化"
+          action="history-snapshots"
+        />
+      </Section>
     </Stack>
   );
 }
@@ -224,13 +243,16 @@ export function BreakdownPage(props: {
         ];
   };
   return (
-    <Stack>
-      <Card title="资产变化来源">
+    <Stack gap={20}>
+      <Section title="资产变化来源">
+        <ActionRow label="返回资产估算历史" action="breakdown-back" />
         <Caption text={`${props.data.from} — ${props.data.to}`} />
         <Caption text={`${money(props.data.start_minor)} → ${money(props.data.end_minor)}`} />
         <If when={props.data.change_minor !== null}>
-          <Metric
-            value={props.data.change_minor === null ? "—" : change(props.data.change_minor)}
+          <MoneyMetric
+            minor={props.data.change_minor}
+            currency="CNY"
+            signed={true}
             caption="净资产变化"
           />
         </If>
@@ -246,33 +268,42 @@ export function BreakdownPage(props: {
         <If when={props.data.contributions !== null}>
           <Facts items={contributions()} />
         </If>
-      </Card>
+      </Section>
       <If when={props.data.details.total > 0}>
-        <Card title="变化明细">
-          {props.data.details.items.map((row, index) => (
-            <Stack>
-              <Caption
-                text={`${row.name}${row.day === null ? "" : ` · ${row.day}`} · ${change(row.minor)}`}
-              />
-              {row.id !== null && (
-                <ActionButton
-                  label={`查看 ${row.name}`}
-                  action={`breakdown-row-${index}`}
-                  payload={{ kind: row.kind, id: row.id, day: row.day }}
-                  disabled={props.pending}
-                />
-              )}
-            </Stack>
-          ))}
+        <Section title="变化明细">
+          <Stack gap={0}>
+            {props.data.details.items.map((row, index) => (
+              <>
+                <If when={index > 0}>
+                  <Hairline />
+                </If>
+                {row.id !== null ? (
+                  <ActionRow
+                    label={row.name}
+                    subtitle={row.day ?? undefined}
+                    value={change(row.minor)}
+                    action={`breakdown-row-${index}`}
+                    payload={{ kind: row.kind, id: row.id, day: row.day }}
+                    disabled={props.pending}
+                  />
+                ) : (
+                  <Facts
+                    items={[
+                      { title: row.name, sub: row.day ?? undefined, value: change(row.minor) },
+                    ]}
+                  />
+                )}
+              </>
+            ))}
+          </Stack>
           <Pager
             page={props.data.details}
             prefix="breakdown"
             noun="项明细"
             disabled={props.pending}
           />
-        </Card>
+        </Section>
       </If>
-      <ActionButton label="返回资产估算历史" action="breakdown-back" />
     </Stack>
   );
 }

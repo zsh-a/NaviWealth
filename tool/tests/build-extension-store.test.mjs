@@ -14,11 +14,11 @@ function keyPair() {
   };
 }
 
-test("official listing is generated from all eight optional manifests and pins exact installer bytes", () => {
+test("official listing is generated from the five curated optional manifests and pins exact installer bytes", () => {
   const { catalog, packages } = buildCatalog();
-  assert.deepEqual(catalog.entries.map((entry) => entry.id).sort(), ["asset-history", "budget-spending", "caffeine", "ccb", "events", "recorded-net-worth", "subs", "supplement-tracker"]);
-  assert.deepEqual(catalog.entries.find((entry) => entry.id === "caffeine").dependencies, ["events"]);
-  assert.equal(packages.size, 8);
+  assert.deepEqual(catalog.entries.map((entry) => entry.id).sort(), ["asset-history", "ccb", "events", "recorded-net-worth", "subs"]);
+  assert.ok(catalog.entries.every((entry) => entry.dependencies.length === 0));
+  assert.equal(packages.size, 5);
   assert.equal(catalog.format, 2);
   for (const entry of catalog.entries) {
     const bytes = packages.get(entry.package);

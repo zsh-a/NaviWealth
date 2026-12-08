@@ -174,6 +174,8 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     assert_eq!(patch["from"], "资产:Old wallet");
     assert_eq!(patch["to"], "资产:New wallet");
     assert_eq!(repository::transactions(&db).unwrap(), entries);
+    app.press_ready("id:extension-action-subscription-page")?;
+    app.wait_for("text:订阅明细")?;
     app.wait_for("text:New wallet")?;
     Ok(())
 }

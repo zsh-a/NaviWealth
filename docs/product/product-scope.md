@@ -424,11 +424,12 @@ product packages; their generic contracts are tested using test-only fixtures.
   grants and extension data enter encrypted backups; extension credentials stay
   in app-private storage and are not backed up. The Store has no account, third-party submissions or sync.
 - **Distribution.** A new installation includes only the four primary page
-  providers and valuation maintenance. The Store offers eight optional
-  first-party packages: general events, subscriptions, spending and budget,
-  recorded net worth, asset history, caffeine estimate, CCB importer and
-  supplement tracking. Installation and updates are manual, with dependency
-  and permission review. Existing installed packages and data remain intact.
+  providers and valuation maintenance. The curated Store offers five optional
+  first-party packages: general events, subscriptions, recorded net worth,
+  asset history and CCB importer. Spending is covered by the core Review;
+  coffee and supplement check-ins can be recorded as general events.
+  Installation and updates remain manual, with dependency and permission
+  review. Delisting does not uninstall packages or delete existing data.
 - **General events (optional first-party extension).** This is the written reason for
   a new kind of record under rule 5. The owner records occurrences that
   existing records do not cover (coffee, supplements, symptoms, haircuts) to

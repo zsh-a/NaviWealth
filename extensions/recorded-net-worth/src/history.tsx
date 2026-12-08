@@ -1,18 +1,19 @@
 import { formatNativeAmount, minorParts } from "naviwealth-sdk/assets/money";
 import {
-  ActionButton,
+  ActionRow,
   Caption,
-  Card,
   Choice,
   Facts,
   InteractiveTrend,
-  Metric,
+  MoneyMetric,
+  Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, View } from "nsh";
-import { missingLabel, Pager, PERIODS, type Period, summaryValue } from "./common";
+import { missingLabel, Pager, PERIODS, type Period } from "./common";
 
 type History = NaviExtension.SnapshotHistoryResult;
 
@@ -43,11 +44,7 @@ function Trend(props: { data: History; requested: Period; pending: boolean }): J
   );
   const safe = computed(() => points().every((point) => point.value !== null));
   return (
-    <Card title="每日最新留存">
-      <Choice controlKey="snapshot-period" label="期间" value={props.requested} options={PERIODS} />
-      <Caption
-        text={`${props.data.from} — ${props.data.to}${props.pending ? " · 上次结果" : ""}`}
-      />
+    <Section>
       <View style={{ minHeight: 60 }}>
         {() =>
           props.data.latest === null ? (
@@ -55,8 +52,10 @@ function Trend(props: { data: History; requested: Period; pending: boolean }): J
               text={props.data.days === 0 ? "本期间尚无留存快照。" : "本期间尚无完整观测。"}
             />
           ) : (
-            <Metric
-              value={formatNativeAmount(props.data.latest.net_minor, "CNY")}
+            <MoneyMetric
+              minor={props.data.latest.net_minor}
+              currency="CNY"
+              scale="display"
               caption={`最新完整观测 · ${props.data.latest.day}`}
             />
           )
@@ -75,6 +74,10 @@ function Trend(props: { data: History; requested: Period; pending: boolean }): J
           }
         />
       </View>
+      <Choice controlKey="snapshot-period" label="期间" value={props.requested} options={PERIODS} />
+      <Caption
+        text={`${props.data.from} — ${props.data.to}${props.pending ? " · 上次结果" : ""}`}
+      />
       <InteractiveTrend
         label="完整留存净值"
         points={safe() && points().length >= 2 ? points() : []}
@@ -93,19 +96,16 @@ function Trend(props: { data: History; requested: Period; pending: boolean }): J
         text={`${props.data.days} 个留存日期 · ${completeDays()} 日完整 · ${props.data.gaps.total} 日缺少汇率`}
       />
       <If when={completeDays() > props.data.trend.length}>
-        <Caption
-          text={`图形保留 ${props.data.trend.length} 个完整代表日期（含首末）；下方快照完整分页。`}
-        />
+        <Caption text={`图表取 ${props.data.trend.length} 个完整代表日期（含首末）。`} />
       </If>
-      <Caption text="同日只取最后一次留存构建趋势。图形仅连接实际完整观测；未留存或缺少汇率的日期不作为净值。" />
-    </Card>
+      <Caption text="每日最后一次留存构成趋势，仅连接实际完整观测。" />
+    </Section>
   );
 }
 function GapDays(props: { page: History["gaps"]; pending: boolean }): JSX.Element {
   return (
     <If when={props.page.total > 0}>
-      <Card title="缺少汇率的日期">
-        <Caption text="以下日期的最后一次留存尚不完整，未计入净值趋势。" />
+      <Section title="缺少汇率的日期">
         <Facts
           items={props.page.items.map((gap) => ({
             title: gap.day,
@@ -119,32 +119,42 @@ function GapDays(props: { page: History["gaps"]; pending: boolean }): JSX.Elemen
           label="缺少汇率日期"
           disabled={props.pending}
         />
-      </Card>
+      </Section>
     </If>
   );
 }
 
 function Snapshots(props: { page: History["page"]; pending: boolean }): JSX.Element {
   return (
-    <Card title="快照记录">
-      <Caption text="每次留存独立保存，同日可有多次记录。留存时间以 UTC（Z）显示。" />
+    <Section title="快照记录">
+      <Caption text="同日可多次留存 · 时间为 UTC（Z）" />
       {props.page.total === 0 ? (
         <Caption text="本期间暂无快照。" />
       ) : (
-        props.page.items.map((row, index) => (
-          <Stack>
-            <ActionButton
-              label={`留存于 ${row.captured_at}`}
-              action={`snapshot-${index}`}
-              payload={{ id: row.id }}
-              disabled={props.pending}
-            />
-            <Caption text={`${row.day} · ${summaryValue(row)}`} />
-            {row.missing_currencies.length > 0 && (
-              <Caption text={missingLabel(row.missing_currencies)} />
-            )}
-          </Stack>
-        ))
+        <Stack gap={0}>
+          {props.page.items.map((row, index) => (
+            <>
+              <If when={index > 0}>
+                <Hairline />
+              </If>
+              <ActionRow
+                label={row.day}
+                subtitle={`留存于 ${row.captured_at}`}
+                value={formatNativeAmount(row.net_minor, "CNY")}
+                valueDetail={
+                  row.missing_currencies.length > 0
+                    ? `已知金额 · ${missingLabel(row.missing_currencies)}`
+                    : undefined
+                }
+                valueDetailTone={row.missing_currencies.length > 0 ? "caution" : undefined}
+                action={`snapshot-${index}`}
+                payload={{ id: row.id }}
+                disabled={props.pending}
+                accessibilityLabel={`留存于 ${row.captured_at} · ${row.missing_currencies.length > 0 ? "已知金额" : "净值"} ${formatNativeAmount(row.net_minor, "CNY")}`}
+              />
+            </>
+          ))}
+        </Stack>
       )}
       <Pager
         page={props.page}
@@ -153,7 +163,7 @@ function Snapshots(props: { page: History["page"]; pending: boolean }): JSX.Elem
         label="快照"
         disabled={props.pending}
       />
-    </Card>
+    </Section>
   );
 }
 
@@ -163,7 +173,7 @@ export function HistoryPage(props: {
   pending: boolean;
 }): JSX.Element {
   return (
-    <Stack testID="native-snapshot-history">
+    <Stack testID="native-snapshot-history" gap={20}>
       <Trend data={props.data} requested={props.requested} pending={props.pending} />
       <GapDays page={props.data.gaps} pending={props.pending} />
       <Snapshots page={props.data.page} pending={props.pending} />

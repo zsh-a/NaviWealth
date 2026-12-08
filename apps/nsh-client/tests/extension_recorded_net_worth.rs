@@ -149,7 +149,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     action(&mut app, "tool-asset-snapshots")?;
     app.wait_for("text:净值快照")?;
     app.wait_for("id:extension-sparkline")?;
-    app.wait_for("text:CNY 1,622.70")?;
+    app.wait_for("label:CNY 1,622.70")?;
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
     app.press_ready("label:期间: 近 7 天")?;
     app.wait_for(&format!("text:{} — {}", today().plus_days(-6), today()))?;
@@ -171,11 +171,12 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     action(&mut app, "snapshot-back")?;
     action(&mut app, "snapshots-next")?;
     app.wait_for("id:extension-action-snapshots-prev")?;
-    app.wait_for("text:/.*已知金额 CNY 910[.]35.*/")?;
+    app.wait_for("label:/.*已知金额 CNY 910[.]35.*/")?;
     let partial = format!("留存于 {}", at(today().plus_days(-20)));
     app.press_ready(&partial)?;
     app.wait_for("text:快照明细")?;
-    app.wait_for("text:已知金额 CNY 910.35")?;
+    app.wait_for("text:已知金额")?;
+    app.wait_for("label:CNY 910.35")?;
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
     action(&mut app, "snapshot-back")?;
     app.wait_for("id:extension-action-snapshots-prev")?;

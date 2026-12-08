@@ -5,17 +5,12 @@ mod common;
 use common::{provider::*, *};
 use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
 
-const TOOL: &str = "ext_caffeine_today-estimate";
+const TOOL: &str = "ext_shared-event-probe_today-summary";
 const GRANT: &str = "/^Allow assistant extension capabilities/";
 const PAIR: &str = "Read from 通用事件";
-const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nshpkg");
+const PROBE: &[u8] = include_bytes!("fixtures/extensions/shared-event-probe.json");
 
-fn caffeine_version() -> String {
-    navi_extensions::Package::parse(CAFFEINE)
-        .unwrap()
-        .manifest
-        .version
-}
+const PROBE_VERSION: &str = "1.0.0";
 
 fn pick(app: &mut Headless, package: &navi_extensions::Package) {
     pick_signed_extension(app, "extension.nshpkg", package.bytes(), package.root());
@@ -23,10 +18,10 @@ fn pick(app: &mut Headless, package: &navi_extensions::Package) {
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.open_extension_manager()
 }
-fn caffeine_detail(app: &mut Headless) -> Result<(), String> {
+fn probe_detail(app: &mut Headless) -> Result<(), String> {
     manager(app)?;
-    app.press_ready("text:咖啡因估算")?;
-    app.wait_for(&format!("text:v{} · Local package", caffeine_version()))
+    app.press_ready("text:Shared event probe")?;
+    app.wait_for(&format!("text:v{PROBE_VERSION} · Local package"))
 }
 fn leave_detail(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
@@ -75,7 +70,7 @@ fn result(request: &Value, id: &str) -> String {
 }
 fn grant(db: &rusqlite::Connection) -> bool {
     db.query_row(
-        "SELECT granted FROM ext_grants WHERE ext='caffeine' AND permission='assistant-tools'",
+        "SELECT granted FROM ext_grants WHERE ext='shared-event-probe' AND permission='assistant-tools'",
         [],
         |r| r.get(0),
     )
@@ -83,7 +78,7 @@ fn grant(db: &rusqlite::Connection) -> bool {
 }
 fn audit(db: &rusqlite::Connection, event: &str) -> i64 {
     db.query_row(
-        "SELECT count(*) FROM ext_audit WHERE ext='caffeine' AND event=?1",
+        "SELECT count(*) FROM ext_audit WHERE ext='shared-event-probe' AND event=?1",
         [event],
         |r| r.get(0),
     )
@@ -120,12 +115,12 @@ fn seed_other_day(db: &rusqlite::Connection) {
 }
 
 #[test]
-fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Result<(), String> {
+fn shared_tool_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Result<(), String> {
     let model = Provider::new(vec![
-        Reply::Text("No registered caffeine tool."),
+        Reply::Text("No registered shared tool."),
         Reply::Text("No granted shared coffee data."),
-        Reply::Tool("call-caffeine", TOOL, json!({})),
-        Reply::Text("Your recorded estimate is 200 mg."),
+        Reply::Tool("call-shared", TOOL, json!({})),
+        Reply::Text("Your weighted count is 200 points."),
     ]);
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
@@ -138,39 +133,47 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
     app.press_ready("text:咖啡 +1 杯")?;
     install(
         &mut app,
-        &navi_extensions::Package::parse(CAFFEINE).unwrap(),
-        "text:咖啡因估算",
+        &navi_extensions::Package::from_source_json(PROBE).unwrap(),
+        "text:Shared event probe",
     )?;
     assert!(!grant(&db));
-    ask(&mut app, "Caffeine today?", "No registered caffeine tool.")?;
+    ask(
+        &mut app,
+        "Shared event summary today?",
+        "No registered shared tool.",
+    )?;
     assert!(!advertised(&model.requests()[0], TOOL));
-    caffeine_detail(&mut app)?;
+    probe_detail(&mut app)?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(grant(&db));
     leave_detail(&mut app)?;
-    ask(&mut app, "Caffeine now?", "No granted shared coffee data.")?;
-    assert!(!advertised(&model.requests()[1], TOOL));
-    caffeine_detail(&mut app)?;
-    app.press_ready(format!("text:{PAIR}").as_str())?;
-    app.wait_for("id:extension-control-mgPerCup >> text:95 mg")?;
-    app.press_ready("label:Increase 每杯咖啡因")?;
-    app.wait_for("id:extension-control-mgPerCup >> text:100 mg")?;
-    app.press_ready("label:Increase 每日个人上限")?;
-    app.wait_for("id:extension-control-limitMg >> text:275 mg")?;
-    leave_detail(&mut app)?;
-    app.wait_for("text:200 mg")?;
     ask(
         &mut app,
-        "What is my recorded caffeine estimate?",
-        "Your recorded estimate is 200 mg.",
+        "Shared event summary now?",
+        "No granted shared coffee data.",
+    )?;
+    assert!(!advertised(&model.requests()[1], TOOL));
+    probe_detail(&mut app)?;
+    app.press_ready(format!("text:{PAIR}").as_str())?;
+    app.wait_for("id:extension-control-weight >> text:95 points")?;
+    app.press_ready("label:Increase Fixture weight")?;
+    app.wait_for("id:extension-control-weight >> text:100 points")?;
+    app.press_ready("label:Increase Fixture limit")?;
+    app.wait_for("id:extension-control-limit >> text:275 points")?;
+    leave_detail(&mut app)?;
+    app.wait_for("text:200 points")?;
+    ask(
+        &mut app,
+        "What is my weighted event count?",
+        "Your weighted count is 200 points.",
     )?;
     let requests = model.requests();
     assert_eq!(requests.len(), 4);
     assert!(advertised(&requests[2], TOOL));
-    let raw = result(&requests[3], "call-caffeine");
+    let raw = result(&requests[3], "call-shared");
     let data: Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(data["extension_id"], "caffeine");
-    assert_eq!(data["version"], caffeine_version());
+    assert_eq!(data["extension_id"], "shared-event-probe");
+    assert_eq!(data["version"], PROBE_VERSION);
     assert_eq!(data["as_of"], today().to_string());
     let fact = |id: &str| {
         data["facts"]
@@ -181,12 +184,12 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
             .unwrap()
             .clone()
     };
-    assert_eq!(fact("coffee-cups")["value"], 2);
-    assert_eq!(fact("estimated-caffeine")["value"], 200);
-    assert_eq!(fact("estimated-caffeine")["unit"], "milligrams");
-    assert_eq!(fact("personal-limit")["value"], 275);
-    assert_eq!(fact("caffeine-per-cup")["value"], 100);
-    assert_eq!(fact("caffeine-per-cup")["unit"], "milligrams_per_cup");
+    assert_eq!(fact("shared-count")["value"], 2);
+    assert_eq!(fact("weighted-count")["value"], 200);
+    assert_eq!(fact("weighted-count")["unit"], "count");
+    assert_eq!(fact("limit")["value"], 275);
+    assert_eq!(fact("weight")["value"], 100);
+    assert_eq!(fact("weight")["unit"], "count");
     assert!(!raw.contains("OTHER-PRIVATE-DATA"));
     assert!(!raw.contains("synthetic-owner-key"));
     assert_eq!(
@@ -201,7 +204,7 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), kept, None);
     app.press_ready("label:Personal Agent")?;
-    app.wait_for("Your recorded estimate is 200 mg.")?;
+    app.wait_for("Your weighted count is 200 points.")?;
     settle();
     assert_eq!(
         model.requests().len(),
@@ -216,10 +219,7 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
 fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), String> {
     let (release, gate) = std::sync::mpsc::channel();
     let model = Provider::new(vec![
-        Reply::AfterSignal(
-            Box::new(Reply::Tool("stale-caffeine", TOOL, json!({}))),
-            gate,
-        ),
+        Reply::AfterSignal(Box::new(Reply::Tool("stale-shared", TOOL, json!({}))), gate),
         Reply::Text("Extension data is unavailable."),
         Reply::Text("Tool is no longer registered."),
     ]);
@@ -228,26 +228,26 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
     install(
         &mut app,
-        &navi_extensions::Package::parse(CAFFEINE).unwrap(),
-        "text:咖啡因估算",
+        &navi_extensions::Package::from_source_json(PROBE).unwrap(),
+        "text:Shared event probe",
     )?;
-    caffeine_detail(&mut app)?;
+    probe_detail(&mut app)?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     app.press_ready(format!("text:{PAIR}").as_str())?;
-    app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
+    app.wait_for("id:extension-control-limit >> text:250 points")?;
     leave_detail(&mut app)?;
     app.press_ready("label:Personal Agent")?;
-    send(&mut app, "Read my coffee estimate")?;
+    send(&mut app, "Read my shared event summary")?;
     model.wait_for_requests(1)?;
     assert!(advertised(&model.requests()[0], TOOL));
     app.press_ready("label:Back")?;
-    caffeine_detail(&mut app)?;
+    probe_detail(&mut app)?;
     app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("text:Waiting for dependency")?;
     // Even when the identical permission is granted again, the registration
     // captured before revocation is stale and cannot run.
     app.press_ready(format!("text:{PAIR}").as_str())?;
-    app.wait_for("id:extension-control-limitMg >> text:250 mg")?;
+    app.wait_for("id:extension-control-limit >> text:250 points")?;
     leave_detail(&mut app)?;
     release.send(()).unwrap();
     app.press_ready("label:Personal Agent")?;
@@ -255,9 +255,9 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     app.wait_for_gone("text:Stop", GONE)?;
     let requests = model.requests();
     assert_eq!(requests.len(), 2);
-    let raw = result(&requests[1], "stale-caffeine");
+    let raw = result(&requests[1], "stale-shared");
     assert!(raw.contains("extension_tool_unavailable"), "{raw}");
-    assert!(!raw.contains("estimated-caffeine"), "{raw}");
+    assert!(!raw.contains("weighted-count"), "{raw}");
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
         audit(&db, "assistant-tool-requested"),
@@ -265,7 +265,7 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
         "revoked tool never dispatched"
     );
     app.press_ready("label:Back")?;
-    caffeine_detail(&mut app)?;
+    probe_detail(&mut app)?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(!grant(&db));
     leave_detail(&mut app)?;

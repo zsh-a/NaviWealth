@@ -24,19 +24,21 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
         option_env!("NW_EXTENSION_STORE_PUBLIC_KEY").is_some_and(|key| !key.is_empty());
     for id in [
         "asset-history",
-        "budget-spending",
-        "caffeine",
         "ccb",
         "events",
         "recorded-net-worth",
         "subs",
-        "supplement-tracker",
     ] {
         app.type_ready("id:extension-store-search", id)?;
         app.wait_for(&format!("id:store-{id}"))?;
         if id != "asset-history" {
             app.wait_for_gone("id:store-asset-history", GONE)?;
         }
+        app.clear_ready("id:extension-store-search")?;
+    }
+    for retired in ["budget-spending", "caffeine", "supplement-tracker"] {
+        app.type_ready("id:extension-store-search", retired)?;
+        app.wait_for("text:No matching extensions")?;
         app.clear_ready("id:extension-store-search")?;
     }
     app.type_ready("id:extension-store-search", "no matching extension!")?;
@@ -80,6 +82,35 @@ fn signed_network() -> Arc<StubNetwork> {
     let mut catalog: Value =
         serde_json::from_str(include_str!("../../../extensions/store-offline.json")).unwrap();
     catalog["issued_at"] = json!(1);
+    // A test-only reader exercises dependency review without distributing it.
+    let probe = navi_extensions::Package::from_source_json(include_bytes!(
+        "fixtures/extensions/shared-event-probe.json"
+    ))
+    .unwrap();
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(probe.bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let asset = format!(
+        "{}-{}-{digest}.nshpkg",
+        probe.manifest.id, probe.manifest.version
+    );
+    catalog["entries"].as_array_mut().unwrap().push(json!({
+        "id": probe.manifest.id,
+        "name": probe.manifest.name,
+        "category": "life",
+        "description_en": "Test-only dependency reader",
+        "description_zh": "测试依赖读取",
+        "version": probe.manifest.version,
+        "api": probe.manifest.api,
+        "min_app_version": "0.31.24",
+        "dependencies": ["events"],
+        "package": asset,
+        "bytes": probe.bytes().len(),
+        "sha256": digest,
+        "root": probe.root(),
+    }));
     let payload = serde_json::to_vec(&catalog).unwrap();
     let signature = SigningKey::from_bytes(&[7; 32]).sign(&payload).to_bytes();
     let signed = response(
@@ -89,15 +120,17 @@ fn signed_network() -> Arc<StubNetwork> {
             "signature": STANDARD.encode(signature),
         }),
     );
-    let mut responses = vec![(format!("GET {BASE}catalog.json"), signed)];
+    let mut probe_response = StubResponse::default();
+    probe_response.status = 200;
+    probe_response.body = probe.bytes().to_vec();
+    let mut responses = vec![
+        (format!("GET {BASE}catalog.json"), signed),
+        (format!("GET {BASE}{asset}"), probe_response),
+    ];
     for (id, bytes) in [
         (
             "events",
             include_bytes!("../../../crates/navi-extensions/examples/events.nshpkg").as_slice(),
-        ),
-        (
-            "caffeine",
-            include_bytes!("../../../crates/navi-extensions/examples/caffeine.nshpkg").as_slice(),
         ),
         (
             "asset-history",
@@ -128,54 +161,56 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     app.open_extension_manager()?;
     app.press_ready("text:Store")?;
-    app.type_ready("id:extension-store-search", "caffeine")?;
-    app.wait_for("id:store-caffeine")?;
+    app.press_ready("text:Refresh")?;
+    app.wait_for("text:Catalog verified")?;
+    app.type_ready("id:extension-store-search", "shared-event-probe")?;
+    app.wait_for("id:store-shared-event-probe")?;
     app.wait_for_gone("id:store-asset-history", GONE)?;
-    app.press_ready("id:store-caffeine >> text:Install")?;
+    app.press_ready("id:store-shared-event-probe >> text:Install")?;
     app.wait_for("text:Installation plan")
         .map_err(|error| format!("{error}; network requests: {:?}", network.requests()))?;
     app.wait_for("text:通用事件")?;
-    app.wait_for("text:咖啡因估算")?;
+    app.wait_for("text:Shared event probe")?;
     app.press_ready("text:Review 通用事件")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("text:Install and enable")?;
-    app.wait_for("text:Review 咖啡因估算")?;
-    app.press_ready("text:Review 咖啡因估算")?;
+    app.wait_for("text:Review Shared event probe")?;
+    app.press_ready("text:Review Shared event probe")?;
     app.wait_for("text:Review extension")?;
     app.back()?;
-    app.wait_for("text:Review 咖啡因估算")?;
+    app.wait_for("text:Review Shared event probe")?;
     app.press_ready("label:Back")?;
-    app.wait_for("id:store-caffeine")?;
+    app.wait_for("id:store-shared-event-probe")?;
     app.press_ready("text:Installed")?;
     app.wait_for("id:extension-events")?;
-    assert!(!app.shows("id:extension-caffeine"));
+    assert!(!app.shows("id:extension-shared-event-probe"));
     // Resuming keeps the completed dependency. The pair decision is still
     // separate from package installation and begins revoked.
     app.press_ready("text:Store")?;
-    app.wait_for("id:store-caffeine")?;
-    app.press_ready("id:store-caffeine >> text:Install")?;
-    app.press_ready("text:Review 咖啡因估算")?;
+    app.wait_for("id:store-shared-event-probe")?;
+    app.press_ready("id:store-shared-event-probe >> text:Install")?;
+    app.press_ready("text:Review Shared event probe")?;
     app.wait_for("text:New shared access")?;
     app.wait_for("text:Read from 通用事件")?;
     app.press_ready("text:Install and enable")?;
-    app.wait_for("id:store-caffeine")?;
+    app.wait_for("id:store-shared-event-probe")?;
     app.press_ready("text:Installed")?;
-    app.wait_for("id:extension-caffeine")?;
+    app.wait_for("id:extension-shared-event-probe")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(
         !db.query_row(
-            "SELECT granted FROM ext_pair_grants WHERE reader='caffeine' AND provider='events'",
+            "SELECT granted FROM ext_pair_grants WHERE reader='shared-event-probe' AND provider='events'",
             [],
             |row| row.get::<_, bool>(0)
         )
         .unwrap()
     );
-    app.press_ready("text:咖啡因估算")?;
+    app.press_ready("text:Shared event probe")?;
     app.wait_for("text:Waiting for dependency")?;
     app.press_ready("text:Read from 通用事件")?;
     assert!(
         db.query_row(
-            "SELECT granted FROM ext_pair_grants WHERE reader='caffeine' AND provider='events'",
+            "SELECT granted FROM ext_pair_grants WHERE reader='shared-event-probe' AND provider='events'",
             [],
             |row| row.get::<_, bool>(0)
         )

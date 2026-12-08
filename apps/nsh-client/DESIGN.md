@@ -702,7 +702,12 @@ when they see different underlying content.
 Native management and extension list rows use a 32 pt icon slot, 12 pt
 spacing, title-aligned inset hairlines, compact title and metadata, and a
 single trailing status or action. Compact rows have a 48 pt minimum touch
-height, with two-line rows at least 56 pt; long text can increase height. Exclusive filter choices use accent text and a sliding
+height, with two-line rows at least 56 pt; long text can increase height. The curated Store uses flat category
+sections with the same row structure. Optional pages use the shared canvas,
+semantic text tokens, tabs and chart primitives; a compact contribution
+shows the most useful value and a single detail action. Reserve glass
+surfaces for distinct actions, charts requiring a surface, or task boundaries,
+and avoid repeating the full detail page inside Today or account sections. Exclusive filter choices use accent text and a sliding
 2 pt underline anchored on a 0.5 pt `LINE` baseline rail. Tabs keep 48 pt
 minimum touch heights and labels can wrap. Disclosure chevrons rotate smoothly
 over `motion::FAST` (instant with reduced motion). Flat canvas list rows use an

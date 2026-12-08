@@ -124,7 +124,7 @@ for later file import, export **Package only (.nshpkg)** and **Public
 verification key (.pub)** from its detail page. The separate readable
 `.nshpkg-data.json` export is not an installer or a restore bundle.
 
-The five core providers and eight optional Store packages use exactly the same
+The five core packages and five optional Store packages use exactly the same
 builder and loader as owner-installed packages. Core packages receive their
 explicit default read grants; Store packages require owner review. Native recovery remains
 available when a selected provider is unavailable. The package manager
@@ -155,9 +155,7 @@ A parent page may choose where its independent Today, Review, account and
 holding contributions appear; record and other host-owned contexts mount
 their scoped components through the same loader.
 
-[`supplement-tracker`](supplement-tracker/src/contribution.tsx) reacts to its
-own event observations via `useOwnEvents`; native quick-log actions record its
-declared event kinds. [`subs`](subs/src/page.tsx) supplies Today, account and
+[`subs`](subs/src/page.tsx) supplies Today, account and
 Settings contributions and an independent page. The host still owns draft
 confirmation and suggestion dismissal.
 
@@ -177,8 +175,7 @@ needed by the manifest, from `src/handlers.ts` or the package's component entry.
 | `importer` | `parseStatement(file)` → `ImportReport` |
 | `statement_enricher` | `enrichStatement(input)` → `EnrichmentOutput` |
 
-See [subscription tracking](subs/src/page.tsx), [caffeine](caffeine/src/page.tsx)
-and [CCB import](ccb-import/src/handlers.ts). The host checks declared grants,
+See [subscription tracking](subs/src/page.tsx) and [CCB import](ccb-import/src/handlers.ts). The host checks declared grants,
 scope, dependencies, revision and typed outputs; functions return data, not
 native side effects. For parsers and enrichers the ordinary statement review
 owns final business writes. Facts and suggestions are independent of mounting
@@ -980,15 +977,12 @@ installable package build.
 | `recorded-net-worth` | Optional Store provider: historical snapshot archive, immutable detail and missing-FX gaps |
 | `asset-overview` | Default Assets provider: paginated portfolio, object details, archived accounts and closed holdings |
 | `asset-history` | Optional Store provider: full estimated asset history, exact comparisons and attribution |
-| `budget-spending` | Optional Store spending page, live ledger query and budget proposal; optional Review tab provider |
-| `caffeine` | Coffee event estimate, private settings, assistant tool |
 | `ccb-import` | Exact CCB CSV statement reader |
 | `subs` | Optional Store subscription tracker, settings, post-import account-change proposal |
 | `events` | Optional Store declarative event kinds and owner-authorized review (no executable script) |
 | `today-overview` | Default bundled Today provider, daily summaries, pending confirmation, device workflows and scoped timeline |
 | `records-overview` | Default bundled Records provider with date/kind/search filters, exact detail and native actions |
 | `review-overview` | Default bundled Review provider, exact period summaries and native drill-down workflows |
-| `supplement-tracker` | Event kinds and daily progress, native Today contribution |
 
 Generated installers live in [`crates/navi-extensions/examples/`](../crates/navi-extensions/examples/).
 Do not edit them by hand. Commit source and generated installers together so

@@ -255,15 +255,34 @@ fn state() -> Signal<State> {
     global::<State>()
 }
 
+// Retired official listings must not reappear from an older signed directory.
+fn curated(catalog: &Catalog) -> Vec<StoreEntry> {
+    let mut unavailable = BTreeSet::from(["budget-spending", "caffeine", "supplement-tracker"]);
+    loop {
+        let before = unavailable.len();
+        for entry in &catalog.entries {
+            if entry
+                .dependencies
+                .iter()
+                .any(|id| unavailable.contains(id.as_str()))
+            {
+                unavailable.insert(&entry.id);
+            }
+        }
+        if unavailable.len() == before {
+            break;
+        }
+    }
+    catalog
+        .entries
+        .iter()
+        .filter(|entry| !unavailable.contains(entry.id.as_str()))
+        .cloned()
+        .collect()
+}
+
 pub fn entries() -> Vec<StoreEntry> {
-    state().with(|state| {
-        state
-            .verified
-            .as_ref()
-            .unwrap_or_else(|| offline())
-            .entries
-            .clone()
-    })
+    state().with(|state| curated(state.verified.as_ref().unwrap_or_else(|| offline())))
 }
 
 pub fn entry(id: &str) -> Option<StoreEntry> {
@@ -468,7 +487,7 @@ pub async fn prepare(id: &str) -> Result<Prepared, String> {
         state().with_untracked(|s| {
             s.verified
                 .as_ref()
-                .and_then(|catalog| catalog.entries.iter().find(|entry| entry.id == id).cloned())
+                .and_then(|catalog| curated(catalog).into_iter().find(|entry| entry.id == id))
         })
     };
     let entry = verified_entry().ok_or("The extension is not in the verified Store catalog")?;
@@ -518,8 +537,8 @@ mod tests {
 
     const EVENTS: &[u8] =
         include_bytes!("../../../../../crates/navi-extensions/examples/events.nshpkg");
-    const CAFFEINE: &[u8] =
-        include_bytes!("../../../../../crates/navi-extensions/examples/caffeine.nshpkg");
+    const SUBS: &[u8] =
+        include_bytes!("../../../../../crates/navi-extensions/examples/subs.nshpkg");
 
     fn signed(payload: &[u8], key: &SigningKey) -> Vec<u8> {
         serde_json::to_vec(&json!({
@@ -538,7 +557,7 @@ mod tests {
     #[test]
     fn offline_inventory_contains_only_optional_metadata_and_matches_core_partition() {
         let catalog = offline();
-        assert_eq!(catalog.entries.len(), 8);
+        assert_eq!(catalog.entries.len(), 5);
         assert_eq!(catalog.issued_at, 0);
         let core: BTreeSet<_> = navi_extensions::examples::BUILT_INS
             .iter()
@@ -556,10 +575,15 @@ mod tests {
             catalog
                 .entries
                 .iter()
-                .find(|entry| entry.id == "caffeine")
-                .unwrap()
-                .dependencies,
-            ["events"]
+                .map(|entry| entry.id.as_str())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([
+                "asset-history",
+                "ccb",
+                "events",
+                "recorded-net-worth",
+                "subs"
+            ])
         );
         let data: Value = serde_json::from_str(OFFLINE).unwrap();
         assert!(
@@ -643,13 +667,19 @@ mod tests {
 
     #[test]
     fn dependency_plan_is_ordered_and_never_reinstalls_an_existing_dependency() {
-        let catalog = offline();
+        let mut catalog = offline().clone();
+        catalog
+            .entries
+            .iter_mut()
+            .find(|entry| entry.id == "subs")
+            .unwrap()
+            .dependencies = vec!["events".into()];
         let installed = BTreeMap::new();
         let ids =
             |items: Vec<StoreEntry>| items.into_iter().map(|entry| entry.id).collect::<Vec<_>>();
         assert_eq!(
-            ids(plan(&catalog.entries, "caffeine", &installed, true).unwrap()),
-            ["events", "caffeine"]
+            ids(plan(&catalog.entries, "subs", &installed, true).unwrap()),
+            ["events", "subs"]
         );
         let version = |id: &str| {
             catalog
@@ -662,31 +692,62 @@ mod tests {
         };
         let mut installed = BTreeMap::from([("events".into(), version("events"))]);
         assert_eq!(
-            ids(plan(&catalog.entries, "caffeine", &installed, true).unwrap()),
-            ["caffeine"]
+            ids(plan(&catalog.entries, "subs", &installed, true).unwrap()),
+            ["subs"]
         );
-        installed.insert("caffeine".into(), "1.0.0".into());
+        installed.insert("subs".into(), "1.0.0".into());
         assert_eq!(
-            ids(plan(&catalog.entries, "caffeine", &installed, true).unwrap()),
-            ["caffeine"]
+            ids(plan(&catalog.entries, "subs", &installed, true).unwrap()),
+            ["subs"]
         );
-        installed.insert("caffeine".into(), version("caffeine"));
-        assert!(plan(&catalog.entries, "caffeine", &installed, true).is_err());
-        installed.insert("caffeine".into(), "3.0.0".into());
-        assert!(plan(&catalog.entries, "caffeine", &installed, true).is_err());
+        installed.insert("subs".into(), version("subs"));
+        assert!(plan(&catalog.entries, "subs", &installed, true).is_err());
+        installed.insert("subs".into(), "3.0.0".into());
+        assert!(plan(&catalog.entries, "subs", &installed, true).is_err());
         let mut invalid = catalog.entries.clone();
         invalid
             .iter_mut()
             .find(|entry| entry.id == "events")
             .unwrap()
-            .dependencies = vec!["caffeine".into()];
-        assert!(plan(&invalid, "caffeine", &BTreeMap::new(), false).is_err());
+            .dependencies = vec!["subs".into()];
+        assert!(plan(&invalid, "subs", &BTreeMap::new(), false).is_err());
         invalid
             .iter_mut()
             .find(|entry| entry.id == "events")
             .unwrap()
             .dependencies = vec!["missing".into()];
-        assert!(plan(&invalid, "caffeine", &BTreeMap::new(), false).is_err());
+        assert!(plan(&invalid, "subs", &BTreeMap::new(), false).is_err());
+    }
+
+    #[test]
+    fn older_signed_directory_cannot_restore_retired_listings() {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let mut value = public_catalog();
+        let entries = value["entries"].as_array_mut().unwrap();
+        let mut retired = entries[0].clone();
+        retired["id"] = json!("caffeine");
+        retired["package"] = json!(filename(
+            "caffeine",
+            retired["version"].as_str().unwrap(),
+            retired["sha256"].as_str().unwrap()
+        ));
+        entries.push(retired);
+        let mut dependent = entries[0].clone();
+        dependent["id"] = json!("dependent-example");
+        dependent["package"] = json!(filename(
+            "dependent-example",
+            dependent["version"].as_str().unwrap(),
+            dependent["sha256"].as_str().unwrap()
+        ));
+        dependent["dependencies"] = json!(["caffeine"]);
+        entries.push(dependent);
+        let verified = verify_catalog(
+            &signed(&serde_json::to_vec(&value).unwrap(), &key),
+            &key.verifying_key(),
+        )
+        .unwrap();
+        assert_eq!(verified.entries.len(), 7);
+        assert_eq!(curated(&verified), offline().entries);
     }
 
     #[test]
@@ -696,26 +757,26 @@ mod tests {
             .iter()
             .find(|entry| entry.id == "events")
             .unwrap();
-        let caffeine = offline()
+        let subs = offline()
             .entries
             .iter()
-            .find(|entry| entry.id == "caffeine")
+            .find(|entry| entry.id == "subs")
             .unwrap();
         assert!(verify_package(events, EVENTS).is_ok());
-        assert!(verify_package(caffeine, CAFFEINE).is_ok());
+        assert!(verify_package(subs, SUBS).is_ok());
         let mut tampered = EVENTS.to_vec();
         tampered[0] ^= 1;
         assert!(verify_package(events, &tampered).is_err());
         assert!(verify_package(events, &EVENTS[..EVENTS.len() - 1]).is_err());
-        let mut wrong_id = caffeine.clone();
+        let mut wrong_id = subs.clone();
         wrong_id.bytes = EVENTS.len();
         wrong_id.sha256 = digest(EVENTS);
         assert!(verify_package(&wrong_id, EVENTS).is_err());
-        let mut wrong_root = caffeine.clone();
+        let mut wrong_root = subs.clone();
         wrong_root.root = events.root.clone();
-        assert!(verify_package(&wrong_root, CAFFEINE).is_err());
-        let mut wrong_dep = caffeine.clone();
-        wrong_dep.dependencies.clear();
-        assert!(verify_package(&wrong_dep, CAFFEINE).is_err());
+        assert!(verify_package(&wrong_root, SUBS).is_err());
+        let mut wrong_dep = subs.clone();
+        wrong_dep.dependencies.push("events".into());
+        assert!(verify_package(&wrong_dep, SUBS).is_err());
     }
 }

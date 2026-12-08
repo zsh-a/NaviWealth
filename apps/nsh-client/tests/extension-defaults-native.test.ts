@@ -121,12 +121,9 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     for (const id of [
       "subs",
       "events",
-      "budget-spending",
       "recorded-net-worth",
       "asset-history",
-      "caffeine",
       "ccb",
-      "supplement-tracker",
     ]) {
       expect(app.shows(`id:extension-${id}`)).toBe(false);
     }

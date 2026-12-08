@@ -19,28 +19,6 @@ fixtures. Do not edit generated installers by hand.
 
 The five valid rows total CNY 806.40 spending and CNY 12,003.12 income. With a new checking account mapped to the card, importing them increases its balance by CNY 11,196.72. Undo removes only the unchanged imported rows, not the mapping or account.
 
-## Caffeine estimate example
-
-`caffeine.nshpkg` is an installable sample, not a default enabled extension. It asks for the exact `events` → `coffee` kind, limited to today. The owner must grant this dependency pair after installing it. The Today card uses recorded coffee cups multiplied by the editable estimate (default 95 mg per cup), compared with the owner's personal limit (default 250 mg). This is an estimate, not a medical recommendation. The Settings and extension page use bounded native steppers to change those two private settings.
-
-Two recorded cups at the default estimate give 190 mg; package review does not read live events or write settings. The declared shared-kind unit is `杯` with step 1. Incompatible kinds and counts outside the estimate range are reported instead of inventing a total.
-
-## Spending and budget example
-
-`budget-spending.nshpkg` is the optional **消费与预算** feature. Its full page
-requests net CNY expense postings for the current month or last seven
-calendar days, then displays the exact host total
-and the largest ten categories with the full category count. Period taps
-retain the selection within the current mount, while every opening requests
-fresh ledger data.
-Refunds retain their signed values; currency strings never pass through a
-floating-point conversion. The extension is also a selectable Review provider.
-
-After granting `propose-records` for the declared `budget` kind, the owner sets a proposed amount with a native
-stepper and taps 预览月预算草稿. The host prepares an ordinary budget draft;
-this transient proposed amount is not the current ledger budget. The business change
-still depends on explicit confirmation. The actual mixed-app flow tests exercise period changes, confirmation and Undo.
-
 ## Portfolio example
 
 `asset-overview.nshpkg` is the built-in **资产概览** feature, separately granted
@@ -154,9 +132,9 @@ model while rendering the overview.
 
 ## Native controls and state
 
-Settings and full-page components own their controls and local signals. The
-caffeine extension's steppers read the current `limitMg` and `mgPerCup` from
-reactive `NativePages.data`. An explicit current owner action calls
+Settings and full-page components own their controls and local signals.
+Controls read their current private settings from reactive module data.
+An explicit current owner action calls
 `NativePages.setPreference(extension, scope, key, value, expected)` with the
 exact previous stored value (null only for an absent key). The host checks
 scope, permissions, staleness and storage bounds, then commits the private key
