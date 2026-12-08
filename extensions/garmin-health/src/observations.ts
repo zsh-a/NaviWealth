@@ -1,7 +1,7 @@
 import { shiftDay } from "naviwealth-sdk/dates";
 import type { NaviExtension } from "naviwealth-sdk/types";
 
-export type Day = Readonly<NaviExtension.GarminDayInput>;
+export type Day = Readonly<NaviExtension.WearableDayInput>;
 export type Range = { from: string; to: string };
 
 export const METRICS = [

@@ -81,8 +81,7 @@ fn deleting_a_weight_can_be_undone() -> Result<(), String> {
 fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String> {
     use nsh_core::{ApproxTextEngine, Points, Size, TextEngine};
     let dir = tempfile::tempdir().unwrap();
-    let (app, _) = start_in(Some(dir.path()), Vec::new(), Some(garmin_cn()));
-    drop(app);
+    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     for back in 0..45 {
         db.execute(
@@ -123,14 +122,11 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     assert!(caption.bounds.size.height.0 > 0.0);
 
     // Recorded sleep and expenditure cannot shrink the body summary.
-    app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Garmin, /")?;
-    app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
+    open_garmin_credentials(&mut app)?;
+    app.type_ready("text:粘贴 Garmin 密钥", "GCDC-test-key")?;
     app.press_ready("Connect")?;
-    app.wait_for("text:Connected · garmin.cn")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("text:Connections")?;
-    app.press_ready("label:Back")?;
+    app.wait_for("text:Connected")?;
+    close_garmin_credentials(&mut app)?;
     app.wait_for("text:7时32分")?;
     let nodes = app.screen().layout_nodes();
     let content = nodes
@@ -296,8 +292,7 @@ fn longest_weight_never_squeezes_health_summary_at_narrow_width_or_large_text() 
 {
     use nsh_core::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
-    let (app, _) = start_in(Some(dir.path()), Vec::new(), Some(garmin_cn()));
-    drop(app);
+    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute(
         "INSERT INTO weights (day,kg,logged_at_ms) VALUES (?1,400,0)",
@@ -306,14 +301,11 @@ fn longest_weight_never_squeezes_health_summary_at_narrow_width_or_large_text() 
     .unwrap();
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(garmin_cn()));
-    app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Garmin, /")?;
-    app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
+    open_garmin_credentials(&mut app)?;
+    app.type_ready("text:粘贴 Garmin 密钥", "GCDC-test-key")?;
     app.press_ready("Connect")?;
-    app.wait_for("text:Connected · garmin.cn")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("text:Connections")?;
-    app.press_ready("label:Back")?;
+    app.wait_for("text:Connected")?;
+    close_garmin_credentials(&mut app)?;
     app.wait_for("text:7时32分")?;
     for scale in [1.0, 1.3, 1.8] {
         app.set_viewport(Size::new(Points(320.0), Points(1000.0)))?;

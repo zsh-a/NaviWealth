@@ -979,23 +979,37 @@ revision alone may return the optional canonical `source` identity and
 receives the larger bundled import limits. External packages such as CCB
 omit canonical source and remain confined to their package namespace.
 
-### Garmin health and sync
+### External integrations
 
-Declare `read-health-series` with `inputs.health` selecting `garmin` and
-a bounded number of days. `health` returns measured values only, including
-sleep, HRV status, body battery, activity and energy breakdown. The
-`garmin-status` query uses the same exact date window and reports connection,
-coverage and sync status without network transport. The optional
-`manage-garmin` grant separately enables explicit owner commands:
+Declare `integration` in the manifest with exact HTTPS `origins`, a `credential`
+label/placeholder/hint, `foreground`, explicit `tasks`, and
+`health_observations`. Request `run-integration`; health observation publishers
+also request `write-health-observations`. Both grants default off. The native
+credential task keeps the secret in device-local storage and injects it only
+into an allowed request's authorization header. A package can return a
+short-lived bearer token in transient handler memory, never in durable state.
 
-- `sync-garmin` with `from` and `to` within the granted range (at most 31 days).
-- `backfill-garmin` with `days: 90` or `365` within the declared history grant, from a full page or Settings.
-- `stop-garmin-sync` to stop active synchronization from a full page or Settings.
-- `open-garmin-settings` to open the native credential task.
+Export `integrationTask(input)`. The host calls `connect` for a candidate
+credential, `foreground` on first authorization/foreground, and the declared
+explicit task IDs on owner action. The handler implements protocol and policy:
 
-Use the semantic `garmin-day` entry point with `day: day` route parameter
-to render exact dated records. Native credential storage and transport never
-enter the module. See [Garmin health](garmin-health/src/page.tsx).
+- `NativePages.integrationFetch(input.ticket, request)` returns checked
+  bounded response status and text; only declared HTTPS origins, GET/POST,
+  no redirects and bounded single-flight per-ticket requests.
+- `NativePages.integrationPublish(input.ticket, patch)` publishes bounded
+  object state/progress and optional typed measured observations with a
+  completed date range. The host checks the current lease and write grant and
+  commits source-tagged observations atomically. Never store credentials or
+  bearer tokens in `state`.
+- Return `{ok: true}` on completion or `{ok: false, message: ...}` on a handled
+  failure. Cancellation, grant changes and background invalidate the ticket.
+
+A visual component uses `integration-status`, `open-integration-credentials`,
+`run-integration` (declared task and small JSON object input) and
+`stop-integration`. Health observations are read through the existing scoped
+health query; historical record labels remain stable. Garmin Health is the
+working service example: see [service.ts](garmin-health/src/service.ts) and
+[protocol.ts](garmin-health/src/protocol.ts).
 
 ## Local authoring and preview
 

@@ -289,7 +289,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         (today().plus_days(-1).to_string(), 9999),
     ] {
         db.execute(
-            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
             rusqlite::params![date, json!({"day":date,"steps":steps}).to_string()],
         )
         .unwrap();
@@ -383,7 +383,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     assert_eq!(grant_rows("assistant-tools"), 0);
     assert_eq!(repository::transactions(&db).unwrap().len(), 3);
     assert_eq!(
-        db.query_row("SELECT count(*) FROM garmin_days", [], |r| r
+        db.query_row("SELECT count(*) FROM wearable_days", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
         2

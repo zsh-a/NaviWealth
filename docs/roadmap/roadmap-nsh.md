@@ -1198,6 +1198,12 @@ SDK and app version.
    large-export device latency and real Android file picking remain gates.
    Exact-interval health queries and separate Garmin data/status revisions
    remove unrelated snapshot work; physical-device latency remains unmeasured.
+   The Settings index is driven by declared enabled extension slots; the
+   selected health provider owns synchronization and native credential access.
+   Garmin's protocol and sync policy now run in its TypeScript integration
+   handler; generic transport, task leases, credentials and source-tagged
+   observation writes live in the host. Schema 61 preserves prior observations.
+   Disable, uninstall and grant withdrawal pause transport and retain records.
 4. **Private data, events and composition.** Extend the unified registry to
    additional General events/import consumers and general structured shared
    records when needed. Evaluate physical-index storage only if device

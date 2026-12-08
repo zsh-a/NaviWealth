@@ -15,7 +15,7 @@ smallest authoritative context.
 |---|---|---|
 | NSH client | `apps/nsh-client/` | Rust, NSH |
 | Finance (ledger, holdings, catalog) | `crates/navi-finance/` | Rust |
-| Health (meals, nutrition, Garmin) | `crates/navi-health/` | Rust |
+| Health (meals, nutrition, wearable observations) | `crates/navi-health/` | Rust |
 | Neutral SQLite infrastructure | `crates/navi-storage/` | Rust |
 | Assistant and recognition runtime | `crates/navi-assistant/` | Rust, pi-rust |
 | App extensions (manifest, typed capabilities) | `crates/navi-extensions/` | Rust |
@@ -43,7 +43,7 @@ tests/      headless meal, weight, Garmin, review and backup flows
 
 - Domain truth lives in Rust crates. `navi-finance` owns the ledger, holdings
   and catalog repositories; `navi-health` owns meal/favorite models and
-  repositories, nutrition, weight/review calculations and Garmin parsing.
+  repositories, nutrition, weight/review calculations and source-tagged wearable observations.
   `navi-storage` supplies neutral SQLite migrations, snapshots and atomic
   table replacement. The client owns UI, device adapters, the clock, encrypted
   backup orchestration and cross-domain capture/scale transactions.
@@ -153,8 +153,8 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
 ## Testing Rules
 
 - Crates express contracts as tests: property tests for ledger invariants,
-  corpus fixtures for statement parsers, fixtures for catalog and Garmin
-  parsing.
+  corpus fixtures for statement parsers, fixtures for catalog and wearable data. Garmin protocol fixtures live in the
+  TypeScript extension.
 - NSH client has headless flows (`nsh-testing`) for capture, review, backup
   and restore; restore must be atomic and reject malformed backups without
   touching current data.

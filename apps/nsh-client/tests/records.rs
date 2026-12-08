@@ -85,7 +85,7 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     .unwrap();
     for (day, steps, sleep) in [(d1, 9200, 27000), (d2, 6500, 25200)] {
         db.execute(
-            "INSERT INTO garmin_days (day, body, fetched_at_ms) VALUES (?1, ?2, 0)",
+            "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1, ?2, 0)",
             rusqlite::params![
                 day.to_string(),
                 json!({"day": day.to_string(), "steps": steps, "sleep_seconds": sleep}).to_string()
@@ -288,7 +288,7 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
     db.execute("INSERT INTO weights VALUES(?1,70.0,1)", [day.to_string()])
         .unwrap();
     db.execute(
-        "INSERT INTO garmin_days VALUES(?1,?2,1)",
+        "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,1)",
         rusqlite::params![
             day.to_string(),
             json!({"day":day.to_string(),"sleep_seconds":25200}).to_string()

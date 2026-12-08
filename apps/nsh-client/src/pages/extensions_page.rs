@@ -150,10 +150,10 @@ mod enabled {
             ),
             Permission::ReadHealth => copy("Read health summary", "读取健康摘要"),
             Permission::ReadHealthSeries => copy("Read recent health series", "读取近期健康序列"),
-            Permission::ManageGarmin => copy(
-                "Manage Garmin connection and sync",
-                "管理 Garmin 连接与同步",
-            ),
+            Permission::RunIntegration => copy("Run external integration", "运行外部集成"),
+            Permission::WriteHealthObservations => {
+                copy("Save source health observations", "保存来源健康观测")
+            }
             Permission::ReadHealthRecords => {
                 copy("Read selected health record", "读取当前健康记录")
             }
@@ -364,13 +364,29 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
-        if p == Permission::ManageGarmin {
+        if p == Permission::RunIntegration {
+            let origins = manifest
+                .integration
+                .as_ref()
+                .map(|s| s.origins.join(" · "))
+                .unwrap_or_default();
+            return format!(
+                "{}\n{}\n{}",
+                permission_label(p),
+                copy(
+                    "Authorize requests to the listed origins and foreground tasks if declared. The host keeps the key private.",
+                    "授权访问以下服务；若声明前台任务则自动运行。密钥由宿主保管。"
+                ),
+                origins
+            );
+        }
+        if p == Permission::WriteHealthObservations {
             return format!(
                 "{}\n{}",
                 permission_label(p),
                 copy(
-                    "Open native Garmin connection settings, request synchronization in the declared health window or stop active sync. No access to the API key.",
-                    "打开原生 Garmin 连接设置、在已声明的健康日期范围内请求同步或停止当前同步。不读取 API 密钥。"
+                    "Save bounded dated observations under this package's own source. Existing records from other providers are not changed.",
+                    "仅在本扩展来源下保存限定日期的观测，不修改其他来源的记录。"
                 )
             );
         }
@@ -2450,6 +2466,7 @@ mod enabled {
                     let page_id = open_id.clone();
                     Btn::primary().label(||copy("Open extension page","打开扩展页面").into()).on_press(move || if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); })
                 })))))
+            .children(manifest.slots.contains(&Slot::Settings).then(|| use_context::<crate::native_slots::NativeSlots>().and_then(|slots| slots.settings).map(|slot| slot.element().into_element())).flatten())
             .children((manifest.page_tab.is_some() || manifest.entry_points.iter().any(|entry| extensions::providers::selectable_entry(entry.kind).is_some())).then(|| {
                 detail_kit::group(copy("Default provider", "默认提供者"), view().gap_2()
                     .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
@@ -2494,7 +2511,6 @@ mod enabled {
                 view().children((!rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), rows)))
             }))
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into())]))
-            .children(manifest.slots.contains(&Slot::Settings).then(|| use_context::<crate::native_slots::NativeSlots>().and_then(|slots| slots.settings).map(|slot| slot.element().into_element())).flatten())
             .child(dynamic(move || version_history(version_id.clone(), ui)))
             .child(dynamic(move || {
                 let audits = extensions::recent(&audits_id).into_iter().map(|(ms,event)| (

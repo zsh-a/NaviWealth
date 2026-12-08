@@ -52,6 +52,7 @@ export function nativeExports(manifest) {
   if (manifest.tools?.length) exports.push("assistantTool");
   if (manifest.subscriptions?.length) exports.push("onForegroundEvent");
   if (manifest.services?.length) exports.push("callService");
+  if (manifest.integration) exports.push("integrationTask");
   return exports;
 }
 
@@ -87,20 +88,31 @@ export function buildNativeExtension(directory) {
 
 /** Inspect only bytes verified by the standard NSH package trust implementation. */
 export function inspectPackage(bytes, root) {
+  return inspectSigned(bytes, root, "inspect");
+}
+
+function inspectSigned(bytes, root, command) {
   return withScratch(work => {
     const file = join(work, "module.nshpkg");
     const publicKey = join(work, "root.pub");
     writeFileSync(file, bytes);
     writeFileSync(publicKey, root);
-    return JSON.parse(packageCommand("inspect", file, publicKey));
+    return JSON.parse(packageCommand(command, file, publicKey));
   });
 }
 
 /** Compare signed content, retaining unchanged installer and root verbatim. */
 export function checkPackage(expected, bytes, root, label, check, immutableRevision = true) {
   if (bytes && root) {
-    const actual = inspectPackage(bytes, root);
-    if (isDeepStrictEqual(actual, expected)) return true;
+    // A prior revision may contain retired capability declarations. Inspect
+    // its authenticated identity/contents for version immutability without
+    // granting runtime compatibility. Unchanged packages still require the
+    // full current host contract.
+    const actual = inspectSigned(bytes, root, "inspect-revision");
+    if (isDeepStrictEqual(actual, expected)) {
+      inspectPackage(bytes, root);
+      return true;
+    }
     // Signing time and ephemeral keys are not build inputs. A changed released
     // revision, however, must have a new version before it can be signed again.
     if (!check && immutableRevision && actual.manifest.version === expected.manifest.version) {

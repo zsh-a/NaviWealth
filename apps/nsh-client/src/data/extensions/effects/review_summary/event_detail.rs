@@ -457,42 +457,42 @@ mod tests {
         snapshot.health.as_mut().unwrap().garmin = vec![
             (
                 from,
-                navi_health::garmin::GarminDay {
+                navi_health::wearable::WearableDay {
                     sleep_seconds: Some(21_600),
                     ..Default::default()
                 },
             ),
             (
                 from.plus_days(1),
-                navi_health::garmin::GarminDay {
+                navi_health::wearable::WearableDay {
                     sleep_seconds: Some(25_200),
                     ..Default::default()
                 },
             ),
             (
                 from.plus_days(2),
-                navi_health::garmin::GarminDay {
+                navi_health::wearable::WearableDay {
                     sleep_seconds: Some(28_800),
                     ..Default::default()
                 },
             ),
             (
                 from.plus_days(3),
-                navi_health::garmin::GarminDay {
+                navi_health::wearable::WearableDay {
                     sleep_seconds: Some(32_400),
                     ..Default::default()
                 },
             ),
             (
                 from.plus_days(4),
-                navi_health::garmin::GarminDay {
+                navi_health::wearable::WearableDay {
                     sleep_seconds: Some(0),
                     ..Default::default()
                 },
             ),
             (
                 to.plus_days(1),
-                navi_health::garmin::GarminDay {
+                navi_health::wearable::WearableDay {
                     sleep_seconds: Some(36_000),
                     ..Default::default()
                 },

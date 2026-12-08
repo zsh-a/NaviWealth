@@ -128,7 +128,7 @@ Updated 2026-11-28.
   the selected Records provider's exact-day workflow when available.
   New entry, statement import and native saved-record actions use their existing
   host workflows. A saved Garmin day opens the optional Garmin feature when
-  ready, otherwise a read-only receipt. Explicit sync uses the native adapter.
+  ready, otherwise a read-only receipt. Explicit sync uses the extension-owned integration task.
 - Today keeps one layout from health-only to finance: the summary card shows
   intake now and spending beside it once the ledger exists.
 - No hidden gestures: every action is a visible control, nothing depends on
@@ -138,12 +138,15 @@ Updated 2026-11-28.
   only through an explicit, validated Save, so a partly typed address or key
   never becomes active (2026-12-05).
 - Settings (reorganized 2026-12-05) open as a page that leads with status: one
-  summary of the model, Garmin, the last backup and running extensions, then
+  summary of the model, the last backup and running extensions, then
   needs-attention items that open the fix directly. Groups follow: You (body
-  profile, goals, budget), Connections (AI model, web search, Garmin, scale,
-  WebDAV backup and a Data flow page stating what each connection sends or
-  receives and when), AI and extensions (asking before sending, saved
-  memories, extensions) and General (appearance, updates, about). The daily
+  profile, goals, budget), Connections (AI model, web search, scale), Data
+  and privacy (backup, data flows), AI and extensions (asking before sending,
+  saved memories, extensions), and General (appearance, updates, about).
+  The Extension settings group lists enabled, ready packages declaring the
+  Settings slot; selecting one opens its own settings and permissions. It is
+  absent when no package contributes settings. Optional integrations, including
+  Garmin, have no fixed native row. The daily
   intake goal and the monthly budget can also be changed where they are read:
   Today's goal line and Review's budget line.
 - Assets leads with net worth, compact totals, an optional segmented asset
@@ -649,16 +652,18 @@ The full target is:
 - Garmin daily data through Garmin's official Personal API (self-serve key,
   read-only, own data only): sleep duration and score, HRV with its status,
   resting heart rate, Body Battery high, steps, average stress and total,
-  active and resting energy expenditure. Foreground sync runs at most once
-  every 30 minutes and merges incoming fields without erasing kept history.
-  Longer gaps and historical lookups split into bounded 30-day chunks through a
-  single-flight foreground queue with rate-limit backoff and device-local
-  closed-range coverage tracking. The optional Garmin dashboard and dated detail expose explicit sync,
-  90-day / 1-year backfill and Stop. Reading or changing periods never
-  starts network transport. The credential task remains native. Imported days stay
-  visible in Records and Review even after disconnecting Garmin. Review
-  averages use days with a total. The key's region (garmin.com or garmin.cn)
-  is found by trying both.
+  active and resting energy expenditure. Garmin Health owns API requests,
+  region discovery, response parsing, date windows, backfill and retry policy
+  in TypeScript. The generic integration host grants declared HTTPS origins,
+  keeps credentials private and commits checked source-tagged health observations.
+  Foreground sync runs at most once every 30 minutes; longer gaps split into
+  bounded 30-day chunks, with rate-limit backoff and device-local coverage.
+  The dashboard and dated detail offer explicit sync, 90-day / 1-year backfill
+  and Stop. Reading or changing periods never starts network transport.
+  Independent run-integration and write-health-observations grants are required
+  for automatic observation collection; disable, uninstall or withdrawal
+  stops transport and discards late results. Imported days remain visible in
+  Records and Review, including after disconnecting or uninstalling the source.
   The reverse-engineered Garmin Connect client (password + MFA) is not
   ported. Garmin weight is not imported yet (no scale data to verify).
 

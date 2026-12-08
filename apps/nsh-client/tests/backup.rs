@@ -70,7 +70,7 @@ fn backed_up(dav: &Dav) -> Result<Vec<u8>, String> {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO garmin_days VALUES (?1, ?2, 42)",
+        "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1, ?2, 42)",
         [
             today().to_string(),
             json!({"day":today().to_string(),"steps":12345}).to_string(),
@@ -289,7 +289,7 @@ fn encrypted_backup_creates_the_folder_and_restores_on_a_fresh_install() -> Resu
         .unwrap();
     assert_eq!(note, "Lighter dinners.");
     let body: String = db
-        .query_row("SELECT body FROM garmin_days", [], |r| r.get(0))
+        .query_row("SELECT body FROM wearable_days", [], |r| r.get(0))
         .unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap()["steps"],

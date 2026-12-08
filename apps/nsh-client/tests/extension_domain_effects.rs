@@ -266,13 +266,13 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
         rusqlite::params![day.to_string(), 70.5, now],
     )
     .unwrap();
-    let garmin = navi_health::garmin::GarminDay {
+    let garmin = navi_health::wearable::WearableDay {
         day: day.to_string(),
         steps: Some(4321),
         ..Default::default()
     };
     db.execute(
-        "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,?3)",
+        "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,?3)",
         rusqlite::params![
             day.to_string(),
             serde_json::to_string(&garmin).unwrap(),
@@ -486,13 +486,13 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     )
     .unwrap();
     for (d, steps) in [(1, 4321), (3, 6789)] {
-        let value = navi_health::garmin::GarminDay {
+        let value = navi_health::wearable::WearableDay {
             day: date(d).to_string(),
             steps: Some(steps),
             ..Default::default()
         };
         db.execute(
-            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,?3)",
+            "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,?3)",
             rusqlite::params![value.day, serde_json::to_string(&value).unwrap(), ms],
         )
         .unwrap();

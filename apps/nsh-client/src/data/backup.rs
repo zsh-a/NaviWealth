@@ -14,7 +14,7 @@ use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    body_metrics, clock, db, favorites, finance, garmin, meals, notes, photos,
+    body_metrics, clock, db, favorites, finance, meals, notes, photos, wearable,
     webdav::{DavError, Folder},
     weights,
 };
@@ -500,8 +500,9 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
     notes::load();
     weights::load();
     body_metrics::load();
-    garmin::load();
-    garmin::clear_coverage();
+    wearable::load();
+    #[cfg(feature = "extensions")]
+    super::extensions::integrations::clear_after_restore();
     finance::load().map_err(|_| Failure::Storage)?;
     super::statement_import::load().map_err(|_| Failure::Storage)?;
     super::catalog::load().map_err(|_| Failure::Storage)?;

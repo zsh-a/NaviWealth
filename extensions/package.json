@@ -10,7 +10,7 @@
     "build": "node ../tool/build-extensions.mjs",
     "dev": "node ../tool/extension-dev.mjs",
     "build:check": "node ../tool/build-extensions.mjs --check",
-    "test:tooling": "node --test ../tool/tests/build-extensions.test.mjs ../tool/tests/build-extension-store.test.mjs ../tool/tests/query-queue.test.mjs ../tool/tests/extension-dev.test.mjs",
+    "test:tooling": "node --test ../tool/tests/build-extensions.test.mjs ../tool/tests/build-extension-store.test.mjs ../tool/tests/query-queue.test.mjs ../tool/tests/extension-dev.test.mjs garmin-health/tests/protocol.test.mjs",
     "test": "npm run build:check && cargo test --manifest-path ../crates/navi-extensions/Cargo.toml --locked generated_installers_match_the_package_contract"
   },
   "devDependencies": {

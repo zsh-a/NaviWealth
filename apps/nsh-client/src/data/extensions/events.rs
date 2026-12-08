@@ -902,12 +902,9 @@ pub fn headache_sleep_observation(from: Day, to: Day) -> Option<SleepObservation
         })
         .map(|event| event.day)
         .collect();
-    let sleep = (0..=to.days_since(from)).filter_map(|offset| {
-        let day = from.plus_days(offset);
-        crate::data::garmin::on(day)?
-            .sleep_seconds
-            .map(|seconds| (day, seconds))
-    });
+    let sleep = crate::data::wearable::between(from, to)
+        .into_iter()
+        .filter_map(|(day, row)| row.sleep_seconds.map(|seconds| (day, seconds)));
     compare_sleep(&headache_days, sleep)
 }
 

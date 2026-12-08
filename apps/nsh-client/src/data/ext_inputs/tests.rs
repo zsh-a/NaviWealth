@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::{body_metrics, db, garmin, meals, scale, weights};
+use crate::data::{body_metrics, db, meals, scale, wearable, weights};
 use navi_extensions::Scope;
 use navi_health::{
     bodycomp::{self, Sex},
@@ -100,12 +100,12 @@ fn HealthProjectionProbe() -> impl IntoElement {
         ] {
             let mut body = body;
             body["day"] = day.to_string().into();
-            c.execute("INSERT INTO garmin_days VALUES(?1,?2,1)", params![day.to_string(),body.to_string()]).unwrap();
+            c.execute("INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,1)", params![day.to_string(),body.to_string()]).unwrap();
         }
     }).unwrap();
     weights::load();
     body_metrics::load();
-    garmin::load();
+    wearable::load();
     assert!(db::with(|c| scale::validate_saved(c).is_ok()).unwrap());
 
     let card = navi_finance::account::Account::parse("资产:Private account").unwrap();
@@ -284,7 +284,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
 
     // Selected Garmin details are local retained observations even while
     // disconnected. They use the exact same canonical day projection.
-    assert!(!garmin::connected());
+    assert!(!wearable::connected());
     let input = build(
         &manifest,
         grants,

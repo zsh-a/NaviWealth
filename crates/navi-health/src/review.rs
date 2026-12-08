@@ -2,7 +2,7 @@
 //! averaged over the days that have them. A day without records is
 //! unknown: it is left out of averages, never counted as zero.
 
-use crate::garmin::GarminDay;
+use crate::wearable::WearableDay;
 
 use super::{
     meal::{Day, DaySummary},
@@ -133,14 +133,14 @@ pub struct Recovery {
     pub days: usize,
 }
 
-pub fn recovery(days: &[GarminDay]) -> Recovery {
+pub fn recovery(days: &[WearableDay]) -> Recovery {
     fn average(values: impl Iterator<Item = Option<f64>>) -> Option<f64> {
         let present: Vec<f64> = values.flatten().collect();
         (!present.is_empty()).then(|| present.iter().sum::<f64>() / present.len() as f64)
     }
     let (burned_sum, burned_days) = days
         .iter()
-        .filter_map(GarminDay::total_burned_kcal)
+        .filter_map(WearableDay::total_burned_kcal)
         .fold((0.0, 0), |(sum, count), kcal| {
             (sum + f64::from(kcal), count + 1)
         });
@@ -272,10 +272,10 @@ mod tests {
 
     #[test]
     fn garmin_uses_what_was_measured() {
-        let g = |sleep: Option<u32>, hr: Option<u16>| GarminDay {
+        let g = |sleep: Option<u32>, hr: Option<u16>| WearableDay {
             sleep_seconds: sleep,
             resting_hr: hr,
-            ..GarminDay::default()
+            ..WearableDay::default()
         };
         let week = recovery(&[
             g(Some(27000), Some(44)),
@@ -293,20 +293,20 @@ mod tests {
     #[test]
     fn garmin_energy_averages_only_complete_totals() {
         let period = recovery(&[
-            GarminDay {
+            WearableDay {
                 burned_kcal: Some(2400),
-                ..GarminDay::default()
+                ..WearableDay::default()
             },
-            GarminDay {
+            WearableDay {
                 active_burned_kcal: Some(450),
                 resting_burned_kcal: Some(1650),
-                ..GarminDay::default()
+                ..WearableDay::default()
             },
-            GarminDay {
+            WearableDay {
                 active_burned_kcal: Some(300),
-                ..GarminDay::default()
+                ..WearableDay::default()
             },
-            GarminDay::default(),
+            WearableDay::default(),
         ]);
         assert_eq!(period.burned_kcal, Some(2250.0));
         assert_eq!(period.burned_days, 2);

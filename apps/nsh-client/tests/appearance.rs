@@ -108,9 +108,7 @@ fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
     app.wait_for("text:Not set up")?;
     app.press_ready("label:Back")?;
     app.scroll("text:Web search (Brave)", nsh_core::geometry::Points(400.0))?;
-    app.press_ready("label:Adjust Garmin")?;
-    app.wait_for("label:Personal API key")?;
-    app.press_ready("label:Back")?;
+    assert!(!app.shows("label:Adjust Garmin"));
     app.wait_for("text:Smart scale")?;
     app.press_ready("label:Adjust Smart scale")?;
     app.wait_for("text:Measurement details")?;

@@ -87,7 +87,7 @@ function TodayContribution(props: NativePageProps) {
   const clock = useDay();
   const range = () => authorizedRange(clock.day(), clock.day(), clock.day());
   const resource = useHealth(props, range);
-  const status = useGarminStatus(props, range);
+  const status = useGarminStatus(props);
   const actions = useGarminActions(props);
   const row = () => resource.data()?.series.garmin?.[0];
   return (
@@ -107,7 +107,14 @@ function TodayContribution(props: NativePageProps) {
         <If when={resource.data() && !row()}>
           <Note>今日尚无测量。</Note>
         </If>
-        <Connection owner={props} actions={actions} status={status} range={range()} compact />
+        <Connection
+          owner={props}
+          actions={actions}
+          status={status}
+          today={clock.day()}
+          range={range()}
+          compact
+        />
         <ActionRow
           id="garmin-dashboard"
           label="健康趋势"
@@ -128,7 +135,7 @@ function ReviewContribution(props: NativePageProps) {
       ? authorizedRange(clock.day(), props.scope.from, props.scope.to)
       : null;
   const resource = useHealth(props, range);
-  const status = useGarminStatus(props, range);
+  const status = useGarminStatus(props);
   const actions = useGarminActions(props);
   const rows = () => resource.data()?.series.garmin ?? [];
   const readings = computed(() =>
@@ -171,7 +178,13 @@ function ReviewContribution(props: NativePageProps) {
             </View>
           </If>
         </If>
-        <Connection owner={props} actions={actions} status={status} range={range()} />
+        <Connection
+          owner={props}
+          actions={actions}
+          status={status}
+          today={clock.day()}
+          range={range()}
+        />
         <ResourceState resource={resource} />
         {actions.error() && <Note error>{actions.error()}</Note>}
       </View>
@@ -182,12 +195,19 @@ function ReviewContribution(props: NativePageProps) {
 function SettingsContribution(props: NativePageProps) {
   const clock = useDay();
   const range = () => authorizedRange(clock.day(), clock.day(), clock.day());
-  const status = useGarminStatus(props, range);
+  const status = useGarminStatus(props);
   const actions = useGarminActions(props);
   return (
     <Section title="Garmin 健康">
       <If when={canRead(props)} else={<PermissionNotice />}>
-        <Connection owner={props} actions={actions} status={status} range={range()} backfill />
+        <Connection
+          owner={props}
+          actions={actions}
+          status={status}
+          today={clock.day()}
+          range={range()}
+          backfill
+        />
         <ActionRow
           id="garmin-settings-dashboard"
           label="健康趋势"
@@ -205,7 +225,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
   const selected = signal(props.initialDay);
   const range = () => authorizedRange(clock.day(), selected(), selected());
   const resource = useHealth(props, range);
-  const status = useGarminStatus(props, range);
+  const status = useGarminStatus(props);
   const actions = useGarminActions(props);
   const previous = () => !!clock.day() && selected() > shiftDay(clock.day(), -365);
   const next = () => !!clock.day() && selected() < clock.day();
@@ -311,7 +331,13 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
         </If>
         <ResourceState resource={resource} />
         <Section title="同步">
-          <Connection owner={props} actions={actions} status={status} range={range()} />
+          <Connection
+            owner={props}
+            actions={actions}
+            status={status}
+            today={clock.day()}
+            range={range()}
+          />
         </Section>
       </If>
       {(actions.error() || clock.error()) && <Note error>{actions.error() ?? clock.error()}</Note>}
@@ -348,7 +374,7 @@ function Dashboard(props: NativePageProps) {
     return authorizedRange(today, shiftDay(end, 1 - Number(period())), end);
   });
   const resource = useHealth(props, range, true);
-  const status = useGarminStatus(props, range);
+  const status = useGarminStatus(props);
   const actions = useGarminActions(props);
   const current = resource.display;
   const rows = () => current()?.series.garmin ?? [];
@@ -481,7 +507,14 @@ function Dashboard(props: NativePageProps) {
         </Section>
         <Hairline />
         <Section title="数据同步">
-          <Connection owner={props} actions={actions} status={status} range={range()} backfill />
+          <Connection
+            owner={props}
+            actions={actions}
+            status={status}
+            today={clock.day()}
+            range={range()}
+            backfill
+          />
         </Section>
       </If>
       {(actions.error() || clock.error()) && <Note error>{actions.error() ?? clock.error()}</Note>}
@@ -548,3 +581,5 @@ export function Contribution(props: NativePageProps) {
       return null;
   }
 }
+
+export { integrationTask } from "./service";

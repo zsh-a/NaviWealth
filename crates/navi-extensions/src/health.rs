@@ -110,7 +110,7 @@ pub struct BodyDay {
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GarminDayInput {
+pub struct WearableDayInput {
     pub day: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleep_seconds: Option<u32>,
@@ -135,33 +135,7 @@ pub struct GarminDayInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resting_burned_kcal: Option<u32>,
 }
-/// Coverage refers to completed native fetches, not merely presence of a saved day.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GarminStatus {
-    pub connected: bool,
-    #[serde(deserialize_with = "crate::io::required_nullable")]
-    pub last_sync_day: Option<String>,
-    pub state: crate::ReviewGarminSync,
-    pub covered: bool,
-}
-
-#[cfg(test)]
-impl GarminStatus {
-    pub(crate) fn check(&self, today: &str) -> Result<(), String> {
-        let today = day(today).ok_or("invalid Garmin status reference day")?;
-        if self
-            .last_sync_day
-            .as_ref()
-            .is_some_and(|last| day(last).is_none_or(|last| last > today))
-        {
-            return Err("invalid Garmin last sync day".into());
-        }
-        self.state.check()
-    }
-}
-
-impl GarminDayInput {
+impl WearableDayInput {
     pub fn measured(&self) -> bool {
         self.sleep_seconds.is_some()
             || self.sleep_score.is_some()
@@ -231,7 +205,7 @@ impl DayRow for BodyDay {
             && finite(self.water_percent, 25.0, 80.0)
     }
 }
-impl DayRow for GarminDayInput {
+impl DayRow for WearableDayInput {
     fn day(&self) -> &str {
         &self.day
     }
@@ -250,7 +224,7 @@ pub struct HealthInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Vec<BodyDay>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub garmin: Option<Vec<GarminDayInput>>,
+    pub garmin: Option<Vec<WearableDayInput>>,
 }
 fn rows_valid<T: DayRow>(rows: &Option<Vec<T>>) -> bool {
     rows.as_ref().is_none_or(|rows| {
@@ -381,7 +355,7 @@ pub enum RecordInput {
         composition: Option<BodyDay>,
     },
     Garmin {
-        summary: GarminDayInput,
+        summary: WearableDayInput,
     },
     Event {
         id: String,

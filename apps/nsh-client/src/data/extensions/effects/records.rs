@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{
-    data::{capture, clock, extensions, finance, garmin, meals, weights},
+    data::{capture, clock, extensions, finance, meals, wearable, weights},
     domain::{
         capture::Status,
         meal::{Day, Meal, MealSlot},
@@ -19,17 +19,17 @@ use crate::{
 };
 use jiff::{Timestamp, civil::Time, tz::TimeZone};
 use navi_extensions::{
-    GarminDayInput, Manifest, Page, PageRequest, PendingDraftsResult, RecordDateSpan, RecordDay,
-    RecordDaySpending, RecordDaysResult, RecordGarminStatus, RecordIndex, RecordOrigin,
-    RecordPosting, RecordRef, RecordRow, RecordSummary, RecordType, RecordsResult,
-    ReviewGarminSync, Scope,
+    Manifest, Page, PageRequest, PendingDraftsResult, RecordDateSpan, RecordDay, RecordDaySpending,
+    RecordDaysResult, RecordIndex, RecordOrigin, RecordPosting, RecordRef, RecordRow,
+    RecordSummary, RecordType, RecordWearableStatus, RecordsResult, ReviewWearableSync, Scope,
+    WearableDayInput,
 };
 use navi_finance::{
     currency::Currency,
     journal::{Source, Transaction},
     review::{self as finance_review, FlowKind},
 };
-use navi_health::garmin::GarminDay;
+use navi_health::wearable::WearableDay;
 
 #[derive(Clone, PartialEq)]
 struct DraftIndex {
@@ -59,18 +59,18 @@ pub(in crate::data::extensions) struct RecordSnapshot {
 #[derive(Clone, PartialEq)]
 struct GarminIndex {
     connected: bool,
-    coverage: garmin::ReviewCoverage,
+    coverage: wearable::ReviewCoverage,
     earliest: Option<Day>,
-    state: ReviewGarminSync,
+    state: ReviewWearableSync,
 }
 
 impl GarminIndex {
     fn current() -> Self {
         Self {
-            connected: garmin::connected(),
-            coverage: garmin::review_coverage(),
-            earliest: garmin::coverage_bounds().map(|(from, _)| from),
-            state: garmin::projected_sync_state(garmin::sync_state(), garmin::progress()),
+            connected: wearable::connected(),
+            coverage: wearable::review_coverage(),
+            earliest: wearable::coverage_bounds().map(|(from, _)| from),
+            state: wearable::projected_sync_state(wearable::sync_state(), wearable::progress()),
         }
     }
 
@@ -79,22 +79,22 @@ impl GarminIndex {
         requested: (Day, Day),
         authorized: (Day, Day),
         today: Day,
-    ) -> RecordGarminStatus {
+    ) -> RecordWearableStatus {
         let anchor = self.earliest.unwrap_or(today);
         let to = anchor.plus_days(-1).min(authorized.1);
         let from = to
             .plus_days(-89)
             .max(authorized.0)
-            .max(garmin::sync_floor(today));
+            .max(wearable::sync_floor(today));
         let earlier = (from <= to).then(|| RecordDateSpan {
             from: from.to_string(),
             to: to.to_string(),
         });
-        RecordGarminStatus {
+        RecordWearableStatus {
             connected: self.connected,
             covered: self.coverage.covers(requested.0, requested.1, today),
             sync_supported: requested.1.days_since(requested.0) < 90
-                && garmin::review_sync_supported(requested.0, requested.1, today),
+                && wearable::review_sync_supported(requested.0, requested.1, today),
             state: self.state.clone(),
             earlier,
         }
@@ -106,7 +106,7 @@ struct RecordSources {
     transactions: Option<Arc<Vec<Transaction>>>,
     meals: Option<Arc<Vec<Meal>>>,
     weights: Option<Arc<Vec<Weight>>>,
-    garmin: Option<Arc<BTreeMap<Day, GarminDay>>>,
+    garmin: Option<Arc<BTreeMap<Day, WearableDay>>>,
     events: Option<extensions::events::VisibleEvents>,
     drafts: Vec<DraftIndex>,
 }
@@ -118,7 +118,7 @@ enum NativeRecord<'a> {
     Transaction(&'a Transaction),
     Meal(&'a Meal),
     Weight(&'a Weight),
-    Garmin(Day, &'a GarminDay),
+    Garmin(Day, &'a WearableDay),
     Event(&'a extensions::EventRecord),
     Draft(&'a DraftIndex),
 }
@@ -128,7 +128,7 @@ enum SelectedRecord {
     Transaction(Transaction),
     Meal(Meal),
     Weight(Weight),
-    Garmin(Day, GarminDay),
+    Garmin(Day, WearableDay),
     Event(extensions::EventRecord),
     Draft(DraftIndex),
 }
@@ -351,7 +351,7 @@ impl NativeRecord<'_> {
             Self::Weight(row) => RecordSummary::Weight { kg: row.kg },
             Self::Garmin(day, row) => {
                 let mut summary = crate::data::ext_inputs::garmin_day(*day, (*row).clone())
-                    .unwrap_or_else(|| GarminDayInput {
+                    .unwrap_or_else(|| WearableDayInput {
                         day: day.to_string(),
                         ..Default::default()
                     });
@@ -449,7 +449,7 @@ pub(super) fn snapshot_for(
         transactions: has(RecordType::Transaction).then(finance::transactions_snapshot),
         meals: has(RecordType::Meal).then(meals::snapshot),
         weights: has(RecordType::Weight).then(weights::snapshot),
-        garmin: has(RecordType::Garmin).then(garmin::snapshot),
+        garmin: has(RecordType::Garmin).then(wearable::snapshot),
         events: has(RecordType::Event).then(extensions::events::visible_snapshot),
         drafts: if has(RecordType::Draft) {
             capture::project(|drafts| {
@@ -991,7 +991,7 @@ mod tests {
     }
 
     fn garmin_day(day: Day, steps: u32) {
-        let body = serde_json::to_string(&GarminDay {
+        let body = serde_json::to_string(&WearableDay {
             day: day.to_string(),
             steps: Some(steps),
             ..Default::default()
@@ -999,7 +999,7 @@ mod tests {
         .unwrap();
         crate::data::db::with(|connection| {
             connection.execute(
-                "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,?3)",
+                "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,?3)",
                 rusqlite::params![day.to_string(), body, clock::now_ms()],
             )
         })
@@ -1047,7 +1047,7 @@ mod tests {
         assert!(weights::set(focus, 70.0));
         garmin_day(focus, 6000);
         garmin_day(today.plus_days(-4), 3000);
-        garmin::load();
+        wearable::load();
         draft("draft-recent", focus);
         draft("draft-old", today.plus_days(-80));
         draft("draft-outside", today.plus_days(-120));
@@ -1154,7 +1154,7 @@ mod tests {
         assert!(empty.index.unwrap().days.is_empty());
         let status = index.garmin.unwrap();
         assert!(!status.connected && !status.covered && status.sync_supported);
-        assert_eq!(status.state, ReviewGarminSync::Idle);
+        assert_eq!(status.state, ReviewWearableSync::Idle);
         assert_eq!(
             status.earlier,
             Some(RecordDateSpan {
@@ -1349,17 +1349,12 @@ mod tests {
         assert_eq!(exact.index.previous, None);
         assert_eq!(exact.index.next, None);
         assert!(scoped.detail(&old.page.items[0].record).is_err());
-        // Loading kept connection/coverage metadata is local; no sync is
-        // requested by an index query and the new status invalidates a lease.
-        Storage::set_item("secret.garmin-key.v1", "fixture-only-key").unwrap();
+        // Parked integration coverage remains available with historical data;
+        // a provider that is not installed has no live connection status.
         Storage::set_item(
-            "garmin.v1",
-            json!({"region":"china","last_sync_ms":clock::now_ms(),"energy_history_synced":true})
-                .to_string(),
-        )
-        .unwrap();
-        Storage::set_item("garmin.coverage.v1",json!({"schema":2,"spans":[{"from":today.plus_days(-20).to_string(),"to":today.plus_days(-3).to_string()}]}).to_string()).unwrap();
-        garmin::load();
+            "integration.state.garmin-health.v1",
+            json!({"state":{},"coverage":[{"from":today.plus_days(-20).to_string(),"to":today.to_string()}],"last_success_ms":clock::now_ms()}).to_string(),
+        ).unwrap();
         let refreshed = snapshot(&manifest, &Scope::Page).unwrap();
         assert!(snap != refreshed);
         let loaded = refreshed
@@ -1368,7 +1363,7 @@ mod tests {
             .index
             .garmin
             .unwrap();
-        assert!(loaded.connected && loaded.covered && loaded.sync_supported);
+        assert!(!loaded.connected && loaded.covered && loaded.sync_supported);
         assert_eq!(
             loaded.earlier,
             Some(RecordDateSpan {
@@ -1376,7 +1371,7 @@ mod tests {
                 to: today.plus_days(-21).to_string()
             })
         );
-        assert_eq!(loaded.state, ReviewGarminSync::Idle);
+        assert_eq!(loaded.state, ReviewWearableSync::Idle);
         text("Exact record index and native scope checked")
     }
 

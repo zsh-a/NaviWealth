@@ -13,6 +13,7 @@ test("native package exports follow declared capabilities", () => {
     importer:{}, statement_enricher:true,
   }), ["Page","Contribution","parseStatement","enrichStatement","readFacts","readSuggestions","onImportCommitted","assistantTool","onForegroundEvent","callService"]);
   assert.deepEqual(nativeExports({slots:["today-suggestions"]}), ["readSuggestions"]);
+  assert.deepEqual(nativeExports({slots:["settings"], integration:{}}), ["Contribution","integrationTask"]);
 });
 
 async function nativeHandler(name) {

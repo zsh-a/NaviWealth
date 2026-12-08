@@ -11,6 +11,7 @@ mod foreground;
 mod health;
 mod holding_detail;
 pub mod importer;
+mod integration;
 mod io;
 mod manifest;
 mod model_task;
@@ -52,8 +53,8 @@ pub use foreground::{
     MAX_FOREGROUND_SUGGESTIONS,
 };
 pub use health::{
-    BodyDay, GarminDayInput, GarminStatus, HealthInput, HealthRecordKind, HealthRecordSpec,
-    HealthSeriesKind, HealthSpec, MealFoodInput, NutritionDay, RecordInput, WeightDay,
+    BodyDay, HealthInput, HealthRecordKind, HealthRecordSpec, HealthSeriesKind, HealthSpec,
+    MealFoodInput, NutritionDay, RecordInput, WearableDayInput, WeightDay,
 };
 pub use holding_detail::{
     HoldingAction, HoldingBinding, HoldingDetailResult, HoldingPeriod, HoldingPricePoint,
@@ -62,6 +63,13 @@ pub use holding_detail::{
 pub use importer::{
     ImportFile, ImportIssue, ImportIssueCode, ImportKind, ImportReport, ImportRow, ImportSource,
     ImporterSpec,
+};
+pub use integration::{
+    IntegrationAuth, IntegrationCoverage, IntegrationCredential, IntegrationMethod,
+    IntegrationPatch, IntegrationProgress, IntegrationRequest, IntegrationResponse,
+    IntegrationSpec, IntegrationStatus, IntegrationTaskInput, IntegrationTaskResult,
+    MAX_INTEGRATION_HISTORY_DAYS, MAX_INTEGRATION_INPUT_BYTES, MAX_INTEGRATION_OBSERVATIONS,
+    MAX_INTEGRATION_RESPONSE_BYTES, MAX_INTEGRATION_STATE_BYTES,
 };
 pub use io::{
     EventInput, Fact, FactUnit, HoldingInput, Inputs, MAX_STORAGE, Scope, SharedInput, SharedKind,
@@ -91,9 +99,9 @@ pub use private_data::{
 };
 pub use record_query::{
     CONFIRMED_RECORD_KINDS, MAX_RECORDS_RESULT_BYTES, PendingDraftsResult, RecordAction,
-    RecordDateSpan, RecordDay, RecordDaySpending, RecordDaysResult, RecordFocus,
-    RecordGarminStatus, RecordIndex, RecordOrigin, RecordPosting, RecordReadSpec, RecordRef,
-    RecordRow, RecordSummary, RecordType, RecordUtility, RecordsResult,
+    RecordDateSpan, RecordDay, RecordDaySpending, RecordDaysResult, RecordFocus, RecordIndex,
+    RecordOrigin, RecordPosting, RecordReadSpec, RecordRef, RecordRow, RecordSummary, RecordType,
+    RecordUtility, RecordWearableStatus, RecordsResult,
 };
 pub use records::{
     EventReviewSpec, EventValue, OwnerKind, RecordKind, StoredEvent, ValueSpec, is_owner_kind_id,
@@ -104,12 +112,12 @@ pub use review::{
     ReviewEventDetail, ReviewEventDetailValue, ReviewEventKindRow, ReviewEventQuery,
     ReviewEventRecord, ReviewEventRef, ReviewEvents, ReviewFatReading, ReviewFinance,
     ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
-    ReviewFinanceTarget, ReviewFlow, ReviewGarminDetail, ReviewGarminFailure, ReviewGarminSync,
-    ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes, ReviewNutrition,
-    ReviewPeriod, ReviewReadingDetail, ReviewReadingFollowUp, ReviewReadingRow,
-    ReviewReadingStatus, ReviewReadingTarget, ReviewReadingTextRole, ReviewRecovery,
-    ReviewRecoveryCounts, ReviewSection, ReviewSelection, ReviewSleepAssociation, ReviewSpan,
-    ReviewSpec, ReviewSummary, ReviewSyncProgress, ReviewWeightPoint, ReviewWeightReading,
+    ReviewFinanceTarget, ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote,
+    ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewReadingDetail, ReviewReadingFollowUp,
+    ReviewReadingRow, ReviewReadingStatus, ReviewReadingTarget, ReviewReadingTextRole,
+    ReviewRecovery, ReviewRecoveryCounts, ReviewSection, ReviewSelection, ReviewSleepAssociation,
+    ReviewSpan, ReviewSpec, ReviewSummary, ReviewSyncProgress, ReviewWearableDetail,
+    ReviewWearableFailure, ReviewWearableSync, ReviewWeightPoint, ReviewWeightReading,
     ReviewWeightTrend, review_note_text,
 };
 pub use service::{
@@ -125,7 +133,7 @@ pub use source_task::{
     MAX_SOURCE_HITS, MAX_SOURCE_RESULT_BYTES, MAX_SOURCE_TASKS, SearchHit, SourceInput, SourceKind,
     SourceResult, SourceTask,
 };
-pub use today::{TodayAction, TodayBody, TodayGarmin, TodayNutrition, TodaySummary};
+pub use today::{TodayAction, TodayBody, TodayNutrition, TodaySummary, TodayWearable};
 pub use valuation::{
     HistoricalRateGap, HistoricalRatesResult, MAX_VALUATION_RATES_RESULT_BYTES, ValuationAction,
     ValuationAffected, ValuationBar, ValuationChange, ValuationChangesResult, ValuationCloseGroup,

@@ -1,11 +1,11 @@
-//! Read-only fallback receipt for a saved Garmin day. The optional native
+//! Read-only fallback receipt for a saved wearable observation. The optional native
 //! extension owns the dashboard, trends, date stepping and sync controls.
 
-use navi_health::garmin::GarminDay;
+use navi_health::wearable::WearableDay;
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{clock, garmin, meals},
+    data::{clock, meals, wearable},
     domain::{format, meal::Day},
     i18n::{s, statement_import::copy},
     ui::{
@@ -16,16 +16,16 @@ use crate::{
 };
 
 /// Exact saved day, available when the optional provider cannot render.
-pub fn garmin_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
+pub fn wearable_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
     // Keep the exact saved-record receipt on the shell overlay host.
     retained(
         move || active.get().map(|_| ()),
-        move |_| garmin_panel(active).into_element(),
+        move |_| wearable_panel(active).into_element(),
     )
 }
-fn garmin_panel(active: Signal<Option<Day>>) -> impl IntoElement {
+fn wearable_panel(active: Signal<Option<Day>>) -> impl IntoElement {
     let day = computed(move || active.get().unwrap_or_else(clock::today));
-    let summary = computed(move || garmin::on(day.get()));
+    let summary = computed(move || wearable::on(day.get()));
     let header = sheet_header(
         || s().garmin.into(),
         Some(Box::new(move || s().long_date(day.get()).into())),
@@ -70,7 +70,7 @@ fn record_extensions(active: Signal<Option<Day>>) -> Option<AnyElement> {
                         active
                             .try_get()
                             .flatten()
-                            .is_some_and(|day| garmin::on(day).is_some())
+                            .is_some_and(|day| wearable::on(day).is_some())
                     },
                 )
             },
@@ -86,7 +86,7 @@ fn record_extensions(active: Signal<Option<Day>>) -> Option<AnyElement> {
 
 /// Hairline-divided rows of flat metric tiles.
 fn metrics(
-    day: impl Fn() -> GarminDay + Copy + 'static,
+    day: impl Fn() -> WearableDay + Copy + 'static,
     selected: impl Fn() -> Day + Copy + 'static,
 ) -> impl IntoElement {
     let dash = || "—".to_owned();
@@ -240,7 +240,7 @@ fn metrics(
         .child(hairline(0.0))
 }
 
-fn has_burn_breakdown(day: &GarminDay) -> bool {
+fn has_burn_breakdown(day: &WearableDay) -> bool {
     day.active_burned_kcal.is_some() || day.resting_burned_kcal.is_some()
 }
 

@@ -554,32 +554,51 @@ disable, export and data/backup management remain native. Diagnostic and
 local reload improvements, native component preview in a trusted development
 context, and physical device evidence remain acceptance work.
 
-## Garmin health feature
+## External integration services and health observations
 
-The optional `garmin-health` package owns the Garmin dashboard, dated detail,
-interactive trends, and Today, Review and Settings contributions. Generic body
-summaries and saved Garmin timeline rows remain available in the core
-providers. The semantic `garmin-day` entry resolves the selected ready
-extension within its granted history window; a native read-only receipt
-preserves access to older records and to records without the extension.
+An installed TypeScript package can declare an `integration`: bounded, exact
+HTTPS origins, a native credential description, opt-in foreground task,
+explicit task IDs and optional health observation publication. `run-integration`
+and `write-health-observations` are independent, default-off grants. The host
+shows declared destinations and preserves credential isolation: the module
+receives no saved key. A task uses a current, unguessable lease to request
+bounded GET/POST transport with credential-header injection or a temporary
+bearer token, and to publish checked results. Redirects are disabled and
+origin, request, response, task duration and publication bounds are enforced.
+The generic native credential screen is rendered from the package declaration.
 
-The official Personal API client, private key, region discovery, resumable
-daily sync, observation normalization, SQLite repository and backup remain
-native Rust. The existing `read-health-series` and `read-health-records`
-contracts expose typed dated observations. The Garmin feature declares Garmin
-and aggregate nutrition series for its dated energy balance; the series scope covers 1–366
-days, with exact query windows up to 31 days. `garmin-status` returns
-connection state, last sync day, requested-range coverage and progress or
-failure only for a granted Garmin series. The separate `manage-garmin`
-grant permits owner-initiated bounded sync, long backfill, stop and opening
-the native credential task. Commands never transmit credentials to module
-code. Time windows and scope are checked at the host boundary.
+The package exports an asynchronous `integrationTask` handler. Reserved
+`connect` and `foreground` tasks are invoked by the host; package-declared
+explicit tasks are invoked by the owner's visual action. The host owns the
+single-flight lifecycle, cancellation, current package/grant revision and
+private device-local integration metadata. The handler owns the protocol,
+request order, freshness, rate limit, coverage policy and response parser.
+Disable, uninstall, update, background and grant withdrawal invalidate the
+lease; no later result may write data. No interrupted task is replayed.
 
-Opening a chart or dated page does not start a network request. Foreground
-device synchronization remains the native adapter's task. Disconnecting,
-revoking the extension grant or uninstalling does not erase saved health
-observations. Credential management and native recovery remain available
-even if the optional feature is unavailable.
+For health observations, validated measured rows are committed atomically
+under the package source ID and exact civil day in `wearable_days`. Partial
+observations merge only within the same source/day; a completed range records
+coverage independently of missing measurements. Review/Today/Records read
+one selected source rather than mixing devices; an integration's own health
+queries are scoped to its source even when another source is selected. The
+historical Garmin read wire names remain stable for saved-record references; the storage and service
+are source-neutral. Schema 61 migrates old daily rows and retires obsolete
+vendor-specific grants/packages. The old device credential is parked under
+its original origins and may be reused only after explicit new authorization.
+A restored database invalidates device-local integration coverage.
+
+Garmin Health implements the Personal API protocol, region discovery,
+normalization of sleep, HRV, activity and energy feeds, date chunking, retries
+and history backfill entirely in its TypeScript module. Host code contains no
+Garmin API path, token exchange or vendor-specific sync command. Reading or
+changing a chart period never starts transport. Historical observations remain
+available when the extension is missing or disabled.
+
+The native Settings index derives its rows from installed, enabled and
+ready packages declaring a Settings slot, mounting only the chosen package's
+settings contribution. Disabled or uninstalled packages disappear from the
+index; grant review and reinstallation remain in the extension manager.
 
 ## Unified statement import
 
@@ -655,7 +674,7 @@ not delivery order and does not authorize additional product features.
 | Assets | Net-worth overview/trends, accounts, holdings, allocation presentation, value and object detail pages, actions | Ledger and complete portfolio/FX/holding computations; preserve exact balances, missing rates, quote/cost basis, history and account/trade draft entry; native confirmation and object recovery remain available |
 | Review | Period selection and composed finance/health/event summaries, comparisons, charts, notes and AI reading | Complete-period calculations, fact provenance, selected interval, precise attribution; preserve all current sections, note and AI consent/retry behavior |
 | Finance workflows | Importer packages, mapping/enrichment suggestions, budget and domain proposal presentation | Exact row decoding, duplicate review, balanced postings and atomic import/confirmation/Undo; currently supported native readers remain usable until equivalent checked implementations exist |
-| Health workflows | Meal/nutrition and weight/body insights, Garmin display, habit/event analyses | Existing `navi-health` repositories and calculations, recognition review, Garmin and scale native adapters; keep original measurement/food provenance, missing days and hardware/error recovery |
+| Health workflows | Meal/nutrition and weight/body insights, Garmin display, habit/event analyses | Existing `navi-health` repositories and calculations, recognition review, generic external integration runtime and native scale adapter; keep original measurement/food provenance, missing days and hardware/error recovery |
 | Conversation integration | Feature tools, structured proposal intents and optional feature-specific AI tasks | Shared conversation, memory, consent, configured providers, bounded assistant execution and native confirmation |
 | Extensions and system | Package configuration and extension-specific pages | Native shell owns global settings, permission review, package manager, device/credential forms, backup/restore and emergency fallback |
 

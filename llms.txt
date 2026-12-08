@@ -30,7 +30,7 @@
 
 - `apps/nsh-client/`: NSH mixed client, Android BLE host and headless tests.
 - `crates/navi-finance/`: Double-entry ledger, holdings, securities catalog truth.
-- `crates/navi-health/`: Meals and favorites, validated repositories, nutrition, weight and health-review calculations, Garmin parsing.
+- `crates/navi-health/`: Meals and favorites, validated repositories, nutrition, weight and health-review calculations, source-tagged wearable observations.
 - `crates/navi-storage/`: Neutral SQLite migrations, snapshots and atomic table replacement.
 - `crates/navi-assistant/`: Pinned pi-rust recognition, Agent loop, provider adaptation, bounded execution and continuation contracts.
 - `crates/navi-extensions/`: Extension manifests, typed business contracts and capability validation.

@@ -12,7 +12,7 @@ use nsh_core::{
 use super::{
     dock::{self, tab_name},
     parts::status_bar,
-    today::{body_overview, garmin_sheet, weight_editor},
+    today::{body_overview, wearable_sheet, weight_editor},
 };
 use crate::{
     data::incoming::{self, Opened},
@@ -67,7 +67,7 @@ pub(crate) fn health_record_host() -> impl IntoElement {
     global::<HealthHost>().set(HealthHost(Some(sheets)));
     view()
         .child(body_sheet(sheets.body, sheets.weight))
-        .child(garmin_sheet(sheets.garmin))
+        .child(wearable_sheet(sheets.garmin))
 }
 
 /// The sheets the home owns, for its tabs to open (context).

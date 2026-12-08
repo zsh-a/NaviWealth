@@ -91,7 +91,7 @@ pub struct Strings {
     pub capture_choose_account: &'static str,
     pub capture_no_accounts: &'static str,
     pub goal_unset: &'static str,
-    pub garmin_disconnected: &'static str,
+
     pub capture_failed: &'static str,
     pub capture_new_account: &'static str,
     pub capture_weight_replace: &'static str,
@@ -258,17 +258,10 @@ pub struct Strings {
     pub active_burn: &'static str,
     pub resting_burn: &'static str,
     pub avg_daily_burn: &'static str,
-    pub garmin_key: &'static str,
-    pub garmin_key_placeholder: &'static str,
-    pub garmin_connect: &'static str,
-    pub garmin_disconnect: &'static str,
+
     pub review_note: &'static str,
     pub review_note_hint: &'static str,
-    pub garmin_note: &'static str,
-    pub garmin_key_rejected: &'static str,
-    pub garmin_network: &'static str,
-    pub garmin_unreadable: &'static str,
-    pub garmin_syncing: &'static str,
+
     pub garmin_no_data: &'static str,
     pub backup: &'static str,
     pub backup_auto_enabled: &'static str,
@@ -425,15 +418,6 @@ impl Strings {
             format!("评分 {score}")
         } else {
             format!("Score {score}")
-        }
-    }
-
-    /// Which Garmin site the key belongs to.
-    pub fn garmin_connected(&self, host: &str) -> String {
-        if self.zh() {
-            format!("已连接 · {host}")
-        } else {
-            format!("Connected · {host}")
         }
     }
 

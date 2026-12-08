@@ -2,13 +2,13 @@
 //! nutrition sums and measured body/Garmin values remain the source of truth.
 
 use navi_extensions::{
-    BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthSeriesKind, HealthSpec, Manifest,
-    MealFoodInput, NutritionDay, Permission, RecordInput, Scope, WeightDay,
+    BodyDay, HealthInput, HealthRecordKind, HealthSeriesKind, HealthSpec, Manifest, MealFoodInput,
+    NutritionDay, Permission, RecordInput, Scope, WearableDayInput, WeightDay,
 };
 use navi_health::{bodycomp::BodyMetrics, meal::MealSlot};
 
 use crate::{
-    data::{body_metrics, garmin, meals, scale, weights},
+    data::{body_metrics, meals, scale, wearable, weights},
     domain::meal::Day,
 };
 
@@ -43,10 +43,10 @@ fn composition(day: Day, legacy: Option<BodyMetrics>) -> Option<BodyDay> {
 
 pub(crate) fn garmin_day(
     day: Day,
-    measured: navi_health::garmin::GarminDay,
-) -> Option<GarminDayInput> {
+    measured: navi_health::wearable::WearableDay,
+) -> Option<WearableDayInput> {
     let total = measured.total_burned_kcal();
-    let mut row = GarminDayInput {
+    let mut row = WearableDayInput {
         day: day.to_string(),
         sleep_seconds: measured.sleep_seconds,
         sleep_score: measured.sleep_score,
@@ -74,12 +74,20 @@ pub(super) fn series(
     if !granted.contains(&Permission::ReadHealthSeries) || !scope.allows_health_series() {
         return None;
     }
-    Some(series_in_range(spec, bounds(today, spec.days, scope)))
+    Some(series_in_range(
+        spec,
+        bounds(today, spec.days, scope),
+        wearable::integration_source(manifest),
+    ))
 }
 
 /// Project only the already authorized interval; callers of the typed query
 /// validate the exact range before it reaches this shared projector.
-pub(crate) fn series_in_range(spec: &HealthSpec, range: Option<(Day, Day)>) -> HealthInput {
+pub(crate) fn series_in_range(
+    spec: &HealthSpec,
+    range: Option<(Day, Day)>,
+    source: Option<&str>,
+) -> HealthInput {
     // A granted but empty period/series differs from a denied capability.
     let nutrition = spec.series.contains(&HealthSeriesKind::Nutrition).then(|| {
         range.map_or_else(Vec::new, |(first, last)| {
@@ -141,7 +149,7 @@ pub(crate) fn series_in_range(spec: &HealthSpec, range: Option<(Day, Day)>) -> H
     });
     let garmin = spec.series.contains(&HealthSeriesKind::Garmin).then(|| {
         range.map_or_else(Vec::new, |(first, last)| {
-            garmin::between(first, last)
+            wearable::between_source(source, first, last)
                 .into_iter()
                 .filter_map(|(day, measured)| garmin_day(day, measured))
                 .collect()
@@ -213,7 +221,7 @@ pub(super) fn record(
         Scope::Garmin { day } if spec.kinds.contains(&HealthRecordKind::Garmin) => {
             let day = day.parse().ok().filter(|d| allowed(*d))?;
             Some(RecordInput::Garmin {
-                summary: garmin_day(day, garmin::on(day)?)?,
+                summary: garmin_day(day, wearable::on(day)?)?,
             })
         }
         _ => None,

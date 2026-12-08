@@ -41,7 +41,7 @@ This documentation uses a docs-as-code structure:
 ```text
 apps/nsh-client/           NSH (Rust) client: UI, storage, pages, headless tests
 crates/navi-finance/       double-entry ledger, holdings, catalog truth
-crates/navi-health/        health models, repositories, nutrition, review and Garmin parsing
+crates/navi-health/        health models, repositories, nutrition, review and source-tagged wearable observations
 crates/navi-storage/       neutral SQLite migrations, snapshots and table replacement
 crates/navi-assistant/     embedded pi-rust recognition, Agent loop and provider adaptation
 crates/navi-extensions/    manifest, typed effects, QuickJS kernel and package checks

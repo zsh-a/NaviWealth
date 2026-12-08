@@ -57,8 +57,10 @@ pub enum Permission {
     ReadHealth,
     /// Read explicitly selected aggregate local health series.
     ReadHealthSeries,
-    /// Owner-initiated device connection and synchronization; credentials remain native.
-    ManageGarmin,
+    /// Execute an explicitly declared integration; credentials remain native.
+    RunIntegration,
+    /// Persist provider-owned daily health observations through a current task.
+    WriteHealthObservations,
     /// Read the exact opened meal or body record, never a history of raw records.
     ReadHealthRecords,
     /// Parse a file explicitly picked by the owner into a statement draft.
@@ -103,7 +105,8 @@ impl Permission {
             Self::WriteEvents => "write-events",
             Self::ReadHealth => "read-health",
             Self::ReadHealthSeries => "read-health-series",
-            Self::ManageGarmin => "manage-garmin",
+            Self::RunIntegration => "run-integration",
+            Self::WriteHealthObservations => "write-health-observations",
             Self::ReadHealthRecords => "read-health-records",
             Self::ImportFile => "import-file",
             Self::ReadHoldings => "read-holdings",
@@ -376,6 +379,8 @@ pub struct Manifest {
     pub file_tasks: Vec<crate::FileTask>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_tasks: Vec<crate::SourceTask>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub integration: Option<crate::IntegrationSpec>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -697,24 +702,27 @@ impl Manifest {
                 ));
             }
         }
-        if m.permissions.contains(&Permission::ManageGarmin)
-            && (!m
-                .inputs
-                .health
-                .as_ref()
-                .is_some_and(|spec| spec.series.contains(&crate::HealthSeriesKind::Garmin))
-                || !m.slots.iter().any(|slot| {
-                    matches!(
-                        slot,
-                        Slot::TodayCards
-                            | Slot::ReviewSections
-                            | Slot::ExtensionPage
-                            | Slot::Settings
-                    )
-                }))
+        if m.integration.is_some() != m.permissions.contains(&Permission::RunIntegration) {
+            return Err(ManifestError::Invalid(
+                "integration requires run-integration and vice versa".into(),
+            ));
+        }
+        if let Some(spec) = &m.integration {
+            spec.check().map_err(ManifestError::Invalid)?;
+            if !m.slots.iter().any(|slot| slot.allows_actions()) {
+                return Err(ManifestError::Invalid(
+                    "integration requires an owner-facing action scope".into(),
+                ));
+            }
+        }
+        if m.integration
+            .as_ref()
+            .is_some_and(|spec| spec.health_observations)
+            != m.permissions.contains(&Permission::WriteHealthObservations)
         {
             return Err(ManifestError::Invalid(
-                "manage-garmin requires a Garmin health series and visual action scope".into(),
+                "health observation integration requires write-health-observations and vice versa"
+                    .into(),
             ));
         }
         if m.inputs.health_records.is_some()
@@ -1034,6 +1042,37 @@ mod tests {
 
     const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"3","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
+
+    #[test]
+    fn integration_contract_requires_exact_independent_permissions() {
+        use serde_json::json;
+        let manifest = json!({
+            "id":"health-provider", "name":"Health provider", "version":"1.0.0", "api":"3",
+            "slots":["settings"],
+            "permissions":["run-integration","write-health-observations"],
+            "integration": {
+                "origins":["https://service.example"], "credential":{"label":"Key", "placeholder":"Your key", "hint":"Owner API access"},
+                "foreground":true,"tasks":["sync"],"health_observations":true
+            }
+        });
+        assert!(Manifest::parse(&manifest.to_string()).is_ok());
+        for permissions in [
+            json!([]),
+            json!(["run-integration"]),
+            json!(["write-health-observations"]),
+        ] {
+            let mut missing = manifest.clone();
+            missing["permissions"] = permissions;
+            assert!(Manifest::parse(&missing.to_string()).is_err());
+        }
+        let mut missing = manifest.clone();
+        missing["integration"] = json!(null);
+        assert!(Manifest::parse(&missing.to_string()).is_err());
+        let mut read_only = manifest;
+        read_only["integration"]["health_observations"] = json!(false);
+        read_only["permissions"] = json!(["run-integration"]);
+        assert!(Manifest::parse(&read_only.to_string()).is_ok());
+    }
 
     #[test]
     fn semantic_holding_entry_requires_assets_route_and_both_permissions() {

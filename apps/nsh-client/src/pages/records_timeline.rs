@@ -1,6 +1,6 @@
 //! Exact day recovery rows. Long days use the same keyed native virtual list.
 use super::*;
-use crate::pages::rows::{ICON_COLUMN, garmin_row};
+use crate::pages::rows::{ICON_COLUMN, wearable_row};
 
 #[derive(Clone, PartialEq)]
 pub(super) enum Row {
@@ -13,7 +13,7 @@ pub(super) enum Row {
     Weight(Weight),
     Garmin {
         day: Day,
-        summary: navi_health::garmin::GarminDay,
+        summary: navi_health::wearable::WearableDay,
         after_weight: bool,
     },
 }
@@ -80,8 +80,8 @@ impl Row {
                     .px(px(space::GUTTER))
                     .pt(if *after_weight { px(0.0) } else { px(8.0) })
                     .child((*after_weight).then(|| divider(text_inset(ICON_COLUMN))))
-                    .child(garmin_row(summary.clone(), move || {
-                        crate::nav::open_garmin_day(day);
+                    .child(wearable_row(summary.clone(), move || {
+                        crate::nav::open_wearable_day(day);
                     }))
                     .into_element()
             }

@@ -660,9 +660,10 @@ pub fn install_optional_fixtures(dir: &Path, features: &[OptionalFixture]) {
             }
             OptionalFixture::AssetHistory => (examples::ASSET_HISTORY, &[ReadAssetHistory]),
             OptionalFixture::NetWorth => (examples::RECORDED_NET_WORTH, &[ReadValuationSnapshots]),
-            OptionalFixture::GarminHealth => {
-                (examples::GARMIN_HEALTH, &[ReadHealthSeries, ManageGarmin])
-            }
+            OptionalFixture::GarminHealth => (
+                examples::GARMIN_HEALTH,
+                &[ReadHealthSeries, RunIntegration, WriteHealthObservations],
+            ),
         };
         let package = Package::parse(bytes).unwrap();
         let id = &package.manifest.id;
@@ -687,6 +688,23 @@ pub fn install_optional_fixtures(dir: &Path, features: &[OptionalFixture]) {
         }
     }
     tx.commit().unwrap();
+}
+
+/// Settings index lists only installed, enabled declarations. The actual
+/// Garmin credential task is entered from the extension's Settings slot.
+pub fn open_garmin_credentials(app: &mut Headless) -> Result<(), String> {
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:Garmin 健康")?;
+    app.wait_for("id:extension-action-garmin-settings")?;
+    app.press_ready("id:extension-action-garmin-settings")
+}
+
+pub fn close_garmin_credentials(app: &mut Headless) -> Result<(), String> {
+    app.press_ready("label:Back")?;
+    app.wait_for("id:extension-action-garmin-settings")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Connections")?;
+    app.press_ready("label:Back")
 }
 
 /// Seeds own accounts as an accepted account card would: `type:name` with an optional purpose.

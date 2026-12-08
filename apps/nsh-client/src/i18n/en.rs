@@ -73,7 +73,7 @@ pub(super) static STRINGS: Strings = Strings {
     capture_choose_account: "Choose account",
     capture_no_accounts: "No accounts available. Go back and enter a new account name to create it when saving.",
     goal_unset: "Not set",
-    garmin_disconnected: "Not connected",
+
     capture_failed: "Recognition failed. Your draft is kept.",
     capture_new_account: "New account",
     capture_weight_replace: "This will replace the weight already recorded for this day.",
@@ -237,17 +237,10 @@ pub(super) static STRINGS: Strings = Strings {
     active_burn: "Active burn",
     resting_burn: "Resting burn",
     avg_daily_burn: "Average daily burn",
-    garmin_key: "Personal API key",
-    garmin_key_placeholder: "Paste your Garmin key",
-    garmin_connect: "Connect",
-    garmin_disconnect: "Disconnect",
+
     review_note: "One sentence",
     review_note_hint: "What stood out this period?",
-    garmin_note: "Create a key in Garmin Connect on the web: Settings → Personal API. Read-only; the data stays on this device.",
-    garmin_key_rejected: "Garmin did not accept the key. It may have expired; create a new one.",
-    garmin_network: "Couldn't reach Garmin. Showing the last data.",
-    garmin_unreadable: "Garmin's answer couldn't be read. Showing the last data.",
-    garmin_syncing: "Updating…",
+
     garmin_no_data: "No Garmin data for this day",
     backup: "Backup & restore",
     backup_auto_enabled: "Automatic backup on",

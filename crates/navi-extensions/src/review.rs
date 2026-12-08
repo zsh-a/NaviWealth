@@ -357,7 +357,7 @@ pub struct ReviewBodyDetail {
     pub days: u8,
     pub health: ReviewHealth,
     pub trend: ReviewWeightTrend,
-    pub garmin: ReviewGarminDetail,
+    pub garmin: ReviewWearableDetail,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -405,24 +405,24 @@ pub struct ReviewFatReading {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ReviewGarminDetail {
+pub struct ReviewWearableDetail {
     pub previous_covered: bool,
     pub sync_supported: bool,
-    pub state: ReviewGarminSync,
+    pub state: ReviewWearableSync,
     pub current_counts: ReviewRecoveryCounts,
     pub previous_counts: ReviewRecoveryCounts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum ReviewGarminSync {
+pub enum ReviewWearableSync {
     Idle,
     Syncing {
         #[serde(deserialize_with = "required_nullable")]
         progress: Option<ReviewSyncProgress>,
     },
     Failed {
-        reason: ReviewGarminFailure,
+        reason: ReviewWearableFailure,
     },
 }
 
@@ -435,7 +435,7 @@ pub struct ReviewSyncProgress {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum ReviewGarminFailure {
+pub enum ReviewWearableFailure {
     KeyRejected,
     RateLimited,
     Network,
@@ -1436,7 +1436,7 @@ impl ReviewRecoveryCounts {
     }
 }
 
-impl ReviewGarminSync {
+impl ReviewWearableSync {
     pub(crate) fn check(&self) -> Result<(), String> {
         if let Self::Syncing {
             progress: Some(progress),
@@ -1449,7 +1449,7 @@ impl ReviewGarminSync {
     }
 }
 
-impl ReviewGarminDetail {
+impl ReviewWearableDetail {
     fn check(&self, health: &ReviewHealth) -> Result<(), String> {
         self.state.check()?;
         self.current_counts.check(&health.current.recovery)?;
@@ -2870,10 +2870,10 @@ pub(crate) mod tests {
                     },
                 ],
             },
-            garmin: ReviewGarminDetail {
+            garmin: ReviewWearableDetail {
                 previous_covered: false,
                 sync_supported: true,
-                state: ReviewGarminSync::Syncing {
+                state: ReviewWearableSync::Syncing {
                     progress: Some(ReviewSyncProgress {
                         completed: 2,
                         total: 3,

@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 use std::rc::Rc;
 
 use crate::{
-    data::{assistant, capture, clock, extensions, finance, garmin, meals, tasks, weights},
+    data::{assistant, capture, clock, extensions, finance, meals, tasks, wearable, weights},
     domain::{
         meal::{Day, Meal},
         weight::Weight,
@@ -44,7 +44,9 @@ fn resolve(reference: &RecordRef) -> Option<Target> {
             .filter(|meal| meal.day == day)
             .map(Target::Meal),
         RecordType::Weight if id == &reference.day => weights::on(day).map(Target::Weight),
-        RecordType::Garmin if id == &reference.day => garmin::on(day).map(|_| Target::Garmin(day)),
+        RecordType::Garmin if id == &reference.day => {
+            wearable::on(day).map(|_| Target::Garmin(day))
+        }
         RecordType::Event => extensions::events_on(day)
             .into_iter()
             .find(|event| &event.id == id)
@@ -134,7 +136,7 @@ pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), St
         (Target::Weight(weight), Open) => home::health_sheets().body.set(Some(weight.day)),
         (Target::Weight(weight), Edit) => home::health_sheets().weight.set(Some(weight.day)),
         (Target::Weight(weight), Delete) => today::request_weight_delete(weight)?,
-        (Target::Garmin(day), Open) => nav::open_garmin_day(day),
+        (Target::Garmin(day), Open) => nav::open_wearable_day(day),
         (Target::Event(event), Open) => extension_surfaces::event_detail(event),
         (Target::Event(event), Delete) => extension_surfaces::request_event_delete(event),
         (Target::Draft(id), Review) => assistant::open_capture_session(&id)?,

@@ -28,7 +28,8 @@ impl ModuleSource {
             || manifest.import_committed
             || !manifest.tools.is_empty()
             || !manifest.subscriptions.is_empty()
-            || !manifest.services.is_empty();
+            || !manifest.services.is_empty()
+            || manifest.integration.is_some();
         if executable == self.script.trim().is_empty() || self.script.len() > 128 * 1024 {
             return Err(
                 "compiled module is required for executable declarations only (max 128 KB)".into(),
@@ -97,42 +98,33 @@ impl Package {
     }
 
     pub fn parse_with_root(bytes: &[u8], root: &str) -> Result<Self, String> {
-        if bytes.len() > MAX_PACKAGE_BYTES {
-            return Err("package over 256 KB".into());
-        }
-        let root = PublicKey::from_base64(root).map_err(|error| error.to_string())?;
-        let mut trust = TrustStore::new();
-        trust.add_root(root);
-        // Native modules enter the existing application as ES module source,
-        // not an independently mounted app bundle. Never consume app bytecode.
-        let verified = trust.verify(bytes, "").map_err(|error| error.to_string())?;
-        if verified.capabilities.is_some() {
-            return Err("native extension capabilities belong in the domain manifest".into());
-        }
-        let [(path, manifest)] = verified.assets.as_slice() else {
-            return Err("native extension must contain exactly extension.json".into());
-        };
-        if path != MANIFEST_ASSET {
-            return Err("native extension is missing extension.json".into());
-        }
+        let (root, manifest_bytes, script) = verify_module(bytes, root)?;
         let source = ModuleSource {
-            manifest: serde_json::from_slice(manifest).map_err(|error| error.to_string())?,
-            script: verified.source,
+            manifest: serde_json::from_slice(&manifest_bytes).map_err(|error| error.to_string())?,
+            script,
         };
+        let manifest_json =
+            serde_json::from_slice(&manifest_bytes).map_err(|error| error.to_string())?;
         source.validate()?;
-        if verified.app.id != format!("{APP_PREFIX}{}", source.manifest.id)
-            || verified.app.name != source.manifest.name
-            || verified.app.version != source.manifest.version
-        {
-            return Err("signed NSH identity does not match the extension manifest".into());
-        }
         Ok(Self {
             manifest: source.manifest,
             script: source.script,
-            manifest_json: serde_json::from_slice(manifest).map_err(|error| error.to_string())?,
-            root: root.to_base64(),
+            manifest_json,
+            root,
             bytes: bytes.to_vec(),
         })
+    }
+
+    /// Build tooling compares the authenticated identity and bytes of a prior
+    /// revision, even when its old capability declarations are no longer
+    /// loadable. This does not construct a runnable or installable Package.
+    pub fn inspect_signed_revision(
+        bytes: &[u8],
+        root: &str,
+    ) -> Result<(serde_json::Value, String), String> {
+        let (_, manifest, script) = verify_module(bytes, root)?;
+        let manifest = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
+        Ok((manifest, script))
     }
 
     pub fn decode(body: &str) -> Result<Self, String> {
@@ -206,6 +198,46 @@ impl Package {
         )?;
         Self::parse_with_root(&bytes, &root.public().to_base64())
     }
+}
+
+/// Verify the signed envelope and raw business-manifest identity separately
+/// from the active host's capability contract.
+fn verify_module(bytes: &[u8], root: &str) -> Result<(String, Vec<u8>, String), String> {
+    if bytes.len() > MAX_PACKAGE_BYTES {
+        return Err("package over 256 KB".into());
+    }
+    let root = PublicKey::from_base64(root).map_err(|error| error.to_string())?;
+    let mut trust = TrustStore::new();
+    trust.add_root(root);
+    // Native modules enter the existing application as ES module source,
+    // not an independently mounted app bundle. Never consume app bytecode.
+    let verified = trust.verify(bytes, "").map_err(|error| error.to_string())?;
+    if verified.capabilities.is_some() {
+        return Err("native extension capabilities belong in the domain manifest".into());
+    }
+    let [(path, manifest)] = verified.assets.as_slice() else {
+        return Err("native extension must contain exactly extension.json".into());
+    };
+    if path != MANIFEST_ASSET {
+        return Err("native extension is missing extension.json".into());
+    }
+    // Parse identity directly from the signed bytes; duplicate JSON identity
+    // fields must not be silently collapsed through a Value intermediary.
+    #[derive(Deserialize)]
+    struct Identity {
+        id: String,
+        name: String,
+        version: String,
+    }
+    let identity: Identity = serde_json::from_slice(manifest).map_err(|error| error.to_string())?;
+    if !crate::valid_extension_id(&identity.id)
+        || verified.app.id != format!("{APP_PREFIX}{}", identity.id)
+        || verified.app.name != identity.name
+        || verified.app.version != identity.version
+    {
+        return Err("signed NSH identity does not match the extension manifest".into());
+    }
+    Ok((root.to_base64(), manifest.to_vec(), verified.source))
 }
 
 /// Build a native named module using the official NSH signed package encoder.
@@ -332,6 +364,48 @@ mod tests {
         };
         let bytes = nsh_package::build(&contents, &release, &cert).unwrap();
         assert!(Package::parse_with_root(&bytes, &root.public().to_base64()).is_err());
+    }
+
+    #[test]
+    fn obsolete_signed_revision_is_inspectable_but_never_installable() {
+        let root = SecretKey::generate().unwrap();
+        let release = SecretKey::generate().unwrap();
+        let certificate = nsh_package::certify(
+            &root,
+            &release.public(),
+            &[format!("{APP_PREFIX}*")],
+            0,
+            u64::MAX,
+        );
+        let source = source();
+        let mut obsolete = serde_json::to_value(&source.manifest).unwrap();
+        obsolete["api"] = serde_json::json!("1");
+        let signed = Contents {
+            app: App {
+                id: format!("{APP_PREFIX}{}", source.manifest.id),
+                name: source.manifest.name,
+                version: source.manifest.version,
+                build: 1,
+            },
+            capabilities: None,
+            source: source.script.clone(),
+            bytecode: None,
+            source_map: None,
+            assets: vec![(
+                MANIFEST_ASSET.into(),
+                serde_json::to_vec(&obsolete).unwrap(),
+            )],
+            min_runtime: None,
+        };
+        let bytes = nsh_package::build(&signed, &release, &certificate).unwrap();
+        let public = root.public().to_base64();
+        assert!(Package::parse_with_root(&bytes, &public).is_err());
+        assert_eq!(
+            Package::inspect_signed_revision(&bytes, &public).unwrap(),
+            (obsolete, source.script)
+        );
+        let unrelated = SecretKey::generate().unwrap().public().to_base64();
+        assert!(Package::inspect_signed_revision(&bytes, &unrelated).is_err());
     }
 
     #[test]

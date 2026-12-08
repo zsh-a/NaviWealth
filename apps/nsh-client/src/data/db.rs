@@ -39,7 +39,7 @@ const MIGRATIONS: &[&str] = &[
         kg REAL NOT NULL,
         logged_at_ms INTEGER NOT NULL
     );",
-    // 3: Garmin daily summaries, one JSON body per day (`navi_health::garmin`).
+    // 3: historical Garmin daily summaries, migrated to wearable_days in 61.
     "CREATE TABLE garmin_days (
         day TEXT PRIMARY KEY NOT NULL,
         body TEXT NOT NULL,
@@ -251,6 +251,36 @@ const MIGRATIONS: &[&str] = &[
     // 60: typed statement reports retain canonical source; new agent contexts
     // extend the serialized package manifest. Older apps cannot read these.
     "SELECT 1;",
+    // 61: keep original measurements under their provider namespace. Retire
+    // incompatible vendor-management packages and their grants without deleting
+    // private namespaces or domain records. Reinstall requires a fresh review
+    // of the generic integration's network and observation-write permissions.
+    "CREATE TABLE wearable_days (
+        source TEXT NOT NULL,
+        day TEXT NOT NULL,
+        body TEXT NOT NULL,
+        fetched_at_ms INTEGER NOT NULL,
+        PRIMARY KEY(source,day)
+    );
+    INSERT INTO wearable_days(source,day,body,fetched_at_ms)
+        SELECT 'garmin-health',day,body,fetched_at_ms FROM garmin_days;
+    DROP TABLE garmin_days;
+    CREATE TEMP TABLE retired_integrations AS
+        SELECT ext FROM ext_grants WHERE permission='manage-garmin'
+        UNION SELECT ext FROM ext_packages WHERE ext='garmin-health';
+    INSERT OR IGNORE INTO ext_packages(ext,body)
+        SELECT ext,NULL FROM retired_integrations;
+    INSERT OR IGNORE INTO ext_state(ext,enabled)
+        SELECT ext,0 FROM retired_integrations;
+    UPDATE ext_packages SET body=NULL WHERE ext IN (SELECT ext FROM retired_integrations);
+    UPDATE ext_state SET enabled=0 WHERE ext IN (SELECT ext FROM retired_integrations);
+    DELETE FROM ext_versions WHERE ext IN (SELECT ext FROM retired_integrations);
+    DELETE FROM ext_bundled WHERE ext IN (SELECT ext FROM retired_integrations);
+    DELETE FROM ext_pair_grants WHERE reader IN (SELECT ext FROM retired_integrations);
+    UPDATE ext_pair_grants SET granted=0 WHERE provider IN (SELECT ext FROM retired_integrations);
+    DELETE FROM ext_import_hook_batches WHERE ext IN (SELECT ext FROM retired_integrations);
+    DELETE FROM ext_grants WHERE ext IN (SELECT ext FROM retired_integrations);
+    DROP TABLE retired_integrations;",
 ];
 
 #[derive(Clone, Default)]
@@ -391,7 +421,7 @@ pub const SCHEMA: u32 = MIGRATIONS.len() as u32;
 const HEALTH_TABLES: &[(&str, &str)] = &[
     ("meals", "id, day, logged_at_ms, body"),
     ("weights", "day, kg, logged_at_ms"),
-    ("garmin_days", "day, body, fetched_at_ms"),
+    ("wearable_days", "source, day, body, fetched_at_ms"),
     ("saved_meals", "id, saved_at_ms, used_at_ms, body"),
     ("review_notes", "day, text, updated_at_ms"),
     ("body_metrics", "day, body, fetched_at_ms"),
@@ -1604,19 +1634,25 @@ fn validate_restored(connection: &Connection) -> Result<(), String> {
             }
         }
         let mut statement =
-            connection.prepare("SELECT day, body, fetched_at_ms FROM garmin_days")?;
+            connection.prepare("SELECT source, day, body, fetched_at_ms FROM wearable_days")?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
             ))
         })?;
         for row in rows {
-            let (day, body, _) = row?;
-            let value: navi_health::garmin::GarminDay =
+            let (source, day, body, _) = row?;
+            let value: navi_health::wearable::WearableDay =
                 serde_json::from_str(&body).map_err(|_| rusqlite::Error::InvalidQuery)?;
-            if day.parse::<crate::domain::meal::Day>().is_err() || value.day != day {
+            if !super::wearable::valid_source(&source)
+                || !day
+                    .parse::<crate::domain::meal::Day>()
+                    .is_ok_and(|parsed| parsed.to_string() == day)
+                || value.day != day
+            {
                 return Err(rusqlite::Error::InvalidQuery);
             }
         }
@@ -4330,6 +4366,95 @@ mod tests {
                 [],
             )
             .unwrap();
+    }
+
+    #[test]
+    fn wearable_source_migration_preserves_history_and_retires_vendor_authority() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.sqlite");
+        let mut legacy = navi_storage::open(&path, &MIGRATIONS[..60]).unwrap();
+        let body = r#"{"day":"2026-11-13","sleep_seconds":26000,"steps":8400}"#;
+        legacy
+            .execute("INSERT INTO garmin_days VALUES('2026-11-13',?1,42)", [body])
+            .unwrap();
+        legacy
+            .execute_batch(
+                "INSERT INTO ext_packages VALUES('garmin-health','retired package');
+                 INSERT INTO ext_state VALUES('garmin-health',1);
+                 INSERT INTO ext_grants VALUES('garmin-health','manage-garmin',1);
+                 INSERT INTO ext_storage VALUES('garmin-health','{\"kept\":true}');",
+            )
+            .unwrap();
+        let check = |connection: &Connection| {
+            let row: (String, String, i64) = connection
+                .query_row(
+                    "SELECT source,body,fetched_at_ms FROM wearable_days",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(row, ("garmin-health".into(), body.into(), 42));
+            assert!(
+                connection
+                    .query_row(
+                        "SELECT body IS NULL FROM ext_packages WHERE ext='garmin-health'",
+                        [],
+                        |row| row.get::<_, bool>(0)
+                    )
+                    .unwrap()
+            );
+            assert_eq!(
+                connection
+                    .query_row(
+                        "SELECT enabled FROM ext_state WHERE ext='garmin-health'",
+                        [],
+                        |row| row.get::<_, i64>(0)
+                    )
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                connection
+                    .query_row(
+                        "SELECT count(*) FROM ext_grants WHERE ext='garmin-health'",
+                        [],
+                        |row| row.get::<_, i64>(0)
+                    )
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                connection
+                    .query_row(
+                        "SELECT body FROM ext_storage WHERE ext='garmin-health'",
+                        [],
+                        |row| row.get::<_, String>(0)
+                    )
+                    .unwrap(),
+                r#"{"kept":true}"#
+            );
+        };
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&target, &path).unwrap();
+        check(&target);
+        migrate(&mut legacy).unwrap();
+        check(&legacy);
+        legacy
+            .execute(
+                "INSERT INTO wearable_days VALUES('second-source','2026-11-13',?1,43)",
+                [body],
+            )
+            .unwrap();
+        assert_eq!(
+            legacy
+                .query_row(
+                    "SELECT count(*) FROM wearable_days WHERE day='2026-11-13'",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+            2
+        );
     }
 
     #[test]

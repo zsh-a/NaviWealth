@@ -8,7 +8,6 @@
 //! NW_PREVIEW_PHOTOS=/a.jpg:/b.jpg:/c.jpg     # photos of the seeded meals
 //! NW_PREVIEW_ROUTE=assistant-photo:/meal.jpg | edit | settings | model | review | review-month | records-jump | records-day
 //! NW_PREVIEW_EDITOR=1                        # open the first food once foods arrive
-//! NW_PREVIEW_GARMIN_KEY_FILE=/path/garmin.key # connect a real Garmin key
 //! ```
 
 use std::env;
@@ -16,7 +15,7 @@ use std::env;
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{body_metrics, clock, favorites, finance, garmin, meals, photos, settings, weights},
+    data::{body_metrics, clock, favorites, finance, meals, photos, settings, wearable, weights},
     domain::{
         account::{ModelAccount, Provider},
         catalog,
@@ -155,7 +154,10 @@ pub fn apply() {
             seed_optional_extension(examples::RECORDED_NET_WORTH, &[ReadValuationSnapshots]);
         }
         if has("garmin-health") {
-            seed_optional_extension(examples::GARMIN_HEALTH, &[ReadHealthSeries, ManageGarmin]);
+            seed_optional_extension(
+                examples::GARMIN_HEALTH,
+                &[ReadHealthSeries, RunIntegration, WriteHealthObservations],
+            );
             seed_garmin_health();
         }
     }
@@ -168,14 +170,14 @@ pub fn apply() {
         seed_subscription_scopes();
     }
     #[cfg(feature = "extensions")]
-    if has("event-review") && !untracked(garmin::has_any_data) {
+    if has("event-review") && !untracked(wearable::has_any_data) {
         let today = clock::today();
         let saved = crate::data::db::with(|c| -> rusqlite::Result<()> {
             let tx = c.unchecked_transaction()?;
             for (offset, seconds) in [(0, 25_500), (-1, 25_200), (-2, 28_800)] {
                 let day = today.plus_days(offset).to_string();
                 tx.execute(
-                    "INSERT OR IGNORE INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+                    "INSERT OR IGNORE INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
                     rusqlite::params![
                         day,
                         serde_json::json!({"day":day,"sleep_seconds":seconds}).to_string()
@@ -185,7 +187,7 @@ pub fn apply() {
             tx.commit()
         });
         if saved.is_some_and(|result| result.is_ok()) {
-            garmin::load();
+            wearable::load();
         }
     }
     // Through the appearance setting: the root re-applies it on every
@@ -457,16 +459,6 @@ pub fn apply() {
     }
     if has("drafts") && untracked(crate::data::capture::all).is_empty() {
         seed_drafts();
-    }
-    if let Ok(path) = env::var("NW_PREVIEW_GARMIN_KEY_FILE")
-        && !untracked(garmin::connected)
-        && let Ok(key) = std::fs::read_to_string(path)
-    {
-        spawn(async move {
-            if let Err(failure) = garmin::connect(key).await {
-                log::warn!("preview: Garmin did not connect: {failure:?}");
-            }
-        });
     }
     if has("weights") && untracked(|| weights::latest_until(clock::today())).is_none() {
         // A month drifting down, with a few days skipped.
@@ -813,7 +805,7 @@ pub fn apply() {
 /// An explicitly requested desktop-only fixture for an already-approved Store extension.
 #[cfg(feature = "extensions")]
 fn seed_garmin_health() {
-    if untracked(garmin::has_any_data) {
+    if untracked(wearable::has_any_data) {
         return;
     }
     let today = clock::today();
@@ -825,14 +817,14 @@ fn seed_garmin_health() {
             serde_json::json!({"day":first.to_string(),"sleep_seconds":25200,"resting_hr":52,"hrv_ms":51,"steps":6950,"burned_kcal":2040}),
         ] {
             tx.execute(
-                "INSERT OR IGNORE INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+                "INSERT OR IGNORE INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
                 rusqlite::params![row["day"].as_str(), row.to_string()],
             )?;
         }
         tx.commit()
     });
     if saved.is_some_and(|result| result.is_ok()) {
-        garmin::load();
+        wearable::load();
     }
 }
 

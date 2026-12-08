@@ -6,8 +6,8 @@ use navi_extensions::{HealthSeriesKind, Manifest, Permission, Query, RecordType}
 use nsh_core::prelude::*;
 
 use crate::data::{
-    body_metrics, capture, clock, finance, garmin, history, market, meals, notes, review_reading,
-    settings, statement_import, valuation, weights,
+    body_metrics, capture, clock, finance, history, market, meals, notes, review_reading, settings,
+    statement_import, valuation, wearable, weights,
 };
 
 const JOURNAL: u32 = 1 << 0;
@@ -19,7 +19,7 @@ const ARCHIVE: u32 = 1 << 5;
 const SNAPSHOTS: u32 = 1 << 6;
 const MEALS: u32 = 1 << 7;
 const WEIGHTS: u32 = 1 << 8;
-const GARMIN_DATA: u32 = 1 << 9;
+const WEARABLE_DATA: u32 = 1 << 9;
 const BODY: u32 = 1 << 10;
 const GOAL: u32 = 1 << 11;
 const BUDGET: u32 = 1 << 12;
@@ -30,18 +30,20 @@ const READING: u32 = 1 << 16;
 const MODEL: u32 = 1 << 17;
 const SCALE: u32 = 1 << 18;
 const PRIVATE: u32 = 1 << 19;
-const GARMIN_STATUS: u32 = 1 << 20;
-const GARMIN: u32 = GARMIN_DATA | GARMIN_STATUS;
+const WEARABLE_STATUS: u32 = 1 << 20;
+const INTEGRATION_STATUS: u32 = 1 << 21;
+const WEARABLE_OWN_DATA: u32 = 1 << 22;
+const WEARABLE: u32 = WEARABLE_DATA | WEARABLE_STATUS;
 
 const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
-const HEALTH: u32 = MEALS | WEIGHTS | GARMIN | BODY | GOAL;
+const HEALTH: u32 = MEALS | WEIGHTS | WEARABLE | BODY | GOAL;
 
 fn record(kind: RecordType) -> u32 {
     match kind {
         RecordType::Transaction => JOURNAL | HOLDINGS,
         RecordType::Meal => MEALS,
         RecordType::Weight => WEIGHTS,
-        RecordType::Garmin => GARMIN,
+        RecordType::Garmin => WEARABLE,
         RecordType::Event => EVENTS,
         RecordType::Draft => DRAFTS,
     }
@@ -62,9 +64,9 @@ pub(super) fn sources(query: &Query) -> u32 {
         Query::ReviewSummary { .. } => FINANCIAL | BUDGET | HEALTH | EVENTS | NOTES,
         Query::ReviewFinanceDetail { .. } => FINANCIAL | BUDGET,
         Query::ReviewBodyDetail { .. } => HEALTH,
-        Query::ReviewEventDetail { .. } => EVENTS | GARMIN,
+        Query::ReviewEventDetail { .. } => EVENTS | WEARABLE,
         Query::ReviewReading { .. } => {
-            READING | MODEL | FINANCIAL | MEALS | WEIGHTS | GARMIN | EVENTS | NOTES | SNAPSHOTS
+            READING | MODEL | FINANCIAL | MEALS | WEIGHTS | WEARABLE | EVENTS | NOTES | SNAPSHOTS
         }
         Query::Portfolio { .. } => FINANCIAL | PRICES | ARCHIVE,
         Query::PortfolioAllocation { .. } | Query::AssetArchive { .. } => FINANCIAL,
@@ -72,7 +74,7 @@ pub(super) fn sources(query: &Query) -> u32 {
         | Query::AssetHistory { .. }
         | Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES,
         Query::Health { .. } => HEALTH,
-        Query::GarminStatus { .. } => GARMIN_STATUS,
+        Query::IntegrationStatus {} => INTEGRATION_STATUS,
         Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => {
             kinds.iter().fold(0, |set, kind| set | record(*kind))
         }
@@ -89,7 +91,10 @@ fn health_sources(manifest: &Manifest) -> u32 {
                 HealthSeriesKind::Nutrition => MEALS,
                 HealthSeriesKind::Weight => WEIGHTS,
                 HealthSeriesKind::Body => WEIGHTS | BODY,
-                HealthSeriesKind::Garmin => GARMIN_DATA,
+                HealthSeriesKind::Garmin if wearable::integration_source(manifest).is_some() => {
+                    WEARABLE_OWN_DATA
+                }
+                HealthSeriesKind::Garmin => WEARABLE_DATA,
             }
         })
     })
@@ -128,19 +133,22 @@ pub(super) fn package_sources(owner: &super::Extension) -> u32 {
         set |= sources(&Query::TodaySummary {});
     }
     if can(Permission::ReadRecords) {
-        set |= JOURNAL | HOLDINGS | MEALS | WEIGHTS | GARMIN | EVENTS | DRAFTS;
+        set |= JOURNAL | HOLDINGS | MEALS | WEIGHTS | WEARABLE | EVENTS | DRAFTS;
     }
     if can(Permission::ReadReview) {
         set |= FINANCIAL | HEALTH | BUDGET | EVENTS | NOTES | READING | MODEL;
     }
     if can(Permission::ReadHealthSeries) {
         set |= health_sources(owner.manifest());
-        if set & GARMIN_DATA != 0 {
-            set |= GARMIN_STATUS;
+        if set & WEARABLE_DATA != 0 {
+            set |= WEARABLE_STATUS;
         }
     }
+    if can(Permission::RunIntegration) {
+        set |= INTEGRATION_STATUS;
+    }
     if can(Permission::ReadHealth) {
-        set |= GARMIN_DATA;
+        set |= WEARABLE_DATA;
     }
     if owner.manifest().private_data.is_some() || !owner.manifest().dependencies.is_empty() {
         set |= PRIVATE;
@@ -167,15 +175,15 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
         let budget = (set & BUDGET != 0).then(|| computed(settings::monthly_budget));
         let model = (set & MODEL != 0).then(|| computed(|| settings::ready_account().is_some()));
         let facts = (set & READING != 0).then(|| computed(super::reading_fact_state));
-        let garmin_data = (set & GARMIN_DATA != 0).then(|| computed(garmin::snapshot));
-        let garmin_status = (set & GARMIN_STATUS != 0).then(|| {
+        let garmin_data = (set & WEARABLE_DATA != 0).then(|| computed(wearable::snapshot));
+        let garmin_status = (set & WEARABLE_STATUS != 0).then(|| {
             computed(|| {
                 (
-                    garmin::sync_state(),
-                    garmin::connected(),
-                    garmin::last_sync_ms(),
-                    garmin::progress(),
-                    garmin::review_coverage(),
+                    wearable::sync_state(),
+                    wearable::connected(),
+                    wearable::last_sync_ms(),
+                    wearable::progress(),
+                    wearable::review_coverage(),
                 )
             })
         });
@@ -232,6 +240,12 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
             }
             if let Some(source) = garmin_status {
                 source.get();
+            }
+            if has(WEARABLE_OWN_DATA) {
+                wearable::observe_sources();
+            }
+            if has(INTEGRATION_STATUS) {
+                super::integrations::observe_status();
             }
             if has(BODY) {
                 body_metrics::observe_changes();

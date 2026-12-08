@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::{EventRecord, append_audit, audit, events, get, package_kinds, with_db};
 use crate::{
-    data::{assistant, clock, garmin, settings, vision},
+    data::{assistant, clock, settings, vision, wearable},
     domain::{
         account::ModelAccount,
         event_review::{EventReviewFact, EventReviewReceipt, EventReviewSnapshot},
@@ -90,14 +90,16 @@ pub fn event_review_snapshot(selected: &EventRecord) -> Option<EventReviewSnapsh
     }
     if let Some(days) = spec.sleep_days {
         let first = clock::today().plus_days(1 - i32::from(days));
+        let observations = wearable::snapshot();
         let sleep = (selected.day >= first)
-            .then(|| garmin::on(selected.day))
+            .then(|| observations.get(&selected.day))
             .flatten()
             .and_then(|day| day.sleep_seconds)
             .filter(|s| *s > 0);
         let previous = (0..selected.day.days_since(first).max(0))
             .filter_map(|offset| {
-                garmin::on(first.plus_days(offset))?
+                observations
+                    .get(&first.plus_days(offset))?
                     .sleep_seconds
                     .filter(|s| *s > 0)
             })

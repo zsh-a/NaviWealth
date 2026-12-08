@@ -333,7 +333,10 @@ architecture for ownership and recovery rules.
   A changed target clears per-conversation send exemptions; removing the account
   requires confirmation, revokes its consent and returns to Settings attention. Settings groups related rows under
   Health profile & goals, Devices & connections, Recognition & consent, Data
-  & backups, and About. Body profile opens a dedicated editor and the index
+  & backups, and About. Optional Settings-slot providers appear in one compact
+  extension settings group only while enabled and ready; opening a row mounts
+  its own settings rather than an independent native connection page. Body
+  profile opens a dedicated editor and the index
   shows completion status. The scale opens that editor directly when needed.
   Compare methods reveals the scope and calibration notes for all three options.
   Body profile presents three exclusive algorithm rows below the profile,

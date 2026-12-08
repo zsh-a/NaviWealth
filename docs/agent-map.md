@@ -14,7 +14,7 @@ router, not a second source of product or architecture truth.
 architecture: new user-facing features default to TypeScript extensions. The NSH client is
 personal and local-only: `navi-storage` supplies shared SQLite infrastructure,
 `navi-finance` owns the ledger and catalog repositories, and `navi-health`
-owns meals, nutrition and Garmin parsing. Android is the only release target;
+owns meals, nutrition and source-tagged wearable observations. Android is the only release target;
 desktop builds exist for development. Web and iOS are out of scope, and the
 Flutter client and Sync backend are retired (2026-11-15).
 
@@ -25,7 +25,8 @@ Flutter client and Sync backend are retired (2026-11-15).
 | Plan or scope product work | [Product Scope](product/product-scope.md), [roadmap](roadmap/roadmap-nsh.md), relevant architecture decisions | `docs/product/`, `docs/roadmap/` | Phase exit evidence; archived plans do not authorize work |
 | Change NSH UI or pages | [`apps/nsh-client/README.md`](../apps/nsh-client/README.md), `apps/nsh-client/DESIGN.md` | `apps/nsh-client/src/`, `App.tsx`, `tsx/` | Headless `nsh-testing` flows; device evidence where the roadmap requires it |
 | Change ledger, holdings or catalog behavior | `crates/navi-finance/` tests | `crates/navi-finance/src/` | Focused `cargo test` fixtures; exact money/rounding invariants |
-| Change meals, nutrition or Garmin behavior | `crates/navi-health/` tests | `crates/navi-health/src/` | Focused `cargo test` fixtures |
+| Change meals, nutrition or wearable observation truth | `crates/navi-health/` tests | `crates/navi-health/src/`, `apps/nsh-client/src/data/wearable.rs` | Focused `cargo test` fixtures |
+| Change Garmin API or sync policy | [External integrations](../extensions/README.md#external-integrations) | `extensions/garmin-health/` | Protocol fixtures and signed-package integration tests |
 | Change AFU-WL scale or Android hardware | [`apps/nsh-client/android/README.md`](../apps/nsh-client/android/README.md), [roadmap](roadmap/roadmap-nsh.md) | `crates/navi-health/src/scale.rs`, app `src/data/scale.rs`, `tsx/`, `android/` | Protocol/storage fixtures, mixed flows, Android lint/unit tests; physical scale gate separately |
 | Change persistence, migrations or backup | `apps/nsh-client/src/data/db.rs`, owning crate tests | Domain repositories in `crates/navi-health/` and `crates/navi-finance/`; neutral `crates/navi-storage/`; app backup and cross-domain composition | Migration, backup roundtrip and restore atomicity tests |
 | Change local data, query or media performance | [Data and resource runtime](architecture/data-runtime.md), [Extension-first Architecture](architecture/extension-first.md) | `apps/nsh-client/src/data/`, domain repositories and native SDK | Committed change publication, worker consistency, bounded cache and lifecycle, large-data and device evidence |

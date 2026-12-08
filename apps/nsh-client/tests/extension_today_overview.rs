@@ -167,7 +167,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
     )
     .unwrap();
     db.execute("INSERT INTO body_metrics(day,body,fetched_at_ms) VALUES('2026-12-04',?1,?2)",rusqlite::params![json!({"body_fat_percent":25.0,"muscle_percent":40.0,"water_percent":50.0,"resistance_ohm":null,"model":"segal_3a_male_lt20"}).to_string(),ms]).unwrap();
-    db.execute("INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES('2026-12-05',?1,?2)",rusqlite::params![json!({"day":"2026-12-05","sleep_seconds":25200,"sleep_score":80,"resting_hr":49,"body_battery_high":85,"steps":1234,"burned_kcal":1800}).to_string(),ms]).unwrap();
+    db.execute("INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health','2026-12-05',?1,?2)",rusqlite::params![json!({"day":"2026-12-05","sleep_seconds":25200,"sleep_score":80,"resting_hr":49,"body_battery_high":85,"steps":1234,"burned_kcal":1800}).to_string(),ms]).unwrap();
     let event = StoredEvent {
         id: "00000000000000000000000000000009".into(),
         extension_id: "events".into(),

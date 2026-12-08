@@ -1,7 +1,7 @@
 //! Immutable native Review inputs. The extension receives only typed summaries;
 //! the existing domain calculations own comparison windows and every total.
 use crate::{
-    data::{clock, finance, garmin, meals, notes, settings, weights},
+    data::{clock, finance, meals, notes, settings, wearable, weights},
     domain::{
         meal::{Day, DaySummary},
         recognition::Lang,
@@ -25,8 +25,8 @@ use navi_finance::{
     review::{self as finance_review, FlowKind, FlowTotals},
 };
 use navi_health::{
-    garmin::GarminDay,
     review::{self as health_review, Period, WeekStart},
+    wearable::WearableDay,
     weight::records::Weight,
 };
 use std::{collections::BTreeMap, sync::Arc};
@@ -64,9 +64,9 @@ struct FinanceSnapshot {
 struct HealthSnapshot {
     meals: Vec<(Day, DaySummary)>,
     weights: Vec<Weight>,
-    garmin: Vec<(Day, GarminDay)>,
+    garmin: Vec<(Day, WearableDay)>,
     connected: bool,
-    coverage: garmin::ReviewCoverage,
+    coverage: wearable::ReviewCoverage,
     goal: Option<f64>,
     body: Option<BodySnapshot>,
 }
@@ -136,9 +136,9 @@ pub(super) fn snapshot_for(manifest: &Manifest, query: Option<&Query>) -> Option
         health: includes(ReviewSection::Health).then(|| HealthSnapshot {
             meals: meals::summaries_between(earliest, latest),
             weights: weights::all(),
-            garmin: garmin::between(earliest, latest),
-            connected: garmin::connected(),
-            coverage: garmin::review_coverage(),
+            garmin: wearable::between(earliest, latest),
+            connected: wearable::connected(),
+            coverage: wearable::review_coverage(),
             goal: settings::goal(),
             body: body_details.then(|| BodySnapshot::current(earliest, latest)),
         }),
@@ -998,13 +998,13 @@ mod tests {
                 ],
                 garmin: vec![(
                     day("2026-11-15"),
-                    GarminDay {
+                    WearableDay {
                         steps: Some(1234),
                         ..Default::default()
                     },
                 )],
                 connected: false,
-                coverage: garmin::ReviewCoverage::default(),
+                coverage: wearable::ReviewCoverage::default(),
                 goal: Some(1800.0),
                 body: None,
             }),

@@ -67,7 +67,7 @@ fn body_body(period: Signal<Period>, days: Memo<Vec<Day>>, before: Memo<Vec<Day>
             move || !weights::all().is_empty(),
             move || super::week_review::weight_section(days),
         ))
-        .child(when(crate::data::garmin::has_any_data, move || {
+        .child(when(crate::data::wearable::has_any_data, move || {
             super::week_review::recovery_section(days, before)
         }))
         .into_element()

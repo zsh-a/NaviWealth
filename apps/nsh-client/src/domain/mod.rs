@@ -16,7 +16,7 @@ pub mod record_proposal;
 pub mod review;
 pub mod review_reading;
 pub mod weight;
-pub use navi_health::{catalog, garmin, nutrition, recognition};
+pub use navi_health::{catalog, nutrition, recognition, wearable};
 
 /// Why a provider gave no usable reply.
 #[derive(Debug, Clone, PartialEq, Eq)]

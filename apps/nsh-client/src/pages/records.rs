@@ -9,7 +9,7 @@ use data::group;
 use std::{collections::BTreeMap, rc::Rc};
 
 use navi_finance::{journal::Transaction, money};
-use navi_health::garmin::GarminDay;
+use navi_health::wearable::WearableDay;
 use nsh_core::prelude::*;
 
 use super::{
@@ -17,7 +17,7 @@ use super::{
     rows::{divider, leading_width, meal_row, text_inset, weight_row},
 };
 use crate::{
-    data::{clock, finance, garmin, meals, weights},
+    data::{clock, finance, meals, wearable, weights},
     domain::{
         format,
         meal::{Day, Meal},
@@ -73,7 +73,7 @@ struct DayRecords {
     kcal: f64,
     meals: usize,
     weight: Option<Weight>,
-    garmin: Option<GarminDay>,
+    garmin: Option<WearableDay>,
     spending: Option<money::Minor>,
     foreign_spending: Vec<(navi_finance::currency::Currency, i64)>,
     entries: Vec<Entry>,
@@ -134,7 +134,9 @@ pub(super) fn has_records() -> bool {
     !meals::all().is_empty()
         || !weights::all().is_empty()
         || !finance::transactions_snapshot().is_empty()
-        || garmin::all().iter().any(|(_, summary)| !summary.is_empty())
+        || wearable::all()
+            .iter()
+            .any(|(_, summary)| !summary.is_empty())
         || has_events
 }
 
@@ -142,7 +144,7 @@ fn day_index() -> Vec<DayRecords> {
     let grouped = group(
         meals::all(),
         weights::all(),
-        garmin::all(),
+        wearable::all(),
         finance::transactions(),
         &clock::zone(),
     );

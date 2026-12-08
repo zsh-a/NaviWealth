@@ -48,7 +48,10 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             Route::SearchSettings => {
                                 crate::pages::settings_connections::search_page()
                             }
-                            Route::GarminSettings => crate::pages::settings_garmin::garmin_page(),
+                            #[cfg(feature = "extensions")]
+                            Route::IntegrationCredentials(owner) => {
+                                crate::pages::integration_credentials::credentials_page(owner)
+                            }
                             Route::ScaleSettings => {
                                 crate::pages::settings_connections::scale_page()
                             }

@@ -2,7 +2,7 @@
 //! one, and a weight entry, separated by hairlines on the canvas. Without a photo, meals use the same leading footprint with the
 //! semantic meal icon.
 
-use navi_health::garmin::GarminDay;
+use navi_health::wearable::WearableDay;
 use nsh_core::prelude::*;
 
 use crate::{
@@ -192,8 +192,8 @@ pub fn weight_row(entry: Weight, open: impl Fn() + 'static) -> impl IntoElement 
         .child(has_composition.then(|| icon(Icon::ChevronRight, 15.0, color::FAINT)))
 }
 
-/// Compact summary of one day's Garmin physiology; pressing opens its full sheet.
-pub fn garmin_row(summary: GarminDay, open: impl Fn() + 'static) -> impl IntoElement {
+/// Compact summary of one day's wearable measurements; pressing opens its full sheet.
+pub fn wearable_row(summary: WearableDay, open: impl Fn() + 'static) -> impl IntoElement {
     let mut primary = Vec::new();
     if let Some(secs) = summary.sleep_seconds {
         let mut sleep = format!("{} {}", s().sleep, s().sleep_time(secs));

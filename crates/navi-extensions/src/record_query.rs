@@ -13,7 +13,7 @@ use jiff::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    EventValue, GarminDayInput, Page, RecordKind, ReviewGarminSync,
+    EventValue, Page, RecordKind, ReviewWearableSync, WearableDayInput,
     io::{civil, exact_integer, required_nullable},
     valid_extension_id,
 };
@@ -164,7 +164,7 @@ pub enum RecordSummary {
         kg: f64,
     },
     Garmin {
-        summary: GarminDayInput,
+        summary: WearableDayInput,
     },
     Event {
         owner: String,
@@ -217,7 +217,7 @@ pub struct RecordIndex {
     #[serde(deserialize_with = "required_nullable")]
     pub next: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
-    pub garmin: Option<RecordGarminStatus>,
+    pub garmin: Option<RecordWearableStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -249,11 +249,11 @@ pub struct RecordDateSpan {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RecordGarminStatus {
+pub struct RecordWearableStatus {
     pub connected: bool,
     pub covered: bool,
     pub sync_supported: bool,
-    pub state: ReviewGarminSync,
+    pub state: ReviewWearableSync,
     #[serde(deserialize_with = "required_nullable")]
     pub earlier: Option<RecordDateSpan>,
 }

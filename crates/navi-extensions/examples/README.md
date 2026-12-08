@@ -138,12 +138,12 @@ model while rendering the overview.
 ## Garmin health
 
 `garmin-health.nshpkg` is an optional Store package with its own dashboard,
-dated health page, independent Today and Review contributions and Settings
-controls. It reads Garmin observations and aggregate nutrition under
-`read-health-series`; the separate `manage-garmin` grant authorizes explicit
-sync, backfill, stop and the native credential task. The host retains the
-Personal API connection and stored measurements. The installer requires the
-new host capability (minimum app version 0.31.25).
+dated health page, Today/Review and Settings contributions. The TypeScript
+integration handler owns provider authentication, API protocol, parsing, sync
+and backfill. The host provides generic declared-origin transport, credentials,
+task leases and atomic source-tagged health observation writes. Independent
+`run-integration`, `write-health-observations` and health-read grants are
+reviewed locally. The current installer requires NaviWealth 0.31.27.
 
 ## Native controls and state
 

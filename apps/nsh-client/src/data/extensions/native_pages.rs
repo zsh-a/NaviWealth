@@ -392,9 +392,9 @@ fn query_key(owner: &Extension, scope: &Scope, query: &Query, source: u64) -> St
                 .series
                 .clone();
             kinds.sort_by_key(|kind| *kind as u8);
-            json!(kinds)
+            json!([kinds, crate::data::wearable::integration_source(manifest)])
         }
-        Query::PrivateRows { .. } | Query::ServiceCall { .. } => {
+        Query::PrivateRows { .. } | Query::ServiceCall { .. } | Query::IntegrationStatus {} => {
             json!([manifest.id, super::revision(&manifest.id), owner.granted])
         }
         _ => Value::Null,
@@ -769,6 +769,22 @@ impl NativePages {
     /// A native read-only domain request. Returns the declared query result.
     pub async fn query(extension: String, scope: Value, query: Value) -> Result<Value, String> {
         query_data(&extension, parse(scope)?, parse(query)?).await
+    }
+
+    /// Bounded transport for an active integration handler ticket. Credentials
+    /// are injected by the host and never returned to the module.
+    pub async fn integration_fetch(ticket: String, request: Value) -> Result<Value, String> {
+        let response = super::integrations::fetch_for(ticket, parse(request)?).await?;
+        serde_json::to_value(response).map_err(|e| e.to_string())
+    }
+
+    /// Publish observations and private state of a current integration task.
+    pub fn integration_publish(
+        ticket: String,
+        patch: Value,
+        _cx: &mut ModuleCx,
+    ) -> Result<(), String> {
+        super::integrations::publish(&ticket, parse(patch)?)
     }
 
     /// A native UI action. Business operations still enter ordinary native

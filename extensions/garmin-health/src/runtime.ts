@@ -7,18 +7,18 @@ import type { Range } from "./observations";
 export function canRead(props: NativePageProps) {
   return props.granted.includes("read-health-series");
 }
+export function canConnect(props: NativePageProps) {
+  return props.granted.includes("run-integration");
+}
 export function canManage(props: NativePageProps) {
-  return props.granted.includes("manage-garmin");
+  return canConnect(props) && props.granted.includes("write-health-observations");
 }
 
-export function useGarminStatus(props: NativePageProps, range: () => Range | null) {
-  return useQuery<NaviExtension.GarminStatus>(
+export function useGarminStatus(props: NativePageProps) {
+  return useQuery<NaviExtension.IntegrationStatus>(
     props.extension,
     () => props.scope,
-    () => {
-      const requested = range();
-      return canRead(props) && requested ? { type: "garmin-status", ...requested } : null;
-    },
+    () => (canConnect(props) ? { type: "integration-status" } : null),
     () => props.active !== false,
   );
 }

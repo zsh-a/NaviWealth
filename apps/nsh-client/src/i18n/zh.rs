@@ -73,7 +73,7 @@ pub(super) static STRINGS: Strings = Strings {
     capture_choose_account: "选择账户",
     capture_no_accounts: "没有可选账户。返回并填写新账户名称，确认保存时创建。",
     goal_unset: "未设置",
-    garmin_disconnected: "未连接",
+
     capture_failed: "识别失败，草稿已保留。",
     capture_new_account: "新账户",
     capture_weight_replace: "将替换这一天已有的体重记录。",
@@ -237,17 +237,10 @@ pub(super) static STRINGS: Strings = Strings {
     active_burn: "活动消耗",
     resting_burn: "静息消耗",
     avg_daily_burn: "日均消耗",
-    garmin_key: "个人 API 密钥",
-    garmin_key_placeholder: "粘贴 Garmin 密钥",
-    garmin_connect: "连接",
-    garmin_disconnect: "断开",
+
     review_note: "一句话",
     review_note_hint: "写下这段时间值得记住的事…",
-    garmin_note: "在 Garmin Connect 网页版 设置 → 个人 API 中创建。只读，数据只存在这台设备上。",
-    garmin_key_rejected: "Garmin 不接受这个密钥，可能已过期，请重新创建。",
-    garmin_network: "连不上 Garmin，显示的是上次的数据。",
-    garmin_unreadable: "无法读取 Garmin 的返回，显示的是上次的数据。",
-    garmin_syncing: "正在更新…",
+
     garmin_no_data: "这天没有 Garmin 数据",
     backup: "备份与恢复",
     backup_auto_enabled: "自动备份已启用",

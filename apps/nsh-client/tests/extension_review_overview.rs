@@ -139,7 +139,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
     }
     let when = day(2026, 11, 24);
     db.execute(
-        "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+        "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
         rusqlite::params![
             when.to_string(),
             json!({"day":when.to_string(),"sleep_seconds":25200,"resting_hr":60}).to_string()
@@ -1045,7 +1045,7 @@ fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_e
         ("2026-11-17", 21600, 2000, 6000),
     ] {
         db.execute(
-            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
             rusqlite::params![
                 day,
                 json!({"day":day,"sleep_seconds":seconds,"steps":steps,"burned_kcal":burned})
@@ -1102,7 +1102,7 @@ fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_e
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty());
     assert_eq!(
-        db.query_row("SELECT count(*) FROM garmin_days", [], |row| row
+        db.query_row("SELECT count(*) FROM wearable_days", [], |row| row
             .get::<_, i64>(0))
             .unwrap(),
         2
@@ -1269,7 +1269,7 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     for (d, seconds) in [(24, 25200), (27, 28800), (25, 21600), (28, 25200)] {
         let when = day(2026, 11, d).to_string();
         db.execute(
-            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
             rusqlite::params![
                 when,
                 json!({"day":when,"sleep_seconds":seconds}).to_string()

@@ -80,37 +80,12 @@ fn health(from: &str, to: &str, manifest: &Manifest) -> Result<Value, String> {
             crate::domain::meal::Day(first),
             crate::domain::meal::Day(last),
         )),
+        crate::data::wearable::integration_source(manifest),
     );
     let series = evidence
         .filter(spec, Some((first, last)))
         .ok_or("health series not available")?;
     Ok(json!({"from":from,"to":to,"series":series}))
-}
-
-fn garmin_status(from: &str, to: &str) -> Result<Value, String> {
-    use crate::data::garmin;
-    use crate::domain::meal::Day;
-    let from = from.parse::<Day>().map_err(|_| "invalid Garmin start")?;
-    let to = to.parse::<Day>().map_err(|_| "invalid Garmin end")?;
-    let today = clock::today();
-    serde_json::to_value(navi_extensions::GarminStatus {
-        connected: garmin::connected(),
-        last_sync_day: garmin::last_sync_ms()
-            .map(clock::day_of)
-            .filter(|last| *last <= today)
-            .map(|last| last.to_string()),
-        state: garmin::projected_sync_state(garmin::sync_state(), garmin::progress()),
-        covered: garmin::is_range_covered(from, to),
-    })
-    .map_err(|error| error.to_string())
-}
-
-fn garmin_ready_to_sync() -> Result<(), String> {
-    use crate::data::garmin;
-    if !garmin::connected() || garmin::sync_state() == garmin::SyncState::Syncing {
-        return Err("Garmin is not available for sync".into());
-    }
-    Ok(())
 }
 
 /// Only a current owner action with the declared record kinds may reach this
@@ -303,7 +278,10 @@ pub(super) async fn query(
                 .map_err(|error| error.to_string())
         }
         Query::Health { from, to } => health(from, to, manifest),
-        Query::GarminStatus { from, to } => garmin_status(from, to),
+        Query::IntegrationStatus {} => {
+            serde_json::to_value(super::integrations::status(&manifest.id))
+                .map_err(|e| e.to_string())
+        }
         Query::TodaySummary {} => {
             serde_json::to_value(snapshots.today.ok_or("Today snapshot not available")?)
                 .map_err(|error| error.to_string())
@@ -550,38 +528,15 @@ pub(super) fn command(
             crate::pages::record_actions::perform(record, *action)
         }
         Command::TodayAction { target } => today_action(*target),
-        Command::OpenGarminSettings {} => {
-            nav::push(Route::GarminSettings);
+        Command::OpenIntegrationCredentials {} => {
+            let owner = super::integrations::owner(extension)?;
+            nav::push(Route::IntegrationCredentials(owner));
             Ok(())
         }
-        Command::SyncGarmin { from, to } => {
-            use crate::data::garmin;
-            let first = from
-                .parse::<crate::domain::meal::Day>()
-                .map_err(|_| "invalid Garmin start")?;
-            let last = to
-                .parse::<crate::domain::meal::Day>()
-                .map_err(|_| "invalid Garmin end")?;
-            if !garmin::review_sync_supported(first, last, clock::today()) {
-                return Err("Garmin sync range is unsupported".into());
-            }
-            garmin_ready_to_sync()?;
-            garmin::request_range(first, last, true);
-            Ok(())
+        Command::RunIntegration { task, input } => {
+            super::integrations::start(extension, task, input.clone())
         }
-        Command::BackfillGarmin { days } => {
-            garmin_ready_to_sync()?;
-            crate::data::garmin::backfill_days(i32::from(*days));
-            Ok(())
-        }
-        Command::StopGarminSync {} => {
-            use crate::data::garmin;
-            if garmin::sync_state() != garmin::SyncState::Syncing {
-                return Err("Garmin is not syncing".into());
-            }
-            garmin::stop_backfill();
-            Ok(())
-        }
+        Command::StopIntegration {} => super::integrations::stop(extension),
         Command::RecordUtility { target } => {
             match target {
                 RecordUtility::NewEntry => nav::push(Route::Assistant),
@@ -862,124 +817,4 @@ pub(super) fn command(
         }
     };
     result.map(|()| CommandOutcome::Native)
-}
-
-#[cfg(test)]
-mod garmin_tests {
-    use super::*;
-    use crate::data::{db, garmin};
-    use nsh_core::{prelude::*, storage::Storage};
-    use nsh_engine::{EngineConfig, Root};
-    use nsh_testing::Headless;
-
-    #[test]
-    fn status_observes_native_coverage_and_actions_require_connection() {
-        #[component]
-        fn Probe() -> impl IntoElement {
-            db::open().unwrap();
-            garmin::load();
-            let today = clock::today().to_string();
-            let query = Query::GarminStatus {
-                from: today.clone(),
-                to: today.clone(),
-            };
-            let source =
-                super::super::query_sources::revision(super::super::query_sources::sources(&query));
-            let revision = source.get_untracked();
-            let manifest: Manifest = serde_json::from_value(json!({
-                "id":"health-revision-test","name":"Health revision test","version":"1.0.0","api":"3",
-                "slots":["extension-page"],"permissions":["read-health-series"],
-                "inputs":{"health":{"days":366,"series":["garmin"]}}
-            })).unwrap();
-            let data_query = Query::Health {
-                from: today.clone(),
-                to: today.clone(),
-            };
-            let inputs = Inputs {
-                today: today.clone(),
-                scope: navi_extensions::Scope::Page,
-                ..Default::default()
-            };
-            data_query
-                .check_context(
-                    &manifest,
-                    &[navi_extensions::Permission::ReadHealthSeries],
-                    &inputs,
-                )
-                .unwrap();
-            let data_source = super::super::query_sources::revision(
-                super::super::query_sources::sources_for(&data_query, &manifest),
-            );
-            let data_revision = data_source.get_untracked();
-            let disconnected = garmin_status(&today, &today).unwrap();
-            assert_eq!(
-                disconnected,
-                json!({"connected":false,"last_sync_day":null,
-                "state":{"status":"idle"},"covered":false})
-            );
-            for intent in [
-                Command::SyncGarmin {
-                    from: today.clone(),
-                    to: today.clone(),
-                },
-                Command::BackfillGarmin { days: 90 },
-                Command::StopGarminSync {},
-            ] {
-                assert!(
-                    command(
-                        "garmin-health",
-                        &intent,
-                        None,
-                        &navi_extensions::Scope::Page,
-                        || true
-                    )
-                    .is_err()
-                );
-            }
-            Storage::set_item("secret.garmin-key.v1", "fixture-only-key").unwrap();
-            Storage::set_item("garmin.v1", json!({"region":"china","last_sync_ms":clock::now_ms(),"energy_history_synced":true}).to_string()).unwrap();
-            garmin::load();
-            let linked = garmin_status(&today, &today).unwrap();
-            assert_eq!(
-                linked,
-                json!({"connected":true,"last_sync_day":today,
-                "state":{"status":"idle"},"covered":true})
-            );
-            assert!(!linked.to_string().contains("fixture-only-key"));
-            let linked_revision = source.get_untracked();
-            assert_ne!(linked_revision, revision);
-            assert_eq!(
-                data_source.get_untracked(),
-                data_revision,
-                "connection state must not invalidate a pure measured-series query"
-            );
-            let yesterday = clock::today().plus_days(-1).to_string();
-            db::with(|connection| {
-                for (day, steps) in [(&today, 1234), (&yesterday, 5678)] {
-                    connection
-                        .execute(
-                            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
-                            rusqlite::params![day, json!({"day":day,"steps":steps}).to_string()],
-                        )
-                        .unwrap();
-                }
-            })
-            .unwrap();
-            garmin::load();
-            assert_ne!(data_source.get_untracked(), data_revision);
-            assert_eq!(
-                source.get_untracked(),
-                linked_revision,
-                "measurement data must not invalidate a connection-only status query"
-            );
-            assert_eq!(
-                health(&today, &today, &manifest).unwrap()["series"]["garmin"],
-                json!([{"day":today,"steps":1234}])
-            );
-            text("Garmin status and command guards checked")
-        }
-        let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
-        app.wait_for("Garmin status and command guards checked")
-            .unwrap();
-    }
 }

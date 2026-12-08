@@ -58,8 +58,6 @@ pub fn settings_page() -> NavPage {
                                         .child(row_divider())
                                         .child(super::settings_connections::search_row())
                                         .child(row_divider())
-                                        .child(super::settings_garmin::garmin_row())
-                                        .child(row_divider())
                                         .child(super::settings_connections::scale_row()),
                                 ))
                                 .child(settings_group(
@@ -97,6 +95,7 @@ pub fn settings_page() -> NavPage {
                                         .child(row_divider())
                                         .child(consent_controls()),
                                 ))
+                                .children(extension_settings_group())
                                 .child(settings_group(
                                     || s().appearance,
                                     appearance_group(),
@@ -290,6 +289,60 @@ fn extensions_row() -> Option<AnyElement> {
 
 #[cfg(not(feature = "extensions"))]
 fn extensions_row() -> Option<AnyElement> {
+    None
+}
+
+/// Extensions declare a Settings slot. The index only lists the available
+/// contributions; their native module mounts on the extension detail page.
+#[cfg(feature = "extensions")]
+fn extension_settings_group() -> Option<AnyElement> {
+    use crate::{data::extensions, i18n::catalog::copy};
+    use navi_extensions::Slot;
+    let owners = computed(|| {
+        let mut rows = extensions::installed()
+            .into_iter()
+            .filter(|owner| {
+                owner.enabled
+                    && owner.manifest().slots.contains(&Slot::Settings)
+                    && extensions::dependencies_available(&owner.manifest().id)
+            })
+            .map(|owner| (owner.manifest().name.clone(), owner.manifest().id.clone()))
+            .collect::<Vec<_>>();
+        rows.sort();
+        rows
+    });
+    Some(
+        when(
+            move || !owners.with(|rows| rows.is_empty()),
+            move || {
+                dynamic(move || {
+                    let mut list = card().overflow_hidden();
+                    for (index, (name, id)) in owners.get().into_iter().enumerate() {
+                        if index > 0 {
+                            list = list.child(row_divider());
+                        }
+                        let label = name.clone();
+                        list =
+                            list.child(
+                                compact::row(move || nav::push(Route::ExtensionDetail(id.clone())))
+                                    .accessibility_label(move || Some(label.clone().into()))
+                                    .child(compact::glyph(Icon::Bolt))
+                                    .child(view().flex_1().min_w(px(0.0)).child(
+                                        text(name).typo(Type::Headline).text_color(color::INK),
+                                    ))
+                                    .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                            );
+                    }
+                    settings_group(|| copy("Extension settings", "扩展设置"), list).into_element()
+                })
+            },
+        )
+        .into_element(),
+    )
+}
+
+#[cfg(not(feature = "extensions"))]
+fn extension_settings_group() -> Option<AnyElement> {
     None
 }
 

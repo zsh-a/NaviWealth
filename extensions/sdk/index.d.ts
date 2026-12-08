@@ -21,7 +21,8 @@ export declare namespace NaviExtension {
     | "write-events"
     | "read-health"
     | "read-health-series"
-    | "manage-garmin"
+    | "run-integration"
+    | "write-health-observations"
     | "read-health-records"
     | "import-file"
     | "read-holdings"
@@ -131,7 +132,7 @@ export declare namespace NaviExtension {
     muscle_percent: number;
     water_percent: number;
   }
-  interface GarminDayInput {
+  interface WearableDayInput {
     day: string;
     sleep_seconds?: number;
     sleep_score?: number;
@@ -145,18 +146,74 @@ export declare namespace NaviExtension {
     active_burned_kcal?: number;
     resting_burned_kcal?: number;
   }
-  interface GarminStatus {
+  /** An independently declared, owner-granted native transport and task capability. */
+  interface IntegrationCredential {
+    label: string;
+    placeholder: string;
+    hint: string;
+  }
+  interface IntegrationSpec {
+    origins: string[];
+    credential: IntegrationCredential;
+    foreground: boolean;
+    /** Explicit task IDs, excluding host-only connect and foreground. */
+    tasks: string[];
+    /** Requires the independent write-health-observations grant. */
+    health_observations: boolean;
+  }
+  type IntegrationAuth = { kind: "credential"; prefix: string } | { kind: "bearer"; token: string };
+  interface IntegrationRequest {
+    method: "GET" | "POST";
+    url: string;
+    auth?: IntegrationAuth;
+  }
+  interface IntegrationResponse {
+    status: number;
+    body: string;
+  }
+  interface IntegrationProgress {
+    completed: number;
+    total: number;
+  }
+  interface IntegrationCoverage {
+    from: string;
+    to: string;
+  }
+  interface IntegrationTaskInput {
+    /** Run-bound handle, valid only while the host owns this exact task. */
+    ticket: string;
+    task: string;
+    input: Storage;
+    today: string;
+    now_ms: number;
+    state: Storage;
     connected: boolean;
-    last_sync_day: string | null;
-    state: ReviewGarminState;
-    covered: boolean;
+  }
+  interface IntegrationPatch {
+    /** Device-local metadata, never the credential or access token. */
+    state?: Storage;
+    observations?: WearableDayInput[];
+    progress?: IntegrationProgress;
+    coverage?: IntegrationCoverage;
+  }
+  interface IntegrationTaskResult {
+    ok: boolean;
+    message?: string;
+  }
+  interface IntegrationStatus {
+    connected: boolean;
+    running: boolean;
+    error?: string;
+    state: Storage;
+    progress?: IntegrationProgress;
+    last_success_ms?: number;
   }
   /** Only declared series are present; unmeasured days and fields are absent. */
   interface HealthInput {
     nutrition?: readonly Readonly<NutritionDay>[];
     weight?: readonly Readonly<WeightDay>[];
     body?: readonly Readonly<BodyDay>[];
-    garmin?: readonly Readonly<GarminDayInput>[];
+    garmin?: readonly Readonly<WearableDayInput>[];
   }
   interface MealFoodInput {
     name: string;
@@ -183,7 +240,7 @@ export declare namespace NaviExtension {
         logged_at_ms: number;
         composition?: Readonly<BodyDay>;
       }
-    | { type: "garmin"; summary: Readonly<GarminDayInput> }
+    | { type: "garmin"; summary: Readonly<WearableDayInput> }
     | {
         type: "event";
         id: string;
@@ -205,7 +262,7 @@ export declare namespace NaviExtension {
    * An initial render has no event. Query replies are delivered to the same entry.
    */
   type QueryResults = {
-    "garmin-status": GarminStatus;
+    "integration-status": IntegrationStatus;
     spending: SpendingSummary;
     "today-summary": TodaySummary;
     portfolio: PortfolioSummary;
@@ -285,7 +342,7 @@ export declare namespace NaviExtension {
         prices: PageRequest;
       }
     | { type: "health"; from: string; to: string }
-    | { type: "garmin-status"; from: string; to: string }
+    | { type: "integration-status" }
     | { type: "review-summary"; selection: ReviewSelection }
     | { type: "review-body-detail"; selection: ReviewSelection; days: 30 | 90 }
     | { type: "review-event-detail"; selection: ReviewSelection; detail: ReviewEventRequest }
@@ -399,10 +456,9 @@ export declare namespace NaviExtension {
     | { type: "valuation-action"; target: ValuationActionTarget }
     | { type: "asset-history-action"; target: AssetHistoryAction }
     | { type: "today-action"; target: TodayAction }
-    | { type: "sync-garmin"; from: string; to: string }
-    | { type: "open-garmin-settings" }
-    | { type: "backfill-garmin"; days: 90 | 365 }
-    | { type: "stop-garmin-sync" }
+    | { type: "open-integration-credentials" }
+    | { type: "run-integration"; task: string; input: Storage }
+    | { type: "stop-integration" }
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
     | { type: "account-action"; id: string; target: AccountActionTarget }
@@ -762,7 +818,7 @@ export declare namespace NaviExtension {
     garmin: {
       connected: boolean;
       state: ReviewGarminState;
-      summary: GarminDayInput | null;
+      summary: WearableDayInput | null;
       last_sync_day: string | null;
     };
   };
@@ -1194,7 +1250,7 @@ export declare namespace NaviExtension {
         source: RecordOrigin;
       }
     | { type: "weight"; kg: number }
-    | { type: "garmin"; summary: GarminDayInput }
+    | { type: "garmin"; summary: WearableDayInput }
     | { type: "event"; owner: string; kind: RecordKind; value: EventValue }
     | { type: "draft"; status: DraftRecordStatus; record_count: number };
   type RecordRow = {
@@ -1212,7 +1268,7 @@ export declare namespace NaviExtension {
     weight_kg: number | null;
     garmin: boolean;
   };
-  type RecordGarminStatus = {
+  type RecordWearableStatus = {
     connected: boolean;
     covered: boolean;
     sync_supported: boolean;
@@ -1223,7 +1279,7 @@ export declare namespace NaviExtension {
     days: RecordDay[];
     previous: string | null;
     next: string | null;
-    garmin: RecordGarminStatus | null;
+    garmin: RecordWearableStatus | null;
   };
   type RecordsResult = {
     from: string;
@@ -1504,6 +1560,7 @@ export declare namespace NaviExtension {
     file_tasks?: FileTask[];
     /** Disclosed public-source lookup tasks; each requires a current owner confirmation. */
     source_tasks?: SourceTask[];
+    integration?: IntegrationSpec;
     inputs?: {
       review?: ReviewReadSpec;
       transactions_days?: number;

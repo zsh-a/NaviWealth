@@ -39,7 +39,7 @@ features. The migration became a reduced rewrite, not a port.
    |---|---|
    | `crates/navi-storage` | Neutral SQLite opening, migration execution, snapshots and atomic table replacement |
    | `crates/navi-finance` | Accounts, transactions, categories, budget, statement parsers, securities, trades, quotes, FX, derived positions and net worth |
-   | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, Garmin request/parsing contracts |
+   | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, source-tagged wearable observation model |
    | `crates/navi-assistant` | Embedded pi-rust Agent loop, provider adaptation, bounded execution and replay contracts |
    | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network, encrypted backup orchestration and cross-domain capture/scale transactions |
    | `navi-extensions` (client feature `extensions`) | Extension manifest validation, capability checks, namespaced extension storage and audit; native module capability contracts (decision 8) |

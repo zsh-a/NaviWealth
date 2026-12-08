@@ -24,8 +24,8 @@ use nsh_core::prelude::*;
 
 use crate::{
     data::{
-        backup, body_metrics, capture, clock, db, favorites, finance, garmin, meals, notes, photos,
-        settings, tasks, updates, weights,
+        backup, body_metrics, capture, clock, db, favorites, finance, meals, notes, photos,
+        settings, tasks, updates, wearable, weights,
     },
     i18n::s,
     ui::{Type, Typo, color, space},
@@ -217,7 +217,7 @@ async fn start_data(_test_mode: bool) -> Result<(), String> {
     notes::load_async().await?;
     weights::load_async().await?;
     body_metrics::load_async().await?;
-    garmin::load_async().await?;
+    wearable::load_async().await?;
     updates::load();
     backup::load();
     #[cfg(feature = "extensions")]
@@ -232,13 +232,8 @@ async fn start_data(_test_mode: bool) -> Result<(), String> {
 fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
     // One foreground trigger per service. Linking a device or configuring
     // backup no longer competes with a duplicate initial lifecycle request.
-    let linked = computed(garmin::connected);
-    effect(move || {
-        if linked.get() && lifecycle() == nsh_core::platform::Lifecycle::Active {
-            garmin::resume();
-            tasks::spawn_app(garmin::refresh(false));
-        }
-    });
+    #[cfg(feature = "extensions")]
+    data::extensions::integrations::observe_lifecycle();
     let backing_up = computed(backup::configured);
     effect(move || {
         if backing_up.get() && lifecycle() == nsh_core::platform::Lifecycle::Active {

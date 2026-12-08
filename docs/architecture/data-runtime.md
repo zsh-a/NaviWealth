@@ -41,8 +41,9 @@ Query-specific resource subscriptions do not observe unrelated package grants.
 Health queries use only their declared series' source masks and project the
 exact authorized date interval inside the shared queue. Equivalent health
 series share results across packages after independent permission validation.
-Garmin observation changes and connection/coverage/progress changes use
-separate memo revisions; a sync status update does not refresh a trend.
+Wearable observation changes and integration connection/coverage/progress
+changes use separate memo revisions; a sync status update does not refresh a
+trend. Integration status queries retain their own package cache identity.
 Audit-only activity is separate from extension data revisions, so a successful
 read-only service call cannot invalidate its own result.
 

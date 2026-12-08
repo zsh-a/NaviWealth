@@ -22,6 +22,7 @@ pub(crate) mod emissions;
 mod enrich;
 mod event_review;
 pub(crate) mod foreground;
+pub(crate) mod integrations;
 mod native_tasks;
 pub use enrich::{EnrichmentCard, apply_enrichment, enrich_available, enrich_row};
 mod events;
@@ -140,7 +141,8 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ImportHook
             | Permission::EnrichStatement
             | Permission::ReadHealthSeries
-            | Permission::ManageGarmin
+            | Permission::RunIntegration
+            | Permission::WriteHealthObservations
             | Permission::ReadHealthRecords
             | Permission::ProposeRecords
             | Permission::ReadPortfolio

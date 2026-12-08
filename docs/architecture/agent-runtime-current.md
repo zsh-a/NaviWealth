@@ -1048,9 +1048,13 @@ native authoring flow and its available host capabilities.
   both intervals, native sync status/progress/failure and exact-range support.
   It is read-only and bounded at 64 KiB. `open-review-body` directs current
   owner actions to native goal/profile settings and real measured weight
-  details. Garmin-specific connection and sync actions use the independent
-  `manage-garmin` grant and range checks; queries never start a sync and no
-  credentials or raw provider data cross the boundary. Body uses the normal feature route and native chart inspection.
+  details. Generic `integration-status`, `run-integration`,
+  `open-integration-credentials` and `stop-integration` expose the approved
+  integration lease. Named asynchronous handlers own protocol and sync policy;
+  host `integrationFetch` and `integrationPublish` check permission, exact
+  HTTPS origins, task limits and source-tagged observation publication. No
+  credential enters module inputs and late results after withdrawal are
+  discarded. Queries never start sync. Body uses the normal feature route and native chart inspection.
   `event_details:true` explicitly widens access to the bounded
   `review-event-detail` query for complete paged visible event kinds and
   original typed records, restricted to the selected scope and optional

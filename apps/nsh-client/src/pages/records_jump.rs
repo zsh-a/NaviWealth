@@ -8,7 +8,7 @@ use navi_extensions::{Permission, RecordFocus, RecordType, Scope};
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{clock, extensions, finance, garmin, meals, weights},
+    data::{clock, extensions, finance, meals, wearable, weights},
     domain::meal::Day,
     i18n::{catalog::copy, s},
     nav::{self, RecordsFocus},
@@ -158,7 +158,7 @@ pub(crate) fn host() -> impl IntoElement {
                 }
                 if kinds.contains(&RecordType::Garmin) {
                     marked.extend(
-                        garmin::between(first, last)
+                        wearable::between(first, last)
                             .into_iter()
                             .filter(|(_, summary)| !summary.is_empty())
                             .map(|(day, _)| day),

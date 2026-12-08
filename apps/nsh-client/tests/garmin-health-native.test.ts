@@ -74,5 +74,19 @@ test("Garmin contribution, dated observations and retained health trend", async 
     await app.waitFor("text:睡眠评分");
     await reveal(app, "id:extension-action-garmin-review-dashboard", 620);
     await snap("review");
+    // The extension-owned Settings slot is also indexed by the native Settings page.
+    await app.press("label:今天");
+    await app.press("label:设置");
+    await app.waitFor("label:Garmin 健康");
+    await reveal(app, "label:Garmin 健康", 580);
+    await snap("settings-index");
+    await app.press("label:Garmin 健康");
+    await app.waitFor("id:extension-action-garmin-settings");
+    await reveal(app, "id:extension-action-garmin-settings", 620);
+    await snap("extension-settings");
+    await app.press("id:extension-action-garmin-settings");
+    await app.waitFor("label:个人 API 密钥");
+    expect(app.shows("text:同步近90天")).toBe(false);
+    await snap("credentials");
   }
 }, 180000);

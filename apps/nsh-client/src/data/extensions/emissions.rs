@@ -79,7 +79,7 @@ fn current_page() -> (String, ForegroundPage) {
             | Route::BodyProfile
             | Route::ModelSettings
             | Route::SearchSettings
-            | Route::GarminSettings
+            | Route::IntegrationCredentials(_)
             | Route::ScaleSettings
             | Route::BackupSettings
             | Route::DataFlow => ForegroundPage::Settings,

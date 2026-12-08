@@ -1,11 +1,11 @@
 //! The fixed local Today projection. Native pages share the same reading,
 //! pending-draft labels, spending and exact-date body evidence helpers.
 use crate::{
-    data::{clock, ext_inputs, finance, garmin, meals, settings},
+    data::{clock, ext_inputs, finance, meals, settings, wearable},
     pages::today,
 };
 use navi_extensions::{
-    GarminDayInput, RecordDaySpending, TodayGarmin, TodayNutrition, TodaySummary,
+    RecordDaySpending, TodayNutrition, TodaySummary, TodayWearable, WearableDayInput,
 };
 
 pub(in crate::data::extensions) fn snapshot() -> TodaySummary {
@@ -21,13 +21,13 @@ pub(in crate::data::extensions) fn snapshot() -> TodaySummary {
         carbs_g: summary.total.carbs,
         fat_g: summary.total.fat,
     });
-    let garmin_summary = garmin::on(day)
+    let garmin_summary = wearable::on(day)
         .filter(|reading| !reading.is_empty())
         .map(|reading| {
             // A retained row can contain only native metrics not exposed in this
             // projection. Keep its date and omit unavailable/invalid readings.
             let mut summary =
-                ext_inputs::garmin_day(day, reading).unwrap_or_else(|| GarminDayInput {
+                ext_inputs::garmin_day(day, reading).unwrap_or_else(|| WearableDayInput {
                     day: day.to_string(),
                     ..Default::default()
                 });
@@ -53,10 +53,10 @@ pub(in crate::data::extensions) fn snapshot() -> TodaySummary {
         nutrition,
         goal_kcal: settings::goal(),
         body: today::today_body(day),
-        garmin: TodayGarmin {
-            connected: garmin::connected(),
-            state: garmin::projected_sync_state(garmin::sync_state(), garmin::progress()),
-            last_sync_day: garmin::last_sync_ms()
+        garmin: TodayWearable {
+            connected: wearable::connected(),
+            state: wearable::projected_sync_state(wearable::sync_state(), wearable::progress()),
+            last_sync_day: wearable::last_sync_ms()
                 .map(clock::day_of)
                 .filter(|last| *last <= day)
                 .map(|last| last.to_string()),
@@ -81,11 +81,10 @@ mod tests {
         currency::Currency,
         journal::{self, Entry, Source},
     };
-    use navi_health::{bodycomp::BodyMetrics, garmin::GarminDay};
-    use nsh_core::{prelude::*, storage::Storage};
+    use navi_health::{bodycomp::BodyMetrics, wearable::WearableDay};
+    use nsh_core::prelude::*;
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
-    use serde_json::json;
 
     fn at(day: Day) -> i64 {
         day.0
@@ -154,11 +153,11 @@ mod tests {
         }
     }
 
-    fn garmin(day: Day, reading: GarminDay) {
+    fn garmin(day: Day, reading: WearableDay) {
         let body = serde_json::to_string(&reading).unwrap();
         db::with(|connection| {
             connection.execute(
-                "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,?3)",
+                "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,?3)",
                 rusqlite::params![day.to_string(), body, clock::now_ms()],
             )
         })
@@ -287,17 +286,17 @@ mod tests {
 
         garmin(
             day.plus_days(-1),
-            GarminDay {
+            WearableDay {
                 day: day.plus_days(-1).to_string(),
                 steps: Some(1234),
                 ..Default::default()
             },
         );
-        crate::data::garmin::load();
+        crate::data::wearable::load();
         assert!(checked().garmin.summary.is_none());
         garmin(
             day,
-            GarminDay {
+            WearableDay {
                 day: day.to_string(),
                 steps: Some(0),
                 body_battery_high: Some(120),
@@ -307,14 +306,10 @@ mod tests {
                 ..Default::default()
             },
         );
-        Storage::set_item("garmin.v1",json!({"region":"china","last_sync_ms":at(day.plus_days(-1)),"energy_history_synced":true}).to_string()).unwrap();
-        crate::data::garmin::load();
+        crate::data::wearable::load();
         let garmin_summary = checked().garmin;
         assert!(!garmin_summary.connected);
-        assert_eq!(
-            garmin_summary.last_sync_day,
-            Some(day.plus_days(-1).to_string())
-        );
+        assert_eq!(garmin_summary.last_sync_day, None);
         let summary = garmin_summary.summary.unwrap();
         assert_eq!(summary.steps, Some(0));
         assert_eq!(summary.body_battery_high, None);

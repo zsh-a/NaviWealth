@@ -70,7 +70,7 @@ fn seeded(dir: &Path) -> rusqlite::Connection {
     for (offset, seconds) in [(0, 25_500), (-1, 25_200), (-2, 28_800), (-31, 36_000)] {
         let day = day.plus_days(offset).to_string();
         db.execute(
-            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
             rusqlite::params![day, json!({"day":day,"sleep_seconds":seconds}).to_string()],
         )
         .unwrap();

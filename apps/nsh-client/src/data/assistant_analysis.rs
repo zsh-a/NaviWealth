@@ -11,17 +11,17 @@ use navi_finance::{
     review as financial_review,
 };
 use navi_health::{
-    garmin::GarminDay,
     meal::{Day, DaySummary},
     review::{self, Period, WeekStart},
+    wearable::WearableDay,
     weight::records::{self as weight, Weight},
 };
 use serde_json::{Value, json};
 
 use super::{
-    clock, finance, garmin,
+    clock, finance,
     market::{PriceSource, PriceSources},
-    meals, weights,
+    meals, wearable, weights,
 };
 
 const DETAIL_LIMIT: usize = 20;
@@ -58,19 +58,21 @@ pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
             )?
         } else {
             let weights = weights::all();
-            let bounds = garmin::coverage_bounds();
+            let bounds = wearable::coverage_bounds();
+            let observations = wearable::snapshot();
+            let measured = |day| observations.get(&day).cloned();
             json!({
                 "source":"confirmed local meals, weights and imported Garmin observations; navi-health Review calculations",
-                "current":health(spans.current, &weights, meals::summary, garmin::on),
-                "previous":health(spans.previous, &weights, meals::summary, garmin::on),
+                "current":health(spans.current, &weights, meals::summary, measured),
+                "previous":health(spans.previous, &weights, meals::summary, measured),
                 "comparison_basis":spans.basis,
                 "garmin_coverage":{
-                    "connected":garmin::connected(),
+                    "connected":wearable::connected(),
                     "earliest_day":bounds.map(|(d, _)| d),
                     "latest_day":bounds.map(|(_, d)| d),
-                    "covered_spans":garmin::synced_spans(),
-                    "current_range_covered":garmin::is_range_covered(spans.current.from, spans.current.to),
-                    "previous_range_covered":garmin::is_range_covered(spans.previous.from, spans.previous.to)
+                    "covered_spans":wearable::synced_spans(),
+                    "current_range_covered":wearable::is_range_covered(spans.current.from, spans.current.to),
+                    "previous_range_covered":wearable::is_range_covered(spans.previous.from, spans.previous.to)
                 },
                 "missing_data":"Unlogged days are unknown, not zero. Averages describe recorded days, not all intake or activity. Garmin days outside covered_spans are unsynced, not proof of no measurement. Weight trends require at least three measurements in each trailing seven-day window."
             })
@@ -338,7 +340,7 @@ fn health(
     span: Span,
     weights: &[Weight],
     summary: impl Fn(Day) -> DaySummary,
-    garmin_on: impl Fn(Day) -> Option<GarminDay>,
+    garmin_on: impl Fn(Day) -> Option<WearableDay>,
 ) -> Value {
     let days: Vec<_> = (0..span.days())
         .map(|offset| span.from.plus_days(offset))
@@ -554,7 +556,7 @@ mod tests {
                 }
             },
             |day| {
-                (day == span.to).then(|| GarminDay {
+                (day == span.to).then(|| WearableDay {
                     steps: Some(5000),
                     body_battery_high: Some(88),
                     stress_avg: Some(24),

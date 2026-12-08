@@ -251,7 +251,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     for (i, hours) in [6, 7, 8, 9].into_iter().enumerate() {
         let day = first.plus_days(i as i32).to_string();
         db.execute(
-            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
             rusqlite::params![
                 day,
                 json!({"day":day, "sleep_seconds":hours * 3600}).to_string()

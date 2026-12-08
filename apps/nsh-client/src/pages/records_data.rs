@@ -1,11 +1,11 @@
 use super::*;
 use navi_finance::currency::Currency;
-use navi_health::garmin::GarminDay;
+use navi_health::wearable::WearableDay;
 
 pub(super) fn group(
     meals: Vec<Meal>,
     weights: Vec<Weight>,
-    garmin: Vec<(Day, GarminDay)>,
+    garmin: Vec<(Day, WearableDay)>,
     transactions: Vec<Transaction>,
     zone: &jiff::tz::TimeZone,
 ) -> Vec<DayRecords> {
@@ -142,14 +142,14 @@ mod tests {
         }
     }
 
-    fn garmin_day(on: &str, sleep: Option<u32>, steps: Option<u32>) -> (Day, GarminDay) {
+    fn garmin_day(on: &str, sleep: Option<u32>, steps: Option<u32>) -> (Day, WearableDay) {
         (
             day(on),
-            GarminDay {
+            WearableDay {
                 day: on.into(),
                 sleep_seconds: sleep,
                 steps,
-                ..GarminDay::default()
+                ..WearableDay::default()
             },
         )
     }
@@ -186,7 +186,7 @@ mod tests {
     }
 
     #[test]
-    fn recovery_keeps_exact_day_weight_and_garmin_rows() {
+    fn recovery_keeps_exact_day_weight_and_wearable_rows() {
         let weights = vec![weight("2026-11-13", 68.4, 4)];
         let garmin = vec![
             garmin_day("2026-11-13", Some(27000), Some(9000)),

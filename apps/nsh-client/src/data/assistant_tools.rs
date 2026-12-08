@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     assistant::{self, PendingKind, copy},
-    body_metrics, clock, finance, garmin, meals, notes, weights,
+    body_metrics, clock, finance, meals, notes, wearable, weights,
 };
 use crate::domain::meal::Day;
 
@@ -219,7 +219,7 @@ fn read(args: &Value) -> Result<Value, String> {
                 "resistance_ohm":m.metrics.resistance_ohm,
                 "model":m.metrics.model
             })).collect(),
-        "garmin"=>garmin::between(from, to).into_iter().rev()
+        "garmin"=>wearable::between(from, to).into_iter().rev()
             .map(|(day, g)|json!({
                 "day":day,
                 "sleep_seconds":g.sleep_seconds,
@@ -272,13 +272,13 @@ fn read(args: &Value) -> Result<Value, String> {
     let mut out = json!({"kind":kind,"from":from,"to":to,"records":rows,"total":total,
         "next_offset":if next<total {Some(next)}else{None},"money_format":"exact integer minor units, grouped by currency"});
     if kind == "garmin" {
-        let bounds = garmin::coverage_bounds();
+        let bounds = wearable::coverage_bounds();
         out["garmin_coverage"] = json!({
-            "connected": garmin::connected(),
+            "connected": wearable::connected(),
             "earliest_day": bounds.map(|(d, _)| d),
             "latest_day": bounds.map(|(_, d)| d),
-            "covered_spans": garmin::synced_spans(),
-            "requested_range_covered": garmin::is_range_covered(from, to),
+            "covered_spans": wearable::synced_spans(),
+            "requested_range_covered": wearable::is_range_covered(from, to),
             "note": "Days outside covered_spans have not been fetched from Garmin on this device yet; they are unsynced, not proof of no measurement."
         });
     }

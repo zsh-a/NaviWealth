@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    GarminDayInput, PageTab, RecordDaySpending, ReviewGarminSync, Scope,
+    PageTab, RecordDaySpending, ReviewWearableSync, Scope, WearableDayInput,
     io::{civil, required_nullable},
     record_query::check_day_spending,
 };
@@ -26,7 +26,7 @@ pub struct TodaySummary {
     pub goal_kcal: Option<f64>,
     #[serde(deserialize_with = "required_nullable")]
     pub body: Option<TodayBody>,
-    pub garmin: TodayGarmin,
+    pub garmin: TodayWearable,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,13 +54,13 @@ pub struct TodayBody {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TodayGarmin {
+pub struct TodayWearable {
     pub connected: bool,
-    pub state: ReviewGarminSync,
+    pub state: ReviewWearableSync,
     #[serde(deserialize_with = "required_nullable")]
     pub last_sync_day: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
-    pub summary: Option<GarminDayInput>,
+    pub summary: Option<WearableDayInput>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -259,7 +259,7 @@ mod tests {
         );
         first.first_use = false;
         // Existing retained native day can have no exposed sanitized metrics.
-        first.garmin.summary = Some(GarminDayInput {
+        first.garmin.summary = Some(WearableDayInput {
             day: "2026-12-06".into(),
             ..Default::default()
         });

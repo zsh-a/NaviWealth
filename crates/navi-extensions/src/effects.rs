@@ -375,10 +375,11 @@ impl Interaction {
                             .map_err(|error| error.to_string())?;
                         result.check(manifest, &inputs.scope)
                     }
-                    QueryKind::GarminStatus => {
-                        let status: crate::GarminStatus = serde_json::from_value(value.clone())
-                            .map_err(|error| error.to_string())?;
-                        status.check(&inputs.today)
+                    QueryKind::IntegrationStatus => {
+                        let status: crate::IntegrationStatus =
+                            serde_json::from_value(value.clone())
+                                .map_err(|error| error.to_string())?;
+                        status.check()
                     }
                     QueryKind::Spending => Ok(()),
                 }
@@ -527,10 +528,7 @@ pub enum Query {
         from: String,
         to: String,
     },
-    GarminStatus {
-        from: String,
-        to: String,
-    },
+    IntegrationStatus {},
     Records {
         from: String,
         to: String,
@@ -594,7 +592,7 @@ pub enum QueryKind {
     AssetHistoryBreakdown,
     AssetArchive,
     Health,
-    GarminStatus,
+    IntegrationStatus,
     Records,
     RecordDays,
     PendingDrafts,
@@ -625,15 +623,12 @@ pub enum Command {
     TodayAction {
         target: TodayAction,
     },
-    SyncGarmin {
-        from: String,
-        to: String,
+    OpenIntegrationCredentials {},
+    RunIntegration {
+        task: String,
+        input: Value,
     },
-    OpenGarminSettings {},
-    BackfillGarmin {
-        days: u16,
-    },
-    StopGarminSync {},
+    StopIntegration {},
     ProposeRecords {
         records: Vec<Value>,
     },
@@ -788,14 +783,6 @@ fn check_health_interval(
         return Err("health query exceeds authorized dates".into());
     }
     Ok(())
-}
-
-fn garmin_declared(manifest: &Manifest) -> bool {
-    manifest
-        .inputs
-        .health
-        .as_ref()
-        .is_some_and(|spec| spec.series.contains(&crate::HealthSeriesKind::Garmin))
 }
 
 fn portfolio_history_range(manifest: &Manifest, inputs: &Inputs) -> Result<(Date, Date), String> {
@@ -955,7 +942,7 @@ impl Query {
             Self::AssetHistoryBreakdown { .. } => QueryKind::AssetHistoryBreakdown,
             Self::AssetArchive { .. } => QueryKind::AssetArchive,
             Self::Health { .. } => QueryKind::Health,
-            Self::GarminStatus { .. } => QueryKind::GarminStatus,
+            Self::IntegrationStatus {} => QueryKind::IntegrationStatus,
             Self::Records { .. } => QueryKind::Records,
             Self::RecordDays { .. } => QueryKind::RecordDays,
             Self::PendingDrafts { .. } => QueryKind::PendingDrafts,
@@ -1244,7 +1231,7 @@ impl Query {
                 return Err("spending query exceeds granted date or Review scope".into());
             }
         }
-        if let Self::Health { from, to } | Self::GarminStatus { from, to } = self {
+        if let Self::Health { from, to } = self {
             check_health_interval(manifest, inputs, from, to)?;
         }
         if let Self::PortfolioHistory { from, to } = self {
@@ -1443,14 +1430,14 @@ impl QueryKind {
             {
                 Ok(())
             }
-            Self::GarminStatus
-                if has(manifest, granted, Permission::ReadHealthSeries)
-                    && garmin_declared(manifest) =>
+            Self::IntegrationStatus
+                if has(manifest, granted, Permission::RunIntegration)
+                    && manifest.integration.is_some() =>
             {
                 Ok(())
             }
-            Self::GarminStatus => {
-                Err("Garmin status requires the granted Garmin health series".into())
+            Self::IntegrationStatus => {
+                Err("integration status requires run-integration and a declared integration".into())
             }
             Self::Health
                 if has(manifest, granted, Permission::ReadHealthSeries)
@@ -1536,7 +1523,9 @@ impl QueryKind {
                 Err("review summary requires Review tab or extension page scope".into())
             }
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
-            Self::Health | Self::GarminStatus => health_range(manifest, inputs).map(|_| ()),
+            Self::Health => health_range(manifest, inputs).map(|_| ()),
+            Self::IntegrationStatus if general_scope(&inputs.scope) => Ok(()),
+            Self::IntegrationStatus => Err("integration status needs general scope".into()),
             Self::Records | Self::Record | Self::RecordDays | Self::PendingDrafts => {
                 record_range(manifest, inputs).map(|_| ())
             }
@@ -1585,27 +1574,19 @@ impl Command {
             Self::TodayAction { .. } => {
                 QueryKind::TodaySummary.check_permission(manifest, granted)?
             }
-            Self::SyncGarmin { .. }
-            | Self::BackfillGarmin { .. }
-            | Self::OpenGarminSettings {}
-            | Self::StopGarminSync {} => {
-                if !has(manifest, granted, Permission::ManageGarmin) || !garmin_declared(manifest) {
-                    return Err("Garmin action needs the manage-garmin grant".into());
-                }
-                if matches!(self, Self::SyncGarmin { .. } | Self::BackfillGarmin { .. }) {
-                    QueryKind::GarminStatus.check_permission(manifest, granted)?;
-                }
-                if let Self::BackfillGarmin { days } = self
-                    && (!matches!(*days, 90 | 365)
-                        || manifest
-                            .inputs
-                            .health
-                            .as_ref()
-                            .is_none_or(|spec| spec.days < *days))
-                {
-                    return Err(
-                        "Garmin backfill requires an authorized 90-day or 365-day window".into(),
-                    );
+            Self::OpenIntegrationCredentials {}
+            | Self::RunIntegration { .. }
+            | Self::StopIntegration {} => {
+                QueryKind::IntegrationStatus.check_permission(manifest, granted)?;
+                if let Self::RunIntegration { task, input } = self {
+                    let spec = manifest
+                        .integration
+                        .as_ref()
+                        .ok_or("integration not declared")?;
+                    if !spec.allows_task(task) {
+                        return Err("unknown or reserved integration task".into());
+                    }
+                    crate::integration::check_input(input)?;
                 }
             }
 
@@ -1959,18 +1940,10 @@ impl Command {
             Command::TodayAction { .. } => {
                 QueryKind::TodaySummary.check_scope(manifest, granted, inputs)?;
             }
-            Command::SyncGarmin { from, to } => {
-                check_health_interval(manifest, inputs, from, to)?;
-            }
-            Command::BackfillGarmin { .. } | Command::StopGarminSync {}
-                if !matches!(
-                    inputs.scope,
-                    Scope::Page | Scope::Feature { .. } | Scope::Settings
-                ) =>
-            {
-                return Err(
-                    "Garmin backfill and stop require its own page or Settings scope".into(),
-                );
+            Command::OpenIntegrationCredentials {}
+            | Command::RunIntegration { .. }
+            | Command::StopIntegration {} => {
+                QueryKind::IntegrationStatus.check_scope(manifest, granted, inputs)?;
             }
 
             Command::OpenReviewNote { selection, day } => {
@@ -2027,21 +2000,17 @@ mod tests {
     use super::*;
     use crate::Slot;
     #[test]
-    fn garmin_status_and_owner_actions_use_separate_scoped_grants() {
+    fn integration_status_and_actions_require_declared_owner_grant_and_scope() {
         let manifest = Manifest::parse(
             r#"{
-            "id":"garmin-health","name":"Garmin health","version":"1.0.0","api":"3",
+            "id":"health-provider","name":"Health provider","version":"1.0.0","api":"3",
             "slots":["extension-page","today-cards","review-sections","settings"],
-            "permissions":["read-health-series","manage-garmin"],
-            "inputs":{"health":{"days":366,"series":["garmin"]}},
-            "entry_points":[{"kind":"garmin-day","route":"day"}],
-            "routes":[{"id":"day","title":"Garmin","params":{"day":"day"}}]
+            "permissions":["run-integration","write-health-observations"],
+            "integration":{"origins":["https://service.example"],"credential":{"label":"Key","placeholder":"Your key","hint":"Owner API key"},"foreground":true,"tasks":["sync","backfill"],"health_observations":true}
         }"#,
-        )
-        .unwrap();
-        let read = [Permission::ReadHealthSeries];
-        let manage = [Permission::ManageGarmin];
-        let both = [Permission::ReadHealthSeries, Permission::ManageGarmin];
+        ).unwrap();
+        let run = [Permission::RunIntegration];
+        let write = [Permission::WriteHealthObservations];
         let inputs = Inputs {
             today: "2026-12-08".into(),
             scope: Scope::Page,
@@ -2054,101 +2023,39 @@ mod tests {
             },
             ..inputs.clone()
         };
-        let status = |from: &str, to: &str| Query::GarminStatus {
-            from: from.into(),
-            to: to.into(),
+        let status = Query::IntegrationStatus {};
+        assert!(status.check_context(&manifest, &run, &scoped).is_ok());
+        assert!(status.check_context(&manifest, &write, &scoped).is_err());
+        for command in [
+            Command::OpenIntegrationCredentials {},
+            Command::StopIntegration {},
+            Command::RunIntegration {
+                task: "sync".into(),
+                input: serde_json::json!({"from":"2026-12-05","to":"2026-12-08"}),
+            },
+        ] {
+            assert!(command.check_context(&manifest, &run, &inputs).is_ok());
+            assert!(command.check_context(&manifest, &run, &scoped).is_ok());
+            assert!(command.check_context(&manifest, &write, &scoped).is_err());
+        }
+        for task in ["connect", "foreground", "unknown"] {
+            let command = Command::RunIntegration {
+                task: task.into(),
+                input: serde_json::json!({}),
+            };
+            assert!(command.check_context(&manifest, &run, &inputs).is_err());
+        }
+        let oversized = Command::RunIntegration {
+            task: "sync".into(),
+            input: serde_json::json!({"text":"x".repeat(5000)}),
         };
-        let sync = |from: &str, to: &str| Command::SyncGarmin {
-            from: from.into(),
-            to: to.into(),
-        };
-        let current = status("2026-12-05", "2026-12-08");
-        assert!(current.check_context(&manifest, &read, &scoped).is_ok());
-        assert!(current.check_context(&manifest, &manage, &scoped).is_err());
-        assert!(
-            status("2026-12-04", "2026-12-08")
-                .check_context(&manifest, &read, &scoped)
-                .is_err()
-        );
-        assert!(
-            status("2026-12-05", "2026-12-09")
-                .check_context(&manifest, &read, &scoped)
-                .is_err()
-        );
-        assert!(
-            status("2026-11-07", "2026-12-08")
-                .check_context(&manifest, &read, &inputs)
-                .is_err()
-        );
-        assert!(
-            status("2026-11-08", "2026-12-08")
-                .check_context(&manifest, &read, &inputs)
-                .is_ok()
-        );
-        assert!(
-            sync("2026-12-05", "2026-12-08")
-                .check_context(&manifest, &both, &scoped)
-                .is_ok()
-        );
-        assert!(
-            sync("2026-12-05", "2026-12-08")
-                .check_context(&manifest, &read, &scoped)
-                .is_err()
-        );
-        assert!(
-            sync("2026-12-05", "2026-12-08")
-                .check_context(&manifest, &manage, &scoped)
-                .is_err()
-        );
-        assert!(
-            sync("2026-12-04", "2026-12-08")
-                .check_context(&manifest, &both, &scoped)
-                .is_err()
-        );
-        let backfill = Command::BackfillGarmin { days: 365 };
-        assert!(backfill.check_context(&manifest, &both, &inputs).is_ok());
-        assert!(backfill.check_context(&manifest, &both, &scoped).is_err());
-        assert!(
-            Command::BackfillGarmin { days: 91 }
-                .check_context(&manifest, &both, &inputs)
-                .is_err()
-        );
-        assert!(
-            Command::StopGarminSync {}
-                .check_context(&manifest, &manage, &inputs)
-                .is_ok()
-        );
-        assert!(
-            Command::StopGarminSync {}
-                .check_context(&manifest, &both, &scoped)
-                .is_err()
-        );
-        assert!(
-            Command::OpenGarminSettings {}
-                .check_context(&manifest, &manage, &inputs)
-                .is_ok()
-        );
-        assert!(
-            Command::OpenGarminSettings {}
-                .check_context(&manifest, &read, &inputs)
-                .is_err()
-        );
-        let mut limited = manifest.clone();
-        limited.inputs.health.as_mut().unwrap().days = 90;
-        assert!(backfill.check_context(&limited, &both, &inputs).is_err());
-        limited.inputs.health.as_mut().unwrap().series = vec![crate::HealthSeriesKind::Weight];
-        assert!(current.check_context(&limited, &both, &scoped).is_err());
-        assert!(
-            sync("2026-12-05", "2026-12-08")
-                .check_context(&limited, &both, &scoped)
-                .is_err()
-        );
+        assert!(oversized.check_context(&manifest, &run, &inputs).is_err());
         let action = Effect::Command {
-            command: Command::OpenGarminSettings {},
+            command: Command::OpenIntegrationCredentials {},
         };
         assert!(
             action
-                .check_context(&manifest, &both, &inputs, None)
+                .check_context(&manifest, &run, &inputs, None)
                 .is_err()
         );
     }

@@ -7,7 +7,6 @@ pub mod bodycomp;
 pub mod catalog;
 pub mod consent;
 pub mod favorite;
-pub mod garmin;
 pub mod meal;
 pub mod nutrition;
 pub mod photo;
@@ -16,6 +15,7 @@ pub mod recognition;
 pub mod review;
 pub mod scale;
 pub mod store;
+pub mod wearable;
 pub mod weight;
 
 pub use consent::{Consent, ConsentError, UploadTarget};

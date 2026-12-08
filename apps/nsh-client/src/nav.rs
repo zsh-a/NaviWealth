@@ -32,8 +32,9 @@ pub enum Route {
     SearchSettings,
     /// Confirmed local assistant memories.
     SavedMemories,
-    /// Read-only Garmin Personal API.
-    GarminSettings,
+    /// Credentials for a current authorized external integration.
+    #[cfg(feature = "extensions")]
+    IntegrationCredentials(crate::data::extensions::integrations::Owner),
     /// The local Bluetooth scale.
     ScaleSettings,
     /// Backup and restore, from Settings.
@@ -481,7 +482,7 @@ fn open_valuation(security: Option<String>) {
 /// A recorded Garmin day is always readable, even without the optional
 /// feature or outside its granted history window. Only a ready provider owns
 /// the richer day page; the native receipt is a read-only recovery surface.
-pub(crate) fn open_garmin_day(day: Day) {
+pub(crate) fn open_wearable_day(day: Day) {
     #[cfg(feature = "extensions")]
     {
         use crate::data::{clock, extensions};

@@ -1,11 +1,11 @@
-//! Settings lead with status (V5, 2026-12-05): one summary of the model, Garmin and the last
+//! Settings lead with status (V5, 2026-12-05): one summary of the model and the last
 //! backup, then needs-attention items that open the fix directly. The Data flow page states what
 //! each connection sends or receives, and when.
 
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
-    data::{backup, clock, garmin, settings},
+    data::{backup, clock, settings},
     i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
@@ -44,9 +44,6 @@ fn attention(title: &'static str, detail: &'static str, route: Route) -> impl In
 pub fn status_card() -> impl IntoElement {
     dynamic(|| {
         let model = settings::ready_account();
-        let garmin_connected = garmin::connected();
-        let garmin_sync = garmin::sync_state();
-        let garmin_last = garmin::last_sync_ms();
         let last = backup::last_backup_ms().max(backup::last_export_ms());
         let today = clock::today();
         #[cfg(feature = "extensions")]
@@ -80,22 +77,6 @@ pub fn status_card() -> impl IntoElement {
                     .into_element(),
                 );
             }
-            if garmin_connected && let garmin::SyncState::Failed(failure) = garmin_sync {
-                let title = match failure {
-                    garmin::Failure::KeyRejected => {
-                        copy("Garmin key may have expired", "Garmin 密钥可能已过期")
-                    }
-                    _ => copy("Garmin sync failed", "Garmin 同步失败"),
-                };
-                needs.push(
-                    attention(
-                        title,
-                        super::settings_garmin::failure_copy(failure),
-                        Route::GarminSettings,
-                    )
-                    .into_element(),
-                );
-            }
             let mut healthy = Vec::new();
             if let Some(account) = model {
                 healthy.push(format!(
@@ -103,19 +84,6 @@ pub fn status_card() -> impl IntoElement {
                     copy("Model configured", "模型已配置"),
                     account.model
                 ));
-            }
-            if garmin_connected && garmin_sync == garmin::SyncState::Idle {
-                healthy.push(
-                    garmin_last
-                        .map(|ms| {
-                            format!(
-                                "Garmin · {} {}",
-                                copy("Synced", "已同步"),
-                                s().short_date(clock::day_of(ms))
-                            )
-                        })
-                        .unwrap_or_else(|| copy("Garmin connected", "Garmin 已连接").into()),
-                );
             }
             if let Some(ms) = last.filter(|_| !stale) {
                 healthy.push(format!(
@@ -270,25 +238,6 @@ fn flows() -> Vec<Flow> {
             route: Route::SearchSettings,
         },
         Flow {
-            icon: Icon::Watch,
-            name: "Garmin",
-            direction: copy("↓ Receives health data", "↓ 接收健康数据"),
-            tint: color::POSITIVE,
-            sends: copy(
-                "Garmin key and requested dates",
-                "Garmin 密钥及所请求的日期",
-            ),
-            receives: copy(
-                "Daily sleep, heart rate, steps and activity",
-                "每日睡眠、心率、步数与活动",
-            ),
-            when: copy(
-                "On connect, foreground sync or requested history",
-                "连接、前台同步或按需补齐历史时",
-            ),
-            route: Route::GarminSettings,
-        },
-        Flow {
             icon: Icon::Scale,
             name: copy("Smart scale", "体脂秤"),
             direction: copy("Bluetooth only", "仅蓝牙"),
@@ -440,6 +389,7 @@ fn extension_flow() -> Option<AnyElement> {
                     && (e.granted.contains(&Permission::ModelCalls)
                         || e.granted.contains(&Permission::ModelTasks)
                         || e.granted.contains(&Permission::SourceTasks)
+                        || e.granted.contains(&Permission::RunIntegration)
                         || e.granted.contains(&Permission::AssistantTools))
             });
             let rows = installed
@@ -466,7 +416,6 @@ fn extension_flow() -> Option<AnyElement> {
                                 | Permission::ReadRecords
                                 | Permission::ReadReview
                                 | Permission::ReadToday
-                                | Permission::ManageGarmin
                                 | Permission::ObserveEvents
                                 | Permission::PublishServices
                                 | Permission::ModelTasks
@@ -490,6 +439,14 @@ fn extension_flow() -> Option<AnyElement> {
                                 }
                                 Permission::ReadHealth => {
                                     copy("Recent Garmin sleep summaries", "近期 Garmin 睡眠摘要")
+                                }
+                                Permission::RunIntegration
+                                | Permission::WriteHealthObservations => {
+                                    return crate::pages::extensions_page::permission_description(
+                                        e.manifest(),
+                                        *p,
+                                    )
+                                    .replace('\n', ": ");
                                 }
                                 Permission::ReadHealthSeries => {
                                     copy("Granted recent health series", "授权的近期健康序列")

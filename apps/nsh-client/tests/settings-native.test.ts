@@ -23,6 +23,8 @@ test("V5 native Settings and connection details", async () => {
     const snap = (name: string) => app.screenshot(`.nsh/v5-settings-${colorScheme}-${name}.png`);
     await app.press("label:Settings");
     await app.waitFor("id:settings-status");
+    expect(app.shows("label:Garmin 健康")).toBe(false);
+    expect(app.shows("label:/^Garmin, /")).toBe(false);
     await snap("root");
     await app.press("label:/^Body profile · Goals · Budget, /");
     await app.waitFor("label:Height");
@@ -41,11 +43,7 @@ test("V5 native Settings and connection details", async () => {
     await app.waitFor("label:Brave Search API key");
     await snap("search");
     await app.press("label:Back");
-    await reveal(app, "text:Garmin", 350);
-    await app.press("label:Adjust Garmin");
-    await app.waitFor("label:Personal API key");
-    await snap("garmin");
-    await app.press("label:Back");
+    expect(app.shows("label:Adjust Garmin")).toBe(false);
     await reveal(app, "text:Smart scale", 350);
     await app.press("label:Adjust Smart scale");
     await app.waitFor("text:No confirmed measurement");

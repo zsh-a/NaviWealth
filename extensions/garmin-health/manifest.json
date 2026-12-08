@@ -1,7 +1,7 @@
 {
   "id": "garmin-health",
   "name": "Garmin 健康",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "api": "3",
   "slots": ["today-cards", "review-sections", "settings", "extension-page"],
   "inputs": {
@@ -10,7 +10,18 @@
       "series": ["garmin", "nutrition"]
     }
   },
-  "permissions": ["read-health-series", "manage-garmin", "assistant-tools"],
+  "permissions": ["read-health-series", "run-integration", "write-health-observations", "assistant-tools"],
+  "integration": {
+    "origins": ["https://personal.connectapi.garmin.com", "https://personal.connectapi.garmin.cn"],
+    "credential": {
+      "label": "个人 API 密钥",
+      "placeholder": "粘贴 Garmin 密钥",
+      "hint": "在 Garmin Connect 网页版 设置 → 个人 API 中创建。只读，数据仅保存在这台设备上。"
+    },
+    "foreground": true,
+    "tasks": ["sync", "backfill"],
+    "health_observations": true
+  },
   "agent_contexts": [{"id": "health-history", "label": "Garmin 健康与营养历史记录", "kind": "health"}],
   "entry_points": [{"kind": "garmin-day", "route": "day"}],
   "routes": [

@@ -2,18 +2,18 @@
 //! only reads an immutable snapshot, never starts a Garmin request.
 use super::{HealthSnapshot, Periods, ReviewSnapshot, count, span};
 use crate::{
-    data::{body_metrics, clock, garmin, settings, weights},
+    data::{body_metrics, clock, settings, wearable, weights},
     domain::{meal::Day, recognition::Lang},
     i18n::s,
 };
 use navi_extensions::{
-    Manifest, ReviewBodyDetail, ReviewBodyTarget, ReviewFatReading, ReviewGarminDetail,
-    ReviewGarminSync, ReviewRecoveryCounts, ReviewSelection, ReviewWeightPoint,
+    Manifest, ReviewBodyDetail, ReviewBodyTarget, ReviewFatReading, ReviewRecoveryCounts,
+    ReviewSelection, ReviewWearableDetail, ReviewWearableSync, ReviewWeightPoint,
     ReviewWeightReading, ReviewWeightTrend,
 };
 use navi_health::{
     bodycomp::Algorithm,
-    garmin::GarminDay,
+    wearable::WearableDay,
     weight::records::{self, Weight},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,8 +29,8 @@ struct FatObservation {
 pub(super) struct BodySnapshot {
     goal_kg: Option<f64>,
     fat: Vec<FatObservation>,
-    sync: garmin::SyncState,
-    progress: Option<garmin::Progress>,
+    sync: wearable::SyncState,
+    progress: Option<wearable::Progress>,
 }
 impl BodySnapshot {
     /// Earliest possible period, plus enough trailing days for either trend.
@@ -47,8 +47,8 @@ impl BodySnapshot {
         Self {
             goal_kg: settings::goal_kg(),
             fat,
-            sync: garmin::sync_state(),
-            progress: garmin::progress(),
+            sync: wearable::sync_state(),
+            progress: wearable::progress(),
         }
     }
 
@@ -130,8 +130,8 @@ impl BodySnapshot {
             .collect()
     }
 
-    fn garmin_state(&self) -> ReviewGarminSync {
-        garmin::projected_sync_state(self.sync, self.progress)
+    fn garmin_state(&self) -> ReviewWearableSync {
+        wearable::projected_sync_state(self.sync, self.progress)
     }
 }
 
@@ -146,7 +146,7 @@ fn unknown_model_label(model: &str, lang: Lang) -> String {
     }
 }
 
-fn recovery_counts(data: &[(Day, GarminDay)], (from, to): (Day, Day)) -> ReviewRecoveryCounts {
+fn recovery_counts(data: &[(Day, WearableDay)], (from, to): (Day, Day)) -> ReviewRecoveryCounts {
     let records: Vec<_> = data
         .iter()
         .filter(|(day, _)| (from..=to).contains(day))
@@ -210,14 +210,14 @@ impl HealthSnapshot {
         body: &BodySnapshot,
         periods: &Periods,
         today: Day,
-    ) -> ReviewGarminDetail {
-        ReviewGarminDetail {
+    ) -> ReviewWearableDetail {
+        ReviewWearableDetail {
             previous_covered: self.coverage.covers(
                 periods.previous_full.0,
                 periods.previous_full.1,
                 today,
             ),
-            sync_supported: garmin::review_sync_supported(
+            sync_supported: wearable::review_sync_supported(
                 periods.previous_full.0,
                 periods.current.1,
                 today,
@@ -295,8 +295,10 @@ pub(in crate::data::extensions::effects) fn body_target(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use navi_extensions::{ReviewCurrency, ReviewGarminFailure, ReviewPeriod, ReviewSyncProgress};
-    use navi_health::{garmin::DateSpan, review::WeekStart};
+    use navi_extensions::{
+        ReviewCurrency, ReviewPeriod, ReviewSyncProgress, ReviewWearableFailure,
+    };
+    use navi_health::{review::WeekStart, wearable::DateSpan};
 
     fn day(text: &str) -> Day {
         text.parse().unwrap()
@@ -362,7 +364,7 @@ mod tests {
                 garmin: vec![
                     (
                         day("2026-11-20"),
-                        GarminDay {
+                        WearableDay {
                             sleep_seconds: Some(27_000),
                             steps: Some(5000),
                             resting_hr: Some(59),
@@ -371,7 +373,7 @@ mod tests {
                     ),
                     (
                         day("2026-12-01"),
-                        GarminDay {
+                        WearableDay {
                             sleep_seconds: Some(28_800),
                             sleep_score: Some(80),
                             hrv_ms: Some(40),
@@ -381,7 +383,7 @@ mod tests {
                     ),
                     (
                         day("2026-12-02"),
-                        GarminDay {
+                        WearableDay {
                             sleep_seconds: Some(25_200),
                             resting_hr: Some(60),
                             steps: Some(6000),
@@ -394,23 +396,22 @@ mod tests {
                     ),
                     (
                         day("2026-12-03"),
-                        GarminDay {
+                        WearableDay {
                             burned_kcal: Some(2100),
                             ..Default::default()
                         },
                     ),
                 ],
                 connected: true,
-                coverage: garmin::ReviewCoverage::new(
-                    vec![DateSpan::new(day("2026-11-01"), day("2026-11-30")).unwrap()],
-                    true,
-                ),
+                coverage: wearable::ReviewCoverage::new(vec![
+                    DateSpan::new(day("2026-11-01"), today).unwrap(),
+                ]),
                 goal: Some(1800.0),
                 body: Some(BodySnapshot {
                     goal_kg: Some(75.0),
                     fat,
-                    sync: garmin::SyncState::Syncing,
-                    progress: Some(garmin::Progress {
+                    sync: wearable::SyncState::Syncing,
+                    progress: Some(wearable::Progress {
                         completed: 1,
                         total: 2,
                     }),
@@ -468,7 +469,7 @@ mod tests {
         );
         assert_eq!(
             d30.garmin.state,
-            ReviewGarminSync::Syncing {
+            ReviewWearableSync::Syncing {
                 progress: Some(ReviewSyncProgress {
                     completed: 1,
                     total: 2
@@ -490,7 +491,7 @@ mod tests {
         let health = snapshot.health.as_mut().unwrap();
         health.weights = vec![weight(today.plus_days(-60), 83.0)];
         health.body.as_mut().unwrap().sync =
-            garmin::SyncState::Failed(garmin::Failure::RateLimited);
+            wearable::SyncState::Failed(wearable::Failure::RateLimited);
         let sparse = snapshot.body_detail(selection(), 30).unwrap();
         sparse.check(&spec, "2026-12-03").unwrap();
         assert_eq!(sparse.trend.latest.unwrap().kg, 83.0);
@@ -504,8 +505,8 @@ mod tests {
         assert_eq!(sparse.trend.goal_delta_kg, None);
         assert_eq!(
             sparse.garmin.state,
-            ReviewGarminSync::Failed {
-                reason: ReviewGarminFailure::RateLimited
+            ReviewWearableSync::Failed {
+                reason: ReviewWearableFailure::RateLimited
             }
         );
     }
@@ -524,18 +525,18 @@ mod tests {
         assert_eq!(monday.current, (day("2026-11-30"), today));
         assert_eq!(monday.previous_full, (day("2026-11-23"), day("2026-11-29")));
         let from = today.plus_days(-3649);
-        assert!(garmin::review_sync_supported(from, today, today));
-        assert!(!garmin::review_sync_supported(
+        assert!(wearable::review_sync_supported(from, today, today));
+        assert!(!wearable::review_sync_supported(
             from.plus_days(-1),
             today,
             today
         ));
-        assert!(!garmin::review_sync_supported(
+        assert!(!wearable::review_sync_supported(
             from,
             today.plus_days(1),
             today
         ));
-        assert!(!garmin::review_sync_supported(today, from, today));
+        assert!(!wearable::review_sync_supported(today, from, today));
     }
 
     #[test]

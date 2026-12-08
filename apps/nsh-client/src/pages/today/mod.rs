@@ -1,8 +1,8 @@
 //! Today projection helpers and native health detail/edit workflows.
 
 mod body;
-mod garmin;
 mod meal_labels;
+mod wearable;
 mod weight;
 
 pub use body::body_overview;
@@ -10,14 +10,14 @@ pub use body::body_overview;
 pub(crate) use body::request_delete as request_weight_delete;
 #[cfg(feature = "extensions")]
 pub(crate) use body::{latest_body_day, log_weight, today_body};
-pub use garmin::garmin_sheet;
 pub use meal_labels::{meal_title, slot_name};
+pub use wearable::wearable_sheet;
 pub use weight::weight_editor;
 
 use crate::{data::finance, domain::meal::Day, i18n::s};
 
 pub(crate) fn first_use() -> bool {
-    !super::records::has_records() && !crate::data::garmin::connected()
+    !super::records::has_records() && !crate::data::wearable::connected()
 }
 
 /// Complete native-currency spending, including observed net-zero categories.

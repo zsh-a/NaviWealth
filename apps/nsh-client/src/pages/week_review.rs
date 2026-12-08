@@ -10,7 +10,7 @@ use super::{
     rows::PRESS_BLEED,
 };
 use crate::{
-    data::{body_metrics, clock, finance, garmin, meals, settings, weights},
+    data::{body_metrics, clock, finance, meals, settings, wearable, weights},
     domain::{
         format,
         meal::Day,
@@ -575,8 +575,10 @@ pub(super) fn recovery_section(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> 
     let summary = computed(move || {
         let cur_days = days.get();
         let total_days = cur_days.len();
-        let measured: Vec<_> = cur_days.into_iter().filter_map(garmin::on).collect();
-        let prev_measured: Vec<_> = before.get().into_iter().filter_map(garmin::on).collect();
+        let observations = wearable::snapshot();
+        let measured_on = |day| observations.get(&day).cloned();
+        let measured: Vec<_> = cur_days.into_iter().filter_map(measured_on).collect();
+        let prev_measured: Vec<_> = before.get().into_iter().filter_map(measured_on).collect();
         let rec = review::recovery(&measured);
         let prev = review::recovery(&prev_measured);
         let sleep_days = measured

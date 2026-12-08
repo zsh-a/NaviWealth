@@ -25,13 +25,13 @@ fn pushed_extension_page_uses_native_health_and_meal_actions() -> Result<(), Str
     let meal = food_meal("Native lunch", 100.0, Nutrients::new(130., 3., 25., 1.));
     navi_health::store::save_meal(&db, &meal).unwrap();
     seed_weight(dir.path(), 70.5);
-    let garmin = navi_health::garmin::GarminDay {
+    let garmin = navi_health::wearable::WearableDay {
         day: today().to_string(),
         steps: Some(4321),
         ..Default::default()
     };
     db.execute(
-        "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+        "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,0)",
         rusqlite::params![today().to_string(), serde_json::to_string(&garmin).unwrap()],
     )
     .unwrap();
