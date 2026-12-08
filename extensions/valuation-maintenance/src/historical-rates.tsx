@@ -1,8 +1,17 @@
 import { formatMillionths } from "naviwealth-sdk/assets/money";
-import { ActionButton, Caption, Card, Metric, Stack } from "naviwealth-sdk/assets/ui";
+import {
+  ActionPair,
+  ActionRow,
+  Caption,
+  Metric,
+  Section,
+  Stack,
+  StatusBanner,
+} from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { Pager, sourceLabel, statusText } from "./common";
+import { Pager, sourceLabel, statusNotice } from "./common";
 
 type History = NaviExtension.HistoricalRatesResult;
 
@@ -18,48 +27,73 @@ function ContextRate(props: {
   return () => {
     const { title, rate, description } = props;
     return (
-      <Card title={title}>
-        <Metric value={formatMillionths(rate.rate_scaled)} caption={rate.day} />
-        <Caption text={sourceLabel(rate.source)} />
+      <Section title={title}>
+        <Metric
+          value={formatMillionths(rate.rate_scaled)}
+          caption={`${rate.day} · ${sourceLabel(rate.source)}`}
+        />
         <Caption text={description} />
-      </Card>
+      </Section>
     );
   };
 }
 
 export function HistoricalRatesPage(props: { data: History; pending: boolean }): JSX.Element {
+  const notice = () => statusNotice(props.data.status);
   return (
-    <Stack>
-      <Card title={`${props.data.currency} → CNY`}>
+    <Stack gap={20}>
+      <Stack gap={10}>
+        <DesignText variant="headline">{`${props.data.currency} → CNY`}</DesignText>
         <Caption text={dateRange(props.data.from, props.data.to)} />
         {() =>
           props.data.missing !== null ? (
-            <Caption
-              text={`缺少汇率 · ${dateRange(props.data.missing.from, props.data.missing.to)}`}
+            <StatusBanner
+              tone="caution"
+              title={`缺少汇率 · ${dateRange(props.data.missing.from, props.data.missing.to)}`}
+              detail="补录后将重新计入该区间净资产估值。"
             />
           ) : null
         }
-        <Caption text={`历史刷新：${statusText(props.data.status)}`} />
-        <ActionButton
-          label="手动补录汇率"
-          action="edit-historical-rate"
-          payload={{ day: props.data.missing?.from ?? props.data.from }}
-          disabled={props.pending}
-        />
-        <If when={props.data.status?.state !== "loading"}>
-          <ActionButton label="重试获取" action="retry-historical-rate" disabled={props.pending} />
+        <If when={notice() !== null}>
+          <StatusBanner
+            title={notice() ?? ""}
+            tone={props.data.status?.state === "failed" ? "caution" : "muted"}
+          />
         </If>
-      </Card>
+        <ActionPair
+          primary={{
+            label: "手动补录汇率",
+            action: "edit-historical-rate",
+            icon: "pencil",
+            payload: { day: props.data.missing?.from ?? props.data.from },
+            disabled: props.pending,
+          }}
+          secondary={
+            props.data.status?.state !== "loading"
+              ? {
+                  label: "重试获取",
+                  action: "retry-historical-rate",
+                  icon: "chart",
+                  disabled: props.pending,
+                }
+              : null
+          }
+        />
+      </Stack>
       {() =>
         props.data.opening !== null ? (
-          <ContextRate
-            title="期初汇率"
-            rate={props.data.opening}
-            description="区间开始前最近一次留存，作为期初汇率。"
-          />
+          <>
+            <Hairline />
+            <ContextRate
+              title="期初汇率"
+              rate={props.data.opening}
+              description="区间开始前最近一次留存，作为期初折算基准。"
+            />
+          </>
         ) : null
       }
-      <Card title="区间内实际汇率记录">
+      <Hairline />
+      <Section title="区间内实际汇率记录">
         {props.data.rates.total === 0 ? (
           <Caption
             text={
@@ -69,34 +103,40 @@ export function HistoricalRatesPage(props: { data: History; pending: boolean }):
             }
           />
         ) : (
-          props.data.rates.items.map((rate, index) => (
-            <Stack>
-              <Caption text={`${rate.day} · ${sourceLabel(rate.source)}`} />
-              <Caption text={formatMillionths(rate.rate_scaled)} />
-              <ActionButton
-                label={`编辑 ${rate.day} 汇率`}
-                action={`edit-historical-rate-${index}`}
-                payload={{ day: rate.day }}
-                disabled={props.pending}
-              />
-            </Stack>
-          ))
+          <Stack gap={0}>
+            {props.data.rates.items.map((rate, index) => (
+              <Stack gap={0}>
+                {index > 0 && <Hairline />}
+                <ActionRow
+                  label={rate.day}
+                  subtitle={sourceLabel(rate.source)}
+                  value={formatMillionths(rate.rate_scaled)}
+                  action={`edit-historical-rate-${index}`}
+                  payload={{ day: rate.day }}
+                  disabled={props.pending}
+                  accessibilityLabel={`编辑 ${rate.day} 汇率 ${formatMillionths(rate.rate_scaled)}`}
+                />
+              </Stack>
+            ))}
+          </Stack>
         )}
         <Pager
           page={props.data.rates}
           prefix="historical-rates"
           noun="个汇率"
-          label="汇率"
           disabled={props.pending}
         />
-      </Card>
+      </Section>
       {() =>
         props.data.next !== null ? (
-          <ContextRate
-            title="下一条汇率记录"
-            rate={props.data.next}
-            description="区间结束后的第一条留存，仅作参考，不用于区间估值。"
-          />
+          <>
+            <Hairline />
+            <ContextRate
+              title="下一条汇率记录"
+              rate={props.data.next}
+              description="区间结束后的第一条留存，仅作参考，不用于区间估值。"
+            />
+          </>
         ) : null
       }
     </Stack>

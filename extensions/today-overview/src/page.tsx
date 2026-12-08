@@ -268,7 +268,7 @@ function Body(props: TodayActions) {
             label="记录体重"
             id="log-weight"
             variant="tonal"
-            leading={<DesignIcon icon="scale" size={16} tone="muted" />}
+            leading={<DesignIcon icon="scale" size={16} tone="accent" />}
             run={() => props.action("log-weight")}
           />
         </Row>

@@ -75,6 +75,9 @@ fn comparison(scope: &Scope, today: Date) -> Result<Option<(Date, Date)>, String
     let Scope::Feature { params, .. } = scope else {
         return Err("Expected asset history feature scope".into());
     };
+    if params.is_empty() {
+        return Ok(None);
+    }
     asset_history_params(params, today).ok_or_else(|| "Invalid comparison scope".into())
 }
 

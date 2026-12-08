@@ -105,6 +105,9 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
           retry={props.historyRetry}
         />
       </If>
+      <If when={data().has_values && (!props.canHistory || !known())}>
+        <ActionRow label="查看净资产历史" action="hero-full-history" />
+      </If>
       {() => {
         const value = comparison();
         return value && !props.canHistory ? <Comparison {...value} /> : null;
@@ -509,9 +512,7 @@ export function PortfolioPage(
         {data().closed_holding_count > 0 && (
           <ToolButton tool="closed-holdings" label={`清仓记录（${data().closed_holding_count}）`} />
         )}
-        <ToolButton tool="asset-history" label="查看资产估算历史" />
         <ToolButton tool="prices-and-rates" label="价格与汇率" />
-        <ToolButton tool="asset-snapshots" label="净值快照" />
       </Section>
     </Stack>
   );

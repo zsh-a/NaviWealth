@@ -6,12 +6,13 @@ import {
   Caption,
   FlowChart,
   MoneyMetric,
+  Pager,
   Ribbon,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, palette, Tabs } from "naviwealth-sdk/ui";
+import { DesignText, Hairline, palette, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, View } from "nsh";
 
@@ -364,34 +365,30 @@ export function AllocationPage(props: {
         const slice = selected();
         const { members } = data();
         return slice && members ? (
-          <Section title={name(slice.key)}>
-            <Caption
-              text={
-                members.total === 0
-                  ? "暂无成员"
-                  : `第 ${members.offset + 1}–${members.offset + members.items.length} 个 / 共 ${members.total} 个成员`
-              }
-            />
-            {members.items.map((member, index) => (
-              <MemberRow member={member} index={index} />
-            ))}
-            {members.offset > 0 && (
-              <ActionButton
-                variant="ghost"
-                label="上一页成员"
-                action="allocation-prev"
-                payload={{ offset: Math.max(0, members.offset - members.limit) }}
+          <>
+            <Hairline />
+            <Section title={name(slice.key)}>
+              {members.total === 0 ? (
+                <Caption text="暂无成员" />
+              ) : (
+                <Stack gap={0}>
+                  {members.items.map((member, index) => (
+                    <Stack gap={0}>
+                      {index > 0 && <Hairline />}
+                      <MemberRow member={member} index={index} />
+                    </Stack>
+                  ))}
+                </Stack>
+              )}
+              <Pager
+                page={members}
+                prefix="allocation"
+                noun="个成员"
+                disabled={props.previous}
+                loading={props.loading}
               />
-            )}
-            {members.offset + members.items.length < members.total && (
-              <ActionButton
-                variant="ghost"
-                label="下一页成员"
-                action="allocation-next"
-                payload={{ offset: members.offset + members.limit }}
-              />
-            )}
-          </Section>
+            </Section>
+          </>
         ) : null;
       }}
     </Stack>

@@ -42,7 +42,7 @@ crates/navi-health/         meals, favorites, nutrition, review, body-compositio
 crates/navi-storage/        neutral SQLite migrations, snapshots and atomic table replacement
 crates/navi-assistant/      pinned pi-rust Agent loop, provider adaptation and single-turn calls
 crates/navi-extensions/     manifests, signed .nshpkg verification and typed capability contracts
-extensions/                 13 first-party TypeScript/TSX packages (6 core + 7 Store) & naviwealth-sdk
+extensions/                 11 first-party TypeScript/TSX packages (6 core + 5 Store) & naviwealth-sdk
 third_party/nsh-engine/     pinned NSH 0.8.1 engine with native module source resolver
 third_party/market-data-rs/ market-data SDK (Tencent quotes)
 tool/asset_catalog/         catalog CSV sources, build, validation and publish pipeline

@@ -156,17 +156,15 @@ Only real personal-use packages are distributed; synthetic capability fixtures l
 |---|---|
 | `today-overview` | Default Today tab provider (daily summary, pending drafts, 1-day timeline, Today contributions) |
 | `records-overview` | Default Records tab provider (multi-kind timeline, calendar, exact-day entry, pinned drafts) |
-| `asset-overview` | Default Assets tab provider (portfolio, allocation, account/holding details, archives) |
+| `asset-overview` | Default Assets tab provider (portfolio, allocation, account/holding details, archives, unified estimated history & immutable snapshots) |
 | `review-overview` | Default Review tab provider (period summaries, finance/body/events/notes drill-downs, AI reading) |
 | `valuation-maintenance` | Default Prices & Rates provider (FX rates, OHLC close versions, historical rates, audit archive) |
 | `statement-importers` | Offline bundled Alipay, WeChat Pay, CMB credit-card and generic statement parser |
 
-### Curated Optional Store Packages (7 — downloaded on demand)
+### Curated Optional Store Packages (5 — downloaded on demand)
 
 | Package | Role |
 |---|---|
-| `asset-history` | Recalculated estimated asset history, period comparisons and attribution breakdowns |
-| `recorded-net-worth` | Immutable captured net-worth snapshot history and original valuation details |
 | `events` | Declarative custom life event kinds, quick logging and sleep co-occurrence review (metadata-only) |
 | `subs` | Recurring charge detection, renewal reminders, account deductions and post-import hook |
 | `ccb-import` | China Construction Bank UTF-8 CSV statement parser |

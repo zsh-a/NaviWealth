@@ -15,8 +15,8 @@ fn manager(app: &mut Headless) -> Result<(), String> {
 }
 
 fn provider(app: &mut Headless) -> Result<(), String> {
-    app.wait_for("id:extension-recorded-net-worth")?;
-    app.press_ready("text:净值快照")
+    app.wait_for("id:extension-asset-overview")?;
+    app.press_ready("text:资产概览")
 }
 
 fn back_to_assets(app: &mut Headless) -> Result<(), String> {
@@ -141,13 +141,13 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 #[test]
 fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::NetWorth]);
     let db = seed(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='recorded-net-worth' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());
+    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());
     app.press_ready("label:Assets")?;
-    action(&mut app, "tool-asset-snapshots")?;
-    app.wait_for("text:净值快照")?;
+    action(&mut app, "hero-full-history")?;
+    app.wait_for("text:净资产历史")?;
+    app.press_ready("label:历史口径: 留存快照")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 1,622.70")?;
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
@@ -156,7 +156,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.wait_for_gone("text:/.*缺少汇率.*USD.*/", GONE)?;
     app.press_ready("label:期间: 全部")?;
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
-    let original = format!("留存于 {}", at(today().plus_days(-1)));
+    let original = format!("留存于 {} 12:00 UTC", today().plus_days(-1));
     app.wait_for(&original)?;
     app.press_ready(&format!("text:{original} >> nth=0"))?;
     app.wait_for("text:快照明细")?;
@@ -172,7 +172,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     action(&mut app, "snapshots-next")?;
     app.wait_for("id:extension-action-snapshots-prev")?;
     app.wait_for("label:/.*已知金额 CNY 910[.]35.*/")?;
-    let partial = format!("留存于 {}", at(today().plus_days(-20)));
+    let partial = format!("留存于 {} 12:00 UTC", today().plus_days(-20));
     app.press_ready(&partial)?;
     app.wait_for("text:快照明细")?;
     app.wait_for("text:已知金额")?;
@@ -186,13 +186,17 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     provider(&mut app)?;
     app.press_ready("text:/^Read recorded net worth/")?;
     back_to_assets(&mut app)?;
-    action(&mut app, "tool-asset-snapshots")?;
-    app.wait_for("id:provider-unavailable")?;
+    action(&mut app, "hero-full-history")?;
+    app.press_ready("label:历史口径: 留存快照")?;
+    app.wait_for("text:需要读取净值快照权限")?;
     assert!(!app.shows("id:extension-sparkline"));
-    app.press_ready("Manage extension")?;
-    app.press_ready("text:/^Read recorded net worth/")?;
     app.press_ready("label:Back")?;
-    app.press_ready("Try again")?;
+    manager(&mut app)?;
+    provider(&mut app)?;
+    app.press_ready("text:/^Read recorded net worth/")?;
+    back_to_assets(&mut app)?;
+    action(&mut app, "hero-full-history")?;
+    app.press_ready("label:历史口径: 留存快照")?;
     app.wait_for("id:extension-sparkline")?;
     Ok(())
 }

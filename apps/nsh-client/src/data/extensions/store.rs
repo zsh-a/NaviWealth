@@ -555,7 +555,7 @@ mod tests {
     #[test]
     fn offline_inventory_contains_only_optional_metadata_and_matches_core_partition() {
         let catalog = offline();
-        assert_eq!(catalog.entries.len(), 7);
+        assert_eq!(catalog.entries.len(), 5);
         assert_eq!(catalog.issued_at, 0);
         let core: BTreeSet<_> = navi_extensions::examples::BUILT_INS
             .iter()
@@ -578,15 +578,7 @@ mod tests {
                 .iter()
                 .map(|entry| entry.id.as_str())
                 .collect::<BTreeSet<_>>(),
-            BTreeSet::from([
-                "afu-wl-scale",
-                "asset-history",
-                "ccb",
-                "events",
-                "garmin-health",
-                "recorded-net-worth",
-                "subs"
-            ])
+            BTreeSet::from(["afu-wl-scale", "ccb", "events", "garmin-health", "subs"])
         );
         let data: Value = serde_json::from_str(OFFLINE).unwrap();
         assert!(

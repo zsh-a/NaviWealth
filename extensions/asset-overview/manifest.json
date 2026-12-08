@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "4.1.10",
+  "version": "5.0.0",
   "api": "3",
   "slots": [
     "extension-page"
@@ -11,7 +11,22 @@
     "read-portfolio",
     "read-account-details",
     "read-holding-details",
-    "read-portfolio-history"
+    "read-portfolio-history",
+    "read-asset-history",
+    "read-valuation-snapshots",
+    "assistant-tools"
+  ],
+  "agent_contexts": [
+    {
+      "id": "period-summary",
+      "label": "周期净资产估算与缺口",
+      "kind": "asset-history"
+    },
+    {
+      "id": "period-breakdown",
+      "label": "周期净资产估算变动构成",
+      "kind": "asset-history-breakdown"
+    }
   ],
   "routes": [
     {
@@ -42,6 +57,19 @@
       "id": "closed-holdings",
       "title": "清仓持仓",
       "params": {}
+    },
+    {
+      "id": "history",
+      "title": "净资产历史",
+      "params": {
+        "from": "text",
+        "to": "text"
+      }
+    },
+    {
+      "id": "snapshots",
+      "title": "净资产历史",
+      "params": {}
     }
   ],
   "entry_points": [
@@ -60,6 +88,14 @@
     {
       "kind": "closed-holdings",
       "route": "closed-holdings"
+    },
+    {
+      "kind": "asset-history",
+      "route": "history"
+    },
+    {
+      "kind": "net-worth-snapshots",
+      "route": "snapshots"
     }
   ],
   "inputs": {

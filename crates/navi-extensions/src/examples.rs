@@ -24,14 +24,6 @@ pub const TODAY_OVERVIEW: &[u8] = include_bytes!("../examples/today-overview.nsh
 /// 价格与汇率: bundled valuation maintenance provider and immutable archive inspector.
 pub const VALUATION_MAINTENANCE: &[u8] = include_bytes!("../examples/valuation-maintenance.nshpkg");
 
-/// 净值快照: optional immutable net-worth history and captured-input details.
-#[cfg(any(test, not(target_os = "android")))]
-pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-worth.nshpkg");
-
-/// 资产估算历史: optional complete period estimates and exact change details.
-#[cfg(any(test, not(target_os = "android")))]
-pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nshpkg");
-
 /// AFU-WL scale: optional Bluetooth measurement workflow.
 #[cfg(any(test, not(target_os = "android")))]
 pub const AFU_WL_SCALE: &[u8] = include_bytes!("../examples/afu-wl-scale.nshpkg");
@@ -56,7 +48,7 @@ pub const BUILT_INS: [&[u8]; 6] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 13] = [
+    const GENERATED: [&[u8]; 11] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::ASSET_OVERVIEW,
@@ -64,8 +56,6 @@ mod tests {
         super::REVIEW_OVERVIEW,
         super::TODAY_OVERVIEW,
         super::VALUATION_MAINTENANCE,
-        super::RECORDED_NET_WORTH,
-        super::ASSET_HISTORY,
         super::GARMIN_HEALTH,
         super::AFU_WL_SCALE,
         super::STATEMENT_IMPORTERS,
@@ -181,8 +171,6 @@ mod tests {
             super::RECORDS_OVERVIEW,
             super::ASSET_OVERVIEW,
             super::REVIEW_OVERVIEW,
-            super::ASSET_HISTORY,
-            super::RECORDED_NET_WORTH,
             super::VALUATION_MAINTENANCE,
         ] {
             let package = crate::Package::parse(bytes).unwrap();

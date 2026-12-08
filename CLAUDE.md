@@ -56,10 +56,9 @@ apps/nsh-client/
   installed packages share `naviwealth-sdk`, the signed `.nshpkg` format and the
   NSH module linker. Six core packages are bundled (`today-overview`,
   `records-overview`, `asset-overview`, `review-overview`,
-  `valuation-maintenance`, `statement-importers`); seven curated optional
-  packages (`asset-history`, `recorded-net-worth`, `events`, `subs`,
-  `ccb-import`, `garmin-health`, `afu-wl-scale`) ship via the signed Extension
-  Store. Do not restore retired duplicate native pages. Add Rust code only for
+  `valuation-maintenance`, `statement-importers`); five curated optional
+  packages (`events`, `subs`, `ccb-import`, `garmin-health`, `afu-wl-scale`)
+  ship via the signed Extension Store. Do not restore retired duplicate native pages. Add Rust code only for
   reusable host capabilities, domain rules, device/system adapters, permission
   and confirmation boundaries, or essential shell/recovery interactions.
 - Local-only: no Sync, no login, no NaviWealth backend. Business data lives in

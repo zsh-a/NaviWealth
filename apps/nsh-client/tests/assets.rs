@@ -65,10 +65,6 @@ fn verify(app: &mut Headless, value: &str, debt: bool) -> Result<(), String> {
 #[test]
 fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(
-        dir.path(),
-        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
-    );
     seed_accounts(
         dir.path(),
         &[
@@ -105,8 +101,8 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     verify(&mut app, "250.00", true)?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 750.00")?;
-    action(&mut app, "tool-asset-history")?;
-    app.wait_for("text:资产估算历史")?;
+    action(&mut app, "hero-full-history")?;
+    app.wait_for("text:净资产历史")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 750.00")?;
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();

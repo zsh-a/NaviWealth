@@ -180,10 +180,10 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     assert!(!again.shows("text:可折算资产合计"));
     assert!(!again.shows("id:extension-action-missing-rate-usd"));
     action(&mut again, "tool-prices-and-rates")?;
-    again.wait_for("text:frankfurter:ecb")?;
+    again.wait_for("text:ECB 参考汇率")?;
     again.press_ready("label:维护内容: 估值变动")?;
     again.wait_for("text:CNY 7 / USD")?;
-    again.wait_for("text:记录时间")?;
+    again.wait_for(&format!("text:/^{} · ECB 参考汇率 · .+/", today()))?;
     Ok(())
 }
 
@@ -272,7 +272,6 @@ fn missing_rate_routes_to_its_pair_and_names_only_excluded_balances_and_open_pos
 #[test]
 fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     seed(dir.path(), false);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let usd = Account::parse("资产/USD:Dollar bank").unwrap();
@@ -313,7 +312,7 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     tab::press(
         &mut app,
         "pane-assets",
-        "id:extension-action-tool-asset-history",
+        "id:extension-action-hero-comparison",
     )?;
     app.wait_for(&comparison)?;
     action(&mut app, "history-breakdown")?;

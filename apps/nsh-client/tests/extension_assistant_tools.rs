@@ -225,8 +225,8 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
 
     const HEALTH: &str = "extc_garmin-health_health-history";
     const SUBS: &str = "ext_subs_monthly-charges";
-    const HISTORY: &str = "extc_asset-history_period-summary";
-    const BREAKDOWN: &str = "extc_asset-history_period-breakdown";
+    const HISTORY: &str = "extc_asset-overview_period-summary";
+    const BREAKDOWN: &str = "extc_asset-overview_period-breakdown";
     let day = today().to_string();
     let page = json!({"offset":0,"limit":4});
     let model = Provider::new(vec![
@@ -254,7 +254,6 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         &[
             OptionalFixture::GarminHealth,
             OptionalFixture::Subscriptions,
-            OptionalFixture::AssetHistory,
         ],
     );
     let db = prepared_db(dir.path());
@@ -305,7 +304,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         all.iter()
             .all(|name| !advertised(&model.requests()[0], name))
     );
-    for name in ["Garmin 健康", "订阅追踪", "资产估算历史"] {
+    for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
         manager(&mut app)?;
         app.press_ready(&format!("text:{name}"))?;
         app.press_ready(&format!("text:{GRANT}"))?;
@@ -339,13 +338,13 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     assert_eq!(breakdown["data"]["end_minor"], "96002", "{breakdown}");
     assert_eq!(breakdown["data"]["details"]["limit"], 4);
     let grant_rows = |permission: &str| -> i64 {
-        db.query_row("SELECT count(*) FROM ext_grants WHERE ext IN ('garmin-health','subs','asset-history') AND permission=?1 AND granted=1", [permission], |r| r.get(0)).unwrap()
+        db.query_row("SELECT count(*) FROM ext_grants WHERE ext IN ('garmin-health','subs','asset-overview') AND permission=?1 AND granted=1", [permission], |r| r.get(0)).unwrap()
     };
     assert_eq!(grant_rows("assistant-tools"), 3);
     for (name, selector) in [
         ("Garmin 健康", "text:/^Read recent health series/"),
         ("订阅追踪", "text:/^Read CNY transactions/"),
-        ("资产估算历史", "text:/^Read full estimated asset history/"),
+        ("资产概览", "text:/^Read full estimated asset history/"),
     ] {
         manager(&mut app)?;
         app.press_ready(&format!("text:{name}"))?;
@@ -365,7 +364,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         serde_json::from_str(&result(&requests[7], "denied-subscriptions")).unwrap();
     assert_eq!(denied["text"], "需要授权读取近期人民币交易。未查询订阅。");
     assert!(denied["facts"].as_array().unwrap().is_empty());
-    for name in ["Garmin 健康", "订阅追踪", "资产估算历史"] {
+    for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
         manager(&mut app)?;
         app.press_ready(&format!("text:{name}"))?;
         app.press_ready(&format!("text:{GRANT}"))?;

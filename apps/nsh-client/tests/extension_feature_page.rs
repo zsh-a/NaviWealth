@@ -266,7 +266,6 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         holdings::{self, Kind, Security, Trade, store},
     };
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let db = prepared_db(dir.path());
     let first = today().plus_days(-2).0;
     for i in 1..=34 {
@@ -367,16 +366,16 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("text:可折算正资产")?;
     app.wait_for("label:CNY 4,440.00")?;
     app.press_ready("id:extension-action-allocation-slice-0")?;
-    app.wait_for("text:第 1–5 个 / 共 35 个成员")?;
+    app.wait_for("text:第 1–5 / 共 35 个成员")?;
     app.press_ready("id:extension-action-allocation-next")?;
-    app.wait_for("text:第 6–10 个 / 共 35 个成员")?;
+    app.wait_for("text:第 6–10 / 共 35 个成员")?;
     app.wait_for("label:CNY 4,440.00")?;
     app.press_ready("label:Back")?;
     app.wait_for("Paging holding 34")?;
     app.wait_for("Paging account 34")?;
-    app.press_ready("id:extension-action-tool-asset-history")?;
-    // The independently installed history provider is available.
-    app.wait_for("text:资产估算历史")?;
+    app.press_ready("id:extension-action-hero-full-history")?;
+    // Unified net-worth history is bundled inside asset-overview.
+    app.wait_for("text:净资产历史")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:缺少 USD 汇率")?;
     app.wait_for(&format!(
         "id:extension-action-history-gap-0 >> text:{first} — {}",
@@ -401,7 +400,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("text:/^允许读取资产概览/")?;
     assert!(!app.shows("Paging account 01"));
     assert!(!app.shows("价格与汇率"));
-    assert!(!app.shows("查看资产估算历史"));
+    assert!(!app.shows("id:extension-action-hero-full-history"));
     assert_eq!(repository::transactions(&db).unwrap().len(), 69);
     Ok(())
 }

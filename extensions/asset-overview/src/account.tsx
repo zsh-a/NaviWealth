@@ -1,20 +1,21 @@
 import { signedNativeAmount } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
-  ActionButton,
+  ActionPair,
   ActionRow,
   Caption,
   Contributions,
   Facts,
   InteractiveTrend,
   MoneyMetric,
+  Pager,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, fontScale, View } from "nsh";
+import { computed, View } from "nsh";
 import { HistoryDisclosure } from "./detail";
 
 type Detail = NaviExtension.AccountDetailResult;
@@ -79,23 +80,16 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
 function AccountActions(props: { data: Detail }) {
   const account = () => props.data.account;
   return (
-    <Stack gap={8}>
-      {!account().archived && (
-        <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <ActionButton
-              variant="tonal"
-              icon="check"
-              label={account().balance_minor === null ? "设置起始余额" : "核对余额"}
-              action="account-check-balance"
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <ActionButton variant="ghost" icon="pencil" label="记一笔" action="account-record" />
-          </View>
-        </View>
-      )}
-    </Stack>
+    <If when={!account().archived}>
+      <ActionPair
+        primary={{
+          icon: "check",
+          label: account().balance_minor === null ? "设置起始余额" : "核对余额",
+          action: "account-check-balance",
+        }}
+        secondary={{ icon: "pencil", label: "记一笔", action: "account-record" }}
+      />
+    </If>
   );
 }
 function AccountFacts(props: {
@@ -140,7 +134,7 @@ function AccountFacts(props: {
                 </Stack>
               ))
             )}
-            <Pager
+            <AccountPager
               page={props.data.checks}
               kind="checks"
               previous={props.previous}
@@ -214,46 +208,21 @@ function Trend(props: { data: Detail }): JSX.Element {
 }
 
 type PageKind = "transactions" | "checks";
-function Pager(props: {
+function AccountPager(props: {
   page: Page<unknown>;
   kind: PageKind;
   previous: boolean;
   loading: boolean;
 }): JSX.Element {
-  return () => {
-    const { page, kind } = props;
-    if (page.total <= page.limit) {
-      return null;
-    }
-    const label = kind === "transactions" ? "交易" : "核对";
-    return (
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
-        <View style={{ flex: 1 }}>
-          <Caption
-            text={`${page.offset + 1}–${page.offset + page.items.length} / ${page.total}${props.previous ? (props.loading ? " · 读取中" : " · 上次结果") : ""}`}
-          />
-        </View>
-        {page.offset > 0 && (
-          <ActionButton
-            label={`上一页${label}`}
-            action={`account-${kind}-prev`}
-            disabled={props.previous}
-            variant="ghost"
-            payload={{ offset: Math.max(0, page.offset - page.limit) }}
-          />
-        )}
-        {page.offset + page.items.length < page.total && (
-          <ActionButton
-            label={`下一页${label}`}
-            action={`account-${kind}-next`}
-            disabled={props.previous}
-            variant="ghost"
-            payload={{ offset: page.offset + page.limit }}
-          />
-        )}
-      </View>
-    );
-  };
+  return (
+    <Pager
+      page={props.page}
+      prefix={`account-${props.kind}`}
+      noun={props.kind === "transactions" ? "笔交易" : "次核对"}
+      disabled={props.previous}
+      loading={props.loading}
+    />
+  );
 }
 function TransactionRow(props: {
   row: NaviExtension.AccountTransactionRow;
@@ -335,7 +304,7 @@ export function AccountPage(props: {
               </Stack>
             ))
           )}
-          <Pager
+          <AccountPager
             page={transactions()}
             kind="transactions"
             previous={props.previous}

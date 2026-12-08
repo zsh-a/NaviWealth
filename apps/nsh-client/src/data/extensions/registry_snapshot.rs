@@ -269,14 +269,14 @@ mod tests {
              CREATE TABLE ext_versions(ext TEXT, version TEXT, body TEXT, archived_at_ms INTEGER);",
         )
         .unwrap();
-        let package = Package::parse(examples::ASSET_HISTORY).unwrap();
+        let package = Package::parse(examples::GARMIN_HEALTH).unwrap();
         let id = &package.manifest.id;
         let body = package.encode().unwrap();
         c.execute("INSERT INTO ext_packages VALUES(?1,?2)", params![id, body])
             .unwrap();
         c.execute("INSERT INTO ext_state VALUES(?1,1)", [id])
             .unwrap();
-        for permission in ["read-asset-history", "write-measurement-drafts"] {
+        for permission in ["read-health-series", "write-measurement-drafts"] {
             c.execute(
                 "INSERT INTO ext_grants VALUES(?1,?2,1)",
                 params![id, permission],
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!(loaded.installed.len(), 1);
         assert_eq!(loaded.installed[0].package, package);
         assert!(loaded.installed[0].enabled);
-        assert_eq!(loaded.installed[0].granted, [Permission::ReadAssetHistory]);
+        assert_eq!(loaded.installed[0].granted, [Permission::ReadHealthSeries]);
         assert!(loaded.index.0["today-overview"].recoverable);
         assert!(loaded.index.0["invalid-active"].recoverable);
         assert!(loaded.index.0["removed"].recoverable);

@@ -98,10 +98,15 @@ pub(crate) fn asset_history_scope(
     let Scope::Feature { route, params } = scope else {
         return None;
     };
-    if manifest.entry_point(EntryPointKind::AssetHistory) != Some(route.as_str()) {
-        return None;
+    if manifest.entry_point(EntryPointKind::AssetHistory) == Some(route.as_str()) {
+        return asset_history_params(params, today);
     }
-    asset_history_params(params, today)
+    if manifest.entry_point(EntryPointKind::NetWorthSnapshots) == Some(route.as_str())
+        && params.is_empty()
+    {
+        return Some(None);
+    }
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

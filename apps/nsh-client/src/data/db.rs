@@ -2125,16 +2125,10 @@ mod tests {
                 Permission::ReadValuationRecords,
             ),
             (
-                examples::RECORDED_NET_WORTH,
-                EntryPointKind::NetWorthSnapshots,
-                "snapshots",
-                Permission::ReadValuationSnapshots,
-            ),
-            (
-                examples::ASSET_HISTORY,
-                EntryPointKind::AssetHistory,
-                "history",
-                Permission::ReadAssetHistory,
+                examples::GARMIN_HEALTH,
+                EntryPointKind::GarminDay,
+                "day",
+                Permission::ReadHealthSeries,
             ),
         ];
         let mut expected = Vec::new();

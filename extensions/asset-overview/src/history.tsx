@@ -6,6 +6,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, DesignText, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, View } from "nsh";
+import { Button } from "nsh/base";
 
 const PERIODS = [
   { value: "week", label: "7天", days: 7 },
@@ -89,14 +90,21 @@ function percentChange(change: string, baseline: string): string | null {
   return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${tenths / 10n}.${tenths % 10n}%`;
 }
 export function Comparison(props: PeriodComparison) {
+  const action = AssetActions();
   const tone = computed(() => {
     const amount = BigInt(props.value);
     return amount > 0n ? "positive" : amount < 0n ? "danger" : "muted";
   });
   const percent = computed(() => percentChange(props.value, props.baseline));
   return (
-    <View
+    <Button
+      testID="extension-action-hero-comparison"
+      activeStyle={{ opacity: 0.72 }}
+      onPress={() => action("tool-asset-history", { tool: "asset-history" })}
       style={{
+        width: "100%",
+        paddingVertical: 2,
+        backgroundColor: "transparent",
         flexDirection: "row",
         flexWrap: "wrap",
         justifyContent: "space-between",
@@ -117,9 +125,9 @@ export function Comparison(props: PeriodComparison) {
         )}
       </View>
       <DesignText variant="caption" tone="muted">
-        {props.day.slice(5)}
+        {`${props.day.slice(5)} ›`}
       </DesignText>
-    </View>
+    </Button>
   );
 }
 

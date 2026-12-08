@@ -1480,7 +1480,7 @@ impl QueryKind {
                 [AssetArchiveKind::ArchivedAccounts,AssetArchiveKind::ClosedHoldings].into_iter().any(|kind|kind.scope(manifest,&inputs.scope)) => Ok(()),
             Self::AssetArchive => Err("asset archive requires exact semantic scope".into()),
             Self::SnapshotHistory | Self::SnapshotDetail
-                if civil(&inputs.today).is_some() && snapshot_scope(manifest, &inputs.scope) => Ok(()),
+                if civil(&inputs.today).is_some_and(|today| snapshot_scope(manifest, &inputs.scope, today)) => Ok(()),
             Self::SnapshotHistory | Self::SnapshotDetail => {
                 Err("recorded net-worth history requires exact net-worth-snapshots feature scope".into())
             }

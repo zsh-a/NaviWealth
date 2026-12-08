@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { context, fontScale, View } from "nsh";
+import { context, fontScale, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { NaviExtension } from "../index";
 import {
@@ -17,8 +17,52 @@ import {
   Surface,
   Tabs,
   type Tone,
+  textStyle,
 } from "../ui";
 import { currencySymbol, displayMoneyLabel, formatNativeAmount, minorParts } from "./money";
+
+export const ASSET_PERIODS: readonly {
+  value: NaviExtension.HoldingPeriod;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { value: "week", label: "近 7 天", shortLabel: "7天" },
+  { value: "month", label: "近 30 天", shortLabel: "30天" },
+  { value: "quarter", label: "近 90 天", shortLabel: "90天" },
+  { value: "year", label: "近 1 年", shortLabel: "1年" },
+  { value: "year-to-date", label: "今年以来", shortLabel: "今年" },
+  { value: "all", label: "全部", shortLabel: "全部" },
+];
+
+export function formatValuationSource(source: string | null): string {
+  switch (source) {
+    case "manual":
+      return "手动录入";
+    case "manual_retracted":
+      return "已撤回手动价";
+    case "base":
+      return "本位币";
+    case "cost":
+      return "按成本";
+    case "tencent":
+    case "tencent:raw":
+      return "腾讯行情";
+    case "frankfurter:ecb":
+      return "ECB 参考汇率";
+    case "dated":
+      return "来源未知";
+    default:
+      return source ?? "来源未记录";
+  }
+}
+
+export function formatObservedTime(raw: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(raw.trim());
+  if (!match) {
+    return raw;
+  }
+  return `${match[1]} ${match[2]}${raw.trim().endsWith("Z") ? " UTC" : ""}`;
+}
 
 // This layer transfers the asset route's action context into ordinary SDK
 // controls. The design system owns all visuals; only charts and financial
@@ -128,7 +172,13 @@ export function ActionButton(
           <DesignIcon
             icon={props.icon}
             size={17}
-            tone={props.variant === "primary" ? "onAction" : "ink"}
+            tone={
+              props.variant === "primary"
+                ? "onAction"
+                : props.variant === "tonal"
+                  ? "accent"
+                  : "ink"
+            }
           />
         ) : undefined
       }
@@ -188,6 +238,61 @@ export function ActionRow(
     />
   );
 }
+export function InfoRow(props: {
+  label: string;
+  subtitle?: string;
+  value?: string;
+  valueTone?: Tone;
+}) {
+  const p = palette();
+  return (
+    <View
+      style={{
+        minHeight: 52,
+        paddingVertical: 10,
+        flexDirection: fontScale() > 1.3 ? "column" : "row",
+        justifyContent: "space-between",
+        alignItems: fontScale() > 1.3 ? "stretch" : "center",
+        gap: 10,
+      }}
+    >
+      <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+        <DesignText variant="body">{props.label}</DesignText>
+        <If when={props.subtitle}>
+          <Caption text={props.subtitle} />
+        </If>
+      </View>
+      <If when={props.value !== undefined}>
+        <View
+          style={{
+            flexShrink: 0,
+            alignItems: fontScale() > 1.3 ? "flex-start" : "flex-end",
+          }}
+        >
+          <Text
+            accessibilityLabel={props.value}
+            style={{
+              ...textStyle("body"),
+              color:
+                props.valueTone === "muted"
+                  ? p().muted
+                  : props.valueTone === "positive"
+                    ? p().positive
+                    : props.valueTone === "danger"
+                      ? p().danger
+                      : props.valueTone === "caution"
+                        ? p().caution
+                        : p().ink,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {displayMoneyLabel(props.value ?? "")}
+          </Text>
+        </View>
+      </If>
+    </View>
+  );
+}
 export function Facts(props: { items: { title: string; sub?: string; value: string }[] }) {
   const p = palette();
   return (
@@ -212,9 +317,17 @@ export function Facts(props: { items: { title: string; sub?: string; value: stri
             </If>
           </View>
           <View style={{ maxWidth: fontScale() > 1.3 ? "100%" : "62%", flexShrink: 1 }}>
-            <DesignText variant="body" accessibilityLabel={item.value}>
+            <Text
+              accessibilityLabel={item.value}
+              style={{
+                ...textStyle("body"),
+                color: p().ink,
+                fontVariant: ["tabular-nums"],
+                textAlign: fontScale() > 1.3 ? "left" : "right",
+              }}
+            >
               {displayMoneyLabel(item.value)}
-            </DesignText>
+            </Text>
           </View>
         </View>
       ))}
@@ -412,6 +525,255 @@ export function Ribbon(props: { items: RibbonItem[] }) {
       </View>
     </Stack>
   );
+}
+
+export function SelectableTile(props: {
+  title: string;
+  value: string;
+  meta?: string | null;
+  selected: boolean;
+  action: string;
+  payload?: NaviExtension.Json;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+}) {
+  const p = palette();
+  const action = AssetActions();
+  return (
+    <Button
+      testID={`extension-action-${props.action}`}
+      accessibilityLabel={
+        props.accessibilityLabel ??
+        `${props.title} ${props.value}${props.meta ? ` · ${props.meta}` : ""}${props.selected ? "（已选）" : ""}`
+      }
+      selected={props.selected}
+      disabled={props.disabled}
+      onPress={() => action(props.action, props.payload)}
+      activeStyle={{ opacity: 0.78 }}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        minHeight: 88,
+        paddingVertical: 12,
+        paddingHorizontal: 14,
+        borderRadius: 14,
+        borderWidth: props.selected ? 1.25 : 0.75,
+        borderColor: props.selected ? p().accent : p().line,
+        backgroundColor: props.selected ? p().accentSoft : p().surface,
+        gap: 6,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 6,
+        }}
+      >
+        <DesignText variant="caption" tone={props.selected ? "accent" : "muted"}>
+          {props.title}
+        </DesignText>
+        <If when={props.selected}>
+          <View
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: p().accent,
+            }}
+          />
+        </If>
+      </View>
+      <Text
+        style={{
+          ...textStyle("title"),
+          fontVariant: ["tabular-nums"],
+          color: p().ink,
+        }}
+      >
+        {props.value}
+      </Text>
+      <If when={props.meta}>
+        <DesignText variant="caption" tone="muted">
+          {props.meta}
+        </DesignText>
+      </If>
+    </Button>
+  );
+}
+
+export function KeyValueGrid(props: { items: { label: string; value: string; tone?: Tone }[] }) {
+  const p = palette();
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 10,
+      }}
+    >
+      {props.items.map((item) => (
+        <View
+          style={{
+            width: fontScale() > 1.25 ? "100%" : "47%",
+            minWidth: 0,
+            paddingVertical: 10,
+            paddingHorizontal: 12,
+            borderRadius: 12,
+            backgroundColor: p().well,
+            gap: 3,
+          }}
+        >
+          <DesignText variant="caption" tone="muted">
+            {item.label}
+          </DesignText>
+          <Text
+            accessibilityLabel={item.value}
+            style={{
+              ...textStyle("callout"),
+              fontVariant: ["tabular-nums"],
+              color:
+                item.tone === "positive"
+                  ? p().positive
+                  : item.tone === "danger"
+                    ? p().danger
+                    : item.tone === "caution"
+                      ? p().caution
+                      : item.tone === "muted"
+                        ? p().muted
+                        : p().ink,
+            }}
+          >
+            {displayMoneyLabel(item.value)}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function ActionPair(props: { primary: ActionProps; secondary?: ActionProps | null }) {
+  return (
+    <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 8 }}>
+      <View style={{ flex: 1 }}>
+        <ActionButton
+          variant="tonal"
+          icon={props.primary.icon}
+          label={props.primary.label}
+          action={props.primary.action}
+          payload={props.primary.payload}
+          disabled={props.primary.disabled}
+        />
+      </View>
+      <If when={props.secondary != null}>
+        <View style={{ flex: 1 }}>
+          <ActionButton
+            variant="ghost"
+            icon={props.secondary?.icon}
+            label={props.secondary?.label ?? ""}
+            action={props.secondary?.action ?? ""}
+            payload={props.secondary?.payload}
+            disabled={props.secondary?.disabled}
+          />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+export function InlineBack(props: { label: string; action: string }) {
+  return (
+    <View style={{ alignItems: "flex-start" }}>
+      <ActionButton variant="ghost" label={`‹ ${props.label}`} action={props.action} />
+    </View>
+  );
+}
+
+export function StatusBanner(props: {
+  title: string;
+  detail?: string | null;
+  tone?: "caution" | "muted" | "danger";
+}) {
+  const p = palette();
+  const tone = () => props.tone ?? "caution";
+  const background = () =>
+    tone() === "danger" ? p().dangerSoft : tone() === "caution" ? p().cautionSoft : p().well;
+  const fg = () => (tone() === "danger" ? "danger" : tone() === "caution" ? "caution" : "muted");
+  return (
+    <View
+      style={{
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        borderRadius: 12,
+        backgroundColor: background(),
+        gap: 3,
+      }}
+    >
+      <DesignText variant="subhead" tone={fg()}>
+        {props.title}
+      </DesignText>
+      <If when={props.detail}>
+        <DesignText variant="caption" tone="muted">
+          {props.detail}
+        </DesignText>
+      </If>
+    </View>
+  );
+}
+
+export function Pager(props: {
+  page: NaviExtension.Page<unknown>;
+  prefix: string;
+  noun: string;
+  label?: string;
+  disabled?: boolean;
+  loading?: boolean;
+}) {
+  return () => {
+    const { page, prefix, noun } = props;
+    if (page.total <= page.limit) {
+      return null;
+    }
+    const suffix = props.disabled ? (props.loading ? " · 读取中" : " · 上次结果") : "";
+    const text = `第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} ${noun}${suffix}`;
+    return (
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          paddingTop: 6,
+          gap: 6,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 120 }}>
+          <Caption text={text} />
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          {page.offset > 0 && (
+            <ActionButton
+              variant="ghost"
+              label="上一页"
+              action={`${prefix}-prev`}
+              payload={{ offset: Math.max(0, page.offset - page.limit) }}
+              disabled={props.disabled}
+            />
+          )}
+          {page.offset + page.items.length < page.total && (
+            <ActionButton
+              variant="ghost"
+              label="下一页"
+              action={`${prefix}-next`}
+              payload={{ offset: page.offset + page.limit }}
+              disabled={props.disabled}
+            />
+          )}
+        </View>
+      </View>
+    );
+  };
 }
 
 export { FlowChart } from "./flow";

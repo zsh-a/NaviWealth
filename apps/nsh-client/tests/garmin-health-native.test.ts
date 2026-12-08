@@ -46,10 +46,7 @@ test("Garmin contribution, dated observations and retained health trend", async 
     await snap("missing");
     await app.press("id:extension-action-garmin-day-next");
     await app.waitFor("id:garmin-metric-sleep_seconds >> text:7 时 0 分");
-    await app.back();
-    await app.waitFor("id:extension-action-garmin-dashboard");
-    await reveal(app, "id:extension-action-garmin-dashboard", 550);
-    await app.press("id:extension-action-garmin-dashboard");
+    await app.press("id:extension-action-garmin-tab-dashboard");
     await app.waitFor("id:native-garmin-dashboard");
     await app.waitFor("id:extension-sparkline");
     await app.waitFor("id:garmin-trend-average >> text:7 时 15 分");

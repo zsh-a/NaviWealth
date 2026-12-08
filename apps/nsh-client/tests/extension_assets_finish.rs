@@ -73,7 +73,6 @@ fn entry(id: &str, day: jiff::civil::Date) -> Entry {
 #[test]
 fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let db = prepared_db(dir.path());
     let cash = Account::parse("资产:Long-term cash").unwrap();
     let usd = Account::parse("资产/USD:Dollar account").unwrap();
@@ -123,10 +122,8 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("label:较 2026-11-29：CNY +40.00")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 840.00")?;
-    action(&mut app, "tool-asset-history")?;
-    app.wait_for("text:资产估算历史")?;
-    app.press_ready("label:Back")?;
     action(&mut app, "hero-full-history")?;
+    app.wait_for("text:净资产历史")?;
     app.wait_for("text:2024-01-01 — 2026-12-05")?;
     app.wait_until("id:extension-control-history-period-all", GONE, |screen| {
         screen
@@ -142,7 +139,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-trend")?;
-    app.wait_for("text:资产估算历史")?;
+    app.wait_for("text:净资产历史")?;
     app.wait_for("text:2026-11-29 — 2026-12-05")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:/.*40[.]00.*/")?;

@@ -443,11 +443,9 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     app.wait_for("text:Last synced")?;
     assert!(!app.shows("text:Last 90 days"));
     close_garmin_credentials(&mut app)?;
-    tab::press(
-        &mut app,
-        "pane-today",
-        "id:extension-action-garmin-dashboard",
-    )?;
+    tab::press(&mut app, "pane-today", "id:extension-action-garmin")?;
+    app.wait_for("id:native-garmin-day")?;
+    app.press_ready("id:extension-action-garmin-tab-dashboard")?;
     app.wait_for("id:native-garmin-dashboard")?;
     app.wait_for("id:extension-action-garmin-backfill")?;
     let initial_gets = stub

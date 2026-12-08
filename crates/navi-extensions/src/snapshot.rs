@@ -105,10 +105,21 @@ pub struct SnapshotDetailResult {
     pub rates: Vec<SnapshotRate>,
 }
 
-pub(crate) fn snapshot_scope(manifest: &Manifest, scope: &Scope) -> bool {
-    matches!(scope, Scope::Feature { route, params }
-        if manifest.entry_point(EntryPointKind::NetWorthSnapshots) == Some(route.as_str())
-        && params.is_empty())
+pub(crate) fn snapshot_scope(manifest: &Manifest, scope: &Scope, today: Date) -> bool {
+    match scope {
+        Scope::Feature { route, params }
+            if manifest.entry_point(EntryPointKind::NetWorthSnapshots) == Some(route.as_str())
+                && params.is_empty() =>
+        {
+            true
+        }
+        Scope::Feature { route, params }
+            if manifest.entry_point(EntryPointKind::AssetHistory) == Some(route.as_str()) =>
+        {
+            crate::asset_history::asset_history_params(params, today).is_some()
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn check_snapshot_id(id: &str) -> Result<(), String> {

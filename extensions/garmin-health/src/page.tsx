@@ -97,7 +97,7 @@ function TodayContribution(props: NativePageProps) {
         <ActionRow
           id="garmin"
           label="Garmin 健康"
-          subtitle="查看今日详情"
+          subtitle="查看日记录与趋势"
           disabled={!clock.day() || actions.pending()}
           run={() => actions.openDay(clock.day())}
         />
@@ -114,12 +114,6 @@ function TodayContribution(props: NativePageProps) {
           today={clock.day()}
           range={range()}
           compact
-        />
-        <ActionRow
-          id="garmin-dashboard"
-          label="健康趋势"
-          run={actions.openDashboard}
-          disabled={actions.pending()}
         />
         <ResourceState resource={resource} />
         {actions.error() && <Note error>{actions.error()}</Note>}
@@ -522,29 +516,46 @@ function Dashboard(props: NativePageProps) {
   );
 }
 
+const VIEW_TABS = [
+  { value: "day", label: "日记录", id: "garmin-tab-day" },
+  { value: "dashboard", label: "健康趋势", id: "garmin-tab-dashboard" },
+] as const;
+type ViewTab = (typeof VIEW_TABS)[number]["value"];
+
 export function Page(props: NativePageProps) {
-  if (
+  const clock = useDay();
+  const isDayRoute =
     props.scope.type === "feature" &&
     props.scope.route === "day" &&
-    typeof props.scope.params.day === "string"
-  ) {
-    return (
-      <DayPage
-        extension={props.extension}
-        active={props.active}
-        scope={props.scope}
-        granted={props.granted}
-        initialDay={props.scope.params.day}
-      />
-    );
-  }
+    typeof props.scope.params.day === "string";
+  const initialDay = isDayRoute ? (props.scope.params.day as string) : "";
+  const view = signal<ViewTab>(isDayRoute ? "day" : "dashboard");
+  const day = () => initialDay || clock.day();
   return (
-    <Dashboard
-      extension={props.extension}
-      active={props.active}
-      scope={props.scope}
-      granted={props.granted}
-    />
+    <View style={{ gap: 16 }}>
+      <Tabs options={VIEW_TABS} label="视图" selected={view()} onChange={view.set} />
+      <If when={view() === "day"}>
+        <If when={day()}>
+          {(target) => (
+            <DayPage
+              extension={props.extension}
+              active={props.active}
+              scope={props.scope}
+              granted={props.granted}
+              initialDay={target()}
+            />
+          )}
+        </If>
+      </If>
+      <If when={view() === "dashboard"}>
+        <Dashboard
+          extension={props.extension}
+          active={props.active}
+          scope={props.scope}
+          granted={props.granted}
+        />
+      </If>
+    </View>
   );
 }
 

@@ -27,8 +27,6 @@
     "../../extensions/records-overview/src/**/*",
     "../../extensions/asset-overview/src/**/*",
     "../../extensions/review-overview/src/**/*",
-    "../../extensions/asset-history/src/**/*",
-    "../../extensions/recorded-net-worth/src/**/*",
     "../../extensions/valuation-maintenance/src/**/*",
     "../../extensions/ccb-import/src/**/*",
     "../../extensions/subs/src/**/*",

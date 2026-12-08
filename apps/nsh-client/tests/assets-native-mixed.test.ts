@@ -117,15 +117,11 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("id:extension-action-hero-week");
   await app.waitFor("label:较 2026-12-04：CNY +100.00");
 
-  // History and snapshots are optional Store providers. Without installation
-  // the owner gets recovery; the bundled valuation provider still opens offline.
+  // Unified net-worth history (estimated + recorded snapshots) is bundled in asset-overview.
   await app.press("id:extension-action-hero-full-history");
-  await app.waitFor("id:provider-unavailable");
-  await app.waitFor("text:Install and open");
-  await app.back();
-  await app.press("id:extension-action-tool-asset-snapshots");
-  await app.waitFor("id:provider-unavailable");
-  await app.waitFor("text:Install and open");
+  await app.waitFor("id:native-asset-history");
+  await app.press("label:历史口径: 留存快照");
+  await app.waitFor("id:native-snapshot-history");
   await app.back();
   await app.scroll("id:pane-assets", 350);
   await app.press("id:extension-action-tool-prices-and-rates");

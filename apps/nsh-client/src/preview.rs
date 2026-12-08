@@ -147,12 +147,6 @@ pub fn apply() {
         {
             seed_optional_extension(examples::SUBSCRIPTIONS, &[ReadFinance, PublishFacts]);
         }
-        if has("history") || route.as_deref() == Some("asset-history") {
-            seed_optional_extension(examples::ASSET_HISTORY, &[ReadAssetHistory]);
-        }
-        if has("snapshots") {
-            seed_optional_extension(examples::RECORDED_NET_WORTH, &[ReadValuationSnapshots]);
-        }
         if has("afu-wl-scale") {
             seed_optional_extension(examples::AFU_WL_SCALE, &[UseBle, WriteMeasurementDrafts]);
         }

@@ -17,30 +17,23 @@ pub enum ProviderKey {
     Assets,
     Review,
     ValuationMaintenance,
-    NetWorthSnapshots,
-    AssetHistory,
     GarminHealth,
 }
 
 impl ProviderKey {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 6] = [
         Self::Today,
         Self::Records,
         Self::Assets,
         Self::Review,
         Self::ValuationMaintenance,
-        Self::NetWorthSnapshots,
-        Self::AssetHistory,
         Self::GarminHealth,
     ];
 
     /// Core features have an offline built-in recovery package. Optional
     /// feature families retain their canonical Store target without seeding it.
     pub const fn is_core(self) -> bool {
-        !matches!(
-            self,
-            Self::NetWorthSnapshots | Self::AssetHistory | Self::GarminHealth
-        )
+        !matches!(self, Self::GarminHealth)
     }
 
     pub const fn default_id(self) -> &'static str {
@@ -50,8 +43,6 @@ impl ProviderKey {
             Self::Assets => "asset-overview",
             Self::Review => "review-overview",
             Self::ValuationMaintenance => "valuation-maintenance",
-            Self::NetWorthSnapshots => "recorded-net-worth",
-            Self::AssetHistory => "asset-history",
             Self::GarminHealth => "garmin-health",
         }
     }
@@ -69,11 +60,11 @@ impl ProviderKey {
                 ReadAccountDetails,
                 ReadHoldingDetails,
                 ReadPortfolioHistory,
+                ReadAssetHistory,
+                ReadValuationSnapshots,
             ],
             Self::Review => &[ReadReview],
             Self::ValuationMaintenance => &[ReadValuationRecords],
-            Self::NetWorthSnapshots => &[ReadValuationSnapshots],
-            Self::AssetHistory => &[ReadAssetHistory],
             Self::GarminHealth => &[ReadHealthSeries],
         }
     }
@@ -98,8 +89,6 @@ impl ProviderKey {
             Self::Assets => Declaration::Tab(PageTab::Assets),
             Self::Review => Declaration::Tab(PageTab::Review),
             Self::ValuationMaintenance => Declaration::Entry(EntryPointKind::ValuationMaintenance),
-            Self::NetWorthSnapshots => Declaration::Entry(EntryPointKind::NetWorthSnapshots),
-            Self::AssetHistory => Declaration::Entry(EntryPointKind::AssetHistory),
             Self::GarminHealth => Declaration::Entry(EntryPointKind::GarminDay),
         }
     }
@@ -140,8 +129,8 @@ fn entry(kind: EntryPointKind) -> (ProviderKey, &'static [Permission]) {
         ValuationMaintenance | HistoricalRate => {
             (ProviderKey::ValuationMaintenance, &[ReadValuationRecords])
         }
-        NetWorthSnapshots => (ProviderKey::NetWorthSnapshots, &[ReadValuationSnapshots]),
-        AssetHistory => (ProviderKey::AssetHistory, &[ReadAssetHistory]),
+        NetWorthSnapshots => (ProviderKey::Assets, &[ReadValuationSnapshots]),
+        AssetHistory => (ProviderKey::Assets, &[ReadAssetHistory]),
         GarminDay => (ProviderKey::GarminHealth, &[ReadHealthSeries]),
     }
 }
@@ -294,6 +283,9 @@ mod tests {
             if key == ProviderKey::Today {
                 declarations.extend([Permission::AssistantTools, Permission::ModelTasks]);
             }
+            if key == ProviderKey::Assets {
+                declarations.push(Permission::AssistantTools);
+            }
             assert_eq!(extension.manifest().permissions, declarations);
         }
         for permission in [Permission::AssistantTools, Permission::ModelTasks] {
@@ -423,16 +415,16 @@ mod tests {
                     .any(|(candidate, _)| candidate == id)
             );
             // Optional packages enter through reviewed installation only.
-            let optional = ProviderKey::AssetHistory;
+            let optional = ProviderKey::GarminHealth;
             let id = optional.default_id();
             assert!(super::super::bundled_update(id).is_none());
-            let package = Package::parse(navi_extensions::examples::ASSET_HISTORY).unwrap();
+            let package = Package::parse(navi_extensions::examples::GARMIN_HEALTH).unwrap();
             let prepared = super::super::prepare_package(package).await.unwrap();
-            super::super::commit(prepared, vec![Permission::ReadAssetHistory])
+            super::super::commit(prepared, vec![Permission::ReadHealthSeries])
                 .await
                 .unwrap();
             assert_eq!(available(optional).as_deref(), Some(id));
-            super::super::set_granted(id, Permission::ReadAssetHistory, false).unwrap();
+            super::super::set_granted(id, Permission::ReadHealthSeries, false).unwrap();
             db::with(|connection| {
                 connection
                     .execute("INSERT INTO ext_storage VALUES(?1,'{\"owner\":42}')", [id])

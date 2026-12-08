@@ -18,21 +18,6 @@
       "sha256": "41312ec737a60b5de2d6a8900efb9912067b8f8c872188b234ab85ad4f45bc39"
     },
     {
-      "id": "asset-history",
-      "name": "资产估算历史",
-      "category": "finance",
-      "description_en": "Estimated asset trends and sources of change.",
-      "description_zh": "查看资产估算趋势及变动来源。",
-      "version": "2.0.11",
-      "api": "3",
-      "min_app_version": "0.31.27",
-      "dependencies": [],
-      "package": "asset-history-2.0.11-9c42aa35f381af4d7419c5c24f43d9ada87f200dc81248c8a6dce13eb49f8f34.nshpkg",
-      "root": "l0ibF6+yF6vxQq95UHE7x/tiDFVIA8bJJ2kdiTm4Vio=",
-      "bytes": 34797,
-      "sha256": "9c42aa35f381af4d7419c5c24f43d9ada87f200dc81248c8a6dce13eb49f8f34"
-    },
-    {
       "id": "ccb",
       "name": "建设银行导入",
       "category": "import",
@@ -68,29 +53,14 @@
       "category": "health",
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "api": "3",
       "min_app_version": "0.31.29",
       "dependencies": [],
-      "package": "garmin-health-1.0.5-aa64596dc2abbb92a7b6679355f93906d1e6977b96b6906e7de42bd3df302e42.nshpkg",
-      "root": "QtL7ga9OCP72iCQGdGLugGlyup4NXBuL/aUWmBKKYfA=",
-      "bytes": 45419,
-      "sha256": "aa64596dc2abbb92a7b6679355f93906d1e6977b96b6906e7de42bd3df302e42"
-    },
-    {
-      "id": "recorded-net-worth",
-      "name": "净值快照",
-      "category": "finance",
-      "description_en": "Saved net-worth snapshots and their original valuations.",
-      "description_zh": "查看已保存的净值及原始估值依据。",
-      "version": "2.0.10",
-      "api": "3",
-      "min_app_version": "0.31.24",
-      "dependencies": [],
-      "package": "recorded-net-worth-2.0.10-2aa1d354603fb8b5286eea7cd791066319abe9f494a3434222e32466e4d34f99.nshpkg",
-      "root": "pw4qe4I4N3bke99wbiMEH3X+AVT47KSnDhrOaj7v/88=",
-      "bytes": 34233,
-      "sha256": "2aa1d354603fb8b5286eea7cd791066319abe9f494a3434222e32466e4d34f99"
+      "package": "garmin-health-1.0.6-d4aa8ed10c6f82d4d4cf18db7065774aa77e51f45d164001b687c48a993c855a.nshpkg",
+      "root": "RdX2n7EViQStsz9jt0EiroEpr4R/snVXTj0VJ3hGdLk=",
+      "bytes": 45801,
+      "sha256": "d4aa8ed10c6f82d4d4cf18db7065774aa77e51f45d164001b687c48a993c855a"
     },
     {
       "id": "subs",

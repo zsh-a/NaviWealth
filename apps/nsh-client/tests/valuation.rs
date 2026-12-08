@@ -79,10 +79,6 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     let march = date(2026, 3, 16);
     let prior = date(2024, 12, 15);
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(
-        dir.path(),
-        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
-    );
     drop(start_on(dir.path(), january));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let cash = Account::parse("资产:Cash").unwrap();
@@ -101,7 +97,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     // The estimate includes January 1's ¥3, even on the first day of the year.
     let mut app = start_on(dir.path(), january);
     app.press_ready("label:Assets")?;
-    action(&mut app, "tool-asset-history")?;
+    action(&mut app, "hero-full-history")?;
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2025-12-31：CNY +3.00")?;
     app.wait_for("text:2025-12-31 — 2026-01-01")?;
@@ -109,11 +105,11 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
 
     let mut app = start_on(dir.path(), march);
     app.press_ready("label:Assets")?;
-    action(&mut app, "tool-asset-history")?;
+    action(&mut app, "hero-full-history")?;
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2025-12-31：CNY +10.00")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
-    action(&mut app, "history-snapshots")?;
+    app.press_ready("label:历史口径: 留存快照")?;
     period(&mut app, "今年以来")?;
     // No snapshot was taken on December 31. Start the recorded change on
     // January 1; both the list and the chart exclude the actual Dec 30 capture.
@@ -133,7 +129,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
         visible_chart(&mut app, "native-snapshot-history")?.id,
         snapshot_chart.id
     );
-    app.press_ready("label:Back")?;
+    app.press_ready("label:历史口径: 估算历史")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
     Ok(())
 }
@@ -141,7 +137,6 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
 #[test]
 fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let march = date(2026, 3, 16);
     drop(start_on(dir.path(), march));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -149,7 +144,7 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     opening(&db, &wallet, date(2026, 3, 12), 10_000);
     let mut app = start_on(dir.path(), march);
     app.press_ready("label:Assets")?;
-    action(&mut app, "tool-asset-history")?;
+    action(&mut app, "hero-full-history")?;
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2026-03-12：CNY 0.00")?;
     action(&mut app, "history-breakdown")?;
@@ -166,7 +161,6 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
         currency::{self, Currency, FxRate},
     };
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let march = date(2026, 3, 16);
     drop(start_on(dir.path(), march));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -186,7 +180,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     .unwrap();
     let mut app = start_on(dir.path(), march);
     app.press_ready("label:Assets")?;
-    action(&mut app, "tool-asset-history")?;
+    action(&mut app, "hero-full-history")?;
     period(&mut app, "今年以来")?;
     app.wait_for("text:较 2026-03-12：CNY +14.00")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
@@ -215,10 +209,6 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
 fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(
-        dir.path(),
-        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
-    );
     seed_accounts(dir.path(), &[("资产:Cash", None)]);
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Assets")?;
@@ -231,15 +221,14 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.press_ready("Confirm balance")?;
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
-    action(&mut app, "tool-asset-history")?;
-    app.wait_for("text:按历史账本、持仓、价格和汇率重算；无行情时按成本估值。")?;
-    app.wait_for("id:extension-action-history-snapshots >> text:实际留存记录，不随估算变化")?;
-    action(&mut app, "history-snapshots")?;
+    action(&mut app, "hero-full-history")?;
+    app.wait_for("text:/^按历史账本、持仓、价格和汇率逐日重算/")?;
+    app.press_ready("label:历史口径: 留存快照")?;
     app.wait_for("text:/^留存于 /")?;
     assert!(!app.shows("Record current valuation"));
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    app.press_ready("label:Back")?;
-    action(&mut app, "history-snapshots")?;
+    app.press_ready("label:历史口径: 估算历史")?;
+    app.press_ready("label:历史口径: 留存快照")?;
     assert_eq!(navi_finance::valuation::load(&c).unwrap().len(), 1);
     drop(app);
     for _ in 0..30 {
@@ -251,7 +240,8 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
         None,
     );
     app.press_ready("label:Assets")?;
-    action(&mut app, "tool-asset-snapshots")?;
+    action(&mut app, "hero-full-history")?;
+    app.press_ready("label:历史口径: 留存快照")?;
     for _ in 0..3 {
         action(&mut app, "snapshots-next")?;
     }
@@ -382,7 +372,13 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
         rate_chart.id
     );
     action(&mut app, "pair-hkd")?;
-    app.wait_for("text:已选 HKD 汇率")?;
+    app.wait_until("id:extension-action-pair-hkd", GONE, |screen| {
+        screen
+            .accessibility(Some("id:extension-action-pair-hkd"))
+            .ok()
+            .flatten()
+            .is_some_and(|node| node.selected)
+    })?;
     app.wait_for("text:0.912345")?;
     app.wait_for("text:1 HKD 兑人民币")?;
     assert_eq!(
@@ -396,11 +392,11 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     for amount in ["¥4", "¥5", "¥6"] {
         app.wait_for(&format!("text:{amount}"))?;
     }
-    app.wait_for("text:tencent:raw")?;
+    app.wait_for("text:腾讯行情")?;
     app.wait_for("label:维护内容: 估值变动")?;
     app.press_ready("label:维护内容: 估值变动")?;
     app.wait_for("text:CNY 7.1 / USD")?;
-    app.wait_for("text:记录时间")?;
+    app.wait_for(&format!("text:/^{day} · 手动录入 · .+/"))?;
     Ok(())
 }
 
@@ -411,10 +407,6 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
         holdings::{self, Kind, Security, Trade, store},
     };
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(
-        dir.path(),
-        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
-    );
     let (app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -463,7 +455,7 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     app.wait_for("text:成本估值")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
-    action(&mut app, "tool-asset-history")?;
+    action(&mut app, "hero-full-history")?;
     let warning = "id:extension-action-history-gap-0 >> text:缺少 USD 汇率";
     let range = format!(
         "id:extension-action-history-gap-0 >> text:{missing_day} — {}",
@@ -482,7 +474,7 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     app.wait_for_gone(warning, GONE)?;
     app.wait_for_gone(&range, GONE)?;
     app.wait_for("id:native-asset-history >> label:CNY 7.00")?;
-    action(&mut app, "history-snapshots")?;
+    app.press_ready("label:历史口径: 留存快照")?;
     app.wait_for("text:缺少汇率：USD")?;
     app.wait_for("text:/.*已知金额.*/")?;
     period(&mut app, "近 7 天")?;
@@ -499,10 +491,6 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
         repository,
     };
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(
-        dir.path(),
-        &[OptionalFixture::AssetHistory, OptionalFixture::NetWorth],
-    );
     let (app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -539,7 +527,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     let comparison = format!("text:较 {baseline}：CNY +95.00");
     let overview_comparison = format!("label:较 {baseline}：CNY +95.00");
     app.wait_for(&overview_comparison)?;
-    action(&mut app, "tool-asset-history")?;
+    action(&mut app, "hero-comparison")?;
     app.wait_for(&comparison)?;
     app.wait_for("id:native-asset-history >> label:CNY 195.00")?;
     action(&mut app, "history-breakdown")?;
@@ -555,7 +543,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     let mut app = restart();
     app.press_ready("label:Assets")?;
     app.wait_for(&overview_comparison)?;
-    action(&mut app, "tool-asset-history")?;
+    action(&mut app, "hero-comparison")?;
     app.wait_for(&comparison)?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:CNY 105.00 → CNY 200.00")?;
@@ -564,9 +552,9 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     app.wait_for_gone(&comparison, GONE)?;
     period(&mut app, "本次对比")?;
     app.wait_for(&comparison)?;
-    action(&mut app, "history-snapshots")?;
+    app.press_ready("label:历史口径: 留存快照")?;
     app.wait_for("text:快照记录")?;
-    app.press_ready("label:Back")?;
+    app.press_ready("label:历史口径: 估算历史")?;
     app.wait_for(&comparison)?;
     Ok(())
 }

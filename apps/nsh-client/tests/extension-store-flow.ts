@@ -37,23 +37,16 @@ export async function exerciseStore(capture: boolean, fixedViewport = true) {
     await app.back();
     await app.waitFor("id:extension-asset-overview");
     await app.press("text:Store");
-    await app.waitFor("id:store-asset-history");
+    await app.waitFor("id:store-garmin-health");
     await snap("catalog");
     await app.type("id:extension-store-search", "subs");
     await app.waitFor("id:store-subs");
-    await app.waitFor("id:store-asset-history", { state: "gone" });
+    await app.waitFor("id:store-garmin-health", { state: "gone" });
     await snap("search");
     await app.back();
     await app.back();
     await app.press("label:Assets");
-    await app.waitFor("id:extension-action-tool-asset-history");
-    const tool = app.layout("id:extension-action-tool-asset-history");
-    const dock = app.layout("label:Assets");
-    if (tool && dock && (tool.clipped || tool.y + tool.height > dock.y)) {
-      await app.scroll("id:pane-assets", Math.max(48, tool.y + tool.height - dock.y + 16));
-    }
-    await app.press("id:extension-action-tool-asset-history");
-    await app.waitFor("text:Install and open");
-    await snap("recovery");
+    await app.waitFor("id:extension-action-tool-prices-and-rates");
+    await snap("assets");
   }
 }

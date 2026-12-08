@@ -5,12 +5,6 @@
     "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
     "min_app_version": "0.31.27"
   },
-  "asset-history": {
-    "category": "finance",
-    "description_en": "Estimated asset trends and sources of change.",
-    "description_zh": "查看资产估算趋势及变动来源。",
-    "min_app_version": "0.31.27"
-  },
   "ccb-import": {
     "category": "import",
     "description_en": "Review drafts from China Construction Bank statements.",
@@ -28,12 +22,6 @@
     "description_en": "Sleep, recovery, activity trends and Garmin sync.",
     "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
     "min_app_version": "0.31.29"
-  },
-  "recorded-net-worth": {
-    "category": "finance",
-    "description_en": "Saved net-worth snapshots and their original valuations.",
-    "description_zh": "查看已保存的净值及原始估值依据。",
-    "min_app_version": "0.31.24"
   },
   "subs": {
     "category": "finance",

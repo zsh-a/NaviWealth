@@ -27,6 +27,7 @@ import {
   refreshSupported,
   TRADE_PAGE_SIZE,
 } from "./holding";
+import { NetWorthHistoryScreen } from "./net-worth-history";
 import { PortfolioPage } from "./portfolio";
 
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
@@ -442,6 +443,19 @@ function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind 
   ));
 }
 export function Page(props: NativePageProps): JSX.Element {
+  // The shell keys instances by immutable scope; only active can change here.
+  const scope = untracked(() => props.scope);
+  if (scope.type === "feature" && (scope.route === "history" || scope.route === "snapshots")) {
+    return (
+      <NetWorthHistoryScreen
+        scope={props.scope}
+        active={props.active}
+        initialMode={scope.route === "snapshots" ? "snapshots" : "estimated"}
+        canEstimated={props.granted.includes("read-asset-history")}
+        canSnapshots={props.granted.includes("read-valuation-snapshots")}
+      />
+    );
+  }
   if (!props.granted.includes("read-portfolio")) {
     return props.scope.type === "tab" ? (
       <Screen title="资产">
@@ -451,8 +465,6 @@ export function Page(props: NativePageProps): JSX.Element {
       <Caption text="允许读取资产概览后，才能查看账户和持仓。" />
     );
   }
-  // The shell keys instances by immutable scope; only active can change here.
-  const scope = untracked(() => props.scope);
   if (scope.type !== "feature") {
     return (
       <Overview

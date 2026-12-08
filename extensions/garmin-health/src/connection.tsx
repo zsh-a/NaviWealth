@@ -125,7 +125,7 @@ export function Connection(props: {
               <Action
                 label="近一年"
                 id="garmin-backfill-365"
-                variant="tonal"
+                variant="ghost"
                 disabled={props.actions.pending()}
                 run={() =>
                   props.actions.run({

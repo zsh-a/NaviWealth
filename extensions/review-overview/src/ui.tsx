@@ -221,23 +221,36 @@ export function Pager(props: {
   onChange: (offset: number) => void;
   id?: string;
 }) {
+  const hasPrev = () => props.offset > 0;
+  const hasNext = () => props.offset + props.count < props.total;
+  const summary = () =>
+    props.total
+      ? `第 ${props.offset + 1}–${props.offset + props.count} / 共 ${props.total} ${props.noun}`
+      : `共 0 ${props.noun}`;
   return (
-    <Stack gap={6}>
-      <Label small muted>
-        {props.total
-          ? `第 ${props.offset + 1}–${props.offset + props.count} / 共 ${props.total} ${props.noun}`
-          : `共 0 ${props.noun}`}
-      </Label>
-      {(props.offset > 0 || props.offset + props.count < props.total) && (
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-          {props.offset > 0 && (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        paddingTop: 4,
+      }}
+    >
+      <DesignText variant="caption" tone="muted">
+        {summary()}
+      </DesignText>
+      {(hasPrev() || hasNext()) && (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          {hasPrev() && (
             <Action
               label="上一页"
               id={`${props.id ?? "page"}-prev`}
               onPress={() => props.onChange(Math.max(0, props.offset - props.limit))}
             />
           )}
-          {props.offset + props.count < props.total && (
+          {hasNext() && (
             <Action
               label="下一页"
               id={`${props.id ?? "page"}-next`}
@@ -246,7 +259,7 @@ export function Pager(props: {
           )}
         </View>
       )}
-    </Stack>
+    </View>
   );
 }
 

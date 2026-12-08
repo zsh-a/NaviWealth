@@ -860,7 +860,6 @@ fn advanced_seed(dir: &Path) -> rusqlite::Connection {
 fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
     let db = advanced_seed(dir.path());
     let fixed = TimeZone::UTC
         .to_timestamp(day(2026, 12, 5).0.at(12, 0, 0, 0))
@@ -985,7 +984,7 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.wait_for("text:财务详情")?;
     app.wait_for("text:CNY +5,470.00")?;
     ready(&mut app, "id:extension-action-open-trend")?;
-    app.wait_for("text:资产估算历史")?;
+    app.wait_for("text:净资产历史")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
     app.press_ready("label:Back")?;

@@ -28,7 +28,7 @@ Native App Shell (apps/nsh-client/)
   navigation chrome, confirmation dialogs, credential forms, native recovery
                   |
 Feature Extensions (extensions/, installed .nshpkg revisions)
-  6 core bundled | 7 curated Store | owner file-imported | AI-drafted
+  6 core bundled | 5 curated Store | owner file-imported | AI-drafted
   Pages, scoped contributions, non-visual handlers, integrations, BLE flows
                   |
 Versioned Extension SDK (extensions/sdk/ — naviwealth-sdk nshm)
@@ -62,7 +62,7 @@ Native Capability Providers (Rust crates & Android host)
 
 The four semantic tabs (**Today**, **Records**, **Assets**, **Review**), Personal Agent, Settings and native Back/safe-area chrome remain shell-owned. No extension may add main tabs, replace the conversation shell or intercept Back.
 
-- **Semantic provider registry (`extension.providers.v3`):** Tracks the owner-selected provider for each of the four tabs (`today-overview`, `records-overview`, `asset-overview`, `review-overview`) plus three independent feature families (`valuation-maintenance`, `asset-history`, `recorded-net-worth`), as well as semantic sub-entries (`records-day`, `account-detail`, `holding-detail`, `archived-accounts`, `closed-holdings`, `historical-rate`, `garmin-day`).
+- **Semantic provider registry (`extension.providers.v3`):** Tracks the owner-selected provider for each of the four tabs (`today-overview`, `records-overview`, `asset-overview`, `review-overview`) plus standalone feature families (`valuation-maintenance`, `garmin-health`), as well as semantic sub-entries (`records-day`, `account-detail`, `holding-detail`, `archived-accounts`, `closed-holdings`, `asset-history`, `net-worth-snapshots`, `historical-rate`, `garmin-day`).
 - **Recovery without duplicate pages:** If an owner-selected alternative becomes unavailable, the registry falls back to the canonical first-party provider when installed and authorized. Missing optional Store providers open a native recovery surface offering installation and resuming the exact route after approval; disabled/revoked core providers open extension management and permission review. Only out-of-window Records dates keep a narrow native exact-day inspector.
 - **Scoped contributions:** Packages may declare `today-cards`, `review-sections`, `account-details`, `holding-details`, `record-details` or `settings` slots. The native Settings index derives its extension rows dynamically from enabled, ready packages declaring `settings`.
 - **Feature routes & native tasks:** Packages declare typed `routes` (up to 16 routes, max 8 active extension stack frames). Native editing/confirmation overlays (account, holding, FX, goal, budget, record editors) present via [`apps/nsh-client/src/presentation.rs`](../../apps/nsh-client/src/presentation.rs) over the invoking page and release their lease on close without pushing blank stack frames. Arbitrary extension-declared sheet routes remain a roadmap item.
@@ -127,7 +127,7 @@ Three distinct state lifetimes apply:
 | Tier | Count | Packages | Distribution |
 |---|---|---|---|
 | Core bundled | 6 | `today-overview`, `records-overview`, `asset-overview`, `review-overview`, `valuation-maintenance`, `statement-importers` | Embedded in the APK (`BUILT_INS` in [`examples.rs`](../../crates/navi-extensions/src/examples.rs)); seeded on fresh install with declared default read/import grants |
-| Curated Store (optional) | 7 | `events`, `subs`, `recorded-net-worth`, `asset-history`, `ccb-import`, `garmin-health`, `afu-wl-scale` | Downloaded on owner action from the rolling `extension-store` GitHub prerelease; require explicit review & grants |
+| Curated Store (optional) | 5 | `events`, `subs`, `ccb-import`, `garmin-health`, `afu-wl-scale` | Downloaded on owner action from the rolling `extension-store` GitHub prerelease; require explicit review & grants |
 
 - **Signed Store catalog (format 2):** Publishes immutable `.nshpkg` assets and an Ed25519-signed `catalog.json` pinning package ID, version, host API, minimum app version, public verification root, size and SHA-256 digest. The client pins the Store's public key at build time (`NW_EXTENSION_STORE_PUBLIC_KEY`).
 - **Offline metadata vs execution trust:** `extensions/store-offline.json` supplies browsable offline descriptions only; downloads verify both the remote catalog signature and the `.nshpkg` signature before review. Guided dependency installs review each package and pair grant individually.

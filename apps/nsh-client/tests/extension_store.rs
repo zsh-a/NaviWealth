@@ -12,33 +12,40 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
         format!("GET {BASE}catalog.json"),
         raw(503, "Store unavailable"),
     )]));
-    let (mut app, _) = start(Vec::new(), Some(network.clone()));
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let day = today().to_string();
+    db.execute(
+        "INSERT INTO wearable_days VALUES('garmin-health',?1,?2,0)",
+        rusqlite::params![day, json!({"day":day,"steps":4321}).to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     app.open_extension_manager()?;
     app.wait_for("text:Installed · 6")?;
     assert!(!app.shows("id:extension-events"));
-    assert!(!app.shows("id:extension-asset-history"));
+    assert!(!app.shows("id:extension-garmin-health"));
     app.press_ready("text:Store")?;
-    app.wait_for("id:store-asset-history")?;
+    app.wait_for("id:store-garmin-health")?;
     assert!(network.requests().is_empty());
     let configured =
         option_env!("NW_EXTENSION_STORE_PUBLIC_KEY").is_some_and(|key| !key.is_empty());
-    for id in [
-        "afu-wl-scale",
-        "asset-history",
-        "ccb",
-        "events",
-        "garmin-health",
-        "recorded-net-worth",
-        "subs",
-    ] {
+    for id in ["afu-wl-scale", "ccb", "events", "garmin-health", "subs"] {
         app.type_ready("id:extension-store-search", id)?;
         app.wait_for(&format!("id:store-{id}"))?;
-        if id != "asset-history" {
-            app.wait_for_gone("id:store-asset-history", GONE)?;
+        if id != "garmin-health" {
+            app.wait_for_gone("id:store-garmin-health", GONE)?;
         }
         app.clear_ready("id:extension-store-search")?;
     }
-    for retired in ["budget-spending", "caffeine", "supplement-tracker"] {
+    for retired in [
+        "asset-history",
+        "budget-spending",
+        "caffeine",
+        "recorded-net-worth",
+        "supplement-tracker",
+    ] {
         app.type_ready("id:extension-store-search", retired)?;
         app.wait_for("text:No matching extensions")?;
         app.clear_ready("id:extension-store-search")?;
@@ -54,23 +61,17 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
         app.wait_for("text:This build has no official Store signing key configured")?;
         assert!(network.requests().is_empty());
     }
-    app.wait_for("id:store-asset-history")?;
-    app.press_ready("text:Installed")?;
-    app.wait_for("text:Installed · 6")?;
-    assert!(!app.shows("id:extension-caffeine"));
-    app.press_ready("label:Back")?;
-    app.press_ready("label:Back")?;
-    app.press_ready("label:Assets")?;
-    app.press_ready("id:extension-action-tool-asset-history")?;
-    app.wait_for("text:Install and open")?;
-    app.press_ready("text:Install and open")?;
+    app.wait_for("id:store-garmin-health")?;
+    app.press_ready("id:store-garmin-health >> text:Install")?;
     if configured {
         app.wait_for("text:/.*503.*/")?;
     } else {
         app.wait_for("text:This build has no official Store signing key configured")?;
     }
-    app.wait_for("text:Install and open")?;
     assert!(!app.shows("text:Installation plan"));
+    app.press_ready("text:Installed")?;
+    app.wait_for("text:Installed · 6")?;
+    assert!(!app.shows("id:extension-caffeine"));
     Ok(())
 }
 
@@ -135,8 +136,8 @@ fn signed_network() -> Arc<StubNetwork> {
             include_bytes!("../../../crates/navi-extensions/examples/events.nshpkg").as_slice(),
         ),
         (
-            "asset-history",
-            include_bytes!("../../../crates/navi-extensions/examples/asset-history.nshpkg")
+            "garmin-health",
+            include_bytes!("../../../crates/navi-extensions/examples/garmin-health.nshpkg")
                 .as_slice(),
         ),
     ] {
@@ -159,6 +160,14 @@ fn signed_network() -> Arc<StubNetwork> {
 #[ignore = "requires the dedicated signed Store test build pin"]
 fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let day = today().to_string();
+    db.execute(
+        "INSERT INTO wearable_days VALUES('garmin-health',?1,?2,0)",
+        rusqlite::params![day, json!({"day":day,"steps":4321}).to_string()],
+    )
+    .unwrap();
+    drop(db);
     let network = signed_network();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     app.open_extension_manager()?;
@@ -167,7 +176,7 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     app.wait_for("text:Catalog verified")?;
     app.type_ready("id:extension-store-search", "shared-event-probe")?;
     app.wait_for("id:store-shared-event-probe")?;
-    app.wait_for_gone("id:store-asset-history", GONE)?;
+    app.wait_for_gone("id:store-garmin-health", GONE)?;
     app.press_ready("id:store-shared-event-probe >> text:Install")?;
     app.wait_for("text:Installation plan")
         .map_err(|error| format!("{error}; network requests: {:?}", network.requests()))?;
@@ -219,18 +228,20 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
         .unwrap()
     );
     app.press_ready("label:Back")?;
-    app.press_ready("label:Back")?;
-    app.press_ready("label:Back")?;
-    app.press_ready("label:Assets")?;
-    app.press_ready("id:extension-action-tool-asset-history")?;
-    app.press_ready("text:Install and open")?;
-    app.press_ready("text:Review 资产估算历史")?;
+    app.press_ready("text:Store")?;
+    app.type_ready("id:extension-store-search", "garmin-health")?;
+    app.wait_for("id:store-garmin-health")?;
+    app.press_ready("id:store-garmin-health >> text:Install")?;
+    app.press_ready("text:Review Garmin 健康")?;
     app.wait_for("text:Review extension")?;
-    app.press_ready("text:/^Read full estimated asset history/")?;
+    app.press_ready("text:/^Read recent health series/")?;
     app.press_ready("text:Install and enable")?;
-    app.wait_for("label:期间: 近 30 天")?;
-    app.wait_for_gone("text:Install and open", GONE)?;
-    assert!(!app.shows("id:provider-unavailable"));
+    app.wait_for("id:store-garmin-health")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Records")?;
+    app.press_ready("text:4321 步")?;
+    app.wait_for("id:native-garmin-day")?;
     Ok(())
 }
 
@@ -238,13 +249,13 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
 #[ignore = "requires the dedicated signed Store test build pin"]
 fn signed_store_replaces_incompatible_optional_at_same_version() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
+    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let original: String = db
         .query_row(
-            "SELECT body FROM ext_packages WHERE ext='asset-history'",
+            "SELECT body FROM ext_packages WHERE ext='garmin-health'",
             [],
             |r| r.get(0),
         )
@@ -253,36 +264,36 @@ fn signed_store_replaces_incompatible_optional_at_same_version() -> Result<(), S
     obsolete["package"] = json!("invalid-package");
     let obsolete = obsolete.to_string();
     db.execute(
-        "UPDATE ext_packages SET body=?1 WHERE ext='asset-history'",
+        "UPDATE ext_packages SET body=?1 WHERE ext='garmin-health'",
         [&obsolete],
     )
     .unwrap();
     db.execute(
-        r#"INSERT OR REPLACE INTO ext_storage VALUES('asset-history','{"keep":7}')"#,
+        r#"INSERT OR REPLACE INTO ext_storage VALUES('garmin-health','{"keep":7}')"#,
         [],
     )
     .unwrap();
     let granted = || {
         db.query_row(
-        "SELECT granted FROM ext_grants WHERE ext='asset-history' AND permission='read-asset-history'",
+        "SELECT granted FROM ext_grants WHERE ext='garmin-health' AND permission='read-health-series'",
         [], |r| r.get::<_, bool>(0)).unwrap()
     };
     assert!(granted());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(signed_network()));
     app.open_extension_manager()?;
     app.press_ready("text:Review Store replacement")?;
-    app.press_ready("text:Review 资产估算历史")?;
+    app.press_ready("text:Review Garmin 健康")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("text:/This replaces unreadable package code.*/")?;
     app.press_ready("text:Install and enable")?;
-    app.wait_for("id:extension-asset-history")?;
+    app.wait_for("id:extension-garmin-health")?;
     assert!(
         !granted(),
         "a replacement never reuses stale permission grants"
     );
     let body: String = db
         .query_row(
-            "SELECT body FROM ext_packages WHERE ext='asset-history'",
+            "SELECT body FROM ext_packages WHERE ext='garmin-health'",
             [],
             |r| r.get(0),
         )
@@ -293,7 +304,7 @@ fn signed_store_replaces_incompatible_optional_at_same_version() -> Result<(), S
     );
     assert_eq!(
         db.query_row(
-            "SELECT body FROM ext_storage WHERE ext='asset-history'",
+            "SELECT body FROM ext_storage WHERE ext='garmin-health'",
             [],
             |r| r.get::<_, String>(0)
         )

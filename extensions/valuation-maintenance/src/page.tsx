@@ -272,7 +272,7 @@ function Maintenance(props: AssetPageProps) {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <Stack>
+    <Stack gap={18}>
       <Sections security={security} section={section()} />
       <If when={section() === "rates"}>
         <QueryView

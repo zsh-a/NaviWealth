@@ -24,8 +24,7 @@ fn entry(id: &str, day: jiff::civil::Date, source: Source) -> Entry {
 /// Starts once to create the database, lets `seed` write it, starts again.
 fn seeded(seed: impl FnOnce(&rusqlite::Connection)) -> (Headless, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::AssetHistory]);
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let db = prepared_db(dir.path());
     seed(&db);
     drop(db);
     let (app, _) = start_in(Some(dir.path()), vec![], None);
@@ -51,8 +50,8 @@ fn current_finance(app: &mut Headless) -> Result<(), String> {
 
 fn history(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Assets")?;
-    common::tab::press(app, "pane-assets", "id:extension-action-tool-asset-history")?;
-    app.wait_for("text:资产估算历史")
+    common::tab::press(app, "pane-assets", "id:extension-action-hero-full-history")?;
+    app.wait_for("text:净资产历史")
 }
 
 #[test]
@@ -262,7 +261,7 @@ fn disjoint_missing_currency_ranges_open_their_own_dates() -> Result<(), String>
         action(&mut app, &format!("history-gap-{index}"))?;
         app.wait_for(&format!("text:缺少汇率 · {span}"))?;
         app.press_ready("label:Back")?;
-        app.wait_for("text:资产估算历史")?;
+        app.wait_for("text:净资产历史")?;
     }
     Ok(())
 }

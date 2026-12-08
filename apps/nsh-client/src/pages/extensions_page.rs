@@ -883,10 +883,6 @@ mod enabled {
                 ProviderKey::ValuationMaintenance => {
                     copy("Use for prices and rates", "用于价格与汇率")
                 }
-                ProviderKey::NetWorthSnapshots => {
-                    copy("Use for net worth snapshots", "用于净值快照")
-                }
-                ProviderKey::AssetHistory => copy("Use for asset history", "用于资产变化"),
                 ProviderKey::GarminHealth => copy("Use for Garmin health", "用于 Garmin 健康"),
                 _ => unreachable!("standalone feature choice"),
             }

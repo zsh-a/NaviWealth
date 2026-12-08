@@ -6,21 +6,25 @@ import {
 } from "naviwealth-sdk/assets/format";
 import { chartMillionths, displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
-  ActionButton,
+  ActionPair,
   ActionRow,
+  ASSET_PERIODS,
   Caption,
   Choice,
   Contributions,
   Facts,
+  formatObservedTime,
+  formatValuationSource,
   InteractiveTrend,
   MoneyMetric,
+  Pager,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, fontScale, View } from "nsh";
+import { computed, View } from "nsh";
 import { HistoryDisclosure } from "./detail";
 
 type Detail = NaviExtension.HoldingDetailResult;
@@ -29,14 +33,7 @@ type Price = NaviExtension.HoldingPrice;
 type Trade = NaviExtension.HoldingTrade;
 export const TRADE_PAGE_SIZE = 4;
 export const PRICE_PAGE_SIZE = 8;
-export const PERIODS: readonly { value: Period; label: string; shortLabel?: string }[] = [
-  { value: "week", label: "近 7 天", shortLabel: "7天" },
-  { value: "month", label: "近 30 天", shortLabel: "30天" },
-  { value: "quarter", label: "近 90 天", shortLabel: "90天" },
-  { value: "year", label: "近 1 年", shortLabel: "1年" },
-  { value: "year-to-date", label: "今年以来", shortLabel: "今年" },
-  { value: "all", label: "全部" },
-];
+export const PERIODS = ASSET_PERIODS;
 const KINDS: Record<NaviExtension.HoldingTradeKind, string> = {
   opening: "期初持仓",
   buy: "买入",
@@ -52,11 +49,7 @@ const MARKET: Partial<Record<string, string>> = {
   us_stock: "美股",
 };
 function sourceLabel(source: string | null): string {
-  return source === "manual"
-    ? "手动录入"
-    : source === "tencent"
-      ? "腾讯行情"
-      : (source ?? "来源未记录");
+  return formatValuationSource(source);
 }
 function quoteCaption(data: Detail): string | null {
   const { holding, quote_observation: obs } = data;
@@ -133,23 +126,12 @@ function Valuation(props: { data: Detail }): JSX.Element {
 function HoldingActions(props: { data: Detail }) {
   const open = computed(() => BigInt(props.data.holding.quantity_scaled) > 0n);
   return (
-    <Stack gap={8}>
-      <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 8 }}>
-        <View style={{ flex: 1 }}>
-          <ActionButton variant="tonal" icon="pencil" label="记录交易" action="holding-record" />
-        </View>
-        {open() && (
-          <View style={{ flex: 1 }}>
-            <ActionButton
-              variant="ghost"
-              icon="chart"
-              label="更新价格"
-              action="holding-update-price"
-            />
-          </View>
-        )}
-      </View>
-    </Stack>
+    <ActionPair
+      primary={{ icon: "pencil", label: "记录交易", action: "holding-record" }}
+      secondary={
+        open() ? { icon: "chart", label: "更新价格", action: "holding-update-price" } : null
+      }
+    />
   );
 }
 function HoldingFacts(props: { data: Detail }): JSX.Element {
@@ -159,8 +141,12 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
     const currency = holding.currency;
     const price = holding.price_scaled === null ? "—" : nativePrice(holding.price_scaled, currency);
     const realized = [
-      { title: "累计分红", value: formatNativeAmount(data.dividends_minor, currency) },
-      { title: "已实现盈亏", value: signedNativeAmount(data.realized_minor, currency) },
+      ...(BigInt(data.dividends_minor) !== 0n
+        ? [{ title: "累计分红", value: formatNativeAmount(data.dividends_minor, currency) }]
+        : []),
+      ...(BigInt(data.realized_minor) !== 0n
+        ? [{ title: "已实现盈亏", value: signedNativeAmount(data.realized_minor, currency) }]
+        : []),
     ];
     return (
       <Section title="持仓信息">
@@ -185,8 +171,12 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
             value={price}
             action="holding-price-history"
           />
-          <Hairline />
-          <Facts items={realized} />
+          {realized.length > 0 && (
+            <>
+              <Hairline />
+              <Facts items={realized} />
+            </>
+          )}
         </Stack>
       </Section>
     );
@@ -222,7 +212,6 @@ function PriceTrend(props: {
   };
   return (
     <Stack gap={8}>
-      <DesignText variant="headline">单位价格走势</DesignText>
       <InteractiveTrend
         label="单位价格走势"
         points={chart()}
@@ -238,46 +227,21 @@ function PriceTrend(props: {
 }
 
 type PageKind = "prices" | "trades";
-function Pager(props: {
+function HoldingPager(props: {
   page: NaviExtension.Page<unknown>;
   kind: PageKind;
   previous: boolean;
   loading: boolean;
 }): JSX.Element {
-  return () => {
-    const { page, kind } = props;
-    if (page.total <= page.limit) {
-      return null;
-    }
-    const label = kind === "prices" ? "报价" : "交易";
-    return (
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
-        <View style={{ flex: 1 }}>
-          <Caption
-            text={`${page.offset + 1}–${page.offset + page.items.length} / ${page.total}${props.previous ? (props.loading ? " · 读取中" : " · 上次结果") : ""}`}
-          />
-        </View>
-        {page.offset > 0 && (
-          <ActionButton
-            variant="ghost"
-            label={`上一页${label}`}
-            action={`holding-${kind}-prev`}
-            disabled={props.previous}
-            payload={{ offset: Math.max(0, page.offset - page.limit) }}
-          />
-        )}
-        {page.offset + page.items.length < page.total && (
-          <ActionButton
-            variant="ghost"
-            label={`下一页${label}`}
-            action={`holding-${kind}-next`}
-            disabled={props.previous}
-            payload={{ offset: page.offset + page.limit }}
-          />
-        )}
-      </View>
-    );
-  };
+  return (
+    <Pager
+      page={props.page}
+      prefix={`holding-${props.kind}`}
+      noun={props.kind === "prices" ? "个报价" : "笔交易"}
+      disabled={props.previous}
+      loading={props.loading}
+    />
+  );
 }
 function PriceHistory(props: {
   data: Detail;
@@ -321,7 +285,12 @@ function PriceHistory(props: {
               }))}
             />
           )}
-          <Pager page={page} kind="prices" previous={props.previous} loading={props.loading} />
+          <HoldingPager
+            page={page}
+            kind="prices"
+            previous={props.previous}
+            loading={props.loading}
+          />
         </If>
       </Stack>
     );
@@ -349,7 +318,9 @@ function PricingDetails(props: {
           subtitle={bindingLabel()}
           action="holding-bind-listing"
         />
-        {observation()?.observed_at && <Caption text={`采样时间 ${observation()?.observed_at}`} />}
+        {observation()?.observed_at && (
+          <Caption text={`采样时间 ${formatObservedTime(observation()?.observed_at ?? "")}`} />
+        )}
         <Hairline />
         <PriceHistory
           data={props.data}
@@ -397,7 +368,6 @@ export function HoldingPage(props: {
       <Stack gap={12}>
         <Valuation data={data()} />
         <HoldingActions data={data()} />
-        <Hairline />
         <PriceTrend
           data={data()}
           period={props.period}
@@ -421,7 +391,12 @@ export function HoldingPage(props: {
               </Stack>
             ))
           )}
-          <Pager page={trades()} kind="trades" previous={props.previous} loading={props.loading} />
+          <HoldingPager
+            page={trades()}
+            kind="trades"
+            previous={props.previous}
+            loading={props.loading}
+          />
         </Stack>
       </Section>
       <Hairline />

@@ -12,17 +12,15 @@ These `.nshpkg` artifacts and `roots.json` are generated from the TypeScript pac
 |---|---|
 | `today-overview.nshpkg` | Default Today tab provider |
 | `records-overview.nshpkg` | Default Records tab provider |
-| `asset-overview.nshpkg` | Default Assets tab provider (portfolio, allocation, object details, archives) |
+| `asset-overview.nshpkg` | Default Assets tab provider (portfolio, allocation, object details, archives, unified estimated history & snapshots) |
 | `review-overview.nshpkg` | Default Review tab provider (finance, body, events, notes, AI reading) |
 | `valuation-maintenance.nshpkg` | Default Prices & Rates and historical FX provider |
 | `statement-importers.nshpkg` | Offline bundled Alipay, WeChat Pay, CMB and generic statement parser |
 
-## Optional Store Installers (7 — distributed via Extension Store)
+## Optional Store Installers (5 — distributed via Extension Store)
 
 | Artifact | Purpose |
 |---|---|
-| `asset-history.nshpkg` | Recalculated estimated asset history and change attribution |
-| `recorded-net-worth.nshpkg` | Immutable captured net-worth snapshots and original inputs |
 | `events.nshpkg` | Metadata-only General events kinds (coffee, supplements, symptoms, etc.) |
 | `subs.nshpkg` | Recurring subscription tracking, Today suggestions and post-import hook |
 | `ccb-import.nshpkg` | China Construction Bank UTF-8 CSV statement reader |
