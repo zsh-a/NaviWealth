@@ -322,9 +322,7 @@ export function assistantTool({id,data}) {
     app.press_ready("label:Review")?;
     app.wait_for("text:本周")?;
     app.press_ready("text:本周")?;
-    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:Review publication")?;
-    app.press_ready("label:Back")?;
     ask(
         &mut app,
         "What is currently published?",

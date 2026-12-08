@@ -640,6 +640,7 @@ pub enum OptionalFixture {
     Subscriptions,
     AssetHistory,
     NetWorth,
+    GarminHealth,
 }
 
 pub fn install_optional_fixtures(dir: &Path, features: &[OptionalFixture]) {
@@ -659,6 +660,9 @@ pub fn install_optional_fixtures(dir: &Path, features: &[OptionalFixture]) {
             }
             OptionalFixture::AssetHistory => (examples::ASSET_HISTORY, &[ReadAssetHistory]),
             OptionalFixture::NetWorth => (examples::RECORDED_NET_WORTH, &[ReadValuationSnapshots]),
+            OptionalFixture::GarminHealth => {
+                (examples::GARMIN_HEALTH, &[ReadHealthSeries, ManageGarmin])
+            }
         };
         let package = Package::parse(bytes).unwrap();
         let id = &package.manifest.id;

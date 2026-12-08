@@ -48,6 +48,21 @@
       "sha256": "e1ec284c03e9402be43602117b6b63c750549ed9f25b9bc89b9a90b8a655ff30"
     },
     {
+      "id": "garmin-health",
+      "name": "Garmin 健康",
+      "category": "health",
+      "description_en": "Sleep, recovery, activity trends and Garmin sync.",
+      "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
+      "version": "1.0.1",
+      "api": "3",
+      "min_app_version": "0.31.25",
+      "dependencies": [],
+      "package": "garmin-health-1.0.1-f533716b4f578bbb1d9f085e4e670d20157b149cd6c02efce72977ec4de5e2fd.nshpkg",
+      "root": "cO/IO8V/HQt088DDqedSsb1ngr8HQ5kmiffnXf6/VKs=",
+      "bytes": 37069,
+      "sha256": "f533716b4f578bbb1d9f085e4e670d20157b149cd6c02efce72977ec4de5e2fd"
+    },
+    {
       "id": "recorded-net-worth",
       "name": "净值快照",
       "category": "finance",

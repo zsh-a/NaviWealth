@@ -67,7 +67,7 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     app.wait_for("text:从第一条记录开始")?;
     app.wait_for("text:尚未记录饮食")?;
     app.wait_for("text:尚未记录体重。")?;
-    app.wait_for("text:未连接")?;
+    assert!(!app.shows("text:未连接"));
     assert!(!app.screen().matches("text:今日支出")?);
     ready(&mut app, "new-entry")?;
     app.wait_for("label:Message")?;
@@ -92,9 +92,8 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
         serde_json::from_str::<Value>(&storage.entries()["settings.v1"]).unwrap()["goal_kcal"],
         1800.0
     );
-    ready(&mut app, "garmin-settings")?;
-    app.wait_for("text:Paste your Garmin key")?;
-    app.press_ready("label:Back")?;
+    assert!(!app.shows("id:extension-action-garmin-settings"));
+    assert!(!app.shows("id:extension-action-sync-garmin"));
     app.wait_for("text:从第一条记录开始")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r
@@ -223,8 +222,6 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 fn generated_today_exact_totals_paged_records_contributions_and_native_commands()
 -> Result<(), String> {
     use nsh_core::geometry::{Points, Size};
-    use nsh_testing::StubRoute;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     let dir = tempfile::tempdir().unwrap();
     let db = seed(dir.path());
     let fixed = TimeZone::UTC
@@ -239,33 +236,7 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
         ("secret.garmin-key.v1".into(),"GCDC-fixture-key".into()),
         ("garmin.v1".into(),json!({"region":"china","last_sync_ms":fixed.as_millisecond(),"energy_history_synced":true}).to_string()),
     ]);
-    let (send_held, held) = std::sync::mpsc::channel();
-    let calls = AtomicUsize::new(0);
-    let daily = json!({"data":[{"calendarDate":"2026-12-05","movement":{"steps":{"value":8888}},"calories":{"burnedTotal":1900}}]});
-    let network = Arc::new(StubNetwork::new([
-        (
-            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
-            StubRoute::Response(raw(200, "aaa.bbb.ccc")),
-        ),
-        (
-            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
-            StubRoute::Handler(Arc::new(move |_, reply| {
-                if calls.fetch_add(1, Ordering::Relaxed) == 0 {
-                    send_held.send(reply).unwrap();
-                } else {
-                    reply.send(raw(200, &daily.to_string()));
-                }
-            })),
-        ),
-        (
-            format!("GET {GARMIN_CN}/sleep-service/*"),
-            StubRoute::Response(raw(200, "[]")),
-        ),
-        (
-            format!("GET {GARMIN_CN}/hrv-service/*"),
-            StubRoute::Response(raw(200, r#"{"hrvSummaries":[]}"#)),
-        ),
-    ]));
+    let network = garmin_cn();
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
         prefs,
@@ -314,24 +285,16 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:HK$12.34")?;
     app.wait_for("label:最近体重 · 2026-12-04")?;
     app.wait_for("text:70.5 kg")?;
-    assert!(!app.shows("text:体脂率 25.0%"));
+    app.wait_for("text:体脂率")?;
+    app.wait_for("text:25.0%")?;
     app.wait_for("text:7时0分")?;
     app.wait_for("text:1,800 kcal")?;
     assert!(!app.shows("text:49 bpm"));
     assert!(!app.shows("text:1,234"));
     assert!(!app.shows("id:extension-action-garmin-settings"));
-    let screen = app.screen();
-    let status = screen.layout("id:extension-action-garmin")?.unwrap();
-    let sync = screen.layout("id:extension-action-sync-garmin")?.unwrap();
-    assert!(
-        status.bounds.origin.x.0 + status.bounds.size.width.0 <= sync.bounds.origin.x.0
-            && (status.bounds.origin.y.0 + status.bounds.size.height.0 / 2.0
-                - sync.bounds.origin.y.0
-                - sync.bounds.size.height.0 / 2.0)
-                .abs()
-                <= 1.0,
-        "Garmin connects detail and sync in a single row: {status:?}, {sync:?}"
-    );
+    assert!(!app.shows("id:extension-action-garmin"));
+    assert!(!app.shows("id:extension-action-sync-garmin"));
+    assert!(!app.shows("text:身体电量"));
     app.wait_for("text:1 条待确认")?;
     app.wait_for("text:/^Pending lunch · 确认后才写入/")?;
     assert!(
@@ -377,8 +340,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         "text:7时0分",
         "text:1,800 kcal",
         "id:extension-action-body",
-        "id:extension-action-garmin",
-        "id:extension-action-sync-garmin",
+        "text:25.0%",
         "id:extension-action-records-next",
     ] {
         let layout = app.screen().layout(selector)?.unwrap();
@@ -427,38 +389,13 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for_gone("task-sheet", GONE)?;
 
     assert!(network.requests().is_empty());
-    ready(&mut app, "garmin")?;
-    app.wait_for("text:49 bpm")?;
-    app.wait_for("text:Score 80")?;
-    app.wait_for("text:1,234")?;
-    app.wait_for("text:Intake − burn · −1,300 kcal")?;
-    app.press_ready("label:Close")?;
-    ready(&mut app, "sync-garmin")?;
-    app.wait_for("text:/^正在同步/")?;
-    let reply = held
-        .recv_timeout(GONE)
-        .map_err(|_| "Garmin request not observed")?;
-    reply.send(raw(429, "Too Many Requests"));
-    app.wait_for("text:Garmin 请求过于频繁，请稍后重试。")?;
-    ready(&mut app, "sync-garmin")?;
-    app.wait_for("text:1,900 kcal")?;
-    ready(&mut app, "garmin")?;
-    app.wait_for("text:8,888")?;
-    app.wait_for("text:Intake − burn · −1,400 kcal")?;
-    app.press_ready("label:Close")?;
-    let requests: Vec<_> = network
-        .requests()
-        .into_iter()
-        .filter(|r| r.url.contains("/v2/dailysummaries?"))
-        .collect();
-    assert_eq!(requests.len(), 2);
-    for request in requests {
-        assert!(
-            request.url.contains("startDate=2026-12-05")
-                && request.url.contains("endDate=2026-12-05"),
-            "{request:?}"
-        );
-    }
+    // A linked device does not give the core tab implicit sync or device
+    // navigation commands. Its recorded sleep and expenditure remain useful.
+    app.wait_for("text:7时0分")?;
+    app.wait_for("text:1,800 kcal")?;
+    assert!(!app.shows("id:extension-action-garmin"));
+    assert!(!app.shows("id:extension-action-sync-garmin"));
+    assert!(network.requests().is_empty());
     ready(&mut app, "records")?;
     app.wait_for("text:共 1 条待审核草稿")?;
     app.wait_for("id:extension-action-record-review-0")?;

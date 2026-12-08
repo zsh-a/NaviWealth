@@ -466,6 +466,7 @@ fn extension_flow() -> Option<AnyElement> {
                                 | Permission::ReadRecords
                                 | Permission::ReadReview
                                 | Permission::ReadToday
+                                | Permission::ManageGarmin
                                 | Permission::ObserveEvents
                                 | Permission::PublishServices
                                 | Permission::ModelTasks

@@ -216,6 +216,7 @@ export function Overview(props: PageProps) {
               summary={value()}
               open={(route) => openPage(props.run, route, value().selection)}
             />
+            {props.contributions?.(value().selection)}
           </Stack>
         )}
       </Resource>

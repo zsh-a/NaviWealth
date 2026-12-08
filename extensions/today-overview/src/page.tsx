@@ -42,81 +42,6 @@ function grouped(value: number) {
     .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/** The daily glance owns four readings. Everything else is in the dated
- * Garmin detail, with a single in-line sync action when it is available. */
-function GarminStatus(props: TodayActions) {
-  return () => {
-    const g = props.summary.garmin;
-    const canRead = g.connected || g.summary !== null;
-    const keyRejected = g.state.status === "failed" && g.state.reason === "key-rejected";
-    const canSync = g.connected && g.state.status !== "syncing" && !keyRejected;
-    const failure = {
-      "key-rejected": "Garmin 密钥无效，请检查连接设置。",
-      "rate-limited": "Garmin 请求过于频繁，请稍后重试。",
-      network: "无法连接 Garmin，请检查网络后重试。",
-      unreadable: "无法读取 Garmin 响应，请重试。",
-    };
-    const status =
-      g.state.status === "syncing"
-        ? `正在同步${g.state.progress ? ` · ${g.state.progress.completed} / ${g.state.progress.total}` : "…"}`
-        : g.state.status === "failed"
-          ? failure[g.state.reason]
-          : !g.connected
-            ? "未连接"
-            : g.last_sync_day
-              ? `最近同步 · ${civilDate(g.last_sync_day, locale())}`
-              : "等待首次同步";
-    return (
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Button
-          testID={`extension-action-${canRead ? "garmin" : "garmin-settings"}`}
-          accessibilityLabel={canRead ? `查看 Garmin 详情 · ${status}` : `连接 Garmin · ${status}`}
-          onPress={() => props.action(canRead ? "garmin" : "garmin-settings")}
-          activeStyle={{ opacity: 0.65 }}
-          style={{
-            flex: 1,
-            minHeight: 44,
-            backgroundColor: "transparent",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
-          <DesignIcon icon="clock" size={15} tone="muted" />
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <View
-              style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 5 }}
-            >
-              {g.state.status !== "failed" && <DesignText variant="subhead">Garmin</DesignText>}
-              <DesignText variant="caption" tone={g.state.status === "failed" ? "danger" : "muted"}>
-                {status}
-              </DesignText>
-            </View>
-            {g.connected && !g.summary && g.state.status === "idle" && <Note>今日尚无测量。</Note>}
-          </View>
-          <DesignIcon icon="chevron" size={14} tone="muted" />
-        </Button>
-        {canSync && (
-          <Action
-            label={g.state.status === "failed" ? "重试" : "同步"}
-            accessibilityLabel={g.state.status === "failed" ? "重试同步 Garmin" : "同步今日 Garmin"}
-            id="sync-garmin"
-            run={() => props.action("sync-garmin")}
-          />
-        )}
-        {canRead && (!g.connected || keyRejected) && (
-          <Action
-            label={g.connected ? "设置" : "连接"}
-            accessibilityLabel={g.connected ? "Garmin 设置" : "连接 Garmin"}
-            id="garmin-settings"
-            run={() => props.action("garmin-settings")}
-          />
-        )}
-      </View>
-    );
-  };
-}
-
 function Glance(props: TodayActions) {
   const p = palette();
   return () => {
@@ -263,8 +188,7 @@ function Glance(props: TodayActions) {
 function Body(props: TodayActions) {
   return () => {
     const b = props.summary.body;
-    const g = props.summary.garmin;
-    const day = g.summary;
+    const day = props.summary.garmin.summary;
     const figures: { label: string; value: string; unit?: string }[] = [];
     if (b) {
       figures.push({ label: "体重", value: b.kg.toFixed(1), unit: "kg" });
@@ -272,9 +196,6 @@ function Body(props: TodayActions) {
     if (day?.sleep_seconds !== undefined) {
       const minutes = Math.round(day.sleep_seconds / 60);
       figures.push({ label: "昨夜睡眠", value: `${Math.floor(minutes / 60)}时${minutes % 60}分` });
-    }
-    if (day?.body_battery_high !== undefined) {
-      figures.push({ label: "身体电量", value: String(day.body_battery_high) });
     }
     if (day?.burned_kcal !== undefined) {
       figures.push({ label: "总消耗", value: grouped(day.burned_kcal), unit: "kcal" });
@@ -342,7 +263,6 @@ function Body(props: TodayActions) {
             ))}
           </View>
         )}
-        <GarminStatus {...props} />
         <Row>
           <Action
             label="记录体重"

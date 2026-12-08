@@ -82,6 +82,32 @@ fn health(from: &str, to: &str, manifest: &Manifest, inputs: &Inputs) -> Result<
     Ok(json!({"from":from,"to":to,"series":series}))
 }
 
+fn garmin_status(from: &str, to: &str) -> Result<Value, String> {
+    use crate::data::garmin;
+    use crate::domain::meal::Day;
+    let from = from.parse::<Day>().map_err(|_| "invalid Garmin start")?;
+    let to = to.parse::<Day>().map_err(|_| "invalid Garmin end")?;
+    let today = clock::today();
+    serde_json::to_value(navi_extensions::GarminStatus {
+        connected: garmin::connected(),
+        last_sync_day: garmin::last_sync_ms()
+            .map(clock::day_of)
+            .filter(|last| *last <= today)
+            .map(|last| last.to_string()),
+        state: garmin::projected_sync_state(garmin::sync_state(), garmin::progress()),
+        covered: garmin::is_range_covered(from, to),
+    })
+    .map_err(|error| error.to_string())
+}
+
+fn garmin_ready_to_sync() -> Result<(), String> {
+    use crate::data::garmin;
+    if !garmin::connected() || garmin::sync_state() == garmin::SyncState::Syncing {
+        return Err("Garmin is not available for sync".into());
+    }
+    Ok(())
+}
+
 /// Only a current owner action with the declared record kinds may reach this
 /// adapter. The generic structured draft parser and existing conversation
 /// confirmation are shared with the assistant; nothing is committed here.
@@ -101,7 +127,6 @@ fn propose_records(extension: &str, records: &[Value]) -> Result<(), String> {
 /// Fixed-purpose Today actions reuse the native workflow owners. No script
 /// supplies dates, credentials, amounts or commits a record.
 fn today_action(target: TodayAction) -> Result<(), String> {
-    use crate::data::garmin;
     let day = clock::today();
     match target {
         TodayAction::NewEntry => nav::push(Route::Assistant),
@@ -127,22 +152,6 @@ fn today_action(target: TodayAction) -> Result<(), String> {
             )?;
         }
         TodayAction::LogWeight => crate::pages::today::log_weight(),
-        TodayAction::Garmin => {
-            if !garmin::connected() && garmin::on(day).is_none() {
-                return Err("No Garmin data to open".into());
-            }
-            if crate::pages::record_actions::overlay_open() {
-                return Err("another record workflow is open".into());
-            }
-            crate::pages::home::health_sheets().garmin.set(Some(day));
-        }
-        TodayAction::SyncGarmin => {
-            if !garmin::connected() || garmin::sync_state() == garmin::SyncState::Syncing {
-                return Err("Garmin is not available for sync".into());
-            }
-            garmin::request_range(day, day, true);
-        }
-        TodayAction::GarminSettings => nav::push(Route::GarminSettings),
         TodayAction::Review => {
             nav::truncate(0);
             nav::select(nav::Tab::Review);
@@ -289,6 +298,7 @@ pub(super) async fn query(
                 .map_err(|error| error.to_string())
         }
         Query::Health { from, to } => health(from, to, manifest, inputs),
+        Query::GarminStatus { from, to } => garmin_status(from, to),
         Query::TodaySummary {} => {
             serde_json::to_value(snapshots.today.ok_or("Today snapshot not available")?)
                 .map_err(|error| error.to_string())
@@ -535,6 +545,38 @@ pub(super) fn command(
             crate::pages::record_actions::perform(record, *action)
         }
         Command::TodayAction { target } => today_action(*target),
+        Command::OpenGarminSettings {} => {
+            nav::push(Route::GarminSettings);
+            Ok(())
+        }
+        Command::SyncGarmin { from, to } => {
+            use crate::data::garmin;
+            let first = from
+                .parse::<crate::domain::meal::Day>()
+                .map_err(|_| "invalid Garmin start")?;
+            let last = to
+                .parse::<crate::domain::meal::Day>()
+                .map_err(|_| "invalid Garmin end")?;
+            if !garmin::review_sync_supported(first, last, clock::today()) {
+                return Err("Garmin sync range is unsupported".into());
+            }
+            garmin_ready_to_sync()?;
+            garmin::request_range(first, last, true);
+            Ok(())
+        }
+        Command::BackfillGarmin { days } => {
+            garmin_ready_to_sync()?;
+            crate::data::garmin::backfill_days(i32::from(*days));
+            Ok(())
+        }
+        Command::StopGarminSync {} => {
+            use crate::data::garmin;
+            if garmin::sync_state() != garmin::SyncState::Syncing {
+                return Err("Garmin is not syncing".into());
+            }
+            garmin::stop_backfill();
+            Ok(())
+        }
         Command::RecordUtility { target } => {
             match target {
                 RecordUtility::NewEntry => nav::push(Route::Assistant),
@@ -545,12 +587,6 @@ pub(super) fn command(
                 }
                 RecordUtility::ChooseDay { day, filter } => {
                     crate::pages::records_jump::open(extension, scope, day, *filter, active)?;
-                }
-                RecordUtility::GarminSettings => nav::push(Route::GarminSettings),
-                RecordUtility::SyncGarmin { from, to } => {
-                    let owner =
-                        super::get(extension).ok_or("Records extension no longer available")?;
-                    records::sync_garmin(owner.manifest(), scope, from, to)?;
                 }
             }
             Ok(())
@@ -660,11 +696,6 @@ pub(super) fn command(
             let owner = super::get(extension).ok_or("review extension no longer available")?;
             review_summary::body_target(owner.manifest(), *selection, target)?;
             match target {
-                ReviewBodyTarget::SyncGarmin => {
-                    let (from, to) = review_summary::selected_sync_span(*selection);
-                    crate::data::garmin::request_range(from, to, true);
-                }
-                ReviewBodyTarget::GarminSettings => nav::push(Route::GarminSettings),
                 ReviewBodyTarget::CalorieGoal => {
                     crate::presentation::present(crate::presentation::Task::Goal)
                 }
@@ -826,4 +857,70 @@ pub(super) fn command(
         }
     };
     result.map(|()| CommandOutcome::Native)
+}
+
+#[cfg(test)]
+mod garmin_tests {
+    use super::*;
+    use crate::data::{db, garmin};
+    use nsh_core::{prelude::*, storage::Storage};
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    #[test]
+    fn status_observes_native_coverage_and_actions_require_connection() {
+        #[component]
+        fn Probe() -> impl IntoElement {
+            db::open().unwrap();
+            garmin::load();
+            let today = clock::today().to_string();
+            let query = Query::GarminStatus {
+                from: today.clone(),
+                to: today.clone(),
+            };
+            let source =
+                super::super::query_sources::revision(super::super::query_sources::sources(&query));
+            let revision = source.get_untracked();
+            let disconnected = garmin_status(&today, &today).unwrap();
+            assert_eq!(
+                disconnected,
+                json!({"connected":false,"last_sync_day":null,
+                "state":{"status":"idle"},"covered":false})
+            );
+            for intent in [
+                Command::SyncGarmin {
+                    from: today.clone(),
+                    to: today.clone(),
+                },
+                Command::BackfillGarmin { days: 90 },
+                Command::StopGarminSync {},
+            ] {
+                assert!(
+                    command(
+                        "garmin-health",
+                        &intent,
+                        None,
+                        &navi_extensions::Scope::Page,
+                        || true
+                    )
+                    .is_err()
+                );
+            }
+            Storage::set_item("secret.garmin-key.v1", "fixture-only-key").unwrap();
+            Storage::set_item("garmin.v1", json!({"region":"china","last_sync_ms":clock::now_ms(),"energy_history_synced":true}).to_string()).unwrap();
+            garmin::load();
+            let linked = garmin_status(&today, &today).unwrap();
+            assert_eq!(
+                linked,
+                json!({"connected":true,"last_sync_day":today,
+                "state":{"status":"idle"},"covered":true})
+            );
+            assert!(!linked.to_string().contains("fixture-only-key"));
+            assert_ne!(source.get_untracked(), revision);
+            text("Garmin status and command guards checked")
+        }
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
+        app.wait_for("Garmin status and command guards checked")
+            .unwrap();
+    }
 }

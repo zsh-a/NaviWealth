@@ -17,6 +17,12 @@
     "description_zh": "记录咖啡、症状及其他自定义生活事件。",
     "min_app_version": "0.31.24"
   },
+  "garmin-health": {
+    "category": "health",
+    "description_en": "Sleep, recovery, activity trends and Garmin sync.",
+    "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
+    "min_app_version": "0.31.25"
+  },
   "recorded-net-worth": {
     "category": "finance",
     "description_en": "Saved net-worth snapshots and their original valuations.",

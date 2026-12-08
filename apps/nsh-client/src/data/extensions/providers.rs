@@ -19,10 +19,11 @@ pub enum ProviderKey {
     ValuationMaintenance,
     NetWorthSnapshots,
     AssetHistory,
+    GarminHealth,
 }
 
 impl ProviderKey {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Today,
         Self::Records,
         Self::Assets,
@@ -30,12 +31,16 @@ impl ProviderKey {
         Self::ValuationMaintenance,
         Self::NetWorthSnapshots,
         Self::AssetHistory,
+        Self::GarminHealth,
     ];
 
     /// Core features have an offline built-in recovery package. Optional
     /// feature families retain their canonical Store target without seeding it.
     pub const fn is_core(self) -> bool {
-        !matches!(self, Self::NetWorthSnapshots | Self::AssetHistory)
+        !matches!(
+            self,
+            Self::NetWorthSnapshots | Self::AssetHistory | Self::GarminHealth
+        )
     }
 
     pub const fn default_id(self) -> &'static str {
@@ -47,6 +52,7 @@ impl ProviderKey {
             Self::ValuationMaintenance => "valuation-maintenance",
             Self::NetWorthSnapshots => "recorded-net-worth",
             Self::AssetHistory => "asset-history",
+            Self::GarminHealth => "garmin-health",
         }
     }
 
@@ -68,6 +74,7 @@ impl ProviderKey {
             Self::ValuationMaintenance => &[ReadValuationRecords],
             Self::NetWorthSnapshots => &[ReadValuationSnapshots],
             Self::AssetHistory => &[ReadAssetHistory],
+            Self::GarminHealth => &[ReadHealthSeries],
         }
     }
 
@@ -93,6 +100,7 @@ impl ProviderKey {
             Self::ValuationMaintenance => Declaration::Entry(EntryPointKind::ValuationMaintenance),
             Self::NetWorthSnapshots => Declaration::Entry(EntryPointKind::NetWorthSnapshots),
             Self::AssetHistory => Declaration::Entry(EntryPointKind::AssetHistory),
+            Self::GarminHealth => Declaration::Entry(EntryPointKind::GarminDay),
         }
     }
 }
@@ -117,6 +125,7 @@ fn entry(kind: EntryPointKind) -> (ProviderKey, &'static [Permission]) {
         }
         NetWorthSnapshots => (ProviderKey::NetWorthSnapshots, &[ReadValuationSnapshots]),
         AssetHistory => (ProviderKey::AssetHistory, &[ReadAssetHistory]),
+        GarminDay => (ProviderKey::GarminHealth, &[ReadHealthSeries]),
     }
 }
 

@@ -53,6 +53,10 @@ pub fn apply() {
         if has("snapshots") {
             seed_optional_extension(examples::RECORDED_NET_WORTH, &[ReadValuationSnapshots]);
         }
+        if has("garmin-health") {
+            seed_optional_extension(examples::GARMIN_HEALTH, &[ReadHealthSeries, ManageGarmin]);
+            seed_garmin_health();
+        }
     }
     #[cfg(feature = "extensions")]
     if has("extension-upgrade") {
@@ -706,6 +710,31 @@ pub fn apply() {
 }
 
 /// An explicitly requested desktop-only fixture for an already-approved Store extension.
+#[cfg(feature = "extensions")]
+fn seed_garmin_health() {
+    if untracked(garmin::has_any_data) {
+        return;
+    }
+    let today = clock::today();
+    let first = today.plus_days(-1);
+    let saved = crate::data::db::with(|c| -> rusqlite::Result<()> {
+        let tx = c.unchecked_transaction()?;
+        for row in [
+            serde_json::json!({"day":today.to_string(),"sleep_seconds":27000,"sleep_score":86,"resting_hr":54,"hrv_ms":47,"hrv_status":"BALANCED","body_battery_high":78,"steps":4310,"stress_avg":29,"burned_kcal":1810,"active_burned_kcal":410,"resting_burned_kcal":1400}),
+            serde_json::json!({"day":first.to_string(),"sleep_seconds":25200,"resting_hr":52,"hrv_ms":51,"steps":6950,"burned_kcal":2040}),
+        ] {
+            tx.execute(
+                "INSERT OR IGNORE INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+                rusqlite::params![row["day"].as_str(), row.to_string()],
+            )?;
+        }
+        tx.commit()
+    });
+    if saved.is_some_and(|result| result.is_ok()) {
+        garmin::load();
+    }
+}
+
 #[cfg(feature = "extensions")]
 fn seed_optional_extension(bytes: &[u8], grants: &[navi_extensions::Permission]) {
     use crate::data::{db, extensions};

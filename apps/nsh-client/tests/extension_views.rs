@@ -101,7 +101,6 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
     )?;
     app.press_ready("label:Review")?;
     common::review::press(&mut app, "label:期间: 上月")?;
-    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 0")?;
     common::review::press(&mut app, "Open contributor settings")?;
     app.wait_for("text:Contributor settings · 0")?;
@@ -111,7 +110,7 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 1")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_owned_setting(&db, "review-contributor", "review-overview");
-    app.press_ready("label:Back")?;
+    app.press_ready("label:Assets")?;
     app.wait_for_gone("text:Open contributor settings", GONE)?;
     // Removing the parent grant prevents any of its period mounts.
     open_extensions(&mut app)?;

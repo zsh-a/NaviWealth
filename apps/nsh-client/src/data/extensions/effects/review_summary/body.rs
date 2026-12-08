@@ -259,9 +259,7 @@ impl ReviewSnapshot {
 
 /// The manual native request must cover the current period and the full
 /// preceding period, never just the finance-comparable elapsed days.
-pub(in crate::data::extensions::effects) fn selected_sync_span(
-    selection: ReviewSelection,
-) -> (Day, Day) {
+fn selected_sync_span(selection: ReviewSelection) -> (Day, Day) {
     let periods = Periods::new(selection, clock::today(), s().week_start());
     (periods.previous_full.0, periods.current.1)
 }
@@ -279,15 +277,6 @@ pub(in crate::data::extensions::effects) fn body_target(
     spec.check_selection(&selection)?;
     spec.check_health_details()?;
     match target {
-        ReviewBodyTarget::SyncGarmin => {
-            let (from, to) = selected_sync_span(selection);
-            if !garmin::connected()
-                || garmin::sync_state() == garmin::SyncState::Syncing
-                || !garmin::review_sync_supported(from, to, clock::today())
-            {
-                return Err("review Garmin sync is no longer available".into());
-            }
-        }
         ReviewBodyTarget::WeightDay { day } => {
             let parsed = day.parse::<Day>().map_err(|_| "invalid weight day")?;
             let (_, last) = selected_sync_span(selection);
@@ -298,9 +287,7 @@ pub(in crate::data::extensions::effects) fn body_target(
                 return Err("review weight record is no longer available".into());
             }
         }
-        ReviewBodyTarget::GarminSettings
-        | ReviewBodyTarget::CalorieGoal
-        | ReviewBodyTarget::BodyProfile => {}
+        ReviewBodyTarget::CalorieGoal | ReviewBodyTarget::BodyProfile => {}
     }
     Ok(())
 }
@@ -601,7 +588,6 @@ mod tests {
                 )
                 .is_err()
             );
-            assert!(body_target(&advanced, selection(), &ReviewBodyTarget::SyncGarmin).is_err());
             text("Body advanced freshness and target checked")
         }
         let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();

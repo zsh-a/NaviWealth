@@ -33,8 +33,6 @@ pub enum Tone {
     Caution,
     /// Completed, synced, healthy.
     Positive,
-    /// Error or blocked state.
-    Danger,
 }
 
 impl Tone {
@@ -43,7 +41,6 @@ impl Tone {
             Tone::Neutral => (color::SURFACE_2, color::MUTED, color::MUTED),
             Tone::Caution => (color::CAUTION_SOFT, color::CAUTION, color::CAUTION),
             Tone::Positive => (color::POSITIVE_SOFT, color::POSITIVE, color::POSITIVE),
-            Tone::Danger => (color::DANGER_SOFT, color::DANGER, color::DANGER),
         }
     }
 }

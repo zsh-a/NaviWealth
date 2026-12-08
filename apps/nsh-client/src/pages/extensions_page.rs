@@ -150,6 +150,10 @@ mod enabled {
             ),
             Permission::ReadHealth => copy("Read health summary", "读取健康摘要"),
             Permission::ReadHealthSeries => copy("Read recent health series", "读取近期健康序列"),
+            Permission::ManageGarmin => copy(
+                "Manage Garmin connection and sync",
+                "管理 Garmin 连接与同步",
+            ),
             Permission::ReadHealthRecords => {
                 copy("Read selected health record", "读取当前健康记录")
             }
@@ -360,6 +364,16 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::ManageGarmin {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                copy(
+                    "Open native Garmin connection settings, request synchronization in the declared health window or stop active sync. No access to the API key.",
+                    "打开原生 Garmin 连接设置、在已声明的健康日期范围内请求同步或停止当前同步。不读取 API 密钥。"
+                )
+            );
+        }
         if p == Permission::ReadAssetHistory {
             return format!(
                 "{}\n{}",
@@ -799,7 +813,11 @@ mod enabled {
                 return if bundled {
                     copy("Current default provider", "当前默认提供者")
                 } else {
-                    copy("Use built-in provider", "使用内置提供者")
+                    if key.is_core() {
+                        copy("Use built-in provider", "使用内置提供者")
+                    } else {
+                        copy("Use default provider", "使用默认提供者")
+                    }
                 }
                 .into();
             }
@@ -811,6 +829,7 @@ mod enabled {
                     copy("Use for net worth snapshots", "用于净值快照")
                 }
                 ProviderKey::AssetHistory => copy("Use for asset history", "用于资产变化"),
+                ProviderKey::GarminHealth => copy("Use for Garmin health", "用于 Garmin 健康"),
                 _ => unreachable!("standalone feature choice"),
             }
             .to_owned()
@@ -1045,6 +1064,7 @@ mod enabled {
             "valuation-maintenance" | "asset-history" | "recorded-net-worth" => Icon::Chart,
             "events" | "subs" => Icon::Calendar,
             "ccb" => Icon::Receipt,
+            "garmin-health" => Icon::Watch,
             _ => match category {
                 "finance" => Icon::Wallet,
                 "health" => Icon::Heart,

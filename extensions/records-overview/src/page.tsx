@@ -23,7 +23,6 @@ import {
 } from "naviwealth-sdk/ui";
 import { cleanup, effect, signal, View } from "nsh";
 import { Input } from "nsh/base";
-import { GarminPanel } from "./garmin";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
 import { DateBand, Drafts, TimelineRow } from "./timeline-ui";
@@ -441,14 +440,6 @@ function Timeline(props: {
                   />
                 )}
               </View>
-            )}
-            {result.index?.garmin && (kind() === "body" || kind() === "garmin") && (
-              <GarminPanel
-                status={result.index.garmin}
-                from={result.from}
-                to={result.to}
-                run={utility}
-              />
             )}
           </>
         );

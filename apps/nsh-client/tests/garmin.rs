@@ -38,6 +38,7 @@ fn disconnect_during_a_root_pull_does_not_restore_the_key_or_import_late_rows() 
 #[test]
 fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
     let stub = garmin_cn();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), Some(stub.clone()));
     app.press_ready("label:Settings")?;
@@ -69,20 +70,21 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
                 .any(|(n, v)| n.eq_ignore_ascii_case("authorization") && v == "Bearer aaa.bbb.ccc")
     }));
 
-    app.wait_for("text:97")?;
+    app.wait_for("id:garmin-metric-body_battery_high >> text:97 分")?;
     assert!(!app.shows("text:44 bpm"));
     // The rest of the day's Garmin data is one press away.
     app.wait_for("id:extension-action-garmin")?;
-    app.press_ready("id:extension-action-garmin")?;
+    tab::press(&mut app, "pane-today", "id:extension-action-garmin")?;
+    app.wait_for("id:native-garmin-day")?;
     app.wait_for("text:44 bpm")?;
     app.wait_for("text:75 ms")?;
-    app.wait_for("text:Score 89")?;
-    app.wait_for("text:13,794")?;
+    app.wait_for("id:garmin-metric-sleep_score >> text:89 分")?;
+    app.wait_for("id:garmin-metric-steps >> text:13,794 步")?;
 
-    app.wait_for("text:Total burn")?;
+    app.wait_for("id:garmin-metric-burned_kcal >> text:2,314 kcal")?;
     app.wait_for("text:546 kcal")?;
     app.wait_for("text:1,768 kcal")?;
-    app.press_ready("label:Close")?;
+    app.press_ready("label:Back")?;
     review_body(&mut app)?;
     app.wait_for("text:日均消耗")?;
     drop(app);
@@ -176,6 +178,7 @@ fn a_garmin_key_neither_region_knows_is_refused_and_not_kept() -> Result<(), Str
 fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconnect()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
     let today = today();
     let old_day = today.plus_days(-55);
     let very_old_day = today.plus_days(-80);
@@ -228,8 +231,19 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
     app.press_ready("Connect")?;
     app.wait_for("text:Connected · garmin.cn")?;
-    // Wait for the initial 30-day pull to finish.
-    app.wait_for("text:Last 90 days")?;
+    // Wait for the initial 30-day adapter pull, then manage history from the feature.
+    app.wait_for("text:Last synced")?;
+    assert!(!app.shows("text:Last 90 days"));
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Connections")?;
+    app.press_ready("label:Back")?;
+    tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-garmin-dashboard",
+    )?;
+    app.wait_for("id:native-garmin-dashboard")?;
+    app.wait_for("id:extension-action-garmin-backfill")?;
     let initial_gets = stub
         .requests()
         .into_iter()
@@ -238,7 +252,19 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     assert_eq!(initial_gets, 3);
 
     // Trigger explicit 90-day backfill: pulls the two older 30-day chunks plus the hot window.
-    app.press_ready("text:Last 90 days")?;
+    let backfill = "id:extension-action-garmin-backfill";
+    if app
+        .screen()
+        .layout(backfill)?
+        .is_some_and(|node| node.clipped)
+    {
+        app.scroll(
+            "id:native-garmin-dashboard",
+            nsh_core::geometry::Points(1000.0),
+        )?;
+    }
+    app.press_ready(backfill)?;
+    app.press_ready("id:extension-action-garmin-backfill-90")?;
     // Wait until coverage reaches 90 days back (old_day & very_old_day stored in SQLite).
     for _ in 0..80 {
         let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -254,7 +280,7 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    app.wait_for("text:Last 90 days")?;
+    app.wait_for("id:extension-action-garmin-backfill")?;
     let daily_urls: Vec<String> = stub
         .requests()
         .into_iter()
@@ -268,10 +294,12 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     assert!(storage.entries().contains_key("garmin.coverage.v1"));
 
     // Disconnect Garmin; saved historical days must remain visible in Review!
+    app.press_ready("id:extension-action-garmin-settings")?;
+    app.wait_for("text:Disconnect")?;
     app.press_ready("Disconnect")?;
     app.wait_for("text:Connect")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:Connections")?;
+    app.wait_for("id:native-garmin-dashboard")?;
     app.press_ready("label:Back")?;
     review_body(&mut app)?;
     app.wait_for("text:恢复与消耗")?;
@@ -427,5 +455,123 @@ fn an_expired_link_opens_reconnect_from_status_and_keeps_its_history() -> Result
     );
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:Garmin key may have expired", GONE)?;
+    Ok(())
+}
+
+#[test]
+fn optional_garmin_owns_date_sync_retry_and_preserves_stored_records() -> Result<(), String> {
+    use nsh_testing::StubRoute;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
+    let db = prepared_db(dir.path());
+    let now = std::time::SystemTime::now();
+    let today = today();
+    let yesterday = today.plus_days(-1);
+    for (day, steps) in [(today, 1234), (yesterday, 4321)] {
+        db.execute(
+            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            rusqlite::params![
+                day.to_string(),
+                json!({"day":day.to_string(),"sleep_seconds":25000,"steps":steps}).to_string()
+            ],
+        )
+        .unwrap();
+    }
+    let ms = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let prefs = vec![
+        ("secret.garmin-key.v1".into(), "GCDC-fixture-key".into()),
+        (
+            "garmin.v1".into(),
+            json!({"region":"china","last_sync_ms":ms,"energy_history_synced":true}).to_string(),
+        ),
+    ];
+    let calls = AtomicUsize::new(0);
+    let (send_held, held) = std::sync::mpsc::channel();
+    let daily = json!({"data":[{"calendarDate":yesterday.to_string(),"movement":{"steps":{"value":8888}}}]});
+    let network = Arc::new(StubNetwork::new([
+        (
+            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
+            StubRoute::Response(raw(200, "aaa.bbb.ccc")),
+        ),
+        (
+            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
+            StubRoute::Handler(Arc::new(move |_, reply| {
+                if calls.fetch_add(1, Ordering::Relaxed) == 0 {
+                    send_held.send(reply).unwrap();
+                } else {
+                    reply.send(raw(200, &daily.to_string()));
+                }
+            })),
+        ),
+        (
+            format!("GET {GARMIN_CN}/sleep-service/*"),
+            StubRoute::Response(raw(200, "[]")),
+        ),
+        (
+            format!("GET {GARMIN_CN}/hrv-service/*"),
+            StubRoute::Response(raw(200, r#"{"hrvSummaries":[]}"#)),
+        ),
+    ]));
+    let (mut app, _) = start_in_with_clock(
+        Some(dir.path()),
+        prefs,
+        Some(network.clone()),
+        nsh_core::time::Clock::manual(now),
+    );
+    app.wait_for("id:garmin-today-contribution")?;
+    tab::press(&mut app, "pane-today", "id:extension-action-garmin")?;
+    app.wait_for("id:native-garmin-day")?;
+    app.wait_for("id:garmin-metric-steps >> text:1,234 步")?;
+    app.press_ready("id:extension-action-garmin-day-prev")?;
+    app.wait_for("id:garmin-metric-steps >> text:4,321 步")?;
+    assert!(
+        network.requests().is_empty(),
+        "reading any date must not start transport"
+    );
+    let sync = "id:extension-action-garmin-sync";
+    app.wait_for(sync)?;
+    if app.screen().layout(sync)?.is_some_and(|node| node.clipped) {
+        app.scroll("id:native-garmin-day", nsh_core::geometry::Points(420.0))?;
+    }
+    app.press_ready(sync)?;
+    let reply = held
+        .recv_timeout(Duration::from_secs(3))
+        .map_err(|_| "Garmin request not observed")?;
+    app.wait_for("text:/^正在同步/")?;
+    app.wait_for("id:garmin-metric-steps >> text:4,321 步")?;
+    reply.send(raw(429, "Too Many Requests"));
+    app.wait_for("text:Garmin 请求受限，请稍后重试。")?;
+    app.wait_for("id:garmin-metric-steps >> text:4,321 步")?;
+    app.press_ready("id:extension-action-garmin-sync")?;
+    let rendered = app.wait_for("id:garmin-metric-steps >> text:8,888 步");
+    let stored_steps: u32 = db
+        .query_row(
+            "SELECT json_extract(body,'$.steps') FROM garmin_days WHERE day=?1",
+            [yesterday.to_string()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored_steps, 8888, "requests: {:?}", network.requests());
+    rendered?;
+    let daily_requests = network
+        .requests()
+        .into_iter()
+        .filter(|request| request.url.contains("/v2/dailysummaries?"))
+        .collect::<Vec<_>>();
+    assert_eq!(daily_requests.len(), 2);
+    assert!(daily_requests.iter().all(|request| {
+        request.url.contains(&format!("startDate={yesterday}&"))
+            && request.url.contains(&format!("endDate={yesterday}"))
+    }));
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Records")?;
+    app.wait_for("id:extension-action-record-0")?;
+    tab::press(&mut app, "pane-records", "id:extension-action-record-0")?;
+    app.wait_for("id:native-garmin-day")?;
+    app.wait_for(&format!("label:{today}"))?;
     Ok(())
 }

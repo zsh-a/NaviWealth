@@ -505,7 +505,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-heatmap")?;
     assert!(!app.shows("id:extension-action-open-native"));
-    app.wait_for("text:Garmin 未连接")?;
+    app.wait_for("text:7 小时 0 分")?;
+    assert!(!app.shows("id:extension-action-open-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     ready(&mut app, "id:extension-action-open-body-trends")?;
     app.wait_for("text:体重与体脂趋势")?;
@@ -580,10 +581,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:You")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:身体详情")?;
-    ready(&mut app, "id:extension-action-open-garmin-settings")?;
-    app.wait_for("text:Paste your Garmin key")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("text:身体详情")?;
+    assert!(!app.shows("id:extension-action-open-garmin-settings"));
+    assert!(!app.shows("id:extension-action-sync-garmin"));
     app.wait_for(DEFAULT_WEEK)?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "month-1")?;
@@ -1024,10 +1023,8 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
 }
 
 #[test]
-fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() -> Result<(), String>
-{
-    use nsh_testing::StubRoute;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_extension()
+-> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     db.execute(
@@ -1043,38 +1040,21 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
         ("secret.garmin-key.v1".into(),"GCDC-fixture-key".into()),
         ("garmin.v1".into(),json!({"region":"china","last_sync_ms":fixed.as_millisecond(),"energy_history_synced":true}).to_string()),
     ];
-    let daily = json!({"data":[
-       {"calendarDate":"2026-11-24","movement":{"steps":{"value":8000}},"calories":{"burnedTotal":2100}},
-       {"calendarDate":"2026-11-17","movement":{"steps":{"value":6000}},"calories":{"burnedTotal":2000}}
-    ]});
-    let sleep = json!([{"calendarDate":"2026-11-24","sleepTimeSeconds":25200},{"calendarDate":"2026-11-17","sleepTimeSeconds":21600}]);
-    let hrv = json!({"hrvSummaries":[{"calendarDate":"2026-11-24","lastNightAvg":75,"status":"BALANCED"}]});
-    let (send_held, held) = std::sync::mpsc::channel();
-    let calls = AtomicUsize::new(0);
-    let network = Arc::new(StubNetwork::new([
-        (
-            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
-            StubRoute::Response(raw(200, "aaa.bbb.ccc")),
-        ),
-        (
-            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
-            StubRoute::Handler(Arc::new(move |_, reply| {
-                if calls.fetch_add(1, Ordering::Relaxed) == 0 {
-                    send_held.send(reply).unwrap();
-                } else {
-                    reply.send(raw(200, &daily.to_string()));
-                }
-            })),
-        ),
-        (
-            format!("GET {GARMIN_CN}/sleep-service/*"),
-            StubRoute::Response(raw(200, &sleep.to_string())),
-        ),
-        (
-            format!("GET {GARMIN_CN}/hrv-service/*"),
-            StubRoute::Response(raw(200, &hrv.to_string())),
-        ),
-    ]));
+    for (day, seconds, burned, steps) in [
+        ("2026-11-24", 25200, 2100, 8000),
+        ("2026-11-17", 21600, 2000, 6000),
+    ] {
+        db.execute(
+            "INSERT INTO garmin_days(day,body,fetched_at_ms) VALUES(?1,?2,0)",
+            rusqlite::params![
+                day,
+                json!({"day":day,"sleep_seconds":seconds,"steps":steps,"burned_kcal":burned})
+                    .to_string()
+            ],
+        )
+        .unwrap();
+    }
+    let network = garmin_cn();
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
         entries,
@@ -1091,8 +1071,12 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
     app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-body")?;
     app.wait_for("text:身体详情")?;
-    app.wait_for("text:Garmin 已连接")?;
-    app.wait_for("text:本期覆盖不足 · 前期覆盖不足")?;
+    app.wait_for("text:7 小时 0 分")?;
+    app.wait_for("text:本期 1 天 · 前期 6 小时 0 分（1 天）")?;
+    app.wait_for("text:2100 kcal")?;
+    assert!(!app.shows("id:extension-action-open-garmin-settings"));
+    assert!(!app.shows("id:extension-action-sync-garmin"));
+    assert!(!app.shows("text:8000 步"));
     assert!(
         network.requests().is_empty(),
         "read-only Review must not start Garmin transport"
@@ -1113,36 +1097,10 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
     app.wait_for("text:身体详情")?;
     assert!(network.requests().is_empty());
 
-    ready(&mut app, "id:extension-action-sync-garmin")?;
-    app.wait_for("text:/同步中/")?;
-    let reply = held
-        .recv_timeout(GONE)
-        .map_err(|_| "Garmin request not observed")?;
-    assert!(!app.shows("id:extension-action-sync-garmin"));
-    reply.send(raw(429, "Too Many Requests"));
-    app.wait_for("text:Garmin 请求受限，请稍后重试。")?;
-    app.wait_for("重试同步本期及前期")?;
-    let before = network.requests().len();
-    assert!(before > 0);
-    ready(&mut app, "id:extension-action-sync-garmin")?;
-    app.wait_for("text:本期已覆盖 · 前期已覆盖")?;
     app.wait_for("text:7 小时 0 分")?;
     app.wait_for("text:本期 1 天 · 前期 6 小时 0 分（1 天）")?;
-    app.wait_for("text:8000 步")?;
-    app.wait_for("text:75.0 ms")?;
-    let daily_requests: Vec<_> = network
-        .requests()
-        .into_iter()
-        .filter(|r| r.url.contains("/v2/dailysummaries?"))
-        .collect();
-    assert_eq!(daily_requests.len(), 2);
-    for request in daily_requests {
-        assert!(
-            request.url.contains("startDate=2026-11-16")
-                && request.url.contains("endDate=2026-11-29"),
-            "{request:?}"
-        );
-    }
+    assert!(!app.shows("id:extension-action-sync-garmin"));
+    assert!(network.requests().is_empty());
     assert_eq!(
         db.query_row("SELECT count(*) FROM garmin_days", [], |row| row
             .get::<_, i64>(0))
@@ -1329,10 +1287,11 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     app.press_ready("label:Review")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
+    app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:事件详情")?;
     app.wait_for("text:第 1–8 / 共 26 个类型")?;
-    app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
+    assert!(!app.shows("text:/^Foreign period /"));
     assert!(!app.screen().matches("id:extension-action-open-native")?);
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
@@ -1408,7 +1367,7 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     app.wait_for("text:事件详情")?;
     ready(&mut app, "label:期间: 上月")?;
     app.wait_for(MONTH)?;
-    app.wait_for("text:Foreign period 2026-11-01 — 2026-11-30 · own denied")?;
+    assert!(!app.shows("text:/^Foreign period /"));
     app.wait_for("text:第 1–8 / 共 26 个类型")?;
     choose_event(&mut app, "B12", "B Events")?;
     app.wait_for("id:extension-heatmap")?;
@@ -1428,5 +1387,10 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
+    app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
+    ready(&mut app, "label:期间: 上月")?;
+    app.wait_for(MONTH_TAB)?;
+    app.wait_for("text:Foreign period 2026-11-01 — 2026-11-30 · own denied")?;
+    assert!(!app.shows("text:Foreign period 2026-11-23 — 2026-11-29 · own denied"));
     Ok(())
 }

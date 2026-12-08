@@ -70,6 +70,7 @@ pub(super) fn sources(query: &Query) -> u32 {
         | Query::AssetHistory { .. }
         | Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES,
         Query::Health { .. } => HEALTH,
+        Query::GarminStatus { .. } => GARMIN,
         Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => {
             kinds.iter().fold(0, |set, kind| set | record(*kind))
         }
@@ -186,8 +187,10 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
                 weights::observe_changes();
             }
             if has(GARMIN) {
+                // The Garmin service tracks observations, connection, coverage and
+                // progress in one signal. Reading its Arc snapshot subscribes to all
+                // of them without copying the date range or credential data.
                 garmin::snapshot();
-                garmin::sync_state();
             }
             if has(BODY) {
                 body_metrics::observe_changes();

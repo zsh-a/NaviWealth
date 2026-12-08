@@ -52,8 +52,8 @@ pub use foreground::{
     MAX_FOREGROUND_SUGGESTIONS,
 };
 pub use health::{
-    BodyDay, GarminDayInput, HealthInput, HealthRecordKind, HealthRecordSpec, HealthSeriesKind,
-    HealthSpec, MealFoodInput, NutritionDay, RecordInput, WeightDay,
+    BodyDay, GarminDayInput, GarminStatus, HealthInput, HealthRecordKind, HealthRecordSpec,
+    HealthSeriesKind, HealthSpec, MealFoodInput, NutritionDay, RecordInput, WeightDay,
 };
 pub use holding_detail::{
     HoldingAction, HoldingBinding, HoldingDetailResult, HoldingPeriod, HoldingPricePoint,

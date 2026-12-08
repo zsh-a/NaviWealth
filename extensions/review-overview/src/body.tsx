@@ -26,93 +26,38 @@ import {
 type BodyTarget = NaviExtension.ReviewBodyTarget;
 type WeightTrend = NaviExtension.ReviewWeightTrend;
 type Mode = "trend" | "raw" | "fat";
-type Metric = keyof NaviExtension.ReviewGarminCounts;
-const METRICS: { key: Metric; title: string; unit: string; decimals?: number }[] = [
-  { key: "sleep_seconds", title: "平均睡眠", unit: "" },
-  { key: "sleep_score", title: "睡眠评分", unit: "分" },
-  { key: "resting_hr", title: "静息心率", unit: "bpm" },
-  { key: "hrv_ms", title: "HRV", unit: "ms", decimals: 1 },
-  { key: "body_battery_high", title: "身体电量峰值", unit: "分" },
-  { key: "steps", title: "日均步数", unit: "步" },
-  { key: "stress_avg", title: "平均压力", unit: "分" },
-  { key: "burned_kcal", title: "日均消耗", unit: "kcal" },
-];
-const FAILURES: Record<
-  Extract<NaviExtension.ReviewGarminState, { status: "failed" }>["reason"],
-  string
-> = {
-  "key-rejected": "Garmin 凭据被拒绝，请检查连接设置。",
-  "rate-limited": "Garmin 请求受限，请稍后重试。",
-  network: "Garmin 网络请求失败，可重试。",
-  unreadable: "Garmin 返回数据无法读取，可重试。",
-};
-function Recovery(props: {
-  summary: NaviExtension.ReviewBodyDetail;
-  utility: (target: BodyTarget) => void;
-}) {
-  const health = () => props.summary.health;
-  const garmin = () => props.summary.garmin;
-  const now = () => health().current.recovery,
-    prior = () => health().previous.recovery,
-    state = () => garmin().state;
-  const rows = computed(() =>
-    METRICS.filter(
-      ({ key }) => garmin().current_counts[key] > 0 || garmin().previous_counts[key] > 0,
-    ).map(({ key, title, unit, decimals }) => {
-      const fmt = (value: number | null) =>
-        key === "sleep_seconds" ? sleep(value) : measured(value, unit, decimals);
-      return {
+/** Keep saved measurements useful without an optional device extension.
+ * Device-specific trends, connection state and sync belong to its contribution. */
+function Recovery(props: { summary: NaviExtension.ReviewBodyDetail }) {
+  const now = () => props.summary.health.current.recovery;
+  const prior = () => props.summary.health.previous.recovery;
+  const metrics = [
+    { key: "sleep_seconds", title: "平均睡眠", format: sleep },
+    {
+      key: "burned_kcal",
+      title: "日均消耗",
+      format: (value: number | null) => measured(value, "kcal"),
+    },
+  ] as const;
+  const rows = computed(() => {
+    const counts = props.summary.garmin;
+    return metrics
+      .filter(({ key }) => counts.current_counts[key] > 0 || counts.previous_counts[key] > 0)
+      .map(({ key, title, format }) => ({
         title,
-        value: fmt(now()[key]),
-        sub: `本期 ${garmin().current_counts[key]} 天 · 前期 ${fmt(prior()[key])}（${garmin().previous_counts[key]} 天）`,
-      };
-    }),
-  );
+        value: format(now()[key]),
+        sub: `本期 ${counts.current_counts[key]} 天 · 前期 ${format(prior()[key])}（${counts.previous_counts[key]} 天）`,
+      }));
+  });
   return (
     <Panel title="恢复与消耗">
-      <Row
-        title={`Garmin ${health().garmin_connected ? "已连接" : "未连接"}`}
-        id="open-garmin-settings"
-        onPress={() => props.utility({ type: "garmin-settings" })}
-      />
-      <Label small muted>
-        本期{health().garmin_covered ? "已覆盖" : "覆盖不足"} · 前期
-        {garmin().previous_covered ? "已覆盖" : "覆盖不足"}
-      </Label>
-      {state().status === "syncing" && (
-        <Label>
-          {(() => {
-            const current = state();
-            return current.status === "syncing" && current.progress
-              ? `同步中 ${current.progress.completed}/${current.progress.total}`
-              : "Garmin 同步中…";
-          })()}
-        </Label>
-      )}
-      {state().status === "failed" && (
-        <Label>
-          {(() => {
-            const current = state();
-            return current.status === "failed" ? FAILURES[current.reason] : "";
-          })()}
-        </Label>
-      )}
-      {!garmin().sync_supported && <Label>所选本期与前期超出可同步日期范围。</Label>}
-      {health().garmin_connected && garmin().sync_supported && state().status !== "syncing" && (
-        <Action
-          label={state().status === "failed" ? "重试同步本期及前期" : "同步本期及前期"}
-          id="sync-garmin"
-          onPress={() => props.utility({ type: "sync-garmin" })}
-        />
-      )}
-
       <Label>
         本期 {now().measured_days} 天 / 前期 {prior().measured_days} 天有恢复数据。
       </Label>
       {rows().length ? (
         <MetricsGrid items={rows()} />
       ) : (
-        <Label>本期与前期均没有可用恢复观测。</Label>
+        <Label>本期与前期均没有睡眠或消耗观测。</Label>
       )}
     </Panel>
   );
@@ -335,7 +280,7 @@ export function BodyPage(props: PageProps) {
                   onPress={() => utility({ type: "body-profile" })}
                 />
               </Panel>
-              <Recovery summary={summary()} utility={utility} />
+              <Recovery summary={summary()} />
             </Stack>
           );
         }}

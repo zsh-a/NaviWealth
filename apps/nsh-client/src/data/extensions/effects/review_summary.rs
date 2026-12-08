@@ -35,7 +35,7 @@ mod body;
 mod event_detail;
 mod reading;
 use body::BodySnapshot;
-pub(super) use body::{body_target, selected_sync_span};
+pub(super) use body::body_target;
 use event_detail::EventSnapshot;
 pub(super) use event_detail::event_target;
 use reading::ReadingSnapshot;

@@ -134,7 +134,7 @@ pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), St
         (Target::Weight(weight), Open) => home::health_sheets().body.set(Some(weight.day)),
         (Target::Weight(weight), Edit) => home::health_sheets().weight.set(Some(weight.day)),
         (Target::Weight(weight), Delete) => today::request_weight_delete(weight)?,
-        (Target::Garmin(day), Open) => home::health_sheets().garmin.set(Some(day)),
+        (Target::Garmin(day), Open) => nav::open_garmin_day(day),
         (Target::Event(event), Open) => extension_surfaces::event_detail(event),
         (Target::Event(event), Delete) => extension_surfaces::request_event_delete(event),
         (Target::Draft(id), Review) => assistant::open_capture_session(&id)?,

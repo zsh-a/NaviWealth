@@ -512,9 +512,8 @@ Garmin's typed native state, coverage and supported current/earlier date
 spans appear only for the Garmin category. No query starts a network pull.
 
 `record-utility` opens the native unsent conversation, statement import,
-selected Records tab or Garmin setup/sync (category grants required).
-An explicit sync owner action validates the live connection, not-syncing
-state and exact authorized supported range of up to 90 days. Semantic
+selected Records tab. Saved Garmin days resolve the selected optional
+Garmin-day provider or native read-only receipt. Semantic
 `entry_points:[{kind:"records-day",route}]` declares the selected Records
 provider's exact day entry with `day:day, filter:text` parameters and all
 five confirmed kinds. The shell sends `all` or `transaction` from native
@@ -1044,10 +1043,10 @@ native authoring flow and its available host capabilities.
   response carries exact current/previous dates, health summary, coverage for
   both intervals, native sync status/progress/failure and exact-range support.
   It is read-only and bounded at 64 KiB. `open-review-body` directs current
-  owner actions to native goal/profile/Garmin settings, real measured weight
-  details, or sync of the exact prior/current span when connected and supported;
-  queries never start a sync and no credentials or raw provider data cross the
-  boundary. Body uses the normal feature route and native chart inspection.
+  owner actions to native goal/profile settings and real measured weight
+  details. Garmin-specific connection and sync actions use the independent
+  `manage-garmin` grant and range checks; queries never start a sync and no
+  credentials or raw provider data cross the boundary. Body uses the normal feature route and native chart inspection.
   `event_details:true` explicitly widens access to the bounded
   `review-event-detail` query for complete paged visible event kinds and
   original typed records, restricted to the selected scope and optional

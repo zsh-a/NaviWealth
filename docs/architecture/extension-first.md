@@ -30,7 +30,7 @@ Adding a feature should normally mean authoring or revising a native module.
 
 ### Native component and handler model
 
-The seven semantic provider families, subscription tracking and statement
+The eight semantic provider families, subscription tracking and statement
 extensions use the
 same signed NSH package model. Each independent source package declares its identity,
 capabilities and grants in `manifest.json` and exports native NSH components or
@@ -298,8 +298,9 @@ kind filters; focused days show confirmed records only. The
 extension controls layout, date/range navigation, grouping and
 filters; native record edit/delete/review and statement import remain
 ordinary confirmation workflows. `record-utility` opens the shared native
-entry points and exact supported Garmin sync without automatic network
-requests from calendar queries.
+entry points without automatic network requests from calendar queries.
+Saved Garmin records open the selected optional Garmin-day provider or the
+read-only native record receipt.
 
 Semantic entry points are separate from arbitrary page routes:
 `entry_points:[{kind:"records-day",route}]` allows the shell to target the
@@ -553,39 +554,41 @@ disable, export and data/backup management remain native. Diagnostic and
 local reload improvements, native component preview in a trusted development
 context, and physical device evidence remain acceptance work.
 
-## Proposed Garmin feature boundary
+## Garmin health feature
 
-Garmin presentation already lives in the native Today, Records and Review
-extensions, while their scoped host queries include Garmin observations and
-sync status. A dedicated optional Garmin feature should own its dashboard,
-daily detail, trends and contextual contributions, rather than duplicating
-those panels across the core providers. Core health records and generic
-summaries remain readable with the optional package absent.
+The optional `garmin-health` package owns the Garmin dashboard, dated detail,
+interactive trends, and Today, Review and Settings contributions. Generic body
+summaries and saved Garmin timeline rows remain available in the core
+providers. The semantic `garmin-day` entry resolves the selected ready
+extension within its granted history window; a native read-only receipt
+preserves access to older records and to records without the extension.
 
-Keep the official Personal API client, private key, region discovery,
-resumable daily sync, observation normalization, SQLite repository and backup
-in native Rust. Reuse the existing separately reviewed `read-health-series`
-and `read-health-records` capabilities, which already support Garmin and
-bound dates to 1–366 days. Add an independently authorized Garmin connection
-status query and scoped, owner-initiated sync/settings commands: the
-current commands are tied to the Today, Records and Review providers.
-Extension code consumes typed facts and operation status, never credentials
-or raw remote responses. Reuse existing Today/Review/record/settings
-contribution mounts and exact day routes. Move Garmin-specific presentation out of core providers at the
-same time so installed and absent states remain coherent. Disconnecting or
-uninstalling must not erase recorded health observations.
+The official Personal API client, private key, region discovery, resumable
+daily sync, observation normalization, SQLite repository and backup remain
+native Rust. The existing `read-health-series` and `read-health-records`
+contracts expose typed dated observations. The Garmin feature declares Garmin
+and aggregate nutrition series for its dated energy balance; the series scope covers 1–366
+days, with exact query windows up to 31 days. `garmin-status` returns
+connection state, last sync day, requested-range coverage and progress or
+failure only for a granted Garmin series. The separate `manage-garmin`
+grant permits owner-initiated bounded sync, long backfill, stop and opening
+the native credential task. Commands never transmit credentials to module
+code. Time windows and scope are checked at the host boundary.
 
-The read-only data contracts and mounts exist today; the independent
-connection and sync commands and presentation split are proposed work.
+Opening a chart or dated page does not start a network request. Foreground
+device synchronization remains the native adapter's task. Disconnecting,
+revoking the extension grant or uninstalling does not erase saved health
+observations. Credential management and native recovery remain available
+even if the optional feature is unavailable.
 
 ## Extension Store and distribution
 
 Only five core extensions are embedded and seeded on a fresh installation:
 Today, Records, Assets, Review and valuation maintenance. The valuation
 provider remains available offline because missing prices and FX must be
-repairable without installing another package. The five curated optional
+repairable without installing another package. The six curated optional
 packages are general events, subscriptions, recorded net worth, asset
-history and CCB import. Retired official listings are excluded even from
+history, CCB import and Garmin health. Retired official listings are excluded even from
 older signed catalogs; existing local installations remain owner-managed.
 Changing distribution does not delete business data or select another provider. The signed-format cutover retires unsigned optional executable revisions as described above.
 

@@ -81,7 +81,7 @@ impl Row {
                     .pt(if *after_weight { px(0.0) } else { px(8.0) })
                     .child((*after_weight).then(|| divider(text_inset(ICON_COLUMN))))
                     .child(garmin_row(summary.clone(), move || {
-                        crate::pages::home::health_sheets().garmin.set(Some(day));
+                        crate::nav::open_garmin_day(day);
                     }))
                     .into_element()
             }

@@ -224,7 +224,6 @@ export function readFacts(data) {
         json!({"a":7,"b":9})
     );
     app.press_ready("label:Review")?;
-    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:/^Scoped period /")?;
     let days = crate::common::today();
     let from = days.plus_days(-i32::from(
@@ -243,8 +242,7 @@ export function readFacts(data) {
                     .any(|p| p.account.currency() == Currency::CNY)
         })
         .count();
-    app.press_ready("label:Back")?;
-    extension_action(&mut app, "open-reading")?;
+    common::review::press(&mut app, "id:extension-action-open-reading")?;
     generate_reading(&mut app)?;
     app.wait_for(&format!("text:Scoped count: {expected}"))?;
     app.wait_for("id:extension-action-reading-fact-1 >> text:Scoped rows · Scoped test")?;
@@ -254,10 +252,8 @@ export function readFacts(data) {
     app.press_ready("label:Back")?;
     app.wait_for("label:期间: 本周")?;
     app.press_ready("label:期间: 本周")?;
-    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for(&format!("text:Scoped period {from} {days}"))?;
     assert!(!app.shows(&format!("text:Scoped period {prev_from} {prev_to}")));
-    app.press_ready("label:Back")?;
     app.press_ready("label:Today")?;
     app.wait_for("text:Scoped card")?;
     open_extensions(&mut app)?;
@@ -267,7 +263,6 @@ export function readFacts(data) {
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Review")?;
-    common::review::press(&mut app, "id:extension-action-open-events")?;
     app.wait(Duration::from_millis(250))?;
     assert!(!app.shows("text:/^Scoped period /"));
     Ok(())

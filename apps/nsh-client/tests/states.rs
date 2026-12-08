@@ -31,8 +31,8 @@ fn first_use_has_a_record_entry_and_local_setup_shortcuts() -> Result<(), String
     let (mut app, _) = start(Vec::new(), None);
     app.wait_for("从第一条记录开始")?;
     app.wait_for("开始记录")?;
-    app.wait_for("id:extension-action-garmin-settings")?;
-    app.wait_for("label:连接 Garmin · 未连接")?;
+    assert!(!app.shows("id:extension-action-garmin-settings"));
+    assert!(!app.shows("id:extension-action-sync-garmin"));
     app.wait_for("id:extension-action-log-weight")?;
     app.press_ready("开始记录")?;
     app.wait_for("What can I help with?")?;

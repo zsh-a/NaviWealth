@@ -153,10 +153,9 @@ architecture for ownership and recovery rules.
   run `nsh test --target android tests/appearance-native-visual.test.ts`.
   The goal track is neutral ink (caution when exceeded), its caption reports
   the true remaining amount, and the three macros share one compact row.
-  Body metrics form a compact four-value glance. The Garmin status is a
-  single row beside the summary, with a trailing sync or recovery action when
-  needed. Tap it for the complete dated health observations, energy balance
-  and connection controls. Weight, body and scale actions open the native
+  Body metrics retain a compact glance. The optional Garmin contribution
+  shows a concise status and opens the dated health detail. A dedicated
+  dashboard owns trends, exact measurements and synchronization controls. Weight, body and scale actions open the native
   workflows. Today suggestions precede the glance; quick logs and scoped
   contributions follow the body metrics. The compact timeline and setup
   remain below. Missing observations
@@ -182,8 +181,9 @@ architecture for ownership and recovery rules.
   7/30/90/365 days, and earlier/later range actions; each page reads eight
   rows. The calendar shows local record-day marks, empty dates and disabled
   future dates. Confirmation opens the exact day once, preserving the filter;
-  adjacent saved-day navigation and All days return to the source timeline. Garmin synchronization
-  is a visible owner action. Drafts never contribute to confirmed totals.
+  adjacent saved-day navigation and All days return to the source timeline.
+  Saved Garmin observations open the optional feature or native read-only receipt.
+  Synchronization remains an explicit action in the Garmin feature. Drafts never contribute to confirmed totals.
 - **Assets:** net worth leads, flat on the canvas, followed by the dated
   change amount and an interactive trend. The five inline windows cover 7,
   30 and 90 days, one year and this calendar year. The All history action

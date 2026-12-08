@@ -1,31 +1,23 @@
-//! What Garmin measured on a day in full: last night's sleep, HRV, resting
-//! heart rate, Body Battery, steps, stress and calories burned. Supports
-//! stepping across historical days and pulling uncovered dates on demand.
-//! A failed update keeps the last data and says so.
+//! Read-only fallback receipt for a saved Garmin day. The optional native
+//! extension owns the dashboard, trends, date stepping and sync controls.
 
 use navi_health::garmin::GarminDay;
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{
-        clock,
-        garmin::{self, Failure, SyncState},
-        meals, tasks,
-    },
+    data::{clock, garmin, meals},
     domain::{format, meal::Day},
     i18n::{s, statement_import::copy},
     ui::{
-        Btn, Icon, IconBtn, Type, Typo, color,
-        feedback::{Tone, badge},
-        icon,
+        Icon, Type, Typo, color, icon,
         sheet::{SheetMode, retained, sheet_header, task_sheet},
         surface::{HAIRLINE, hairline},
     },
 };
 
-/// Garmin data in full for the active day, opened from Today, Records or Review.
+/// Exact saved day, available when the optional provider cannot render.
 pub fn garmin_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
-    // Stepping dates changes the receipt contents but keeps one native overlay.
+    // Keep the exact saved-record receipt on the shell overlay host.
     retained(
         move || active.get().map(|_| ()),
         move |_| garmin_panel(active).into_element(),
@@ -34,153 +26,33 @@ pub fn garmin_sheet(active: Signal<Option<Day>>) -> impl IntoElement {
 fn garmin_panel(active: Signal<Option<Day>>) -> impl IntoElement {
     let day = computed(move || active.get().unwrap_or_else(clock::today));
     let summary = computed(move || garmin::on(day.get()));
-    let covered = computed(move || garmin::is_day_covered(day.get()));
-    let syncing = move || garmin::sync_state() == SyncState::Syncing;
-    let failed = move || matches!(garmin::sync_state(), SyncState::Failed(_));
-
-    // When inspecting an earlier uncovered day while connected, pull a centered
-    // 30-day window so stepping across neighbouring days is instant.
-    effect(move || {
-        let Some(selected) = active.get() else {
-            return;
-        };
-        let today = clock::today();
-        if selected < today && garmin::connected() && !garmin::is_day_covered(selected) {
-            garmin::request_range(
-                selected.plus_days(-14),
-                selected.plus_days(14).min(today),
-                false,
-            );
-        }
-    });
-
     let header = sheet_header(
         || s().garmin.into(),
-        Some(Box::new(move || {
-            let st = status();
-            if !st.is_empty() {
-                return st.into();
-            }
-            let selected = day.get();
-            if selected == clock::today()
-                && let Some(ms) = garmin::last_sync_ms()
-            {
-                let synced_day = clock::day_of(ms);
-                let time = clock::time_label(ms);
-                return format!(
-                    "{} · {} {time}",
-                    s().long_date(selected),
-                    s().short_date(synced_day)
-                )
-                .into();
-            }
-            s().long_date(selected).into()
-        })),
+        Some(Box::new(move || s().long_date(day.get()).into())),
         || s().close.into(),
         move || active.set(None),
     );
     let body = view()
         .gap_3()
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    IconBtn::new(Icon::ChevronLeft, || s().previous_day.into()).on_press(
-                        move || {
-                            let prev = day.get_untracked().plus_days(-1);
-                            active.set(Some(prev));
-                        },
-                    ),
-                )
-                .child(
-                    text(move || {
-                        let selected = day.get();
-                        let today = clock::today();
-                        match today.days_since(selected) {
-                            0 => s().today.to_owned(),
-                            1 => s().yesterday.to_owned(),
-                            _ => s().short_date(selected),
-                        }
-                    })
-                    .flex_1()
-                    .text_center()
-                    .typo(Type::Headline)
-                    .tabular_nums()
-                    .text_color(color::INK),
-                )
-                .child(
-                    IconBtn::new(Icon::ChevronRight, || s().next_day.into())
-                        .disabled(move || day.get() >= clock::today())
-                        .on_press(move || {
-                            let today = clock::today();
-                            let next = day.get_untracked().plus_days(1).min(today);
-                            active.set(Some(next));
-                        }),
-                ),
-        )
-        .child(when(failed, || {
-            badge(status, Tone::Danger, Some(Icon::Alert))
-        }))
-        .child(
             when(
                 move || summary.with(Option::is_some),
                 move || metrics(move || summary.get().unwrap_or_default(), move || day.get()),
             )
-            .otherwise(move || {
-                text(move || {
-                    if syncing() {
-                        s().garmin_syncing.to_owned()
-                    } else if !covered.get() && garmin::connected() {
-                        copy(
-                            "This day hasn't been synced from Garmin yet.",
-                            "这一天的 Garmin 历史尚未同步。",
-                        )
-                        .to_owned()
-                    } else {
-                        s().garmin_no_data.to_owned()
-                    }
-                })
-                .typo(Type::Subhead)
-                .text_color(color::MUTED)
+            .otherwise(|| {
+                text(|| s().garmin_no_data)
+                    .typo(Type::Subhead)
+                    .text_color(color::MUTED)
             }),
         )
         .children(record_extensions(active));
-    let actions = when(garmin::connected, move || {
-        Btn::primary()
-            .icon(Icon::Refresh)
-            .label(move || {
-                if failed() {
-                    s().try_again.into()
-                } else if day.get() < clock::today() && !covered.get() {
-                    copy("Sync this period", "同步该时段").into()
-                } else {
-                    copy("Sync now", "立即同步").into()
-                }
-            })
-            .busy(syncing)
-            .on_press(move || {
-                let selected = day.get_untracked();
-                let today = clock::today();
-                if selected == today {
-                    tasks::spawn_app(garmin::refresh(true));
-                } else {
-                    garmin::request_range(
-                        selected.plus_days(-14),
-                        selected.plus_days(14).min(today),
-                        true,
-                    );
-                }
-            })
-    });
     task_sheet(
         move || active.with(Option::is_some),
         move || active.set(None),
         || SheetMode::Detail,
         header,
         body,
-        actions,
+        view(),
     )
 }
 
@@ -209,32 +81,6 @@ fn record_extensions(active: Signal<Option<Day>>) -> Option<AnyElement> {
     {
         let _ = active;
         None
-    }
-}
-
-fn status() -> String {
-    match garmin::sync_state() {
-        SyncState::Syncing => {
-            if let Some(p) = garmin::progress() {
-                format!(
-                    "{} {}/{}",
-                    copy("Syncing history", "正在回溯历史"),
-                    p.completed,
-                    p.total
-                )
-            } else {
-                s().garmin_syncing.to_owned()
-            }
-        }
-        SyncState::Failed(Failure::KeyRejected) => s().garmin_key_rejected.to_owned(),
-        SyncState::Failed(Failure::RateLimited) => copy(
-            "Garmin rate limit reached. Showing saved data.",
-            "触发 Garmin 限流，显示已保存的数据。",
-        )
-        .to_owned(),
-        SyncState::Failed(Failure::Network) => s().garmin_network.to_owned(),
-        SyncState::Failed(Failure::Unreadable) => s().garmin_unreadable.to_owned(),
-        SyncState::Idle => String::new(),
     }
 }
 

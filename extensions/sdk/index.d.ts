@@ -21,6 +21,7 @@ export declare namespace NaviExtension {
     | "write-events"
     | "read-health"
     | "read-health-series"
+    | "manage-garmin"
     | "read-health-records"
     | "import-file"
     | "read-holdings"
@@ -136,10 +137,19 @@ export declare namespace NaviExtension {
     sleep_score?: number;
     resting_hr?: number;
     hrv_ms?: number;
+    hrv_status?: string;
     body_battery_high?: number;
     steps?: number;
     stress_avg?: number;
     burned_kcal?: number;
+    active_burned_kcal?: number;
+    resting_burned_kcal?: number;
+  }
+  interface GarminStatus {
+    connected: boolean;
+    last_sync_day: string | null;
+    state: ReviewGarminState;
+    covered: boolean;
   }
   /** Only declared series are present; unmeasured days and fields are absent. */
   interface HealthInput {
@@ -195,6 +205,7 @@ export declare namespace NaviExtension {
    * An initial render has no event. Query replies are delivered to the same entry.
    */
   type QueryResults = {
+    "garmin-status": GarminStatus;
     spending: SpendingSummary;
     "today-summary": TodaySummary;
     portfolio: PortfolioSummary;
@@ -274,6 +285,7 @@ export declare namespace NaviExtension {
         prices: PageRequest;
       }
     | { type: "health"; from: string; to: string }
+    | { type: "garmin-status"; from: string; to: string }
     | { type: "review-summary"; selection: ReviewSelection }
     | { type: "review-body-detail"; selection: ReviewSelection; days: 30 | 90 }
     | { type: "review-event-detail"; selection: ReviewSelection; detail: ReviewEventRequest }
@@ -387,6 +399,10 @@ export declare namespace NaviExtension {
     | { type: "valuation-action"; target: ValuationActionTarget }
     | { type: "asset-history-action"; target: AssetHistoryAction }
     | { type: "today-action"; target: TodayAction }
+    | { type: "sync-garmin"; from: string; to: string }
+    | { type: "open-garmin-settings" }
+    | { type: "backfill-garmin"; days: 90 | 365 }
+    | { type: "stop-garmin-sync" }
     | { type: "propose-records"; records: RecordProposal[] }
     | { type: "open-account"; id: string }
     | { type: "account-action"; id: string; target: AccountActionTarget }
@@ -606,7 +622,7 @@ export declare namespace NaviExtension {
     };
   };
   type ReviewBodyTarget =
-    | { type: "sync-garmin" | "garmin-settings" | "calorie-goal" | "body-profile" }
+    | { type: "calorie-goal" | "body-profile" }
     | { type: "weight-day"; day: string };
   type ReviewEvent = {
     owner: string;
@@ -714,9 +730,6 @@ export declare namespace NaviExtension {
     | "calorie-goal"
     | "body"
     | "log-weight"
-    | "garmin"
-    | "sync-garmin"
-    | "garmin-settings"
     | "review"
     | "settings"
     | "scale";
@@ -1222,13 +1235,12 @@ export declare namespace NaviExtension {
   type RecordDaysResult = { from: string; to: string; kinds: RecordType[]; index: RecordIndex };
   type PendingDraftsResult = { page: Page<RecordRow> };
   type RecordUtilityTarget =
-    | { type: "new-entry" | "statement-import" | "all-days" | "garmin-settings" }
+    | { type: "new-entry" | "statement-import" | "all-days" }
     | {
         type: "choose-day";
         day: string;
         filter: "all" | "transaction" | "meal" | "body" | "weight" | "garmin" | "event";
-      }
-    | { type: "sync-garmin"; from: string; to: string };
+      };
   /** Inclusive manifest window ending today, kinds explicitly granted to the package. */
   type RecordReadSpec = { days: number; kinds: RecordType[]; day_index?: boolean };
   // Versioned, extension-owned local tables. No extra user-data grant is needed.
@@ -1463,6 +1475,7 @@ export declare namespace NaviExtension {
     entry_points?: {
       kind:
         | "records-day"
+        | "garmin-day"
         | "account-detail"
         | "holding-detail"
         | "valuation-maintenance"

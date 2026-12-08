@@ -198,7 +198,6 @@ export function EventsPage(props: PageProps) {
                   run={props.run}
                 />
               </If>
-              {props.contributions?.(result().selection)}
             </Stack>
           );
         }}

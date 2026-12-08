@@ -126,8 +126,9 @@ Updated 2026-11-28.
   Body can filter to weight-measured days while retaining their Garmin
   summaries. The native Today spending and Review calendar entries target
   the selected Records provider's exact-day workflow when available.
-  New entry, statement import, native saved-record actions and explicitly
-  requested Garmin synchronization use their existing host workflows.
+  New entry, statement import and native saved-record actions use their existing
+  host workflows. A saved Garmin day opens the optional Garmin feature when
+  ready, otherwise a read-only receipt. Explicit sync uses the native adapter.
 - Today keeps one layout from health-only to finance: the summary card shows
   intake now and spending beside it once the ledger exists.
 - No hidden gestures: every action is a visible control, nothing depends on
@@ -210,8 +211,9 @@ Updated 2026-11-28.
   actions open real native records; native budget editing, dated asset trend,
   holding and missing-rate repair retain their exact workflow.
   Body presents 30/90-day native weight trends, algorithm-specific body-fat
-  curves, exact goal reference, and Garmin measurements, coverage and sync
-  state through an explicitly expanded health grant. Native settings and
+  curves, exact goal reference, and observed sleep and energy-expenditure
+  averages. The optional Garmin feature owns its detailed recovery metrics,
+  date/range selection, coverage and sync actions. Native settings and
   measured-record actions remain available. Events presents all visible
   types and daily trends, paged original records with native detail actions,
   and measured sleep comparisons on days with and without a chosen event log.
@@ -424,9 +426,9 @@ product packages; their generic contracts are tested using test-only fixtures.
   grants and extension data enter encrypted backups; extension credentials stay
   in app-private storage and are not backed up. The Store has no account, third-party submissions or sync.
 - **Distribution.** A new installation includes only the four primary page
-  providers and valuation maintenance. The curated Store offers five optional
+  providers and valuation maintenance. The curated Store offers six optional
   first-party packages: general events, subscriptions, recorded net worth,
-  asset history and CCB importer. Spending is covered by the core Review;
+  asset history, CCB importer and Garmin health. Spending is covered by the core Review;
   coffee and supplement check-ins can be recorded as general events.
   Installation and updates remain manual, with dependency and permission
   review. Delisting does not uninstall packages or delete existing data.
@@ -610,8 +612,8 @@ The full target is:
   summary Body metrics: a full-width dated weight with a separate weekly trend,
   body-fat and BMI facts. It joins composition on the kept weight's day;
   missing data is a dash. Muscle, water, goals and original measurement details
-  are disclosed in its overview. Garmin summaries retain their own equal-width
-  row, stacking at large text. The scale link
+  are disclosed in its overview. Garmin-specific measurements appear in the optional
+  extension; the core glance keeps sleep and total energy expenditure. The scale link
   uses a foreground AFU-WL/Welland Bluetooth LE flow. A small TSX entry mounts
   the existing Rust pages and the scale sheet; Kotlin owns Android permissions,
   scanning and GATT through an explicit Host Channel whitelist. Rust owns packet
@@ -652,9 +654,9 @@ The full target is:
   every 30 minutes and merges incoming fields without erasing kept history.
   Longer gaps and historical lookups split into bounded 30-day chunks through a
   single-flight foreground queue with rate-limit backoff and device-local
-  closed-range coverage tracking. Review, Records' Body view and the
-  day-stepping Garmin sheet pull uncovered history on demand, and Settings
-  offers explicit 90-day / 1-year backfill with Stop. Imported days stay
+  closed-range coverage tracking. The optional Garmin dashboard and dated detail expose explicit sync,
+  90-day / 1-year backfill and Stop. Reading or changing periods never
+  starts network transport. The credential task remains native. Imported days stay
   visible in Records and Review even after disconnecting Garmin. Review
   averages use days with a total. The key's region (garmin.com or garmin.cn)
   is found by trying both.
@@ -687,7 +689,7 @@ The full target is:
 | Options income, rebalance, FIRE, income strategy, life events, analytics dashboards | Planning tools without a weekly question |
 | Runway forecasts, Monthly Close workflow, Financial Inbox detectors | The Records drafts list and Review tab replace them |
 | Investment notifications, dividend forecasts, multi-provider market data | One quote provider is enough |
-| Recovery score/verdict, health check-ins, trend explorer, HealthKit, Health Connect | Garmin and manual data cover the owner's needs |
+| Recovery score/verdict, health check-ins, generic health trend explorer, HealthKit, Health Connect | Garmin and manual data cover the owner's needs |
 | KnowledgeOS (notes, decisions, relations, BCR library) | Whole domain |
 | ExecutionOS (plans, actions, progress) | Whole domain |
 | The seven Flutter named agents, legacy Memory Runtime, voice | The new local general assistant is a separate NSH implementation; retired agents and their data model are not ported |

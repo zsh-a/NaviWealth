@@ -45,28 +45,23 @@ pub(crate) fn garmin_day(
     day: Day,
     measured: navi_health::garmin::GarminDay,
 ) -> Option<GarminDayInput> {
-    let row = GarminDayInput {
+    let total = measured.total_burned_kcal();
+    let mut row = GarminDayInput {
         day: day.to_string(),
         sleep_seconds: measured.sleep_seconds,
         sleep_score: measured.sleep_score,
         resting_hr: measured.resting_hr,
         hrv_ms: measured.hrv_ms,
+        hrv_status: measured.hrv_status,
         body_battery_high: measured.body_battery_high,
         steps: measured.steps,
         stress_avg: measured.stress_avg,
-        burned_kcal: measured.total_burned_kcal(),
+        burned_kcal: total,
+        active_burned_kcal: measured.active_burned_kcal,
+        resting_burned_kcal: measured.resting_burned_kcal,
     };
-    // A persisted row can contain other Garmin fields that the capability
-    // doesn't expose. Do not turn that into a fabricated measured data point.
-    (row.sleep_seconds.is_some()
-        || row.sleep_score.is_some()
-        || row.resting_hr.is_some()
-        || row.hrv_ms.is_some()
-        || row.body_battery_high.is_some()
-        || row.steps.is_some()
-        || row.stress_avg.is_some()
-        || row.burned_kcal.is_some())
-    .then_some(row)
+    row.sanitize();
+    row.measured().then_some(row)
 }
 
 pub(super) fn series(

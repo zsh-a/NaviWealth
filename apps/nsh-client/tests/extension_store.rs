@@ -26,6 +26,7 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
         "asset-history",
         "ccb",
         "events",
+        "garmin-health",
         "recorded-net-worth",
         "subs",
     ] {

@@ -94,7 +94,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
         ).unwrap();
         for (day, body) in [
             (first, serde_json::json!({"sleep_seconds":25200,"sleep_score":85,"active_burned_kcal":400,"resting_burned_kcal":1400})),
-            (today, serde_json::json!({"steps":0,"hrv_ms":55,"hrv_status":"private status","resting_burned_kcal":1400})),
+            (today, serde_json::json!({"steps":0,"hrv_ms":55,"hrv_status":"BALANCED","resting_burned_kcal":1400})),
             (today.plus_days(-3), serde_json::json!({"steps":8000})),
             (today.plus_days(1), serde_json::json!({"steps":9000})),
         ] {
@@ -167,9 +167,13 @@ fn HealthProjectionProbe() -> impl IntoElement {
     let garmin = health.garmin.unwrap();
     assert_eq!(garmin.len(), 2);
     assert_eq!(garmin[0].burned_kcal, Some(1800));
+    assert_eq!(garmin[0].active_burned_kcal, Some(400));
+    assert_eq!(garmin[0].resting_burned_kcal, Some(1400));
     assert_eq!(garmin[0].sleep_seconds, Some(25200));
     assert_eq!(garmin[1].steps, Some(0), "measured zero is real data");
     assert_eq!(garmin[1].hrv_ms, Some(55));
+    assert_eq!(garmin[1].hrv_status.as_deref(), Some("BALANCED"));
+    assert_eq!(garmin[1].resting_burned_kcal, Some(1400));
     assert_eq!(
         garmin[1].burned_kcal, None,
         "partial expenditure is unknown"

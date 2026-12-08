@@ -20,6 +20,7 @@
     "tests/extension-store-visual.test.ts",
     "tests/extension-store-android.test.ts",
     "tests/asset-history-native.test.ts",
+    "tests/garmin-health-native.test.ts",
     "../../extensions/sdk/**/*",
     "../../extensions/today-overview/src/**/*",
     "../../extensions/records-overview/src/**/*",
@@ -29,6 +30,7 @@
     "../../extensions/recorded-net-worth/src/**/*",
     "../../extensions/valuation-maintenance/src/**/*",
     "../../extensions/ccb-import/src/**/*",
-    "../../extensions/subs/src/**/*"
+    "../../extensions/subs/src/**/*",
+    "../../extensions/garmin-health/src/**/*"
   ]
 }

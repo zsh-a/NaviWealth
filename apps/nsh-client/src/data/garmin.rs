@@ -351,25 +351,6 @@ pub fn synced_spans() -> Vec<DateSpan> {
     })
 }
 
-/// Whether `day` has already been fetched (either we have data, it falls in
-/// closed coverage, or it's in the hot window and we have synced before) (tracked).
-pub fn is_day_covered(day: Day) -> bool {
-    let today = clock::today();
-    if day > today {
-        return false;
-    }
-    let hot_start = today.plus_days(1 - HOT_WINDOW_DAYS);
-    state().with(|s| {
-        if s.days.contains_key(&day) {
-            return true;
-        }
-        if day >= hot_start {
-            return s.link.last_sync_ms.is_some();
-        }
-        s.covered.iter().any(|span| span.contains(day))
-    })
-}
-
 /// Whether every date in `from..=to` (clamped to `today`) is covered (tracked).
 pub fn is_range_covered(from: Day, to: Day) -> bool {
     let today = clock::today();

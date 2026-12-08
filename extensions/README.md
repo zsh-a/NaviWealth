@@ -124,7 +124,7 @@ for later file import, export **Package only (.nshpkg)** and **Public
 verification key (.pub)** from its detail page. The separate readable
 `.nshpkg-data.json` export is not an installer or a restore bundle.
 
-The five core packages and five optional Store packages use exactly the same
+The five core packages and six optional Store packages use exactly the same
 builder and loader as owner-installed packages. Core packages receive their
 explicit default read grants; Store packages require owner review. Native recovery remains
 available when a selected provider is unavailable. The package manager
@@ -459,12 +459,11 @@ component can include a labeled goal line, connect actual measured points and
 retain a dated readout. Missing rolling trend points are not interpolated;
 body-fat algorithms never share a curve.
 
-Native `open-review-body` targets are `calorie-goal`, `body-profile`,
-`garmin-settings`, `sync-garmin`, and `weight-day` with an exact measured
-civil day. Reading a summary never starts Garmin transport; only the
-owner's Sync or Retry action requests the exact current and full previous
-period while connected and within the supported range. Syncing states and
-failures remain visible, as do retained observations after disconnection.
+Native `open-review-body` targets are `calorie-goal`, `body-profile` and
+`weight-day` with an exact measured civil day. Reading a summary never
+starts Garmin transport; the optional Garmin feature owns its independent
+Sync and Retry commands. Retained observations remain visible after
+disconnection.
 
 For the Events page, declare `event_details: true`. The independently
 mounted `event_associations: true` scope also requires both Health and Events
@@ -882,11 +881,9 @@ Records tab. The `choose-day` utility opens the native date picker with
 the current civil date and kind filter. The host limits dates and marks to
 the granted interval and record kinds, and opens the exact-day entry only
 on confirmation; choosing another day from an existing focus replaces it.
-Additional utility targets open native assistant entry, statement import,
-and Garmin settings. The host supplies exact Garmin
-coverage/progress/failure and optional earlier ranges in the day index;
-`sync-garmin` requires a current owner action with a supported range of
-at most 90 days. Browsing the timeline or calendar does not initiate sync.
+Additional utility targets open native assistant entry and statement import.
+Saved Garmin records use the optional semantic Garmin-day provider or a
+read-only receipt. Browsing the timeline or calendar does not initiate sync.
 
 Use a separate `pending-drafts` query to show pending drafts independently
 of timeline dates, filters and pagination. It exposes only metadata such
@@ -928,7 +925,7 @@ confirmed transaction, meal and event kinds for the paged timeline.
 The owner-action command `{type:"today-action",target:"calorie-goal"}`
 opens the corresponding native workflow. Targets are `new-entry`, `records`,
 `spending` (semantic exact-day Records entry), `calorie-goal`, `body`,
-`log-weight`, `garmin`, `sync-garmin`, `garmin-settings`, `review`,
+`log-weight`, `review`,
 `settings` and `scale`. No command supplies credentials, a record value
 or an arbitrary date. Logging weight opens an unsent conversation.
 
@@ -965,6 +962,24 @@ Publishing is a separate, manual workflow; see
 Do not publish a different artifact under an existing extension ID/version;
 increase the version and review new declared permissions.
 
+### Garmin health and sync
+
+Declare `read-health-series` with `inputs.health` selecting `garmin` and
+a bounded number of days. `health` returns measured values only, including
+sleep, HRV status, body battery, activity and energy breakdown. The
+`garmin-status` query uses the same exact date window and reports connection,
+coverage and sync status without network transport. The optional
+`manage-garmin` grant separately enables explicit owner commands:
+
+- `sync-garmin` with `from` and `to` within the granted range (at most 31 days).
+- `backfill-garmin` with `days: 90` or `365` within the declared history grant, from a full page or Settings.
+- `stop-garmin-sync` to stop active synchronization from a full page or Settings.
+- `open-garmin-settings` to open the native credential task.
+
+Use the semantic `garmin-day` entry point with `day: day` route parameter
+to render exact dated records. Native credential storage and transport never
+enter the module. See [Garmin health](garmin-health/src/page.tsx).
+
 ## Maintained extension packages
 
 Only packages with practical use are distributed. Capability tests use minimal
@@ -980,6 +995,7 @@ installable package build.
 | `ccb-import` | Exact CCB CSV statement reader |
 | `subs` | Optional Store subscription tracker, settings, post-import account-change proposal |
 | `events` | Optional Store declarative event kinds and owner-authorized review (no executable script) |
+| `garmin-health` | Optional Garmin dashboard, dated detail, trends, scoped contributions and owner-authorized sync |
 | `today-overview` | Default bundled Today provider, daily summaries, pending confirmation, device workflows and scoped timeline |
 | `records-overview` | Default bundled Records provider with date/kind/search filters, exact detail and native actions |
 | `review-overview` | Default bundled Review provider, exact period summaries and native drill-down workflows |

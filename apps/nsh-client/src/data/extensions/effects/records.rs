@@ -911,38 +911,6 @@ pub(super) async fn native_query(
     .map_err(|error| error.to_string())
 }
 
-/// Explicit native owner command, never a query side effect. Recheck exact
-/// authorized dates and the live connection before enqueuing a forced retry.
-pub(super) fn sync_garmin(
-    manifest: &Manifest,
-    scope: &Scope,
-    from: &str,
-    to: &str,
-) -> Result<(), String> {
-    let spec = manifest
-        .inputs
-        .records
-        .as_ref()
-        .ok_or("record index unavailable")?;
-    if !spec.day_index || !spec.kinds.contains(&RecordType::Garmin) {
-        return Err("record Garmin sync requires the declared Garmin index".into());
-    }
-    let today = clock::today();
-    let (from, to) = parse_range(
-        from,
-        to,
-        authorized_window(manifest, scope, today).ok_or("record scope unavailable")?,
-    )?;
-    if to.days_since(from) >= 90 || !garmin::review_sync_supported(from, to, today) {
-        return Err("record Garmin sync range is unsupported".into());
-    }
-    if !garmin::connected() || garmin::sync_state() == garmin::SyncState::Syncing {
-        return Err("record Garmin sync is no longer available".into());
-    }
-    garmin::request_range(from, to, true);
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1381,21 +1349,6 @@ mod tests {
         assert_eq!(exact.index.previous, None);
         assert_eq!(exact.index.next, None);
         assert!(scoped.detail(&old.page.items[0].record).is_err());
-        assert!(sync_garmin(&manifest, &scope, &earlier.to_string(), &focused).is_err());
-        assert!(
-            sync_garmin(
-                &manifest,
-                &Scope::Page,
-                &first.to_string(),
-                &today.to_string()
-            )
-            .is_err()
-        );
-        assert!(
-            sync_garmin(&manifest, &Scope::Page, &focused, &focused).is_err(),
-            "disconnected native connection cannot sync"
-        );
-
         // Loading kept connection/coverage metadata is local; no sync is
         // requested by an index query and the new status invalidates a lease.
         Storage::set_item("secret.garmin-key.v1", "fixture-only-key").unwrap();

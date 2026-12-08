@@ -155,12 +155,14 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
             }
             _ => false,
         },
-        Permission::ReadHealthSeries => match (&old.inputs.health, &new.inputs.health) {
-            (Some(old), Some(new)) => {
-                new.days <= old.days && new.series.iter().all(|kind| old.series.contains(kind))
+        Permission::ReadHealthSeries | Permission::ManageGarmin => {
+            match (&old.inputs.health, &new.inputs.health) {
+                (Some(old), Some(new)) => {
+                    new.days <= old.days && new.series.iter().all(|kind| old.series.contains(kind))
+                }
+                _ => false,
             }
-            _ => false,
-        },
+        }
         Permission::ReadHealthRecords => {
             match (&old.inputs.health_records, &new.inputs.health_records) {
                 (Some(old), Some(new)) => {

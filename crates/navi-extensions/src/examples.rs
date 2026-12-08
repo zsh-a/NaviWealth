@@ -32,6 +32,10 @@ pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-w
 #[cfg(any(test, not(target_os = "android")))]
 pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nshpkg");
 
+/// Garmin health: optional dashboard, daily observations and explicit sync.
+#[cfg(any(test, not(target_os = "android")))]
+pub const GARMIN_HEALTH: &[u8] = include_bytes!("../examples/garmin-health.nshpkg");
+
 /// Only the offline baseline is packaged by the client and installed automatically.
 /// The remaining public installer artifacts are distributed through the Store.
 pub const BUILT_INS: [&[u8]; 5] = [
@@ -44,7 +48,7 @@ pub const BUILT_INS: [&[u8]; 5] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 10] = [
+    const GENERATED: [&[u8]; 11] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::ASSET_OVERVIEW,
@@ -54,6 +58,7 @@ mod tests {
         super::VALUATION_MAINTENANCE,
         super::RECORDED_NET_WORTH,
         super::ASSET_HISTORY,
+        super::GARMIN_HEALTH,
         include_bytes!("../examples/ccb-import.nshpkg"),
     ];
 

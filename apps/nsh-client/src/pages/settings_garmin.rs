@@ -49,6 +49,22 @@ pub(super) fn garmin_row() -> impl IntoElement {
     )
 }
 
+// The confidential adapter stays available to manage an existing connection.
+// A ready feature owns normal sync/backfill controls; native recovery remains
+// usable if it is absent or its management grant has been revoked.
+fn feature_manages_sync() -> bool {
+    #[cfg(feature = "extensions")]
+    {
+        use crate::data::extensions;
+        use navi_extensions::{EntryPointKind, Permission};
+        extensions::providers::available_entry(EntryPointKind::GarminDay)
+            .and_then(|id| extensions::get(&id))
+            .is_some_and(|extension| extension.granted.contains(&Permission::ManageGarmin))
+    }
+    #[cfg(not(feature = "extensions"))]
+    false
+}
+
 pub fn garmin_page() -> NavPage {
     let key = signal(String::new());
     let show_key = signal(false);
@@ -158,6 +174,7 @@ pub fn garmin_page() -> NavPage {
         }))
         .child(when(move || garmin::connected() && !needs_key(), move || {
             view().gap_3()
+                .child(when(|| !feature_manages_sync(), || view().gap_3()
                 .child(Btn::primary().icon(Icon::Refresh).label(|| copy("Sync now", "立即同步").into())
                     .busy(|| garmin::sync_state() == SyncState::Syncing).on_press(|| tasks::spawn_app(garmin::refresh(true))))
                 .child(when(|| garmin::sync_state() != SyncState::Syncing, || {
@@ -167,7 +184,7 @@ pub fn garmin_page() -> NavPage {
                 }))
                 .child(when(|| garmin::sync_state() == SyncState::Syncing, || {
                     Btn::secondary().label(|| copy("Stop", "停止").into()).on_press(garmin::stop_backfill)
-                }))
+                }))))
                 .child(Btn::ghost().label(|| copy("Replace key", "更换密钥").into())
                     .disabled(|| garmin::sync_state() == SyncState::Syncing).on_press(move || replacing.set(true)))
         }))

@@ -1,0 +1,18 @@
+{
+  "id": "garmin-health",
+  "name": "Garmin 健康",
+  "version": "1.0.1",
+  "api": "3",
+  "slots": ["today-cards", "review-sections", "settings", "extension-page"],
+  "inputs": {
+    "health": {
+      "days": 366,
+      "series": ["garmin", "nutrition"]
+    }
+  },
+  "permissions": ["read-health-series", "manage-garmin"],
+  "entry_points": [{"kind": "garmin-day", "route": "day"}],
+  "routes": [
+    {"id": "day", "title": "Garmin 日记录", "params": {"day": "day"}}
+  ]
+}

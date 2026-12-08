@@ -121,6 +121,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     for (const id of [
       "subs",
       "events",
+      "garmin-health",
       "recorded-net-worth",
       "asset-history",
       "ccb",

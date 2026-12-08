@@ -80,8 +80,8 @@ change captured names or amounts.
 
 `today-overview.nshpkg` is the bundled default **今日总览** provider with the fixed
 `read-today` permission and one-day `read-records` scope. Its TypeScript
-presentation consumes today's native aggregate, dated latest weight, Garmin
-state, pending draft summary and a paged confirmed timeline. Owner buttons
+presentation consumes today's native aggregate, dated latest weight, measured
+sleep and energy expenditure, pending draft summary and a paged confirmed timeline. Owner buttons
 open native recording, settings, exact-date detail and device workflows;
 the composition node mounts independent Today contributions and event
 shortcuts. No script performs a confirmed business write.
@@ -101,8 +101,9 @@ package's detail route. Amounts retain native currencies and exact minor
 units, missing Garmin observations remain absent, and draft rows expose only
 status and count, never unsent input. Actions open the existing native review,
 detail, editor or deletion confirmation according to the host's supported
-actions; new entry, import and supported Garmin range sync are native owner
-actions. The package does not write business data.
+actions; new entry and import use native owner workflows. Saved Garmin days
+open the optional Garmin feature or the native read-only receipt. The package
+does not write business data.
 
 ## Review overview example
 
@@ -117,7 +118,7 @@ finance detail declaration enables complete paged category and attribution
 breakdowns and native budget, trend, rate, holding and transaction actions
 at the selected period. Expanded health detail access supports 30/90-day
 weight and algorithm-specific body-fat curves, native chart inspection,
-Garmin coverage, recovery counts and exact-period sync actions. Expanded event
+measured sleep and energy expenditure comparisons with exact recovery counts. Expanded event
 detail access pages all visible event kinds and original records at the
 selected dates; a separate event association declaration enables native
 measured sleep comparisons by event log presence, not causal inference.
@@ -129,6 +130,16 @@ native consent, cancellation, exact-date notes and unsent questions remain
 owner actions. No scripts
 recalculate accounting truth, invent missing measurements or call a
 model while rendering the overview.
+
+## Garmin health
+
+`garmin-health.nshpkg` is an optional Store package with its own dashboard,
+dated health page, independent Today and Review contributions and Settings
+controls. It reads Garmin observations and aggregate nutrition under
+`read-health-series`; the separate `manage-garmin` grant authorizes explicit
+sync, backfill, stop and the native credential task. The host retains the
+Personal API connection and stored measurements. The installer requires the
+new host capability (minimum app version 0.31.25).
 
 ## Native controls and state
 

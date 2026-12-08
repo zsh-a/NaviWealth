@@ -472,8 +472,6 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     use naviwealth_app::domain::capture::{Draft, Record, Status};
     use nsh_core::geometry::{Points, Size};
     use nsh_core::platform::{Locale, LocaleSettings};
-    use nsh_testing::StubRoute;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     let date = |d| Day(date(2026, 12, d));
@@ -557,33 +555,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
             json!({"region":"china","last_sync_ms":ms,"energy_history_synced":true}).to_string(),
         ),
     ];
-    let daily = json!({"data":[{"calendarDate":"2026-12-03","movement":{"steps":{"value":8888}}}]});
-    let (send_held, held) = std::sync::mpsc::channel();
-    let calls = AtomicUsize::new(0);
-    let network = Arc::new(StubNetwork::new([
-        (
-            format!("POST {GARMIN_CN}/personalapitoken-service/*"),
-            StubRoute::Response(raw(200, "aaa.bbb.ccc")),
-        ),
-        (
-            format!("GET {GARMIN_CN}/usersummary-service/v2/dailysummaries*"),
-            StubRoute::Handler(Arc::new(move |_, reply| {
-                if calls.fetch_add(1, Ordering::Relaxed) == 0 {
-                    send_held.send(reply).unwrap();
-                } else {
-                    reply.send(raw(200, &daily.to_string()));
-                }
-            })),
-        ),
-        (
-            format!("GET {GARMIN_CN}/sleep-service/*"),
-            StubRoute::Response(raw(200, "[]")),
-        ),
-        (
-            format!("GET {GARMIN_CN}/hrv-service/*"),
-            StubRoute::Response(raw(200, r#"{"hrvSummaries":[]}"#)),
-        ),
-    ]));
+    let network = garmin_cn();
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
         entries,
@@ -657,33 +629,9 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-focus-next")?;
     app.wait_for("text:共 1 条记录")?;
     app.wait_for("text:6789 步")?;
-    app.wait_for("text:所选日期的 Garmin 数据已覆盖。")?;
+    assert!(!app.shows("id:extension-action-garmin-settings"));
+    assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());
-    app.press_ready("id:extension-action-sync-garmin")?;
-    app.wait_for("text:/^正在同步 Garmin/")?;
-    let reply = held
-        .recv_timeout(GONE)
-        .map_err(|_| "Garmin request not observed")?;
-    assert!(!app.screen().matches("id:extension-action-sync-garmin")?);
-    reply.send(raw(429, "Too Many Requests"));
-    app.wait_for("text:Garmin 请求过于频繁，请稍后重试。")?;
-    app.wait_for("重试同步 Garmin")?;
-    app.press_ready("id:extension-action-sync-garmin")?;
-    app.wait_for("text:所选日期的 Garmin 数据已覆盖。")?;
-    app.wait_for("text:8888 步")?;
-    let daily_requests: Vec<_> = network
-        .requests()
-        .into_iter()
-        .filter(|r| r.url.contains("/v2/dailysummaries?"))
-        .collect();
-    assert_eq!(daily_requests.len(), 2);
-    for request in daily_requests {
-        assert!(
-            request.url.contains("startDate=2026-12-03")
-                && request.url.contains("endDate=2026-12-03"),
-            "{request:?}"
-        );
-    }
     // A second date choice from a focused day replaces that focus; Back
     // returns to the retained main timeline rather than stacking calendars.
     app.press_ready("label:记录类型: 全部")?;

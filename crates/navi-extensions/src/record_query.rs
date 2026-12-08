@@ -298,8 +298,6 @@ pub enum RecordUtility {
     StatementImport,
     AllDays,
     ChooseDay { day: String, filter: RecordFocus },
-    GarminSettings,
-    SyncGarmin { from: String, to: String },
 }
 
 pub(crate) fn valid_kinds(kinds: &[RecordType]) -> bool {
@@ -517,14 +515,6 @@ impl RecordUtility {
             }
             Self::StatementImport if !spec.kinds.contains(&RecordType::Transaction) => {
                 Err("statement import requires transaction records".into())
-            }
-            Self::GarminSettings | Self::SyncGarmin { .. }
-                if !spec.kinds.contains(&RecordType::Garmin) =>
-            {
-                Err("Garmin utility requires Garmin records".into())
-            }
-            Self::SyncGarmin { from, to } if checked_day_interval(from, to, 90).is_none() => {
-                Err("Garmin sync requires at most 90 inclusive days".into())
             }
             _ => Ok(()),
         }
@@ -1202,11 +1192,6 @@ pub(crate) mod tests {
                 day: "2026-12-05".into(),
                 filter: RecordFocus::Transaction,
             },
-            RecordUtility::GarminSettings,
-            RecordUtility::SyncGarmin {
-                from: "2026-12-05".into(),
-                to: "2026-12-06".into(),
-            },
         ] {
             let effect = utility(target);
             assert!(
@@ -1251,15 +1236,6 @@ pub(crate) mod tests {
                 .check_context(&manifest, &grants, &selected, Some(&action))
                 .is_ok()
         );
-        let outside = utility(RecordUtility::SyncGarmin {
-            from: "2026-12-01".into(),
-            to: "2026-12-06".into(),
-        });
-        assert!(
-            outside
-                .check_context(&manifest, &grants, &selected, Some(&action))
-                .is_err()
-        );
         let mut no_garmin = manifest;
         no_garmin
             .inputs
@@ -1268,11 +1244,6 @@ pub(crate) mod tests {
             .unwrap()
             .kinds
             .retain(|kind| *kind != RecordType::Garmin);
-        assert!(
-            outside
-                .check_context(&no_garmin, &grants, &inputs, Some(&action))
-                .is_err()
-        );
         assert!(
             choose("2026-12-06", RecordFocus::Body)
                 .check_context(&no_garmin, &grants, &inputs, Some(&action))

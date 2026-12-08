@@ -122,7 +122,7 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     );
     assert!(caption.bounds.size.height.0 > 0.0);
 
-    // Garmin has its own row and cannot shrink the body summary.
+    // Recorded sleep and expenditure cannot shrink the body summary.
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Garmin, /")?;
     app.type_ready("text:Paste your Garmin key", "GCDC-test-key")?;
@@ -292,7 +292,8 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
 }
 
 #[test]
-fn longest_weight_never_squeezes_garmin_at_narrow_width_or_large_text() -> Result<(), String> {
+fn longest_weight_never_squeezes_health_summary_at_narrow_width_or_large_text() -> Result<(), String>
+{
     use nsh_core::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), Some(garmin_cn()));
@@ -321,10 +322,8 @@ fn longest_weight_never_squeezes_garmin_at_narrow_width_or_large_text() -> Resul
         for selector in [
             "text:400.0 kg",
             "text:7时32分",
-            "text:97",
             "text:2,314 kcal",
-            "id:extension-action-garmin",
-            "id:extension-action-sync-garmin",
+            "id:extension-action-log-weight",
         ] {
             let layout = app.screen().layout(selector)?.unwrap();
             assert!(!layout.hidden, "{selector} at {scale}");

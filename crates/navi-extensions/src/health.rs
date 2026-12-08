@@ -121,6 +121,8 @@ pub struct GarminDayInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hrv_ms: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hrv_status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_battery_high: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<u32>,
@@ -128,20 +130,52 @@ pub struct GarminDayInput {
     pub stress_avg: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub burned_kcal: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_burned_kcal: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resting_burned_kcal: Option<u32>,
 }
+/// Coverage refers to completed native fetches, not merely presence of a saved day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GarminStatus {
+    pub connected: bool,
+    #[serde(deserialize_with = "crate::io::required_nullable")]
+    pub last_sync_day: Option<String>,
+    pub state: crate::ReviewGarminSync,
+    pub covered: bool,
+}
+
+#[cfg(test)]
+impl GarminStatus {
+    pub(crate) fn check(&self, today: &str) -> Result<(), String> {
+        let today = day(today).ok_or("invalid Garmin status reference day")?;
+        if self
+            .last_sync_day
+            .as_ref()
+            .is_some_and(|last| day(last).is_none_or(|last| last > today))
+        {
+            return Err("invalid Garmin last sync day".into());
+        }
+        self.state.check()
+    }
+}
+
 impl GarminDayInput {
-    fn measured(&self) -> bool {
+    pub fn measured(&self) -> bool {
         self.sleep_seconds.is_some()
             || self.sleep_score.is_some()
             || self.resting_hr.is_some()
             || self.hrv_ms.is_some()
+            || self.hrv_status.is_some()
             || self.body_battery_high.is_some()
             || self.steps.is_some()
             || self.stress_avg.is_some()
             || self.burned_kcal.is_some()
+            || self.active_burned_kcal.is_some()
+            || self.resting_burned_kcal.is_some()
     }
-    /// Valid exposed fields may be empty for a day known through another
-    /// native Garmin metric that is not in this projection.
+    /// Valid exposed fields may be empty for a known day whose readings were invalid.
     pub(crate) fn valid_fields(&self) -> bool {
         let mut clean = self.clone();
         clean.sanitize();
@@ -153,10 +187,13 @@ impl GarminDayInput {
         self.sleep_score = self.sleep_score.filter(|n| *n <= 100);
         self.resting_hr = self.resting_hr.filter(|n| (1..=300).contains(n));
         self.hrv_ms = self.hrv_ms.filter(|n| *n <= 2_000);
+        self.hrv_status = self.hrv_status.take().filter(|value| label(value, 80));
         self.body_battery_high = self.body_battery_high.filter(|n| *n <= 100);
         self.steps = self.steps.filter(|n| *n <= 1_000_000);
         self.stress_avg = self.stress_avg.filter(|n| *n <= 100);
         self.burned_kcal = self.burned_kcal.filter(|n| *n <= 100_000);
+        self.active_burned_kcal = self.active_burned_kcal.filter(|n| *n <= 100_000);
+        self.resting_burned_kcal = self.resting_burned_kcal.filter(|n| *n <= 100_000);
     }
 }
 trait DayRow {

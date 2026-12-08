@@ -458,8 +458,6 @@ pub struct ReviewRecoveryCounts {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ReviewBodyTarget {
-    SyncGarmin,
-    GarminSettings,
     CalorieGoal,
     BodyProfile,
     WeightDay { day: String },
@@ -3041,8 +3039,6 @@ pub(crate) mod tests {
             payload: None,
         };
         for target in [
-            ReviewBodyTarget::SyncGarmin,
-            ReviewBodyTarget::GarminSettings,
             ReviewBodyTarget::CalorieGoal,
             ReviewBodyTarget::BodyProfile,
             ReviewBodyTarget::WeightDay {

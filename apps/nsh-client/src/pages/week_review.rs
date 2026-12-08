@@ -20,9 +20,9 @@ use crate::{
         catalog::{copy, is_zh},
         s,
     },
-    nav::{self, Tab},
+    nav,
     ui::{
-        Btn, Icon, Size, Type, Typo, chip, color,
+        Icon, Type, Typo, chip, color,
         feedback::appear,
         figures::{Scale, macro_ribbon, stat},
         icon, radius,
@@ -572,35 +572,6 @@ fn days_count_label(n: usize) -> String {
 }
 
 pub(super) fn recovery_section(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> impl IntoElement {
-    effect(move || {
-        let review_visible = nav::tab() == Tab::Review;
-        #[cfg(feature = "extensions")]
-        let review_visible = review_visible
-            || matches!(
-                nav::open().last(),
-                Some(nav::Route::ExtensionReview {
-                    area: navi_extensions::ReviewArea::Body,
-                    ..
-                })
-            );
-        if !review_visible || !garmin::connected() {
-            return;
-        }
-        let cur = days.get();
-        let prev = before.get();
-        if let (Some(&from), Some(&to)) = (prev.first().or(cur.first()), cur.last())
-            && !garmin::is_range_covered(from, to)
-        {
-            garmin::request_range(from, to, false);
-        }
-    });
-    let period_covered = computed(move || {
-        let cur = days.get();
-        match (cur.first(), cur.last()) {
-            (Some(&from), Some(&to)) => garmin::is_range_covered(from, to),
-            _ => true,
-        }
-    });
     let summary = computed(move || {
         let cur_days = days.get();
         let total_days = cur_days.len();
@@ -684,13 +655,6 @@ pub(super) fn recovery_section(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> 
                     .text_color(color::MUTED)
                     .number_of_lines(1),
             )
-    };
-    let show_status_card = move || {
-        summary.with(|(a, ..)| a.days == 0)
-            && garmin::connected()
-            && (garmin::sync_state() == garmin::SyncState::Syncing
-                || !period_covered.get()
-                || matches!(garmin::sync_state(), garmin::SyncState::Failed(_)))
     };
     when(
         move || summary.with(|(a, ..)| a.days > 0),
@@ -897,80 +861,4 @@ pub(super) fn recovery_section(days: Memo<Vec<Day>>, before: Memo<Vec<Day>>) -> 
                 )
         },
     )
-    .otherwise(move || {
-        when(show_status_card, move || {
-            let syncing = move || garmin::sync_state() == garmin::SyncState::Syncing;
-            let failed = move || matches!(garmin::sync_state(), garmin::SyncState::Failed(_));
-            section()
-                .gap_3()
-                .child(
-                    text(|| s().recovery)
-                        .typo(Type::Headline)
-                        .text_color(color::INK)
-                        .role(AccessibilityRole::Header),
-                )
-                .child(
-                    text(move || {
-                        if syncing() {
-                            if let Some(p) = garmin::progress() {
-                                format!(
-                                    "{} {}/{}",
-                                    copy("Syncing Garmin history", "正在同步 Garmin 历史"),
-                                    p.completed,
-                                    p.total
-                                )
-                            } else {
-                                s().garmin_syncing.to_owned()
-                            }
-                        } else if failed() {
-                            match garmin::sync_state() {
-                                garmin::SyncState::Failed(garmin::Failure::RateLimited) => copy(
-                                    "Garmin rate limit reached. Try again later.",
-                                    "触发 Garmin 限流，请稍后再试。",
-                                )
-                                .to_owned(),
-                                garmin::SyncState::Failed(garmin::Failure::KeyRejected) => {
-                                    s().garmin_key_rejected.to_owned()
-                                }
-                                garmin::SyncState::Failed(garmin::Failure::Network) => {
-                                    s().garmin_network.to_owned()
-                                }
-                                _ => s().garmin_unreadable.to_owned(),
-                            }
-                        } else {
-                            copy(
-                                "Garmin history for this period hasn't been synced yet.",
-                                "该时段的 Garmin 历史尚未同步。",
-                            )
-                            .to_owned()
-                        }
-                    })
-                    .typo(Type::Subhead)
-                    .text_color(color::MUTED),
-                )
-                .child(
-                    Btn::secondary()
-                        .size(Size::Small)
-                        .icon(Icon::Refresh)
-                        .busy(syncing)
-                        .label(move || {
-                            if failed() {
-                                s().try_again.into()
-                            } else {
-                                copy("Sync this period", "同步该时段").into()
-                            }
-                        })
-                        .on_press(move || {
-                            let cur = days.get_untracked();
-                            let prev = before.get_untracked();
-                            if let (Some(&from), Some(&to)) =
-                                (prev.first().or(cur.first()), cur.last())
-                            {
-                                garmin::request_range(from, to, true);
-                            }
-                        })
-                        .self_start(),
-                )
-        })
-    })
 }

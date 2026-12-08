@@ -140,6 +140,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ImportHook
             | Permission::EnrichStatement
             | Permission::ReadHealthSeries
+            | Permission::ManageGarmin
             | Permission::ReadHealthRecords
             | Permission::ProposeRecords
             | Permission::ReadPortfolio

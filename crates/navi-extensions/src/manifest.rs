@@ -57,6 +57,8 @@ pub enum Permission {
     ReadHealth,
     /// Read explicitly selected aggregate local health series.
     ReadHealthSeries,
+    /// Owner-initiated device connection and synchronization; credentials remain native.
+    ManageGarmin,
     /// Read the exact opened meal or body record, never a history of raw records.
     ReadHealthRecords,
     /// Parse a file explicitly picked by the owner into a statement draft.
@@ -101,6 +103,7 @@ impl Permission {
             Self::WriteEvents => "write-events",
             Self::ReadHealth => "read-health",
             Self::ReadHealthSeries => "read-health-series",
+            Self::ManageGarmin => "manage-garmin",
             Self::ReadHealthRecords => "read-health-records",
             Self::ImportFile => "import-file",
             Self::ReadHoldings => "read-holdings",
@@ -323,6 +326,7 @@ impl RouteSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EntryPointKind {
+    GarminDay,
     RecordsDay,
     AccountDetail,
     HoldingDetail,
@@ -693,6 +697,26 @@ impl Manifest {
                 ));
             }
         }
+        if m.permissions.contains(&Permission::ManageGarmin)
+            && (!m
+                .inputs
+                .health
+                .as_ref()
+                .is_some_and(|spec| spec.series.contains(&crate::HealthSeriesKind::Garmin))
+                || !m.slots.iter().any(|slot| {
+                    matches!(
+                        slot,
+                        Slot::TodayCards
+                            | Slot::ReviewSections
+                            | Slot::ExtensionPage
+                            | Slot::Settings
+                    )
+                }))
+        {
+            return Err(ManifestError::Invalid(
+                "manage-garmin requires a Garmin health series and visual action scope".into(),
+            ));
+        }
         if m.inputs.health_records.is_some()
             != m.permissions.contains(&Permission::ReadHealthRecords)
         {
@@ -809,6 +833,21 @@ impl Manifest {
                 ));
             }
             match entry.kind {
+                EntryPointKind::GarminDay => {
+                    let route = m.routes.iter().find(|route| route.id == entry.route);
+                    if !m.slots.contains(&Slot::ExtensionPage)
+                        || !m.permissions.contains(&Permission::ReadHealthSeries)
+                        || !m.inputs.health.as_ref().is_some_and(|spec| {
+                            spec.series.contains(&crate::HealthSeriesKind::Garmin)
+                        })
+                        || !route.is_some_and(|route| {
+                            route.params.len() == 1
+                                && route.params.get("day") == Some(&RouteParamKind::Day)
+                        })
+                    {
+                        return Err(ManifestError::Invalid("Garmin day entry requires the Garmin health series and exact day route".into()));
+                    }
+                }
                 EntryPointKind::AssetHistory => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     if !m.slots.contains(&Slot::ExtensionPage)

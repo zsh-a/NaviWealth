@@ -478,6 +478,43 @@ fn open_valuation(security: Option<String>) {
     open_semantic_or_recovery(EntryPointKind::ValuationMaintenance, params);
 }
 
+/// A recorded Garmin day is always readable, even without the optional
+/// feature or outside its granted history window. Only a ready provider owns
+/// the richer day page; the native receipt is a read-only recovery surface.
+pub(crate) fn open_garmin_day(day: Day) {
+    #[cfg(feature = "extensions")]
+    {
+        use crate::data::{clock, extensions};
+        use navi_extensions::{EntryPointKind, RouteParam};
+        let kind = EntryPointKind::GarminDay;
+        let in_window = extensions::providers::available_entry(kind)
+            .and_then(|id| extensions::get(&id))
+            .is_some_and(|extension| {
+                extension
+                    .manifest()
+                    .inputs
+                    .health
+                    .as_ref()
+                    .is_some_and(|spec| {
+                        let today = clock::today();
+                        (today.plus_days(1 - i32::from(spec.days))..=today).contains(&day)
+                    })
+            });
+        if in_window
+            && open_semantic_feature(
+                kind,
+                std::collections::BTreeMap::from([(
+                    "day".into(),
+                    RouteParam::Text(day.to_string()),
+                )]),
+            )
+        {
+            return;
+        }
+    }
+    crate::pages::home::health_sheets().garmin.set(Some(day));
+}
+
 /// Resolve independently selected features through the same declaration,
 /// grant, dependency and stack checks, regardless of the invoking page.
 #[cfg(feature = "extensions")]

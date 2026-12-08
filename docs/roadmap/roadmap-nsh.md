@@ -930,20 +930,20 @@ owner-reviewed reinstallation.
 | Area | Implemented design |
 |---|---|
 | Today | Current-day summaries, separately granted daily timeline, latest dated body evidence, pending drafts, device actions, independent contributions and event shortcuts |
-| Records | Paged confirmed timeline and independent pending drafts, search/kind and weights-only filters, daily totals, calendar/empty days, exact record entry, native review/edit/delete and Garmin/import actions |
+| Records | Paged confirmed timeline and independent pending drafts, search/kind and weights-only filters, daily totals, calendar/empty days, exact record entry, native review/edit/delete and import actions; Garmin exact-day semantic entry |
 | Assets | Grouped cash, holdings and debt, exact totals, trend preview, allocation, account/holding detail and history, archived accounts/closed holdings; independent history, valuation maintenance and recorded net-worth snapshot providers |
 | Review | Complete calendar-period finance, Body, Events, notes and AI reading chapters, scoped charts/lists, measured associations, native consent/editor actions and independent period contributions |
 | Platform | Native components, local reactive state, exact scopes, typed native data/query/command APIs, private tables, foreground metadata events, pair-granted services, consented model/file/source tasks, importers and tools |
 | Packaging | Independent manifest and TS module, signed NSH package with manifest asset and exact named-module source, permission/trust review, public root, exact revisions, export, audit and encrypted backup/restore |
 
-The curated extension inventory contains 10 practical packages (five core, five optional). Generic capability
+The curated extension inventory contains 11 practical packages (five core, six optional), including independent Garmin health presentation and scoped sync. Generic capability
 regressions use test fixtures outside the distribution. The 256 KiB package
 limit and existing domain data bounds remain.
 
 #### Store distribution
 
 The owner authorized a smaller default install: embed only the four tabs
-and valuation maintenance; publish the five optional packages through the
+and valuation maintenance; publish the six optional packages through the
 signed first-party Extension Store. The native management surface separates
 installed packages from the catalog, and a missing optional semantic provider
 can be installed from its original entry. All approval, grant and rollback
