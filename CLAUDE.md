@@ -43,10 +43,11 @@ tests/      headless meal, weight, Garmin, review and backup flows
 
 - Domain truth lives in Rust crates. `navi-finance` owns the ledger, holdings
   and catalog repositories; `navi-health` owns meal/favorite models and
-  repositories, nutrition, weight/review calculations and source-tagged wearable observations.
+  repositories, nutrition, weight/review calculations, body measurement estimates
+  and source-tagged wearable observations.
   `navi-storage` supplies neutral SQLite migrations, snapshots and atomic
   table replacement. The client owns UI, device adapters, the clock, encrypted
-  backup orchestration and cross-domain capture/scale transactions.
+  backup orchestration, generic BLE transport and cross-domain capture/measurement transactions.
 - New user-facing features default to independent TypeScript extensions per
   `docs/architecture/extension-first.md`. Bundled and installed packages share
   the same SDK. Only the four tabs and valuation maintenance are bundled;
@@ -173,7 +174,7 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
 - NSH generates its dev workspace at `.nsh/` inside the app dir and caches
   builds under `target/`; both are gitignored. UI acceptance tests live in
   `apps/nsh-client/tests/`. Pass a test file to NSH, for example
-  `nsh test tests/scale-mixed.test.ts` from the app dir. Keep generated
+  `NW_PREVIEW=afu-wl-scale nsh test tests/scale-mixed.test.ts` from the app dir. Keep generated
   `.nsh/` state out of commits.
 
 ## Documentation Index

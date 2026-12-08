@@ -238,22 +238,6 @@ fn flows() -> Vec<Flow> {
             route: Route::SearchSettings,
         },
         Flow {
-            icon: Icon::Scale,
-            name: copy("Smart scale", "体脂秤"),
-            direction: copy("Bluetooth only", "仅蓝牙"),
-            tint: color::MUTED,
-            sends: copy(
-                "Measurement profile over Bluetooth; no internet",
-                "测量档案通过蓝牙写入，无需联网",
-            ),
-            receives: copy(
-                "Weight and impedance over Bluetooth",
-                "通过蓝牙接收体重和阻抗",
-            ),
-            when: copy("While you measure", "测量时"),
-            route: Route::ScaleSettings,
-        },
-        Flow {
             icon: Icon::CloudLock,
             name: copy("WebDAV backup", "WebDAV 备份"),
             direction: both,
@@ -441,7 +425,9 @@ fn extension_flow() -> Option<AnyElement> {
                                     copy("Recent Garmin sleep summaries", "近期 Garmin 睡眠摘要")
                                 }
                                 Permission::RunIntegration
-                                | Permission::WriteHealthObservations => {
+                                | Permission::WriteHealthObservations
+                                | Permission::UseBle
+                                | Permission::WriteMeasurementDrafts => {
                                     return crate::pages::extensions_page::permission_description(
                                         e.manifest(),
                                         *p,

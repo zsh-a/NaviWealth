@@ -30,6 +30,7 @@
     "share": true,
     "windows": true,
     "host": [
+      "ble.bind",
       "ble.status",
       "ble.scan.start",
       "ble.scan.stop",

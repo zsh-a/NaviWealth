@@ -34,7 +34,7 @@
 - `crates/navi-storage/`: Neutral SQLite migrations, snapshots and atomic table replacement.
 - `crates/navi-assistant/`: Pinned pi-rust recognition, Agent loop, provider adaptation, bounded execution and continuation contracts.
 - `crates/navi-extensions/`: Extension manifests, typed business contracts and capability validation.
-- `extensions/`: Extension manifests, native TypeScript/TSX modules, named handler exports and the shared `naviwealth-sdk` nshm. The builder `tool/build-native-extension.mjs` emits signed `.nshpkg` installers; six core packages ship with the app and six curated optional packages use the independently signed Store catalog.
+- `extensions/`: Extension manifests, native TypeScript/TSX modules, named handler exports and the shared `naviwealth-sdk` nshm. The builder `tool/build-native-extension.mjs` emits signed `.nshpkg` installers; six core packages ship with the app and seven curated optional packages use the independently signed Store catalog.
 - `third_party/nsh-engine/`: Pinned NSH engine with the native module source resolver.
 - `third_party/market-data-rs/`: Market-data SDK (Tencent quotes).
 - `tool/asset_catalog/`: Securities catalog source CSVs and its bake/publish pipeline (the client downloads the bundle from the rolling release).

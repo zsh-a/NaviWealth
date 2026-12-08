@@ -1,0 +1,28 @@
+{
+  "id": "afu-wl-scale",
+  "name": "AFU-WL 体脂秤",
+  "version": "1.0.2",
+  "api": "3",
+  "slots": [
+    "today-cards",
+    "settings",
+    "extension-page"
+  ],
+  "permissions": [
+    "use-ble",
+    "write-measurement-drafts"
+  ],
+  "ble": {
+    "profiles": [
+      {
+        "id": "afu-wl",
+        "service": "0000ffb0-0000-1000-8000-00805f9b34fb",
+        "write": "0000ffb1-0000-1000-8000-00805f9b34fb",
+        "notify": "0000ffb2-0000-1000-8000-00805f9b34fb",
+        "name_prefixes": [
+          "AFU-WL"
+        ]
+      }
+    ]
+  }
+}

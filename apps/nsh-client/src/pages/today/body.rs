@@ -3,7 +3,7 @@
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{body_metrics, clock, scale, settings, weights},
+    data::{body_metrics, clock, measurements, settings, weights},
     domain::{meal::Day, weight::Weight},
     i18n::{catalog::copy, s},
     pages::detail_kit,
@@ -19,7 +19,7 @@ use crate::{
 struct Snapshot {
     weight: Weight,
     metrics: Option<navi_health::bodycomp::BodyMetrics>,
-    measurement: Option<navi_health::scale::Measurement>,
+    measurement: Option<navi_health::measurement::Measurement>,
     bmi: Option<f64>,
 }
 
@@ -35,10 +35,10 @@ fn snapshot_for(weight: Weight) -> Option<Snapshot> {
     // Read the mirror to track replacements, but trust frozen composition
     // only after its evidence validates against both persisted records.
     let legacy = body_metrics::on(weight.day).map(|entry| entry.metrics);
-    let (metrics, measurement) = match scale::evidence_on(weight.day) {
-        scale::MeasurementEvidence::Legacy => (legacy, None),
-        scale::MeasurementEvidence::Confirmed(m) => (m.metrics.clone(), Some(m)),
-        scale::MeasurementEvidence::Rejected => (None, None),
+    let (metrics, measurement) = match measurements::evidence_on(weight.day) {
+        measurements::MeasurementEvidence::Legacy => (legacy, None),
+        measurements::MeasurementEvidence::Confirmed(m) => (m.metrics.clone(), Some(m)),
+        measurements::MeasurementEvidence::Rejected => (None, None),
     };
     let bmi = measurement.as_ref().map_or_else(
         || settings::height_cm().and_then(|h| navi_health::bodycomp::bmi(weight.kg, h)),
@@ -148,7 +148,7 @@ pub fn body_overview(
             ),
         ];
         if let Some(algorithm) = d.measurement.as_ref().and_then(|m| m.algorithm()) {
-            let name = crate::scale::algorithm_name(algorithm);
+            let name = crate::data::measurements::algorithm_name(algorithm);
             facts.push((
                 s().scale_algorithm.to_owned(),
                 if algorithm.experimental() {
@@ -205,7 +205,6 @@ pub fn body_overview(
                         data.with(|d| d.as_ref().and_then(|d| d.measurement.clone()))
                     }))
             }))
-            .child(crate::scale::launch_button(close))
             .into_element()
     });
     let delete = view()
@@ -294,7 +293,7 @@ fn record_extensions(
 /// Details are formatted from the original confirmed measurement, never
 /// from today's profile or a different manual weight.
 fn provenance(
-    measurement: impl Fn() -> Option<navi_health::scale::Measurement> + Copy + 'static,
+    measurement: impl Fn() -> Option<navi_health::measurement::Measurement> + Copy + 'static,
 ) -> impl IntoElement {
     view()
         .gap_4()

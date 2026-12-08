@@ -1,26 +1,20 @@
+import type { MeasurementPreview as Preview } from "naviwealth-sdk/measurements";
+import type { NativePageProps } from "naviwealth-sdk/runtime";
 import {
-  colorScheme,
-  computed,
-  fontScale,
-  locale,
-  reduceMotion,
-  Scroll,
-  signal,
-  Text,
-  View,
-  windowSize,
-} from "nsh";
+  Action as SharedAction,
+  textStyle as typography,
+  palette as usePalette,
+} from "naviwealth-sdk/ui";
 import type { Signal } from "nsh";
+import { computed, fontScale, locale, reduceMotion, signal, Text, View } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
-import { scaleNative } from "./scale-bridge";
-import { copy } from "./scale-copy";
-import { ScaleReading } from "./ScaleReading";
-import { createScaleSession } from "./scale-session";
-import type { Preview } from "./scale-types";
+import { copy } from "./copy";
+import { ScaleReading } from "./reading";
+import { createScaleSession } from "./session";
 
-export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) {
+export function ScalePanel(props: NativePageProps & { close: () => void; busy: Signal<boolean> }) {
   const labels = copy[locale().toLowerCase().startsWith("zh") ? "zh" : "en"];
-  const palette = computed(() => scaleNative.palette(colorScheme() === "dark"));
+  const palette = usePalette();
   const detailsOpen = signal(false);
   const algorithmsOpen = signal(false);
   const {
@@ -48,7 +42,7 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
     leave,
     cancel,
     openProfile,
-  } = createScaleSession(labels, props.close, props.busy);
+  } = createScaleSession(props, labels, props.close, props.busy);
   const locked = props.busy;
   const currentAlgorithm = computed(
     () => preview()?.algorithm ?? activeAlgorithm() ?? preferredAlgorithm(),
@@ -75,13 +69,21 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
   const needsProfile = computed(() => profileLoaded() && !profileReady() && !preview());
   const useRemembered = computed(() => remembered() !== null && !finding());
   const stage = computed(() => {
-    if (preview()?.measurement.metrics || state() === "saved") return 3;
-    if (preview()) return 2;
-    if (state() === "measuring") return 1;
+    if (preview()?.measurement.metrics || state() === "saved") {
+      return 3;
+    }
+    if (preview()) {
+      return 2;
+    }
+    if (state() === "measuring") {
+      return 1;
+    }
     return 0;
   });
   const primaryAction = computed(() => {
-    if (state() === "saved") return { label: labels.close, run: leave };
+    if (state() === "saved") {
+      return { label: labels.close, run: leave };
+    }
     const reading = preview();
     if (reading) {
       if (reading.algorithm_unavailable && !replacement()) {
@@ -104,8 +106,12 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
       const label = replacement() ? labels.replaceSave : labels.save;
       return { label, run: () => void save(), disabled: processing() };
     }
-    if (needsProfile()) return { label: labels.editProfile, run: () => void openProfile() };
-    if (!profileLoaded() || !profileReady()) return null;
+    if (needsProfile()) {
+      return { label: labels.editProfile, run: () => void openProfile() };
+    }
+    if (!profileLoaded() || !profileReady()) {
+      return null;
+    }
     switch (state()) {
       case "scanning":
         return { label: labels.scan, run: () => void scan(), disabled: true };
@@ -114,14 +120,16 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
         return { label: labels.close, run: leave, secondary: true };
       case "idle":
       case "failed":
-        if (useRemembered()) return { label: labels.connectSaved, run: () => void connect() };
+        if (useRemembered()) {
+          return { label: labels.connectSaved, run: () => void connect() };
+        }
         return { label: state() === "failed" ? labels.retry : labels.scan, run: () => void scan() };
       default:
         return null;
     }
   });
-  const textStyle = () => ({ fontSize: 16, lineHeight: 23, color: palette().ink });
-  const noteStyle = () => ({ fontSize: 14, lineHeight: 21, color: palette().muted });
+  const textStyle = () => ({ ...typography("body"), color: palette().ink });
+  const noteStyle = () => ({ ...typography("caption"), color: palette().muted });
   function Action(action: {
     label: string;
     run: () => void;
@@ -130,89 +138,21 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
     disabled?: boolean;
   }) {
     return (
-      <Button
-        accessibilityLabel={action.label}
+      <SharedAction
+        label={action.label}
+        run={action.run}
         disabled={action.disabled}
-        onPress={action.run}
-        style={{
-          minHeight: action.primary ? 54 : 48,
-          paddingHorizontal: action.primary ? 22 : action.tonal ? 16 : 12,
-          paddingVertical: action.primary ? 12 : 8,
-          borderRadius: 999,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: action.primary
-            ? action.disabled
-              ? palette().well
-              : palette().action
-            : action.tonal
-              ? palette().surface2
-              : "transparent",
-        }}
-        activeStyle={
-          action.primary
-            ? { backgroundColor: palette().actionPressed }
-            : { backgroundColor: palette().well }
-        }
-      >
-        <Text
-          style={{
-            fontSize: action.primary ? 16 : 15,
-            lineHeight: 22,
-            fontWeight: 600,
-            color: action.disabled
-              ? palette().faint
-              : action.primary
-                ? palette().onAction
-                : palette().ink,
-          }}
-        >
-          {action.label}
-        </Text>
-      </Button>
+        variant={action.primary ? "primary" : action.tonal ? "tonal" : "ghost"}
+      />
     );
   }
+
   return (
-    <View
-      testID="scale-panel"
-      style={{
-        minHeight: Math.min(460, windowSize().height * 0.75),
-        maxHeight: windowSize().height * 0.85,
-        paddingTop: 10,
-        paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)",
-        paddingHorizontal: 20,
-        gap: 18,
-      }}
-    >
-      <View style={{ alignItems: "center", paddingBottom: 2 }}>
-        <View
-          style={{
-            width: 34,
-            height: 4,
-            borderRadius: 2,
-            backgroundColor: palette().lineStrong,
-          }}
-        />
-      </View>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-        }}
-      >
-        <Text
-          role="header"
-          style={{ fontSize: 20, lineHeight: 26, fontWeight: 600, color: palette().ink, flex: 1 }}
-        >
-          {preview() ? labels.results : labels.title}
-        </Text>
-        <If when={state() !== "saved"}>
-          <Action tonal label={labels.close} run={leave} disabled={locked()} />
-        </If>
-      </View>
-      <Scroll style={{ flexShrink: 1, flexGrow: 1 }}>
+    <View testID="scale-panel" style={{ gap: 18 }}>
+      <Text style={{ ...typography("title"), color: palette().ink }}>
+        {preview() ? labels.results : labels.title}
+      </Text>
+      <View>
         <View style={{ gap: 22, paddingBottom: 8 }}>
           <If
             when={
@@ -265,7 +205,9 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
                   algorithmsOpen() ? labels.hideAlgorithms : labels.chooseAlgorithm
                 }
                 onPress={() => {
-                  if (!algorithmLocked()) algorithmsOpen.set(!algorithmsOpen());
+                  if (!algorithmLocked()) {
+                    algorithmsOpen.set(!algorithmsOpen());
+                  }
                 }}
                 disabled={algorithmLocked()}
                 style={{
@@ -332,7 +274,9 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
                         onChange={() => {
                           // The controlled choice stays selected; pressing it again closes the picker.
                           void chooseAlgorithm(option().id).then(() => {
-                            if (currentAlgorithm()?.id === option().id) algorithmsOpen.set(false);
+                            if (currentAlgorithm()?.id === option().id) {
+                              algorithmsOpen.set(false);
+                            }
                           });
                         }}
                         disabled={algorithmLocked()}
@@ -531,7 +475,7 @@ export function ScalePanel(props: { close: () => void; busy: Signal<boolean> }) 
             )}
           </If>
         </View>
-      </Scroll>
+      </View>
       <If when={primaryAction()}>
         {(action) => (
           <View

@@ -117,7 +117,7 @@ impl BodySnapshot {
             .filter(|observation| observation.day >= first)
             .map(|observation| {
                 let label = Algorithm::from_model_id(&observation.model)
-                    .map(crate::scale::algorithm_name)
+                    .map(crate::data::measurements::algorithm_name)
                     .map(str::to_owned)
                     .unwrap_or_else(|| unknown_model_label(&observation.model, lang));
                 ReviewFatReading {

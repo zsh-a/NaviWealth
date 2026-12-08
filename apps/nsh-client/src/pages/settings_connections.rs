@@ -11,7 +11,7 @@ use super::{
     settings::entry_list_row,
 };
 use crate::{
-    data::{assistant, clock, scale, settings},
+    data::assistant,
     i18n::{catalog::copy, s},
     nav::{self, Route},
     ui::{
@@ -164,51 +164,4 @@ pub fn search_page() -> NavPage {
                     .disabled(move || key.get().is_empty() && !assistant::search_configured())
                     .on_press(move || { dismiss_keyboard(); save(""); })))
     )
-}
-
-fn scale_summary() -> String {
-    if let Some(saved) = scale::latest_confirmed() {
-        format!(
-            "{} · {} kg",
-            s().short_date(saved.day),
-            s().kg(saved.measurement.weight_kg())
-        )
-    } else {
-        copy("No confirmed measurement", "暂无已确认测量").into()
-    }
-}
-
-pub(super) fn scale_row() -> impl IntoElement {
-    entry_list_row(
-        Icon::Scale,
-        || copy("Smart scale", "体脂秤"),
-        scale_summary,
-        || color::MUTED,
-        || nav::push(Route::ScaleSettings),
-    )
-}
-
-pub fn scale_page() -> NavPage {
-    let launch = crate::scale::launch_action();
-    connection_page(|| copy("Smart scale", "体脂秤"), view().gap_4()
-        .child(detail_kit::identity(Icon::Scale, copy("Smart scale", "体脂秤").into(), copy("Bluetooth · on demand", "蓝牙 · 按需连接").into()))
-        .child(dynamic(|| {
-            let last = scale::latest_confirmed();
-            let algorithm = crate::scale::algorithm_name(settings::scale_algorithm());
-            let last_value = last.as_ref().map(|saved| format!("{} {} · {} kg", s().short_date(saved.day), clock::time_label(saved.measured_at_ms), s().kg(saved.measurement.weight_kg())))
-                .unwrap_or_else(|| copy("No confirmed measurement", "暂无已确认测量").into());
-            crate::pages::detail_kit::facts(copy("Measurement details", "测量详情"), vec![
-                (copy("Connection", "连接").into(), copy("Bluetooth · during measurement", "蓝牙 · 测量时连接").into()),
-                (copy("Last measurement", "上次测量").into(), last_value),
-                (s().scale_algorithm.into(), algorithm.into()),
-            ]).into_element()
-        }))
-        .child(text(|| copy("Your measurement profile is sent to the scale over Bluetooth; weight and impedance come back. This does not use the internet.", "测量档案通过蓝牙写入体脂秤，体重与阻抗通过蓝牙返回，无需联网。"))
-            .typo(Type::Subhead).text_color(color::BODY))
-        .child(match launch {
-            Some(open) => Btn::primary().label(|| crate::scale::launch_label().into()).on_press(open).into_element(),
-            None => text(|| copy("Bluetooth scale support is available in the Android host.", "请在支持蓝牙体脂秤的 Android 版本中测量。"))
-                .typo(Type::Subhead).text_color(color::MUTED).into_element(),
-        })
-        .child(Btn::ghost().label(|| s().body_profile.into()).on_press(super::settings_body::open_body_profile)))
 }

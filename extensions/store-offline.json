@@ -3,6 +3,21 @@
   "issued_at": 0,
   "entries": [
     {
+      "id": "afu-wl-scale",
+      "name": "AFU-WL 体脂秤",
+      "category": "health",
+      "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
+      "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
+      "version": "1.0.2",
+      "api": "3",
+      "min_app_version": "0.31.27",
+      "dependencies": [],
+      "package": "afu-wl-scale-1.0.2-41312ec737a60b5de2d6a8900efb9912067b8f8c872188b234ab85ad4f45bc39.nshpkg",
+      "root": "RbPwcPpzEhgMtQt7RCL7D/uVDdKVdfRw7v0jnp7PTnY=",
+      "bytes": 50910,
+      "sha256": "41312ec737a60b5de2d6a8900efb9912067b8f8c872188b234ab85ad4f45bc39"
+    },
+    {
       "id": "asset-history",
       "name": "资产估算历史",
       "category": "finance",

@@ -1,8 +1,9 @@
 # Android host for the mixed NSH client
 
-This host adds foreground AFU-WL Bluetooth transport to the existing NSH/Rust
-application. It loads the TSX bundle from APK assets. Health protocol parsing,
-estimates and confirmed database writes remain in Rust.
+This host provides generic foreground Bluetooth LE transport to the NSH/Rust
+application. It loads the TSX bundle from APK assets. Installed extensions own
+device pairing flows and packet formats; Rust reviews the measurement evidence
+and commits confirmed records.
 
 ## Build
 
@@ -53,29 +54,37 @@ Building this host does not publish or install anything.
 
 ## Hardware contract
 
-All operations are registered before loading the bundle:
+The app-owned bridge registers before extension pages load. The native
+`Hardware` service checks the installed revision, active scope, foreground
+lifecycle, granted `use-ble` permission, and declared GATT profile. It issues
+one session lease at a time; trusted application code binds the Android
+transport with a private token not returned to the extension. The platform
+checks that token on each operation.
 
-- `ble.status {}` returns availability, Bluetooth state and permission state.
-- `ble.scan.start {sessionId, timeoutMs?}` requests permissions after an owner
-  action, starts a bounded scan (default 10 seconds, maximum 30), and returns
-  `{started:true}`. `ble.scan.stop {sessionId}` cancels it.
-- `ble.connect {sessionId,address}` stops scanning and resolves
-  `{connected:true}` only after GATT discovery and notification subscription.
-- `ble.disconnect {sessionId}` cancels permission continuations and connection.
-- `ble.write {sessionId,dataBase64}` queues one 1–20 byte AFU-WL frame. It
-  prefers Write Without Response as used by the AFU-WL reference, falling
-  back to Write Request for characteristics that only support that property.
-  It resolves after the Android write callback, with at most 16 pending
-  writes and an 8-second per-write deadline.
+- `ble.status` returns availability, Bluetooth state and permission state.
+- `ble.scan.start` receives the leased session ID, reviewed service UUID
+  and optional name prefixes, and timeout (1–30 seconds). It requests device
+  permission after an owner action. Discovery is filtered by the service UUID
+  or a reviewed name prefix. `ble.scan.stop` cancels scanning.
+- `ble.connect` receives the leased session, address and reviewed service,
+  write and notify characteristic UUIDs. It resolves only after GATT discovery
+  and notification subscription for those identities.
+- `ble.disconnect` cancels permission continuations, scanning and connection.
+- `ble.write` queues a single 1–512-byte base64-encoded GATT write against
+  the reviewed characteristic. It prefers Write Without Response when
+  available, falling back to Write Request. ATT limits still apply; the
+  bridge does not fragment protocol bytes. It resolves on the write callback,
+  with at most 16 pending writes and an 8-second per-write deadline.
 
-Events always contain `sessionId`. `ble.device` adds `address`, `name`, `rssi`,
-`manufacturerData` (decimal company-id keys to base64 bytes), `serviceUuids`,
-and `serviceData` (UUID keys to base64 bytes). Rust validates protocol metadata
-before profile writes; a matching name or service alone is not sufficient.
-`ble.notification` contains `dataBase64`. `ble.connection` reports
-`connecting`, `ready`, `disconnected`, or `scan_stopped` with a bounded reason.
-`ble.error` has bounded `code` and `message`; platform exception text and raw
-health packets are never logged.
+Events always carry the session ID. Device events include address, name,
+RSSI, manufacturer data (decimal company-id keys to base64 bytes), advertised
+service UUIDs and service data (UUID keys to base64 bytes). Notifications
+include the leased service and characteristic UUID and base64 data.
+Connection events report `connecting`, `ready`, `disconnected` or
+`scan_stopped`; errors have bounded code and message. The native receiver
+rejects events from stale leases. Extension code still validates device
+identity and packet format; a matching name or service alone does not prove
+a valid measurement.
 
 The host supports Android 8+ with foreground location permission and, on
 Android 12+, Nearby devices permissions. Precise location and system Location
@@ -135,14 +144,16 @@ still require physical-device evidence, as do sharing from Alipay, WeChat,
 Gallery and Files (cold start and running) and `singleTask` behavior with
 notifications and the system Back.
 
-On a physical phone running the side-by-side debug APK, run
+For the historical AFU-WL host evidence below, the side-by-side debug APK used
 `adb -s <phone-serial> logcat -T 1 -v threadtime NaviScale:I '*:S'`
 and measure once. This tag is emitted only by debuggable builds. It records
 scan/connection timings, GATT status, and counts of notification frame types.
 Scan diagnostics also include candidate manufacturer IDs, service UUIDs and
 field lengths, without their payloads, to diagnose advertisement rejection.
 The D5 high bit is an unverified wire marker, not proof of a stable reading.
-No addresses, profile values, measurements or packet payloads are logged.
+No addresses, profile values, measurements or packet payloads were logged.
+The generic bridge uses the `NaviBle` tag and records only timings, status,
+lengths and aggregate counts.
 
 2026-11-18 scan comparison: with `neverForLocation`, multiple scans received
 hundreds of unrelated advertisements but no AFU-WL-TZ-A1. Removing that flag

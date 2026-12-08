@@ -7,7 +7,7 @@ use std::sync::Arc;
 use nsh_core::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{body_metrics, clock, db, scale};
+use super::{body_metrics, clock, db, measurements};
 use crate::domain::{
     meal::Day,
     weight::{self, Weight},
@@ -153,7 +153,7 @@ pub fn set(day: Day, kg: f64) -> bool {
     };
     let written = db::with(|connection| -> rusqlite::Result<()> {
         let tx = connection.unchecked_transaction()?;
-        scale::reconcile_weight_in_transaction(&tx, &day.to_string(), Some(kg))?;
+        measurements::reconcile_weight_in_transaction(&tx, &day.to_string(), Some(kg))?;
         tx.execute(
             "INSERT INTO weights (day, kg, logged_at_ms) VALUES (?1, ?2, ?3)
              ON CONFLICT (day) DO UPDATE SET kg = excluded.kg, logged_at_ms = excluded.logged_at_ms",
@@ -236,7 +236,7 @@ fn remove_in_matching(
     if expected.is_some_and(|expected| expected != &removed) {
         return Ok(None);
     }
-    scale::reconcile_weight_in_transaction(&tx, &day.to_string(), None)?;
+    measurements::reconcile_weight_in_transaction(&tx, &day.to_string(), None)?;
     tx.execute("DELETE FROM weights WHERE day=?1", [day.to_string()])?;
     removed.revision = weight_revision(&tx, day)?;
     tx.commit()?;
@@ -356,7 +356,7 @@ pub(super) fn insert_snapshot(c: &Connection, removed: &Removed) -> rusqlite::Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use navi_health::{bodycomp, scale::UserProfile};
+    use navi_health::{bodycomp, measurement::UserProfile};
     fn seed() -> (Connection, Day) {
         let mut c = Connection::open_in_memory().unwrap();
         db::migrate(&mut c).unwrap();
@@ -374,20 +374,21 @@ mod tests {
             params![day.to_string(), serde_json::to_string(&metrics).unwrap()],
         )
         .unwrap();
-        let measurement = navi_health::scale::Measurement {
+        let measurement = navi_health::measurement::Measurement {
             weight_grams: 58_050,
             resistance_ohm: Some(506.0),
-            raw_impedances: vec![506.0, 465.0],
+            raw_impedances: vec![],
             metrics: Some(metrics),
             profile,
-            algorithm_version: navi_health::scale::ALGORITHM_VERSION.into(),
+            algorithm_version: navi_health::measurement::ALGORITHM_VERSION.into(),
         };
-        let preview = scale::Preview {
+        let preview = measurements::Preview {
+            source: measurements::Source::default(),
             session_id: "1".repeat(32),
             token: "2".repeat(32),
             day,
             measured_at_ms: 1,
-            device: scale::Device {
+            device: measurements::Device {
                 id: "device".into(),
                 name: "AFU-WL".into(),
             },
@@ -400,7 +401,7 @@ mod tests {
             params![day.to_string(), preview.session_id, body],
         )
         .unwrap();
-        assert!(scale::validate_saved(&c).is_ok());
+        assert!(measurements::validate_saved(&c).is_ok());
         (c, day)
     }
     fn count(c: &Connection, table: &str) -> i64 {
@@ -439,7 +440,7 @@ mod tests {
         for table in ["weights", "body_metrics", "scale_measurements"] {
             assert_eq!(count(&c, table), 1);
         }
-        assert!(scale::validate_saved(&c).is_ok());
+        assert!(measurements::validate_saved(&c).is_ok());
         assert!(
             !restore_in(&c, &removed).unwrap(),
             "Undo cannot duplicate an entry"
@@ -475,10 +476,10 @@ mod tests {
     #[test]
     fn manual_weight_changes_clear_estimates_but_same_value_keeps_them() {
         let (c, day) = seed();
-        scale::reconcile_weight_in_transaction(&c, &day.to_string(), Some(58.1)).unwrap();
+        measurements::reconcile_weight_in_transaction(&c, &day.to_string(), Some(58.1)).unwrap();
         assert_eq!(count(&c, "body_metrics"), 1);
         let tx = c.unchecked_transaction().unwrap();
-        scale::reconcile_weight_in_transaction(&tx, &day.to_string(), Some(60.0)).unwrap();
+        measurements::reconcile_weight_in_transaction(&tx, &day.to_string(), Some(60.0)).unwrap();
         tx.execute("UPDATE weights SET kg=60", []).unwrap();
         tx.commit().unwrap();
         assert_eq!(count(&c, "body_metrics"), 0);

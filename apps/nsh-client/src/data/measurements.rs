@@ -1,12 +1,13 @@
-//! Rust-owned scale sessions and reviewed, atomic health measurements.
+//! Source-scoped measurement sessions and reviewed, atomic health records.
 //! The UI carries opaque identifiers; it cannot supply a replacement estimate.
 use std::{
     cell::{Cell, RefCell},
+    collections::HashSet,
     rc::Rc,
 };
 
 use navi_health::bodycomp::Algorithm;
-use navi_health::scale::{DeviceProtocol, LiveReading, Measurement, Session, UserProfile};
+use navi_health::measurement::{Measurement, UserProfile};
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -32,32 +33,39 @@ impl Device {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-pub struct RememberedScale {
-    pub device: Device,
-    pub identity: DeviceProtocol,
+/// Persistent provenance is distinct from the current runtime authorization lease.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    pub extension: String,
+    pub version: String,
 }
 
-const REMEMBERED_SCALE_KEY: &str = "scale.remembered-device.v1";
-
-pub fn remembered() -> Option<RememberedScale> {
-    let saved: RememberedScale =
-        serde_json::from_str(&Storage::get_item(REMEMBERED_SCALE_KEY)?).ok()?;
-    saved.device.valid().then_some(saved)
-}
-
-pub fn remember(session_id: &str) -> Option<Device> {
-    let active = live().get_untracked().0?;
-    if active.start.session_id != session_id {
-        return None;
+impl Source {
+    fn valid(&self) -> bool {
+        navi_extensions::valid_extension_id(&self.extension)
+            && !self.version.is_empty()
+            && self.version.len() <= 128
+            && !self.version.chars().any(char::is_control)
     }
-    let saved = RememberedScale {
-        device: active.device.clone(),
-        identity: active.identity.clone(),
-    };
-    let encoded = serde_json::to_string(&saved).ok()?;
-    Storage::set_item(REMEMBERED_SCALE_KEY, &encoded).ok()?;
-    Some(saved.device)
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        // Provenance of confirmations produced before independent extensions.
+        Self {
+            extension: "local-measurement".into(),
+            version: "legacy".into(),
+        }
+    }
+}
+
+/// Measured evidence supplied by an authorized extension. Derived values are
+/// deliberately absent; host owns the estimating profile and calculation.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Evidence {
+    pub weight_grams: u32,
+    pub resistance_ohm: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +75,8 @@ pub struct Start {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Preview {
+    #[serde(default)]
+    pub source: Source,
     pub session_id: String,
     pub token: String,
     pub day: Day,
@@ -80,6 +90,7 @@ impl Preview {
         self.session_id.len() == 32
             && self.token.len() == 32
             && self.measured_at_ms > 0
+            && self.source.valid()
             && self.device.valid()
             && self.measurement.valid()
             && weight::valid_kg(self.measurement.weight_kg())
@@ -105,11 +116,11 @@ struct Saved {
 struct Active {
     start: Start,
     device: Device,
-    identity: DeviceProtocol,
+    source: Source,
     day: Day,
     revision: i64,
     existing_kg: Option<f64>,
-    protocol: RefCell<Session>,
+    latest: RefCell<Option<Measurement>>,
     algorithm: Cell<Algorithm>,
 }
 #[derive(Clone, Default)]
@@ -129,24 +140,35 @@ fn live() -> Signal<Live> {
 
 // A failed deletion can leave a stale draft in SQLite. Quarantine it even
 // when SQLite is read-only, using the app's separate preferences store.
-const DRAFT_QUARANTINE_KEY: &str = "scale.draft-quarantine.v1";
-
 #[derive(Clone, Default, PartialEq)]
-struct DraftQuarantine(bool);
+struct DraftQuarantine(HashSet<String>);
 
-fn drafts_quarantined() -> bool {
-    global::<DraftQuarantine>().get_untracked().0
-        || Storage::get_item(DRAFT_QUARANTINE_KEY).is_some()
+fn quarantine_key(source: &Source) -> String {
+    format!("measurement.draft-quarantine.{}.v1", source.extension)
 }
 
-fn quarantine_drafts() {
-    global::<DraftQuarantine>().set(DraftQuarantine(true));
-    if Storage::set_item(DRAFT_QUARANTINE_KEY, "1").is_err() {
-        log::error!("scale: could not persist draft quarantine");
+fn drafts_quarantined(source: &Source) -> bool {
+    global::<DraftQuarantine>().with_untracked(|value| value.0.contains(&source.extension))
+        || Storage::get_item(&quarantine_key(source)).is_some()
+}
+
+fn quarantine_drafts(source: &Source) {
+    global::<DraftQuarantine>().update(|value| {
+        value.0.insert(source.extension.clone());
+    });
+    if Storage::set_item(quarantine_key(source), "1").is_err() {
+        log::error!("measurement: could not persist draft quarantine");
     }
 }
 
-fn random_id() -> Result<String, String> {
+fn clear_quarantine(source: &Source) {
+    Storage::remove_item(&quarantine_key(source));
+    global::<DraftQuarantine>().update(|value| {
+        value.0.remove(&source.extension);
+    });
+}
+
+pub(super) fn random_id() -> Result<String, String> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| "Could not create a measurement session".to_owned())?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -187,23 +209,23 @@ pub fn evidence_on(day: Day) -> MeasurementEvidence {
 }
 
 /// Returns only confirmed evidence, retaining its original precision and profile.
-pub fn measurement_on(day: Day) -> Option<navi_health::scale::Measurement> {
+pub fn measurement_on(day: Day) -> Option<navi_health::measurement::Measurement> {
     match evidence_on(day) {
         MeasurementEvidence::Confirmed(measurement) => Some(measurement),
         MeasurementEvidence::Legacy | MeasurementEvidence::Rejected => None,
     }
 }
 
-/// Most recent confirmed scale measurement, not a manual weight or an
-/// unconfirmed draft. Read it with its paired health records as one snapshot.
-pub(crate) fn latest_confirmed() -> Option<Preview> {
+/// Latest confirmed observation from this extension, including earlier package
+/// revisions. A different source can never read the measured profile here.
+pub(super) fn latest_confirmed(source: &Source) -> Option<Preview> {
     let _ = weights::latest_until(clock::today());
     db::with(|c| {
         let tx = c.unchecked_transaction().ok()?;
         let (day, id, body): (String, String, String) = tx
             .query_row(
-                "SELECT day,session_id,body FROM scale_measurements ORDER BY day DESC LIMIT 1",
-                [],
+                "SELECT day,session_id,body FROM scale_measurements WHERE json_extract(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.extension')=?1 ORDER BY day DESC LIMIT 1",
+                [&source.extension],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .ok()?;
@@ -242,8 +264,8 @@ fn evidence_on_in(c: &Connection, day: Day) -> MeasurementEvidence {
 
 /// Starts a fresh foreground session, snapshotting the owner profile and today's entry.
 /// Starting a new session retires old pending decisions and callback identifiers.
-pub fn begin(device: Device, identity: DeviceProtocol) -> Result<Start, String> {
-    if !device.valid() {
+pub fn begin(source: &Source, device: Device) -> Result<Start, String> {
+    if !source.valid() || !device.valid() {
         return Err("Invalid scale identity".into());
     }
     let profile = UserProfile {
@@ -254,8 +276,9 @@ pub fn begin(device: Device, identity: DeviceProtocol) -> Result<Start, String> 
         sex: settings::sex().ok_or("Set sex in Body profile before connecting the scale")?,
     };
     let algorithm = settings::scale_algorithm();
-    let protocol = Session::with_algorithm(profile.clone(), algorithm)
-        .map_err(|_| "Check the body profile".to_owned())?;
+    if !profile.valid() {
+        return Err("Check the body profile".into());
+    }
     let start = Start {
         session_id: random_id()?,
         profile,
@@ -264,86 +287,72 @@ pub fn begin(device: Device, identity: DeviceProtocol) -> Result<Start, String> 
     let (baseline, existing_kg) = db::with(|c| -> rusqlite::Result<_> {
         let tx = c.unchecked_transaction()?;
         let result = (revision(&tx, day)?, weight_on(&tx, day)?);
-        tx.execute("DELETE FROM scale_drafts", [])?;
+        discard_source_drafts(&tx, &source.extension)?;
         tx.commit()?;
         Ok(result)
     })
     .ok_or("Local data unavailable")?
     .map_err(sql_error)?;
-    // The transaction retired every old draft before allowing a new one.
-    Storage::remove_item(DRAFT_QUARANTINE_KEY);
-    global::<DraftQuarantine>().set(DraftQuarantine::default());
+    // Only this source's old drafts and obsolete revisions were retired.
+    clear_quarantine(source);
     live().set(Live(Some(Rc::new(Active {
         start: start.clone(),
         device,
-        identity,
+        source: source.clone(),
         day,
         revision: baseline,
         existing_kg,
-        protocol: RefCell::new(protocol),
+        latest: RefCell::new(None),
         algorithm: Cell::new(algorithm),
     }))));
     Ok(start)
 }
 
-/// Feeds one notification for the current session. Late/foreign callbacks are rejected.
-/// Duplicate packets keep the same opaque review token; changed evidence rotates it.
-pub fn feed(session_id: &str, bytes: &[u8]) -> Result<Option<Preview>, String> {
+/// Publishes normalized evidence for the exact current session. Null retires a
+/// moving/unstable candidate without closing the session.
+pub fn publish(
+    source: &Source,
+    session_id: &str,
+    evidence: Option<Evidence>,
+) -> Result<Option<Preview>, String> {
     let active = live()
         .get_untracked()
         .0
-        .ok_or("The scale session has ended")?;
-    if active.start.session_id != session_id {
-        return Err("The scale session has ended".into());
-    }
+        .filter(|active| active.start.session_id == session_id && active.source == *source)
+        .ok_or("The measurement session has ended")?;
     if clock::today() != active.day {
-        invalidate(session_id)?;
+        invalidate(source, session_id)?;
         return Err("The day changed. Start a new measurement.".into());
     }
-    let (result, latest) = {
-        let mut protocol = active.protocol.borrow_mut();
-        let result = protocol.feed(bytes);
-        (result, protocol.latest())
-    };
     let clear = || {
+        active.latest.replace(None);
         delete_draft(session_id).inspect_err(|_| {
-            quarantine_drafts();
+            quarantine_drafts(source);
             stop_session(session_id);
         })
     };
-    let measurement = match result {
-        Err(_) => {
-            invalidate(session_id)?;
-            return Err("The scale sent an unreadable measurement. Try again.".into());
-        }
-        Ok(Some(measurement)) => measurement,
-        Ok(None) => {
-            let Some(latest) = latest else {
-                clear()?;
-                return Ok(None);
-            };
-            let latest = active_measurement(&active, &latest);
-            return Ok(pending()?.filter(|p| {
-                p.session_id == session_id && Some(&p.measurement) == latest.as_ref()
-            }));
-        }
+    let Some(evidence) = evidence else {
+        clear()?;
+        return Ok(None);
     };
-    let measurement =
-        active_measurement(&active, &measurement).ok_or("The scale sent an invalid measurement")?;
-    if !measurement.valid() || !weight::valid_kg(measurement.weight_kg()) {
-        invalidate(session_id)?;
-        return Err("The scale sent an invalid measurement".into());
-    }
-    let existing = pending()?;
+    let Some(measurement) = Measurement::from_evidence(
+        evidence.weight_grams,
+        evidence.resistance_ohm,
+        &active.start.profile,
+        active.algorithm.get(),
+    ) else {
+        invalidate(source, session_id)?;
+        return Err("The device sent an invalid measurement".into());
+    };
     if let Some(preview) =
-        existing.filter(|p| p.session_id == session_id && p.measurement == measurement)
+        pending(source)?.filter(|p| p.session_id == session_id && p.measurement == measurement)
     {
         return Ok(Some(preview));
     }
-    // Retire an older candidate before preparing changed evidence. A failed
-    // allocation or draft write must never leave its old review token usable.
+    // Retire the previous review token before writing changed evidence.
     clear()?;
     let preview = Preview {
+        source: source.clone(),
         session_id: session_id.into(),
         token: random_id()?,
         day: active.day,
@@ -356,62 +365,68 @@ pub fn feed(session_id: &str, bytes: &[u8]) -> Result<Option<Preview>, String> {
         preview: preview.clone(),
         revision: active.revision,
     };
-    let body = serde_json::to_string(&draft).map_err(|_| "Invalid scale draft")?;
+    let body = serde_json::to_string(&draft).map_err(|_| "Invalid measurement draft")?;
     db::with(|c| c.execute("INSERT INTO scale_drafts(session_id,body) VALUES(?1,?2) ON CONFLICT(session_id) DO UPDATE SET body=excluded.body", params![session_id,body])).ok_or("Local data unavailable")?.map_err(sql_error)?;
+    active.latest.replace(Some(preview.measurement.clone()));
     Ok(Some(preview))
 }
 
-/// The last review survives app reload; it never recreates an active BLE connection.
-pub fn pending() -> Result<Option<Preview>, String> {
-    if drafts_quarantined() {
-        return Ok(None);
-    }
-    db::with(|c| -> Result<_, String> {
-        let body: Option<String> = c
-            .query_row("SELECT body FROM scale_drafts LIMIT 1", [], |r| r.get(0))
-            .optional()
-            .map_err(sql_error)?;
-        body.map(|body| {
-            let draft: Draft = serde_json::from_str(&body).map_err(|_| "Invalid scale draft")?;
-            if !draft.preview.valid() {
-                return Err("Invalid scale draft".into());
-            }
-            Ok(draft.preview)
-        })
-        .transpose()
-    })
-    .ok_or("Local data unavailable")?
+// Keep the original storage schema for backups, but source identity belongs to
+// the persisted preview rather than a singleton draft.
+pub(crate) fn discard_source_drafts(c: &Connection, source: &str) -> rusqlite::Result<()> {
+    c.execute(
+        "DELETE FROM scale_drafts WHERE json_extract(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.extension')=?1",
+        [source],
+    )?;
+    Ok(())
 }
 
-fn active_measurement(active: &Active, measurement: &Measurement) -> Option<Measurement> {
-    let algorithm = active.algorithm.get();
-    if measurement.algorithm()? == algorithm {
-        Some(measurement.clone())
-    } else {
-        measurement.reestimate(algorithm)
+fn pending_in(c: &Connection, source: &Source) -> Result<Option<Preview>, String> {
+    let body: Option<String> = c.query_row(
+        "SELECT body FROM scale_drafts
+         WHERE json_extract(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.extension')=?1
+           AND json_extract(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.version')=?2",
+        [&source.extension, &source.version],
+        |r| r.get(0),
+    ).optional().map_err(sql_error)?;
+    body.map(|body| {
+        let draft: Draft = serde_json::from_str(&body).map_err(|_| "Invalid measurement draft")?;
+        if !draft.preview.valid() || draft.preview.source != *source {
+            return Err("Invalid measurement draft".into());
+        }
+        Ok(draft.preview)
+    })
+    .transpose()
+}
+
+/// A completed review survives app restart; no live session is restored.
+pub fn pending(source: &Source) -> Result<Option<Preview>, String> {
+    if drafts_quarantined(source) {
+        return Ok(None);
     }
+    db::with(|c| pending_in(c, source)).ok_or("Local data unavailable")?
 }
 
 /// Re-estimation only replaces a draft. The old token is invalidated in the
 /// same transaction; saved weight, composition, time and profile stay intact.
-pub fn reestimate(session_id: &str, token: &str, algorithm: Algorithm) -> Result<Preview, String> {
-    if drafts_quarantined() {
+pub fn reestimate(
+    source: &Source,
+    session_id: &str,
+    token: &str,
+    algorithm: Algorithm,
+) -> Result<Preview, String> {
+    if drafts_quarantined(source) {
         return Err("stale_measurement".into());
     }
     let active = live()
         .get_untracked()
         .0
-        .filter(|a| a.start.session_id == session_id);
-    let expected = active.as_ref().and_then(|a| {
-        a.protocol
-            .borrow()
-            .latest()
-            .as_ref()
-            .and_then(|m| active_measurement(a, m))
-    });
+        .filter(|a| a.start.session_id == session_id && a.source == *source);
+    let expected = active.as_ref().and_then(|a| a.latest.borrow().clone());
     let preview = db::with(|c| {
-        reestimate_in(
+        reestimate_for(
             c,
+            source,
             session_id,
             token,
             algorithm,
@@ -422,12 +437,14 @@ pub fn reestimate(session_id: &str, token: &str, algorithm: Algorithm) -> Result
     .ok_or("storage_unavailable")??;
     if let Some(active) = active {
         active.algorithm.set(algorithm);
+        active.latest.replace(Some(preview.measurement.clone()));
     }
     Ok(preview)
 }
 
-fn reestimate_in(
+fn reestimate_for(
     c: &Connection,
+    source: &Source,
     session_id: &str,
     token: &str,
     algorithm: Algorithm,
@@ -448,6 +465,7 @@ fn reestimate_in(
         .ok_or("stale_measurement")?;
     let mut draft: Draft = serde_json::from_str(&body).map_err(|_| "stale_measurement")?;
     if !draft.preview.valid()
+        || draft.preview.source != *source
         || draft.preview.session_id != session_id
         || draft.preview.token != token
         || (live && expected != Some(&draft.preview.measurement))
@@ -474,18 +492,33 @@ fn reestimate_in(
     Ok(draft.preview)
 }
 
-/// Cancels exactly this session and its pending review. Other sessions are unaffected.
-pub fn cancel(session_id: &str) -> Result<(), String> {
-    delete_draft(session_id)?;
-    stop_session(session_id);
+fn owns_session(source: &Source, session_id: &str) -> Result<bool, String> {
+    if live()
+        .get_untracked()
+        .0
+        .is_some_and(|active| active.source == *source && active.start.session_id == session_id)
+    {
+        return Ok(true);
+    }
+    Ok(pending(source)?.is_some_and(|p| p.session_id == session_id))
+}
+
+/// Cancels exactly this source's session and its pending review.
+pub fn cancel(source: &Source, session_id: &str) -> Result<(), String> {
+    if owns_session(source, session_id)? {
+        delete_draft(session_id)?;
+        stop_session(session_id);
+    }
     Ok(())
 }
 
-/// Rejects untrusted evidence before attempting draft deletion. A failed
-/// deletion must never return that draft to the review flow.
-pub fn invalidate(session_id: &str) -> Result<(), String> {
-    stop_session(session_id);
-    delete_draft(session_id).inspect_err(|_| quarantine_drafts())
+/// Quarantine a failed deletion so invalid evidence cannot become confirmable.
+pub fn invalidate(source: &Source, session_id: &str) -> Result<(), String> {
+    if owns_session(source, session_id)? {
+        stop_session(session_id);
+        delete_draft(session_id).inspect_err(|_| quarantine_drafts(source))?;
+    }
+    Ok(())
 }
 
 fn delete_draft(session_id: &str) -> Result<(), String> {
@@ -495,19 +528,21 @@ fn delete_draft(session_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Stops accepting notifications while retaining a completed review for confirmation.
-/// Called when the Android connection closes; reconnecting always starts a fresh session.
-pub fn pause(session_id: &str) -> Result<(), String> {
-    stop_session(session_id);
-    Ok(())
+/// Stop live publications while retaining an already prepared local review.
+pub fn pause(source: &Source, session_id: &str) {
+    if live()
+        .get_untracked()
+        .0
+        .is_some_and(|active| active.source == *source && active.start.session_id == session_id)
+    {
+        stop_session(session_id);
+    }
 }
 
-pub fn live_reading(session_id: &str) -> Option<LiveReading> {
-    let active = live().get_untracked().0?;
-    if active.start.session_id != session_id {
-        return None;
-    }
-    active.protocol.borrow().live_reading()
+/// The page lease was replaced or the database restored. No previous
+/// publisher retains a live session, but a valid draft may be reviewed again.
+pub(crate) fn clear_live() {
+    live().set(Live::default());
 }
 
 fn stop_session(session_id: &str) {
@@ -521,28 +556,37 @@ fn stop_session(session_id: &str) {
 }
 
 /// Confirms the Rust-owned review. Same-day replacement is an explicit UI decision.
-pub fn confirm(session_id: &str, token: &str, replace_existing: bool) -> Result<Confirmed, String> {
-    if drafts_quarantined() {
+pub fn confirm(
+    source: &Source,
+    session_id: &str,
+    token: &str,
+    replace_existing: bool,
+) -> Result<Confirmed, String> {
+    if drafts_quarantined(source) {
         return Err("The measurement is no longer stable".into());
     }
     if let Some(active) = live()
         .get_untracked()
         .0
-        .filter(|a| a.start.session_id == session_id)
+        .filter(|a| a.start.session_id == session_id && a.source == *source)
     {
-        let pending = pending()?.ok_or("The measurement is no longer stable")?;
-        let latest = active
-            .protocol
-            .borrow()
-            .latest()
-            .as_ref()
-            .and_then(|m| active_measurement(&active, m));
+        let pending = pending(source)?.ok_or("The measurement is no longer stable")?;
+        let latest = active.latest.borrow();
         if latest.as_ref() != Some(&pending.measurement) {
             return Err("The measurement has changed. Wait for a stable reading.".into());
         }
     }
-    let result = db::with(|c| confirm_in(c, session_id, token, replace_existing, clock::now_ms()))
-        .ok_or("Local data unavailable")??;
+    let result = db::with(|c| {
+        confirm_for(
+            c,
+            source,
+            session_id,
+            token,
+            replace_existing,
+            clock::now_ms(),
+        )
+    })
+    .ok_or("Local data unavailable")??;
     if live()
         .get_untracked()
         .0
@@ -562,15 +606,21 @@ pub fn confirm(session_id: &str, token: &str, replace_existing: bool) -> Result<
     }
     Ok(result)
 }
-fn confirm_in(
+/// Host confirmation uses a native-owned snapshot; the final transaction
+/// rereads all of these invariants after the owner's decision.
+pub(super) enum ConfirmationReview {
+    AlreadySaved(Confirmed),
+    Pending(Box<Preview>),
+}
+
+fn confirmation_review_in(
     c: &Connection,
+    source: &Source,
     session_id: &str,
     token: &str,
     replace_existing: bool,
-    now: i64,
-) -> Result<Confirmed, String> {
-    let tx = c.unchecked_transaction().map_err(sql_error)?;
-    let kept: Option<String> = tx
+) -> Result<ConfirmationReview, String> {
+    let kept: Option<String> = c
         .query_row(
             "SELECT body FROM scale_measurements WHERE session_id=?1",
             [session_id],
@@ -579,17 +629,22 @@ fn confirm_in(
         .optional()
         .map_err(sql_error)?;
     if let Some(body) = kept {
-        let saved: Saved = serde_json::from_str(&body).map_err(|_| "Invalid saved measurement")?;
-        if !saved.preview.valid() || saved.preview.token != token {
+        let parsed: Saved = serde_json::from_str(&body).map_err(|_| "Invalid saved measurement")?;
+        let saved = validate_record(c, &parsed.preview.day.to_string(), session_id, &body)?;
+        if !saved.preview.valid()
+            || saved.preview.source != *source
+            || saved.preview.session_id != session_id
+            || saved.preview.token != token
+        {
             return Err("The review has changed. Review the latest measurement.".into());
         }
-        return Ok(Confirmed {
+        return Ok(ConfirmationReview::AlreadySaved(Confirmed {
             day: saved.preview.day,
             weight_kg: weight::rounded(saved.preview.measurement.weight_kg()),
             already_saved: true,
-        });
+        }));
     }
-    let body: String = tx
+    let body: String = c
         .query_row(
             "SELECT body FROM scale_drafts WHERE session_id=?1",
             [session_id],
@@ -600,16 +655,54 @@ fn confirm_in(
         .ok_or("The scale draft is no longer available")?;
     let draft: Draft = serde_json::from_str(&body).map_err(|_| "Invalid scale draft")?;
     let p = &draft.preview;
-    if !p.valid() || p.session_id != session_id || p.token != token {
+    if !p.valid() || p.source != *source || p.session_id != session_id || p.token != token {
         return Err("The review has changed. Review the latest measurement.".into());
     }
-    if revision(&tx, p.day).map_err(sql_error)? != draft.revision {
+    if revision(c, p.day).map_err(sql_error)? != draft.revision {
         return Err("Today's weight changed. Start a new measurement before replacing it.".into());
     }
-    let old = weight_on(&tx, p.day).map_err(sql_error)?;
+    let old = weight_on(c, p.day).map_err(sql_error)?;
+    if old != p.existing_kg {
+        return Err("The review no longer matches the kept weight".into());
+    }
     if old.is_some() && !replace_existing {
         return Err("Confirm replacement of today's existing weight first".into());
     }
+    Ok(ConfirmationReview::Pending(Box::new(draft.preview)))
+}
+
+pub(super) fn confirmation_review(
+    source: &Source,
+    session_id: &str,
+    token: &str,
+    replace_existing: bool,
+) -> Result<ConfirmationReview, String> {
+    if drafts_quarantined(source) {
+        return Err("The measurement is no longer stable".into());
+    }
+    db::with(|c| {
+        let tx = c.unchecked_transaction().map_err(sql_error)?;
+        let result = confirmation_review_in(&tx, source, session_id, token, replace_existing)?;
+        tx.commit().map_err(sql_error)?;
+        Ok(result)
+    })
+    .ok_or("Local data unavailable")?
+}
+
+fn confirm_for(
+    c: &Connection,
+    source: &Source,
+    session_id: &str,
+    token: &str,
+    replace_existing: bool,
+    now: i64,
+) -> Result<Confirmed, String> {
+    let tx = c.unchecked_transaction().map_err(sql_error)?;
+    let preview = match confirmation_review_in(&tx, source, session_id, token, replace_existing)? {
+        ConfirmationReview::AlreadySaved(result) => return Ok(result),
+        ConfirmationReview::Pending(preview) => preview,
+    };
+    let p = preview.as_ref();
     let kg = weight::rounded(p.measurement.weight_kg());
     tx.execute("INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,?3) ON CONFLICT(day) DO UPDATE SET kg=excluded.kg,logged_at_ms=excluded.logged_at_ms", params![p.day.to_string(),kg,p.measured_at_ms]).map_err(sql_error)?;
     tx.execute("DELETE FROM body_metrics WHERE day=?1", [p.day.to_string()])
@@ -704,10 +797,45 @@ fn validate_record(c: &Connection, day: &str, id: &str, body: &str) -> Result<Sa
     Ok(saved)
 }
 
+pub(crate) fn algorithm_name(algorithm: Algorithm) -> &'static str {
+    match algorithm {
+        Algorithm::Segal => "Segal BIA",
+        Algorithm::Wu2015 => "Wu 2015",
+        Algorithm::Sun2003 => "Sun 2003",
+    }
+}
+
+pub(crate) fn algorithm_description(algorithm: Algorithm) -> &'static str {
+    match algorithm {
+        Algorithm::Segal => crate::i18n::s().algorithm_segal_note,
+        Algorithm::Wu2015 => crate::i18n::s().algorithm_wu_note,
+        Algorithm::Sun2003 => crate::i18n::s().algorithm_sun_note,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use navi_health::bodycomp::Sex;
+    fn reestimate_in(
+        c: &Connection,
+        id: &str,
+        token: &str,
+        algorithm: Algorithm,
+        expected: Option<&Measurement>,
+        live: bool,
+    ) -> Result<Preview, String> {
+        reestimate_for(c, &Source::default(), id, token, algorithm, expected, live)
+    }
+    fn confirm_in(
+        c: &Connection,
+        id: &str,
+        token: &str,
+        replace: bool,
+        now: i64,
+    ) -> Result<Confirmed, String> {
+        confirm_for(c, &Source::default(), id, token, replace, now)
+    }
 
     #[component]
     fn UnavailableDatabaseProbe() -> impl IntoElement {
@@ -732,7 +860,7 @@ mod tests {
         settings::load();
         weights::load();
         body_metrics::load();
-        let first = pending().unwrap();
+        let first = pending(&Source::default()).unwrap();
         let id = signal(
             first
                 .as_ref()
@@ -741,12 +869,6 @@ mod tests {
         );
         let reviewed = signal(first);
         let status = signal("Ready".to_owned());
-        let packet = |hex: &str| -> Vec<u8> {
-            (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                .collect()
-        };
         view()
             .gap_2()
             .child(
@@ -755,13 +877,10 @@ mod tests {
                     .child(text("Begin"))
                     .on_press(move || {
                         match begin(
+                            &Source::default(),
                             Device {
                                 id: "device".into(),
                                 name: "AFU-WL".into(),
-                            },
-                            DeviceProtocol {
-                                device_type: 0x27,
-                                protocol_ver: 2,
                             },
                         ) {
                             Ok(start) => {
@@ -778,9 +897,13 @@ mod tests {
                     .min_h(px(44.0))
                     .child(text("Stable"))
                     .on_press(move || {
-                        match feed(
+                        match publish(
+                            &Source::default(),
                             &id.get_untracked(),
-                            &packet("AC298068E2C2020005400000000000000029D511"),
+                            Some(Evidence {
+                                weight_grams: 58_050,
+                                resistance_ohm: None,
+                            }),
                         ) {
                             Ok(Some(p)) => {
                                 reviewed.set(Some(p));
@@ -794,11 +917,54 @@ mod tests {
             .child(
                 nsh_base::button()
                     .min_h(px(44.0))
+                    .child(text("Duplicate stable"))
+                    .on_press(move || {
+                        let old = reviewed.get_untracked().unwrap();
+                        let same = publish(
+                            &Source::default(),
+                            &id.get_untracked(),
+                            Some(Evidence {
+                                weight_grams: old.measurement.weight_grams,
+                                resistance_ohm: old.measurement.resistance_ohm,
+                            }),
+                        )
+                        .unwrap()
+                        .unwrap();
+                        status.set(
+                            if same.token == old.token {
+                                "Same review token"
+                            } else {
+                                "Different token"
+                            }
+                            .into(),
+                        );
+                    }),
+            )
+            .child(
+                nsh_base::button()
+                    .min_h(px(44.0))
+                    .child(text("Moving"))
+                    .on_press(move || {
+                        assert!(
+                            publish(&Source::default(), &id.get_untracked(), None)
+                                .unwrap()
+                                .is_none()
+                        );
+                        status.set("Review retired".into());
+                    }),
+            )
+            .child(
+                nsh_base::button()
+                    .min_h(px(44.0))
                     .child(text("Composition"))
                     .on_press(move || {
-                        let p = feed(
+                        let p = publish(
+                            &Source::default(),
                             &id.get_untracked(),
-                            &packet("AC290200020501D8018068E2C20000000029D60E"),
+                            Some(Evidence {
+                                weight_grams: 58_050,
+                                resistance_ohm: Some(517.0),
+                            }),
                         )
                         .unwrap()
                         .unwrap();
@@ -839,7 +1005,14 @@ mod tests {
                     .min_h(px(44.0))
                     .child(text("Bad packet"))
                     .on_press(move || {
-                        let result = feed(&id.get_untracked(), &[0]);
+                        let result = publish(
+                            &Source::default(),
+                            &id.get_untracked(),
+                            Some(Evidence {
+                                weight_grams: 0,
+                                resistance_ohm: None,
+                            }),
+                        );
                         status.set(
                             if result.is_err() {
                                 "Packet rejected"
@@ -855,7 +1028,7 @@ mod tests {
                     .min_h(px(44.0))
                     .child(text("Pause"))
                     .on_press(move || {
-                        pause(&id.get_untracked()).unwrap();
+                        pause(&Source::default(), &id.get_untracked());
                         status.set("Paused".into());
                     }),
             )
@@ -864,7 +1037,7 @@ mod tests {
                     .min_h(px(44.0))
                     .child(text("Check retained review"))
                     .on_press(move || {
-                        status.set(if pending().unwrap().is_some() {
+                        status.set(if pending(&Source::default()).unwrap().is_some() {
                             "Retained review".into()
                         } else {
                             "No retained review".into()
@@ -876,7 +1049,7 @@ mod tests {
                     .min_h(px(44.0))
                     .child(text("Cancel"))
                     .on_press(move || {
-                        cancel(&id.get_untracked()).unwrap();
+                        cancel(&Source::default(), &id.get_untracked()).unwrap();
                         status.set("Cancelled".into());
                     }),
             )
@@ -886,10 +1059,12 @@ mod tests {
                     .child(text("Confirm"))
                     .on_press(move || {
                         let p = reviewed.get_untracked().unwrap();
-                        status.set(match confirm(&p.session_id, &p.token, true) {
-                            Ok(r) => format!("Saved:{}:{}", r.already_saved, r.weight_kg),
-                            Err(_) => "Confirmation rejected".into(),
-                        });
+                        status.set(
+                            match confirm(&Source::default(), &p.session_id, &p.token, true) {
+                                Ok(r) => format!("Saved:{}:{}", r.already_saved, r.weight_kg),
+                                Err(_) => "Confirmation rejected".into(),
+                            },
+                        );
                     }),
             )
             .child(text(move || status.get()))
@@ -929,10 +1104,69 @@ mod tests {
         app.press("Stable").unwrap();
         app.press("Cancel").unwrap();
         app.press("Stable").unwrap();
-        app.wait_for("The scale session has ended").unwrap();
+        app.wait_for("The measurement session has ended").unwrap();
         app.press("Confirm").unwrap();
         app.wait_for("Confirmation rejected").unwrap();
     }
+    #[test]
+    fn duplicate_evidence_reuses_token_and_moving_evidence_retires_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = probe(dir.path());
+        app.press("Begin").unwrap();
+        app.press("Stable").unwrap();
+        app.wait_for("Review").unwrap();
+        app.press("Duplicate stable").unwrap();
+        app.wait_for("Same review token").unwrap();
+        app.press("Moving").unwrap();
+        app.wait_for("Review retired").unwrap();
+        app.press("Confirm").unwrap();
+        app.wait_for("Confirmation rejected").unwrap();
+        app.press("Stable").unwrap();
+        app.wait_for("Review").unwrap();
+        app.press("Confirm").unwrap();
+        app.wait_for("Saved:false:58.1").unwrap();
+    }
+
+    #[component]
+    fn AlgorithmPreferenceProbe() -> impl IntoElement {
+        settings::load();
+        assert_eq!(settings::scale_algorithm(), Algorithm::Segal);
+        let original = (
+            settings::height_cm(),
+            settings::age_years(),
+            settings::sex(),
+        );
+        settings::save_scale_algorithm(Algorithm::Wu2015).unwrap();
+        settings::load();
+        assert_eq!(settings::scale_algorithm(), Algorithm::Wu2015);
+        assert_eq!(
+            (
+                settings::height_cm(),
+                settings::age_years(),
+                settings::sex()
+            ),
+            original
+        );
+        text("Preference preserved")
+    }
+
+    #[test]
+    fn algorithm_preference_defaults_unknown_without_replacing_body_profile() {
+        for value in [
+            serde_json::json!(null),
+            serde_json::json!("unknown"),
+            serde_json::json!(42),
+        ] {
+            let mut config =
+                nsh_engine::EngineConfig::new(nsh_engine::Root::of::<AlgorithmPreferenceProbe>());
+            config.storage = Some(nsh_testing::MemoryStorage::new(vec![(
+                "settings.v1".into(), serde_json::json!({"height_cm":170,"birth_date":"2000-01-01","sex":"male","scale_algorithm":value}).to_string()
+            )]));
+            let mut app = nsh_testing::Headless::start(config).unwrap();
+            app.wait_for("Preference preserved").unwrap();
+        }
+    }
+
     #[test]
     fn a_failed_invalidation_deletion_cannot_restore_the_old_draft() {
         let dir = tempfile::tempdir().unwrap();
@@ -983,7 +1217,7 @@ mod tests {
         app.press("Stable").unwrap();
         app.press("Pause").unwrap();
         app.press("Stable").unwrap();
-        app.wait_for("The scale session has ended").unwrap();
+        app.wait_for("The measurement session has ended").unwrap();
         drop(app);
         let mut app = probe(dir.path());
         app.press("Confirm").unwrap();
@@ -1026,23 +1260,12 @@ mod tests {
             sex: Sex::Male,
         };
         let resistance = with_impedance.then_some(506.0);
-        let measurement = Measurement {
-            weight_grams: 58_050,
-            resistance_ohm: resistance,
-            raw_impedances: if with_impedance {
-                vec![506.0, 465.0]
-            } else {
-                vec![]
-            },
-            metrics: resistance.and_then(|r| {
-                navi_health::bodycomp::estimate(58.05, 170.0, 23, Sex::Male, Some(r))
-            }),
-            profile,
-            algorithm_version: navi_health::scale::ALGORITHM_VERSION.into(),
-        };
+        let measurement =
+            Measurement::from_evidence(58_050, resistance, &profile, Algorithm::Segal).unwrap();
         let day: Day = "2026-11-18".parse().unwrap();
         Draft {
             preview: Preview {
+                source: Source::default(),
                 session_id: "1".repeat(32),
                 token: "2".repeat(32),
                 day,
@@ -1076,6 +1299,68 @@ mod tests {
             replace,
             d.preview.measured_at_ms + 1,
         )
+    }
+
+    #[test]
+    fn retained_drafts_are_source_scoped_and_old_revisions_retire_only_with_their_source() {
+        let c = database();
+        let first = draft(&c, true);
+        keep(&c, &first);
+        let mut second = draft(&c, false);
+        second.preview.source = Source {
+            extension: "other-measurement".into(),
+            version: "1.0.0".into(),
+        };
+        second.preview.session_id = "3".repeat(32);
+        second.preview.token = "4".repeat(32);
+        keep(&c, &second);
+        let a = &first.preview;
+        let b = &second.preview;
+        assert_eq!(pending_in(&c, &a.source).unwrap(), Some(a.clone()));
+        assert_eq!(pending_in(&c, &b.source).unwrap(), Some(b.clone()));
+        assert!(
+            confirm_for(
+                &c,
+                &b.source,
+                &a.session_id,
+                &a.token,
+                false,
+                a.measured_at_ms + 1
+            )
+            .is_err()
+        );
+        assert!(
+            reestimate_for(
+                &c,
+                &b.source,
+                &a.session_id,
+                &a.token,
+                Algorithm::Wu2015,
+                None,
+                false
+            )
+            .is_err()
+        );
+        let upgraded = Source {
+            version: "2.0.0".into(),
+            ..a.source.clone()
+        };
+        assert!(pending_in(&c, &upgraded).unwrap().is_none());
+        discard_source_drafts(&c, &upgraded.extension).unwrap();
+        assert!(pending_in(&c, &a.source).unwrap().is_none());
+        assert_eq!(pending_in(&c, &b.source).unwrap(), Some(b.clone()));
+        assert!(
+            !confirm_for(
+                &c,
+                &b.source,
+                &b.session_id,
+                &b.token,
+                false,
+                b.measured_at_ms + 1
+            )
+            .unwrap()
+            .already_saved
+        );
     }
 
     #[test]

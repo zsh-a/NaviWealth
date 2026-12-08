@@ -23,6 +23,7 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
     let configured =
         option_env!("NW_EXTENSION_STORE_PUBLIC_KEY").is_some_and(|key| !key.is_empty());
     for id in [
+        "afu-wl-scale",
         "asset-history",
         "ccb",
         "events",

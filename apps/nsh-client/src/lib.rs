@@ -14,7 +14,6 @@ mod pages;
 mod presentation;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod preview;
-mod scale;
 mod shell;
 mod ui;
 
@@ -43,7 +42,8 @@ fn native(registry: &mut Registry) {
         .register::<ui::design::DesignGlyph>()
         .register::<ui::design::DesignNotices>()
         .module::<ui::design::Design>()
-        .module::<scale::Scale>()
+        .module::<data::extensions::hardware::Hardware>()
+        .module::<data::extensions::measurements::Measurements>()
         .module::<updates::Updates>()
         .setup(data::extensions::native_pages::register_module_source)
         .module::<data::extensions::native_pages::NativePages>();
@@ -72,9 +72,6 @@ pub fn use_host_public_search_transport() {
 /// The optional capabilities supplied by the mixed TSX entry.
 #[derive(Clone, PartialEq, Props)]
 pub struct AppProps {
-    /// The TSX entry can present the scale flow through the Android host.
-    #[prop(default)]
-    pub scale_enabled: Prop<bool>,
     /// Disable live optional refreshes for local headless development hosts.
     #[prop(default)]
     pub test_mode: Prop<bool>,
@@ -108,21 +105,10 @@ pub struct AppProps {
     pub extension_page_eighth: Prop<Option<Slot>>,
 }
 
-/// Requests handled by the mixed TSX entry, outside the existing Rust pages.
-#[derive(Clone, PartialEq, Event)]
-pub enum AppEvent {
-    /// Open the scale connection and measurement flow.
-    OpenScale,
-}
-
 /// The root: loads what the device keeps, keeps "today" current, and shows
 /// the navigation stack on the canvas.
 #[component]
-pub fn App(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
-    app_content(props, cx)
-}
-
-fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
+pub fn App(props: AppProps) -> impl IntoElement {
     let native_slots = native_slots::NativeSlots {
         today: props.today_page.get(),
         records: props.records_page.get(),
@@ -149,9 +135,6 @@ fn app_content(props: AppProps, cx: Scope<AppEvent>) -> impl IntoElement {
         #[cfg(feature = "extensions")]
         use_host_public_search_transport();
     }
-    scale::provide_launcher(props.scale_enabled.get(), move || {
-        cx.emit(AppEvent::OpenScale)
-    });
     tasks::mark_root();
     settings::load();
     set_color_scheme(settings::appearance().scheme());
@@ -234,6 +217,7 @@ fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
     // backup no longer competes with a duplicate initial lifecycle request.
     #[cfg(feature = "extensions")]
     data::extensions::integrations::observe_lifecycle();
+    data::extensions::measurements::watch();
     let backing_up = computed(backup::configured);
     effect(move || {
         if backing_up.get() && lifecycle() == nsh_core::platform::Lifecycle::Active {

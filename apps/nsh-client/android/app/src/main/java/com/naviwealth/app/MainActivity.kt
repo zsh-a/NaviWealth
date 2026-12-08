@@ -10,7 +10,7 @@ import java.io.File
 /** Android owns hardware and lifecycle; the existing UI and domain core stay in NSH/Rust. */
 class MainActivity : Activity() {
     private lateinit var nsh: NaviStandalone
-    private lateinit var ble: ScaleBleBridge
+    private lateinit var ble: BleBridge
     private lateinit var shares: IncomingShare
 
     override fun onCreate(state: Bundle?) {
@@ -20,7 +20,7 @@ class MainActivity : Activity() {
         nsh.handle("storage.exportCache") { _, reply ->
             reply.resolve(File(cacheDir, "naviwealth-exports").absolutePath)
         }
-        ble = ScaleBleBridge(this, nsh)
+        ble = BleBridge(this, nsh)
         shares = IncomingShare(this, nsh)
         setContentView(nsh)
         nsh.handleNotificationIntent(intent)

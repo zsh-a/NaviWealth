@@ -503,6 +503,7 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
     wearable::load();
     #[cfg(feature = "extensions")]
     super::extensions::integrations::clear_after_restore();
+    super::measurements::clear_live();
     finance::load().map_err(|_| Failure::Storage)?;
     super::statement_import::load().map_err(|_| Failure::Storage)?;
     super::catalog::load().map_err(|_| Failure::Storage)?;

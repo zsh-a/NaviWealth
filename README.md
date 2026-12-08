@@ -40,7 +40,7 @@ NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、
 ## 仓库结构
 
 ```text
-apps/nsh-client/            NSH 原生宿主：页面框架、能力适配与恢复、存储、TSX 体脂秤交互、Kotlin BLE
+apps/nsh-client/            NSH 原生宿主：页面框架、能力适配与恢复、存储、通用 BLE 硬件能力
 crates/navi-finance/        复式账本、持仓与证券目录的业务真相
 crates/navi-health/         餐食与收藏模型、持久化、营养、健康汇总与按来源保存的穿戴设备观测
 crates/navi-storage/        中性的 SQLite 迁移、快照与原子表替换

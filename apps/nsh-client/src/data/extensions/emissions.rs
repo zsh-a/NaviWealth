@@ -80,7 +80,6 @@ fn current_page() -> (String, ForegroundPage) {
             | Route::ModelSettings
             | Route::SearchSettings
             | Route::IntegrationCredentials(_)
-            | Route::ScaleSettings
             | Route::BackupSettings
             | Route::DataFlow => ForegroundPage::Settings,
             Route::Extensions

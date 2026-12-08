@@ -17,7 +17,6 @@ pub struct TodaySummary {
     pub pending_names: Vec<String>,
     pub review_ready: bool,
     pub account_ready: bool,
-    pub scale_available: bool,
     pub ledger_present: bool,
     pub spending: Vec<RecordDaySpending>,
     #[serde(deserialize_with = "required_nullable")]
@@ -74,7 +73,6 @@ pub enum TodayAction {
     LogWeight,
     Review,
     Settings,
-    Scale,
 }
 
 pub(crate) fn today_scope(scope: &Scope) -> bool {
@@ -182,7 +180,7 @@ mod tests {
     fn summary() -> TodaySummary {
         serde_json::from_value(json!({
             "day":"2026-12-06","first_use":false,"pending_count":3,"pending_names":["Lunch","Walk"],
-            "review_ready":true,"account_ready":true,"scale_available":false,"ledger_present":true,
+            "review_ready":true,"account_ready":true,"ledger_present":true,
             "spending":[{"currency":"CNY","minor":"170141183460469231731687303715884105727"},{"currency":"HKD","minor":"-200"}],
             "nutrition":{"meals":2,"kcal":750,"protein_g":45,"carbs_g":90,"fat_g":25},"goal_kcal":1800,
             "body":{"day":"2026-11-30","kg":65.2,"weekly_change_kg":-0.2,"bmi":22.1,"body_fat_percent":null},

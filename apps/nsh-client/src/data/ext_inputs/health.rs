@@ -8,7 +8,7 @@ use navi_extensions::{
 use navi_health::{bodycomp::BodyMetrics, meal::MealSlot};
 
 use crate::{
-    data::{body_metrics, meals, scale, wearable, weights},
+    data::{body_metrics, meals, measurements, wearable, weights},
     domain::meal::Day,
 };
 
@@ -28,10 +28,10 @@ fn bounds(today: Day, days: u16, scope: &Scope) -> Option<(Day, Day)> {
 /// This is the same day-specific evidence rule used by the body detail:
 /// never estimate composition from a manually entered weight or today's profile.
 fn composition(day: Day, legacy: Option<BodyMetrics>) -> Option<BodyDay> {
-    let metrics = match scale::evidence_on(day) {
-        scale::MeasurementEvidence::Confirmed(measured) => measured.metrics,
-        scale::MeasurementEvidence::Legacy => legacy,
-        scale::MeasurementEvidence::Rejected => None,
+    let metrics = match measurements::evidence_on(day) {
+        measurements::MeasurementEvidence::Confirmed(measured) => measured.metrics,
+        measurements::MeasurementEvidence::Legacy => legacy,
+        measurements::MeasurementEvidence::Rejected => None,
     }?;
     Some(BodyDay {
         day: day.to_string(),

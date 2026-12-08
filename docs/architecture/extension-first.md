@@ -600,6 +600,40 @@ ready packages declaring a Settings slot, mounting only the chosen package's
 settings contribution. Disabled or uninstalled packages disappear from the
 index; grant review and reinstallation remain in the extension manager.
 
+## Bluetooth hardware and measured records
+
+A hardware extension declares reviewed BLE profiles (GATT service, write and
+notification characteristics, plus optional advertisement name prefixes) and
+requests `use-ble`. Android owns permissions, discovery, GATT transport,
+connection cancellation and resource disposal. Only the active authorized
+extension revision may open an owner-operated session. The shared BLE adapter
+has no device vendor, packet format or measurement commands. Session events
+are scoped to their owner; losing foreground authority closes the connection.
+
+AFU-WL Scale owns device identification, initialization, packet and checksum
+validation, current-weight stability, impedance conversion, connection policy
+and the measurement UI in TypeScript. It stores its remembered device in its
+own private preferences. No hardware entry exists before the extension is
+installed and enabled.
+
+The separate `write-measurement-drafts` grant allows a provider to submit
+normalized measurement evidence (grams and optional resistance) into a host
+draft. The host freezes the profile, derives versioned body composition,
+rotates the review token when the evidence or estimating model changes, and
+atomically confirms weight, optional composition and provenance on explicit
+owner action in the host confirmation dialog. Measurements are not background observation writes: existing
+same-day records require replacement approval, stale revisions cannot
+overwrite them, and an interrupted connection cannot replay a confirmation.
+Schema 62 retires the old unowned draft authority and preserves confirmed
+records, original evidence and backup validation. New drafts belong to the
+approved package source and version; changing the package revision or
+uninstalling retires only that provider's drafts.
+Historical confirmed records remain independent of the extension installation;
+manual weight recording remains native. The current GATT contract provides
+write and notification characteristics; direct characteristic reads are not
+needed by AFU-WL and are not exposed. The physical-device protocol and
+lifecycle acceptance gate is separate from test fixtures.
+
 ## Unified statement import
 
 The offline `statement-importers` package owns the Alipay, WeChat Pay, CMB
@@ -633,9 +667,9 @@ physical-device performance item.
 Six core extensions are embedded and seeded on a fresh installation:
 Today, Records, Assets, Review, valuation maintenance and basic statement import. The valuation
 provider remains available offline because missing prices and FX must be
-repairable without installing another package. The six curated optional
+repairable without installing another package. The seven curated optional
 packages are general events, subscriptions, recorded net worth, asset
-history, CCB import and Garmin health. Retired official listings are excluded even from
+history, CCB import, Garmin Health and AFU-WL Scale. Retired official listings are excluded even from
 older signed catalogs; existing local installations remain owner-managed.
 Changing distribution does not delete business data or select another provider. The signed-format cutover retires unsigned optional executable revisions as described above.
 
@@ -674,7 +708,7 @@ not delivery order and does not authorize additional product features.
 | Assets | Net-worth overview/trends, accounts, holdings, allocation presentation, value and object detail pages, actions | Ledger and complete portfolio/FX/holding computations; preserve exact balances, missing rates, quote/cost basis, history and account/trade draft entry; native confirmation and object recovery remain available |
 | Review | Period selection and composed finance/health/event summaries, comparisons, charts, notes and AI reading | Complete-period calculations, fact provenance, selected interval, precise attribution; preserve all current sections, note and AI consent/retry behavior |
 | Finance workflows | Importer packages, mapping/enrichment suggestions, budget and domain proposal presentation | Exact row decoding, duplicate review, balanced postings and atomic import/confirmation/Undo; currently supported native readers remain usable until equivalent checked implementations exist |
-| Health workflows | Meal/nutrition and weight/body insights, Garmin display, habit/event analyses | Existing `navi-health` repositories and calculations, recognition review, generic external integration runtime and native scale adapter; keep original measurement/food provenance, missing days and hardware/error recovery |
+| Health workflows | Meal/nutrition and weight/body insights, Garmin display, habit/event analyses | Existing `navi-health` repositories and calculations, recognition review, generic external integration runtime, BLE transport and confirmed measurement repository; keep original measurement/food provenance, missing days and hardware/error recovery |
 | Conversation integration | Feature tools, structured proposal intents and optional feature-specific AI tasks | Shared conversation, memory, consent, configured providers, bounded assistant execution and native confirmation |
 | Extensions and system | Package configuration and extension-specific pages | Native shell owns global settings, permission review, package manager, device/credential forms, backup/restore and emergency fallback |
 

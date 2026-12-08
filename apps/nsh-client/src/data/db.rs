@@ -281,6 +281,12 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM ext_import_hook_batches WHERE ext IN (SELECT ext FROM retired_integrations);
     DELETE FROM ext_grants WHERE ext IN (SELECT ext FROM retired_integrations);
     DROP TABLE retired_integrations;",
+    // 62: Old private reviews did not identify a permitted measurement
+    // extension. Keep their confirmed history, but never transfer an
+    // unconfirmed write authority to a newly installed provider.
+    "DELETE FROM scale_drafts WHERE
+       json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.extension') IS NOT 'text'
+       OR json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.version') IS NOT 'text';",
 ];
 
 #[derive(Clone, Default)]
@@ -1683,7 +1689,7 @@ fn validate_restored(connection: &Connection) -> Result<(), String> {
     };
     read().map_err(|e| e.to_string())?;
     navi_health::store::validate(connection).map_err(|e| e.to_string())?;
-    super::scale::validate_saved(connection)?;
+    super::measurements::validate_saved(connection)?;
     super::assistant_store::validate(connection)?;
     super::assistant_store::validate_conversation_drafts(connection)?;
     navi_finance::repository::validate(connection).map_err(|e| e.to_string())
@@ -4238,37 +4244,83 @@ mod tests {
     }
 
     #[test]
+    fn measurement_migration_retires_unowned_reviews_but_preserves_exact_saved_history() {
+        let mut c = navi_storage::memory(&MIGRATIONS[..61]).unwrap();
+        let day = "2026-11-18";
+        let id = "1".repeat(32);
+        let token = "2".repeat(32);
+        let measurement: serde_json::Value = serde_json::from_str(
+            r#"{"weight_grams":58050,"resistance_ohm":517.0,"raw_impedances":[517.0,472.0],"metrics":{"body_fat_percent":11.8,"muscle_percent":83.7,"water_percent":61.7,"resistance_ohm":517.0,"model":"segal_3a_male_lt20"},"profile":{"height_cm":170,"age_years":23,"sex":"male"},"algorithm_version":"afu_wl_scale27_bia_v1"}"#
+        ).unwrap();
+        let metrics = measurement["metrics"].to_string();
+        let historic = serde_json::json!({"preview": {
+            "session_id":id, "token":token, "day":day, "measured_at_ms":1,
+            "device":{"id":"old-device","name":"Old device"},
+            "measurement":measurement, "existing_kg":null
+        },"confirmed_at_ms":2})
+        .to_string();
+        c.execute("INSERT INTO weights VALUES(?1,58.1,1)", [day])
+            .unwrap();
+        c.execute(
+            "INSERT INTO body_metrics VALUES(?1,?2,1)",
+            rusqlite::params![day, metrics],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO scale_measurements VALUES(?1,?2,?3)",
+            rusqlite::params![day, id, historic],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO scale_drafts VALUES('old-review',?1)",
+            [serde_json::json!({"preview":{"session_id":"old-review"},"revision":0}).to_string()],
+        )
+        .unwrap();
+
+        migrate(&mut c).unwrap();
+        assert_eq!(
+            c.query_row("SELECT count(*) FROM scale_drafts", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            c.query_row(
+                "SELECT body FROM scale_measurements WHERE day=?1",
+                [day],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+            historic
+        );
+        assert!(super::super::measurements::validate_saved(&c).is_ok());
+    }
+
+    #[test]
     fn scale_backup_excludes_reviews_restores_provenance_and_rejects_tampering() {
         use navi_health::{
             bodycomp::Sex,
-            scale::{Session, UserProfile},
+            measurement::{Measurement, UserProfile},
         };
         let c = navi_storage::memory(MIGRATIONS).unwrap();
-        let mut session = Session::new(UserProfile {
-            height_cm: 170,
-            age_years: 23,
-            sex: Sex::Male,
-        })
+        let measurement = Measurement::from_evidence(
+            58_050,
+            Some(517.0),
+            &UserProfile {
+                height_cm: 170,
+                age_years: 23,
+                sex: Sex::Male,
+            },
+            navi_health::bodycomp::Algorithm::Segal,
+        )
         .unwrap();
-        let packet = |s: &str| -> Vec<u8> {
-            (0..s.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
-                .collect()
-        };
-        session
-            .feed(&packet("AC298068E2C2020005400000000000000029D511"))
-            .unwrap();
-        let measurement = session
-            .feed(&packet("AC290200020501D8018068E2C20000000029D60E"))
-            .unwrap()
-            .unwrap();
-        let preview = super::super::scale::Preview {
+        let preview = super::super::measurements::Preview {
+            source: super::super::measurements::Source::default(),
             session_id: "1".repeat(32),
             token: "2".repeat(32),
             day: "2026-11-18".parse().unwrap(),
             measured_at_ms: 1,
-            device: super::super::scale::Device {
+            device: super::super::measurements::Device {
                 id: "device".into(),
                 name: "AFU-WL".into(),
             },

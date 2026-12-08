@@ -44,11 +44,8 @@ test("V5 native Settings and connection details", async () => {
     await snap("search");
     await app.press("label:Back");
     expect(app.shows("label:Adjust Garmin")).toBe(false);
-    await reveal(app, "text:Smart scale", 350);
-    await app.press("label:Adjust Smart scale");
-    await app.waitFor("text:No confirmed measurement");
-    await snap("scale");
-    await app.press("label:Back");
+    expect(app.shows("label:Adjust Smart scale")).toBe(false);
+    expect(app.shows("text:Smart scale")).toBe(false);
     await app.press("label:Back");
     await reveal(app, "text:AI & extensions", 480);
     await app.press("label:/^Saved memories, /");

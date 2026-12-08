@@ -1,5 +1,5 @@
 use super::*;
-use crate::data::{body_metrics, db, meals, scale, wearable, weights};
+use crate::data::{body_metrics, db, meals, measurements, wearable, weights};
 use navi_extensions::Scope;
 use navi_health::{
     bodycomp::{self, Sex},
@@ -54,26 +54,27 @@ fn HealthProjectionProbe() -> impl IntoElement {
 
     // The exact kept scale measurement (not an invented BMI-derived estimate)
     // is tied to both body and rounded weight rows on the first included day.
-    let profile = navi_health::scale::UserProfile {
+    let profile = navi_health::measurement::UserProfile {
         height_cm: 170,
         age_years: 23,
         sex: Sex::Male,
     };
     let metrics = bodycomp::estimate(58.05, 170.0, 23, profile.sex, Some(506.0)).unwrap();
-    let measurement = navi_health::scale::Measurement {
+    let measurement = navi_health::measurement::Measurement {
         weight_grams: 58_050,
         resistance_ohm: Some(506.0),
-        raw_impedances: vec![506.0, 465.0],
+        raw_impedances: vec![],
         metrics: Some(metrics.clone()),
         profile,
-        algorithm_version: navi_health::scale::ALGORITHM_VERSION.into(),
+        algorithm_version: navi_health::measurement::ALGORITHM_VERSION.into(),
     };
-    let preview = scale::Preview {
+    let preview = measurements::Preview {
+        source: measurements::Source::default(),
         session_id: "1".repeat(32),
         token: "2".repeat(32),
         day: first,
         measured_at_ms: 1,
-        device: scale::Device {
+        device: measurements::Device {
             id: "device".into(),
             name: "AFU-WL".into(),
         },
@@ -106,7 +107,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     weights::load();
     body_metrics::load();
     wearable::load();
-    assert!(db::with(|c| scale::validate_saved(c).is_ok()).unwrap());
+    assert!(db::with(|c| measurements::validate_saved(c).is_ok()).unwrap());
 
     let card = navi_finance::account::Account::parse("资产:Private account").unwrap();
     finance::save(

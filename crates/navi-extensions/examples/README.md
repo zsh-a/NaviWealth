@@ -86,7 +86,7 @@ change captured names or amounts.
 `read-today` permission and one-day `read-records` scope. Its TypeScript
 presentation consumes today's native aggregate, dated latest weight, measured
 sleep and energy expenditure, pending draft summary and a paged confirmed timeline. Owner buttons
-open native recording, settings, exact-date detail and device workflows;
+open native recording, settings and exact-date detail;
 the composition node mounts independent Today contributions and event
 shortcuts. No script performs a confirmed business write.
 
@@ -134,6 +134,16 @@ native consent, cancellation, exact-date notes and unsent questions remain
 owner actions. No scripts
 recalculate accounting truth, invent missing measurements or call a
 model while rendering the overview.
+
+## AFU-WL scale
+
+`afu-wl-scale.nshpkg` is an optional Store extension for foreground Bluetooth
+measurement. The manifest declares the reviewed GATT profile and independent
+BLE and measurement-draft grants. The TypeScript package recognizes the
+device, implements its packet protocol and owns the measurement and settings
+pages. The host retains confirmed health evidence and estimates body
+composition from normalized measurements; it does not contain AFU-WL
+transport or packet logic.
 
 ## Garmin health
 

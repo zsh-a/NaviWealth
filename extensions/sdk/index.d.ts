@@ -23,6 +23,8 @@ export declare namespace NaviExtension {
     | "read-health-series"
     | "run-integration"
     | "write-health-observations"
+    | "use-ble"
+    | "write-measurement-drafts"
     | "read-health-records"
     | "import-file"
     | "read-holdings"
@@ -147,6 +149,17 @@ export declare namespace NaviExtension {
     resting_burned_kcal?: number;
   }
   /** An independently declared, owner-granted native transport and task capability. */
+  interface BleProfile {
+    id: string;
+    service: string;
+    write: string;
+    notify: string;
+    /** Alternative discovery evidence for devices that omit service UUIDs. */
+    name_prefixes?: string[];
+  }
+  interface BleSpec {
+    profiles: BleProfile[];
+  }
   interface IntegrationCredential {
     label: string;
     placeholder: string;
@@ -787,8 +800,7 @@ export declare namespace NaviExtension {
     | "body"
     | "log-weight"
     | "review"
-    | "settings"
-    | "scale";
+    | "settings";
   /** Native selected-day overview. Absent observations are explicit nulls. */
   type TodaySummary = {
     day: string;
@@ -797,7 +809,6 @@ export declare namespace NaviExtension {
     pending_names: string[];
     review_ready: boolean;
     account_ready: boolean;
-    scale_available: boolean;
     ledger_present: boolean;
     spending: { currency: CurrencyCode; minor: string }[];
     nutrition: {
@@ -1561,6 +1572,7 @@ export declare namespace NaviExtension {
     /** Disclosed public-source lookup tasks; each requires a current owner confirmation. */
     source_tasks?: SourceTask[];
     integration?: IntegrationSpec;
+    ble?: BleSpec;
     inputs?: {
       review?: ReviewReadSpec;
       transactions_days?: number;

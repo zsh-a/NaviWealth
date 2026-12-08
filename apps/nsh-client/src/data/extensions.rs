@@ -22,7 +22,9 @@ pub(crate) mod emissions;
 mod enrich;
 mod event_review;
 pub(crate) mod foreground;
+pub(crate) mod hardware;
 pub(crate) mod integrations;
+pub(crate) mod measurements;
 mod native_tasks;
 pub use enrich::{EnrichmentCard, apply_enrichment, enrich_available, enrich_row};
 mod events;
@@ -115,6 +117,8 @@ fn revision(id: &str) -> (u64, u64) {
     )
 }
 fn revise(id: &str) {
+    hardware::invalidate_owner(id);
+    measurements::invalidate_owner(id);
     native_pages::forget_pending(id);
     LIFECYCLE.with(|revisions| {
         *revisions.borrow_mut().entry(id.into()).or_default() += 1;
@@ -143,6 +147,8 @@ pub fn default_install_grant(permission: Permission) -> bool {
             | Permission::ReadHealthSeries
             | Permission::RunIntegration
             | Permission::WriteHealthObservations
+            | Permission::UseBle
+            | Permission::WriteMeasurementDrafts
             | Permission::ReadHealthRecords
             | Permission::ProposeRecords
             | Permission::ReadPortfolio
@@ -253,6 +259,7 @@ fn stored() -> Result<Vec<Extension>, String> {
 /// Once a restore commits, old packages must stop before the new ledger is
 /// published to its tracked views. A failed post-restore UI load leaves them off.
 pub fn suspend_for_restore() {
+    hardware::discard();
     native_pages::clear_pending();
     model_tasks::discard();
     file_tasks::discard();
@@ -283,6 +290,7 @@ pub fn reload() {
 /// The app root calls this once after the ledger is loaded.
 pub fn load() {
     reload();
+    hardware::watch();
     emissions::observe();
     tasks::spawn_app(export::sweep_exports());
     effect(move || {
@@ -491,6 +499,7 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
         .collect::<Vec<_>>();
     with_db(|c| {
         let tx = c.unchecked_transaction()?;
+        crate::data::measurements::discard_source_drafts(&tx, id)?;
         if keep_data {
             versions::archive(&tx, &extension.package)?;
             append_audit(&tx, id, "uninstalled")?;

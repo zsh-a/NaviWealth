@@ -349,7 +349,7 @@ pub(super) fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                             .to_owned();
                         if latest_fat.as_ref().is_none_or(|(d, _, _)| metric.day >= *d) {
                             let algo_label = algorithm
-                                .map(crate::scale::algorithm_name)
+                                .map(crate::data::measurements::algorithm_name)
                                 .unwrap_or(s().scale_estimate)
                                 .to_owned();
                             latest_fat =
@@ -477,7 +477,7 @@ pub(super) fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                                     navi_health::bodycomp::Algorithm::from_id(
                                                         model,
                                                     )
-                                                    .map(crate::scale::algorithm_name)
+                                                    .map(crate::data::measurements::algorithm_name)
                                                     .unwrap_or(s().scale_estimate);
                                                 health_trend(
                                                     label.into(),
@@ -497,7 +497,7 @@ pub(super) fn weight_section(days: Memo<Vec<Day>>) -> impl IntoElement {
                                                     navi_health::bodycomp::Algorithm::from_id(
                                                         model,
                                                     )
-                                                    .map(crate::scale::algorithm_name)
+                                                    .map(crate::data::measurements::algorithm_name)
                                                     .unwrap_or(s().scale_estimate);
                                                 view()
                                                     .flex_row()

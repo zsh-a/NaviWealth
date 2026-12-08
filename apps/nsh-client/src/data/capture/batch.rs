@@ -624,7 +624,7 @@ fn commit_in(
                 }
                 let previous = weights::snapshot_on(&tx, *day)?;
                 let kg = crate::domain::weight::rounded(*kg);
-                crate::data::scale::reconcile_weight_in_transaction(
+                crate::data::measurements::reconcile_weight_in_transaction(
                     &tx,
                     &day.to_string(),
                     Some(kg),
@@ -917,7 +917,11 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
                 if weights::weight_revision(&tx, *day)? != *revision {
                     return Err("weight changed".into());
                 }
-                crate::data::scale::reconcile_weight_in_transaction(&tx, &day.to_string(), None)?;
+                crate::data::measurements::reconcile_weight_in_transaction(
+                    &tx,
+                    &day.to_string(),
+                    None,
+                )?;
                 if tx.execute("DELETE FROM weights WHERE day=?1", [day.to_string()])? != 1 {
                     return Err("weight changed".into());
                 }

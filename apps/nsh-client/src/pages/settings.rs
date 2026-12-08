@@ -56,9 +56,7 @@ pub fn settings_page() -> NavPage {
                                         .overflow_hidden()
                                         .child(model_row())
                                         .child(row_divider())
-                                        .child(super::settings_connections::search_row())
-                                        .child(row_divider())
-                                        .child(super::settings_connections::scale_row()),
+                                        .child(super::settings_connections::search_row()),
                                 ))
                                 .child(settings_group(
                                     || crate::i18n::catalog::copy("Data & privacy", "数据与隐私"),

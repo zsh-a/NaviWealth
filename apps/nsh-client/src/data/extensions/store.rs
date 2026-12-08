@@ -579,6 +579,7 @@ mod tests {
                 .map(|entry| entry.id.as_str())
                 .collect::<BTreeSet<_>>(),
             BTreeSet::from([
+                "afu-wl-scale",
                 "asset-history",
                 "ccb",
                 "events",

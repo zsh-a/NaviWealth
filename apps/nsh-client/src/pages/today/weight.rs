@@ -5,7 +5,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{body_metrics, scale, settings, weights},
+    data::{body_metrics, measurements, settings, weights},
     domain::{
         format::{field_number, parse_number},
         meal::Day,
@@ -13,7 +13,7 @@ use crate::{
     },
     i18n::s,
     ui::{
-        Btn, Type, Typo, Variant, color,
+        Btn, Type, Typo, color,
         field::{field, note},
         sheet::{SheetMode, retained, sheet_back, sheet_close, task_dismiss, task_sheet},
         toast::show_toast,
@@ -34,17 +34,19 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
             return None;
         }
         let legacy = body_metrics::on(day).map(|entry| entry.metrics);
-        match scale::evidence_on(day) {
-            scale::MeasurementEvidence::Legacy => legacy,
-            scale::MeasurementEvidence::Confirmed(m) => m.metrics,
-            scale::MeasurementEvidence::Rejected => None,
+        match measurements::evidence_on(day) {
+            measurements::MeasurementEvidence::Legacy => legacy,
+            measurements::MeasurementEvidence::Confirmed(m) => m.metrics,
+            measurements::MeasurementEvidence::Rejected => None,
         }
     };
     let bmi_text = move || -> Option<String> {
         let kg = typed()
             .or_else(|| weights::on(day).map(|entry| entry.kg))
             .filter(|kg| valid_kg(*kg))?;
-        let frozen = unchanged().then(|| scale::measurement_on(day)).flatten();
+        let frozen = unchanged()
+            .then(|| measurements::measurement_on(day))
+            .flatten();
         let bmi = frozen.map_or_else(
             || settings::height_cm().and_then(|height| bodycomp::bmi(kg, height)),
             |m| m.summary().bmi,
@@ -183,23 +185,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
                 || true,
             )),
         )
-        .child(scale_details(day, move || value.with(|v| parse_number(v))))
-        .child(crate::scale::launch_action().map(|launch| {
-            let launch = stored(launch);
-            Btn::new(Variant::Tonal)
-                .label(|| crate::scale::launch_label().into())
-                .on_press(move || {
-                    let connect = move || {
-                        close(true);
-                        launch.with(|open| open());
-                    };
-                    if dirty() {
-                        crate::ui::feedback::confirm_discard(asking, connect);
-                    } else {
-                        connect();
-                    }
-                })
-        }));
+        .child(scale_details(day, move || value.with(|v| parse_number(v))));
     let actions = Btn::primary()
         .label(|| s().save_weight.into())
         .on_press(save);

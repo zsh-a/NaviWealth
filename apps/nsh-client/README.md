@@ -29,7 +29,7 @@ src/
             meal editing, Settings and compatibility capture components
   i18n/     English and Chinese copy
   preview.rs  desktop-only preview seeding for design review
-App.tsx     mixed entry mounting the retained Rust App and scale sheet
+App.tsx     mixed entry mounting the retained Rust App and extension surfaces
 tsx/        scale interaction and localized copy; no protocol or domain math
 android/    Kotlin foreground BLE host and permissions, pinned NSH Java runtime
 tests/      headless meal, weight, Garmin, review, backup and mixed scale flows
@@ -140,7 +140,7 @@ cargo fmt --check
 nsh run                                     # GTK desktop window (phone-sized)
 nsh run --target android                    # emulator/device dev host: build, debug-sign, install, launch
 nsh check                                   # mixed TSX/native type check
-nsh test tests/scale-mixed.test.ts           # mixed scale flow with local host fixtures
+NW_PREVIEW=afu-wl-scale nsh test tests/scale-mixed.test.ts           # mixed scale flow with local host fixtures
 nsh test tests/share-mixed.test.ts           # Android host shares received in Rust
 bash ../../tool/build-nsh-android-host.sh release # app-owned Android host, unsigned arm64 APK
 bash ../../tool/build-nsh-android-host.sh debug   # side-by-side com.naviwealth.app.bledev APK
@@ -179,10 +179,10 @@ compile none of it.
 
 ## AFU-WL scale
 
-Body profile includes an **Estimation algorithm** preference for new scale
-sessions: Segal BIA (legacy default), Wu 2015 (experimental), and Sun 2003
-(experimental). The scale sheet exposes the current choice and can recalculate
-an unsaved measurement from its original grams, ADCs and frozen profile.
+Install AFU-WL Scale from the Store to measure body weight over Bluetooth.
+The extension includes an **Estimation algorithm** preference for new sessions: Segal BIA (legacy default), Wu 2015 (experimental), and Sun 2003
+(experimental). The measurement page exposes the current choice and can recalculate
+an unsaved measurement from its original grams, resistance and frozen profile.
 This changes only the draft, rotates its review token, and never reconnects,
 changes the default, or rewrites history. Failed recalculation keeps the old
 review intact. Out-of-range experimental models offer another algorithm or
@@ -193,9 +193,8 @@ measurement setup. Wu is limited to adults aged 18–75, 39–125.5 kg, BMI
 15.9–43.1; Sun is limited to adults aged 18–94. Confirmed model versions
 survive backup/restore, and Review plots each algorithm separately.
 
-Connect scale is available in Settings → Smart scale and Today’s Body metrics,
-including before a first measurement. The scale details show the latest
-confirmed measurement, not an inferred manual reading. Log weight opens a prefilled conversation; the
+The installed, enabled extension contributes its measurement entry to Today
+and its settings to Settings. Before installation there is no device entry. Log weight opens a prefilled conversation; the
 weight editor corrects existing measurements. Today shows a full-width dated weight, weekly change,
 body fat and BMI; composition joins only on that weight’s day. Garmin vitals
 use a separate equal-width row. The overview reveals muscle, water, goals and
@@ -207,7 +206,7 @@ and Nearby devices when prompted; these permissions are needed to receive
 this scale's Bluetooth advertisements, without reading location coordinates.
 On first use, lightly tap the AFU-WL to wake it, scan
 and select it. After a successful connection and initialization, the app remembers
-the scale on this device. Next time, wake it and open the measurement sheet:
+the scale on this device. Next time, wake it and open the measurement page:
 it makes one foreground connection attempt without scanning. A failed attempt
 offers **Connect saved scale** or **Find another scale**. A retained draft takes
 priority and opens for review without reconnecting. Step onto the scale when
@@ -242,8 +241,8 @@ styles and domain actions; the following additional behavior now uses official A
 | Area | Official API now used | App-specific behavior retained |
 |---|---|---|
 | Toasts (`src/ui/toast.rs`) | [`ToastManager`, `ToastStack` and `Toast`](https://github.com/longbridge/nsh/tree/v0.8.1/crates/nsh-base/src/toast) for lifecycle phases, toast semantics and layout | One message at a time, 4.5-second Undo across sheets without restarting its timer, and retiring only View when a new task opens |
-| Scale algorithm choices (`tsx/ScalePanel.tsx`, `src/pages/settings_body.rs`) | [`Radio` / `RadioGroup`](https://github.com/longbridge/nsh/blob/v0.8.1/crates/nsh-base/src/radio.rs) in Settings and controlled `Toggle` / `ToggleGroup` in the scale picker | Existing styles and persistence. The picker closes when its selected choice is pressed again |
-| Scale algorithm preference (`src/scale.rs`, `tsx/scale-session.ts`) | [Rust `Memo` as a TSX `Accessor`](https://github.com/longbridge/nsh/pull/3652) keeps the picker in step with the persisted preference | Rust validates and saves the default. Each draft owns its chosen algorithm |
+| Scale algorithm choices (AFU-WL Scale extension) | [`Radio` / `RadioGroup`](https://github.com/longbridge/nsh/blob/v0.8.1/crates/nsh-base/src/radio.rs) in the extension and controlled `Toggle` / `ToggleGroup` in the scale picker | Existing styles and persistence. The picker closes when its selected choice is pressed again |
+| Measurement algorithm preference (the AFU-WL extension and shared measurement SDK) | [Rust `Memo` as a TSX `Accessor`](https://github.com/longbridge/nsh/pull/3652) keeps the picker in step with the persisted preference | Rust validates and saves the default. Each draft owns its chosen algorithm |
 | Choice chips (`src/ui/button.rs`, capture decisions and meal editing) | `Toggle` / `ToggleGroup` for pressed state and group interaction | Callers own selection, optional deselection and draft changes |
 | Review month chart (`src/pages/review_calendar.rs`) | [`Calendar`](https://github.com/longbridge/nsh/blob/v0.8.1/crates/nsh-base/src/calendar.rs) for the heat-map month and recorded-day links | Heat shading, weight dots, locale week start and future-date restriction |
 | Shared date choice (`src/ui/date_picker.rs`) | `Toggle`, `Button` and `Sheet` | Native press/disabled/pressed semantics, local calendar month, exact caller bounds, record dots and explicit confirmation; browsing a Records month can request Garmin data and empty dates are valid destinations |

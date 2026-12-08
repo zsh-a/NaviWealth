@@ -137,10 +137,6 @@ fn today_action(target: TodayAction) -> Result<(), String> {
             nav::select(nav::Tab::Review);
         }
         TodayAction::Settings => nav::push(Route::Settings),
-        TodayAction::Scale => {
-            let launch = crate::scale::launch_action().ok_or("Scale is not available")?;
-            launch();
-        }
     }
     Ok(())
 }

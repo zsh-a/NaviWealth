@@ -61,6 +61,10 @@ pub enum Permission {
     RunIntegration,
     /// Persist provider-owned daily health observations through a current task.
     WriteHealthObservations,
+    /// Use a declared Bluetooth profile during an active foreground page.
+    UseBle,
+    /// Offer measurements to the ordinary native confirmation workflow.
+    WriteMeasurementDrafts,
     /// Read the exact opened meal or body record, never a history of raw records.
     ReadHealthRecords,
     /// Parse a file explicitly picked by the owner into a statement draft.
@@ -107,6 +111,8 @@ impl Permission {
             Self::ReadHealthSeries => "read-health-series",
             Self::RunIntegration => "run-integration",
             Self::WriteHealthObservations => "write-health-observations",
+            Self::UseBle => "use-ble",
+            Self::WriteMeasurementDrafts => "write-measurement-drafts",
             Self::ReadHealthRecords => "read-health-records",
             Self::ImportFile => "import-file",
             Self::ReadHoldings => "read-holdings",
@@ -381,6 +387,8 @@ pub struct Manifest {
     pub source_tasks: Vec<crate::SourceTask>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub integration: Option<crate::IntegrationSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ble: Option<crate::BleSpec>,
     #[serde(default)]
     pub inputs: InputSpec,
     #[serde(default)]
@@ -723,6 +731,26 @@ impl Manifest {
             return Err(ManifestError::Invalid(
                 "health observation integration requires write-health-observations and vice versa"
                     .into(),
+            ));
+        }
+        if m.ble.is_some() != m.permissions.contains(&Permission::UseBle) {
+            return Err(ManifestError::Invalid(
+                "Bluetooth profiles require use-ble and vice versa".into(),
+            ));
+        }
+        if let Some(spec) = &m.ble {
+            spec.check().map_err(ManifestError::Invalid)?;
+            if !m.slots.iter().any(|slot| slot.allows_actions()) {
+                return Err(ManifestError::Invalid(
+                    "Bluetooth requires an owner-facing action scope".into(),
+                ));
+            }
+        }
+        if m.permissions.contains(&Permission::WriteMeasurementDrafts)
+            && !m.slots.iter().any(|slot| slot.allows_actions())
+        {
+            return Err(ManifestError::Invalid(
+                "measurement drafts require an owner-facing action scope".into(),
             ));
         }
         if m.inputs.health_records.is_some()

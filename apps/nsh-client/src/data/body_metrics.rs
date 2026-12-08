@@ -149,7 +149,7 @@ pub fn set(day: Day, value: BodyMetrics) -> bool {
     let written = db::with(|connection| -> rusqlite::Result<()> {
         let tx = connection.unchecked_transaction()?;
         // A standalone composition write cannot retain provenance from a
-        // different scale estimate. Real measurements use scale::confirm.
+        // different scale estimate. Real measurements use measurements::confirm.
         tx.execute(
             "DELETE FROM scale_measurements WHERE day=?1",
             [day.to_string()],

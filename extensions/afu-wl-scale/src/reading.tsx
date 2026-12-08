@@ -1,9 +1,10 @@
+import type { MeasurementPreview as Preview } from "naviwealth-sdk/measurements";
+import type { Palette } from "naviwealth-sdk/palette";
+import { textStyle as typography } from "naviwealth-sdk/ui";
+import type { Signal } from "nsh";
 import { computed, fontScale, reduceMotion, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
-import type { Signal } from "nsh";
-import type { ScaleCopy } from "./scale-copy";
-import type { Preview } from "./scale-types";
-import type { Palette } from "naviwealth-sdk/palette";
+import type { ScaleCopy } from "./copy";
 
 /** A review of one measurement. Values and derived masses all come from Rust. */
 export function ScaleReading(props: {
@@ -44,7 +45,7 @@ export function ScaleReading(props: {
           : props.phase() === "delayed"
             ? labels.compositionDelayedHint
             : labels.noImpedance;
-  const noteStyle = () => ({ fontSize: 13, lineHeight: 19, color: palette().muted });
+  const noteStyle = () => ({ ...typography("caption"), color: palette().muted });
 
   function Metric(metric: {
     id: string;

@@ -151,6 +151,10 @@ mod enabled {
             Permission::ReadHealth => copy("Read health summary", "读取健康摘要"),
             Permission::ReadHealthSeries => copy("Read recent health series", "读取近期健康序列"),
             Permission::RunIntegration => copy("Run external integration", "运行外部集成"),
+            Permission::UseBle => copy("Use Bluetooth device profiles", "使用蓝牙设备配置"),
+            Permission::WriteMeasurementDrafts => {
+                copy("Prepare measurement drafts", "准备测量草稿")
+            }
             Permission::WriteHealthObservations => {
                 copy("Save source health observations", "保存来源健康观测")
             }
@@ -364,6 +368,44 @@ mod enabled {
 
     /// Disclose the actual requested window and categories, not just the grant name.
     pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+        if p == Permission::UseBle {
+            let profiles = manifest
+                .ble
+                .as_ref()
+                .map(|spec| {
+                    spec.profiles
+                        .iter()
+                        .map(|profile| {
+                            let names = profile.name_prefixes.join(", ");
+                            format!(
+                                "{} · {}\n{} / {} / {}",
+                                profile.id, names, profile.service, profile.write, profile.notify
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            return format!(
+                "{}\n{}\n{}",
+                permission_label(p),
+                copy(
+                    "Connect only while this extension is in the foreground, using the reviewed profiles.",
+                    "仅在本扩展位于前台时使用已审核的配置连接设备。"
+                ),
+                profiles
+            );
+        }
+        if p == Permission::WriteMeasurementDrafts {
+            return format!(
+                "{}\n{}",
+                permission_label(p),
+                copy(
+                    "Prepare device measurements for your native review. Saving requires your confirmation.",
+                    "准备设备测量供你在原生页面核对，保存须你确认。"
+                )
+            );
+        }
         if p == Permission::RunIntegration {
             let origins = manifest
                 .integration

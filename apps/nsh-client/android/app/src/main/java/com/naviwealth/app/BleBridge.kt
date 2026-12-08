@@ -19,14 +19,11 @@ import com.longbridge.nsh.NshView
 import java.util.ArrayDeque
 import java.util.UUID
 
-/** Foreground-only BLE transport. Protocol bytes and confirmed writes belong to Rust. */
+/** Foreground-only BLE transport for reviewed profiles. Device protocols belong to extensions. */
 @SuppressLint("MissingPermission") // Every operation and callback rechecks permission; races fail closed.
-internal class ScaleBleBridge(private val activity: Activity, private val nsh: NshView) {
+internal class BleBridge(private val activity: Activity, private val nsh: NshView) {
     companion object {
         private const val PERMISSION_REQUEST = 4207
-        private val SERVICE = UUID.fromString("0000ffb0-0000-1000-8000-00805f9b34fb")
-        private val WRITE = UUID.fromString("0000ffb1-0000-1000-8000-00805f9b34fb")
-        private val NOTIFY = UUID.fromString("0000ffb2-0000-1000-8000-00805f9b34fb")
         private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
     private val main = Handler(Looper.getMainLooper())
@@ -34,7 +31,8 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
     private val debug = activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private var scanStarted = 0L
     private var connectStarted = 0L
-    private val notificationCounts = mutableMapOf<String, Int>()
+    private var notificationCount = 0
+    private var transportToken: String? = null
     private var foreground = true
     private var destroyed = false
     private var scanner: BluetoothLeScanner? = null
@@ -69,6 +67,12 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
         val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) activity.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         else activity.registerReceiver(receiver, filter)
+        handle("ble.bind") { data, reply ->
+            val token = data["transportToken"] as? String ?: throw IllegalArgumentException()
+            require(transportToken == null && token.length == 32 && token.all { it in "0123456789abcdef" })
+            transportToken = token
+            reply.resolve(mapOf("bound" to true))
+        }
         handle("ble.status") { _, reply ->
             val adapter = adapter()
             val granted = permissionsGranted()
@@ -77,7 +81,8 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
         }
         handle("ble.scan.start") { data, reply ->
             val id = session(data)
-            withPermission(id, reply) { startScan(id, timeout(data, 10000, 30000), reply) }
+            val profile = BleProfile.parse(data)
+            withPermission(id, reply) { startScan(id, profile, timeout(data, 10000, 30000), reply) }
         }
         handle("ble.scan.stop") { data, reply ->
             val id = session(data)
@@ -89,7 +94,8 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
             val id = session(data)
             val address = data["address"] as? String ?: throw IllegalArgumentException()
             require(BluetoothAdapter.checkBluetoothAddress(address))
-            withPermission(id, reply) { connect(id, address, reply) }
+            val profile = BleProfile.parse(data)
+            withPermission(id, reply) { connect(id, profile, address, reply) }
         }
         handle("ble.disconnect") { data, reply ->
             val id = session(data)
@@ -102,10 +108,10 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
             val id = session(data)
             require(id == gate.sessionId && ready && permissionsGranted())
             val encoded = data["dataBase64"] as? String ?: throw IllegalArgumentException()
-            require(encoded.length <= 32)
+            require(encoded.length <= 684)
             val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-            // AFU-WL uses 20-byte protocol frames, without ATT fragmentation.
-            require(bytes.size in 1..20)
+            // The feature owns framing; the GATT write is not automatically fragmented.
+            require(bytes.size in 1..512)
             if (writes.size >= 16) { reply.reject("write_queue_full"); return@handle }
             writes.addLast(Write(bytes, reply))
             if (writes.size == 1) writeNext()
@@ -117,6 +123,9 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
             if (destroyed) { reply.reject("host_destroyed"); return@handle }
             try {
                 val data = (raw as? Map<*, *>) ?: emptyMap<String, Any>()
+                if (name != "ble.bind" && (transportToken == null || data["transportToken"] != transportToken)) {
+                    reply.reject("invalid_transport"); return@handle
+                }
                 operation(data, reply)
             } catch (_: SecurityException) { reply.reject("permission_denied"); closeConnection("permission_denied") }
             catch (_: IllegalArgumentException) { reply.reject("invalid_request") }
@@ -175,32 +184,20 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
         destroyed = true
         main.removeCallbacksAndMessages(null)
         activity.unregisterReceiver(receiver)
-        for (name in listOf("ble.status", "ble.scan.start", "ble.scan.stop", "ble.connect", "ble.disconnect", "ble.write")) nsh.handle(name, null)
+        transportToken = null
+        for (name in listOf("ble.bind", "ble.status", "ble.scan.start", "ble.scan.stop", "ble.connect", "ble.disconnect", "ble.write")) nsh.handle(name, null)
     }
     private fun send(name: String, id: String, data: Map<String, Any>) {
         if (!destroyed) nsh.send(name, data + ("sessionId" to id))
     }
     private fun trace(stage: String) {
-        if (debug) Log.i("NaviScale", stage)
+        if (debug) Log.i("NaviBle", stage)
     }
     private fun traceConnection(stage: String) {
         if (debug) trace("$stage elapsed_ms=${SystemClock.elapsedRealtime() - connectStarted}")
     }
-    private fun traceNotification(bytes: ByteArray) {
-        if (!debug) return
-        val kind = when {
-            bytes.size != 20 -> "other_length"
-            bytes[0] != 0xac.toByte() -> "other_header"
-            bytes[18] == 0xd5.toByte() -> if (bytes[2] < 0) "d5_high_bit" else "d5_low_bit"
-            bytes[18] == 0xd6.toByte() -> "d6"
-            else -> "command_${bytes[18].toUByte().toString(16).padStart(2, '0')}"
-        }
-        val count = notificationCounts.getOrDefault(kind, 0) + 1
-        notificationCounts[kind] = count
-        if (count == 1) traceConnection("first_notification kind=$kind len=${bytes.size}")
-    }
     private fun error(id: String, code: String) { send("ble.error", id, mapOf("code" to code, "message" to code)) }
-    private fun startScan(id: String, duration: Long, reply: NshHostReply) {
+    private fun startScan(id: String, profile: BleProfile, duration: Long, reply: NshHostReply) {
         stopScan()
         closeConnection("replaced")
         val adapter = adapter()
@@ -208,7 +205,6 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
         val current = adapter.bluetoothLeScanner ?: run { reply.reject("bluetooth_unavailable"); return }
         val seen = mutableSetOf<String>()
         var received = 0
-        var manufacturerMatches = 0
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 main.post {
@@ -218,38 +214,26 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
                         received++
                         val name = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
                             ?: result.device.name.orEmpty()
-                        // Known AFU-WL target; service UUIDs may be absent from its advertisements.
+                        // Some devices omit service UUIDs; reviewed name prefixes are alternative discovery evidence.
                         val record = result.scanRecord
                         val services = record?.serviceUuids?.map { it.uuid.toString() } ?: emptyList()
-                        if (record?.manufacturerSpecificData?.get(0x27ac) != null) manufacturerMatches++
                         if (received == 1) trace("scan_first_result")
-                        if (!name.startsWith("AFU-WL", ignoreCase = true) && SERVICE.toString() !in services) return@post
+                        if (!profile.matches(name, services)) return@post
                         val manufacturerData = mutableMapOf<String, String>()
                         record?.manufacturerSpecificData?.let { data ->
-                            for (i in 0 until data.size()) {
+                            for (i in 0 until minOf(data.size(), 32)) {
                                 val bytes = data.valueAt(i)
                                 if (bytes.size <= 512) manufacturerData[data.keyAt(i).toString()] = Base64.encodeToString(bytes, Base64.NO_WRAP)
                             }
                         }
-                        val serviceData = record?.serviceData?.entries?.filter { it.value.size <= 512 }?.associate {
+                        val serviceData = record?.serviceData?.entries?.filter { it.value.size <= 512 }?.take(32)?.associate {
                             it.key.uuid.toString() to Base64.encodeToString(it.value, Base64.NO_WRAP)
                         } ?: emptyMap()
                         val address = result.device.address
                         if (seen.size >= 64 || !seen.add(address)) return@post
                         if (seen.size == 1) trace("scan_first_match named=${name.isNotBlank()} elapsed_ms=${SystemClock.elapsedRealtime() - scanStarted}")
-                        if (debug) {
-                            val fields = record?.manufacturerSpecificData?.let { fields ->
-                                (0 until fields.size()).map { index ->
-                                    "${fields.keyAt(index).toString(16)}:${fields.valueAt(index).size}"
-                                }
-                            }
-                            val serviceFields = record?.serviceData?.map { (uuid, bytes) ->
-                                "${uuid.uuid}:${bytes.size}"
-                            }
-                            trace("scan_candidate tz_a1=${name == "AFU-WL-TZ-A1"} manufacturer=$fields service=$serviceFields rssi=${result.rssi}")
-                        }
                         send("ble.device", id, mapOf("address" to address, "name" to name.take(80), "rssi" to result.rssi,
-                            "manufacturerData" to manufacturerData, "serviceUuids" to services, "serviceData" to serviceData))
+                            "manufacturerData" to manufacturerData, "serviceUuids" to services.take(32), "serviceData" to serviceData))
                     } catch (_: SecurityException) { stopScan(); error(id, "permission_denied") }
                 }
             }
@@ -265,7 +249,7 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
         scanDeadline = Runnable {
             if (scanSession == id && scanCallback === callback) {
                 stopScan()
-                trace("scan_timeout received=$received matches=${seen.size} afu_manufacturer=$manufacturerMatches")
+                trace("scan_timeout received=$received matches=${seen.size}")
                 send("ble.connection", id, mapOf("state" to "scan_stopped", "reason" to "scan_timeout"))
             }
         }.also { main.postDelayed(it, duration) }
@@ -277,13 +261,13 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
         scanner = null; scanCallback = null; scanSession = null
         if (current != null && callback != null) try { current.stopScan(callback) } catch (_: Exception) { /* permission may have been revoked */ }
     }
-    private fun connect(id: String, address: String, reply: NshHostReply) {
+    private fun connect(id: String, profile: BleProfile, address: String, reply: NshHostReply) {
         stopScan(); closeConnection("replaced")
         val adapter = adapter()
         if (adapter == null || !adapter.isEnabled) { reply.reject("bluetooth_off"); return }
         val token = gate.begin(id)
         connectStarted = SystemClock.elapsedRealtime()
-        notificationCounts.clear()
+        notificationCount = 0
         traceConnection("connect_started")
         connectReply = reply
         send("ble.connection", id, mapOf("state" to "connecting"))
@@ -305,14 +289,14 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
             override fun onServicesDiscovered(current: BluetoothGatt, status: Int) = post(current) {
                 traceConnection("services_discovered status=$status")
                 if (status != BluetoothGatt.GATT_SUCCESS) { closeConnection("service_discovery_failed"); return@post }
-                val service = current.getService(SERVICE)
-                val write = service?.getCharacteristic(WRITE)
-                val notify = service?.getCharacteristic(NOTIFY)
+                val service = current.getService(profile.service)
+                val write = service?.getCharacteristic(profile.write)
+                val notify = service?.getCharacteristic(profile.notify)
                 val descriptor = notify?.getDescriptor(CCCD)
                 if (write == null || notify == null || descriptor == null ||
                     write.properties and (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) == 0 ||
                     notify.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) == 0) {
-                    closeConnection("unsupported_scale"); return@post
+                    closeConnection("unsupported_profile"); return@post
                 }
                 writeCharacteristic = write
                 if (!current.setCharacteristicNotification(notify, true)) { closeConnection("notify_failed"); return@post }
@@ -321,7 +305,7 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
                 if (!writeDescriptor(current, descriptor, value)) closeConnection("notify_failed")
             }
             override fun onDescriptorWrite(current: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = post(current) {
-                if (descriptor.uuid != CCCD || ready) return@post
+                if (descriptor.uuid != CCCD || descriptor.characteristic.uuid != profile.notify || descriptor.characteristic.service.uuid != profile.service || ready) return@post
                 traceConnection("subscription_ack status=$status")
                 if (status != BluetoothGatt.GATT_SUCCESS) { closeConnection("notify_failed"); return@post }
                 ready = true
@@ -336,13 +320,15 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
             }
             override fun onCharacteristicChanged(current: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) = notification(current, characteristic, value.clone())
             private fun notification(current: BluetoothGatt, characteristic: BluetoothGattCharacteristic, bytes: ByteArray) = post(current) {
-                if (ready && characteristic.uuid == NOTIFY && bytes.size in 1..512) {
-                    traceNotification(bytes)
-                    send("ble.notification", id, mapOf("dataBase64" to Base64.encodeToString(bytes, Base64.NO_WRAP)))
+                if (ready && characteristic.uuid == profile.notify && characteristic.service.uuid == profile.service && bytes.size in 1..512) {
+                    notificationCount++
+                    if (notificationCount == 1) traceConnection("first_notification len=${bytes.size}")
+                    send("ble.notification", id, mapOf("dataBase64" to Base64.encodeToString(bytes, Base64.NO_WRAP),
+                        "serviceUuid" to profile.service.toString(), "characteristicUuid" to profile.notify.toString()))
                 }
             }
             override fun onCharacteristicWrite(current: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) = post(current) {
-                if (characteristic.uuid != WRITE || writes.isEmpty()) return@post
+                if (characteristic.uuid != profile.write || characteristic.service.uuid != profile.service || writes.isEmpty()) return@post
                 traceConnection("write_ack status=$status")
                 writeDeadline?.let { main.removeCallbacks(it) }; writeDeadline = null
                 if (status != BluetoothGatt.GATT_SUCCESS) { closeConnection("write_failed"); return@post }
@@ -363,16 +349,13 @@ internal class ScaleBleBridge(private val activity: Activity, private val nsh: N
         val item = writes.first
         val type = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        if (debug) {
-            val command = item.bytes.getOrNull(18)?.toUByte()?.toString(16)?.padStart(2, '0') ?: "none"
-            traceConnection("write_started type=$type command=$command")
-        }
+        traceConnection("write_started type=$type len=${item.bytes.size}")
         if (!writeCharacteristic(current, characteristic, item.bytes, type)) { closeConnection("write_failed"); return }
         writeDeadline = Runnable { closeConnection("write_timeout") }.also { main.postDelayed(it, 8000) }
     }
     private fun closeConnection(reason: String) {
         val id = gate.sessionId
-        if (id != null && debug) traceConnection("connection_closed reason=$reason notifications=$notificationCounts")
+        if (id != null && debug) traceConnection("connection_closed reason=$reason notifications=$notificationCount")
         gate.invalidate()
         ready = false
         connectDeadline?.let { main.removeCallbacks(it) }; connectDeadline = null

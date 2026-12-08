@@ -32,6 +32,10 @@ pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-w
 #[cfg(any(test, not(target_os = "android")))]
 pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nshpkg");
 
+/// AFU-WL scale: optional Bluetooth measurement workflow.
+#[cfg(any(test, not(target_os = "android")))]
+pub const AFU_WL_SCALE: &[u8] = include_bytes!("../examples/afu-wl-scale.nshpkg");
+
 /// Garmin health: optional dashboard, daily observations and explicit sync.
 #[cfg(any(test, not(target_os = "android")))]
 pub const GARMIN_HEALTH: &[u8] = include_bytes!("../examples/garmin-health.nshpkg");
@@ -52,7 +56,7 @@ pub const BUILT_INS: [&[u8]; 6] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 12] = [
+    const GENERATED: [&[u8]; 13] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::ASSET_OVERVIEW,
@@ -63,6 +67,7 @@ mod tests {
         super::RECORDED_NET_WORTH,
         super::ASSET_HISTORY,
         super::GARMIN_HEALTH,
+        super::AFU_WL_SCALE,
         super::STATEMENT_IMPORTERS,
         include_bytes!("../examples/ccb-import.nshpkg"),
     ];

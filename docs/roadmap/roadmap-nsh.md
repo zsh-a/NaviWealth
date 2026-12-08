@@ -286,7 +286,7 @@ Recommended sequence; this is planning, not a claim these items are implemented.
    profile (height, birth date, sex) and goal weight, BMI display, Review's 30/90-day
    windows and body-fat line.
 
-   **Implemented 2026-11-18, physical acceptance pending:** a small TSX root
+   **Original implementation 2026-11-18 (superseded by the extension provider below; physical acceptance pending):** a small TSX root
    mounts the existing Rust App and a scale sheet. An app-owned Kotlin/Gradle
    host exposes six session-scoped BLE operations through `host.call` and sends
    bounded events. The original build pinned NSH 0.5.0 Java classes and consumer rules,
@@ -330,6 +330,20 @@ Recommended sequence; this is planning, not a claim these items are implemented.
      and backup tests; Android JVM session fencing, strict lint and actual
      arm64 APK assembly. A side-by-side emulator build opens the retained
      Rust pages and the TSX sheet. These are development evidence only.
+
+   **Extension-first increment 2026-12-08:** the optional AFU-WL Scale package
+   owns the vendor protocol, measurement workflow and visual contribution.
+   Generic BLE profiles and foreground sessions replace the dedicated bridge;
+   the host owns confirmed measurement evidence and body composition models.
+   Schema 62 retires unowned old drafts without changing confirmed readings.
+   In the new signed package, 34 mixed measurements passed, including exact
+   initialization and normalized evidence, native approval/cancel, same-day
+   replacement, background and late-notification handling. The focused host
+   measurement/migration tests (22), client regression tests (33, two existing
+   ignored Store cases), TypeScript protocol tests (4), native kernel tests,
+   strict Clippy, Biome, Android JVM tests and release lint passed. Historical
+   readings remain available without the package; fresh physical AFU-WL
+   transport and lifecycle acceptance are still required.
 
    **Physical evidence 2026-11-18:** after correcting scan permissions, the
    AFU-WL-TZ-A1 was discovered in 49 ms and completed a DF/08 session with
@@ -936,14 +950,14 @@ owner-reviewed reinstallation.
 | Platform | Native components, local reactive state, exact scopes, typed native data/query/command APIs, private tables, foreground metadata events, pair-granted services, consented model/file/source tasks, importers and tools |
 | Packaging | Independent manifest and TS module, signed NSH package with manifest asset and exact named-module source, permission/trust review, public root, exact revisions, export, audit and encrypted backup/restore |
 
-The curated extension inventory contains 12 practical packages (six core, six optional), including independent Garmin health presentation and scoped sync. Generic capability
+The curated extension inventory contains 13 practical packages (six core, seven optional), including independent Garmin health presentation and scoped sync. Generic capability
 regressions use test fixtures outside the distribution. The 256 KiB package
 limit and existing domain data bounds remain.
 
 #### Store distribution
 
 The owner authorized a smaller default install: embed the four tabs,
-valuation maintenance and basic statement import; publish the six optional packages through the
+valuation maintenance and basic statement import; publish the seven optional packages through the
 signed first-party Extension Store. The native management surface separates
 installed packages from the catalog, and a missing optional semantic provider
 can be installed from its original entry. All approval, grant and rollback

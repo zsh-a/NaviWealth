@@ -21,6 +21,7 @@
     "tests/extension-store-android.test.ts",
     "tests/asset-history-native.test.ts",
     "tests/garmin-health-native.test.ts",
+    "tests/afu-wl-scale-native.test.ts",
     "../../extensions/sdk/**/*",
     "../../extensions/today-overview/src/**/*",
     "../../extensions/records-overview/src/**/*",
@@ -32,6 +33,7 @@
     "../../extensions/ccb-import/src/**/*",
     "../../extensions/subs/src/**/*",
     "../../extensions/garmin-health/src/**/*",
+    "../../extensions/afu-wl-scale/src/**/*",
     "../../extensions/statement-importers/src/**/*"
   ]
 }

@@ -35,8 +35,6 @@ pub enum Route {
     /// Credentials for a current authorized external integration.
     #[cfg(feature = "extensions")]
     IntegrationCredentials(crate::data::extensions::integrations::Owner),
-    /// The local Bluetooth scale.
-    ScaleSettings,
     /// Backup and restore, from Settings.
     BackupSettings,
     /// What each connection sends and receives, from Settings.

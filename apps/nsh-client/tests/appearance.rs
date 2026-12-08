@@ -109,12 +109,43 @@ fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.scroll("text:Web search (Brave)", nsh_core::geometry::Points(400.0))?;
     assert!(!app.shows("label:Adjust Garmin"));
-    app.wait_for("text:Smart scale")?;
-    app.press_ready("label:Adjust Smart scale")?;
-    app.wait_for("text:Measurement details")?;
-    app.wait_for("text:No confirmed measurement")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("text:Smart scale")?;
+    assert!(!app.shows("label:Adjust Smart scale"));
+    assert!(!app.shows("text:Smart scale"));
+    Ok(())
+}
+
+#[test]
+fn optional_hardware_provider_owns_its_today_and_settings_entries() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    drop(db);
+    let (mut fresh, _) = start_in(Some(dir.path()), Vec::new(), None);
+    fresh.wait_for("id:extension-action-log-weight")?;
+    assert!(!fresh.shows("id:extension-action-scale"));
+    fresh.press_ready("label:Settings")?;
+    assert!(!fresh.shows("label:AFU-WL 体脂秤"));
+    drop(fresh);
+
+    install_optional_fixtures(dir.path(), &[OptionalFixture::AfuWlScale]);
+    let (mut enabled, _) = start_in(Some(dir.path()), Vec::new(), None);
+    enabled.wait_for("id:extension-action-scale")?;
+    enabled.press_ready("label:Settings")?;
+    enabled.press_ready("label:AFU-WL 体脂秤")?;
+    enabled.wait_for("id:extension-action-scale")?;
+    drop(enabled);
+
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "UPDATE ext_state SET enabled=0 WHERE ext='afu-wl-scale'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let (mut disabled, _) = start_in(Some(dir.path()), Vec::new(), None);
+    disabled.wait_for("id:extension-action-log-weight")?;
+    assert!(!disabled.shows("id:extension-action-scale"));
+    disabled.press_ready("label:Settings")?;
+    assert!(!disabled.shows("label:AFU-WL 体脂秤"));
     Ok(())
 }
 

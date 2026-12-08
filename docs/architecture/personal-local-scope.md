@@ -39,9 +39,9 @@ features. The migration became a reduced rewrite, not a port.
    |---|---|
    | `crates/navi-storage` | Neutral SQLite opening, migration execution, snapshots and atomic table replacement |
    | `crates/navi-finance` | Accounts, transactions, categories, budget, statement parsers, securities, trades, quotes, FX, derived positions and net worth |
-   | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, source-tagged wearable observation model |
+   | `crates/navi-health` | Meal/favorite models and validated repositories, nutrition, weight and review calculations, measurement evidence and source-tagged wearable observation model |
    | `crates/navi-assistant` | Embedded pi-rust Agent loop, provider adaptation, bounded execution and replay contracts |
-   | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network, encrypted backup orchestration and cross-domain capture/scale transactions |
+   | `apps/nsh-client` | Four tabs, settings, reactive adapters, device clock/photos/network/BLE, encrypted backup orchestration and cross-domain capture/measurement transactions |
    | `navi-extensions` (client feature `extensions`) | Extension manifest validation, capability checks, namespaced extension storage and audit; native module capability contracts (decision 8) |
 
    No `knowledge-core`, `execution-core` or domain registry; the extension
@@ -58,7 +58,7 @@ features. The migration became a reduced rewrite, not a port.
    the Android sandbox and file-based encryption; model and Garmin credentials
    stay in app-private storage. Exported backups are the files that leave the
    sandbox, so they are encrypted with a passphrase. The app-owned Gradle host
-   now supplies Kotlin hardware integration for the scale; native access is
+   supplies generic Kotlin BLE transport to owner-approved hardware extensions; native access is
    technically available. That implementation does not expand the personal
    single-device credential-storage policy or add Keystore to this scope.
 6. **Garmin through the Personal API.** Use the self-serve personal key and

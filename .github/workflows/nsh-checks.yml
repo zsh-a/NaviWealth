@@ -93,7 +93,11 @@ jobs:
           nsh check
           # File arguments keep NSH from running cargo test a second time.
           for test in tests/*-mixed.test.ts tests/extension-defaults-native.test.ts tests/extension-store-native.test.ts; do
-            nsh test "$test"
+            if [ "$test" = "tests/scale-mixed.test.ts" ]; then
+              NW_PREVIEW=afu-wl-scale nsh test "$test"
+            else
+              nsh test "$test"
+            fi
           done
       - name: Exercise signed Store installation
         env:

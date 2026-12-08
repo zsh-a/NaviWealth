@@ -1,4 +1,10 @@
 {
+  "afu-wl-scale": {
+    "category": "health",
+    "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
+    "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
+    "min_app_version": "0.31.27"
+  },
   "asset-history": {
     "category": "finance",
     "description_en": "Estimated asset trends and sources of change.",

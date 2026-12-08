@@ -155,6 +155,13 @@ fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool
             }
             _ => false,
         },
+        Permission::UseBle => match (&old.ble, &new.ble) {
+            (Some(old), Some(new)) => new
+                .profiles
+                .iter()
+                .all(|profile| old.profiles.contains(profile)),
+            _ => false,
+        },
         Permission::RunIntegration | Permission::WriteHealthObservations => {
             old.integration == new.integration
         }
@@ -666,6 +673,7 @@ pub async fn commit_with_pairs<T>(
         }
         super::private_data::install(&tx, &id, actual.as_ref().map(|old| &old.manifest), package.manifest.private_data.as_ref())
             .map_err(|message| rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(message))))?;
+        crate::data::measurements::discard_source_drafts(&tx, &id)?;
         if let Some(old) = &prepared.previous {
             archive(&tx, &old.package)?;
         }
@@ -837,6 +845,28 @@ mod tests {
         added.source_tasks.push(task);
         assert!(!retains_grant(&original, &added, Permission::SourceTasks));
         assert!(retains_grant(&added, &original, Permission::SourceTasks));
+    }
+
+    #[test]
+    fn bluetooth_profile_expansion_requires_a_new_grant() {
+        let original = Manifest::parse(r#"{"id":"device","name":"Device","version":"1","api":"3","slots":["extension-page"],"permissions":["use-ble","write-measurement-drafts"],"ble":{"profiles":[{"id":"device","service":"00000001-0000-1000-8000-00805f9b34fb","write":"00000002-0000-1000-8000-00805f9b34fb","notify":"00000003-0000-1000-8000-00805f9b34fb","name_prefixes":["Device"]}]}}"#).unwrap();
+        assert!(!super::super::default_install_grant(Permission::UseBle));
+        assert!(!super::super::default_install_grant(
+            Permission::WriteMeasurementDrafts
+        ));
+        assert!(retains_grant(&original, &original, Permission::UseBle));
+        let mut changed = original.clone();
+        changed.ble.as_mut().unwrap().profiles[0]
+            .name_prefixes
+            .push("Other".into());
+        assert!(!retains_grant(&original, &changed, Permission::UseBle));
+        let mut expanded = original.clone();
+        let spec = expanded.ble.as_mut().unwrap();
+        let mut extra = spec.profiles[0].clone();
+        extra.id = "additional".into();
+        spec.profiles.push(extra);
+        assert!(!retains_grant(&original, &expanded, Permission::UseBle));
+        assert!(retains_grant(&expanded, &original, Permission::UseBle));
     }
 
     #[test]

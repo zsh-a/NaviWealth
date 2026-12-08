@@ -339,9 +339,9 @@ architecture for ownership and recovery rules.
   profile opens a dedicated editor and the index
   shows completion status. The scale opens that editor directly when needed.
   Compare methods reveals the scope and calibration notes for all three options.
-  Body profile presents three exclusive algorithm rows below the profile,
-  each with its scope and limitations. Segal remains the default; Wu 2015 and
-  Sun 2003 always carry Experimental. The scale sheet keeps the chosen model
+  The optional scale extension presents three exclusive algorithm rows with
+  their scope and limitations. Segal remains the default; Wu 2015 and
+  Sun 2003 always carry Experimental. The measurement page keeps the chosen model
   visible in a compact disclosure; choosing before connection changes the
   default, choosing during review updates only the draft. Successful selection
   folds the list to expose the new readings. Saving and dismissing are locked
@@ -355,7 +355,7 @@ architecture for ownership and recovery rules.
   entered ages are labelled legacy and never converted to invented birthdays.
   The daily calorie goal and goal weight expand in place. Garmin shows its
   connection or sync state and has explicit connect and disconnect actions.
-  The scale sheet keeps the reading in its scroll region and the current
+  The measurement page keeps the reading in its scroll region and the current
   action in a fixed footer. Three restrained stage tracks show actual connection,
   stable weight and composition completion; they never imply a timed percentage.
   The saved scale is a flat device row and signal strength uses plain language.

@@ -52,9 +52,6 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             Route::IntegrationCredentials(owner) => {
                                 crate::pages::integration_credentials::credentials_page(owner)
                             }
-                            Route::ScaleSettings => {
-                                crate::pages::settings_connections::scale_page()
-                            }
                             Route::BackupSettings => crate::pages::settings_backup::backup_page(),
                             Route::DataFlow => crate::pages::settings_status::data_flow_page(),
                             #[cfg(feature = "extensions")]

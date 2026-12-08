@@ -140,7 +140,7 @@ Updated 2026-11-28.
 - Settings (reorganized 2026-12-05) open as a page that leads with status: one
   summary of the model, the last backup and running extensions, then
   needs-attention items that open the fix directly. Groups follow: You (body
-  profile, goals, budget), Connections (AI model, web search, scale), Data
+  profile, goals, budget), Connections (AI model, web search), Data
   and privacy (backup, data flows), AI and extensions (asking before sending,
   saved memories, extensions), and General (appearance, updates, about).
   The Extension settings group lists enabled, ready packages declaring the
@@ -429,9 +429,9 @@ product packages; their generic contracts are tested using test-only fixtures.
   grants and extension data enter encrypted backups; extension credentials stay
   in app-private storage and are not backed up. The Store has no account, third-party submissions or sync.
 - **Distribution.** A new installation includes the four primary page
-  providers, valuation maintenance and basic statement import. The curated Store offers six optional
+  providers, valuation maintenance and basic statement import. The curated Store offers seven optional
   first-party packages: general events, subscriptions, recorded net worth,
-  asset history, CCB importer and Garmin health. Spending is covered by the core Review;
+  asset history, CCB importer, Garmin Health and AFU-WL Scale. Spending is covered by the core Review;
   coffee and supplement check-ins can be recorded as general events.
   Installation and updates remain manual, with dependency and permission
   review. Delisting does not uninstall packages or delete existing data.
@@ -615,11 +615,10 @@ The full target is:
   body-fat and BMI facts. It joins composition on the kept weight's day;
   missing data is a dash. Muscle, water, goals and original measurement details
   are disclosed in its overview. Garmin-specific measurements appear in the optional
-  extension; the core glance keeps sleep and total energy expenditure. The scale link
-  uses a foreground AFU-WL/Welland Bluetooth LE flow. A small TSX entry mounts
-  the existing Rust pages and the scale sheet; Kotlin owns Android permissions,
-  scanning and GATT through an explicit Host Channel whitelist. Rust owns packet
-  validation, profile/time commands, estimation and atomic confirmation. A
+  extension; the core glance keeps sleep and total energy expenditure. The optional AFU-WL Scale extension
+  owns the foreground Bluetooth protocol, measurement page and settings.
+  Android owns generic BLE permission and transport; the host owns evidence
+  validation, profile snapshots, estimation and atomic confirmation. A
   completed draft stays local and can be reopened without reconnecting.
   Opening measurement otherwise attempts the remembered scale once in the
   foreground; closing/backgrounding stops it. Dynamic weight updates live but
@@ -627,9 +626,9 @@ The full target is:
   fat/fat-free/muscle/water masses from the same measurement; estimates keep
   their model provenance and do not claim numerical parity with vendor scores.
   The owner can choose Segal (the legacy default), experimental Wu 2015, or
-  experimental Sun 2003 in Body profile for future sessions. The measurement
-  sheet can also recalculate its unsaved draft from the same original grams,
-  ADCs and captured profile, without reconnecting or changing that preference.
+  experimental Sun 2003 in the extension for future sessions. The measurement
+  page can also recalculate its unsaved draft from the same original grams,
+  resistance and captured profile, without reconnecting or changing that preference.
   A changed draft rotates its confirmation token atomically and resets any
   replacement confirmation. Models outside their supported input range return
   weight only, with an explicit explanation and model-switch recovery; they

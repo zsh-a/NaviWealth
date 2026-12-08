@@ -1,13 +1,15 @@
 import { expect, open, test } from "nsh/test";
-import type { App, HostMessage, HostOptions, OpenOptions } from "nsh/test";
-import type { AlgorithmId, Preview, ScaleUpdate } from "../tsx/scale-types";
+import type { App, Dialog, HostMessage, HostOptions, OpenOptions } from "nsh/test";
+import type {
+  MeasurementAlgorithmId as AlgorithmId,
+  MeasurementPreview as Preview,
+} from "naviwealth-sdk/measurements";
 
 // Independently attributed captures from Mzdyl/ant-afu-welland-scale's
-// test_protocol_and_bodycomp.py. They exercise the actual Rust decoder.
+// test_protocol_and_bodycomp.py. They exercise the signed extension packet decoder and host estimators.
 const STABLE = "rCmAaOLCAgAFQAAAAAAAAAAp1RE=";
 const IMPEDANCE = "rCkCAAIFAdgBgGjiwgAAAAAp1g4=";
 const PROFILE = { height_cm: 170, age_years: 23, sex: "male" as const };
-const REMEMBERED_SCALE_KEY = "scale.remembered-device.v1";
 const DEVICE = {
   address: "12:34:56:78:9A:BC",
   name: "AFU-WL-TZ-A1",
@@ -19,6 +21,7 @@ const DEVICE = {
   serviceData: {},
 };
 const handlers = {
+  "ble.bind": { bound: true },
   "ble.status": { available: true, enabled: true },
   "ble.scan.start": { started: true },
   "ble.scan.stop": { stopped: true },
@@ -50,6 +53,22 @@ function decodeBase64(value: string): number[] {
   }
   return bytes;
 }
+// NW_PREVIEW=afu-wl-scale installs the actual signed Store module before navigation.
+async function openScalePage(app: App) {
+  await app.waitFor("id:extension-action-scale");
+  await reveal(app, "id:extension-action-scale", 500);
+  await app.press("id:extension-action-scale");
+  await app.waitFor("id:scale-panel");
+}
+function hardwareCalls(app: App) {
+  return app.host.calls().filter((call) => call.name !== "ble.bind");
+}
+function acceptMeasurement(dialog: Dialog) {
+  if (dialog.title !== "Confirm measurement") return null;
+  return dialog.buttons.includes("Replace measurement")
+    ? "Replace measurement"
+    : "Save measurement";
+}
 async function start(
   profile = true,
   withHost = true,
@@ -77,18 +96,14 @@ async function start(
       params: { testMode: true },
       handlers: withHost
         ? { ...handlers, "ble.status": status, ...overrides }
-        : { "ble.status": { available: false, enabled: false } },
+        : { "ble.bind": { bound: true }, "ble.status": { available: false, enabled: false } },
     },
   });
+  app.onDialog(acceptMeasurement);
   // The navigation shell mounts before the Today provider has linked.
   await app.waitFor("label:Settings");
   if (!openScale) return app;
-  await app.press("label:Settings");
-  await app.waitFor("Connections");
-  await app.scroll("Smart scale", 250);
-  await app.press("text:Smart scale");
-  await app.press("Connect scale");
-  await app.waitFor("id:scale-panel");
+  await openScalePage(app);
   return app;
 }
 async function connect(app: App, waitForAcknowledgement = true): Promise<string> {
@@ -133,7 +148,7 @@ async function connect(app: App, waitForAcknowledgement = true): Promise<string>
   expect(command[0]).toBe(0xac);
   expect(command[1]).toBe(0x27);
   expect(command[2]).toBe(0x08);
-  // The native bridge uses the host's time zone (UTC on CI, UTC+8 locally).
+  // The extension uses the local time zone (UTC on CI, UTC+8 locally).
   const offsetQuarters = command[7] > 127 ? command[7] - 256 : command[7];
   expect(offsetQuarters >= -48 && offsetQuarters <= 56).toBe(true);
   expect(command.slice(8, 18)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -155,15 +170,25 @@ async function connect(app: App, waitForAcknowledgement = true): Promise<string>
   return connected.sessionId as string;
 }
 async function packet(app: App, sessionId: string, dataBase64: string): Promise<void> {
-  await app.host.send("ble.notification", { sessionId, dataBase64 });
+  await app.host.send("ble.notification", {
+    sessionId,
+    dataBase64,
+    serviceUuid: "0000ffb0-0000-1000-8000-00805f9b34fb",
+    characteristicUuid: "0000ffb2-0000-1000-8000-00805f9b34fb",
+  });
 }
 async function home(app: App): Promise<void> {
-  await app.press("id:scale-panel >> label:Close >> nth=0");
+  await app.back();
   await app.waitFor("id:scale-panel", { state: "gone" });
-  await app.press("label:Back");
-  await app.waitFor("Connections");
-  await app.press("label:Back");
+
   await app.waitFor("label:Personal Agent");
+}
+
+async function confirmHost(app: App, replace = false) {
+  await app.waitUntil(() => app.dialogs().at(-1)?.title === "Confirm measurement");
+  const dialog = app.dialogs().at(-1)!;
+  expect(dialog.buttons).toContain(replace ? "Replace measurement" : "Save measurement");
+  expect(dialog.message).toContain(DEVICE.name);
 }
 
 async function chooseAlgorithm(app: App, name: string): Promise<void> {
@@ -184,6 +209,7 @@ function algorithmPreference(app: App): string {
 // profile page fits the test viewport in the Instrument layout, so it can
 // have nothing to scroll; the harness' scroll fails hard in that case.
 async function reveal(app: App, selector: string, distance: number) {
+  if (!app.layout(selector)?.clipped) return;
   try {
     await app.scroll(selector, distance);
   } catch (error) {
@@ -208,7 +234,8 @@ function deferred<T>() {
 // below still exercise the real decoder, estimators and confirmed writes.
 function raceBridge() {
   let current: Preview | null = null;
-  const feeds: ReturnType<typeof deferred<ScaleUpdate>>[] = [];
+  const feeds: ReturnType<typeof deferred<Preview | null>>[] = [];
+  const measurementId = "race-measurement";
   const pending: ReturnType<typeof deferred<Preview | null>>[] = [];
   const estimate = deferred<Preview>();
   const confirmed: string[] = [];
@@ -220,6 +247,7 @@ function raceBridge() {
     grams = 58050,
   ): Preview {
     return {
+      source: { extension: "afu-wl-scale", version: "1.0.2" },
       session_id: sessionId,
       token,
       day: "2026-11-19",
@@ -239,9 +267,9 @@ function raceBridge() {
         metrics: null,
         profile: PROFILE,
         algorithm_version: {
-          segal: "afu_wl_scale27_bia_v1",
-          wu2015: "afu_wl_scale27_wu2015_ffm_v1",
-          sun2003: "afu_wl_scale27_sun2003_ffm_tbw_v1",
+          segal: "segal_bia_v1",
+          wu2015: "wu2015_ffm_v1",
+          sun2003: "sun2003_ffm_tbw_v1",
         }[id],
       },
       summary: {
@@ -255,33 +283,67 @@ function raceBridge() {
   }
   const modules: OpenOptions["modules"] = {
     "naviwealth/native": {
-      "Scale.feed": () => {
-        const response = deferred<ScaleUpdate>();
-        feeds.push(response);
-        return response.promise;
-      },
-      "Scale.pending": () => {
-        if (!current) return null;
-        const response = deferred<Preview | null>();
-        pending.push(response);
-        return response.promise;
-      },
-      "Scale.reestimate": (sessionId: string, token: string, id: AlgorithmId) => {
-        expect(current?.token).toBe(token);
-        current = draft(sessionId, "estimate-token", id);
-        estimating = true;
-        return estimate.promise;
-      },
-      "Scale.confirm": (sessionId: string, token: string) => {
-        expect(current?.session_id).toBe(sessionId);
-        expect(current?.token).toBe(token);
-        confirmed.push(token);
-        return null;
+      "Measurements.open": () => "race-lease",
+      "Measurements.close": () => null,
+      "Measurements.request": (
+        _lease: string,
+        request: {
+          type: string;
+          session_id?: string;
+          token?: string;
+          id?: AlgorithmId;
+        },
+      ) => {
+        switch (request.type) {
+          case "algorithms":
+            return {
+              selected: "segal",
+              options: ["segal", "wu2015", "sun2003"].map(
+                (id) => draft(measurementId, "", id as AlgorithmId).algorithm,
+              ),
+            };
+          case "profile":
+            return PROFILE;
+          case "begin":
+            return { session_id: measurementId, profile: PROFILE };
+          case "publish": {
+            expect(request.session_id).toBe(measurementId);
+            const response = deferred<Preview | null>();
+            feeds.push(response);
+            return response.promise;
+          }
+          case "pending": {
+            if (!current) return null;
+            const response = deferred<Preview | null>();
+            pending.push(response);
+            return response.promise;
+          }
+          case "reestimate": {
+            expect(request.session_id).toBe(measurementId);
+            expect(current?.token).toBe(request.token);
+            current = draft(measurementId, "estimate-token", request.id);
+            estimating = true;
+            return estimate.promise;
+          }
+          case "confirm": {
+            expect(current?.session_id).toBe(request.session_id);
+            expect(current?.token).toBe(request.token);
+            if (request.token) confirmed.push(request.token);
+            return null;
+          }
+          case "pause":
+          case "cancel":
+          case "invalidate":
+            return null;
+          default:
+            throw new Error(`Unexpected measurement operation ${request.type}`);
+        }
       },
     },
   };
   return {
     modules,
+    measurementId,
     feeds,
     pending,
     estimate,
@@ -301,9 +363,9 @@ async function startRace() {
   const sessionId = await connect(app);
   const delivery = packet(app, sessionId, STABLE);
   await waitForNative(app, () => bridge.feeds.length === 1);
-  const original = bridge.draft(sessionId, "original-token");
+  const original = bridge.draft(bridge.measurementId, "original-token");
   bridge.publish(original);
-  bridge.feeds[0].resolve({ preview: original, reading: null });
+  bridge.feeds[0].resolve(original);
   await delivery;
   await app.waitFor("Save weight only");
   return { app, bridge, sessionId };
@@ -311,11 +373,11 @@ async function startRace() {
 
 async function beginRaceEstimate(app: App, bridge: ReturnType<typeof raceBridge>) {
   await app.press("id:scale-algorithms >> label:Choose estimation algorithm");
-  await app.scroll("label:Choose estimation algorithm: Sun 2003", 300);
+  await reveal(app, "label:Choose estimation algorithm: Sun 2003", 300);
   const selection = app.press("label:Choose estimation algorithm: Sun 2003");
   void selection.catch(() => {});
   await waitForNative(app, bridge.estimating);
-  expect(app.enabled("Save weight only")).toBe(false);
+  expect(app.shows("Save weight only") && app.enabled("Save weight only")).toBe(false);
   return { selection };
 }
 
@@ -367,21 +429,21 @@ test("scale mixed: background during an in-flight feed recovers its newer token 
   const { app, bridge, sessionId } = await startRace();
   const delivery = packet(app, sessionId, IMPEDANCE);
   await waitForNative(app, () => bridge.feeds.length === 2);
-  const newer = bridge.draft(sessionId, "newer-feed-token", "segal", 61000);
+  const newer = bridge.draft(bridge.measurementId, "newer-feed-token", "segal", 61000);
   bridge.publish(newer);
-  expect(app.enabled("Save weight only")).toBe(false);
+  expect(app.shows("Save weight only") && app.enabled("Save weight only")).toBe(false);
   const transitions = [
     await dispatchLifecycle(app, "background"),
     await dispatchLifecycle(app, "active"),
   ];
-  bridge.feeds[1].resolve({ preview: newer, reading: null });
+  bridge.feeds[1].resolve(newer);
   await waitForNative(app, () => bridge.pending.length === 1);
-  expect(app.enabled("Save weight only")).toBe(false);
+  expect(app.shows("Save weight only") && app.enabled("Save weight only")).toBe(false);
   bridge.pending[0].resolve(newer);
   await delivery;
   await Promise.all(transitions.map((item) => item.transition));
   await app.waitFor("label:Weight 61.00 kg");
-  await app.waitUntil(() => app.enabled("Save weight only"));
+  await app.waitUntil(() => app.shows("Save weight only") && app.enabled("Save weight only"));
   await app.press("Save weight only");
   await app.waitFor("Measurement saved");
   expect(bridge.confirmed).toEqual(["newer-feed-token"]);
@@ -389,23 +451,23 @@ test("scale mixed: background during an in-flight feed recovers its newer token 
 
 test("scale mixed: notifications arriving during an in-flight feed are retained and drained", async () => {
   const { app, bridge, sessionId } = await startRace();
-  const first = packet(app, sessionId, STABLE);
+  const first = packet(app, sessionId, "rCmAaO5IAgAFQAAAAAAAAAAp1QM=");
   await waitForNative(app, () => bridge.feeds.length === 2);
-  const second = packet(app, sessionId, IMPEDANCE);
+  const second = packet(app, sessionId, "rCkCAAIFAdgBgGjuSAAAAAAp1gA=");
   // The host acknowledgement proves the notification reached the app while
   // the first feed is held, rather than racing its delivery with the release.
   await second;
   expect(bridge.feeds.length).toBe(2);
-  expect(app.enabled("Save weight only")).toBe(false);
-  bridge.feeds[1].resolve({ preview: bridge.current(), reading: null });
+  expect(app.shows("Save weight only") && app.enabled("Save weight only")).toBe(false);
+  bridge.feeds[1].resolve(bridge.current());
   await waitForNative(app, () => bridge.feeds.length === 3);
-  const newer = bridge.draft(sessionId, "queued-feed-token", "segal", 61000);
+  const newer = bridge.draft(bridge.measurementId, "queued-feed-token", "segal", 61000);
   bridge.publish(newer);
-  bridge.feeds[2].resolve({ preview: newer, reading: null });
+  bridge.feeds[2].resolve(newer);
   await first;
   await second;
   await app.waitFor("label:Weight 61.00 kg");
-  await waitForNative(app, () => app.enabled("Save weight only"));
+  await waitForNative(app, () => app.shows("Save weight only") && app.enabled("Save weight only"));
   await app.press("Save weight only");
   await app.waitFor("Measurement saved");
   expect(bridge.confirmed).toEqual(["queued-feed-token"]);
@@ -421,7 +483,7 @@ test("scale mixed: repeatedly invalidated recovery safely clears an unverified p
   bridge.estimate.resolve(bridge.current());
   for (let request = 0; request < 4; request++) {
     await waitForNative(app, () => bridge.pending.length === request + 1);
-    expect(app.enabled("Save weight only")).toBe(false);
+    expect(app.shows("Save weight only") && app.enabled("Save weight only")).toBe(false);
     transitions.push(
       await dispatchLifecycle(app, "background"),
       await dispatchLifecycle(app, "active"),
@@ -458,11 +520,12 @@ test("scale mixed: three Rust models recompute one live draft without reconnecti
   expect(algorithmPreference(app)).toBe("segal");
   if (app.shows("Hide estimation algorithms")) await app.press("Hide estimation algorithms");
   expect(app.shows("id:scale-algorithms >> text:Sun 2003")).toBe(true);
-  await app.scroll("Measurement details", 300);
+  await reveal(app, "Measurement details", 300);
   await app.press("Measurement details");
   await app.waitFor("text:Sun 2003 · sun2003_table5_male_ffm_tbw");
   await app.waitFor("text:170 cm · 23 years");
   await app.press("Confirm and save");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
   await home(app);
   await app.waitFor("text:58.1 kg");
@@ -489,7 +552,7 @@ test("scale mixed: pre-connection selection persists as the default and survives
   expect(app.accessibility("label:Choose estimation algorithm: Wu 2015")?.pressed).toBe("true");
   await chooseAlgorithm(app, "Wu 2015");
   expect(app.shows("id:scale-algorithm-options")).toBe(false);
-  expect(app.host.calls()).toEqual([]);
+  expect(hardwareCalls(app)).toEqual([]);
   const preferences = app.storage();
   const relaunched = await start(true, true, undefined, {}, false, preferences);
   await relaunched.waitFor("id:scale-algorithms >> text:Wu 2015");
@@ -498,10 +561,11 @@ test("scale mixed: pre-connection selection persists as the default and survives
   await packet(relaunched, sessionId, IMPEDANCE);
   await relaunched.waitFor("label:Estimated body fat 10.6%");
   await relaunched.press("Confirm and save");
+  await confirmHost(relaunched, false);
   await relaunched.waitFor("Measurement saved");
 }, 30000);
 
-test("scale mixed: retained draft keeps its chosen algorithm and frozen profile after native settings change", async () => {
+test("scale mixed: retained draft keeps its chosen algorithm and frozen profile after body profile change", async () => {
   const app = await start();
   const sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
@@ -514,26 +578,24 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
   await app.waitFor("label:Height");
   await app.clear("label:Height");
   await app.type("label:Height", "180");
-  await reveal(app, "Estimation algorithm", 1000);
-  await app.press("label:Estimation algorithm, Sun 2003");
-  expect(algorithmPreference(app)).toBe("sun2003");
+  expect(JSON.parse(app.storage()["settings.v1"]).height_cm).toBe(180);
+  expect(algorithmPreference(app)).toBe("segal");
   await app.press("label:Back");
-  await app.waitFor("Connections");
-  await app.scroll("Smart scale", 250);
-  await app.press("text:Smart scale");
-  await app.press("Connect scale");
+  await app.press("label:Back");
+  await openScalePage(app);
   await app.waitFor("id:scale-algorithms >> text:Wu 2015");
   await app.waitFor("label:Estimated body fat 10.6%");
-  await app.scroll("Measurement details", 300);
+  await reveal(app, "Measurement details", 300);
   await app.press("Measurement details");
   await app.waitFor("text:170 cm · 23 years");
   expect(calls(app, "ble.connect").length).toBe(1);
-  await app.scroll("Hide measurement details", -2000);
+  await reveal(app, "Hide measurement details", -2000);
   await chooseAlgorithm(app, "Sun 2003");
   await app.waitFor("label:Estimated body fat 12.0%");
   await app.waitFor("text:170 cm · 23 years");
   expect(calls(app, "ble.write").length).toBe(2);
   await app.press("Confirm and save");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
 }, 30000);
 
@@ -561,6 +623,7 @@ test("scale mixed: unsupported model is recoverable and never claims missing imp
   expect(calls(app, "ble.connect").length).toBe(1);
   expect(calls(app, "ble.write").length).toBe(2);
   await app.press("Save weight only");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
   await home(app);
   await app.waitFor("text:58.1 kg");
@@ -572,13 +635,10 @@ test("scale mixed: changing the model resets replacement confirmation for the ne
   await packet(app, sessionId, STABLE);
   await packet(app, sessionId, IMPEDANCE);
   await app.press("Confirm and save");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
   await home(app);
-  await app.press("label:Settings");
-  await app.waitFor("Connections");
-  await app.scroll("Smart scale", 250);
-  await app.press("text:Smart scale");
-  await app.press("Connect scale");
+  await openScalePage(app);
   sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
   await packet(app, sessionId, IMPEDANCE);
@@ -592,10 +652,11 @@ test("scale mixed: changing the model resets replacement confirmation for the ne
   await packet(app, sessionId, IMPEDANCE);
   expect(app.shows("Replace and save")).toBe(true);
   await app.press("Replace and save");
+  await confirmHost(app, true);
   await app.waitFor("Measurement saved");
 }, 30000);
 
-test("scale mixed: native Rust settings open TSX, Rust-generated command and confirmed measurement update Today", async () => {
+test("scale mixed: signed scale page sends protocol initialization and confirmed measurement updates Today", async () => {
   const app = await start();
   const sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
@@ -611,7 +672,7 @@ test("scale mixed: native Rust settings open TSX, Rust-generated command and con
   expect(app.shows("id:scale-water >> text:35.82 kg")).toBe(true);
   expect(app.shows("id:scale-stages")).toBe(false);
   expect(app.shows("id:scale-evidence")).toBe(false);
-  await app.scroll("Measurement details", 300);
+  await reveal(app, "Measurement details", 300);
   await app.press("Measurement details");
   await app.waitFor("text:Segal BIA");
   await app.waitFor("text:170 cm · 23 years");
@@ -621,6 +682,7 @@ test("scale mixed: native Rust settings open TSX, Rust-generated command and con
   expect(app.count("id:scale-preview")).toBe(1);
   expect(calls(app, "ble.write").length).toBe(2);
   await app.press("id:scale-actions >> label:Confirm and save");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
   expect(app.count("id:scale-panel >> label:Close")).toBe(1);
   // Native callbacks queued after confirmation cannot recreate a saved draft.
@@ -641,9 +703,7 @@ test("scale mixed: cancelling a reviewed measurement writes no weight and ignore
   await app.waitFor("Confirm and save");
   await app.press("Discard measurement");
   await app.waitFor("id:scale-panel", { state: "gone" });
-  await app.press("label:Back");
-  await app.waitFor("Connections");
-  await app.press("label:Back");
+
   await packet(app, sessionId, IMPEDANCE);
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
@@ -659,13 +719,12 @@ test("scale mixed: missing body profile opens the dedicated editor before any ha
   const app = await start(false);
   await app.waitFor("Open body profile");
   expect(app.shows("Find scale")).toBe(false);
-  expect(app.host.calls().length).toBe(0);
+  expect(hardwareCalls(app).length).toBe(0);
   await app.press("Open body profile");
-  await app.waitFor("id:scale-panel", { state: "gone" });
   await app.waitFor("label:Height");
   await app.waitFor("label:Birth date");
   await app.press("label:Back");
-  await app.waitFor("text:Measurement details");
+  await app.waitFor("Open body profile");
   expect(app.shows("label:Height")).toBe(false);
 }, 30000);
 
@@ -686,8 +745,7 @@ test("scale mixed: a matching device name without verified manufacturer metadata
   await app.waitUntil(() => calls(app, "ble.scan.start").length === 1);
   const sessionId = data(calls(app, "ble.scan.start")[0]).sessionId;
   await app.host.send("ble.device", { ...DEVICE, manufacturerData: {}, sessionId });
-  await app.press("label:Connect AFU-WL-TZ-A1");
-  await app.waitFor("Try again");
+  expect(app.shows("label:Connect AFU-WL-TZ-A1")).toBe(false);
   expect(calls(app, "ble.connect").length).toBe(0);
   expect(calls(app, "ble.write").length).toBe(0);
   await home(app);
@@ -721,17 +779,36 @@ test("scale mixed: closing keeps a local draft and reopening does not reconnect"
   await home(app);
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
-  await app.press("label:Settings");
-  await app.waitFor("Connections");
-  await app.scroll("Smart scale", 250);
-  await app.press("text:Smart scale");
-  await app.press("Connect scale");
+  await openScalePage(app);
   await app.waitFor("A previous measurement is kept on this device. Review it before saving.");
   expect(calls(app, "ble.connect").length).toBe(1);
   await app.press("Confirm and save");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
   await home(app);
   await app.waitFor("text:58.1 kg");
+}, 30000);
+
+test("scale mixed: declining the host confirmation keeps the measured draft and writes nothing", async () => {
+  const app = await start();
+  const sessionId = await connect(app);
+  await packet(app, sessionId, STABLE);
+  await packet(app, sessionId, IMPEDANCE);
+  await app.waitFor("Confirm and save");
+  app.onDialog((dialog) => (dialog.title === "Confirm measurement" ? "Cancel" : null));
+  await app.press("Confirm and save");
+  await confirmHost(app);
+  await app.waitFor("Confirm and save");
+  app.onDialog(acceptMeasurement);
+  expect(app.shows("Measurement saved")).toBe(false);
+  expect(app.shows("label:Weight 58.05 kg")).toBe(true);
+  await home(app);
+  await app.waitFor("text:尚未记录体重。");
+  await openScalePage(app);
+  await app.waitFor("A previous measurement is kept on this device. Review it before saving.");
+  await app.press("Confirm and save");
+  await confirmHost(app);
+  await app.waitFor("Measurement saved");
 }, 30000);
 
 test("scale mixed: replacing a same-day measurement requires a second explicit confirmation", async () => {
@@ -740,14 +817,11 @@ test("scale mixed: replacing a same-day measurement requires a second explicit c
   await packet(app, sessionId, STABLE);
   await packet(app, sessionId, IMPEDANCE);
   await app.press("Confirm and save");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
   await home(app);
   await app.waitFor("text:58.1 kg");
-  await app.press("label:Settings");
-  await app.waitFor("Connections");
-  await app.scroll("Smart scale", 250);
-  await app.press("text:Smart scale");
-  await app.press("Connect scale");
+  await openScalePage(app);
   await app.waitFor("Connected. Step onto the scale and stand still.");
   sessionId = await connect(app);
   // Same captured wire shape, original grams changed to 61000, checksum renewed.
@@ -763,6 +837,7 @@ test("scale mixed: replacing a same-day measurement requires a second explicit c
   expect(app.shows("Replace and save")).toBe(true);
   expect(app.shows("Confirm and save")).toBe(false);
   await app.press("Replace and save");
+  await confirmHost(app, true);
   await app.waitFor("Measurement saved");
   await home(app);
   await app.waitFor("text:61.0 kg");
@@ -780,7 +855,7 @@ test("scale mixed: first-use Android permission gate reaches native scan authori
   expect(app.texts().join(" ")).toContain("Looking for your scale");
   expect(app.shows("Try again")).toBe(false);
   await home(app);
-  expect(calls(app, "ble.scan.stop").length).toBe(1);
+  expect(calls(app, "ble.disconnect").length).toBe(1);
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
 }, 30000);
@@ -804,9 +879,7 @@ test("scale mixed: dynamic weight invalidates the old preview until a new stable
   await app.waitFor("Confirm and save");
   await app.press("Discard measurement");
   await app.waitFor("id:scale-panel", { state: "gone" });
-  await app.press("label:Back");
-  await app.waitFor("Connections");
-  await app.press("label:Back");
+
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
 }, 30000);
@@ -838,7 +911,7 @@ test("scale mixed: moving readings update live without offering to save", async 
   await app.waitFor("label:Weight 58.05 kg");
   expect(app.shows("id:scale-live-reading")).toBe(false);
   await packet(app, sessionId, IMPEDANCE);
-  await app.scroll("Measurement details", 300);
+  await reveal(app, "Measurement details", 300);
   await app.press("Measurement details");
   await app.waitFor("Estimated fat-free mass");
   expect(app.texts().join(" ")).toContain("51.20 kg");
@@ -859,6 +932,7 @@ test("scale mixed: a slow composition reading stays unfinished without restartin
   expect(app.shows("Your measurement is ready")).toBe(false);
   expect(calls(app, "ble.disconnect").length).toBe(0);
   await app.press("Save weight only");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
 }, 30000);
 
@@ -875,6 +949,7 @@ test("scale mixed: late composition completes and zero impedance cannot erase it
   expect(app.shows("Confirm and save")).toBe(true);
   expect(app.texts().join(" ")).toContain("Estimated body fat");
   await app.press("Confirm and save");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
 }, 30000);
 
@@ -884,11 +959,7 @@ test("scale mixed: an unfinished draft offers a fresh session and rejects old no
   await packet(app, sessionId, STABLE);
   await app.waitFor("Reading body composition…");
   await home(app);
-  await app.press("label:Settings");
-  await app.waitFor("Connections");
-  await app.scroll("Smart scale", 250);
-  await app.press("text:Smart scale");
-  await app.press("Connect scale");
+  await openScalePage(app);
   await app.waitFor("Body composition is unfinished");
   expect(app.shows("Your measurement is ready")).toBe(false);
   expect(calls(app, "ble.connect").length).toBe(1);
@@ -914,6 +985,7 @@ test("scale mixed: disconnection with only weight is unfinished and still permit
   expect(app.shows("Your measurement is ready")).toBe(false);
   expect(app.shows("Reading body composition…")).toBe(false);
   await app.press("Save weight only");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
 }, 30000);
 
@@ -933,6 +1005,7 @@ test("scale mixed: background disconnect keeps a completed review and ignores la
   expect(app.shows("label:Weight 58.05 kg")).toBe(true);
   expect(calls(app, "ble.connect").length).toBe(1);
   await app.press("Confirm and save");
+  await confirmHost(app, false);
   await app.waitFor("Measurement saved");
   await home(app);
   await app.waitFor("text:58.1 kg");
@@ -949,13 +1022,13 @@ test("scale mixed: transient inactive permission UI does not cancel scanning", a
   const scanId = data(calls(app, "ble.scan.start")[0]).sessionId;
   // Android's permission dialog temporarily makes the app inactive, not background.
   await app.setLifecycle("inactive");
-  expect(calls(app, "ble.scan.stop").length).toBe(0);
+  expect(calls(app, "ble.disconnect").length).toBe(0);
   await app.setLifecycle("active");
   await app.host.send("ble.device", { ...DEVICE, sessionId: scanId });
   await app.waitFor("label:Connect AFU-WL-TZ-A1");
   expect(calls(app, "ble.scan.start").length).toBe(1);
   await home(app);
-  expect(calls(app, "ble.scan.stop").length).toBe(1);
+  expect(calls(app, "ble.disconnect").length).toBe(1);
 }, 30000);
 
 test("scale mixed: oversized malformed evidence removes the retained Rust preview", async () => {
@@ -971,11 +1044,7 @@ test("scale mixed: oversized malformed evidence removes the retained Rust previe
   await home(app);
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
-  await app.press("label:Settings");
-  await app.waitFor("Connections");
-  await app.scroll("Smart scale", 250);
-  await app.press("text:Smart scale");
-  await app.press("Connect scale");
+  await openScalePage(app);
   await app.waitFor("Connected. Step onto the scale and stand still.");
   expect(app.shows("id:scale-preview")).toBe(false);
   expect(app.shows("Confirm and save")).toBe(false);
@@ -1009,14 +1078,11 @@ test("scale mixed: notifications during profile initialization are replayed only
   expect(app.shows("id:scale-preview")).toBe(false);
   expect(app.shows("Confirm and save")).toBe(false);
   expect(app.shows("Save weight only")).toBe(false);
-  expect(app.storage()[REMEMBERED_SCALE_KEY]).toBe(undefined);
   acknowledge({ written: true });
   await app.waitFor("Confirm and save");
   await app.press("Discard measurement");
   await app.waitFor("id:scale-panel", { state: "gone" });
-  await app.press("label:Back");
-  await app.waitFor("Connections");
-  await app.press("label:Back");
+
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
 }, 30000);
@@ -1050,15 +1116,10 @@ test("scale mixed: rejected profile after clock sync discards buffered readings 
   await packet(app, sessionId, IMPEDANCE);
   expect(app.shows("Confirm and save")).toBe(false);
   expect(app.shows("id:scale-preview")).toBe(false);
-  expect(app.storage()[REMEMBERED_SCALE_KEY]).toBe(undefined);
   await home(app);
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
-  await app.press("label:Settings");
-  await app.waitFor("Connections");
-  await app.scroll("Smart scale", 250);
-  await app.press("text:Smart scale");
-  await app.press("Connect scale");
+  await openScalePage(app);
   await app.waitFor("Find scale");
   expect(app.shows("id:scale-preview")).toBe(false);
   expect(app.shows("Confirm and save")).toBe(false);
@@ -1080,40 +1141,18 @@ test("scale mixed: failed clock synchronization never sends the profile or remem
   await app.press("label:Connect AFU-WL-TZ-A1");
   await app.waitFor("Try again");
   expect(calls(app, "ble.write").length).toBe(1);
-  expect(app.storage()[REMEMBERED_SCALE_KEY]).toBe(undefined);
   expect(app.shows("Confirm and save")).toBe(false);
 }, 30000);
 
-test("scale mixed: opening measurement reconnects the saved scale without scanning", async () => {
+test("scale mixed: reopening remembers a successfully initialized scale without scanning", async () => {
   const app = await start();
   const previousSession = await connect(app);
-  await app.waitUntil(() => !!app.storage()[REMEMBERED_SCALE_KEY]);
-  const encoded = app.storage()[REMEMBERED_SCALE_KEY];
-  expect(JSON.parse(encoded)).toEqual({
-    device: { id: DEVICE.address, name: DEVICE.name },
-    identity: { device_type: 0x27, protocol_ver: 2 },
-  });
-  const relaunched = await start(
-    true,
-    true,
-    undefined,
-    {},
-    false,
-    {
-      [REMEMBERED_SCALE_KEY]: encoded,
-    },
-    false,
-  );
-  expect(relaunched.host.calls()).toEqual([]);
-  await relaunched.press("label:Settings");
-  await relaunched.waitFor("Connections");
-  await relaunched.scroll("Smart scale", 250);
-  await relaunched.press("text:Smart scale");
-  await relaunched.press("Connect scale");
-  await relaunched.waitFor("Connected. Step onto the scale and stand still.");
-  expect(calls(relaunched, "ble.connect").length).toBe(1);
-  expect(await connect(relaunched)).not.toBe(previousSession);
-  expect(calls(relaunched, "ble.scan.start")).toEqual([]);
+  await home(app);
+  await openScalePage(app);
+  await app.waitFor("Connected. Step onto the scale and stand still.");
+  expect(calls(app, "ble.connect").length).toBe(2);
+  expect(await connect(app)).not.toBe(previousSession);
+  expect(calls(app, "ble.scan.start").length).toBe(1);
 }, 30000);
 
 test("scale mixed: no notification times out and permits direct retry without rescanning", async () => {
@@ -1128,7 +1167,7 @@ test("scale mixed: no notification times out and permits direct retry without re
   );
   await packet(app, sessionId, STABLE);
   expect(app.shows("id:scale-preview")).toBe(false);
-  expect(calls(app, "ble.disconnect").map(data)).toEqual([{ sessionId }]);
+  expect(calls(app, "ble.disconnect").map((call) => data(call).sessionId)).toEqual([sessionId]);
 
   expect(await connect(app)).not.toBe(sessionId);
   expect(calls(app, "ble.scan.start").length).toBe(1);

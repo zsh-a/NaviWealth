@@ -334,7 +334,7 @@ fn longest_weight_never_squeezes_health_summary_at_narrow_width_or_large_text() 
 fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Result<(), String> {
     use navi_health::{
         bodycomp::Sex,
-        scale::{Session, UserProfile},
+        measurement::{Measurement, UserProfile},
     };
     let dir = tempfile::tempdir().unwrap();
     // The current profile is different from the one used by this measurement.
@@ -344,25 +344,17 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     )];
     let (app, _) = start_in(Some(dir.path()), settings.clone(), None);
     drop(app);
-    let mut protocol = Session::new(UserProfile {
-        height_cm: 170,
-        age_years: 23,
-        sex: Sex::Male,
-    })
+    let measurement = Measurement::from_evidence(
+        58_050,
+        Some(517.0),
+        &UserProfile {
+            height_cm: 170,
+            age_years: 23,
+            sex: Sex::Male,
+        },
+        navi_health::bodycomp::Algorithm::Segal,
+    )
     .unwrap();
-    let decode = |hex: &str| {
-        (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect::<Vec<_>>()
-    };
-    protocol
-        .feed(&decode("AC298068E2C2020005400000000000000029D511"))
-        .unwrap();
-    let measurement = protocol
-        .feed(&decode("AC290200020501D8018068E2C20000000029D60E"))
-        .unwrap()
-        .unwrap();
     assert!(measurement.valid());
     let expected = measurement.summary();
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

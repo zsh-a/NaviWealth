@@ -271,14 +271,6 @@ function Body(props: TodayActions) {
             leading={<DesignIcon icon="scale" size={16} tone="muted" />}
             run={() => props.action("log-weight")}
           />
-          {props.summary.scale_available && (
-            <Action
-              label="打开体脂秤"
-              id="scale"
-              variant="ghost"
-              run={() => props.action("scale")}
-            />
-          )}
         </Row>
       </View>
     );

@@ -124,7 +124,7 @@ for later file import, export **Package only (.nshpkg)** and **Public
 verification key (.pub)** from its detail page. The separate readable
 `.nshpkg-data.json` export is not an installer or a restore bundle.
 
-The six core packages and six optional Store packages use exactly the same
+The six core packages and seven optional Store packages use exactly the same
 builder and loader as owner-installed packages. Core packages receive their
 explicit default read grants; Store packages require owner review. Native recovery remains
 available when a selected provider is unavailable. The package manager
@@ -1011,6 +1011,30 @@ health query; historical record labels remain stable. Garmin Health is the
 working service example: see [service.ts](garmin-health/src/service.ts) and
 [protocol.ts](garmin-health/src/protocol.ts).
 
+### Bluetooth measurements
+
+Declare `ble.profiles` with named exact GATT service, write and notification
+UUIDs (and optional advertisement name prefixes). Grant `use-ble` independently
+of `write-measurement-drafts`. The former enables foreground hardware transport;
+the latter enables a reviewed measurement draft. Neither is granted silently.
+
+Use `createBleSession` from `naviwealth-sdk/ble` for the active page's scoped
+scan, connect, notification, write and close operations. Do not call Android
+Host Channel methods directly. Device recognition, packet interpretation,
+initialization and measurement sequencing are package-specific.
+
+Use `naviwealth-sdk/measurements` for the source-bound measurement workflow.
+Submit stable weight in integer grams and optional impedance in ohms; the host
+validates evidence, freezes the profile, computes the selected model, and
+persists the review. Render the returned draft and its exact token in the
+owner's review; the host presents final confirmation and only it writes the canonical
+records. A changed reading or model invalidates prior confirmation. Close the
+BLE session on page cleanup; the host also cancels it if foreground authority
+or grants are lost.
+
+The AFU-WL Scale package is the first hardware provider; it is installed
+manually from the Store and uses Today and Settings contributions.
+
 ## Local authoring and preview
 
 From the repository root:
@@ -1050,8 +1074,9 @@ installable package build.
 | `ccb-import` | Exact CCB CSV statement reader |
 | `subs` | Optional Store subscription tracker, settings, post-import account-change proposal |
 | `events` | Optional Store declarative event kinds and owner-authorized review (no executable script) |
+| `afu-wl-scale` | Optional Bluetooth body measurement workflow, settings and confirmed record drafts |
 | `garmin-health` | Optional Garmin dashboard, dated detail, trends, scoped contributions and owner-authorized sync |
-| `today-overview` | Default bundled Today provider, daily summaries, pending confirmation, device workflows and scoped timeline |
+| `today-overview` | Default bundled Today provider, daily summaries, pending confirmation and scoped timeline |
 | `records-overview` | Default bundled Records provider with date/kind/search filters, exact detail and native actions |
 | `review-overview` | Default bundled Review provider, exact period summaries and native drill-down workflows |
 

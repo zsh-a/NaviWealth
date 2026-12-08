@@ -41,7 +41,6 @@ pub(in crate::data::extensions) fn snapshot() -> TodaySummary {
         pending_names,
         review_ready: !first_use && today::review_ready(day, account_ready),
         account_ready,
-        scale_available: crate::scale::launch_action().is_some(),
         ledger_present: !finance::transactions_snapshot().is_empty(),
         spending: today::today_spending(day)
             .into_iter()
@@ -167,7 +166,6 @@ mod tests {
 
     #[component]
     fn Probe() -> impl IntoElement {
-        crate::scale::provide_launcher(true, || {});
         tasks::mark_root();
         db::open().unwrap();
         finance::load().unwrap();
@@ -179,9 +177,7 @@ mod tests {
         };
         let empty = checked();
         assert!(empty.first_use);
-        assert!(empty.scale_available);
-        // A detached native interaction callback must see exactly the same
-        // hardware capabilities as the mounted page and app task.
+        // A detached native interaction callback sees the same projection.
         assert_eq!(Owner::detached().run(snapshot), empty);
         assert_eq!(empty.pending_count, 0);
         assert!(!empty.account_ready && !empty.review_ready && !empty.ledger_present);
@@ -334,7 +330,7 @@ mod tests {
         assert!(review_reading::snapshot().is_empty());
         let status = signal("Checking root context");
         tasks::spawn_app(async move {
-            assert!(snapshot().scale_available);
+            assert_eq!(snapshot().day, clock::today().to_string());
             status.set("Today fixed summary checked");
         });
         text(move || status.get())

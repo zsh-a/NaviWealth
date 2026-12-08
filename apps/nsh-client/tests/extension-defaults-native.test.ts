@@ -125,6 +125,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       "subs",
       "events",
       "garmin-health",
+      "afu-wl-scale",
       "recorded-net-worth",
       "asset-history",
       "ccb",

@@ -28,7 +28,6 @@ const EVENTS: u32 = 1 << 14;
 const NOTES: u32 = 1 << 15;
 const READING: u32 = 1 << 16;
 const MODEL: u32 = 1 << 17;
-const SCALE: u32 = 1 << 18;
 const PRIVATE: u32 = 1 << 19;
 const WEARABLE_STATUS: u32 = 1 << 20;
 const INTEGRATION_STATUS: u32 = 1 << 21;
@@ -51,7 +50,7 @@ fn record(kind: RecordType) -> u32 {
 
 pub(super) fn sources(query: &Query) -> u32 {
     match query {
-        Query::TodaySummary {} => JOURNAL | HEALTH | DRAFTS | EVENTS | READING | MODEL | SCALE,
+        Query::TodaySummary {} => JOURNAL | HEALTH | DRAFTS | EVENTS | READING | MODEL,
         Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
         Query::ValuationRates { .. } => FINANCIAL | PRICES,
         Query::HistoricalRates { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
@@ -274,9 +273,6 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
             if let Some(facts) = facts {
                 review_reading::observe_changes();
                 facts.get();
-            }
-            if has(SCALE) {
-                crate::scale::launch_action();
             }
             if has(PRIVATE) {
                 super::installed();

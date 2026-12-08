@@ -4,6 +4,7 @@ mod account_detail;
 mod actions;
 mod agent_context;
 mod asset_history;
+mod ble;
 mod effects;
 pub mod examples;
 mod file_task;
@@ -43,6 +44,7 @@ pub use asset_history::{
     AssetHistoryBreakdownResult, AssetHistoryDetail, AssetHistoryGap, AssetHistoryPeriod,
     AssetHistoryResult, asset_history_params,
 };
+pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
 pub use effects::{AssetTool, Command, Query, QueryKind};
 #[cfg(test)]
 pub(crate) use effects::{Effect, Interaction};

@@ -1,9 +1,7 @@
-import { mount, signal, colorScheme, computed, effect, host, setColorScheme } from "nsh";
-import { Sheet } from "nsh/base";
+import { mount, signal, effect, host, setColorScheme } from "nsh";
 import { checkForUpdate, shellInfo } from "nsh/updater";
 import { App, Design, NativePages, Updates } from "naviwealth/native";
-import { ScalePanel } from "./tsx/ScalePanel";
-import { scaleNative } from "./tsx/scale-bridge";
+import { installBleTransport } from "./tsx/extensions/BleTransport";
 import {
   TabPage,
   FeaturePage,
@@ -21,6 +19,7 @@ async function connectUpdater() {
 
 function MixedApp() {
   void NativePages.setHandlerLoader(invokeHandler);
+  installBleTransport();
   // Rust's appearance action updates the native root, but NSH 0.8 keeps
   // a separate script override. Apply the same setting to both environments.
   const appearance = signal<(() => string) | null>(null);
@@ -32,16 +31,11 @@ function MixedApp() {
     }
   });
   void connectUpdater().catch((error) => console.warn("Could not connect the updater", error));
-  const open = signal(false);
-  const scaleBusy = signal(false);
-  const palette = computed(() => scaleNative.palette(colorScheme() === "dark"));
   const nav = watchNavigation();
   return (
     <>
       <App
         testMode={host.params.testMode === true}
-        scaleEnabled={true}
-        onOpenScale={() => open.set(true)}
         todayPage={<TabPage tab="today" nav={nav} />}
         recordsPage={<TabPage tab="records" nav={nav} />}
         assetsPage={<TabPage tab="assets" nav={nav} />}
@@ -57,25 +51,6 @@ function MixedApp() {
         extensionPageSeventh={<FeaturePage depth={6} nav={nav} />}
         extensionPageEighth={<FeaturePage depth={7} nav={nav} />}
       />
-      <Sheet
-        open={open()}
-        onOpenChange={(event) => {
-          if (!scaleBusy()) open.set(event.open);
-        }}
-        closeOnEscape={!scaleBusy()}
-        closeOnBackdropPress={!scaleBusy()}
-        closeOnSwipe={!scaleBusy()}
-        popupStyle={{
-          backgroundColor: palette().surface,
-          borderTopLeftRadius: palette().sheetRadius,
-          borderTopRightRadius: palette().sheetRadius,
-          borderTopWidth: 0.75,
-          borderColor: palette().line,
-        }}
-        backdropStyle={{ backgroundColor: palette().scrim }}
-      >
-        <ScalePanel close={() => open.set(false)} busy={scaleBusy} />
-      </Sheet>
     </>
   );
 }
