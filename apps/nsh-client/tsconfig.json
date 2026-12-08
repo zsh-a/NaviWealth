@@ -8,6 +8,7 @@
     "tests/*-mixed.test.ts",
     "tests/chart-native.test.ts",
     "tests/design-system-native.test.ts",
+    "tests/dock-native.test.ts",
     "tests/assistant-native.test.ts",
     "tests/settings-native.test.ts",
     "tests/chart-flow.ts",

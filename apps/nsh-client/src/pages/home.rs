@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The bar's gap above the safe area.
-pub(super) const DOCK_GAP: f32 = 10.0;
+pub(super) const DOCK_GAP: f32 = 14.0;
 
 #[derive(Clone, PartialEq)]
 enum BodyPanel {
@@ -160,6 +160,7 @@ pub fn home_page() -> NavPage {
                     view()
                         .absolute()
                         .inset_0()
+                        .z_index(20)
                         .pointer_events(PointerEvents::BoxNone)
                         .style_when(
                             move || {
@@ -265,7 +266,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
             view()
                 // Reserve clearance at the end of the scroll content, not at
                 // the edge of the viewport. The dock samples the moving page.
-                .pb(move || px(dock_top_inset() + dock::FEATHER + 12.0))
+                .pb(move || px(dock_top_inset() + dock::CONTENT_CLEARANCE))
                 .child(recovery.then(|| {
                     view()
                         .px(px(space::GUTTER))
@@ -389,6 +390,7 @@ fn pane(tab: Tab) -> impl IntoElement {
     });
     view()
         .test_id(pane_id(tab))
+        .z_index(0)
         .absolute()
         .inset_0()
         .bind_opacity(&shown)

@@ -5,14 +5,6 @@ use nsh_core::prelude::*;
 
 use super::theme::{color, material, shadow};
 
-#[derive(Clone, Copy)]
-pub enum Glass {
-    Dock,
-    /// The floating primary conversation button beside the dock.
-    DockAction,
-    Sheet,
-}
-
 fn tint<E: Styled>(element: E) -> E {
     element
         .bg(AdaptiveColor::TRANSPARENT)
@@ -96,30 +88,45 @@ pub fn date_band<E: Styled>(element: E) -> E {
         .border_color(color::LINE)
 }
 
-/// The dock and lens share this live sample of the scrolling content.
-/// Feather the sample into the light field above the dock.
-pub fn dock_feather<E: Styled>(element: E) -> E {
+/// Two sibling capsules sample the moving content directly. The gradient is
+/// confined to each shape; the surrounding reading plane remains unpainted.
+/// The lens and tabs must not start additional backdrop captures.
+pub fn dock_face<E: Styled>(element: E) -> E {
+    sample(
+        element
+            .rounded_full()
+            .bg(AdaptiveColor::TRANSPARENT)
+            .bg_linear_to_b()
+            .gradient_from(color::DOCK_TOP)
+            .gradient_via(color::DOCK_CENTER)
+            .gradient_to(color::DOCK_BOTTOM)
+            .border(px(material::DOCK_EDGE))
+            .border_color(color::DOCK_EDGE)
+            .shadow(shadow::DOCK)
+            .dark(|s| s.shadow(shadow::DOCK_DARK)),
+        material::DOCK_BLUR,
+        material::DOCK_SATURATION,
+    )
+}
+
+/// The selected tab is a transparent optical lens on the dock's sampled face,
+/// rather than a solid selection chip or a recursively blurred backdrop.
+pub fn dock_lens<E: Styled>(element: E) -> E {
     element
-        .bg_linear_to_t()
-        .gradient_from(color::CANVAS.opacity(0.97))
-        .gradient_via(color::CANVAS.opacity(0.88))
-        .gradient_to(color::CANVAS.opacity(0.0))
-        .backdrop_blur(px(material::GLASS_BLUR))
-        .backdrop_saturate(1.35)
-        .mask_linear(
-            deg(0.0),
-            [
-                (black(), percentage(0.0)),
-                // Keep the complete dock row inside the sampled region.
-                (black(), percentage(0.80)),
-                (transparent_black(), percentage(1.0)),
-            ],
-        )
+        .rounded_full()
+        .bg(AdaptiveColor::TRANSPARENT)
+        .bg_linear_to_b()
+        .gradient_from(color::LENS_TOP)
+        .gradient_to(color::LENS_BOTTOM)
+        .border(px(0.75))
+        .border_color(color::LENS_EDGE)
+        .shadow(shadow::LENS)
+        .dark(|s| s.shadow(shadow::LENS_DARK))
 }
 
 /// Native modal surfaces can be composited separately. Keep live sampling
 /// and a dense reading face so underlying glyphs cannot ghost into the form.
-fn dialog_finish<E: Styled>(element: E) -> E {
+pub fn dialog_finish<E: Styled>(element: E) -> E {
     element
         .bg_linear_to_b()
         .gradient_from(color::GLASS_DIALOG_TOP)
@@ -128,24 +135,4 @@ fn dialog_finish<E: Styled>(element: E) -> E {
         .backdrop_saturate(1.35)
         .border(px(0.5))
         .border_color(color::GLASS_RIM)
-}
-
-pub fn glass<E: Styled>(element: E, kind: Glass) -> E {
-    match kind {
-        Glass::Sheet => dialog_finish(element),
-        Glass::Dock | Glass::DockAction => {
-            let element = tint(element)
-                .border(px(material::EDGE))
-                .border_color(color::GLASS_EDGE)
-                .shadow(shadow::GLASS_2)
-                .dark(|s| s.shadow(shadow::GLASS_2_DARK));
-            if matches!(kind, Glass::DockAction) {
-                element
-                    .border_color(color::ACCENT.opacity(0.22))
-                    .dark(|s| s.border_color(color::ACCENT.opacity(0.34)))
-            } else {
-                element
-            }
-        }
-    }
 }

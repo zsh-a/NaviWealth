@@ -14,7 +14,7 @@ use super::{
     Lift, Typo,
     feedback::spinner,
     icons::{Icon, icon},
-    material::{Glass, glass, glass_control_face},
+    material::{dock_face, glass_control_face},
     theme::{Type, color, material, motion, shadow, size},
 };
 
@@ -48,7 +48,7 @@ impl Variant {
             Variant::Ghost => AdaptiveColor::TRANSPARENT,
             Variant::Danger => color::DANGER_SOFT,
             Variant::Glass => color::MEDIA_SCRIM.opacity(material::MEDIA_OPACITY),
-            Variant::Dock => color::GLASS.opacity(material::DOCK_OPACITY),
+            Variant::Dock => AdaptiveColor::TRANSPARENT,
         }
     }
 
@@ -59,7 +59,7 @@ impl Variant {
             Variant::Secondary => color::SURFACE_2,
             Variant::Danger => color::DANGER_SOFT.map(|c| c.darken(0.05)),
             Variant::Glass => color::MEDIA_SCRIM.opacity(material::MEDIA_PRESSED_OPACITY),
-            Variant::Dock => color::SUNKEN,
+            Variant::Dock => AdaptiveColor::TRANSPARENT,
         }
     }
 
@@ -85,7 +85,7 @@ impl Variant {
             Variant::Secondary => glass_control_face(element),
             Variant::Tonal => element,
             Variant::Glass => element.backdrop_blur(px(18.0)),
-            Variant::Dock => glass(element, Glass::DockAction),
+            Variant::Dock => dock_face(element),
             _ => element,
         }
     }

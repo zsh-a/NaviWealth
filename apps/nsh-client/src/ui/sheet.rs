@@ -174,7 +174,7 @@ pub fn task_host(
 use super::{
     Typo,
     icons::{Icon, icon},
-    material::{self, Glass},
+    material,
     surface::{HAIRLINE, hairline},
     theme::{Type, color, motion, radius, size, space},
 };
@@ -424,7 +424,7 @@ fn shell_with_height(
         .close_on_swipe(true)
         .backdrop_style(|s| s.bg(color::SCRIM).backdrop_blur(px(8.0)))
         .popup_style(|s| {
-            material::glass(s, Glass::Sheet)
+            material::dialog_finish(s)
                 .rounded_t(px(radius::SHEET))
                 .border_curve(BorderCurve::Continuous)
                 .border_t(px(0.75))

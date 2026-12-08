@@ -1,0 +1,76 @@
+import { expect, open, test } from "nsh/test";
+
+const fixtureTime = Date.parse("2026-12-05T12:00:00Z");
+const meals = Array.from({ length: 24 }, (_, index) => ({
+  id: `dock-meal-${index}`,
+  day: new Date(fixtureTime - (23 - index) * 86_400_000).toISOString().slice(0, 10),
+  logged_at_ms: fixtureTime - (23 - index) * 86_400_000,
+  slot: "lunch",
+  title: `Dock meal ${String(index + 1).padStart(2, "0")}`,
+  foods: [
+    {
+      id: 1,
+      name: "Pasta",
+      grams: 100,
+      per_100g: { kcal: 400, protein: 10, carbs: 75, fat: 7 },
+      source: { kind: "manual" },
+    },
+  ],
+}));
+
+// Actual native backdrop capture over a moving timeline, not a screenshot of
+// a static empty canvas. Runs with the Android or Linux development host.
+test("floating dock preserves geometry, selection and scroll clearance", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const app = await open("..", {
+      locale: "en-US",
+      colorScheme,
+      clock: { time: fixtureTime },
+      reducedMotion: false,
+      storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+      network: {},
+      host: { params: { testMode: true } },
+    });
+    await app.waitFor("id:native-today-overview");
+    const today = app.layout("label:Today")!;
+    const assets = app.layout("label:Assets")!;
+    await app.drag("label:Today", {
+      x: assets.x + assets.width / 2 - today.x - today.width / 2,
+      y: 0,
+    });
+    await app.waitFor("id:native-assets-overview");
+    expect(app.accessibility("label:Assets")?.selected).toBe(true);
+    await app.press("label:Records");
+    await app.waitFor("id:native-records-overview");
+    await app.waitFor("text:Dock meal 24");
+    const bar = app.layout("id:floating-dock-bar")!;
+    const agent = app.layout("id:floating-dock-agent")!;
+    expect(bar.x + bar.width).toBeLessThan(agent.x);
+    expect(bar.clipped || agent.clipped).toBe(false);
+    await app.screenshot(`.nsh/dock-floating-${colorScheme}-expanded.png`);
+    await app.scroll("id:pane-records", 350);
+    await app.waitUntil(
+      () => (app.layout("id:floating-dock-bar")?.height ?? bar.height) < bar.height,
+    );
+    await app.screenshot(`.nsh/dock-floating-${colorScheme}-compact.png`);
+    const nextPage = "id:extension-action-records-next";
+    await app.waitUntil(() => app.layout(nextPage) !== null);
+    const next = app.layout(nextPage)!;
+    const dock = app.layout("id:floating-dock-bar")!;
+    if (next.clipped || next.y + next.height > dock.y) {
+      await app.scroll("id:pane-records", Math.max(48, next.y + next.height - dock.y + 16));
+    }
+    await app.waitUntil(() => {
+      const item = app.layout(nextPage);
+      const currentDock = app.layout("id:floating-dock-bar");
+      return !!item && !!currentDock && !item.clipped && item.y + item.height <= currentDock.y;
+    });
+    await app.press("label:Personal Agent");
+    await app.waitFor("label:Message");
+    await app.back();
+    await app.waitFor("id:native-records-overview");
+    await app.press("label:Records");
+    await app.waitFor("text:Dock meal 24");
+    expect(app.accessibility("label:Records")?.selected).toBe(true);
+  }
+}, 120000);

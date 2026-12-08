@@ -1,7 +1,7 @@
 //! The home's floating dock, after prism_ui's `NavigationDock` (FlClash):
 //! one glass bar of the four tabs beside one round glass capture button.
 //!
-//! The chosen tab rests on a soft iris platter. A press lifts the platter into a lens that grows and
+//! The chosen tab rests on a reflected optical lens. A press lifts the lens into a form that grows and
 //! magnifies the glyph under it; the lens follows the finger across the
 //! tabs, stretching like jelly as it travels, and lifting the finger
 //! chooses the tab under it. Every tab stays an ordinary `Tab` of one
@@ -17,17 +17,13 @@ use nsh_core::{
 use crate::{
     i18n::s,
     nav::{self, Tab},
-    ui::{
-        Icon, IconBtn, Lift, Type, Typo, Variant, color, icon,
-        material::{self, Glass},
-        motion,
-        theme::shadow,
-    },
+    ui::{Icon, IconBtn, Type, Typo, Variant, color, icon, material, motion, theme::shadow},
 };
 
 /// The bar's height.
 pub(super) const BAR: f32 = 56.0;
-pub(super) const FEATHER: f32 = 26.0;
+/// Clear reading space between the final row and the raised surface.
+pub(super) const CONTENT_CLEARANCE: f32 = 16.0;
 const ACTION_SIDE: f32 = 52.0;
 const DOCK_GUTTER: f32 = 16.0;
 /// The bar's padding around the lens.
@@ -177,38 +173,16 @@ pub(super) fn dock() -> impl IntoElement {
         .left_0()
         .right_0()
         .bottom_0()
+        .z_index(10)
+        .test_id("floating-dock")
         .pointer_events(PointerEvents::BoxNone)
-        .child(
-            // Soft optical feather under the floating dock so scrolling text
-            // dissolves cleanly instead of peeking through the bottom gap.
-            view()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(move || px(super::home::dock_top_inset() + FEATHER))
-                .pointer_events(PointerEvents::None)
-                .accessibility_elements_hidden(true)
-                .style_with(material::dock_feather),
-        )
-        // The dock is visually translucent, but its footprint is not a
-        // second interaction surface for the content being sampled beneath it.
-        .child(
-            view()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(move || px(super::home::dock_top_inset()))
-                .accessibility_elements_hidden(true)
-                .on_touch(|_: &TouchEvent| {}),
-        )
         .child(
             view()
                 .px(px(DOCK_GUTTER))
                 .pb(move || px(safe_area().bottom.0 + super::home::DOCK_GAP))
                 .flex_row()
                 .items_center()
+                .pointer_events(PointerEvents::BoxNone)
                 .gap(px(8.0))
                 .child(
                     // The touches of the whole bar steer the lens; the tabs inside
@@ -245,8 +219,8 @@ pub(super) fn dock() -> impl IntoElement {
                                 .flex_row()
                                 .h(move || px(if compact() { COMPACT_BAR } else { BAR }))
                                 .p(px(PAD))
-                                .rounded_full()
-                                .style_with(|s| material::glass(s, Glass::Dock))
+                                .test_id("floating-dock-bar")
+                                .style_with(material::dock_face)
                                 .child(lens(targets, pressed, lens_tab))
                                 .children(Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
                                     tab_item(*tab_of, target, pressed, lens_tab)
@@ -263,7 +237,8 @@ pub(super) fn dock() -> impl IntoElement {
                             IconBtn::new(Icon::Conversation, || super::assistant::title().into())
                                 .variant(Variant::Dock)
                                 .side(ACTION_SIDE)
-                                .on_press(|| nav::push(crate::nav::Route::Assistant)),
+                                .on_press(|| nav::push(crate::nav::Route::Assistant))
+                                .test_id("floating-dock-agent"),
                         )
                         .child(when(has_activity, || {
                             view()
@@ -330,22 +305,13 @@ fn lens(
         .follow_transition(move || (!reduce_motion()).then(travel))
         .top(px(PAD))
         .bottom(px(PAD))
-        .rounded_full()
-        .bg(color::ACCENT_SOFT.opacity(0.92))
-        .border(px(0.75))
-        .border_color(color::GLASS_EDGE)
-        .shadow(shadow::GLASS_CONTROL)
-        .dark(|s| {
-            s.bg(color::ACCENT_SOFT.opacity(0.86))
-                .shadow(shadow::GLASS_CONTROL_DARK)
-        })
+        .test_id("floating-dock-lens")
+        .style_with(material::dock_lens)
         .transition_colors()
         .duration(motion::FAST)
-        .style_when(lifted, |s| {
-            s.bg(color::ACCENT_SOFT.opacity(0.70))
-                .border_color(color::GLASS_EDGE)
-                .lift(&shadow::LENS)
-        })
+        .style_when(lifted, |s| s.shadow(shadow::LENS_LIFTED))
+        .dark(|s| s.style_when(lifted, |s| s.shadow(shadow::LENS_LIFTED_DARK)))
+        .bind_translate_y(&lift.interpolate(&[1.0, LIFT_SCALE], &[0.0, -3.0]))
         .bind_transform(TransformKind::ScaleX, &lift.mul(&stretch_x))
         .bind_transform(TransformKind::ScaleY, &lift.mul(&stretch_y))
 }

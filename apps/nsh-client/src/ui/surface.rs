@@ -255,6 +255,10 @@ mod tests {
             // foreground content, unlike the cards above.
             .child(material::date_band(view().h(px(32.0))))
             .child(material::glass_float(view().h(px(32.0))))
+            // The dock's bar and Agent button are disjoint local captures;
+            // its selection lens never recaptures the bar's backdrop.
+            .child(material::dock_face(view().h(px(56.0))).child(material::dock_lens(view())))
+            .child(material::dock_face(view().size(px(52.0))))
             .child(
                 IconBtn::new(Icon::ChevronLeft, || "Photo".into())
                     .variant(Variant::Glass)
@@ -292,8 +296,8 @@ mod tests {
                 _ => {}
             }
         }
-        // One page-wide sample, one sticky band, one overlapping floating
-        // surface and one photo control; count is independent of card count.
-        assert_eq!(samples.len(), 4);
+        // One page-wide sample, one sticky band, one floating overlay, one
+        // photo control and two disjoint dock capsules. No lens capture.
+        assert_eq!(samples.len(), 6);
     }
 }

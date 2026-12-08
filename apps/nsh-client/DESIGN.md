@@ -22,7 +22,7 @@ architecture for ownership and recovery rules.
   `NavigationDock`) beside one round 52 pt conversation button of the same glass,
   its speech bubble in neutral ink (`IconBtn`, `Variant::Dock`). Its accessible name
   is Personal Agent / 个人助理; it resumes the selected logical thread. The chosen
-  tab rests on a soft accent platter with its line glyph and label in accent ink. A finger on the bar lifts the platter into a clear lens that grows,
+  tab rests on a reflected glass lens with its line glyph and label in accent ink. A finger on the bar raises the lens by 3 pt as it grows,
   magnifies the glyph under it and follows the finger across the tabs;
   lifting after a drag onto another tab chooses that tab, while a tap is
   left to the tab's own press. Every tab stays a `Tab` of one `Tabs` list,
@@ -30,8 +30,9 @@ architecture for ownership and recovery rules.
   Settings remains the corner action on Today.
   Pages pushed over the home cover the bar. Hidden tabs stay alive (their
   scroll position stays) and are hidden from screen readers. Each tab scrolls beneath the dock so its live glass samples moving content.
-  End padding inside the scroll content clears the full dock, optical feather
-  and system inset; the dock footprint intercepts touches to covered rows.
+  End padding inside the scroll content clears the full dock, system inset and
+  a 16 pt reading gap. The two capsule controls intercept touches within
+  their bounds; the space around them is part of the underlying page.
   The persisted appearance choice drives both NSH's native root and script
   environment, so TypeScript text and native glass never use opposite themes.
 - **Personal Agent:** one native full-screen page combines recording and assistance.
@@ -412,9 +413,9 @@ accounting facts remain neutral. Text roles keep 4.5:1 on ordinary surfaces.
 | Surfaces | `CANVAS`, `SURFACE`, `GROUP` (tonal content), `SURFACE_2` (wells), `SUNKEN` (fields, tracks), `LINE`, `LINE_STRONG` |
 | Text | `INK` (titles, figures), `BODY`, `MUTED` |
 | Decorative / inactive | `FAINT` (tertiary marks such as chevrons, disabled controls and unavailable dates) |
-| Accent | `ACCENT` (glyphs, chart lines, the goal ring), `ACCENT_INK` (accent text, on the platter too), `ACCENT_SOFT` (the chosen tab's platter, selected chips) |
+| Accent | `ACCENT` (glyphs, chart lines, the goal ring), `ACCENT_INK` (accent text, on the platter too), `ACCENT_SOFT` (selected chips) |
 | Action | `ACTION` (iris fill), `ACTION_PRESSED`, `ACTION_SHEEN`, `ON_ACTION` |
-| Floating material | `GLASS` (the dock's tint), `ON_GLASS_MUTED` (dock labels), `GLASS_EDGE` |
+| Floating material | `DOCK_TOP`, `DOCK_CENTER`, `DOCK_BOTTOM`, `DOCK_EDGE`, `LENS_TOP`, `LENS_BOTTOM`, `LENS_EDGE`, `ON_GLASS_MUTED` (dock labels), `GLASS_EDGE` (other overlays) |
 | Status | `DANGER(_SOFT)`, `CAUTION(_SOFT)` (past a goal, estimates to check), `POSITIVE` |
 | Data | `PROTEIN` / `CARBS` / `FAT` (iris steps), `ALLOCATION` (6-step iris-to-stone ramp), `TRACK`, `HEAT` (calendar shade) |
 | Media | `ON_MEDIA`, `MEDIA_SCRIM`, `PHOTO_WELL` |
@@ -443,8 +444,12 @@ chosen or system appearance.
 | `ACTION_PRESSED` | `#464FC6` | `#4A52CC` |
 | `ACTION_SHEEN` | `#5A63DC` | `#5F68E4` |
 | `ON_ACTION` | `#FFFFFF` | `#FFFFFF` |
-| `GLASS` | `#F7F7F4` | `#14151B` |
-| `ON_GLASS_MUTED` | `#4C4C52` | `#B5B8BF` |
+| `DOCK_TOP` | `#FFFFFFC4` | `#3A4456D9` |
+| `DOCK_CENTER` | `#F7FAFFB8` | `#242B3ACC` |
+| `DOCK_BOTTOM` | `#EAF0FBC9` | `#1A2234DE` |
+| `DOCK_EDGE` | `#5F6C8A38` | `#C4D2EE52` |
+| `LENS_TOP` / `LENS_BOTTOM` | `#FFFFFFE8` / `#DDE5F9D9` | `#414D67D4` / `#303C59D4` |
+| `ON_GLASS_MUTED` | `#3B404A` | `#D6DCE7` |
 | `DANGER` / `DANGER_SOFT` | `#A2382F` / `#F7E6E4` | `#F0ADA3` / `#2A1715` |
 | `CAUTION` / `CAUTION_SOFT` | `#7A520B` / `#F6EDDB` | `#E9C98F` / `#2A2314` |
 | `POSITIVE` / `POSITIVE_SOFT` | `#16694A` / `#E1EFE8` | `#9AD8BB` / `#13261E` |
@@ -539,7 +544,9 @@ overlapping controls instead of adding optical depth to every button or row.
 | L0 reading plane | Text, metrics, charts, timelines | Flat canvas; space and hairlines; quiet secondary-screen ambient field |
 | L1 group | Settings, decisions, task outputs, related rows | `GROUP` neutral translucent face, 18 pt corners, 0.5 pt edge; no cast shadow |
 | L1 control | Secondary actions and toolbar buttons | Tonal face, no optical lift; one 48 pt touch target |
-| L2 floating | Dock, conversation action, composer, toast | Denser glass tint, 40 pt live backdrop blur, 1.35× saturation, reflected rim and soft offset depth |
+| L2 floating | Composer, toast | Denser glass tint, 40 pt live backdrop blur, 1.35× saturation, reflected rim and soft offset depth |
+| L2 navigation | Dock and conversation button | Two disjoint capsule-local samples of moving content; 40 pt blur, 1.55× saturation, three-stop translucent tint, reflected rim, contact and offset cast shadows |
+| L3 selection | Dock lens | Reflected neutral-to-iris gradient on the sampled glass, independent rim and contact shadow; raises and stretches while touched, no second blur |
 | Date band | Sticky day header | Canvas-matched translucent tint, live blur, no lift |
 | Page bar | Pushed page header | Quiet canvas face, hairline, stable Back and optional action |
 | Sheet | Selection, editor and receipt | Dense neutral finish and local blur over scrim; stable header and fixed actions |
@@ -547,9 +554,13 @@ overlapping controls instead of adding optical depth to every button or row.
 
 Native and TSX use the same viewport and design bridge. In-flow groups are
 matte; a single background sample can support in-flow floating faces without
-recursively capturing each other. The dock, conversation button and lens
-share the bottom feather's live sample of scrolling content. Sticky bands,
-media and independent overlays retain their local samples.
+recursively capturing each other. The dock and conversation button each capture a small local region matching
+its rounded silhouette. There is no full-width navigation veil or blur. The
+selection lens reuses the captured material; four tabs never add samples.
+The shell establishes content at layer 0, navigation at layer 10 and toast
+at layer 20; native sheets retain their separate modal presentation. The
+bar and conversation action stay 14 pt above the device safe area. Sticky
+bands, media and independent overlays retain their local samples.
 A separate Android dialog cannot sample the underlying activity through a
 local filter; its dense face prevents duplicate legible text behind the form.
 The native compositor determines actual filter support. Physical-device
@@ -575,16 +586,17 @@ Today, and a plain Today does not intercept system exit.
 ### Shadow vocabulary
 
 Shadow tuples below are `(x, y, blur, spread, #RRGGBBAA)` in points, from
-`src/ui/theme.rs`. All layers are outside shadows; `Lift` removes them in
-dark appearance.
+`src/ui/theme.rs`. Navigation combines inset reflections and outside shadows;
+ordinary raised controls suppress decorative lift in dark appearance.
 
 | Token | Layers | Use |
 |---|---|---|
 | `CONTACT` | `(0, 1, 2, 0, #1111130A)` | Pending drafts, small raised controls and pressed primary buttons |
 | `ACTION` | `CONTACT` and `(0, 5, 10, -4, #2F5BEA38)` | Iris actions and compact capture confirmation |
-| `FLOAT` | `CONTACT` and `(0, 8, 18, -6, #1111131A)` | Dock, pickers and transient notices |
-| `FLOAT_DARK` | `(0, 8, 22, -4, #0000008C)` | Floating dock and conversation button in dark appearance |
-| `LENS` | `(0, 6, 16, -6, #1111131A)` | Dock lens while following a press |
+| `FLOAT` | `CONTACT` and `(0, 8, 18, -6, #1111131A)` | Pickers and transient notices |
+| `FLOAT_DARK` | `(0, 8, 22, -4, #0000008C)` | Floating overlays in dark appearance |
+| `DOCK` / `DOCK_DARK` | Inset specular edge and two offset shadows (contact and cast) | Raised navigation capsules |
+| `LENS` / `LENS_DARK`, `LENS_LIFTED` / `LENS_LIFTED_DARK` | Inset reflection plus contact or lifted cast shadow | Dock lens at rest and while following a press |
 
 ## Components (`src/ui/`)
 
@@ -875,6 +887,13 @@ including light and dark overview captures. The subsequent overview-card,
 row-icon and quieter-dock refinement is captured in
 `.impeccable/review/assets-polished/`. These are desktop development evidence
 only; Android device verification remains outstanding.
+
+The dock contrast regression composites all face and lens tint stops over black
+and white, requiring 4.5:1 for navigation text in both appearances. Run
+`nsh test --target android tests/dock-native.test.ts` from the client directory
+to capture expanded and compact navigation over moving records and check drag
+selection and end clearance. Linux captures geometry and interaction only:
+GTK does not render native backdrop filters.
 
 The palette regression tests compare all NSH base theme roles to the native
 roles and verify 66 ordinary foreground/background pairs across both

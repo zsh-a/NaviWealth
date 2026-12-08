@@ -58,10 +58,40 @@ pub mod color {
     /// Text and icons on the action fill.
     pub const ON_ACTION: AdaptiveColor = c(0xFFFFFF, 0xFFFFFF);
 
-    /// The tint of floating glass (the dock and its capture button).
-    pub const GLASS: AdaptiveColor = c(0xF7F7F4, 0x14151B);
-    /// Secondary navigation text over translucent material (not ordinary surfaces).
-    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x4C4C52, 0xB5B8BF);
+    /// Navigation ink stays legible on the locally sampled glass even when
+    /// the scrolling content is a bright photo or dark chart.
+    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x3B404A, 0xD6DCE7);
+    /// The dock has its own optical face, independent of sheets and toasts.
+    pub const DOCK_TOP: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFFFFFFC4).to_hsla(),
+        dark: super::rgba(0x3A4456D9).to_hsla(),
+    };
+    pub const DOCK_CENTER: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xF7FAFFB8).to_hsla(),
+        dark: super::rgba(0x242B3ACC).to_hsla(),
+    };
+    pub const DOCK_BOTTOM: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xEAF0FBC9).to_hsla(),
+        dark: super::rgba(0x1A2234DE).to_hsla(),
+    };
+    /// Neutral perimeter around the reflected top edge.
+    pub const DOCK_EDGE: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0x5F6C8A38).to_hsla(),
+        dark: super::rgba(0xC4D2EE52).to_hsla(),
+    };
+    /// The selection lens sits above the sampled glass, without a second blur.
+    pub const LENS_TOP: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFFFFFFE8).to_hsla(),
+        dark: super::rgba(0x414D67D4).to_hsla(),
+    };
+    pub const LENS_BOTTOM: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xDDE5F9D9).to_hsla(),
+        dark: super::rgba(0x303C59D4).to_hsla(),
+    };
+    pub const LENS_EDGE: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFFFFFFF0).to_hsla(),
+        dark: super::rgba(0xD8E0FF55).to_hsla(),
+    };
     /// Reflected light on the edge of a floating material.
     pub const GLASS_EDGE: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFFFFFFD9).to_hsla(),
@@ -187,14 +217,15 @@ pub mod size {
 
 /// Optical material values; form fields remain matte.
 pub mod material {
-    /// Initial dock-button tint before the shared optical gradient is applied.
-    pub const DOCK_OPACITY: f32 = 0.84;
+    /// Local blur and saturation on each of the two disjoint navigation shapes.
+    pub const DOCK_BLUR: f32 = 40.0;
+    pub const DOCK_SATURATION: f32 = 1.55;
     /// Live optical blur for floating, sticky and modal surfaces.
     pub const GLASS_BLUR: f32 = 40.0;
     /// Readable even over an entirely white photo, with or without blur.
     pub const MEDIA_OPACITY: f32 = 0.64;
     pub const MEDIA_PRESSED_OPACITY: f32 = 0.74;
-    pub const EDGE: f32 = 0.75;
+    pub const DOCK_EDGE: f32 = 0.9;
 }
 
 /// Text roles.
@@ -322,14 +353,29 @@ pub mod shadow {
         color: rgba(0xFFFFFF33).to_packed(),
         inset: true,
     };
-    /// Smaller glass faces take the same specular line and a short contact shadow.
-    pub const GLASS_CONTROL: [BoxShadow; 2] = [SPECULAR, layer(2.0, 6.0, -2.0, 0x2A2E6029)];
-    pub const GLASS_CONTROL_DARK: [BoxShadow; 2] =
-        [SPECULAR_DARK, layer(2.0, 6.0, -2.0, 0x02030C80)];
     pub const GLASS_2: [BoxShadow; 2] = [SPECULAR, layer(8.0, 22.0, -6.0, 0x2A2E6038)];
     pub const GLASS_2_DARK: [BoxShadow; 2] = [SPECULAR_DARK, FLOAT_DARK[0]];
-    /// The dock's lifted lens.
-    pub const LENS: [BoxShadow; 1] = [layer(6.0, 16.0, -6.0, 0x1111131A)];
+
+    // The body of the dock appears lifted above reading content: an inset
+    // reflection, a short contact shadow and a wider, offset cast shadow.
+    pub const DOCK: [BoxShadow; 3] = [
+        SPECULAR,
+        layer(2.0, 5.0, -1.0, 0x242E442C),
+        layer(10.0, 24.0, -3.0, 0x24314A42),
+    ];
+    pub const DOCK_DARK: [BoxShadow; 3] = [
+        BoxShadow {
+            color: rgba(0xE1EAFF65).to_packed(),
+            ..SPECULAR_DARK
+        },
+        layer(2.0, 5.0, -1.0, 0x00000060),
+        layer(10.0, 25.0, -3.0, 0x000000A8),
+    ];
+    pub const LENS: [BoxShadow; 2] = [SPECULAR, layer(2.0, 6.0, -1.0, 0x26334E35)];
+    pub const LENS_DARK: [BoxShadow; 2] = [SPECULAR_DARK, layer(2.0, 6.0, -1.0, 0x00000066)];
+    pub const LENS_LIFTED: [BoxShadow; 2] = [SPECULAR, layer(6.0, 15.0, -2.0, 0x17203A58)];
+    pub const LENS_LIFTED_DARK: [BoxShadow; 2] =
+        [SPECULAR_DARK, layer(6.0, 15.0, -2.0, 0x000000A4)];
 }
 
 /// Typefaces. The engine resolves a family from the app's registered font
@@ -413,6 +459,42 @@ mod tests {
             }
         };
         0.2126 * channel(24) + 0.7152 * channel(16) + 0.0722 * channel(8)
+    }
+
+    fn packed(role: AdaptiveColor, dark: bool) -> u32 {
+        u32::from(if dark { role.dark } else { role.light }.to_rgb())
+    }
+
+    fn composite(foreground: u32, background: u32) -> u32 {
+        let alpha = foreground & 0xff;
+        [24, 16, 8].into_iter().fold(0xff, |result, shift| {
+            let f = (foreground >> shift) & 0xff;
+            let b = (background >> shift) & 0xff;
+            result | (((f * alpha + b * (255 - alpha) + 127) / 255) << shift)
+        })
+    }
+
+    fn contrast(foreground: u32, background: u32) -> f64 {
+        let (a, b) = (luminance(foreground), luminance(background));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn dock_labels_remain_readable_on_extreme_backdrops() {
+        for dark in [false, true] {
+            for behind in [0x000000ff, 0xffffffff] {
+                for tint in [color::DOCK_TOP, color::DOCK_CENTER, color::DOCK_BOTTOM] {
+                    let face = composite(packed(tint, dark), behind);
+                    for ink in [color::ON_GLASS_MUTED, color::INK] {
+                        assert!(contrast(packed(ink, dark), face) >= 4.5);
+                    }
+                    for lens in [color::LENS_TOP, color::LENS_BOTTOM] {
+                        let selected = composite(packed(lens, dark), face);
+                        assert!(contrast(packed(color::ACCENT_INK, dark), selected) >= 4.5);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
