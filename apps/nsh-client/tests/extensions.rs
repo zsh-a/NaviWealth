@@ -394,7 +394,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
     app.press_ready("label:Settings")?;
-    app.wait_for("text:7/7 extensions running")?;
+    app.wait_for("text:8/8 extensions running")?;
     app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
     app.press_ready("text:Data flow")?;
     app.wait_for("text:Extensions · local only")?;
@@ -405,7 +405,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     // Off: its card leaves at once.
     app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:6/7 extensions running")?;
+    app.wait_for("text:7/8 extensions running")?;
     app.press_ready("text:Data flow")?;
     app.wait_for("text:通用事件")?;
     app.wait_for("text:Add own event records · Publish Review facts")?;

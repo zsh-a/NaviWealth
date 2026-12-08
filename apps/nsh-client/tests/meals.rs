@@ -438,7 +438,6 @@ fn settings_keep_the_goal_as_typed_without_save() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Body profile · Goals · Budget, /")?;
-    app.scroll("text:Goals", nsh_core::geometry::Points(800.0))?;
     app.press_ready("label:/^Daily calorie goal, /")?;
     app.type_ready("label:Daily calorie goal", "1800")?;
     app.press_ready("label:/^Goal weight, /")?;

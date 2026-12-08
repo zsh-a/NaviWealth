@@ -555,7 +555,7 @@ mod tests {
     #[test]
     fn offline_inventory_contains_only_optional_metadata_and_matches_core_partition() {
         let catalog = offline();
-        assert_eq!(catalog.entries.len(), 6);
+        assert_eq!(catalog.entries.len(), 7);
         assert_eq!(catalog.issued_at, 0);
         let core: BTreeSet<_> = navi_extensions::examples::BUILT_INS
             .iter()
@@ -749,7 +749,7 @@ mod tests {
             &key.verifying_key(),
         )
         .unwrap();
-        assert_eq!(verified.entries.len(), 8);
+        assert_eq!(verified.entries.len(), offline().entries.len() + 2);
         assert_eq!(curated(&verified), offline().entries);
     }
 
