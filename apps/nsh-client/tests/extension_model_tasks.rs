@@ -85,16 +85,19 @@ fn stopped_invalid_and_background_model_tasks_never_deliver_or_persist_late_outp
         .recv_timeout(GONE)
         .map_err(|_| "Model request not sent")?;
     ready(&mut app, "id:model-task-stop")?;
-    app.wait_for_gone("Review model request", GONE)?;
+    app.wait_for_gone("task-sheet", GONE)?;
     stopped_reply.send(response(200, model_response(VALID)));
-    app.wait(Duration::from_millis(100))?;
+    // A generic error label also appears after the next request fails. Wait
+    // for the specific cancellation and native sheet close before retrying.
+    app.wait_for("text:/Request cancelled/")?;
     assert_eq!(receipts(dir.path()), 0);
     assert!(!app.shows("Fixture completed title"));
 
     ready(&mut app, GENERATE)?;
     ready(&mut app, "id:model-task-send")?;
 
-    app.wait_for("Could not complete the extension action.")?;
+    app.wait_for("text:/The model could not complete this request/")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(receipts(dir.path()), 0);
     assert!(!app.shows("Unvalidated title"));
 
@@ -107,7 +110,7 @@ fn stopped_invalid_and_background_model_tasks_never_deliver_or_persist_late_outp
     app.set_environment("background", |environment| {
         environment.lifecycle = Lifecycle::Background
     })?;
-    app.wait_for_gone("Review model request", GONE)?;
+    app.wait_for_gone("task-sheet", GONE)?;
     stale_reply.send(response(200, model_response(VALID)));
     app.set_environment("foreground", |environment| {
         environment.lifecycle = Lifecycle::Active
