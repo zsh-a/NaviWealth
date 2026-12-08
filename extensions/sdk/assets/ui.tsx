@@ -158,26 +158,33 @@ type ActionProps = {
   disabled?: boolean;
 };
 export function ActionButton(
-  props: ActionProps & { variant?: "primary" | "tonal" | "ghost" | "glass" },
+  props: ActionProps & {
+    variant?: "primary" | "tonal" | "ghost" | "glass" | "quiet";
+    size?: "regular" | "compact";
+  },
 ) {
   const action = AssetActions();
+  const variant = () => props.variant ?? "tonal";
   return (
     <Action
       id={props.action}
       label={props.label}
       disabled={props.disabled}
-      variant={props.variant ?? "tonal"}
+      variant={variant()}
+      size={props.size}
       leading={
         props.icon ? (
           <DesignIcon
             icon={props.icon}
-            size={17}
+            size={props.size === "compact" ? 15 : 17}
             tone={
-              props.variant === "primary"
-                ? "onAction"
-                : props.variant === "tonal"
-                  ? "accent"
-                  : "ink"
+              props.disabled
+                ? "faint"
+                : variant() === "primary"
+                  ? "onAction"
+                  : variant() === "tonal" || variant() === "quiet"
+                    ? "accent"
+                    : "ink"
             }
           />
         ) : undefined

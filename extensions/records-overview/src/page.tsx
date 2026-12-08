@@ -179,9 +179,15 @@ function Timeline(props: {
         <View testID="extension-record-tools-panel">
           <Surface padding={10} gap={2} radius={18}>
             <Row>
-              <Action label="新增记录" id="new-entry" run={() => utility({ type: "new-entry" })} />
+              <Action
+                label="新增记录"
+                size="compact"
+                id="new-entry"
+                run={() => utility({ type: "new-entry" })}
+              />
               <Action
                 label="导入账单"
+                size="compact"
                 id="statement-import"
                 run={() => utility({ type: "statement-import" })}
               />
@@ -245,6 +251,7 @@ function Timeline(props: {
             <Action
               label={k === "body" ? "全部身体" : kindNames[k as "weight" | "garmin"]}
               id={`body-${k}`}
+              size="compact"
               selected={kind() === k}
               run={() => select(k)}
             />
@@ -252,6 +259,7 @@ function Timeline(props: {
           {kind() === "body" && (
             <Action
               label="仅有体重的日期"
+              size="compact"
               selected={weightsOnly()}
               run={() => {
                 weightsOnly.set(!weightsOnly());
@@ -273,6 +281,7 @@ function Timeline(props: {
                   <Action
                     label={`近 ${days} 天`}
                     id={`period-${days}`}
+                    size="compact"
                     selected={period() === days}
                     run={() => {
                       period.set(days);
@@ -285,6 +294,7 @@ function Timeline(props: {
                 <Action
                   label="上一时段"
                   id="range-older"
+                  size="compact"
                   run={() => {
                     const day = from();
                     if (day) {
@@ -295,6 +305,7 @@ function Timeline(props: {
                 <Action
                   label="下一时段"
                   id="range-newer"
+                  size="compact"
                   disabled={to() === current()}
                   run={() => {
                     const day = to(),

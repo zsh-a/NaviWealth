@@ -255,6 +255,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
         <Action
           id="garmin-day-prev"
           label="前一天"
+          size="compact"
           disabled={!previous()}
           run={() => selected.set(shiftDay(selected(), -1))}
         />
@@ -267,6 +268,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
         <Action
           id="garmin-day-next"
           label="后一天"
+          size="compact"
           disabled={!next()}
           run={() => selected.set(shiftDay(selected(), 1))}
         />
@@ -406,6 +408,7 @@ function Dashboard(props: NativePageProps) {
             <Action
               id="garmin-window-prev"
               label="前段"
+              size="compact"
               disabled={!prior()}
               run={() => changeWindow(offset() + Number(period()))}
             />
@@ -417,6 +420,7 @@ function Dashboard(props: NativePageProps) {
             <Action
               id="garmin-window-next"
               label="后段"
+              size="compact"
               disabled={!later()}
               run={() => changeWindow(offset() - Number(period()))}
             />

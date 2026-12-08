@@ -50,10 +50,31 @@ export function Heading(props: { children?: JSX.Element }) {
 
 /** Reading chapters are continuous sections, rather than repeated cards.
  * Only a self-contained result (such as a generated reading) needs a surface. */
-export function Panel(props: { title?: string; children?: JSX.Element; glass?: boolean }) {
+export function Panel(props: {
+  title?: string;
+  trailing?: JSX.Element;
+  children?: JSX.Element;
+  glass?: boolean;
+}) {
   const content = () => (
     <>
-      {props.title && <Heading>{props.title}</Heading>}
+      {props.title &&
+        (props.trailing ? (
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            <Heading>{props.title}</Heading>
+            {props.trailing}
+          </View>
+        ) : (
+          <Heading>{props.title}</Heading>
+        ))}
       {props.children}
     </>
   );
@@ -89,6 +110,8 @@ export function Action(props: {
   onPress: () => void;
   id?: string;
   tonal?: boolean;
+  quiet?: boolean;
+  size?: "regular" | "compact";
   disabled?: boolean;
 }) {
   return (
@@ -97,7 +120,8 @@ export function Action(props: {
       id={props.id}
       run={props.onPress}
       disabled={props.disabled}
-      variant={props.tonal ? "tonal" : "ghost"}
+      size={props.size}
+      variant={props.tonal ? "tonal" : props.quiet ? "quiet" : "ghost"}
     />
   );
 }
@@ -246,6 +270,7 @@ export function Pager(props: {
           {hasPrev() && (
             <Action
               label="上一页"
+              size="compact"
               id={`${props.id ?? "page"}-prev`}
               onPress={() => props.onChange(Math.max(0, props.offset - props.limit))}
             />
@@ -253,6 +278,7 @@ export function Pager(props: {
           {hasNext() && (
             <Action
               label="下一页"
+              size="compact"
               id={`${props.id ?? "page"}-next`}
               onPress={() => props.onChange(props.offset + props.limit)}
             />

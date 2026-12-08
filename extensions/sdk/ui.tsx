@@ -89,7 +89,8 @@ export type IconName =
   | "pencil"
   | "bank";
 type Children = { children?: JSX.Element };
-type Variant = "primary" | "tonal" | "glass" | "ghost";
+type Variant = "primary" | "tonal" | "glass" | "ghost" | "quiet";
+type ActionSize = "regular" | "compact";
 let typeStyles: Record<TextRole, TextStyle> | undefined;
 export function textStyle(role: TextRole): TextStyle {
   typeStyles ??= Design.typography() as Record<TextRole, TextStyle>;
@@ -291,37 +292,78 @@ type ActionProps = {
   disabled?: boolean;
   primary?: boolean;
   variant?: Variant;
+  size?: ActionSize;
   leading?: JSX.Element;
 };
 export function Action(props: ActionProps) {
   const p = palette();
-  const variant = () =>
+  const selectedChip = () =>
+    props.variant === undefined && !props.primary && props.selected === true;
+  const variant = (): Variant =>
     props.variant ?? (props.primary ? "primary" : props.selected ? "tonal" : "ghost");
-  const label = () => (
+  const size = (): ActionSize =>
+    props.size ?? (selectedChip() || variant() === "quiet" ? "compact" : "regular");
+  const textRole = () => (size() === "compact" ? "subhead" : "callout");
+  const textTone = (): Tone => {
+    if (props.disabled) {
+      return "faint";
+    }
+    if (selectedChip() || variant() === "quiet") {
+      return "accent";
+    }
+    return variant() === "primary" ? "onAction" : "ink";
+  };
+  const pillHeight = () => {
+    const v = variant();
+    if (size() === "compact") {
+      return v === "primary" ? 34 : 32;
+    }
+    return v === "primary" ? 42 : v === "ghost" || v === "quiet" ? 38 : 40;
+  };
+  const pillPaddingX = () => {
+    const v = variant();
+    if (v === "quiet") {
+      return 4;
+    }
+    if (v === "ghost") {
+      return size() === "compact" ? 8 : 12;
+    }
+    return size() === "compact" ? 12 : 16;
+  };
+  const pillBackground = () => {
+    const v = variant();
+    if (props.disabled) {
+      return v === "ghost" || v === "quiet" ? "transparent" : p().well;
+    }
+    if (selectedChip()) {
+      return p().accentSoft;
+    }
+    if (v === "primary") {
+      return p().action;
+    }
+    if (v === "tonal") {
+      return p().surface2;
+    }
+    return "transparent";
+  };
+  const face = () => (
     <View
       style={{
         flexDirection: "row",
-        gap: 6,
+        gap: size() === "compact" ? 5 : 6,
         alignItems: "center",
         justifyContent: "center",
-        minHeight: p().touch,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
+        minHeight: pillHeight(),
+        paddingHorizontal: pillPaddingX(),
+        paddingVertical: size() === "compact" ? 4 : 6,
+        borderRadius: 999,
+        backgroundColor: variant() === "glass" ? "transparent" : pillBackground(),
+        borderWidth: variant() === "tonal" && !selectedChip() && !props.disabled ? 0.5 : 0,
+        borderColor: p().line,
       }}
     >
       {props.leading}
-      <DesignText
-        variant="callout"
-        tone={
-          props.disabled
-            ? "faint"
-            : variant() === "primary"
-              ? "onAction"
-              : variant() === "tonal"
-                ? "accent"
-                : "ink"
-        }
-      >
+      <DesignText variant={textRole()} tone={textTone()}>
         {props.label}
       </DesignText>
     </View>
@@ -335,25 +377,16 @@ export function Action(props: ActionProps) {
       style={{
         minHeight: p().touch,
         justifyContent: "center",
-        borderRadius: 999,
-        backgroundColor: props.disabled
-          ? p().well
-          : variant() === "primary"
-            ? p().action
-            : variant() === "tonal"
-              ? p().accentSoft
-              : "transparent",
-        borderWidth: variant() === "tonal" ? 0.5 : 0,
-        borderColor: p().lineStrong,
+        backgroundColor: "transparent",
       }}
-      activeStyle={{ opacity: 0.72 }}
+      activeStyle={{ opacity: 0.68 }}
     >
       {variant() === "glass" ? (
         <Surface kind="control" padding={0} gap={0} radius={999}>
-          {label()}
+          {face()}
         </Surface>
       ) : (
-        label()
+        face()
       )}
     </Button>
   );

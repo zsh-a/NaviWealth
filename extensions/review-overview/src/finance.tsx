@@ -24,9 +24,11 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
     const { finance, selection, current } = props.summary;
     if (!finance || finance.budget_minor === null) {
       return (
-        <Panel title="月预算">
-          <Label>尚未设置月预算。</Label>
-          <Action label="设置月预算" id="open-budget" onPress={props.open} />
+        <Panel
+          title="月预算"
+          trailing={<Action label="设置月预算" quiet id="open-budget" onPress={props.open} />}
+        >
+          <Label muted>尚未设置月预算。</Label>
         </Panel>
       );
     }
@@ -43,7 +45,10 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
     ).getUTCDate();
     const pace = (budget * BigInt(elapsed) + BigInt(Math.floor(days / 2))) / BigInt(days);
     return (
-      <Panel title="月预算">
+      <Panel
+        title="月预算"
+        trailing={<Action label="修改月预算" quiet id="open-budget" onPress={props.open} />}
+      >
         <Figure value={money(finance.budget_minor, "CNY")} />
         <Bars items={[{ label: "预算使用", value: geometry, max: 10000, display: `${pct}%` }]} />
         {selection.back === 0 && (
@@ -55,7 +60,6 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
           {diff < 0n ? "已超预算" : "预算剩余"}{" "}
           {money((diff < 0n ? -diff : diff).toString(), "CNY")}
         </Label>
-        <Action label="修改月预算" id="open-budget" onPress={props.open} />
       </Panel>
     );
   };

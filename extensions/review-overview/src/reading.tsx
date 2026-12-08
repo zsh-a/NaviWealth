@@ -48,11 +48,20 @@ function ReadingContent(props: {
               <DesignAction
                 label="生成解读"
                 variant="tonal"
-                leading={<DesignIcon icon="sparkle" tone="accent" size={16} />}
+                size="compact"
+                leading={<DesignIcon icon="sparkle" tone="accent" size={15} />}
                 id="generate-reading"
                 run={() => props.execute({ type: "generate" })}
               />
-              {props.open && <DesignAction label="完整解读" id="open-reading" run={props.open} />}
+              {props.open && (
+                <DesignAction
+                  label="完整解读"
+                  variant="quiet"
+                  size="compact"
+                  id="open-reading"
+                  run={props.open}
+                />
+              )}
             </View>
             <DesignText variant="caption" tone="muted">
               {props.compact
@@ -175,11 +184,14 @@ function ReadingContent(props: {
               数字来自你的记录，查看来源可核对应用计算依据。
             </Label>
             {!props.compact && (
-              <Action
-                label="重新生成"
-                id="generate-reading"
-                onPress={() => props.execute({ type: "generate" })}
-              />
+              <View style={{ alignItems: "flex-start" }}>
+                <Action
+                  label="重新生成"
+                  quiet
+                  id="generate-reading"
+                  onPress={() => props.execute({ type: "generate" })}
+                />
+              </View>
             )}
           </Stack>
         );

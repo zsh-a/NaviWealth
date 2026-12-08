@@ -57,48 +57,98 @@ export function Connection(props: {
   return (
     <View style={{ gap: 4 }} testID="garmin-connection">
       <If when={status()}>
-        <DesignText
-          testID="garmin-sync-state"
-          variant="caption"
-          tone={status()?.error ? "danger" : "muted"}
+        <If
+          when={props.compact}
+          else={
+            <>
+              <DesignText
+                testID="garmin-sync-state"
+                variant="caption"
+                tone={status()?.error ? "danger" : "muted"}
+              >
+                {connectionLabel()}
+              </DesignText>
+              <Note>
+                {rangeCovered(props.range, props.today, readState(status()?.state))
+                  ? "所选日期已覆盖"
+                  : "所选日期尚未完整同步"}
+              </Note>
+              <If when={connectable()}>
+                <Row>
+                  <If when={canSync()}>
+                    <Action
+                      id="garmin-sync"
+                      label={status()?.error ? "重试同步" : "同步所选日期"}
+                      variant="tonal"
+                      size="compact"
+                      disabled={props.actions.pending()}
+                      run={sync}
+                    />
+                  </If>
+                  <If when={props.backfill && managed() && syncing()}>
+                    <Action
+                      id="garmin-stop"
+                      label="停止同步"
+                      size="compact"
+                      disabled={props.actions.pending()}
+                      run={() => props.actions.run({ type: "stop-integration" })}
+                    />
+                  </If>
+                  <Action
+                    id="garmin-settings"
+                    label={status()?.connected ? "连接设置" : "连接 Garmin"}
+                    size="compact"
+                    run={openSettings}
+                    disabled={props.actions.pending()}
+                  />
+                </Row>
+              </If>
+            </>
+          }
         >
-          {connectionLabel()}
-        </DesignText>
-        <If when={!props.compact}>
-          <Note>
-            {rangeCovered(props.range, props.today, readState(status()?.state))
-              ? "所选日期已覆盖"
-              : "所选日期尚未完整同步"}
-          </Note>
-        </If>
-        <If when={connectable()}>
-          <Row>
-            <If when={canSync()}>
-              <Action
-                id="garmin-sync"
-                label={status()?.error ? "重试同步" : props.compact ? "同步" : "同步所选日期"}
-                variant="tonal"
-                disabled={props.actions.pending()}
-                run={sync}
-              />
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 120 }}>
+              <DesignText
+                testID="garmin-sync-state"
+                variant="caption"
+                tone={status()?.error ? "danger" : "muted"}
+              >
+                {connectionLabel()}
+              </DesignText>
+            </View>
+            <If when={connectable()}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <If when={canSync()}>
+                  <Action
+                    id="garmin-sync"
+                    label={status()?.error ? "重试同步" : "同步"}
+                    variant="quiet"
+                    size="compact"
+                    disabled={props.actions.pending()}
+                    run={sync}
+                  />
+                </If>
+                <If when={!status()?.connected || rejected()}>
+                  <Action
+                    id="garmin-settings"
+                    label={status()?.connected ? "连接设置" : "连接 Garmin"}
+                    variant="quiet"
+                    size="compact"
+                    run={openSettings}
+                    disabled={props.actions.pending()}
+                  />
+                </If>
+              </View>
             </If>
-            <If when={props.backfill && managed() && syncing()}>
-              <Action
-                id="garmin-stop"
-                label="停止同步"
-                disabled={props.actions.pending()}
-                run={() => props.actions.run({ type: "stop-integration" })}
-              />
-            </If>
-            <If when={!props.compact || !status()?.connected || rejected()}>
-              <Action
-                id="garmin-settings"
-                label={status()?.connected ? "连接设置" : "连接 Garmin"}
-                run={openSettings}
-                disabled={props.actions.pending()}
-              />
-            </If>
-          </Row>
+          </View>
         </If>
         <If when={props.backfill && managed() && status()?.connected && !syncing() && !rejected()}>
           <ActionRow
@@ -113,6 +163,7 @@ export function Connection(props: {
                 label="近 90 天"
                 id="garmin-backfill-90"
                 variant="tonal"
+                size="compact"
                 disabled={props.actions.pending()}
                 run={() =>
                   props.actions.run({
@@ -126,6 +177,7 @@ export function Connection(props: {
                 label="近一年"
                 id="garmin-backfill-365"
                 variant="ghost"
+                size="compact"
                 disabled={props.actions.pending()}
                 run={() =>
                   props.actions.run({

@@ -14,7 +14,6 @@ import {
   Note,
   palette,
   ResourceState,
-  Row,
   Screen,
   Section,
   Surface,
@@ -211,7 +210,25 @@ function Body(props: TodayActions) {
     return (
       <View style={{ gap: 8 }}>
         <Hairline />
-        <DesignText variant="headline">身体</DesignText>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <DesignText variant="headline">身体</DesignText>
+          <Action
+            label="记录体重"
+            id="log-weight"
+            variant="quiet"
+            size="compact"
+            leading={<DesignIcon icon="scale" size={15} tone="accent" />}
+            run={() => props.action("log-weight")}
+          />
+        </View>
         {!b && <Note>尚未记录体重。</Note>}
         {figures.length > 0 && (
           <View
@@ -263,15 +280,6 @@ function Body(props: TodayActions) {
             ))}
           </View>
         )}
-        <Row>
-          <Action
-            label="记录体重"
-            id="log-weight"
-            variant="tonal"
-            leading={<DesignIcon icon="scale" size={16} tone="accent" />}
-            run={() => props.action("log-weight")}
-          />
-        </Row>
       </View>
     );
   };
@@ -428,6 +436,7 @@ export function Page(props: NativePageProps) {
                             label="上一页"
                             accessibilityLabel="上一页记录"
                             id="records-prev"
+                            size="compact"
                             disabled={page.offset === 0}
                             run={() => offset.set(Math.max(0, page.offset - page.limit))}
                           />
@@ -438,6 +447,7 @@ export function Page(props: NativePageProps) {
                             label="下一页"
                             accessibilityLabel="下一页记录"
                             id="records-next"
+                            size="compact"
                             disabled={page.offset + page.items.length >= page.total}
                             run={() => offset.set(page.offset + page.limit)}
                           />
