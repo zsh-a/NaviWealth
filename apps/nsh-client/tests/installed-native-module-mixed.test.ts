@@ -76,7 +76,8 @@ test("installed native TSX module loads in NSH and retains local component state
   await app.press("Import from file");
   await app.waitFor("Apply update");
   await app.press("Apply update");
-  await app.waitFor("text:/^v1.1.0 ·/");
+  await app.waitFor("id:extension-native-page-fixture >> text:v1.1.0");
+  await app.waitFor("id:extension-native-page-fixture >> text:Running");
   await app.back();
   await app.back();
   await app.waitFor("text:Updated native page");

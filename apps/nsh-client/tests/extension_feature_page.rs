@@ -17,6 +17,29 @@ fn manager(app: &mut Headless, id: &str, name: &str) -> Result<(), String> {
     app.wait_for("text:Open extension page")
 }
 
+/// Asset rows can remain mounted beneath the floating dock. Scroll the
+/// selected control into the actual reading viewport before pressing it.
+fn press_asset_action(app: &mut Headless, selector: &str) -> Result<(), String> {
+    app.wait_for(selector)?;
+    let screen = app.screen();
+    if let (Some(pane), Some(dock), Some(control)) = (
+        screen.layout("id:pane-assets")?,
+        screen.layout("label:Assets")?,
+        screen.layout(selector)?,
+    ) {
+        let top = pane.bounds.origin.y.0;
+        let bottom = dock.bounds.origin.y.0;
+        let center = control.bounds.origin.y.0 + control.bounds.size.height.0 / 2.0;
+        if control.clipped || center < top || center >= bottom {
+            app.scroll(
+                "id:pane-assets",
+                nsh_core::geometry::Points(center - (top + bottom) / 2.0),
+            )?;
+        }
+    }
+    app.press_ready(selector)
+}
+
 #[test]
 fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confirmation()
 -> Result<(), String> {
@@ -182,28 +205,23 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("label:CNY 4,200.00")?;
     assert!(!app.shows("id:extension-action-hero-week"));
     app.wait_for("text:/.*USD.*/")?;
-    app.press_ready("id:extension-action-account-0")?;
+    press_asset_action(&mut app, "id:extension-action-account-0")?;
     app.wait_for("id:native-assets-account")?;
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
     app.wait_for("id:extension-action-holding-0 >> text:/^成本估值/")?;
     app.wait_for("id:extension-action-holding-0 >> label:CNY 200.00")?;
-    app.press_ready("id:extension-action-holding-0")?;
+    press_asset_action(&mut app, "id:extension-action-holding-0")?;
     app.wait_for("id:native-assets-holding")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
     app.wait_for("label:CNY 1,000.00")?;
-    app.press_ready("id:extension-action-debts-next")?;
+    press_asset_action(&mut app, "id:extension-action-debts-next")?;
     app.wait_for("Debt 09")?;
     app.wait_for("label:CNY 4,200.00")?;
-    // Move the distribution action clear of the persistent bottom navigation.
-    app.scroll(
-        "id:extension-action-open-allocation",
-        nsh_core::geometry::Points(180.0),
-    )?;
-    app.press_ready("id:extension-action-open-allocation")?;
+    press_asset_action(&mut app, "id:extension-action-open-allocation")?;
     app.wait_for("text:资产分布")?;
     app.wait_for("label:CNY 5,200.00")?;
     app.wait_for("id:extension-sankey")?;
@@ -225,7 +243,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     assert!(!app.shows("美元储蓄"));
     app.press_ready("label:Back")?;
     app.wait_for("Debt 09")?;
-    app.press_ready("id:extension-action-tool-new-entry")?;
+    press_asset_action(&mut app, "id:extension-action-tool-new-entry")?;
     app.wait_for("label:Message")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("Add "));
     app.press_ready("label:Back")?;

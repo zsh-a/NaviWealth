@@ -124,7 +124,11 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     app.press_ready("Swap accounts")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("text:−US$100.00 · ¥700.00")?;
+    // Transfers now lay out each currency on its own baseline. Both exact
+    // amounts must remain on the same accessible record row.
+    app.wait_for("label:Transfer · USD −100.00 · CNY 700.00")?;
+    app.wait_for("id:extension-action-record-0 >> text:−US$100.00")?;
+    app.wait_for("id:extension-action-record-0 >> text:¥700.00")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let entries = repository::transactions(&db).unwrap();
     let t = entries.iter().find(|t| t.id != "opening").unwrap();
