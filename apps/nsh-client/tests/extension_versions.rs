@@ -5,25 +5,19 @@ mod common;
 use common::*;
 
 fn v1() -> Value {
-    json!({"format":2,"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"3",
+    json!({"manifest":{"id":"versioned","name":"Versioned","version":"1.0.0","api":"3",
         "slots":["today-cards"],"permissions":["read-finance","publish-facts"]},
-        "script":"import { element,append,text } from 'nsh:rt'; export function Contribution(){const label=element('text');append(label,text('Version one'));return label;}","contracts":[]})
+        "script":"import { element,append,text } from 'nsh:rt'; export function Contribution(){const label=element('text');append(label,text('Version one'));return label;}"})
 }
 fn v2() -> Value {
-    json!({"format":2,"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"3",
+    json!({"manifest":{"id":"versioned","name":"Versioned","version":"2.0.0","api":"3",
         "slots":["today-cards"],"permissions":["read-finance","write-events"],
         "record_kinds":[{"id":"marker","name":"Version marker","value":{"type":"occurrence"},"pinned":true}]},
-        "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Version two '+(source()().data?.storage.kept??0) : 'Loading');return label;}","contracts":[]})
+        "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Version two '+(source()().data?.storage.kept??0) : 'Loading');return label;}"})
 }
 fn pick(app: &mut Headless, package: Value) {
     let body = package.to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "version.nwx",
-            "application/json",
-            ImageData::new(body.clone()),
-        )]
-    });
+    pick_extension_source(app, "version.nshpkg", &body);
 }
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.open_extension_manager()
@@ -50,12 +44,15 @@ fn install_v1(app: &mut Headless) -> Result<(), String> {
     app.wait_for("text:Version one")
 }
 fn version(db: &rusqlite::Connection, id: &str) -> String {
-    db.query_row(
-        "SELECT json_extract(body,'$.manifest.version') FROM ext_packages WHERE ext=?1",
-        [id],
-        |r| r.get(0),
-    )
-    .unwrap()
+    let body: String = db
+        .query_row("SELECT body FROM ext_packages WHERE ext=?1", [id], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    navi_extensions::Package::decode(&body)
+        .unwrap()
+        .manifest
+        .version
 }
 fn granted(db: &rusqlite::Connection, id: &str, permission: &str) -> Option<bool> {
     use rusqlite::OptionalExtension;
@@ -175,15 +172,24 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     let mut legacy = v2();
     legacy["format"] = json!(1);
     legacy["manifest"]["version"] = json!("3.0.0");
-    pick(&mut app, legacy);
+    let bytes = legacy.to_string().into_bytes();
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "obsolete.nshpkg",
+            "application/octet-stream",
+            ImageData::new(bytes.clone()),
+        )]
+    });
     app.press_ready("Update from file")?;
-    app.wait_for("text:unsupported NWX format 1")?;
+    app.wait_for("text:package is not signed by a bundled extension root")?;
     let mut broken = v2();
     broken["manifest"]["version"] = json!("3.0.0");
     broken["script"] = json!("");
-    pick(&mut app, broken);
-    app.press_ready("Update from file")?;
-    app.wait_for("text:/compiled module is required/")?;
+    assert!(
+        navi_extensions::Package::from_source_json(broken.to_string().as_bytes())
+            .unwrap_err()
+            .contains("compiled module is required")
+    );
     pick(&mut app, v2());
     app.press_ready("Update from file")?;
     app.wait_for("text:This version is already active")?;
@@ -287,7 +293,10 @@ fn newer_optional_events_requires_review_and_does_not_grant_health_implicitly() 
             navi_extensions::Permission::ReadHealth | navi_extensions::Permission::ModelCalls
         )
     });
-    let body = source.encode().unwrap();
+    let body = navi_extensions::Package::from_source(source.manifest, source.script)
+        .unwrap()
+        .encode()
+        .unwrap();
     db.execute("UPDATE ext_packages SET body=?1 WHERE ext='events'", [body])
         .unwrap();
     db.execute_batch(
@@ -299,10 +308,12 @@ fn newer_optional_events_requires_review_and_does_not_grant_health_implicitly() 
     manager(&mut app)?;
     app.press_ready("text:通用事件")?;
     assert!(!app.shows("Review built-in update"));
-    update_review(
+    pick_bundled_extension(
         &mut app,
-        serde_json::from_slice(navi_extensions::examples::GENERAL_EVENTS).unwrap(),
-    )?;
+        "events.nshpkg",
+        navi_extensions::examples::GENERAL_EVENTS,
+    );
+    app.press_ready("Update from file")?;
     app.wait_for("text:Review update")?;
     app.wait_for("text:Read health summary")?;
     app.wait_for("text:Keep revoked")?;
@@ -367,7 +378,7 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     // fresh permission decisions, just like a first installation.
     drop(app);
     db.execute(
-        "UPDATE ext_packages SET body=json_remove(body,'$.format') WHERE ext='versioned'",
+        "UPDATE ext_packages SET body=json_remove(body,'$.root') WHERE ext='versioned'",
         [],
     )
     .unwrap();
@@ -390,7 +401,10 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     let target: navi_extensions::PrivateSchema =
         serde_json::from_value(second["manifest"]["private_data"].clone()).unwrap();
     let migrated = initial.migrate(&target).unwrap();
-    update_review(&mut app, second.clone())?;
+    let signed = navi_extensions::Package::from_source_json(second.to_string().as_bytes()).unwrap();
+    pick_signed_extension(&mut app, "version.nshpkg", signed.bytes(), signed.root());
+    app.press_ready("Update from file")?;
+    app.wait_for("text:Review update")?;
     assert_eq!(read(), initial);
     db.execute_batch("CREATE TRIGGER reject_typed_archive BEFORE INSERT ON ext_versions WHEN NEW.ext='versioned' BEGIN SELECT RAISE(ABORT,'typed archive denied'); END;").unwrap();
     app.press_ready("Apply update")?;
@@ -400,7 +414,9 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     app.press_ready("label:Back")?;
     db.execute_batch("DROP TRIGGER reject_typed_archive")
         .unwrap();
-    update_review(&mut app, second.clone())?;
+    pick_signed_extension(&mut app, "version.nshpkg", signed.bytes(), signed.root());
+    app.press_ready("Update from file")?;
+    app.wait_for("text:Review update")?;
     app.press_ready("Apply update")?;
     app.wait_for("text:v2.0.0 · Local package")?;
     assert_eq!(read(), migrated);
@@ -418,7 +434,7 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     app.press_ready("Uninstall extension")?;
     app.wait_for("Import from file")?;
     assert_eq!(read(), migrated);
-    pick(&mut app, second);
+    pick_signed_extension(&mut app, "version.nshpkg", signed.bytes(), signed.root());
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
@@ -452,12 +468,10 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
     let contract = |version: &str| json!({"id":"count","version":version,"label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
     let package = |version: &str, count: i64| {
         json!({
-            "format":2,
             "manifest":{"id":"service-versioned","name":"Versioned service","version":version,"api":"3","slots":[],"permissions":["publish-services"],"services":[contract(version)]},
-            "script":format!("export function callService() {{ return {{count:{count}}}; }}"),
-            "contracts":[]})
+            "script":format!("export function callService() {{ return {{count:{count}}}; }}")})
     };
-    let reader = json!({"format":2,"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"3","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Page({extension,scope}) {const label=element('text');const count=signal(null);NativePages.query(extension,scope,{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}).then(result=>count.set(result.value.count));insert(label,()=>count()===null?'Loading':'Service count '+count());return label;}","contracts":[]});
+    let reader = json!({"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"3","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Page({extension,scope}) {const label=element('text');const count=signal(null);NativePages.query(extension,scope,{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}).then(result=>count.set(result.value.count));insert(label,()=>count()===null?'Loading':'Service count '+count());return label;}"});
     const PUBLISH: &str = "text:/^Publish declared read-only services/";
     manager(&mut app)?;
     pick(&mut app, package("1.0.0", 1));
@@ -542,9 +556,7 @@ fn incompatible_optional_requires_reviewed_replacement_and_fresh_grants() -> Res
         })
         .unwrap();
     let mut obsolete: Value = serde_json::from_str(&original).unwrap();
-    obsolete.as_object_mut().unwrap().remove("format");
-    obsolete.as_object_mut().unwrap().remove("contracts");
-    obsolete["samples"] = json!([]);
+    obsolete["package"] = json!("invalid-package");
     let obsolete = obsolete.to_string();
     db.execute(
         "UPDATE ext_packages SET body=?1 WHERE ext='subs'",
@@ -563,10 +575,15 @@ fn incompatible_optional_requires_reviewed_replacement_and_fresh_grants() -> Res
     .unwrap();
     assert_eq!(granted(&db, "subs", "read-finance"), Some(true));
     let dep = json!({"provider":"subs","facts":["total"]});
-    let reader = json!({"format":2,"manifest":{"id":"old-reader","name":"Reader","version":"1","api":"3","slots":["today-cards"],"dependencies":[dep.clone()]},"script":"export function Contribution(){return null;}","contracts":[]});
+    let reader = json!({"manifest":{"id":"old-reader","name":"Reader","version":"1","api":"3","slots":["today-cards"],"dependencies":[dep.clone()]},"script":"export function Contribution(){return null;}"});
     db.execute(
         "INSERT INTO ext_packages VALUES('old-reader',?1)",
-        [reader.to_string()],
+        [
+            navi_extensions::Package::from_source_json(reader.to_string().as_bytes())
+                .unwrap()
+                .encode()
+                .unwrap(),
+        ],
     )
     .unwrap();
     db.execute("INSERT INTO ext_state VALUES('old-reader',1)", [])
@@ -579,7 +596,8 @@ fn incompatible_optional_requires_reviewed_replacement_and_fresh_grants() -> Res
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
-    pick(&mut app, serde_json::from_str(&original).unwrap());
+    let package = navi_extensions::Package::decode(&original).unwrap();
+    pick_signed_extension(&mut app, "subs.nshpkg", package.bytes(), package.root());
     app.press_ready("text:Import replacement")?;
     app.wait_for("text:Review extension")?;
     assert_eq!(
@@ -600,7 +618,8 @@ fn incompatible_optional_requires_reviewed_replacement_and_fresh_grants() -> Res
         .unwrap(),
         1
     );
-    pick(&mut app, serde_json::from_str(&original).unwrap());
+    let package = navi_extensions::Package::decode(&original).unwrap();
+    pick_signed_extension(&mut app, "subs.nshpkg", package.bytes(), package.root());
     app.press_ready("text:Import replacement")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("text:Install and enable")?;
@@ -611,8 +630,8 @@ fn incompatible_optional_requires_reviewed_replacement_and_fresh_grants() -> Res
         })
         .unwrap();
     assert_eq!(
-        navi_extensions::Package::parse(replaced.as_bytes())?,
-        navi_extensions::Package::parse(original.as_bytes())?
+        navi_extensions::Package::decode(&replaced)?,
+        navi_extensions::Package::decode(&original)?
     );
     assert_eq!(granted(&db, "subs", "read-finance"), Some(false));
     assert!(

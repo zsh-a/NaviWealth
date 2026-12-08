@@ -31,22 +31,16 @@ export function Page({extension,scope}) {
     return root;
 }
 "#;
-    json!({"format":2,"manifest":{
+    json!({"manifest":{
         "id":"route-fixture","name":"Route fixture","version":"1","api":"3",
         "slots":["extension-page"],"page_tab":"review",
         "routes":[{"id":"detail","title":"Declared detail","params":{"label":"text","depth":"integer","pinned":"boolean","day":"day"}}]
-    },"script":script,"contracts":[]}).to_string().into_bytes()
+    },"script":script}).to_string().into_bytes()
 }
 
 fn install(app: &mut Headless) -> Result<(), String> {
     let body = fixture();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "routes.nwx",
-            "application/json",
-            ImageData::new(body.clone()),
-        )]
-    });
+    pick_extension_source(app, "routes.nshpkg", &body);
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;

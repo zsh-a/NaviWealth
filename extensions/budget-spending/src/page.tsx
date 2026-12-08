@@ -1,5 +1,7 @@
-import { signal, Text, View } from "nsh";
-import { command, type NativePageProps, useDay, useQuery } from "../../native-sdk/runtime";
+import { minorParts } from "naviwealth-sdk/assets/money";
+import { shiftDay } from "naviwealth-sdk/dates";
+import { command, type NativePageProps, useDay, useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
   Note,
@@ -9,9 +11,8 @@ import {
   Screen,
   Section,
   textStyle,
-} from "../../native-sdk/ui";
-import { shiftDay } from "../../sdk/dates";
-import { minorParts } from "../../sdk/format";
+} from "naviwealth-sdk/ui";
+import { signal, Text, View } from "nsh";
 
 type Period = "month" | "week";
 

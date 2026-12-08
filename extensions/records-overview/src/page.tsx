@@ -1,13 +1,13 @@
-import { cleanup, effect, signal, View } from "nsh";
-import { Input } from "nsh/base";
-import { kindNames, shiftDay } from "../../native-sdk/format";
+import { shiftDay } from "naviwealth-sdk/dates";
+import { kindNames } from "naviwealth-sdk/format";
 import {
   command,
   type NativePageProps,
   type PageScope,
   useDay,
   useQuery,
-} from "../../native-sdk/runtime";
+} from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
   DesignText,
@@ -20,7 +20,9 @@ import {
   Section,
   Surface,
   Tabs,
-} from "../../native-sdk/ui";
+} from "naviwealth-sdk/ui";
+import { cleanup, effect, signal, View } from "nsh";
+import { Input } from "nsh/base";
 import { GarminPanel } from "./garmin";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";

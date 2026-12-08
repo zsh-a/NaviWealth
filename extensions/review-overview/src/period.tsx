@@ -1,7 +1,8 @@
+import { shiftDay } from "naviwealth-sdk/dates";
+import { useDay } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, Hairline } from "naviwealth-sdk/ui";
 import { fontScale, locale, localeSettings, View } from "nsh";
-import { shiftDay } from "../../native-sdk/format";
-import { useDay } from "../../native-sdk/runtime";
-import { DesignText, Hairline } from "../../native-sdk/ui";
 import { span } from "./format";
 import {
   MAX_BACK,

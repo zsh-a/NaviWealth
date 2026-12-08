@@ -386,15 +386,14 @@ mod tests {
     #[test]
     fn event_only_packages_require_exact_permission_and_module() {
         let bundle = json!({
-            "format":2,"manifest":{"id":"observer","name":"Observer","version":"1","api":"3","slots":[],
+            "manifest":{"id":"observer","name":"Observer","version":"1","api":"3","slots":[],
                 "permissions":["observe-events"],"subscriptions":["app-foreground"]},
-            "script":"export function onForegroundEvent() {return {}}",
-            "contracts":[]
+            "script":"export function onForegroundEvent() {return {}}"
         });
-        let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
+        let parse = |value: &Value| crate::Package::from_source_json(value.to_string().as_bytes());
         let package = parse(&bundle).unwrap();
         assert_eq!(
-            crate::Package::parse(package.encode().unwrap().as_bytes()).unwrap(),
+            crate::Package::decode(&package.encode().unwrap()).unwrap(),
             package
         );
         let mut bad = bundle.clone();

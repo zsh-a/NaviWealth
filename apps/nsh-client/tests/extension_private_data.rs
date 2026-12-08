@@ -73,7 +73,6 @@ export function Page(props){return Rows(props,true);}
 export function Contribution(props){return Rows(props,false);}
 "#;
     let package = json!({
-        "format":2,
         "manifest":{
             "id":"private-fixture","name":"Private fixture","version":"1","api":"3",
             "slots":["today-cards","extension-page"],
@@ -84,16 +83,9 @@ export function Contribution(props){return Rows(props,false);}
                 "indexes":[{"name":"by-day","fields":["day"]}]
             }]}
         },
-        "script":script,
-        "contracts":[]
+        "script":script
     }).to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "private.nwx",
-            "application/json",
-            ImageData::new(package.clone()),
-        )]
-    });
+    pick_extension_source(&mut app, "private.nshpkg", &package);
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;

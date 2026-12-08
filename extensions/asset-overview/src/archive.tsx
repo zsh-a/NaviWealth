@@ -1,14 +1,8 @@
+import { formatNativeAmount } from "naviwealth-sdk/assets/money";
+import { ActionButton, ActionRow, Caption, Glass, Section, Stack } from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { formatNativeAmount } from "../../native-sdk/assets/money";
-import {
-  ActionButton,
-  ActionRow,
-  Caption,
-  Glass,
-  Section,
-  Stack,
-} from "../../native-sdk/assets/ui";
-import { Hairline } from "../../native-sdk/ui";
 
 type Row = NaviExtension.AssetArchiveRow;
 

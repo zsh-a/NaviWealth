@@ -1,5 +1,7 @@
+import { shiftDay } from "naviwealth-sdk/dates";
+import { kindNames } from "naviwealth-sdk/format";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import { locale } from "nsh";
-import { kindNames, shiftDay } from "../../native-sdk/format";
 
 // Civil day strings are already projected in the owner's time zone. Do not
 // convert them through the device time zone or rely on QuickJS's Intl locale

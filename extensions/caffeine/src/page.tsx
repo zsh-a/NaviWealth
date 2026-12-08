@@ -1,13 +1,14 @@
 import { NativePages } from "naviwealth/native";
-import { type Accessor, locale, signal, Text, View } from "nsh";
-import { Progress } from "nsh/base";
 import {
   type NativeData,
   type NativePageProps,
   setPreference,
   useExtensionData,
-} from "../../native-sdk/runtime";
-import { Action, Note, palette, Section, textStyle } from "../../native-sdk/ui";
+} from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { Action, Note, palette, Section, textStyle } from "naviwealth-sdk/ui";
+import { type Accessor, locale, signal, Text, View } from "nsh";
+import { Progress } from "nsh/base";
 import { configuration, type Estimate, readEstimate, SETTINGS, type SettingKey } from "./estimate";
 
 function EstimateCard(props: { result: Estimate | { error: string } }) {

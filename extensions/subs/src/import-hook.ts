@@ -1,3 +1,4 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   accountName,
   dayNumber,

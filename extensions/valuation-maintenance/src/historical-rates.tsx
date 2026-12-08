@@ -1,6 +1,7 @@
+import { formatMillionths } from "naviwealth-sdk/assets/money";
+import { ActionButton, Caption, Card, Metric, Stack } from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
-import { formatMillionths } from "../../native-sdk/assets/money";
-import { ActionButton, Caption, Card, Metric, Stack } from "../../native-sdk/assets/ui";
 import { Pager, sourceLabel, statusText } from "./common";
 
 type History = NaviExtension.HistoricalRatesResult;

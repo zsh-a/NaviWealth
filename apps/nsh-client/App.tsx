@@ -11,7 +11,7 @@ import {
   ContextualPage,
   watchNavigation,
 } from "./tsx/extensions/Pages";
-import { invokeHandler } from "../../extensions/native-sdk/modules";
+import { invokeHandler } from "naviwealth-sdk/modules";
 
 async function connectUpdater() {
   if ((await shellInfo()).version != null) {

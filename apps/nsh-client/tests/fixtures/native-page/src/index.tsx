@@ -1,3 +1,4 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { NativePages } from "naviwealth/native";

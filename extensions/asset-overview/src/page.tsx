@@ -1,6 +1,4 @@
-import type { JSX } from "nsh";
-import { batch, effect, signal, Text, untracked } from "nsh";
-import type { AssetPageProps } from "../../native-sdk/assets/page-tools";
+import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import {
   actionOwner,
   clamp,
@@ -9,11 +7,14 @@ import {
   pageOffset,
   QueryView,
   useCommand,
-} from "../../native-sdk/assets/page-tools";
-import { Page as AssetScreen, Caption } from "../../native-sdk/assets/ui";
-import { Contribution } from "../../native-sdk/contributions";
-import { type NativePageProps, useQuery } from "../../native-sdk/runtime";
-import { Action, Screen } from "../../native-sdk/ui";
+} from "naviwealth-sdk/assets/page-tools";
+import { Page as AssetScreen, Caption } from "naviwealth-sdk/assets/ui";
+import { Contribution } from "naviwealth-sdk/contributions";
+import { type NativePageProps, useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { Action, Screen } from "naviwealth-sdk/ui";
+import type { JSX } from "nsh";
+import { batch, effect, signal, Text, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
 import { ArchivePage } from "./archive";

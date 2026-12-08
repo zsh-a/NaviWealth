@@ -1,7 +1,7 @@
 import { Scale } from "naviwealth/native";
 import type { AlgorithmOption } from "naviwealth/native";
 import { host } from "nsh";
-import { readPalette } from "../../../extensions/native-sdk/palette";
+import { readPalette } from "naviwealth-sdk/palette";
 import type {
   AlgorithmId,
   Composition,

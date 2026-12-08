@@ -1,7 +1,5 @@
-import type { JSX, Signal } from "nsh";
-import { fontScale, View } from "nsh";
-import { signedNativeAmount } from "../../native-sdk/assets/format";
-import { displayAmount, formatNativeAmount } from "../../native-sdk/assets/money";
+import { signedNativeAmount } from "naviwealth-sdk/assets/format";
+import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
@@ -12,8 +10,11 @@ import {
   MoneyMetric,
   Section,
   Stack,
-} from "../../native-sdk/assets/ui";
-import { DesignText, Hairline } from "../../native-sdk/ui";
+} from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, Hairline } from "naviwealth-sdk/ui";
+import type { JSX, Signal } from "nsh";
+import { fontScale, View } from "nsh";
 import { HistoryDisclosure } from "./detail";
 
 type Detail = NaviExtension.AccountDetailResult;

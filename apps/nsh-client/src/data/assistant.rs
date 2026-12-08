@@ -1296,9 +1296,12 @@ fn append_active_model_receipt(
 pub(crate) fn preview_extension_proposal() {
     tasks::spawn_app(async {
         let result = async {
+            let example = navi_extensions::Package::parse(include_bytes!(
+                "../../../../crates/navi-extensions/examples/supplement-tracker.nshpkg"
+            ))?;
             let args = json!({
                 "summary":copy("Track supplements with one tap and review daily check-ins.", "一键记录补充剂，并查看每日打卡。"),
-                "package_json":include_str!("../../../../crates/navi-extensions/examples/supplement-tracker.nwx")
+                "source_json":json!({"manifest":example.manifest,"script":example.script}).to_string()
             });
             let proposal = super::assistant_extension::prepare(&args).await?;
             new_topic()?;

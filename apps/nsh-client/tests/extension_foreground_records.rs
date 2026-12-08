@@ -47,13 +47,11 @@ fn foreground_observer_saves_only_reviewed_native_confirmation_metadata() -> Res
         "kind":"weight", "day":today().to_string(), "weight_kg":68.4
     })])]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "foreground-probe.nwx",
-            "application/json",
-            ImageData::new(include_bytes!("fixtures/extensions/foreground-probe.json").to_vec()),
-        )]
-    });
+    pick_extension_source(
+        &mut app,
+        "foreground-probe.nshpkg",
+        include_bytes!("fixtures/extensions/foreground-probe.json"),
+    );
     extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
@@ -128,13 +126,11 @@ fn import_activity_is_emitted_after_commit_and_undo_or_restart_never_replays() -
     rules.remember_method(StatementProvider::Alipay, "余额", bank);
     repository::save_rules(&db, &rules).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "foreground-probe.nwx",
-            "application/json",
-            ImageData::new(include_bytes!("fixtures/extensions/foreground-probe.json").to_vec()),
-        )]
-    });
+    pick_extension_source(
+        &mut app,
+        "foreground-probe.nshpkg",
+        include_bytes!("fixtures/extensions/foreground-probe.json"),
+    );
     extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;

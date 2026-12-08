@@ -1,7 +1,8 @@
+import { FlowChart } from "naviwealth-sdk/assets/flow";
+import { today, useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, palette } from "naviwealth-sdk/ui";
 import { effect, fontScale, signal, View } from "nsh";
-import { FlowChart } from "../../native-sdk/assets/flow";
-import { today, useQuery } from "../../native-sdk/runtime";
-import { DesignText, palette } from "../../native-sdk/ui";
 import { chartMinor, flowAmount, money, short, signedMoney, span } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";

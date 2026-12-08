@@ -1,7 +1,8 @@
+import { Contribution } from "naviwealth-sdk/contributions";
+import { command, type NativePageProps } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, Screen } from "naviwealth-sdk/ui";
 import { signal } from "nsh";
-import { Contribution } from "../../native-sdk/contributions";
-import { command, type NativePageProps } from "../../native-sdk/runtime";
-import { DesignText, Screen } from "../../native-sdk/ui";
 import { BodyPage, TrendsPage } from "./body";
 import { EventDetailPage, EventsPage } from "./events";
 import { FinanceBreakdownPage, FinancePage } from "./finance";

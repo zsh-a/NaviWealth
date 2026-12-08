@@ -33,12 +33,19 @@ export function Page() {
 
 The ordinary NSH component model supports local state, native UI and input
 handling. The shell owns the safe-area viewport, dock, outer scrolling and Back. Each tab provider owns its complete header, controls, insets and composition. The
-`NativePageProps` from [native-sdk/runtime.ts](native-sdk/runtime.ts) contain
+`NativePageProps` from [sdk/runtime.ts](sdk/runtime.ts) contain
 `extension`, `scope`, current `granted` permissions and `active` state.
 `active` indicates whether a retained page is currently exposed. Declare
 `page_tab` for an alternative provider, or `routes` for typed feature pages.
-Use shared [native UI helpers](native-sdk/ui.tsx), host palette and the
+Use shared [native UI helpers](sdk/ui.tsx), host palette and the
 [design system](../apps/nsh-client/DESIGN.md) for consistent surfaces.
+The shared SDK is a TSX [nshm](https://nsh.dev/docs/nshm/) named
+`naviwealth-sdk`. Its [module manifest](sdk/nsh.json) publishes explicit
+subpath exports; the app's [`nsh.json`](../apps/nsh-client/nsh.json) and
+[`nsh.lock`](../apps/nsh-client/nsh.lock) pin the repository-local dependency.
+Import `naviwealth-sdk/runtime`, `naviwealth-sdk/ui` and type-only
+`naviwealth-sdk/types` instead of reaching into sibling source directories.
+NSH resolves and bundles those source modules during compilation.
 
 Use `Screen` for the standard 20 pt gutter and header, `Surface` for native
 content/control/floating/date material, `DesignText` and `DesignIcon` for native
@@ -69,15 +76,28 @@ Compile and install from the repository root:
 
 ```sh
 npm ci --prefix extensions --ignore-scripts --no-audit
-node tool/build-native-extension.mjs path/to/my-extension my-extension.nwx
+node tool/build-native-extension.mjs path/to/my-extension my-extension.nshpkg
 ```
 
-The pinned NSH compiler produces a standalone ES module in NWX format 2.
-The envelope is `{format:2, manifest, script, contracts:[]}`: the package
-format, host API and package version are independent. A package with only
-metadata and host-owned event kinds needs no script. Install in Settings →
-Extensions → Import from file; review capabilities and trust the code before
-confirmation. The module is not executed inside package review.
+The pinned NSH compiler produces a named standalone ES module. The builder
+uses NSH's [signed package format](https://nsh.dev/docs/signed-packages/) to
+sign that source and the `extension.json` asset containing the domain manifest.
+It emits `my-extension.nshpkg` and `my-extension.nshpkg.pub` (the public
+verification root). The private signing keys are ephemeral, not build inputs
+or repository files. The NSH package format, host API `"3"` and extension
+version are independent. A metadata-only package with host-owned event kinds
+needs no script. A verified extension is loaded by the app's NSH module
+linker as named source, not as an independently mounted root application.
+
+In Settings → Extensions → Import from file, select the `.nshpkg`. For a root
+not already known by the app, select the publisher's `.pub` file when asked.
+Obtain both from a trusted source. Review the verified manifest, code trust
+and requested capabilities before confirming. Package review does not execute
+code. Signing proves file integrity and the signing identity; an installed
+extension still shares the main app runtime. To export an installed package
+for later file import, export **Package only (.nshpkg)** and **Public
+verification key (.pub)** from its detail page. The separate readable
+`.nshpkg-data.json` export is not an installer or a restore bundle.
 
 The five core providers and eight optional Store packages use exactly the same
 builder and loader as owner-installed packages. Core packages receive their
@@ -92,7 +112,12 @@ and installer freshness. Run independent tooling tests with
 `npm --prefix extensions run test:tooling`. The app's `nsh check` checks its
 native TypeScript entry; Rust headless flows run its compiled mixed bundle,
 rebuilt with `node tool/build-native-test-app.mjs` after the entry changes.
-Keep source, installer and tests together. Never hand-edit generated `.nwx`.
+Keep source, installer, public root and tests together. The maintained
+`.nshpkg` files and `roots.json` under `crates/navi-extensions/examples/` are
+generated. Freshness checks verify the existing package signature and compare
+its source and manifest with the current compiler output; an unchanged
+revision retains its exact bytes and public root. A changed published
+revision needs a new version, not a re-sign of the same version label.
 
 ### Scoped contributions
 
@@ -146,8 +171,8 @@ visible Settings or full page, pass the exact value that the rendered control
 observed:
 
 ```tsx
-import { useExtensionData, setPreference, type NativePageProps } from "../../native-sdk/runtime";
-import { Action, Note } from "../../native-sdk/ui";
+import { useExtensionData, setPreference, type NativePageProps } from "naviwealth-sdk/runtime";
+import { Action, Note } from "naviwealth-sdk/ui";
 import { signal } from "nsh";
 
 export function Contribution(props: NativePageProps) {
@@ -449,7 +474,7 @@ log does not mean it did not occur, and a difference is observational, not
 causal. No model or network request is involved in this query.
 
 A granted Review page can place independent contributions using the native
-SDK helper from `native-sdk/contributions.tsx`:
+SDK helper from `naviwealth-sdk/contributions`:
 
 ```tsx
 <Contribution extension={extension} scope={scope} kind="review" selection={currentSelection} />
@@ -889,7 +914,7 @@ A Today provider places the shared `Contribution` helper with `kind="today"`
 to mount independent native Today cards, host-owned suggestion cards and event
 quick-log controls. The native shell retains foreground confirmations.
 
-`today-overview.nwx` supplies the bundled default Today provider; both read
+`today-overview.nshpkg` supplies the bundled default Today provider; both read
 grants are approved on the fresh bundled install. Owner-installed alternatives
 require their own grants.
 
@@ -901,13 +926,17 @@ use the ordinary capture editor and never commit without confirmation.
 
 The five core packages are embedded in the application: Today, Records,
 Assets, Review and valuation maintenance. Everything else is distributed
-from the first-party Store. A Store package remains an ordinary NWX installer,
-including for manual file import. Changing a package does not require a new
-APK unless it needs a newly introduced host capability.
+from the first-party Store. A Store package is the same signed NSH installer
+used by file import, which also needs the publisher's verified root. Changing
+an extension does not require a new APK unless it needs a newly introduced
+host capability.
 
-The Store directory is generated from the maintained package metadata and
-the exact NWX bytes. Regenerate the offline directory whenever a package
-changes, and run the tooling checks before publication. The directory ships
+The Store directory is generated from the maintained package metadata, exact
+`.nshpkg` bytes and their public roots. The signed format-2 remote catalog
+pins each revision's verification root and content digest; the host verifies
+both the catalog and the package before showing installation review.
+Regenerate the offline directory whenever a package changes, and run the
+tooling checks before publication. The directory ships
 as metadata only; optional package modules do not enter the Android APK.
 Publishing is a separate, manual workflow; see
 [Extension Store publishing](../docs/operations/branch-protection.md#extension-store).

@@ -27,6 +27,7 @@ const MAX_ROWS: usize = 100_000;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ExportMode {
     Package,
+    Root,
     Data,
 }
 
@@ -77,6 +78,7 @@ impl Budget {
 #[derive(Serialize)]
 struct ArchivedVersion {
     archived_at_ms: i64,
+    manifest: navi_extensions::Manifest,
     package: Package,
 }
 
@@ -90,6 +92,7 @@ struct Dismissal {
 struct DataExport {
     format: &'static str,
     version: u32,
+    manifest: navi_extensions::Manifest,
     package: Package,
     private_storage: Map<String, Value>,
     private_tables: Option<navi_extensions::PrivateDatabase>,
@@ -197,6 +200,7 @@ fn scoped_data(
         }
         archived_versions.push(ArchivedVersion {
             archived_at_ms,
+            manifest: package.manifest.clone(),
             package,
         });
     }
@@ -213,7 +217,8 @@ fn scoped_data(
     }
     let bytes = serde_json::to_vec(&DataExport {
         format: "naviwealth-extension-data",
-        version: 1,
+        version: 2,
+        manifest: package.manifest.clone(),
         package,
         private_storage,
         private_tables,
@@ -241,7 +246,8 @@ fn snapshot(id: &str, mode: ExportMode) -> Result<Vec<u8>, String> {
             .map_err(read_error)?;
         let package = Package::parse_revision(body.as_bytes(), id, None).map_err(read_error)?;
         let bytes = match mode {
-            ExportMode::Package => body.into_bytes(),
+            ExportMode::Package => package.bytes().to_vec(),
+            ExportMode::Root => package.root().as_bytes().to_vec(),
             ExportMode::Data => {
                 let mut budget = Budget::default();
                 budget.account(&body)?;
@@ -276,8 +282,9 @@ async fn export_dir() -> Result<PathBuf, String> {
 fn is_export_name(name: &str) -> bool {
     let complete = name.strip_suffix(".partial").unwrap_or(name);
     let Some(stem) = complete.strip_prefix(PREFIX).and_then(|name| {
-        name.strip_suffix(".nwx-data.json")
-            .or_else(|| name.strip_suffix(".nwx"))
+        name.strip_suffix(".nshpkg-data.json")
+            .or_else(|| name.strip_suffix(".nshpkg"))
+            .or_else(|| name.strip_suffix(".pub"))
     }) else {
         return false;
     };
@@ -423,8 +430,9 @@ pub async fn export(id: &str, mode: ExportMode) -> Result<Delivered, String> {
     let mut nonce = [0; 8];
     getrandom::fill(&mut nonce).map_err(file_error)?;
     let suffix = match mode {
-        ExportMode::Package => "nwx",
-        ExportMode::Data => "nwx-data.json",
+        ExportMode::Package => "nshpkg",
+        ExportMode::Root => "pub",
+        ExportMode::Data => "nshpkg-data.json",
     };
     let name = format!(
         "{PREFIX}{id}-{}-{:016x}.{suffix}",
@@ -454,8 +462,8 @@ mod tests {
     #[test]
     fn save_copy_replaces_only_after_complete_write() {
         let folder = tempfile::tempdir().unwrap();
-        let source = folder.path().join("handoff.nwx");
-        let target = folder.path().join("saved.nwx");
+        let source = folder.path().join("handoff.nshpkg");
+        let target = folder.path().join("saved.nshpkg");
         fs::write(&source, "new export").unwrap();
         fs::write(&target, "previous export").unwrap();
         save_copy(&source, &target).unwrap();
@@ -464,17 +472,17 @@ mod tests {
         fs::create_dir(&invalid).unwrap();
         assert!(save_copy(&source, &invalid).is_err());
         assert!(invalid.is_dir());
-        assert!(!folder.path().join("handoff.nwx.saving").exists());
+        assert!(!folder.path().join("handoff.nshpkg.saving").exists());
     }
 
     #[test]
     fn sweep_only_expired_extension_handoffs() {
         let folder = tempfile::tempdir().unwrap();
         let now = SystemTime::now();
-        let stale = "naviwealth-extension-export-my-ext-123-0123456789abcdef.nwx-data.json";
+        let stale = "naviwealth-extension-export-my-ext-123-0123456789abcdef.nshpkg-data.json";
         let partial = format!("{stale}.partial");
-        let recent = "naviwealth-extension-export-my-ext-456-0123456789abcdef.nwx";
-        let unrelated = "my-personal-copy.nwx";
+        let recent = "naviwealth-extension-export-my-ext-456-0123456789abcdef.nshpkg";
+        let unrelated = "my-personal-copy.nshpkg";
         for (name, age) in [
             (stale, SHARE_RETENTION),
             (&partial, SHARE_RETENTION),
@@ -491,7 +499,7 @@ mod tests {
             use std::os::unix::fs::symlink;
             let link = folder
                 .path()
-                .join("naviwealth-extension-export-test-1-0123456789abcdef.nwx");
+                .join("naviwealth-extension-export-test-1-0123456789abcdef.nshpkg");
             symlink(folder.path().join(unrelated), &link).unwrap();
             expire_exports(folder.path(), now);
             assert!(link.is_symlink());

@@ -600,18 +600,18 @@ ordinary raised controls suppress decorative lift in dark appearance.
 
 ## Components (`src/ui/`)
 
-V5 extension layout (host API 3, NWX format 2): native `Page` and
+V5 extension layout (host API 3, signed NSH packages): native `Page` and
 `Contribution` components own their composition, including tab headings,
 actions, insets and feature state. The host owns the safe-area viewport, dock,
 Back, system tasks and recovery. `Screen` is an optional tab composition, not
-an enforced layout. The shared `extensions/native-sdk/ui.tsx` exports
+an enforced layout. The shared `extensions/sdk/ui.tsx` exports
 `Screen`, `Surface`, `DesignText`, `DesignIcon`, `Metric`, `Tabs`, `IconAction`
 and `ActionRow` over the same Rust typography, palette, material and glyphs
 used by system surfaces (`src/ui/design.rs`). Sections sit directly on the
 canvas; surfaces group distinct content. `Surface` has content, control,
 floating, and date material roles; in-flow faces use the host's shared live
 backdrop, while the sticky date role samples foreground content locally.
-The shared `InteractiveTrend` in `extensions/native-sdk/assets/trend.tsx`
+The shared `InteractiveTrend` in `extensions/sdk/assets/trend.tsx`
 separates plot geometry from exact display labels, keeps the selected date
 and value after release, supports native keyboard inspection and horizontal
 touch scrubbing, and leaves vertical scrolling to the page. The cursor

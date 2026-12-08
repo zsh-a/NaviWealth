@@ -1,6 +1,6 @@
 # Extension-first Architecture
 
-Status: active architecture, revised 2026-12-07.
+Status: active architecture, revised 2026-12-08.
 
 ## Document Contract
 
@@ -32,7 +32,7 @@ Adding a feature should normally mean authoring or revising a native module.
 
 The seven semantic provider families, the alternative `budget-spending` provider,
 subscription tracking, caffeine, supplements and statement extensions use the
-same NWX format 2 model. Each independent source package declares its identity,
+same signed NSH package model. Each independent source package declares its identity,
 capabilities and grants in `manifest.json` and exports native NSH components or
 named operation functions. Metadata-only packages such as General events need
 no executable module. There is one app-owned module linker and no secondary
@@ -40,7 +40,7 @@ extension interpreter or JSON view runtime.
 
 The host's generic [`Pages.tsx`](../../apps/nsh-client/tsx/extensions/Pages.tsx)
 loads the exact installed revision using the shared
-[`modules.tsx`](../../extensions/native-sdk/modules.tsx) loader. `Page` supplies
+[`modules.tsx`](../../extensions/sdk/modules.tsx) loader. `Page` supplies
 full pages; `Contribution` supplies Today, Review, account, holding, record
 and Settings components. Native contextual mounts are scoped to the actual
 record or detail owner. NSH retains navigation frames and local component state;
@@ -182,7 +182,7 @@ in this target document.
 
 Authors use NSH's ordinary TypeScript/JSX (TSX) with native layout, text,
 forms, native controls, reusable charts, signals and accessibility semantics.
-The shared `extensions/native-sdk/` provides common UI helpers and theme
+The shared `extensions/sdk/` provides common UI helpers and theme
 roles; feature packages own their layout, interactions, state and feedback.
 The host supplies the safe-area viewport, outer scroll, dock and Back; tab
 providers own their headers, actions, gutters, layout and contextual placement.
@@ -503,16 +503,48 @@ acceptance remain release gates.
 
 ## Authoring And Packaging
 
-Each independent package has `manifest.json` (identity, version, permissions,
-dependencies and contributions) and, for executable features, a TypeScript
-module entry in `src/`. The [native builder](../../tool/build-native-extension.mjs)
-uses the pinned NSH compiler and emits a standalone module. The portable
-`.nwx` installer is compact JSON with `format: 2`, `manifest`, `script` and
-`contracts: []`; package format is separate from host API `"3"`. A metadata-only
-package has an empty script. Biome, type checking and independent tests cover
-source correctness and installer freshness. Review checks metadata and does not
-execute the proposed package. The same artifact is used for bundled packages,
-file imports, Store downloads and assistant proposals. No generated installer is hand-edited.
+The first-party SDK is an NSH TypeScript module (`nshm`) named
+`naviwealth-sdk`, with explicit exports in
+[`extensions/sdk/nsh.json`](../../extensions/sdk/nsh.json). The application
+consumes the local module through its NSH dependency lock; native capabilities
+are provided by the existing Rust native module. Extensions use the same
+named imports, components and type declarations.
+
+Each independently installable extension has `manifest.json` (identity,
+version, permissions, dependencies and contributions) and, for executable
+features, a TypeScript module entry in `src/`. The
+[native builder](../../tool/build-native-extension.mjs) uses the pinned
+NSH split compiler to produce its named ES module. The official
+`nsh-package` encoder signs that source and the business manifest asset
+`extension.json` into a standard binary `.nshpkg`. NSH verifies the
+certificate, signature, file contents and minimum runtime; the host verifies
+the signed app identity against the business manifest and validates its
+capability contract. A metadata-only extension has empty module source.
+
+The standard standalone app-bundle loader is not the entry point for these
+extensions: the host links the verified ES module source into its existing
+runtime so pages, contributions and nonvisual exports share the same scopes.
+Standalone app bytecode and arbitrary package assets are not loaded by this
+module contract. The business manifest is not a second distribution format.
+
+Bundled packages use the public roots in the generated installer inventory.
+The authenticated Store directory pins a root for each immutable revision;
+for an external package, the owner supplies the publisher's public root
+(`.pub`) before reviewing the verified code and requested capabilities.
+The assistant proposes inert `source_json` (`{manifest,script}`); the
+host signs that source with a fresh local key before the ordinary owner
+review. Signing never authorizes execution. The original signed bytes and
+their verification root travel together in local storage and encrypted
+backups; package export returns the exact bytes and the public root can be
+exported separately. Build freshness compares verified source and manifest,
+not newly generated signatures. Private signing keys never enter the repository.
+
+Schema 59 retires unsigned installers and archived unsigned code without a
+legacy loader. The active core slots recover the signed bundled baseline;
+optional extensions must be reinstalled. Business records, private namespaces,
+explicit uninstall markers and unrelated conversations stay local. The
+bundled provenance record permits future code-only app-bundled updates without
+expanding prior grants; changed business contracts follow ordinary review.
 
 The developer workflow uses independent source tests and mixed-app tests for
 actual installed components, navigation, commands, grant changes, failure
@@ -529,8 +561,7 @@ provider remains available offline because missing prices and FX must be
 repairable without installing another package. The other eight maintained
 packages are optional: general events, subscriptions, spending and budget,
 recorded net worth, asset history, caffeine, CCB import and supplements.
-Changing the default distribution does not uninstall, disable, delete data
-or change existing grants and provider choices.
+Changing the default distribution does not delete business data or select an alternative provider. The signed-format cutover retires unsigned optional executable revisions as described above.
 
 Catalog availability, installed package identity and selected feature provider
 are separate states. The Store is a native shell surface that lists a curated
@@ -545,10 +576,10 @@ alternative tab provider does not select it.
 
 Distribution uses the independent `extension-store` GitHub Release, rather
 than an application backend. A signed directory binds exact package identity,
-version, host API, minimum app version, byte size and SHA-256 digest to an
+version, host API, minimum app version, public signing root, byte size and SHA-256 digest to an
 immutable asset name. The client pins the publisher's Ed25519 public key,
 verifies the signed catalog before accepting a download, and validates the
-downloaded NWX before review. Offline catalog hints are not executable trust.
+downloaded NSH package through the official verifier before review. Offline catalog hints are not executable trust.
 No records, credentials or account information are required for catalog or
 package requests. No background installation, update, or grant changes occur.
 

@@ -1,5 +1,13 @@
 import { expect, open, test } from "nsh/test";
 import fixture from "./fixtures/native-page.json";
+import update from "./fixtures/native-page-update.json";
+import type { App } from "nsh/test";
+
+function pickSigned(app: App, fixture: {package: string; root: string}, name: string) {
+  app.onPick(request => request.filters.some(filter => filter.extensions.includes("pub"))
+    ? [{ name: "publisher.pub", data: new TextEncoder().encode(fixture.root) }]
+    : [{ name, type: "application/octet-stream", data: Uint8Array.from(atob(fixture.package), char => char.charCodeAt(0)) }]);
+}
 
 // The fixture is compiled separately with nsh build --split and enters
 // through the actual package picker/owner review. No module API is replaced.
@@ -12,13 +20,7 @@ test("installed native TSX module loads in NSH and retains local component state
     network: {},
     host: { params: { testMode: true } },
   });
-  app.onPick(() => [
-    {
-      name: "native-page.nwx",
-      type: "application/json",
-      data: new TextEncoder().encode(JSON.stringify(fixture)),
-    },
-  ]);
+  pickSigned(app, fixture, "native-page.nshpkg");
   await app.waitFor("id:native-today-overview");
   await app.press("label:Settings");
   await app.waitFor("text:Connections");
@@ -60,15 +62,7 @@ test("installed native TSX module loads in NSH and retains local component state
 
   // A different approved revision must load a new namespace, retain the
   // provider selection and use the previous grant, not stale local state.
-  const update = {
-    ...fixture,
-    manifest: { ...fixture.manifest, version: "1.1.0" },
-    script: fixture.script.replace("Independent native page", "Updated native page"),
-  };
-  expect(update.script).not.toBe(fixture.script);
-  app.onPick(() => [
-    { name: "native-page-update.nwx", data: new TextEncoder().encode(JSON.stringify(update)) },
-  ]);
+  pickSigned(app, update, "native-page-update.nshpkg");
   await app.press("label:Settings");
   await app.waitFor("text:Connections");
   await app.scroll("text:Connections", 500);

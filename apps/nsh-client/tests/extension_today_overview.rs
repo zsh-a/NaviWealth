@@ -18,13 +18,7 @@ fn manager(app: &mut Headless) -> Result<(), String> {
     app.open_extension_manager()
 }
 fn import(app: &mut Headless, id: &str, title: &str, bytes: Vec<u8>) -> Result<(), String> {
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "today-provider.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+    pick_extension_source(app, "today-provider.nshpkg", &bytes);
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;
@@ -286,7 +280,6 @@ fn generated_today_exact_totals_paged_records_contributions_and_native_commands(
     })?;
     manager(&mut app)?;
     let foreign = json!({
-        "format":2,
         "manifest":{"id":"today-fixture-card","name":"Foreign Today","version":"1.0.0","api":"3","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":1}},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
@@ -296,8 +289,7 @@ function label(value){const node=element("text");append(node,text(value));return
 function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
 function view(render){const root=element("view");insert(root,render);return root;}
 function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
-export function Contribution(props){const value=data(props);return view(()=>{const d=value();return d?label("Foreign Today · "+d.today+" · "+(d.permissions.includes("read-finance")?"allowed":"denied")):null;});}"#,
-        "contracts":[]});
+export function Contribution(props){const value=data(props);return view(()=>{const d=value();return d?label("Foreign Today · "+d.today+" · "+(d.permissions.includes("read-finance")?"allowed":"denied")):null;});}"#});
     import(
         &mut app,
         "today-fixture-card",

@@ -1,6 +1,7 @@
 import type { JSX } from "nsh";
 import { context, fontScale, View } from "nsh";
 import { Button } from "nsh/base";
+import type { NaviExtension } from "../index";
 import {
   Action,
   DesignIcon,

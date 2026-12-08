@@ -3,38 +3,38 @@
 
 /// 订阅追踪: recurring charges, Today suggestions and the import hook.
 #[cfg(any(test, not(target_os = "android")))]
-pub const SUBSCRIPTIONS: &[u8] = include_bytes!("../examples/subs.nwx");
+pub const SUBSCRIPTIONS: &[u8] = include_bytes!("../examples/subs.nshpkg");
 
 /// General events: manifest-only record kinds, quick logging and review.
 #[cfg(any(test, not(target_os = "android")))]
-pub const GENERAL_EVENTS: &[u8] = include_bytes!("../examples/events.nwx");
+pub const GENERAL_EVENTS: &[u8] = include_bytes!("../examples/events.nshpkg");
 
 /// 消费与预算: interactive ledger query and confirmed budget draft, with an optional Review page.
 #[cfg(any(test, not(target_os = "android")))]
-pub const BUDGET_SPENDING: &[u8] = include_bytes!("../examples/budget-spending.nwx");
+pub const BUDGET_SPENDING: &[u8] = include_bytes!("../examples/budget-spending.nshpkg");
 
 /// 资产概览: bundled Assets provider and exact account/holding details.
-pub const ASSET_OVERVIEW: &[u8] = include_bytes!("../examples/asset-overview.nwx");
+pub const ASSET_OVERVIEW: &[u8] = include_bytes!("../examples/asset-overview.nshpkg");
 
 /// 记录总览: bundled timeline provider and native record actions.
-pub const RECORDS_OVERVIEW: &[u8] = include_bytes!("../examples/records-overview.nwx");
+pub const RECORDS_OVERVIEW: &[u8] = include_bytes!("../examples/records-overview.nshpkg");
 
 /// 回顾总览: bundled Review tab provider with native summaries and drill-down routes.
-pub const REVIEW_OVERVIEW: &[u8] = include_bytes!("../examples/review-overview.nwx");
+pub const REVIEW_OVERVIEW: &[u8] = include_bytes!("../examples/review-overview.nshpkg");
 
 /// 今日总览: bundled Today summary and independently granted records provider.
-pub const TODAY_OVERVIEW: &[u8] = include_bytes!("../examples/today-overview.nwx");
+pub const TODAY_OVERVIEW: &[u8] = include_bytes!("../examples/today-overview.nshpkg");
 
 /// 价格与汇率: bundled valuation maintenance provider and immutable archive inspector.
-pub const VALUATION_MAINTENANCE: &[u8] = include_bytes!("../examples/valuation-maintenance.nwx");
+pub const VALUATION_MAINTENANCE: &[u8] = include_bytes!("../examples/valuation-maintenance.nshpkg");
 
 /// 净值快照: optional immutable net-worth history and captured-input details.
 #[cfg(any(test, not(target_os = "android")))]
-pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-worth.nwx");
+pub const RECORDED_NET_WORTH: &[u8] = include_bytes!("../examples/recorded-net-worth.nshpkg");
 
 /// 资产估算历史: optional complete period estimates and exact change details.
 #[cfg(any(test, not(target_os = "android")))]
-pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nwx");
+pub const ASSET_HISTORY: &[u8] = include_bytes!("../examples/asset-history.nshpkg");
 
 /// Only the offline baseline is packaged by the client and installed automatically.
 /// The remaining public installer artifacts are distributed through the Store.
@@ -59,16 +59,20 @@ mod tests {
         super::VALUATION_MAINTENANCE,
         super::RECORDED_NET_WORTH,
         super::ASSET_HISTORY,
-        include_bytes!("../examples/caffeine.nwx"),
-        include_bytes!("../examples/ccb-import.nwx"),
-        include_bytes!("../examples/supplement-tracker.nwx"),
+        include_bytes!("../examples/caffeine.nshpkg"),
+        include_bytes!("../examples/ccb-import.nshpkg"),
+        include_bytes!("../examples/supplement-tracker.nshpkg"),
     ];
 
     #[test]
     fn generated_installers_match_the_package_contract() {
         for bytes in GENERATED {
             let package = crate::Package::parse(bytes).unwrap();
-            assert_eq!(package.format, crate::PACKAGE_FORMAT);
+            assert_eq!(package.bytes(), bytes);
+            assert_eq!(
+                crate::Package::decode(&package.encode().unwrap()).unwrap(),
+                package
+            );
         }
     }
 
@@ -132,8 +136,6 @@ mod tests {
             ),
         ] {
             let package = Package::parse(bytes).unwrap();
-            assert!(package.is_native_module());
-            assert!(package.contracts.is_empty());
             let inputs = Inputs {
                 today: "2026-12-06".into(),
                 scope: Scope::Tab { tab },
@@ -177,8 +179,7 @@ mod tests {
             super::BUDGET_SPENDING,
         ] {
             let package = crate::Package::parse(bytes).unwrap();
-            assert!(package.is_native_module(), "{}", package.manifest.id);
-            assert!(package.contracts.is_empty());
+            assert!(!package.script.is_empty(), "{}", package.manifest.id);
         }
     }
 }

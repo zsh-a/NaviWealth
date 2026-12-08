@@ -39,13 +39,11 @@ fn file(name: &str, bytes: Vec<u8>) -> PickedFile {
 fn explicit_pick_rejects_invalid_files_and_waits_for_current_foreground() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "file-task-probe.nwx",
-            "application/json",
-            ImageData::new(include_bytes!("fixtures/extensions/file-task-probe.json").to_vec()),
-        )]
-    });
+    pick_extension_source(
+        &mut app,
+        "file-task-probe.nshpkg",
+        include_bytes!("fixtures/extensions/file-task-probe.json"),
+    );
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;

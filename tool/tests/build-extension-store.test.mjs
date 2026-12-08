@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { buildCatalog, missingAssets, packageName, releaseCatalog, writeOfflineCatalog } from "../build-extension-store.mjs";
+import { inspectPackage } from "../build-native-extension.mjs";
 
 function keyPair() {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
@@ -18,9 +19,11 @@ test("official listing is generated from all eight optional manifests and pins e
   assert.deepEqual(catalog.entries.map((entry) => entry.id).sort(), ["asset-history", "budget-spending", "caffeine", "ccb", "events", "recorded-net-worth", "subs", "supplement-tracker"]);
   assert.deepEqual(catalog.entries.find((entry) => entry.id === "caffeine").dependencies, ["events"]);
   assert.equal(packages.size, 8);
+  assert.equal(catalog.format, 2);
   for (const entry of catalog.entries) {
     const bytes = packages.get(entry.package);
-    const pkg = JSON.parse(bytes);
+    assert.equal(Buffer.from(entry.root, "base64").length, 32);
+    const pkg = inspectPackage(bytes, entry.root);
     assert.equal(pkg.manifest.id, entry.id);
     assert.equal(bytes.length, entry.bytes);
     assert.equal(createHash("sha256").update(bytes).digest("hex"), entry.sha256);

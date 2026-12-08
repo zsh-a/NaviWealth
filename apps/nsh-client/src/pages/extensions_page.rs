@@ -1252,7 +1252,7 @@ mod enabled {
                     .max_size(navi_extensions::MAX_PACKAGE_BYTES as u64)
                     .filter(nsh_core::file_dialog::FileFilter::new(
                         "NaviWealth extension",
-                        ["nwx"],
+                        ["nshpkg"],
                     ));
                 let Some(file) = pick_files(request).await.into_iter().next() else {
                     self.busy.try_set(false);
@@ -1266,7 +1266,36 @@ mod enabled {
                     .into()));
                     return;
                 }
-                let result = extensions::prepare(file.data.bytes()).await.and_then(|p| {
+                let package = match navi_extensions::Package::parse(file.data.bytes()) {
+                    Ok(package) => Ok(package),
+                    Err(error) if file.data.bytes().starts_with(b"NSHP") => {
+                        let request = nsh_core::picker::FilePickRequest::default()
+                            .max_size(256)
+                            .filter(nsh_core::file_dialog::FileFilter::new(
+                                copy("Publisher verification key", "发布者验证密钥"),
+                                ["pub"],
+                            ));
+                        match pick_files(request).await.into_iter().next() {
+                            Some(root) if root.status == nsh_core::picker::PickedStatus::Read => {
+                                std::str::from_utf8(root.data.bytes())
+                                    .map_err(|_| "Invalid publisher verification key".into())
+                                    .and_then(|root| {
+                                        navi_extensions::Package::parse_with_root(
+                                            file.data.bytes(),
+                                            root.trim(),
+                                        )
+                                    })
+                            }
+                            _ => Err(error),
+                        }
+                    }
+                    Err(error) => Err(error),
+                };
+                let result = match package {
+                    Ok(package) => extensions::prepare_package(package).await,
+                    Err(error) => Err(error),
+                }
+                .and_then(|p| {
                     if expected
                         .as_ref()
                         .is_some_and(|id| *id != p.package().manifest.id)
@@ -2186,8 +2215,10 @@ mod enabled {
     fn install_review(p: Prepared, ui: ReviewUi, proposal: bool) -> AnyElement {
         let package = p.package();
         let manifest = &package.manifest;
-        let manifest_json = serde_json::to_string_pretty(manifest).unwrap_or_default();
+        let manifest_json =
+            serde_json::to_string_pretty(package.manifest_json()).unwrap_or_default();
         let script = package.script.clone();
+        let root = package.root().to_owned();
         let subtitle = p
             .previous_version()
             .map(|old| format!("v{old} → v{}", manifest.version))
@@ -2220,7 +2251,7 @@ mod enabled {
             }))
             .child(permission_body)
             .child(pair_body)
-            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into())]))
+            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into()), (copy("Verified signing root", "已验证签名根密钥").into(), root)]))
             .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
             .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::BODY)).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::BODY))))
             .into_element()
@@ -2621,10 +2652,7 @@ mod enabled {
                 let package = target.package.clone();
                 ui.begin();
                 spawn(async move {
-                    ui.checked(match package.encode() {
-                        Ok(body) => extensions::prepare(body.as_bytes()).await,
-                        Err(error) => Err(error),
-                    });
+                    ui.checked(extensions::prepare_package(package).await);
                 });
             }
             Err(error) => ui.error.set(Some(error.clone())),

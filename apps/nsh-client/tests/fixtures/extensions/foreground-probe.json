@@ -1,5 +1,4 @@
 {
-  "format": 2,
   "manifest": {
     "id": "foreground-probe",
     "name": "Foreground probe",
@@ -56,6 +55,5 @@
       ]
     }
   },
-  "script": "export function onForegroundEvent(event) {\n  const p=event.payload;\n  const record=p.type==='record-confirmed';\n  return {suggestions:[{key:'save-'+event.id,title:record?'Review record event':'Review import event',subtitle:record?p.count+' records \u00b7 '+p.kinds.join(','):p.count+' imported records',operations:[{type:'insert',table:'activity',row:{id:event.id,values:{day:event.day,kind:p.type,count:p.count,kinds:record?p.kinds.join(','):null}}}]}]};\n}",
-  "contracts": []
+  "script": "export function onForegroundEvent(event) {\n  const p=event.payload;\n  const record=p.type==='record-confirmed';\n  return {suggestions:[{key:'save-'+event.id,title:record?'Review record event':'Review import event',subtitle:record?p.count+' records \u00b7 '+p.kinds.join(','):p.count+' imported records',operations:[{type:'insert',table:'activity',row:{id:event.id,values:{day:event.day,kind:p.type,count:p.count,kinds:record?p.kinds.join(','):null}}}]}]};\n}"
 }

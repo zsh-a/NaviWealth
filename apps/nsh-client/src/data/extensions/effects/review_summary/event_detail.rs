@@ -330,11 +330,11 @@ mod tests {
                 }
             })
             .collect::<Vec<_>>();
-        let package = Package::parse(
-            &serde_json::to_vec(&json!({"format":2,"manifest":{
+        let package = Package::from_source_json(
+            &serde_json::to_vec(&json!({"manifest":{
             "id":id,"name":format!("{id} current"),"version":"1","api":"3","slots":["today-cards"],
             "permissions":["write-events"],"record_kinds":kinds,"owner_defined_kinds":true
-        },"script":"export function Contribution() {}","contracts":[]}))
+        },"script":"export function Contribution() {}"}))
             .unwrap(),
         )
         .unwrap();

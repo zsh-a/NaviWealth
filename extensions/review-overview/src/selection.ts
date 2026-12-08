@@ -1,3 +1,4 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
 export const MAX_BACK = 120;
 export type Selection = NaviExtension.ReviewSelection;
 

@@ -25,13 +25,11 @@ fn source(app: &mut Headless) -> Result<(), String> {
 }
 
 fn setup(app: &mut Headless) -> Result<(), String> {
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "model-task-probe.nwx",
-            "application/json",
-            ImageData::new(include_bytes!("fixtures/extensions/model-task-probe.json").to_vec()),
-        )]
-    });
+    pick_extension_source(
+        app,
+        "model-task-probe.nshpkg",
+        include_bytes!("fixtures/extensions/model-task-probe.json"),
+    );
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
@@ -138,7 +136,6 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
     let model = network(200, model_response(r#"{"summary":"Keep this receipt"}"#));
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     let package=json!({
-        "format":2,
         "manifest":{
             "id":"model-receipt-fixture","name":"Model receipt fixture","version":"1","api":"3",
             "slots":["extension-page"],"permissions":["model-tasks"],
@@ -166,16 +163,9 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
                 insert(root,component(Button,{onPress:request,get children(){return label("Request fixture model");}}));
                 insert(root,()=>label(status()));
                 return root;
-            }"#,
-        "contracts":[]
+            }"#
     }).to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "model.nwx",
-            "application/json",
-            ImageData::new(package.clone()),
-        )]
-    });
+    pick_extension_source(&mut app, "model.nshpkg", &package);
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;

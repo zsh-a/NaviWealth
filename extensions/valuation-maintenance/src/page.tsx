@@ -1,6 +1,4 @@
-import type { JSX } from "nsh";
-import { batch, effect, signal, Text, untracked } from "nsh";
-import type { AssetPageProps } from "../../native-sdk/assets/page-tools";
+import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import {
   actionOwner,
   clamp,
@@ -9,9 +7,12 @@ import {
   pageOffset,
   QueryView,
   useCommand,
-} from "../../native-sdk/assets/page-tools";
-import { Stack } from "../../native-sdk/assets/ui";
-import { useQuery } from "../../native-sdk/runtime";
+} from "naviwealth-sdk/assets/page-tools";
+import { Stack } from "naviwealth-sdk/assets/ui";
+import { useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import type { JSX } from "nsh";
+import { batch, effect, signal, Text, untracked } from "nsh";
 import { ChangesPage, ClosesPage, VersionsPage } from "./archives";
 import {
   Entry,

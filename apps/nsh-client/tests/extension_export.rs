@@ -13,15 +13,13 @@ static SHARE_BACKEND: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn package(version: &str) -> Value {
     json!({
-        "format":2,
         "manifest": {
             "id": ID, "name": "Export test", "version": version, "api": "3",
             "slots": ["today-cards"], "permissions": ["write-events"], "owner_defined_kinds": true,
             "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}],
             "private_data": {"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}
         },
-        "script": "import { element,append,text } from 'nsh:rt'; export function Contribution(){const label=element('text');append(label,text('Export test contribution'));return label;}",
-        "contracts":[]
+        "script": "import { element,append,text } from 'nsh:rt'; export function Contribution(){const label=element('text');append(label,text('Export test contribution'));return label;}"
     })
 }
 
@@ -30,13 +28,7 @@ fn manager(app: &mut Headless) -> Result<(), String> {
 }
 
 fn pick(app: &mut Headless, bytes: Vec<u8>) {
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "export.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+    pick_extension_source(app, "export.nshpkg", &bytes);
 }
 
 fn install(app: &mut Headless) -> Result<(), String> {
@@ -94,7 +86,7 @@ fn shared_paths(app: &mut Headless) -> Result<Vec<PathBuf>, String> {
 fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Result<(), String> {
     let _backend = SHARE_BACKEND.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("saved.nwx");
+    let target = dir.path().join("saved.nshpkg");
     // A fresh, unanswered fake advertises no share sheet, exactly like the
     // desktop host. It also clears a previous test's process-global backend.
     let (mut app, storage) = start_in(Some(dir.path()), account(false), None);
@@ -107,19 +99,26 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     .unwrap();
     scroll_to_data(&mut app)?;
     app.on_pick_save_path(Some(target.clone()))?;
-    choose(&mut app, "Package only (.nwx)", "Cancel");
+    choose(&mut app, "Package only (.nshpkg)", "Cancel");
     app.press_ready("Export extension & data")?;
     app.wait_for("text:Extension package exported")?;
     let bytes = std::fs::read(&target).unwrap();
-    let wire: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(wire["format"], 2);
-    assert!(wire["contracts"].is_array());
-    assert!(wire.get("samples").is_none());
-    let exported = Package::parse(&bytes).unwrap();
-    assert_eq!(
-        exported,
-        Package::parse(package("1.0.0").to_string().as_bytes()).unwrap()
-    );
+    assert!(bytes.starts_with(b"NSHP"));
+    let body: String = db
+        .query_row("SELECT body FROM ext_packages WHERE ext=?1", [ID], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let installed = Package::decode(&body).unwrap();
+    assert_eq!(bytes, installed.bytes());
+    let root_target = dir.path().join("saved.pub");
+    app.on_pick_save_path(Some(root_target.clone()))?;
+    choose(&mut app, "Public verification key (.pub)", "Cancel");
+    app.press_ready("Export extension & data")?;
+    app.wait_for("text:Verification key exported")?;
+    let root = std::fs::read_to_string(root_target).unwrap();
+    assert_eq!(root, installed.root());
+    assert_eq!(Package::parse_with_root(&bytes, &root).unwrap(), installed);
     assert!(!String::from_utf8_lossy(&bytes).contains("private_storage"));
     assert!(!String::from_utf8_lossy(&bytes).contains("RUNTIME-PRIVATE-STATE"));
     assert!(!String::from_utf8_lossy(&bytes).contains("sk-test-key"));
@@ -139,13 +138,29 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     let fresh = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(fresh.path()), Vec::new(), None);
     manager(&mut app)?;
-    let mut obsolete = wire;
-    obsolete.as_object_mut().unwrap().remove("format");
-    pick(&mut app, obsolete.to_string().into_bytes());
+    let mut corrupt = bytes.clone();
+    corrupt[0] ^= 1;
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "corrupt.nshpkg",
+            "application/octet-stream",
+            ImageData::new(corrupt.clone()),
+        )]
+    });
     app.press_ready("Import from file")?;
-    app.wait_for("text:/missing field .format./")?;
+    app.wait_for("text:package is not signed by a bundled extension root")?;
     assert!(!app.shows("text:Install and enable"));
-    pick(&mut app, bytes);
+    let wrong = Package::from_source_json(package("1.0.0").to_string().as_bytes()).unwrap();
+    pick_signed_extension(&mut app, "saved.nshpkg", &bytes, wrong.root());
+    app.press_ready("Import from file")?;
+    app.wait_for("text:/which is not trusted/")?;
+    let mut tampered = bytes.clone();
+    *tampered.last_mut().unwrap() ^= 1;
+    pick_signed_extension(&mut app, "saved.nshpkg", &tampered, &root);
+    app.press_ready("Import from file")?;
+    app.wait_for("text:the signature does not verify")?;
+    assert!(!app.shows("text:Install and enable"));
+    pick_signed_extension(&mut app, "saved.nshpkg", &bytes, &root);
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     let db = rusqlite::Connection::open(database_in(fresh.path())).unwrap();
@@ -204,7 +219,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
         [ID],
     )
     .unwrap();
-    let schema = Package::parse(package("2.0.0").to_string().as_bytes())
+    let schema = Package::from_source_json(package("2.0.0").to_string().as_bytes())
         .unwrap()
         .manifest
         .private_data
@@ -244,7 +259,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     app.wait_for("text:Extension data exported")?;
     let paths = shared_paths(&mut app)?;
     assert_eq!(paths.len(), 1);
-    assert!(paths[0].to_string_lossy().ends_with(".nwx-data.json"));
+    assert!(paths[0].to_string_lossy().ends_with(".nshpkg-data.json"));
     let bytes = std::fs::read(&paths[0]).unwrap();
     assert!(
         Package::parse(&bytes).is_err(),
@@ -252,8 +267,15 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     );
     let data: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(data["format"], "naviwealth-extension-data");
-    assert_eq!(data["version"], 1);
-    assert_eq!(data["package"]["manifest"]["version"], "2.0.0");
+    assert_eq!(data["version"], 2);
+    assert_eq!(data["manifest"]["version"], "2.0.0");
+    assert_eq!(
+        serde_json::from_value::<Package>(data["package"].clone())
+            .unwrap()
+            .manifest
+            .version,
+        "2.0.0"
+    );
     assert_eq!(data["private_storage"]["memo"], "OWN-PRIVATE-DATA");
     assert_eq!(
         data["private_tables"]["tables"]["items"][0]["values"]["title"],
@@ -264,8 +286,12 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     // The typed export preserves the default false pin explicitly.
     assert_eq!(data["owner_kinds"][0]["kind"]["name"], "Own custom kind");
     assert_eq!(data["owner_kinds"][0]["archived"], true);
+    assert_eq!(data["archived_versions"][0]["manifest"]["version"], "1.0.0");
     assert_eq!(
-        data["archived_versions"][0]["package"]["manifest"]["version"],
+        serde_json::from_value::<Package>(data["archived_versions"][0]["package"].clone())
+            .unwrap()
+            .manifest
+            .version,
         "1.0.0"
     );
     assert_eq!(
@@ -318,7 +344,7 @@ fn cancelled_and_failed_handoffs_do_not_claim_success_or_leave_temporary_files()
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     install(&mut app)?;
     scroll_to_data(&mut app)?;
-    choose(&mut app, "Package only (.nwx)", "Cancel");
+    choose(&mut app, "Package only (.nshpkg)", "Cancel");
     app.call_fake(SHARE, "answer", &[json!({"action":"dismissed"})])?;
     app.press_ready("Export extension & data")?;
     app.wait(Duration::from_millis(200))?;

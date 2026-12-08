@@ -741,15 +741,12 @@ pub(in crate::data) fn discard_incompatible_extension_proposals(
         let ids = {
             let mut q=connection.prepare(
                 "SELECT DISTINCT session_id FROM assistant_proposals WHERE json_extract(body,'$.kind.kind')='extension'
-                 AND json_extract(body,'$.kind.proposal.package.format') IS NOT ?1 LIMIT ?2"
+                 LIMIT ?1"
             ).map_err(|e|e.to_string())?;
-            q.query_map(
-                [i64::from(navi_extensions::PACKAGE_FORMAT), MAX_SESSIONS + 1],
-                |r| r.get::<_, String>(0),
-            )
-            .map_err(|e| e.to_string())?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|e| e.to_string())?
+            q.query_map([MAX_SESSIONS + 1], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(|e| e.to_string())?
         };
         for id in ids {
             let mut pending: Vec<Value> = read_rows(connection, "assistant_proposals", &id, 8)?;
@@ -757,10 +754,10 @@ pub(in crate::data) fn discard_incompatible_extension_proposals(
             pending.retain(|action| {
                 let kind = &action["kind"];
                 if kind["kind"] == "extension"
-                    && kind["proposal"].get("package").is_some_and(|package| {
-                        package["format"].as_u64()
-                            != Some(u64::from(navi_extensions::PACKAGE_FORMAT))
-                    })
+                    && serde_json::from_value::<navi_extensions::Package>(
+                        kind["proposal"]["package"].clone(),
+                    )
+                    .is_err()
                     && let Some(id) = action["id"].as_str()
                 {
                     discarded.insert(id.to_owned());

@@ -5,16 +5,9 @@ mod common;
 use common::*;
 use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
 
-const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx");
+const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nshpkg");
 fn pick(app: &mut Headless, bytes: &[u8]) {
-    let bytes = bytes.to_vec();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "extension.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+    pick_bundled_extension(app, "extension.nshpkg", bytes);
 }
 fn extensions(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;

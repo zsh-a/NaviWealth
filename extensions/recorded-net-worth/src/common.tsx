@@ -1,6 +1,7 @@
+import { formatNativeAmount } from "naviwealth-sdk/assets/money";
+import { ActionButton, Caption, Card, Stack } from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
-import { formatNativeAmount } from "../../native-sdk/assets/money";
-import { ActionButton, Caption, Card, Stack } from "../../native-sdk/assets/ui";
 
 export type Period = NaviExtension.HoldingPeriod;
 export const PAGE_SIZE = 8;

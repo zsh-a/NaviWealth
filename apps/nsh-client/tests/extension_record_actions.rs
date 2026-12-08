@@ -61,24 +61,16 @@ export function Page(props){{
         meal_id = serde_json::to_string(&meal.id).unwrap()
     );
     let bytes = json!({
-        "format":2,
         "manifest":{
             "id":"native-record-fixture","name":"Record actions fixture","version":"2.1","api":"3",
             "slots":["extension-page"],"permissions":["read-records"],
             "inputs":{"records":{"days":7,"kinds":["meal","weight","garmin"]}}
         },
-        "script":script,
-        "contracts":[]
+        "script":script
     })
     .to_string()
     .into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "extension.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+    pick_extension_source(&mut app, "extension.nshpkg", &bytes);
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;

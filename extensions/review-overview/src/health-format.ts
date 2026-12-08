@@ -1,3 +1,4 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
 import { measured } from "./format";
 
 export function intake(stats: NaviExtension.ReviewHealthStats): string {

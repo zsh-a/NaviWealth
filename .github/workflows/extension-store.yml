@@ -32,6 +32,8 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
       - name: Verify independent Store artifacts
         run: |
           node --test tool/tests/build-extension-store.test.mjs
@@ -56,7 +58,7 @@ jobs:
           import { readFileSync, readdirSync } from "node:fs";
           import { missingAssets } from "./tool/build-extension-store.mjs";
           const [out, existing] = process.argv.slice(2);
-          const packages = readdirSync(out).filter((name) => name.endsWith(".nwx"));
+          const packages = readdirSync(out).filter((name) => name.endsWith(".nshpkg"));
           for (const name of missingAssets(packages, JSON.parse(readFileSync(existing, "utf8")))) {
             console.log(name);
           }

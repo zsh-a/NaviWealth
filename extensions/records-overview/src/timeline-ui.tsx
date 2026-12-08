@@ -1,10 +1,11 @@
 import { RecordPhoto } from "naviwealth/native";
+import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
+import { kindNames, recordValue } from "naviwealth-sdk/format";
+import type { PageScope, QueryResource } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { Action, DesignText, palette, ResourceState, Row, Surface } from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
 import { Button } from "nsh/base";
-import { displayAmount } from "../../native-sdk/assets/money";
-import { amount, kindNames, recordValue } from "../../native-sdk/format";
-import type { PageScope, QueryResource } from "../../native-sdk/runtime";
-import { Action, DesignText, palette, ResourceState, Row, Surface } from "../../native-sdk/ui";
 import { dateLabel, draftStatus, recordSubtitle } from "./presentation";
 import { ID } from "./queries";
 

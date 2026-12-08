@@ -1,8 +1,8 @@
 {
   "name": "NaviWealth",
   "id": "com.naviwealth.app",
-  "version": "0.31.22",
-  "build": 75,
+  "version": "0.31.23",
+  "build": 76,
   "appearance": "system",
   "theme": "theme.json",
   "rust": ".",
@@ -47,5 +47,10 @@
   },
   "updater": {
     "github": "zsh-a/NaviWealth"
+  },
+  "dependencies": {
+    "naviwealth-sdk": {
+      "path": "../../extensions/sdk"
+    }
   }
 }

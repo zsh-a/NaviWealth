@@ -1,7 +1,8 @@
+import { displayMoneyLabel } from "naviwealth-sdk/assets/money";
+import { useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, Hairline, Metric } from "naviwealth-sdk/ui";
 import { fontScale, signal, View, windowSize } from "nsh";
-import { displayMoneyLabel } from "../../native-sdk/assets/money";
-import { useQuery } from "../../native-sdk/runtime";
-import { DesignText, Hairline, Metric } from "../../native-sdk/ui";
 import { eventAmount } from "./event-format";
 import { flowAmount, measured, short, signedMoney, weight } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";

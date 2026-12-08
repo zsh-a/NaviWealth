@@ -1,3 +1,4 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh/types";
 import type { Selection } from "./selection";
 

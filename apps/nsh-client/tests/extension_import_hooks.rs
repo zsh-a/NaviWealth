@@ -223,9 +223,9 @@ fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Res
     rules.remember_method(Provider::Alipay, "余额", new.clone());
     repository::save_rules(&db, &rules).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    pick(
+    pick_extension_source(
         &mut app,
-        "enrichment-probe.nwx",
+        "enrichment-probe.nshpkg",
         include_bytes!("fixtures/extensions/enrichment-probe.json"),
     );
     extensions(&mut app)?;

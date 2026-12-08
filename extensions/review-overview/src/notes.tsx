@@ -1,7 +1,8 @@
+import { useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText } from "naviwealth-sdk/ui";
 import { signal, View } from "nsh";
 import { DatePicker } from "nsh/base";
-import { useQuery } from "../../native-sdk/runtime";
-import { DesignText } from "../../native-sdk/ui";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";

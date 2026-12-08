@@ -1,7 +1,7 @@
 import { mount, platform, Scroll, signal, View } from "nsh";
-import { FlowChart } from "../../../../extensions/native-sdk/assets/flow";
-import { InteractiveTrend } from "../../../../extensions/native-sdk/assets/trend";
-import { DesignText, palette } from "../../../../extensions/native-sdk/ui";
+import { FlowChart } from "naviwealth-sdk/assets/flow";
+import { InteractiveTrend } from "naviwealth-sdk/assets/trend";
+import { DesignText, palette } from "naviwealth-sdk/ui";
 
 // Native device fixture: the production SDK with synthetic exact dated inputs.
 // Neither the app's ledger nor its network or test-only host capabilities are involved.

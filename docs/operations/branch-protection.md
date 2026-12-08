@@ -40,10 +40,9 @@ checks that are present for the changed paths.
 
 ## Extension Store
 
-The manual `extension-store` workflow builds and verifies optional NWX
-installers, then publishes immutable assets and a signed `catalog.json`
+The manual `extension-store` workflow builds and verifies optional signed NSH installers, then publishes immutable assets and a signed `catalog.json`
 to the rolling `extension-store` prerelease (not the latest APK release).
-The catalog is uploaded last, after referenced package assets are present.
+The catalog is uploaded last, after referenced package assets are present. Its format 2 entries authenticate public package roots alongside revision identity and digest. Publish this catalog together with the first APK supporting signed packages; the retired catalog format is not accepted.
 Packages are reviewed and downloaded only on owner request.
 
 Before the first Store release, generate a dedicated Ed25519 key pair

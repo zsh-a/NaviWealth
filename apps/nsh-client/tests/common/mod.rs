@@ -26,8 +26,55 @@ pub mod tab;
 pub const MESSAGES: &str = "POST https://api.anthropic.com/v1/messages";
 pub const GONE: Duration = Duration::from_secs(5);
 
+/// Simulate the two ordinary picker steps for a signed extension and its public key.
+pub fn pick_signed_extension(app: &mut Headless, name: &str, bytes: &[u8], root: &str) {
+    let name = name.to_owned();
+    let bytes = bytes.to_vec();
+    let key = root.as_bytes().to_vec();
+    app.on_pick(move |request| {
+        let nsh_core::picker::Pick::Files(request) = request else {
+            panic!("expected extension file picker");
+        };
+        if request
+            .filters
+            .iter()
+            .any(|filter| filter.extensions.iter().any(|extension| extension == "pub"))
+        {
+            vec![PickedFile::new(
+                "publisher.pub",
+                "text/plain",
+                ImageData::new(key.clone()),
+            )]
+        } else {
+            assert!(request.filters.iter().any(|filter| {
+                filter
+                    .extensions
+                    .iter()
+                    .any(|extension| extension == "nshpkg")
+            }));
+            vec![PickedFile::new(
+                name.clone(),
+                "application/octet-stream",
+                ImageData::new(bytes.clone()),
+            )]
+        }
+    });
+}
+
+/// Test sources are compiled ES modules; package them through the same official
+/// NSH signing path used by local authoring before handing bytes to the picker.
+pub fn pick_extension_source(app: &mut Headless, name: &str, source: &[u8]) {
+    let package = navi_extensions::Package::from_source_json(source).unwrap();
+    pick_signed_extension(app, name, package.bytes(), package.root());
+}
+
+pub fn pick_bundled_extension(app: &mut Headless, name: &str, bytes: &[u8]) {
+    let package = navi_extensions::Package::parse(bytes).unwrap();
+    pick_signed_extension(app, name, package.bytes(), package.root());
+}
+
 /// Start the exact compiled TSX app, whose native page slots consume the
-/// installed Format 2 modules. All Rust fixtures keep their existing storage,
+/// installed signed NSH modules. All Rust fixtures keep their existing storage,
 /// clock, picker and network configuration.
 pub fn mixed_config() -> EngineConfig {
     static BUNDLE: std::sync::OnceLock<nsh_engine::Bundle> = std::sync::OnceLock::new();

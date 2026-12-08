@@ -300,21 +300,17 @@ mod projection_tests {
     #[component]
     fn SelectedEventProbe() -> impl IntoElement {
         db::open().unwrap();
-        let provider = Package::parse(br#"{
-            "format":2,
+        let provider = Package::from_source_json(br#"{
             "manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":["record-details"],
                 "permissions":["write-events"],"owner_defined_kinds":true,"inputs":{"events_days":1},
                 "record_kinds":[{"id":"water","name":"Current water","value":{"type":"quantity","unit":"cups","step":1}}]},
-            "script":"export function Contribution() {}",
-            "contracts":[]}"#).unwrap();
-        let reader = Package::parse(br#"{
-            "format":2,
+            "script":"export function Contribution() {}"}"#).unwrap();
+        let reader = Package::from_source_json(br#"{
             "manifest":{"id":"reader","name":"Reader","version":"1","api":"3","slots":["record-details"],
                 "permissions":["write-events","read-finance"],"inputs":{"events_days":1,"transactions_days":1},
                 "record_kinds":[{"id":"other","name":"Other","value":{"type":"occurrence"}}],
                 "dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},
-            "script":"export function Contribution() {}",
-            "contracts":[]}"#).unwrap();
+            "script":"export function Contribution() {}"}"#).unwrap();
         let extension = |package: Package| super::super::Extension {
             granted: package.manifest.permissions.clone(),
             package: Rc::new(package),

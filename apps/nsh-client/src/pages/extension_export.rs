@@ -66,16 +66,18 @@ async fn choose_export(id: String, busy: Signal<bool>, status: Signal<Option<Exp
     let choice = nsh_base::alert_dialog()
         .title(copy("Export extension", "导出扩展"))
         .description(copy(
-            "A package can be reviewed and installed again. Code and samples may contain information supplied by its author. A data export is a readable file for your own use, not an encrypted backup.",
-            "扩展包可以重新审查安装，代码和样例可能包含作者提供的信息。数据导出是供你自行使用的可读文件，而非加密备份。",
+            "Export a signed NSH package and its public verification key to install it on another device. A data export is a readable file for your own use, not an encrypted backup.",
+            "导出已签名的 NSH 扩展包及其公开验证密钥，即可在另一台设备重新审查安装。数据导出是供你自行使用的可读文件，而非加密备份。",
         ))
         .cancel("cancel", copy("Cancel", "取消"))
-        .action("package", copy("Package only (.nwx)", "仅扩展包（.nwx）"))
+        .action("package", copy("Package only (.nshpkg)", "仅扩展包（.nshpkg）"))
+        .action("root", copy("Public verification key (.pub)", "公开验证密钥（.pub）"))
         .action("data", copy("Extension and data", "扩展及数据"))
         .show()
         .await;
     let mode = match choice.ok().and_then(|answer| answer.action).as_deref() {
         Some("package") => ExportMode::Package,
+        Some("root") => ExportMode::Root,
         Some("data") => {
             let confirmation = nsh_base::alert_dialog()
                 .title(copy("Export readable data?", "导出可读数据？"))
@@ -107,6 +109,7 @@ async fn choose_export(id: String, busy: Signal<bool>, status: Signal<Option<Exp
         Ok(Delivered::Shared | Delivered::Saved) => Some(ExportStatus {
             text: match mode {
                 ExportMode::Package => copy("Extension package exported", "扩展包已导出"),
+                ExportMode::Root => copy("Verification key exported", "验证密钥已导出"),
                 ExportMode::Data => copy("Extension data exported", "扩展数据已导出"),
             }
             .into(),

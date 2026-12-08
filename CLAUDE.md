@@ -106,8 +106,8 @@ using the shared API declarations and pinned NSH CLI (see
 `extensions/README.md`). Install the locked tooling with `rtk npm ci --prefix
 extensions --ignore-scripts --no-audit`. Run `rtk npm --prefix extensions run
 build` after editing; `rtk npm --prefix extensions run check` checks formatting,
-lint, types and installer freshness. Use native TSX components and named operation exports; the same NSH module linker loads each approved NWX format 2 revision.
-The committed `.nwx` installers in `crates/navi-extensions/examples/` are
+lint, types and installer freshness. Use native TSX components and named operation exports; the same NSH module linker loads each approved signed NSH packages revision.
+The committed `.nshpkg` installers in `crates/navi-extensions/examples/` are
 generated artifacts, including the built-ins. The client requires the runtime
 and CI checks the default build. Keep the physical-device and signed-release
 acceptance gate separate from the owner's default-provider adoption.

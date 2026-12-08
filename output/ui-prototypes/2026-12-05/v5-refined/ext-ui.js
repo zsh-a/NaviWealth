@@ -140,7 +140,7 @@ const NXUI = (() => {
       case 'ai-edit': {
         chatWith(`修改「${NX.ext(d.id).name}」扩展：`); break;
       }
-      case 'import': h.sheet(phone, '从文件导入', `<p class="sheet-note">${icon('shield')}选择 .nwx 扩展包。导入前会完整展示清单、代码与权限，按不可信内容处理。原型中不可用。</p><div class="sheet-actions"><button class="ghost-button" data-action="close-sheet">知道了</button></div>`); break;
+      case 'import': h.sheet(phone, '从文件导入', `<p class="sheet-note">${icon('shield')}选择 .nshpkg 扩展包。第三方包还需发布者的 .pub 验证密钥；通过签名验证后审查清单、代码与权限。原型中不可用。</p><div class="sheet-actions"><button class="ghost-button" data-action="close-sheet">知道了</button></div>`); break;
       case 'proposal-install': installConfirm(phone); break;
       case 'proposal-confirm': {
         NX.install(P());

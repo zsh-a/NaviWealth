@@ -1,5 +1,6 @@
+import { ActionButton, Caption, Card, Facts, Stack } from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
-import { ActionButton, Caption, Card, Facts, Stack } from "../../native-sdk/assets/ui";
 import { marketLabel, Pager, price, Sections, sourceLabel } from "./common";
 
 type Group = NaviExtension.ValuationCloseGroup;

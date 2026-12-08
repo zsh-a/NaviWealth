@@ -74,7 +74,7 @@ pub use manifest::{
 pub use model_task::{
     MAX_MODEL_FIELDS, MAX_MODEL_OBJECT_BYTES, MAX_MODEL_TASKS, ModelField, ModelTask,
 };
-pub use package::{MAX_PACKAGE_BYTES, NATIVE_PACKAGE_FORMAT, PACKAGE_FORMAT, Package};
+pub use package::{MAX_PACKAGE_BYTES, ModuleSource, Package, build_package};
 pub use portfolio::{
     MAX_PORTFOLIO_RESULT_BYTES, Page, PageRequest, PortfolioAccount, PortfolioAllocationMember,
     PortfolioAllocationResult, PortfolioAllocationSlice, PortfolioAllocationSummary,

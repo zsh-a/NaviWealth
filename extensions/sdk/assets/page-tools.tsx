@@ -1,5 +1,6 @@
 import type { JSX, Signal } from "nsh";
 import { effect, signal } from "nsh";
+import type { NaviExtension } from "../index";
 import type { QueryResource } from "../runtime";
 import { command } from "../runtime";
 import { Action, DesignText } from "../ui";

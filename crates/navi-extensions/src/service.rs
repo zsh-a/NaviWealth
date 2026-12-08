@@ -715,15 +715,14 @@ mod tests {
     fn service_only_package_requires_publish_grant_and_module() {
         let spec = spec();
         let bundle = json!({
-            "format":2,"manifest":{"id":"tasks","name":"Tasks","version":"1","api":"3","slots":[],
+            "manifest":{"id":"tasks","name":"Tasks","version":"1","api":"3","slots":[],
                 "permissions":["publish-services"],"services":[spec],"private_data":schema()},
-            "script":"export function callService() {return {}}",
-            "contracts":[]
+            "script":"export function callService() {return {}}"
         });
-        let parse = |value: &Value| crate::Package::parse(value.to_string().as_bytes());
+        let parse = |value: &Value| crate::Package::from_source_json(value.to_string().as_bytes());
         let package = parse(&bundle).unwrap();
         assert_eq!(
-            crate::Package::parse(package.encode().unwrap().as_bytes()).unwrap(),
+            crate::Package::decode(&package.encode().unwrap()).unwrap(),
             package
         );
         let mut bad = bundle.clone();

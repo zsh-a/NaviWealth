@@ -11,7 +11,7 @@ fn open_extensions(app: &mut Headless) -> Result<(), String> {
 fn pick_bytes(app: &mut Headless, bytes: Vec<u8>) -> Result<(), String> {
     app.on_pick(move |_| {
         vec![PickedFile::new(
-            "extension.nwx",
+            "extension.nshpkg",
             "application/json",
             ImageData::new(bytes.clone()),
         )]
@@ -20,7 +20,7 @@ fn pick_bytes(app: &mut Headless, bytes: Vec<u8>) -> Result<(), String> {
 }
 
 fn child(id: &str, name: &str, slot: &str) -> Value {
-    json!({"format":2,"manifest":{"id":id,"name":name,"version":"1","api":"3","slots":[slot,"extension-page"]},
+    json!({"manifest":{"id":id,"name":name,"version":"1","api":"3","slots":[slot,"extension-page"]},
         "script":r#"import { element, text, append, insert, component } from "nsh:rt";
 import { signal } from "nsh";
 import { Button } from "nsh/base";
@@ -45,12 +45,17 @@ export function Page({extension,scope}) {
     insert(root,()=>label("Contributor settings · "+(count()??0)));
     insert(root,button("Increment contribution",()=>{const value=count(); return NativePages.setPreference(extension,scope,"count",(value??0)+1,value); }));
     return root;
-}"#,"contracts":[]})
+}"#})
 }
 
 fn installed_child(app: &mut Headless, id: &str, name: &str, slot: &str) -> Result<(), String> {
     open_extensions(app)?;
-    pick_bytes(app, child(id, name, slot).to_string().into_bytes())?;
+    pick_extension_source(
+        app,
+        "extension.nshpkg",
+        child(id, name, slot).to_string().as_bytes(),
+    );
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     assert!(!app.shows("text:Increment contribution"));
     assert!(!app.shows("text:Open contributor settings"));
@@ -151,9 +156,9 @@ fn retired_handler_package_is_not_installable() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;
-    let package = json!({"format":1,"manifest":{"id":"obsolete-handler","name":"Obsolete handler","version":"1","api":"3","slots":["today-cards"]},"script":"function handle(){return {}}","contracts":[]});
+    let package = json!({"format":1,"manifest":{"id":"obsolete-handler","name":"Obsolete handler","version":"1","api":"3","slots":["today-cards"]},"script":"function handle(){return {}}"});
     pick_bytes(&mut app, package.to_string().into_bytes())?;
-    app.wait_for("text:/unsupported NWX format/")?;
+    app.wait_for("text:package is not signed by a bundled extension root")?;
     assert!(!app.shows("Install and enable"));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
@@ -174,10 +179,12 @@ fn installed_native_contribution_reacts_to_own_events() -> Result<(), String> {
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     open_extensions(&mut app)?;
-    pick_bytes(
+    pick_bundled_extension(
         &mut app,
-        include_bytes!("../../../crates/navi-extensions/examples/supplement-tracker.nwx").to_vec(),
-    )?;
+        "supplement-tracker.nshpkg",
+        include_bytes!("../../../crates/navi-extensions/examples/supplement-tracker.nshpkg"),
+    );
+    app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     assert!(
         !app.shows("text:Supplements today"),

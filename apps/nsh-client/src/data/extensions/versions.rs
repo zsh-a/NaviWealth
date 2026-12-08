@@ -379,8 +379,8 @@ async fn review(package: Package, rollback: bool) -> Result<Prepared, String> {
     Ok(prepared)
 }
 
-pub async fn prepare(bytes: &[u8]) -> Result<Prepared, String> {
-    review(Package::parse(bytes)?, false).await
+pub async fn prepare_package(package: Package) -> Result<Prepared, String> {
+    review(package, false).await
 }
 pub async fn prepare_rollback(id: &str, version: &str) -> Result<Prepared, String> {
     let package = archived(id, version)?.ok_or("Archived version not found")?;
@@ -675,6 +675,11 @@ pub async fn commit_with_pairs<T>(
             )?;
         }
         tx.execute("INSERT INTO ext_packages VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",params![id,body])?;
+        if examples::BUILT_INS.contains(&package.bytes()) {
+            tx.execute("INSERT OR REPLACE INTO ext_bundled(ext,root) VALUES(?1,?2)", params![id, package.root()])?;
+        } else {
+            tx.execute("DELETE FROM ext_bundled WHERE ext=?1", [&id])?;
+        }
         tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1",[&id])?;
         tx.execute("INSERT INTO ext_state VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET enabled=excluded.enabled",params![id,enabled])?;
         tx.execute("DELETE FROM ext_grants WHERE ext=?1", [&id])?;

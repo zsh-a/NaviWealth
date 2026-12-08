@@ -1,7 +1,7 @@
 {
   "id": "events",
   "name": "通用事件",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "api": "3",
   "slots": [],
   "permissions": [

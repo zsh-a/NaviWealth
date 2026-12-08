@@ -1,5 +1,4 @@
-import type { JSX } from "nsh";
-import { formatNativeAmount, minorParts } from "../../native-sdk/assets/money";
+import { formatNativeAmount, minorParts } from "naviwealth-sdk/assets/money";
 import {
   ActionButton,
   Caption,
@@ -9,7 +8,9 @@ import {
   InteractiveTrend,
   Metric,
   Stack,
-} from "../../native-sdk/assets/ui";
+} from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import type { JSX } from "nsh";
 import { missingLabel, Pager, PERIODS, summaryValue } from "./common";
 
 type History = NaviExtension.SnapshotHistoryResult;

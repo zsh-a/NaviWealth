@@ -21,6 +21,7 @@ use rusqlite::Connection;
 mod bundled_defaults;
 
 const FILE: &str = "naviwealth.sqlite";
+const SIGNED_EXTENSIONS_SCHEMA: u32 = 59;
 
 /// Every schema change, in order. Never edit one that has shipped.
 const MIGRATIONS: &[&str] = &[
@@ -225,6 +226,28 @@ const MIGRATIONS: &[&str] = &[
     super::assistant_store::THREAD_SCHEMA,
     // 58: logical tasks, owner turns, distinct attempts and exact artifact references.
     super::assistant_store::TASK_SCHEMA,
+    // 59: unsigned extension installers are retired. Keep namespaces and
+    // business records; an optional extension must be installed afresh.
+    // Active core slots are repopulated from the signed app bundle.
+    "CREATE TABLE ext_bundled (ext TEXT PRIMARY KEY NOT NULL, root TEXT NOT NULL);
+     INSERT OR IGNORE INTO ext_state(ext,enabled)
+       SELECT ext,0 FROM ext_packages WHERE body IS NOT NULL;
+     DELETE FROM ext_packages
+       WHERE body IS NOT NULL AND ext IN ('today-overview','records-overview','asset-overview','review-overview','valuation-maintenance')
+       AND json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.package') IS NOT 'text'
+       AND ext NOT IN (SELECT ext FROM ext_private_data)
+       AND ext NOT IN (SELECT ext FROM ext_events)
+       AND ext NOT IN (SELECT ext FROM ext_event_kinds);
+     UPDATE ext_state SET enabled=0 WHERE ext IN (
+       SELECT ext FROM ext_packages WHERE body IS NOT NULL
+       AND json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.package') IS NOT 'text');
+     UPDATE ext_packages SET body=NULL WHERE body IS NOT NULL
+       AND json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.package') IS NOT 'text';
+     DELETE FROM ext_versions
+       WHERE json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.package') IS NOT 'text';
+     DELETE FROM ext_pair_grants WHERE reader NOT IN (SELECT ext FROM ext_packages WHERE body IS NOT NULL);
+     UPDATE ext_pair_grants SET granted=0 WHERE provider NOT IN (SELECT ext FROM ext_packages WHERE body IS NOT NULL);
+     DELETE FROM ext_import_hook_batches WHERE ext NOT IN (SELECT ext FROM ext_packages WHERE body IS NOT NULL);",
 ];
 
 #[derive(Clone, Default)]
@@ -376,6 +399,7 @@ const EXTENSION_TABLES: &[(&str, &str)] = &[
     ("ext_grants", "ext, permission, granted"),
     ("ext_state", "ext, enabled"),
     ("ext_packages", "ext, body"),
+    ("ext_bundled", "ext, root"),
     ("ext_storage", "ext, body"),
     ("ext_audit", "ext, at, event"),
 ];
@@ -759,6 +783,10 @@ fn prepare_source(
     }
     migrate(&mut restored).map_err(|_| RestoreError::Unreadable)?;
     bundled_defaults::upgrade(&restored).map_err(|_| RestoreError::Unreadable)?;
+    if version < SIGNED_EXTENSIONS_SCHEMA {
+        super::assistant_store::discard_incompatible_extension_proposals(&restored)
+            .map_err(|_| RestoreError::Unreadable)?;
+    }
     super::assistant_store::prune_unlinked_drafts(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
     validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
@@ -1168,6 +1196,7 @@ fn validate_extensions(connection: &Connection) -> Result<(), String> {
                 manifests.insert(id, package.manifest);
             }
         }
+        bundled_defaults::validate(connection)?;
         navi_extensions::check_dependency_graph(manifests.values())
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
         let mut private_schemas = std::collections::HashMap::new();
@@ -1631,6 +1660,13 @@ pub fn with<R>(f: impl FnOnce(&Connection) -> R) -> Option<R> {
 mod tests {
     use super::*;
 
+    fn signed(source: &str) -> String {
+        navi_extensions::Package::from_source_json(source.as_bytes())
+            .unwrap()
+            .encode()
+            .unwrap()
+    }
+
     #[test]
     fn readonly_worker_keeps_one_revision_across_queries() {
         let dir = tempfile::tempdir().unwrap();
@@ -1657,7 +1693,7 @@ mod tests {
     #[test]
     fn typed_extension_namespaces_restore_atomically_and_survive_older_backups() {
         use navi_extensions::{Package, PrivateDatabase, PrivateOperation};
-        let package = Package::parse(br#"{"format":2,"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"3","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}","contracts":[]}"#).unwrap();
+        let package = Package::from_source_json(br#"{"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"3","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}"}"#).unwrap();
         let data = PrivateDatabase::new(package.manifest.private_data.clone().unwrap()).unwrap()
             .transact(&[serde_json::from_value::<PrivateOperation>(serde_json::json!({"type":"insert","table":"items","row":{"id":"one","values":{"title":"Kept item"}}})).unwrap()]).unwrap();
         let source = navi_storage::memory(MIGRATIONS).unwrap();
@@ -1718,7 +1754,9 @@ mod tests {
         drop(corrupt);
 
         let old = navi_storage::memory(&MIGRATIONS[..33]).unwrap();
-        let legacy = r#"{"format":2,"manifest":{"id":"typed-data","name":"Old package","version":"0","api":"3","slots":["extension-page"]},"script":"export function Page(){return null;}","contracts":[]}"#;
+        let legacy = signed(
+            r#"{"manifest":{"id":"typed-data","name":"Old package","version":"0","api":"3","slots":["extension-page"]},"script":"export function Page(){return null;}"}"#,
+        );
         old.execute("INSERT INTO ext_packages VALUES('typed-data',?1)", [legacy])
             .unwrap();
         old.execute("INSERT INTO ext_state VALUES('typed-data',1)", [])
@@ -1801,7 +1839,7 @@ mod tests {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
         let package = navi_extensions::Package::parse(include_bytes!(
-            "../../../../crates/navi-extensions/examples/review-overview.nwx"
+            "../../../../crates/navi-extensions/examples/review-overview.nshpkg"
         ))
         .unwrap();
         assert!(
@@ -2151,7 +2189,7 @@ mod tests {
     fn source_task_contract_and_metadata_restore_without_runtime() {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
-        let package = navi_extensions::Package::parse(include_bytes!(
+        let package = navi_extensions::Package::from_source_json(include_bytes!(
             "../../tests/fixtures/extensions/source-task-probe.json"
         ))
         .unwrap();
@@ -2216,7 +2254,7 @@ mod tests {
     fn file_task_contract_and_metadata_restore_without_runtime() {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
-        let package = navi_extensions::Package::parse(include_bytes!(
+        let package = navi_extensions::Package::from_source_json(include_bytes!(
             "../../tests/fixtures/extensions/file-task-probe.json"
         ))
         .unwrap();
@@ -2280,9 +2318,11 @@ mod tests {
     #[test]
     fn extension_backup_roundtrip_and_invalid_storage_are_atomic() {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
-        let body = r#"{"format":2,"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
+        let body = signed(
+            r#"{"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}"}"#,
+        );
         source
-            .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [body])
+            .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&body])
             .unwrap();
         source
             .execute_batch(
@@ -2327,22 +2367,21 @@ mod tests {
         assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
         assert_eq!(storage(&current), r#"{"counter":4}"#);
         corrupt
-            .execute("UPDATE ext_packages SET body=?1", [body])
+            .execute("UPDATE ext_packages SET body=?1", [&body])
             .unwrap();
-        // Both obsolete and unknown NWX versions fail atomically, even if the
-        // manifest and SQLite schema itself are otherwise readable.
+        // Reject malformed stored signed records and tampered signed bytes atomically.
         for damage in [
-            "UPDATE ext_packages SET body=json_remove(body,'$.format','$.contracts')",
-            "UPDATE ext_packages SET body=json_set(body,'$.format',1)",
-            "UPDATE ext_packages SET body=json_set(body,'$.format',3)",
-            "UPDATE ext_packages SET body=json_set(body,'$.script','')",
-            "UPDATE ext_packages SET body=json_set(body,'$.samples',json('[]'))",
+            "UPDATE ext_packages SET body=json_remove(body,'$.root')",
+            "UPDATE ext_packages SET body=json_remove(body,'$.package')",
+            "UPDATE ext_packages SET body=json_set(body,'$.root','invalid')",
+            "UPDATE ext_packages SET body=json_set(body,'$.package',substr(json_extract(body,'$.package'),1,length(json_extract(body,'$.package'))-4))",
+            "UPDATE ext_packages SET body=json_set(body,'$.unexpected',json('[]'))",
         ] {
             corrupt.execute_batch(damage).unwrap();
             assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
             assert_eq!(storage(&current), r#"{"counter":4}"#);
             corrupt
-                .execute("UPDATE ext_packages SET body=?1", [body])
+                .execute("UPDATE ext_packages SET body=?1", [&body])
                 .unwrap();
         }
         for (damage, repair) in [
@@ -2443,14 +2482,10 @@ mod tests {
             .unwrap();
         // An active manifest cannot give the same kind id a different unit.
         let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"3","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
-        let package = navi_extensions::Package {
-            manifest,
-            script: String::new(),
-            format: 2,
-            contracts: vec![],
-        }
-        .encode()
-        .unwrap();
+        let package = navi_extensions::Package::from_source(manifest, String::new())
+            .unwrap()
+            .encode()
+            .unwrap();
         corrupt
             .execute("UPDATE ext_packages SET body=?1", [&package])
             .unwrap();
@@ -2496,12 +2531,16 @@ mod tests {
             .unwrap();
 
         let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
-        let old_package = r#"{"format":2,"manifest":{"id":"other","name":"Old extension","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
-        old.execute("INSERT INTO ext_packages VALUES('other',?1)", [old_package])
-            .unwrap();
+        let old_source = r#"{"manifest":{"id":"other","name":"Old extension","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}"}"#;
+        let old_package = signed(old_source);
+        old.execute(
+            "INSERT INTO ext_packages VALUES('other',?1)",
+            [&old_package],
+        )
+        .unwrap();
         old.execute("INSERT INTO ext_state VALUES('other',1)", [])
             .unwrap();
-        let old_same_id = old_package.replace("\"other\"", "\"events\"");
+        let old_same_id = signed(&old_source.replace("\"other\"", "\"events\""));
         old.execute(
             "INSERT INTO ext_packages VALUES('events',?1)",
             [&old_same_id],
@@ -2572,13 +2611,15 @@ mod tests {
     #[test]
     fn extension_version_backup_roundtrip_and_older_restore_keep_revision_history() {
         let current = navi_storage::memory(MIGRATIONS).unwrap();
-        let v1 = r#"{"format":2,"manifest":{"id":"plugin","name":"Example","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
-        let v2 = v1.replace("\"version\":\"1\"", "\"version\":\"2\"");
+        let source = r#"{"manifest":{"id":"plugin","name":"Example","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}"}"#;
+        let v1 = signed(source);
+        let v2_source = source.replace("\"version\":\"1\"", "\"version\":\"2\"");
+        let v2 = signed(&v2_source);
         current
             .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&v2])
             .unwrap();
         current
-            .execute("INSERT INTO ext_versions VALUES('plugin','1',?1,1)", [v1])
+            .execute("INSERT INTO ext_versions VALUES('plugin','1',?1,1)", [&v1])
             .unwrap();
         current
             .execute(
@@ -2592,7 +2633,17 @@ mod tests {
         let target = navi_storage::memory(MIGRATIONS).unwrap();
         restore_file(&target, &path).unwrap();
         let versions = |db: &Connection| {
-            let active: String = db.query_row("SELECT json_extract(body,'$.manifest.version') FROM ext_packages WHERE ext='plugin'", [], |r| r.get(0)).unwrap();
+            let body: String = db
+                .query_row(
+                    "SELECT body FROM ext_packages WHERE ext='plugin'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let active = navi_extensions::Package::decode(&body)
+                .unwrap()
+                .manifest
+                .version;
             let archived: String = db
                 .query_row(
                     "SELECT version FROM ext_versions WHERE ext='plugin'",
@@ -2616,7 +2667,7 @@ mod tests {
         assert_eq!(versions(&target), ("2".into(), "1".into()));
 
         let old = navi_storage::memory(&MIGRATIONS[..29]).unwrap();
-        old.execute("INSERT INTO ext_packages VALUES('plugin',?1)", [v1])
+        old.execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&v1])
             .unwrap();
         let old_path = dir.path().join("schema29.sqlite");
         navi_storage::snapshot(&old, &old_path).unwrap();
@@ -2625,7 +2676,10 @@ mod tests {
         // A different package reusing a known revision's label cannot erase it.
         old.execute(
             "UPDATE ext_packages SET body=?1",
-            [v2.replace("return null;", "return 'Changed contribution';")],
+            [signed(&v2_source.replace(
+                "return null;",
+                "return 'Changed contribution';",
+            ))],
         )
         .unwrap();
         let conflict_path = dir.path().join("conflict29.sqlite");
@@ -2780,14 +2834,14 @@ mod tests {
     fn service_pair_backup_carries_exact_contract_and_refuses_tampered_scope() {
         use serde_json::json;
         let contract = json!({"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
-        let provider = json!({"format":2,"manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"export function callService(){return {count:1}}","contracts":[]});
+        let provider = json!({"manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"export function callService(){return {count:1}}"});
         let dep = json!({"provider":"provider","services":[contract.clone()]});
-        let reader = json!({"format":2,"manifest":{"id":"reader","name":"Reader","version":"1","api":"3","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"export function Page(){return null;}","contracts":[]});
+        let reader = json!({"manifest":{"id":"reader","name":"Reader","version":"1","api":"3","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"export function Page(){return null;}"});
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         source
             .execute(
                 "INSERT INTO ext_packages VALUES('provider',?1),('reader',?2)",
-                rusqlite::params![provider.to_string(), reader.to_string()],
+                rusqlite::params![signed(&provider.to_string()), signed(&reader.to_string())],
             )
             .unwrap();
         source
@@ -2827,12 +2881,16 @@ mod tests {
     #[test]
     fn pair_backups_validate_exact_declarations_and_keep_new_namespaces_on_old_restore() {
         let current = navi_storage::memory(MIGRATIONS).unwrap();
-        let provider = r#"{"format":2,"manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":["today-cards"],"permissions":["publish-facts"]},"script":"export function Contribution(){return null;} export function readFacts(){return [];}","contracts":[]}"#;
-        let reader = r#"{"format":2,"manifest":{"id":"reader","name":"Reader","version":"2","api":"3","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"export function Contribution(){return null;}","contracts":[]}"#;
+        let provider = signed(
+            r#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":["today-cards"],"permissions":["publish-facts"]},"script":"export function Contribution(){return null;} export function readFacts(){return [];}"}"#,
+        );
+        let reader = signed(
+            r#"{"manifest":{"id":"reader","name":"Reader","version":"2","api":"3","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"export function Contribution(){return null;}"}"#,
+        );
         current
             .execute(
                 "INSERT INTO ext_packages VALUES('provider',?1),('reader',?2)",
-                rusqlite::params![provider, reader],
+                rusqlite::params![&provider, &reader],
             )
             .unwrap();
         let dep = r#"{"provider":"provider","facts":["total"]}"#;
@@ -2884,8 +2942,11 @@ mod tests {
         assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
 
         let old = navi_storage::memory(&MIGRATIONS[..31]).unwrap();
-        old.execute("INSERT INTO ext_packages VALUES('provider',?1)", [provider])
-            .unwrap();
+        old.execute(
+            "INSERT INTO ext_packages VALUES('provider',?1)",
+            [&provider],
+        )
+        .unwrap();
         old.execute_batch("INSERT INTO ext_state VALUES('provider',1); INSERT INTO ext_grants VALUES('provider','publish-facts',1); INSERT INTO ext_storage VALUES('reader','{}');").unwrap();
         let old_path = dir.path().join("old31.sqlite");
         navi_storage::snapshot(&old, &old_path).unwrap();
@@ -2933,7 +2994,7 @@ mod tests {
         repository::save(&source, &transaction).unwrap();
         let row = super::super::ext_hook_contract::exact_row(&transaction).unwrap();
         let receipt = "a".repeat(32);
-        let package=serde_json::json!({"format":2,"manifest":{"id":"hook","name":"Hook","version":"1","api":"3","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"export function onImportCommitted(input){return {}}","contracts":[]}).to_string();
+        let package=signed(&serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1","api":"3","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"export function onImportCommitted(input){return {}}"}).to_string());
         source
             .execute("INSERT INTO ext_packages VALUES('hook',?1)", [package])
             .unwrap();
@@ -4178,8 +4239,11 @@ mod tests {
         c.execute("INSERT INTO weights VALUES('2026-11-18',58.1,1)", [])
             .unwrap();
         let body = serde_json::to_string(preview.measurement.metrics.as_ref().unwrap()).unwrap();
-        c.execute("INSERT INTO body_metrics VALUES('2026-11-18',?1,1)", [body])
-            .unwrap();
+        c.execute(
+            "INSERT INTO body_metrics VALUES('2026-11-18',?1,1)",
+            [&body],
+        )
+        .unwrap();
         let body = serde_json::json!({"preview":preview,"confirmed_at_ms":2}).to_string();
         c.execute(
             "INSERT INTO scale_measurements VALUES('2026-11-18',?1,?2)",

@@ -2,64 +2,60 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildNativeExtension, nativeExports } from "./build-native-extension.mjs";
+import { buildNativeExtension, checkPackage, signPackage } from "./build-native-extension.mjs";
 import { writeOfflineCatalog } from "./build-extension-store.mjs";
+import { writeTestFixtures } from "./build-extension-test-fixtures.mjs";
+
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = join(repo, "extensions");
 const destination = join(repo, "crates/navi-extensions/examples");
+const rootFile = join(destination, "roots.json");
+
 function main(args) {
   const check = args.includes("--check");
-  const requested = args.filter((arg) => arg !== "--check");
+  const requested = args.filter(arg => arg !== "--check");
   const packages = readdirSync(source, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(source, entry.name, "manifest.json")))
-    .map((entry) => entry.name)
+    .filter(entry => entry.isDirectory() && existsSync(join(source, entry.name, "manifest.json")))
+    .map(entry => entry.name)
     .sort();
-
+  const roots = JSON.parse(readFileSync(rootFile, "utf8"));
+  // Compile all selected modules before changing the committed Rust includes.
   const installers = new Map();
   for (const name of requested.length ? requested : packages) {
     if (!packages.includes(name)) throw new Error(`Unknown extension source package: ${name}`);
-    const cwd = join(source, name);
-    if (["src/page.tsx", "src/contribution.tsx", "src/handlers.ts", "src/index.ts", "src/index.tsx"].some(entry => existsSync(join(cwd, entry)))) {
-      const expected = buildNativeExtension(cwd);
-      installers.set(name, expected);
-      continue;
+    const expected = buildNativeExtension(join(source, name));
+    const filename = join(destination, `${name}.nshpkg`);
+    const existing = existsSync(filename) ? readFileSync(filename) : null;
+    if (checkPackage(expected, existing, roots[name], name, check)) {
+      console.log(`Checked ${name}`);
+    } else {
+      installers.set(name, signPackage(expected));
     }
-    const manifest = JSON.parse(readFileSync(join(cwd, "manifest.json"), "utf8"));
-    if (nativeExports(manifest).length) throw new Error(`${name}: declare a native module entry`);
-    const expected = `${JSON.stringify({format: 2, manifest, script: "", contracts: []})}\n`;
-    installers.set(name, expected);
   }
-
-  // Do not change the Rust include_bytes! inputs between module builds.
-  for (const [name, expected] of installers) {
-    writeInstaller(name, expected, check);
+  for (const [name, signed] of installers) {
+    const filename = join(destination, `${name}.nshpkg`);
+    writeFileSync(filename, signed.bytes);
+    roots[name] = signed.root;
+    console.log(`Built ${name} → ${filename.slice(repo.length + 1)}`);
   }
-
+  const files = readdirSync(destination).filter(file => file.endsWith(".nshpkg"));
+  for (const file of files) {
+    if (!packages.includes(file.slice(0, -7))) throw new Error(`Installer has no source package: ${file}`);
+  }
+  for (const name of Object.keys(roots)) {
+    if (!packages.includes(name)) throw new Error(`Public root has no source package: ${name}`);
+  }
+  const orderedRoots = Object.fromEntries(packages.map(name => {
+    if (!roots[name]) throw new Error(`Missing public root for ${name}`);
+    return [name, roots[name]];
+  }));
+  const rootJson = `${JSON.stringify(orderedRoots, null, 2)}\n`;
+  if (readFileSync(rootFile, "utf8") !== rootJson) {
+    if (check) throw new Error("Installer public roots are stale");
+    writeFileSync(rootFile, rootJson);
+  }
   writeOfflineCatalog(check);
-
-  if (check && requested.length === 0) {
-    for (const file of readdirSync(destination).filter((file) => file.endsWith(".nwx"))) {
-      if (!packages.includes(file.slice(0, -4))) {
-        throw new Error(`Installer has no source package: ${file}`);
-      }
-    }
-  }
+  writeTestFixtures(check);
 }
 
-function writeInstaller(name, expected, check) {
-  const filename = join(destination, `${name}.nwx`);
-  if (check) {
-    if (!existsSync(filename) || readFileSync(filename, "utf8") !== expected) {
-      throw new Error(`${name}: generated .nwx is stale; run node tool/build-extensions.mjs ${name}`);
-    }
-  } else {
-    if (!existsSync(filename) || readFileSync(filename, "utf8") !== expected) {
-      writeFileSync(filename, expected);
-    }
-  }
-  console.log(`${check ? "Checked" : "Built"} ${name} → ${filename.slice(repo.length + 1)}`);
-}
-
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2));
-}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));

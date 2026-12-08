@@ -1,6 +1,7 @@
 import { NativePages } from "naviwealth/native";
 import type { Accessor } from "nsh";
 import { cleanup, effect, signal, untracked } from "nsh";
+import type { NaviExtension } from "./index";
 import { LatestRead } from "./query-queue";
 
 export type PageScope = NaviExtension.Scope;

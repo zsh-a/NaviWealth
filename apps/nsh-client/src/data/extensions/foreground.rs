@@ -550,13 +550,11 @@ mod tests {
             while !native_pages::handlers_ready() {
                 timer(std::time::Duration::from_millis(10)).await;
             }
-            let package = Package::parse(br#"{
-              "format":2,
+            let package = Package::from_source_json(br#"{
               "manifest":{"id":"foreground-probe","name":"Foreground probe","version":"1","api":"3","slots":[],
                 "permissions":["observe-events"],"subscriptions":["record-confirmed"],
                 "private_data":{"version":1,"tables":[{"name":"receipts","fields":[{"name":"day","type":"day"}],"indexes":[]}]}},
-              "script":"export function onForegroundEvent(event) { return {suggestions:[{key:'remember',title:'Keep receipt',subtitle:'A local receipt',operations:[{type:'insert',table:'receipts',row:{id:event.id,values:{day:event.day}}}]}]}; }",
-              "contracts":[]}"#).unwrap();
+              "script":"export function onForegroundEvent(event) { return {suggestions:[{key:'remember',title:'Keep receipt',subtitle:'A local receipt',operations:[{type:'insert',table:'receipts',row:{id:event.id,values:{day:event.day}}}]}]}; }"}"#).unwrap();
             let schema = package.manifest.private_data.clone().unwrap();
             super::super::db::with(|db| {
                 private_data::install(db, "foreground-probe", None, Some(&schema)).unwrap();

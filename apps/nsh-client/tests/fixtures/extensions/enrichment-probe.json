@@ -1,5 +1,4 @@
 {
-  "format": 2,
   "manifest": {
     "id": "enrichment-probe",
     "name": "Enrichment probe",
@@ -11,6 +10,5 @@
     ],
     "statement_enricher": true
   },
-  "script": "export function enrichStatement({row}) { return row.payee==='FRESH MARKET #0457'?{suggestions:[{payee:'Fresh Market',category_hint:'groceries',reason:'Synthetic test rule'}]}:{suggestions:[]}; }",
-  "contracts": []
+  "script": "export function enrichStatement({row}) { return row.payee==='FRESH MARKET #0457'?{suggestions:[{payee:'Fresh Market',category_hint:'groceries',reason:'Synthetic test rule'}]}:{suggestions:[]}; }"
 }

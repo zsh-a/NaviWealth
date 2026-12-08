@@ -1,13 +1,14 @@
 import { NativePages } from "naviwealth/native";
-import { locale, signal, Text, View } from "nsh";
+import { minorParts } from "naviwealth-sdk/assets/money";
 import {
   type NativeData,
   type NativePageProps,
   setPreference,
   useExtensionData,
-} from "../../native-sdk/runtime";
-import { Action, Note, palette, Row, Section, textStyle } from "../../native-sdk/ui";
-import { minorParts } from "../../sdk/format";
+} from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { Action, Note, palette, Row, Section, textStyle } from "naviwealth-sdk/ui";
+import { locale, signal, Text, View } from "nsh";
 import { accountName, dayNumber, hash, type Subscription, subscriptions } from "./model";
 
 export { importCommitted as onImportCommitted } from "./import-hook";

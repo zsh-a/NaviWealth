@@ -1,6 +1,7 @@
+import { shiftDay } from "naviwealth-sdk/dates";
+import { useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import { effect, signal } from "nsh";
-import { shiftDay } from "../../native-sdk/format";
-import { useQuery } from "../../native-sdk/runtime";
 import { eventAmount, eventRef, originalValue, sameEvent, sleepMinutes } from "./event-format";
 import { chartMinor, short, span } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";

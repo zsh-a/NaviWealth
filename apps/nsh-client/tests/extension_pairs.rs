@@ -6,10 +6,10 @@ use common::*;
 use nsh_testing::DialogAnswer;
 
 fn provider() -> Value {
-    json!({"format":2,"manifest":{"id":"provider","name":"Provider package","version":"1","api":"3","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}","contracts":[]})
+    json!({"manifest":{"id":"provider","name":"Provider package","version":"1","api":"3","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}"})
 }
 fn reader(version: &str, days: u16) -> Value {
-    json!({"format":2,"manifest":{"id":"reader","name":"Reader package","version":version,"api":"3","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+    json!({"manifest":{"id":"reader","name":"Reader package","version":version,"api":"3","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";
 import {NativePages} from "naviwealth/native";
@@ -22,17 +22,11 @@ export function Contribution(props){
   return view(()=>{const p=value()?.shared.find(p=>p.provider==="provider");const rows=p?.records.find(r=>r.kind.id==="water")?.events;const fact=p?.facts.find(f=>f.id==="total");
     return rows&&fact?label("Reader count "+rows.length+" total "+fact.value+" hidden "+!p.records.some(r=>r.kind.id==="private")):null;
   });
-}"#,"contracts":[]})
+}"#})
 }
 fn pick(app: &mut Headless, package: Value) {
     let bytes = package.to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "pair.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+    pick_extension_source(app, "pair.nshpkg", &bytes);
 }
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.open_extension_manager()

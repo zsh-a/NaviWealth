@@ -620,7 +620,7 @@ Further native implementation (2026-12-06):
   saved weight editing remains available. New money, meal, account and trade forms are retired; editing a transaction
   selects an existing account, and editing a saved meal retains its food/date
   controls.
-- R4 now supports picked `.nwx` packages with bounded package and metadata
+- Earlier R4 supported picked extension packages with bounded package and metadata
   validation, explicit permission review/install,
   individual management pages, enable/disable, revoke/grant and uninstall.
   Private package storage and bounded audit join the encrypted backup at schema
@@ -681,7 +681,7 @@ Further native delivery:
   separately from the picked file. An external reader receives only bounded
   UTF-8 CSV/TXT input; metadata review precedes installation and parsed exact-money
   reports use the same mapping, duplicate review, confirmation and Undo as
-  native readers. The CCB `.nwx` package demonstrates this path. Saved drafts
+  native readers. The CCB extension package demonstrates this path. Saved drafts
   remain reviewable without the reader or the execution feature.
 - The assistant can inspect installed extension code and propose a new package
   or revision. Its requested access and code remain
@@ -713,7 +713,7 @@ Further native delivery:
   The installable caffeine example reads the granted coffee kind and estimates
   cups × the owner-selected mg per cup, with editable personal limit and
   estimate parameters (250 and 95 mg initially).
-- Extension detail exports the reviewed portable `.nwx` or its own data as
+- Extension detail exports the reviewed portable installer or its own data as
   explicitly confirmed readable JSON. The latter excludes grants and other
   namespaces and is not a recovery backup. Export before uninstall leaves
   deletion as a separate choice. Cancelled or failed export is not success.
@@ -735,7 +735,7 @@ Further native delivery:
   separate publishing grant and does not read the selected Review period.
 - Sparklines, calendar heatmaps and conserved Sankey diagrams use typed native
   views with exact data disclosure. Eight source packages use the shared
-  TypeScript SDK and NSH's pinned compiler, producing the portable `.nwx`
+  TypeScript SDK and NSH's pinned compiler, producing the portable extension installer
   installers. Built-ins consume the same installers as file import.
 
 Native GTK flows at 390×844 light and 360×640 dark cover the first-use surfaces,
@@ -888,8 +888,7 @@ save/Undo/retry guarantees.
 The [Extension-first Architecture](../architecture/extension-first.md) owns
 feature ownership and completion criteria. The [current runtime](../architecture/agent-runtime-current.md#app-extensions-and-the-assistant)
 and [extension development guide](../../extensions/README.md) own the executable
-contracts and authoring workflow. The platform uses host API 3 and NWX format 2
-for all executable modules and metadata-only packages.
+contracts and authoring workflow. The platform uses host API 3, the shared `naviwealth-sdk` nshm and standard signed `.nshpkg` installers for all executable modules and metadata-only packages.
 
 #### Current implementation (2026-12-07)
 
@@ -922,9 +921,11 @@ preferences with expected-value checking, private-table operations, direct
 queries/commands and owner-reviewed model, file and source tasks. Package
 review validates metadata without executing native code; only trusted modules
 should be installed. The host retains domain validation, explicit confirmation,
-receipt/Undo and data provenance. Exact previously shipped bundled revisions
-upgrade to their native successors while preserving owner decisions and data.
-Other incompatible packages remain inert; no old executable protocol is used.
+receipt/Undo and data provenance. Signed bundled revisions with unchanged
+business contracts follow app releases by persisted bundle provenance;
+other revisions are owner-reviewed. Schema 59 retires unsigned installers,
+recovers signed core defaults and preserves optional extension data for
+owner-reviewed reinstallation.
 
 | Area | Implemented design |
 |---|---|
@@ -933,7 +934,7 @@ Other incompatible packages remain inert; no old executable protocol is used.
 | Assets | Grouped cash, holdings and debt, exact totals, trend preview, allocation, account/holding detail and history, archived accounts/closed holdings; independent history, valuation maintenance and recorded net-worth snapshot providers |
 | Review | Complete calendar-period finance, Body, Events, notes and AI reading chapters, scoped charts/lists, measured associations, native consent/editor actions and independent period contributions |
 | Platform | Native components, local reactive state, exact scopes, typed native data/query/command APIs, private tables, foreground metadata events, pair-granted services, consented model/file/source tasks, importers and tools |
-| Packaging | Independent manifest and TS module, format 2 envelope, permission/trust review, exact revisions, export, audit and encrypted backup/restore |
+| Packaging | Independent manifest and TS module, signed NSH package with manifest asset and exact named-module source, permission/trust review, public root, exact revisions, export, audit and encrypted backup/restore |
 
 The extension inventory retains 13 practical packages. Generic capability
 regressions use test fixtures outside the distribution. The 256 KiB package
@@ -946,11 +947,37 @@ and valuation maintenance; publish the eight optional packages through the
 signed first-party Extension Store. The native management surface separates
 installed packages from the catalog, and a missing optional semantic provider
 can be installed from its original entry. All approval, grant and rollback
-rules remain those of a local package. Existing installed optional revisions
-are retained. The owner-managed repository signing key and public pin have
+rules remain those of a local signed package. The signed catalog authenticates
+each revision’s public root as well as its digest; unsigned optional revisions
+require fresh installation after the schema 59 cutover. The owner-managed
+repository signing key and public pin have
 been provisioned for the independently published catalog and Android builds;
 publication and key handling follow the
 [release policy](../operations/branch-protection.md#extension-store).
+
+#### NSH module and signed package consolidation (2026-12-08)
+
+The shared SDK is a real NSH module with named exports and a local dependency
+lock. All thirteen maintained installers use the standard NSH signed
+package encoder and verifier, with exact named-module source and a signed
+business manifest instead of a separate portable JSON format. The Store
+catalog authenticates the package verification root; external file installs
+use an owner-supplied public root. Local assistant proposals use the same
+signed package and confirmation lifecycle. Schema 59 retains business
+namespaces while retiring unsigned code and unconfirmed incompatible drafts.
+The independent Store publication must be paired with the first signed-format
+APK release.
+
+Local evidence: 119 extension-crate tests, 44 database/migration tests and
+54 extension runtime unit tests passed, along with 82 affected Rust integration
+tests spanning signature verification, file import/export, Store, assistant
+tools, scoped capabilities and revision lifecycle. Dedicated assistant proposal
+tests also passed. The actual NSH mixed flow installed and updated a
+signed native page, preserving state and scoped access. The native Store
+flow, official NSH package verification, pinned CLI typecheck, package
+freshness, strict Clippy and documentation checks passed. Android ARM64
+library compilation passed; real Store publication and signed physical-device
+upgrade remain release work.
 
 #### Native-only cutover evidence (2026-12-07)
 

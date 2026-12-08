@@ -1723,7 +1723,7 @@ mod tests {
             navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
         let mut original = chat();
         let package = navi_extensions::Package::parse(include_bytes!(
-            "../../../../crates/navi-extensions/examples/supplement-tracker.nwx"
+            "../../../../crates/navi-extensions/examples/supplement-tracker.nshpkg"
         ))
         .unwrap();
         original.pending.push(PendingAction {
@@ -1756,23 +1756,30 @@ mod tests {
             kept.messages.last().unwrap().extension_receipt,
             original.messages.last().unwrap().extension_receipt
         );
+        discard_incompatible_extension_proposals(&connection).unwrap();
+        assert_eq!(
+            session(&connection, &kept.id).unwrap().unwrap().pending,
+            kept.pending
+        );
         let mut malformed = serde_json::to_value(&kept).unwrap();
-        malformed["pending"][0]["kind"]["proposal"]["package"]["manifest"]["id"] =
-            serde_json::json!("INVALID ID");
+        malformed["pending"][0]["kind"]["proposal"]["package"]["package"] =
+            serde_json::json!("Y29ycnVwdCBzaWduZWQgYnl0ZXM=");
         write_fixture_unchecked(&connection, &malformed).unwrap();
         assert!(validate(&connection).is_err());
 
         let mut obsolete = serde_json::to_value(&kept).unwrap();
-        obsolete["pending"][0]["kind"]["proposal"]["package"]
-            .as_object_mut()
-            .unwrap()
-            .remove("format");
-        obsolete["pending"]
-            .as_array_mut()
-            .unwrap()
-            .push(serde_json::json!({
-                "id":"memo","kind":{"kind":"memory","text":"Keep me"}
-            }));
+        obsolete["pending"][0]["kind"]["proposal"]["package"] = serde_json::json!({
+            "format": 2,
+            "manifest": {"id":"supplement-tracker","name":"Supplements","version":"1.0.0","api":"3","slots":[]},
+            "script":"",
+            "contracts":[]
+        });
+        let mut signed = serde_json::to_value(&kept.pending[0]).unwrap();
+        signed["id"] = serde_json::json!("valid-signed-proposal");
+        obsolete["pending"].as_array_mut().unwrap().extend([
+            serde_json::json!({"id":"memo","kind":{"kind":"memory","text":"Keep me"}}),
+            signed,
+        ]);
         obsolete["editing_extension"] = serde_json::json!("extension-proposal");
         obsolete["composer"] = serde_json::json!("Unsent revision text");
         write_fixture_unchecked(&connection, &obsolete).unwrap();
@@ -1780,8 +1787,10 @@ mod tests {
         discard_incompatible_extension_proposals(&connection).unwrap();
         let recovered = session(&connection, &kept.id).unwrap().unwrap();
         assert_eq!(recovered.messages, kept.messages);
-        assert_eq!(recovered.pending.len(), 1);
+        assert_eq!(recovered.pending.len(), 2);
         assert_eq!(recovered.pending[0].id, "memo");
+        assert_eq!(recovered.pending[1].id, "valid-signed-proposal");
+        assert_eq!(recovered.pending[1].kind, kept.pending[0].kind);
         assert!(recovered.editing_extension.is_none());
         assert_eq!(recovered.composer, "Unsent revision text");
     }

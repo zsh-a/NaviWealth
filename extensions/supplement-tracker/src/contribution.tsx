@@ -1,6 +1,6 @@
+import { type NativePageProps, useOwnEvents } from "naviwealth-sdk/runtime";
+import { Note, palette, Section } from "naviwealth-sdk/ui";
 import { Progress } from "nsh/base";
-import { type NativePageProps, useOwnEvents } from "../../native-sdk/runtime";
-import { Note, palette, Section } from "../../native-sdk/ui";
 
 const kinds = ["vitd", "fishoil"];
 export function Contribution(props: NativePageProps) {

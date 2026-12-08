@@ -1,6 +1,5 @@
-import { effect, fontScale, signal, View } from "nsh";
-import { Input } from "nsh/base";
-import { useQuery } from "../../native-sdk/runtime";
+import { useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action as DesignAction,
   DesignIcon,
@@ -10,7 +9,9 @@ import {
   palette,
   Surface,
   textStyle,
-} from "../../native-sdk/ui";
+} from "naviwealth-sdk/ui";
+import { effect, fontScale, signal, View } from "nsh";
+import { Input } from "nsh/base";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";

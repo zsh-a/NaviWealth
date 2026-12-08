@@ -108,15 +108,14 @@ pub(crate) mod tests {
 
     pub(crate) fn package() -> Package {
         let source = json!({
-            "format":2,"manifest":{
+            "manifest":{
                 "id":"source-test","name":"Source","version":"1","api":"3",
                 "slots":["extension-page"],"permissions":["source-tasks"],
                 "source_tasks":[{"id":"search","label":"Search","source":"public-search"}]
             },
-            "script":"export function Page() {}",
-            "contracts":[]
+            "script":"export function Page() {}"
         });
-        Package::parse(source.to_string().as_bytes()).unwrap()
+        Package::from_source_json(source.to_string().as_bytes()).unwrap()
     }
 
     fn input(query: &str) -> SourceInput {

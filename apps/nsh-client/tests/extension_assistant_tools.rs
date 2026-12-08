@@ -8,7 +8,7 @@ use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
 const TOOL: &str = "ext_caffeine_today-estimate";
 const GRANT: &str = "/^Allow assistant extension capabilities/";
 const PAIR: &str = "Read from 通用事件";
-const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx");
+const CAFFEINE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nshpkg");
 
 fn caffeine_version() -> String {
     navi_extensions::Package::parse(CAFFEINE)
@@ -17,15 +17,8 @@ fn caffeine_version() -> String {
         .version
 }
 
-fn pick(app: &mut Headless, package: &[u8]) {
-    let bytes = package.to_vec();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "extension.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+fn pick(app: &mut Headless, package: &navi_extensions::Package) {
+    pick_signed_extension(app, "extension.nshpkg", package.bytes(), package.root());
 }
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.open_extension_manager()
@@ -41,7 +34,11 @@ fn leave_detail(app: &mut Headless) -> Result<(), String> {
     }
     Ok(())
 }
-fn install(app: &mut Headless, package: &[u8], label: &str) -> Result<(), String> {
+fn install(
+    app: &mut Headless,
+    package: &navi_extensions::Package,
+    label: &str,
+) -> Result<(), String> {
     manager(app)?;
     pick(app, package);
     app.press_ready("Import from file")?;
@@ -139,7 +136,11 @@ fn caffeine_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Resu
     app.press_ready("text:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
     app.press_ready("text:咖啡 +1 杯")?;
-    install(&mut app, CAFFEINE, "text:咖啡因估算")?;
+    install(
+        &mut app,
+        &navi_extensions::Package::parse(CAFFEINE).unwrap(),
+        "text:咖啡因估算",
+    )?;
     assert!(!grant(&db));
     ask(&mut app, "Caffeine today?", "No registered caffeine tool.")?;
     assert!(!advertised(&model.requests()[0], TOOL));
@@ -225,7 +226,11 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    install(&mut app, CAFFEINE, "text:咖啡因估算")?;
+    install(
+        &mut app,
+        &navi_extensions::Package::parse(CAFFEINE).unwrap(),
+        "text:咖啡因估算",
+    )?;
     caffeine_detail(&mut app)?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     app.press_ready(format!("text:{PAIR}").as_str())?;
@@ -283,7 +288,7 @@ fn published_fact_tool_reads_today_publications_not_the_selected_review_period()
     let mut entries = model.account();
     entries.extend(pasta_today());
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
-    let package = json!({"format":2,"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"3","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
+    let package = json!({"manifest":{"id":"scope-facts","name":"Scope fact fixture","version":"1.0.0","api":"3","slots":["today-cards","review-sections"],"permissions":["publish-facts","assistant-tools"],"tools":[{"id":"summary","label":"Summary","description":"Fixture summary"}]},
         "script":r#"import { element,append,text } from "nsh:rt";
 export function Contribution({scope}) {
     const label=element("text");
@@ -297,11 +302,10 @@ export function readFacts(data) {
 }
 export function assistantTool({id,data}) {
     return {text:"Synthetic fixture",facts:[]};
-}"#,
-        "contracts":[]});
+}"#});
     install(
         &mut app,
-        package.to_string().as_bytes(),
+        &navi_extensions::Package::from_source_json(package.to_string().as_bytes()).unwrap(),
         "text:Scope fact fixture",
     )?;
     app.wait_for("text:Today publication")?;
@@ -346,18 +350,16 @@ export function assistantTool({id,data}) {
 #[test]
 fn ai_authored_native_tool_is_inert_until_install_and_separate_grant() -> Result<(), String> {
     let package = json!({
-        "format":2,
         "manifest":{"id":"fixture-tool","name":"Fixture tool","version":"1.0.0","api":"3","slots":[],
             "permissions":["assistant-tools"],"tools":[{"id":"summary","label":"Fixture summary","description":"Read the synthetic fixture value"}]},
         "script":r#"export function assistantTool({id,data}) {
     return {text:"Synthetic fixture value",facts:[{id:"fixture",label:"Fixture value",value:42,unit:"count"}]};
-}"#,
-        "contracts":[]});
+}"#});
     let model = Provider::new(vec![
         Reply::Tool(
             "create-tool",
             "propose_extension",
-            json!({"summary":"A read-only tool returning a fixed fixture value.","package_json":package.to_string()}),
+            json!({"summary":"A read-only tool returning a fixed fixture value.","source_json":package.to_string()}),
         ),
         Reply::Text("The tool is not granted."),
         Reply::Tool("call-granted-tool", "ext_fixture-tool_summary", json!({})),

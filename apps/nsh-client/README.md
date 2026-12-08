@@ -427,7 +427,7 @@ Statement import and the optional monthly CNY budget are implemented.
 Choose a native reader (Alipay CSV, WeChat XLSX/CSV, CMB statement text), or
 use automatic detection. Installed and granted extension file readers appear alongside them. The
 [CCB importer example](../../crates/navi-extensions/examples/README.md) is an
-installable `.nwx` package and independent representative CSV, not an
+installable `.nshpkg` package and independent representative CSV, not an
 implicitly enabled importer. Parsed extension drafts retain the typed rows,
 source identity and reader version even if the reader is removed; parsing never sends a file or
 draft to a model, and Android shares use native detection only.

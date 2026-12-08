@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { inspectPackage } from "./build-native-extension.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_CATALOG_BYTES = 64 * 1024;
@@ -19,7 +20,7 @@ const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const validVersion = (value) => typeof value === "string" && value.length <= 40 && VERSION.test(value);
 const validId = (value) => typeof value === "string" && /^[a-z0-9-]{1,40}$/.test(value);
 const validText = (value, limit) => typeof value === "string" && value.trim().length > 0 && [...value].length <= limit && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
-export const packageName = (id, version, hash) => `${id}-${version.replaceAll("+", "_")}-${hash}.nwx`;
+export const packageName = (id, version, hash) => `${id}-${version.replaceAll("+", "_")}-${hash}.nshpkg`;
 
 function validateDependencies(entries) {
   const visiting = new Set();
@@ -40,6 +41,8 @@ function validateDependencies(entries) {
 
 export function buildCatalog(root = repo) {
   const source = join(root, "extensions");
+  const artifacts = join(root, "crates/navi-extensions/examples");
+  const roots = readJson(join(artifacts, "roots.json"));
   const metadata = readJson(join(source, "store-metadata.json"));
   const directories = readdirSync(source, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(source, entry.name, "manifest.json")))
@@ -63,9 +66,10 @@ export function buildCatalog(root = repo) {
         !validText(manifest.name, 40) || !validVersion(manifest.version) || !/^\d{1,5}$/.test(manifest.api)) {
       throw new Error(`Invalid Store metadata: ${dir}`);
     }
-    const bytes = readFileSync(join(root, "crates/navi-extensions/examples", `${dir}.nwx`));
-    const installer = JSON.parse(bytes.toString("utf8"));
-    if (bytes.length > MAX_PACKAGE_BYTES || installer.format !== 2) throw new Error(`Invalid Store package: ${dir}`);
+    const bytes = readFileSync(join(artifacts, `${dir}.nshpkg`));
+    const publicKey = roots[dir];
+    if (bytes.length > MAX_PACKAGE_BYTES || base64Bytes(publicKey, `${dir} root`).length !== 32) throw new Error(`Invalid Store package: ${dir}`);
+    const installer = inspectPackage(bytes, publicKey);
     assert.deepEqual(installer.manifest, manifest, `Installer manifest is stale: ${dir}`);
     const sha256 = digest(bytes);
     const dependencies = (manifest.dependencies ?? []).map((dep) => dep.provider).sort();
@@ -84,6 +88,7 @@ export function buildCatalog(root = repo) {
       min_app_version: listing.min_app_version,
       dependencies,
       package: name,
+      root: publicKey,
       bytes: bytes.length,
       sha256,
     });
@@ -94,7 +99,7 @@ export function buildCatalog(root = repo) {
   }
   if (entries.length === 0 || entries.length > 64) throw new Error("Store catalog must contain 1–64 entries");
   validateDependencies(entries);
-  const catalog = { format: 1, issued_at: 0, entries };
+  const catalog = { format: 2, issued_at: 0, entries };
   if (Buffer.byteLength(json(catalog)) > MAX_CATALOG_BYTES) throw new Error("Store catalog over 64 KiB");
   return { catalog, packages };
 }
@@ -131,7 +136,7 @@ export function releaseCatalog(catalog, privateDer, publicPin, issuedAt) {
  * publishing. Older immutable packages stay available to cached catalogs. */
 export function missingAssets(candidateNames, existingNames) {
   const names = new Set(existingNames);
-  const namespace = (name) => name.match(/^(.+)-[0-9a-f]{64}\.nwx$/)?.[1];
+  const namespace = (name) => name.match(/^(.+)-[0-9a-f]{64}\.nshpkg$/)?.[1];
   const published = new Map();
   for (const name of existingNames) {
     const key = namespace(name);

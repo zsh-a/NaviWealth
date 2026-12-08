@@ -592,11 +592,13 @@ pub fn apply() {
                 crate::data::tasks::spawn_app(async {
                     use crate::data::{extensions, statement_import};
                     if extensions::get("ccb").is_none() {
-                        let prepared = extensions::prepare(include_bytes!(
-                            "../../../crates/navi-extensions/examples/ccb-import.nwx"
+                        let package = navi_extensions::Package::parse(include_bytes!(
+                            "../../../crates/navi-extensions/examples/ccb-import.nshpkg"
                         ))
-                        .await
-                        .expect("preview CCB contract");
+                        .expect("preview signed CCB package");
+                        let prepared = extensions::prepare_package(package)
+                            .await
+                            .expect("preview CCB contract");
                         let grants = prepared.added_permissions();
                         extensions::commit(prepared, grants)
                             .await
@@ -755,19 +757,19 @@ fn seed_extension_upgrade() {
     manifest.permissions.retain(|permission| {
         !matches!(permission, Permission::ReadHealth | Permission::ModelCalls)
     });
-    let old = Package {
-        manifest,
-        script: String::new(),
-        format: navi_extensions::PACKAGE_FORMAT,
-        contracts: vec![],
-    }
-    .encode()
-    .unwrap();
+    let old = Package::from_source(manifest, String::new())
+        .unwrap()
+        .encode()
+        .unwrap();
     let changed = db::with(|c| -> rusqlite::Result<bool> {
         let tx = c.unchecked_transaction()?;
         let pristine: bool = tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM ext_events WHERE ext='events') AND NOT EXISTS(SELECT 1 FROM ext_event_kinds WHERE ext='events') AND NOT EXISTS(SELECT 1 FROM ext_versions WHERE ext='events')", [], |r| r.get(0))?;
         if !pristine { return Ok(false); }
-        let replaced = tx.execute("UPDATE ext_packages SET body=?1 WHERE ext='events' AND json_extract(body,'$.manifest.version')=?2", rusqlite::params![old, current])? > 0;
+        let body: String = tx.query_row("SELECT body FROM ext_packages WHERE ext='events'", [], |r| r.get(0))?;
+        if Package::decode(&body).map_err(|_| rusqlite::Error::InvalidQuery)?.manifest.version != current {
+            return Ok(false);
+        }
+        let replaced = tx.execute("UPDATE ext_packages SET body=?1 WHERE ext='events'", [old])? > 0;
         if replaced {
             tx.execute("DELETE FROM ext_grants WHERE ext='events' AND permission IN ('read-health','model-calls')", [])?;
         }
@@ -789,8 +791,10 @@ fn seed_caffeine() {
     // checked and installed, with its explicit pair grant; no events are
     // seeded. The native test logs coffee through the real owner action.
     tasks::spawn_app(async {
-        let bytes = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx");
-        let prepared = extensions::prepare(bytes)
+        let bytes = include_bytes!("../../../crates/navi-extensions/examples/caffeine.nshpkg");
+        let package =
+            navi_extensions::Package::parse(bytes).expect("preview signed caffeine package");
+        let prepared = extensions::prepare_package(package)
             .await
             .expect("preview caffeine sample contract");
         extensions::commit_pairs(prepared, Vec::new(), vec!["events".into()])

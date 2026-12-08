@@ -186,7 +186,7 @@ pub(crate) mod tests {
 
     pub(crate) fn package() -> Package {
         let source = json!({
-            "format":2,"manifest":{
+            "manifest":{
                 "id":"model-test","name":"Model","version":"1","api":"3",
                 "slots":["extension-page"],"permissions":["model-tasks"],
                 "model_tasks":[{
@@ -196,10 +196,9 @@ pub(crate) mod tests {
                     "max_output_tokens":128
                 }]
             },
-            "script":"export function Page() {}",
-            "contracts":[]
+            "script":"export function Page() {}"
         });
-        Package::parse(source.to_string().as_bytes()).unwrap()
+        Package::from_source_json(source.to_string().as_bytes()).unwrap()
     }
 
     fn object(value: Value) -> Map<String, Value> {

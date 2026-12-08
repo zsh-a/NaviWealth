@@ -1,6 +1,7 @@
+import { useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, palette } from "naviwealth-sdk/ui";
 import { fontScale, signal, View } from "nsh";
-import { useQuery } from "../../native-sdk/runtime";
-import { DesignText, palette } from "../../native-sdk/ui";
 import { measured, span, weight } from "./format";
 import { chartable, intake, oneDecimal, sleep } from "./health-format";
 import { ID, openPage, type PageProps } from "./page-types";

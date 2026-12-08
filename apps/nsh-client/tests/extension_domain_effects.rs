@@ -7,13 +7,7 @@ use navi_finance::{account::AccountPurpose, journal::Source, repository};
 
 fn install(app: &mut Headless, id: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
     let bytes = bytes.to_vec();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "extension.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+    pick_extension_source(app, "extension.nshpkg", &bytes);
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
@@ -56,7 +50,7 @@ export function Page(props){
       button("Prepare lunch batch",()=>prepare(false)),button("Invalid batch",()=>prepare(true)),label(error())
     ];});
 }"#;
-    let bytes=json!({"format":2,"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"3","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script,"contracts":[]}).to_string();
+    let bytes=json!({"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"3","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script}).to_string();
     install(
         &mut app,
         "batch-proposer",
@@ -166,7 +160,7 @@ export function Page(props){
     insert(root,button("Fail state",()=>advance(true)));
     insert(root,()=>label(error()));return root;
 }"#;
-    let bytes = json!({"format":2,"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"3","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script,"contracts":[]}).to_string();
+    let bytes = json!({"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"3","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script}).to_string();
     install(&mut app, "state-probe", "State probe", bytes.as_bytes())?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     app.press_ready("Open extension page")?;

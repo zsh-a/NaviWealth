@@ -1106,12 +1106,12 @@ fn generated_body_detail_syncs_only_on_owner_action_and_keeps_sparse_latest() ->
 fn event_provider(owner: &str, name: &str, prefix: &str, contributes: bool) -> Vec<u8> {
     let kinds:Vec<_>=(1..=12).map(|i|json!({"id":format!("habit-{i:02}"),"name":format!("{prefix}{i:02}"),"value":{"type":"quantity","unit":"ml","step":1},"pinned":true})).collect();
     let mut manifest = json!({"id":owner,"name":name,"version":"1.0.0","api":"3","slots":[],"permissions":["write-events"],"record_kinds":kinds});
-    let mut package = json!({"format":2,"manifest":manifest.clone(),"script":"","contracts":[]});
+    let mut package = json!({"manifest":manifest.clone(),"script":""});
     if contributes {
         manifest["slots"] = json!(["review-sections"]);
         manifest["permissions"] = json!(["write-events", "read-finance"]);
         manifest["inputs"] = json!({"transactions_days":30});
-        package = json!({"format":2,"manifest":manifest,
+        package = json!({"manifest":manifest,
           "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";
@@ -1120,8 +1120,7 @@ function label(value){const node=element("text");append(node,text(value));return
 function button(title,onPress,accessibilityLabel=title){return component(Button,{onPress,accessibilityLabel,get children(){return label(title)}});}
 function view(render){const root=element("view");insert(root,render);return root;}
 function data(props){const source=signal(null);NativePages.data(props.extension,props.scope).then(value=>source.set(value));return ()=>source()?.().data;}
-export function Contribution(props){const value=data(props);return view(()=>{const d=value();return d?label("Foreign period "+props.scope.from+" — "+props.scope.to+" · own "+(d.permissions.includes("read-finance")?"allowed":"denied")):null;});}"#,
-          "contracts":[]});
+export function Contribution(props){const value=data(props);return view(()=>{const d=value();return d?label("Foreign period "+props.scope.from+" — "+props.scope.to+" · own "+(d.permissions.includes("read-finance")?"allowed":"denied")):null;});}"#});
     }
     package.to_string().into_bytes()
 }
@@ -1132,13 +1131,7 @@ fn install_event_package(
     name: &str,
     bytes: Vec<u8>,
 ) -> Result<(), String> {
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "events.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+    pick_extension_source(app, "events.nshpkg", &bytes);
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

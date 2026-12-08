@@ -1,4 +1,5 @@
-import { amount as formatNativeAmount } from "../../native-sdk/format";
+import { formatNativeAmount } from "naviwealth-sdk/assets/money";
+import type { NaviExtension } from "naviwealth-sdk/types";
 
 export function money(minor: string, currency: NaviExtension.CurrencyCode): string {
   return formatNativeAmount(minor, currency);

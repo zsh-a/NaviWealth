@@ -105,7 +105,6 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
-        "format":2,
         "manifest":{"id":"account-contributor","name":"Account contributor","version":"1","api":"3","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
@@ -122,15 +121,8 @@ export function Contribution(props){
     NativePages.query(props.extension,props.scope,{type:"account-detail",id:props.scope.id,transactions:{offset:0,limit:1},checks:{offset:0,limit:1}}).then(value=>result.set("Account contribution "+value.account.id),()=>result.set(""));
   });
   return view(()=>label(result()));
-}"#,
-        "contracts":[]}).to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "account.nwx",
-            "application/json",
-            ImageData::new(child.clone()),
-        )]
-    });
+}"#}).to_string().into_bytes();
+    pick_extension_source(&mut app, "account.nshpkg", &child);
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

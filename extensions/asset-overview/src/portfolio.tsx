@@ -1,7 +1,5 @@
-import type { JSX } from "nsh";
-import { fontScale, View } from "nsh";
-import { percentTenths } from "../../native-sdk/assets/format";
-import { displayAmount, formatNativeAmount } from "../../native-sdk/assets/money";
+import { percentTenths } from "naviwealth-sdk/assets/format";
+import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
@@ -11,8 +9,11 @@ import {
   Row,
   Section,
   Stack,
-} from "../../native-sdk/assets/ui";
-import { DesignText, Hairline } from "../../native-sdk/ui";
+} from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText, Hairline } from "naviwealth-sdk/ui";
+import type { JSX } from "nsh";
+import { fontScale, View } from "nsh";
 import { AllocationOverview } from "./allocation";
 import { Comparison, HistoryOverview, type HistoryPeriod, type HistoryPoint } from "./history";
 

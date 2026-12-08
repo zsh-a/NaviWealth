@@ -6,15 +6,15 @@ use common::provider::*;
 use common::*;
 
 fn supplement_package(version: &str) -> Value {
-    json!({"format":2,"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"3","slots":[],"permissions":["write-events"],
-        "record_kinds":[{"id":"vitd","name":"Vitamin D","value":{"type":"occurrence"},"pinned":true},{"id":"fishoil","name":"Fish oil","value":{"type":"occurrence"},"pinned":true}]},"script":"","contracts":[]})
+    json!({"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"3","slots":[],"permissions":["write-events"],
+        "record_kinds":[{"id":"vitd","name":"Vitamin D","value":{"type":"occurrence"},"pinned":true},{"id":"fishoil","name":"Fish oil","value":{"type":"occurrence"},"pinned":true}]},"script":""})
 }
 
 fn proposal(call_id: &'static str, package: Value) -> Reply {
     Reply::Tool(
         call_id,
         "propose_extension",
-        json!({"summary":"Track supplements with one tap and review the week.","package_json":package.to_string()}),
+        json!({"summary":"Track supplements with one tap and review the week.","source_json":package.to_string()}),
     )
 }
 
@@ -73,10 +73,11 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(!installed(&db, "supplements"));
     assert_eq!(grant(&db, "supplements", "write-events"), None);
-    assert_eq!(
-        session(dir.path())["pending"][0]["kind"]["kind"],
-        "extension"
-    );
+    let pending = session(dir.path());
+    let kind = &pending["pending"][0]["kind"];
+    assert_eq!(kind["kind"], "extension");
+    let signed: navi_extensions::Package =
+        serde_json::from_value(kind["proposal"]["package"].clone()).unwrap();
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
@@ -102,6 +103,18 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     app.press_ready("text:Install and enable")?;
     app.wait_for("text:Extension confirmed")?;
     assert!(installed(&db, "supplements"));
+    let active: String = db
+        .query_row(
+            "SELECT body FROM ext_packages WHERE ext='supplements'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        navi_extensions::Package::decode(&active).unwrap(),
+        signed,
+        "installation commits the exact persisted reviewed signature and module bytes"
+    );
     assert_eq!(grant(&db, "supplements", "write-events"), Some(true));
     let kept = session(dir.path());
     assert!(kept["pending"].as_array().unwrap().is_empty());
@@ -179,7 +192,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
 }
 
 fn native_card_package() -> Value {
-    json!({"format":2,"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"3","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
+    json!({"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"3","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
         "script":r#"import { element,append,insert } from "nsh:rt";
 import { signal } from "nsh";
 import { NativePages } from "naviwealth/native";
@@ -196,8 +209,7 @@ export function Contribution({extension,scope}) {
     });
     append(root,label);
     return root;
-}"#,
-        "contracts":[]})
+}"#})
 }
 
 #[test]
@@ -228,7 +240,13 @@ fn native_package_metadata_review_never_executes_uninstalled_code() -> Result<()
     let kept = session(dir.path());
     assert_eq!(kept["pending"].as_array().unwrap().len(), 1);
     let saved = &kept["pending"][0]["kind"]["proposal"];
-    assert_eq!(saved["package"]["format"], 2);
+    let signed: navi_extensions::Package =
+        serde_json::from_value(saved["package"].clone()).unwrap();
+    assert_eq!(signed.manifest.id, "transaction-count");
+    assert_eq!(
+        signed.script,
+        native_card_package()["script"].as_str().unwrap()
+    );
     assert!(saved.get("preview").is_none());
     app.press_ready("text:Review extension")?;
     app.wait_for("text:Install and enable")?;
@@ -303,7 +321,7 @@ fn pending_extension_can_be_inspected_and_revised_in_place_without_installing() 
         Reply::Tool(
             "call-other-target",
             "propose_extension",
-            json!({"proposal_id":"not-the-selected-card","summary":"Wrong target","package_json":supplement_package("1.0.0").to_string()}),
+            json!({"proposal_id":"not-the-selected-card","summary":"Wrong target","source_json":supplement_package("1.0.0").to_string()}),
         ),
         Reply::ReviseExtension("call-wrong-identity", wrong),
         Reply::ReviseExtension("call-revise-pending", revised),
@@ -343,10 +361,9 @@ fn pending_extension_can_be_inspected_and_revised_in_place_without_installing() 
     let kept = session(dir.path());
     assert_eq!(kept["pending"].as_array().unwrap().len(), 1);
     assert_eq!(kept["pending"][0]["id"], pending_id);
-    assert_eq!(
-        kept["pending"][0]["kind"]["proposal"]["package"]["manifest"]["record_kinds"][1]["name"],
-        "Omega-3"
-    );
+    let signed: navi_extensions::Package =
+        serde_json::from_value(kept["pending"][0]["kind"]["proposal"]["package"].clone()).unwrap();
+    assert_eq!(signed.manifest.record_kinds[1].name, "Omega-3");
     let requests = model.requests();
     assert_eq!(requests.len(), 5);
     let tool_outputs = |index: usize| {

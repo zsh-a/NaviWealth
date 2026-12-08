@@ -150,7 +150,7 @@ impl Provider {
                     Reply::ReviseExtension(call_id, package) => Reply::Tool(
                         call_id,
                         "propose_extension",
-                        json!({"proposal_id":pending_extension_id(&request),"summary":"Revise the tracker.","package_json":package.to_string()}),
+                        json!({"proposal_id":pending_extension_id(&request),"summary":"Revise the tracker.","source_json":package.to_string()}),
                     ),
                     other => other,
                 };

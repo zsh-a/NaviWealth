@@ -1,5 +1,4 @@
 {
-  "format": 2,
   "manifest": {
     "id": "scoped-object-probe",
     "name": "Scoped object probe",
@@ -17,6 +16,5 @@
       "read-holdings"
     ]
   },
-  "script": "import { element,append,text,insert } from \"nsh:rt\";\nimport { signal } from \"nsh\";\nimport { NativePages } from \"naviwealth/native\";\nfunction label(value){const node=element(\"text\");append(node,text(value));return node;}\nexport function Contribution({extension,scope}) {\n const source=signal(null);\n NativePages.data(extension,scope).then(memo=>source.set(memo));\n const root=element(\"view\");\n insert(root,()=>{\n  const data=source()?.().data;\n  if(data?.holding) return [label(\"Position snapshot\"),label(data.holding.name),label(\"Quantity (millionths): \"+data.holding.quantity_scaled)];\n  const t=data?.transactions?.[0];\n  if(scope.type===\"record\"&&t) return [label(\"Confirmed expense\"),label(t.payee),label(\"CNY minor units: \"+t.minor)];\n  return [];\n });\n return root;\n}",
-  "contracts": []
+  "script": "import { element,append,text,insert } from \"nsh:rt\";\nimport { signal } from \"nsh\";\nimport { NativePages } from \"naviwealth/native\";\nfunction label(value){const node=element(\"text\");append(node,text(value));return node;}\nexport function Contribution({extension,scope}) {\n const source=signal(null);\n NativePages.data(extension,scope).then(memo=>source.set(memo));\n const root=element(\"view\");\n insert(root,()=>{\n  const data=source()?.().data;\n  if(data?.holding) return [label(\"Position snapshot\"),label(data.holding.name),label(\"Quantity (millionths): \"+data.holding.quantity_scaled)];\n  const t=data?.transactions?.[0];\n  if(scope.type===\"record\"&&t) return [label(\"Confirmed expense\"),label(t.payee),label(\"CNY minor units: \"+t.minor)];\n  return [];\n });\n return root;\n}"
 }

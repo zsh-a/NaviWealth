@@ -1,5 +1,6 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { Action, DesignText, IconAction, Note, Section } from "naviwealth-sdk/ui";
 import { View } from "nsh";
-import { Action, DesignText, IconAction, Note, Section } from "../../native-sdk/ui";
 
 const GARMIN_FAILURE = {
   "key-rejected": "Garmin 密钥无效，请检查连接设置。",

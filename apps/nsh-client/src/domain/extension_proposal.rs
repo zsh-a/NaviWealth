@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn persisted_native_proposal_is_reviewed_metadata_not_executed_code() {
         let package = Package::parse(include_bytes!(
-            "../../../../crates/navi-extensions/examples/ccb-import.nwx"
+            "../../../../crates/navi-extensions/examples/ccb-import.nshpkg"
         ))
         .unwrap();
         let mut draft = ExtensionDraft {
@@ -71,7 +71,7 @@ mod tests {
             serde_json::from_str::<ExtensionDraft>(&encoded).unwrap(),
             draft
         );
-        draft.package.format = 1;
+        draft.package.script.push_str("\n// changed after signing");
         assert_eq!(draft.check(), Err("invalid_extension_package".into()));
     }
 }

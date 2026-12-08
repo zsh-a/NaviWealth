@@ -1,6 +1,7 @@
+import { formatMillionths, formatNativeAmount } from "naviwealth-sdk/assets/money";
+import { ActionButton, Caption, Card, Facts, Metric, Stack } from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
-import { formatMillionths, formatNativeAmount } from "../../native-sdk/assets/money";
-import { ActionButton, Caption, Card, Facts, Metric, Stack } from "../../native-sdk/assets/ui";
 import { missingLabel, Pager, sourceLabel, summaryValue } from "./common";
 
 type Detail = NaviExtension.SnapshotDetailResult;

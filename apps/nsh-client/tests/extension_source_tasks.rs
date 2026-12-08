@@ -21,13 +21,11 @@ fn reply() -> StubResponse {
 }
 
 fn setup(app: &mut Headless) -> Result<(), String> {
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "source-task-probe.nwx",
-            "application/json",
-            ImageData::new(include_bytes!("fixtures/extensions/source-task-probe.json").to_vec()),
-        )]
-    });
+    pick_extension_source(
+        app,
+        "source-task-probe.nshpkg",
+        include_bytes!("fixtures/extensions/source-task-probe.json"),
+    );
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;

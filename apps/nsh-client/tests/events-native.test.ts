@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
-import manifest from "../../../extensions/events/manifest.json";
+import fixture from "./fixtures/events-package.json";
 
 async function reveal(app: App, selector: string, distance: number) {
   try {
@@ -29,14 +29,11 @@ test("V5 native event and extension management surfaces", async () => {
     await reveal(app, "text:Connections", 530);
     await app.press("text:Extensions");
     await app.press("text:通用事件");
-    const candidate = { format: 2, manifest, script: "", contracts: [] };
-    app.onPick(() => [{
-      name: "events.nwx",
-      type: "application/json",
-      data: new TextEncoder().encode(JSON.stringify(candidate)),
-    }]);
+    app.onPick(request => request.filters.some(filter => filter.extensions.includes("pub"))
+      ? [{ name: "publisher.pub", data: new TextEncoder().encode(fixture.root) }]
+      : [{ name: "events.nshpkg", type: "application/octet-stream", data: Uint8Array.from(atob(fixture.package), char => char.charCodeAt(0)) }]);
     await app.press("text:Update from file");
-    await app.waitFor("text:v1.0.0 → v2.0.1");
+    await app.waitFor("text:v1.0.0 → v2.0.2");
     await snap("update");
     await reveal(app, "text:Mounts", 560);
     await app.waitFor("text:New permissions");
@@ -61,7 +58,7 @@ test("V5 native event and extension management surfaces", async () => {
     await app.waitFor("text:Rollback to v1.0.0");
     await snap("versions");
     await app.press("text:Rollback to v1.0.0");
-    await app.waitFor("text:v2.0.1 → v1.0.0");
+    await app.waitFor("text:v2.0.2 → v1.0.0");
     await snap("rollback");
     await app.press("label:Back"); // Inspection does not change the current version.
     await app.waitFor("text:Manage event kinds");

@@ -10,7 +10,7 @@ use navi_finance::{
     statement::Provider,
 };
 
-const PACKAGE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/ccb-import.nwx");
+const PACKAGE: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/ccb-import.nshpkg");
 const CSV: &[u8] = include_bytes!("../../../crates/navi-extensions/examples/ccb-statement.csv");
 
 fn pick(app: &mut Headless, name: &str, bytes: &[u8]) {
@@ -20,7 +20,7 @@ fn pick(app: &mut Headless, name: &str, bytes: &[u8]) {
         let nsh_core::picker::Pick::Files(request) = request else {
             panic!("expected file picker");
         };
-        if name.ends_with(".nwx") {
+        if name.ends_with(".nshpkg") {
             assert_eq!(
                 request.size_limit(),
                 navi_extensions::MAX_PACKAGE_BYTES as u64
@@ -63,7 +63,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     let source = tempfile::tempdir().unwrap();
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, _) = start_in(Some(source.path()), Vec::new(), Some(network.clone()));
-    pick(&mut app, "ccb-import.nwx", PACKAGE);
+    pick(&mut app, "ccb-import.nshpkg", PACKAGE);
     extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;

@@ -1,10 +1,11 @@
+import { signedNativeAmount } from "naviwealth-sdk/assets/format";
+import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
+import { Caption, InteractiveTrend, Segments, Stack } from "naviwealth-sdk/assets/ui";
+import { shiftDay } from "naviwealth-sdk/dates";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import { DesignText } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { View } from "nsh";
-import { shiftDay } from "../../native-sdk/assets/dates";
-import { signedNativeAmount } from "../../native-sdk/assets/format";
-import { displayAmount, formatNativeAmount } from "../../native-sdk/assets/money";
-import { Caption, InteractiveTrend, Segments, Stack } from "../../native-sdk/assets/ui";
-import { DesignText } from "../../native-sdk/ui";
 
 const PERIODS = [
   { value: "week", label: "7天", days: 7 },

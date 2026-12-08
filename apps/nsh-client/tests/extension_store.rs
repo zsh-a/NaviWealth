@@ -93,15 +93,16 @@ fn signed_network() -> Arc<StubNetwork> {
     for (id, bytes) in [
         (
             "events",
-            include_bytes!("../../../crates/navi-extensions/examples/events.nwx").as_slice(),
+            include_bytes!("../../../crates/navi-extensions/examples/events.nshpkg").as_slice(),
         ),
         (
             "caffeine",
-            include_bytes!("../../../crates/navi-extensions/examples/caffeine.nwx").as_slice(),
+            include_bytes!("../../../crates/navi-extensions/examples/caffeine.nshpkg").as_slice(),
         ),
         (
             "asset-history",
-            include_bytes!("../../../crates/navi-extensions/examples/asset-history.nwx").as_slice(),
+            include_bytes!("../../../crates/navi-extensions/examples/asset-history.nshpkg")
+                .as_slice(),
         ),
     ] {
         let entry = catalog["entries"]
@@ -212,9 +213,7 @@ fn signed_store_replaces_incompatible_optional_at_same_version() -> Result<(), S
         )
         .unwrap();
     let mut obsolete: Value = serde_json::from_str(&original).unwrap();
-    obsolete.as_object_mut().unwrap().remove("format");
-    obsolete.as_object_mut().unwrap().remove("contracts");
-    obsolete["samples"] = json!([]);
+    obsolete["package"] = json!("invalid-package");
     let obsolete = obsolete.to_string();
     db.execute(
         "UPDATE ext_packages SET body=?1 WHERE ext='asset-history'",
@@ -252,8 +251,8 @@ fn signed_store_replaces_incompatible_optional_at_same_version() -> Result<(), S
         )
         .unwrap();
     assert_eq!(
-        navi_extensions::Package::parse(body.as_bytes())?,
-        navi_extensions::Package::parse(original.as_bytes())?
+        navi_extensions::Package::decode(&body)?,
+        navi_extensions::Package::decode(&original)?
     );
     assert_eq!(
         db.query_row(

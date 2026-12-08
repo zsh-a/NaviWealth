@@ -2,6 +2,7 @@ import { NativePages } from "naviwealth/native";
 import type { Component } from "nsh";
 import { cleanup, ErrorBoundary, effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import type { NaviExtension } from "./index";
 import type { NativePageProps, PageScope } from "./runtime";
 
 export interface ModuleRef {

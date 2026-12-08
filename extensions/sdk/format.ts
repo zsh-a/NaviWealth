@@ -1,37 +1,70 @@
-/** Keep signed integer minor units exact, including beyond JS safe integers. */
-export function minorParts(minor: string): { sign: string; decimal: string } {
-  const negative = minor.startsWith("-");
-  const digits = (negative ? minor.slice(1) : minor).padStart(3, "0");
-  const major = digits.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return {
-    sign: negative ? "−" : "",
-    decimal: `${major}.${digits.slice(-2)}`,
-  };
-}
+import { formatNativeAmount } from "./assets/money";
+import type { NaviExtension } from "./index";
 
-/** Render an exact amount in its native currency, with a currency code. */
-export function formatNativeAmount(minor: string, currency: string): string {
-  const { sign, decimal } = minorParts(minor);
-  return `${currency} ${sign}${decimal}`;
-}
-
-/** Native prices and FX rates use one million integer units per major unit. */
-export function formatMillionths(scaled: string, group = false): string {
-  const negative = scaled.startsWith("-");
-  const digits = (negative ? scaled.slice(1) : scaled).padStart(7, "0");
-  const fraction = digits.slice(-6).replace(/0+$/, "");
-  const major = digits.slice(0, -6);
-  return `${negative ? "−" : ""}${group ? major.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : major}${fraction ? `.${fraction}` : ""}`;
-}
-
-/** Convert only a safely round-trippable millionth value into chart geometry. */
-export function chartMillionths(scaled: string): number | null {
-  const exact = BigInt(scaled);
-  if (exact <= 0n || exact > BigInt(Number.MAX_SAFE_INTEGER)) {
-    return null;
+/** Civil-day labels are deterministic on native engines without a complete Intl locale table. */
+export function civilDate(day: string, language = "zh", includeWeekday = false): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  const month = date.getUTCMonth();
+  const weekday = date.getUTCDay();
+  if (language.startsWith("zh")) {
+    return `${month + 1}月${date.getUTCDate()}日${includeWeekday ? `，周${"日一二三四五六"[weekday]}` : ""}`;
   }
-  const value = Number(exact) / 1_000_000;
-  return value <= 1_000_000_000_000 && BigInt(Math.round(value * 1_000_000)) === exact
-    ? value
-    : null;
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  return `${months[month]} ${date.getUTCDate()}${includeWeekday ? `, ${weekdays[weekday]}` : ""}`;
 }
+
+export function recordValue(row: NaviExtension.RecordRow): string {
+  const s = row.summary;
+  switch (s.type) {
+    case "transaction":
+      return s.postings.map((p) => formatNativeAmount(p.minor, p.currency)).join(" · ");
+    case "meal":
+      return `${s.kcal.toFixed(1)} kcal`;
+    case "weight":
+      return `${s.kg.toFixed(1)} kg`;
+    // biome-ignore lint/suspicious/noFallthroughSwitchClause: the typed event value is exhaustive.
+    case "event":
+      switch (s.value.type) {
+        case "occurrence":
+          return "已记录";
+        case "scale":
+          return `${s.value.value}/5`;
+        case "duration":
+          return `${s.value.value} 分钟`;
+        case "quantity":
+          return s.value.value + (s.kind.value.type === "quantity" ? ` ${s.kind.value.unit}` : "");
+      }
+    case "garmin":
+      return [
+        s.summary.steps === undefined ? null : `${s.summary.steps} 步`,
+        s.summary.burned_kcal === undefined ? null : `${s.summary.burned_kcal} kcal`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "draft":
+      return `${s.record_count} 条拟议记录`;
+  }
+}
+
+export const kindNames: Record<NaviExtension.RecordType, string> = {
+  transaction: "交易",
+  meal: "饮食",
+  weight: "体重",
+  garmin: "Garmin",
+  event: "事件",
+  draft: "待审核草稿",
+};

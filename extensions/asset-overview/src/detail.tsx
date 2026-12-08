@@ -1,6 +1,6 @@
+import { DesignText } from "naviwealth-sdk/ui";
 import { View } from "nsh";
 import { Button } from "nsh/base";
-import { DesignText } from "../../native-sdk/ui";
 
 /** Related history stays available without expanding every observation on arrival. */
 export function HistoryDisclosure(props: {

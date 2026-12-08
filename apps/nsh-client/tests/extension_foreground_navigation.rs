@@ -9,17 +9,9 @@ fn navigation_events_are_occurrences_and_restart_only_delivers_the_new_foregroun
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
-        "format":2,
         "manifest":{"id":"navigation-observer","name":"Navigation observer","version":"1","api":"3","slots":[],"permissions":["observe-events"],"subscriptions":["app-foreground","page-opened"]},
-        "script":"export function onForegroundEvent(event) {const p=event.payload;if(p.type==='app-foreground')return {suggestions:[{key:'foreground',title:'App entered foreground',subtitle:'New occurrence'}]};return {suggestions:[{key:'page',title:'Opened '+p.page,subtitle:'Semantic page only'}]};}",
-        "contracts":[]}).to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "observer.nwx",
-            "application/json",
-            ImageData::new(package.clone()),
-        )]
-    });
+        "script":"export function onForegroundEvent(event) {const p=event.payload;if(p.type==='app-foreground')return {suggestions:[{key:'foreground',title:'App entered foreground',subtitle:'New occurrence'}]};return {suggestions:[{key:'page',title:'Opened '+p.page,subtitle:'Semantic page only'}]};}"}).to_string().into_bytes();
+    pick_extension_source(&mut app, "observer.nshpkg", &package);
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;

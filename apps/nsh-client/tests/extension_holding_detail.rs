@@ -114,7 +114,6 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
-        "format":2,
         "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1","api":"3","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
@@ -131,15 +130,8 @@ export function Contribution(props){
     NativePages.query(props.extension,props.scope,{type:"holding-detail",id:props.scope.id,period:"month",trades:{offset:0,limit:1},prices:{offset:0,limit:1}}).then(value=>result.set("Holding contribution "+value.holding.id),()=>result.set(""));
   });
   return view(()=>label(result()));
-}"#,
-        "contracts":[]}).to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "holding.nwx",
-            "application/json",
-            ImageData::new(child.clone()),
-        )]
-    });
+}"#}).to_string().into_bytes();
+    pick_extension_source(&mut app, "holding.nshpkg", &child);
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

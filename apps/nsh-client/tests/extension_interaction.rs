@@ -9,7 +9,6 @@ fn native_controls_are_not_mounted_in_review_and_settings_remain_live() -> Resul
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
-        "format":2,
         "manifest":{"id":"fixture-action","name":"Action fixture","version":"1","api":"3","slots":["settings","today-cards"]},
         "script":r#"import { element, text, append, insert, component } from "nsh:rt";
             import { signal } from "nsh";
@@ -28,15 +27,8 @@ fn native_controls_are_not_mounted_in_review_and_settings_remain_live() -> Resul
                 },get children(){return label("Increment count");}}));
                 insert(root,()=>label(error()));
                 return root;
-            }"#,
-        "contracts":[]}).to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "extension.nwx",
-            "application/json",
-            ImageData::new(package.clone()),
-        )]
-    });
+            }"#}).to_string().into_bytes();
+    pick_extension_source(&mut app, "extension.nshpkg", &package);
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
     app.press_ready("Import from file")?;

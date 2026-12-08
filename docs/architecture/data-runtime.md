@@ -57,7 +57,7 @@ source revision or a cancelled consumer.
 
 `useQuery` retains local presentation state and coalesces changes. It uses the
 native source accessor, result cache and cancellation queue rather than a
-separate cache in every NWX. The native API also offers package-wide
+separate cache in every extension. The native API also offers package-wide
 observation for custom consumers of multiple granted sources.
 
 ## Durable conversation

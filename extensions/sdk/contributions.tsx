@@ -1,5 +1,6 @@
 import { NativeContribution, NativePages } from "naviwealth/native";
 import { type Accessor, cleanup, effect, signal } from "nsh";
+import type { NaviExtension } from "./index";
 import { type ModuleRef, Recovery, RenderModule } from "./modules";
 import type { PageScope } from "./runtime";
 

@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "naviwealth-sdk",
+      "version": "3.0.0",
+      "path": "../../extensions/sdk",
+      "exports": {
+        "naviwealth-sdk/assets/flow": "assets/flow.tsx",
+        "naviwealth-sdk/assets/format": "assets/format.ts",
+        "naviwealth-sdk/assets/money": "assets/money.ts",
+        "naviwealth-sdk/assets/page-tools": "assets/page-tools.tsx",
+        "naviwealth-sdk/assets/trend": "assets/trend.tsx",
+        "naviwealth-sdk/assets/ui": "assets/ui.tsx",
+        "naviwealth-sdk/contributions": "contributions.tsx",
+        "naviwealth-sdk/dates": "dates.ts",
+        "naviwealth-sdk/format": "format.ts",
+        "naviwealth-sdk/modules": "modules.tsx",
+        "naviwealth-sdk/palette": "palette.ts",
+        "naviwealth-sdk/query-queue": "query-queue.ts",
+        "naviwealth-sdk/runtime": "runtime.ts",
+        "naviwealth-sdk/types": "index.d.ts",
+        "naviwealth-sdk/ui": "ui.tsx"
+      }
+    }
+  ]
+}

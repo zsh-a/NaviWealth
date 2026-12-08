@@ -1,5 +1,3 @@
-import type { JSX } from "nsh";
-import { signal } from "nsh";
 import {
   ActionButton,
   Caption,
@@ -9,7 +7,10 @@ import {
   InteractiveTrend,
   Metric,
   Stack,
-} from "../../native-sdk/assets/ui";
+} from "naviwealth-sdk/assets/ui";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import type { JSX } from "nsh";
+import { signal } from "nsh";
 import { change, chartValue, money, Pager, PERIODS, pointStatus } from "./common";
 
 type History = NaviExtension.AssetHistoryResult;

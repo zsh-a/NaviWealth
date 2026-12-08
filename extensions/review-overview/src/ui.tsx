@@ -1,7 +1,4 @@
-import { fontScale, locale, localeSettings, signal, View } from "nsh";
-import { Button } from "nsh/base";
-import type { JSX } from "nsh/types";
-import { InteractiveTrend } from "../../native-sdk/assets/ui";
+import { InteractiveTrend } from "naviwealth-sdk/assets/ui";
 import {
   ActionRow,
   Action as DesignAction,
@@ -11,7 +8,10 @@ import {
   Surface,
   Tabs,
   type Tone,
-} from "../../native-sdk/ui";
+} from "naviwealth-sdk/ui";
+import { fontScale, locale, localeSettings, signal, View } from "nsh";
+import { Button } from "nsh/base";
+import type { JSX } from "nsh/types";
 
 // Review owns the composition and visualisation of its domain. Shared SDK
 // primitives own the optical finish, text roles and interaction styling.

@@ -1,6 +1,7 @@
 // Reads only the declared, granted coffee kind from General events.
 // These owner-selected parameters are estimates, not medical measurements.
-import type { NativeData } from "../../native-sdk/runtime";
+import type { NativeData } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
 
 export const SETTINGS = {
   limitMg: { initial: 250, min: 50, max: 1000, step: 25 },

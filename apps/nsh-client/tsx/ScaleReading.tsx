@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import type { Signal } from "nsh";
 import type { ScaleCopy } from "./scale-copy";
 import type { Preview } from "./scale-types";
-import type { Palette } from "../../../extensions/native-sdk/palette";
+import type { Palette } from "naviwealth-sdk/palette";
 
 /** A review of one measurement. Values and derived masses all come from Rust. */
 export function ScaleReading(props: {

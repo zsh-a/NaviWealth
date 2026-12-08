@@ -1,7 +1,7 @@
 {
   "id": "budget-spending",
   "name": "消费与预算",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "api": "3",
   "slots": [
     "extension-page"

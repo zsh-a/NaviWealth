@@ -173,7 +173,7 @@ fn multi_slot_native_reads_preserve_private_storage_and_review_uses_selected_per
     seed_subscriptions(dir.path());
     let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{"type":"tool_use","id":"scoped-reading","name":"emit_result","input":{"reading":[{"text":"Scoped count: ","fact":null},{"text":null,"fact":"ext:scoped-test.selected"}],"highlights":[],"questions":[]}}]});
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network(200, reply)));
-    let package = json!({"format":2,"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"3","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
+    let package = json!({"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"3","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
         "script":r#"import { element,insert } from "nsh:rt";
 export function Contribution({scope,granted}) {
     const label=element("text");
@@ -189,8 +189,7 @@ export function readFacts(data) {
     if(data.scope.type!=="review"||!data.transactions)return [];
     return [{id:"selected",label:"Scoped rows",value:data.transactions.length,unit:"count"}];
 }
-"#,
-        "contracts":[]});
+"#});
     // Passive native rendering does not mutate private preferences.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute(
@@ -198,13 +197,7 @@ export function readFacts(data) {
         [],
     )
     .unwrap();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "scoped.nwx",
-            "application/json",
-            ImageData::new(package.to_string().into_bytes()),
-        )]
-    });
+    pick_extension_source(&mut app, "scoped.nshpkg", package.to_string().as_bytes());
     open_extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
@@ -318,13 +311,11 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
     .unwrap();
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.on_pick(|_| {
-        vec![PickedFile::new(
-            "scopes.nwx",
-            "application/json",
-            ImageData::new(include_bytes!("fixtures/extensions/scoped-object-probe.json").to_vec()),
-        )]
-    });
+    pick_extension_source(
+        &mut app,
+        "scopes.nshpkg",
+        include_bytes!("fixtures/extensions/scoped-object-probe.json"),
+    );
     open_extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
@@ -539,7 +530,7 @@ fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> 
 fn picked_package_requires_metadata_review_then_owner_preference_persists() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    let package = json!({"format":2,"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"3","slots":["today-cards","settings"]},
+    let package = json!({"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"3","slots":["today-cards","settings"]},
         "script":r#"import { element,append,text,component } from "nsh:rt";
 import { Button } from "nsh/base";
 import { NativePages } from "naviwealth/native";
@@ -551,16 +542,9 @@ export function Contribution({extension,scope}) {
     }
     append(label,text("Example extension output"));
     return label;
-}"#,
-        "contracts":[]});
+}"#});
     let bytes = package.to_string().into_bytes();
-    app.on_pick(move |_| {
-        vec![PickedFile::new(
-            "example.nwx",
-            "application/json",
-            ImageData::new(bytes.clone()),
-        )]
-    });
+    pick_extension_source(&mut app, "example.nshpkg", &bytes);
     open_extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
@@ -639,16 +623,23 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     drop(app);
     let db = rusqlite::Connection::open(database_in(source.path())).unwrap();
     let body = json!({
-        "format":2,
         "manifest":{"id":"recovered","name":"Recovered package","version":"2.0.0","api":"3","slots":["today-cards"]},
-        "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Recovered counter '+(source()().data?.storage.n??0) : 'Loading');return label;}",
-        "contracts":[]
+        "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Recovered counter '+(source()().data?.storage.n??0) : 'Loading');return label;}"
     }).to_string();
-    db.execute("INSERT INTO ext_packages VALUES('recovered',?1)", [&body])
+    let active = navi_extensions::Package::from_source_json(body.as_bytes())
+        .unwrap()
+        .encode()
+        .unwrap();
+    db.execute("INSERT INTO ext_packages VALUES('recovered',?1)", [&active])
         .unwrap();
     db.execute(
         "INSERT INTO ext_versions VALUES('recovered','1.0.0',?1,1)",
-        [body.replace("2.0.0", "1.0.0")],
+        [
+            navi_extensions::Package::from_source_json(body.replace("2.0.0", "1.0.0").as_bytes())
+                .unwrap()
+                .encode()
+                .unwrap(),
+        ],
     )
     .unwrap();
     db.execute_batch(
@@ -730,23 +721,17 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
-        "format":2,
         "manifest": {"id":"water","name":"Water logging","version":"1","api":"3","slots":[],"permissions":["write-events","publish-facts"],
             "record_kinds":[{"id":"glass","name":"Water glass","value":{"type":"quantity","unit":"glasses","step":2},"pinned":true}]},
-        "script":"",
-        "contracts":[]
+        "script":""
     });
     let pick = |app: &mut Headless, package: Value| {
         let bytes = package.to_string().into_bytes();
-        app.on_pick(move |_| {
-            vec![PickedFile::new(
-                "water.nwx",
-                "application/json",
-                ImageData::new(bytes.clone()),
-            )]
-        });
+        pick_extension_source(app, "water.nshpkg", &bytes);
     };
-    pick(&mut app, package.clone());
+    let signed =
+        navi_extensions::Package::from_source_json(package.to_string().as_bytes()).unwrap();
+    pick_signed_extension(&mut app, "water.nshpkg", signed.bytes(), signed.root());
     open_extensions(&mut app)?;
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
@@ -794,7 +779,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     app.press_ready("Import from file")?;
     app.wait_for("text:record kind conflicts with retained data")?;
     assert_eq!(record_count(), 1);
-    pick(&mut app, package);
+    pick_signed_extension(&mut app, "water.nshpkg", signed.bytes(), signed.root());
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("Install and enable")?;

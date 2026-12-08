@@ -1,10 +1,11 @@
 /**
  * NaviWealth extension API v3.
  *
- * These ambient declarations mirror the validated Rust wire contract. The
- * sandbox has no browser, Node, NSH runtime, or writable host handles.
+ * These type declarations mirror the validated Rust wire contract. The
+ * module runs in the native NSH application runtime; host operations enforce
+ * the owner-granted scope and capability contracts.
  */
-declare namespace NaviExtension {
+export declare namespace NaviExtension {
   type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
   type Scalar = boolean | number | string;
   type CurrencyCode = "CNY" | "HKD" | "USD";

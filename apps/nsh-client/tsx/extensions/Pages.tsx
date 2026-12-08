@@ -1,8 +1,9 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
 import { cleanup, signal, View } from "nsh";
 import type { Accessor } from "nsh";
 import { NativePages } from "naviwealth/native";
-import type { PageScope } from "../../../../extensions/native-sdk/runtime";
-import { Recovery, RenderModule, type ModuleRef } from "../../../../extensions/native-sdk/modules";
+import type { PageScope } from "naviwealth-sdk/runtime";
+import { Recovery, RenderModule, type ModuleRef } from "naviwealth-sdk/modules";
 
 interface Feature {
   extension: string;

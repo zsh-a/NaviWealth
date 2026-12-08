@@ -1,3 +1,4 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
 import { short } from "./format";
 
 export function eventAmount(value: string, unit: string): string {

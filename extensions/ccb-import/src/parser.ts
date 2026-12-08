@@ -1,3 +1,5 @@
+import type { NaviExtension } from "naviwealth-sdk/types";
+
 // Representative CCB savings-account CSV reader. Only reads the picked text.
 function csv(line: string): string[] | null {
   const cells: string[] = [];

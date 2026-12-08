@@ -1,4 +1,4 @@
-//! AI authoring uses the same native package review as a picked .nwx file.
+//! AI authoring uses the same native package review as a picked .nshpkg file.
 //! The model can create an inert proposal or inspect package code, never grant,
 //! install, enable, update or execute it on live data.
 
@@ -9,12 +9,12 @@ use serde_json::{Value, json};
 use super::extensions;
 use crate::domain::extension_proposal::ExtensionDraft;
 
-pub(super) const AUTHORING_GUIDE: &str = "\nExtension authoring: use inspect_extensions to inspect installed IDs and versions or pending proposals in this conversation, then propose_extension to save one complete native .nwx package for owner review. To revise a pending card use its proposal_id with both tools; editing_extension names the owner-selected card and cannot be replaced by another target. Keep its package ID. Revisions to installed versions need a distinct version. Never execute code before owner consent, request credentials, or claim installation. The app reviews the manifest and code before a separate explicit installation action. Never embed the owner's records, secrets, or memories in package code.\n";
+pub(super) const AUTHORING_GUIDE: &str = "\nExtension authoring: use inspect_extensions to inspect installed IDs and versions or pending proposals in this conversation, then propose_extension to save one native extension source proposal for owner review. The host signs it as an NSH package; the model never provides signing keys. To revise a pending card use its proposal_id with both tools; editing_extension names the owner-selected card and cannot be replaced by another target. Keep its package ID. Revisions to installed versions need a distinct version. Never execute code before owner consent, request credentials, or claim installation. The app reviews the manifest and code before a separate explicit installation action. Never embed the owner's records, secrets, or memories in package code.\n";
 
 const NATIVE_PACKAGE_GUIDE: &str = r#"Prepare one metadata-checked extension proposal for explicit owner review. Optional proposal_id revises a pending extension in this conversation with the same package ID. This tool never installs or executes a package.
 
-package_json is UTF-8 JSON: {format:2,manifest,script,contracts:[]}. All fields are required. Manifest fields: id (lowercase ASCII letters, digits and hyphens), name, version, api:"3", slots, permissions; optional inputs, record_kinds, owner_defined_kinds, dependencies, event_review, import_committed, tools, agent_contexts, model_tasks, page_tab, routes, entry_points, draft_kinds.
-For ordinary habit tracking use record-only packages: slots:[], script:"", contracts:[], permissions:["write-events"], record_kinds:[{id,name,value,pinned}]. Value is {type:"occurrence"}, {type:"quantity",unit,step}, {type:"scale"}, or {type:"duration",step_minutes}. Native quick logs and Review display these records.
+source_json is UTF-8 JSON containing exactly {manifest,script}. The host validates the source metadata and signs an inert .nshpkg for review. Both fields are required. Manifest fields: id (lowercase ASCII letters, digits and hyphens), name, version, api:"3", slots, permissions; optional inputs, record_kinds, owner_defined_kinds, dependencies, event_review, import_committed, tools, agent_contexts, model_tasks, page_tab, routes, entry_points, draft_kinds.
+For ordinary habit tracking use record-only packages: slots:[], script:"", permissions:["write-events"], record_kinds:[{id,name,value,pinned}]. Value is {type:"occurrence"}, {type:"quantity",unit,step}, {type:"scale"}, or {type:"duration",step_minutes}. Native quick logs and Review display these records.
 
 Executable packages supply standalone ES module JavaScript, not JSX or TypeScript (there is no on-device compiler). Import built-in modules via "nsh", "nsh:rt", "nsh/base", "naviwealth/native". Export Page({extension,scope}) for extension-page / tab / feature routes and Contribution({extension,scope}) for today-cards, review-sections, account-details, holding-details, record-details or settings. Return native NSH elements, not JSON view trees. Example:
 
@@ -36,7 +36,7 @@ Declare only necessary permissions and exact scopes: read-finance with inputs.tr
 
 For Personal Agent capabilities, declare assistant-tools and the exact domain read grant. agent_contexts contains {id,label,kind} entries, with kind today-summary, spending, health, review-summary, or portfolio. These use the host's bounded canonical queries, not package-defined SQL or unrestricted scope. Model tasks may opt into active-agent structured completion with model_tasks:[{id,label,instructions,input:[{name,type}],output:[{name,type}],max_output_tokens,agent:true}], requiring model-tasks and assistant-tools. The active model supplies typed input and output; the host validates and saves a receipt. This never starts a separate model request or authorizes a business write. Use capability IDs up to 18 characters.
 
-Native logic uses named exports where the corresponding contribution is declared: readFacts(data), readSuggestions(data), onImportCommitted(input), assistantTool({id,data}), onForegroundEvent(event), callService({id,version,input,source}), parseStatement, enrichStatement. Inspect existing registered implementations for their signatures and return shapes before proposing one. Do not emit legacy handle(request), JSON views or synthetic execution contracts. Do not automatically write business records, send model requests, access credentials, or request network/file access outside the declared host workflow. Provide a concise summary in the owner's language. Metadata validation is not execution or a runtime test; the owner inspects the manifest and code before separately authorizing installation."#;
+Native logic uses named exports where the corresponding contribution is declared: readFacts(data), readSuggestions(data), onImportCommitted(input), assistantTool({id,data}), onForegroundEvent(event), callService({id,version,input,source}), parseStatement, enrichStatement. Inspect existing registered implementations for their signatures and return shapes before proposing one. Use these named exports and native NSH elements only. Do not automatically write business records, send model requests, access credentials, or request network/file access outside the declared host workflow. Provide a concise summary in the owner's language. Metadata validation is not execution or a runtime test; the owner inspects the manifest and code before separately authorizing installation."#;
 
 pub(super) fn specs() -> [ToolSpec; 2] {
     [
@@ -48,7 +48,7 @@ pub(super) fn specs() -> [ToolSpec; 2] {
         ToolSpec {
             name: "propose_extension".into(),
             description: NATIVE_PACKAGE_GUIDE.into(),
-            parameters: json!({"type":"object","required":["summary","package_json"],"properties":{"summary":{"type":"string","maxLength":400},"package_json":{"type":"string","maxLength":150000,"description":"JSON text of one native format-2 NWX package with format, manifest, script and empty contracts.","examples":[r#"{"format":2,"manifest":{"id":"example","name":"Example","version":"1.0.0","api":"3","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"done","name":"Done","value":{"type":"occurrence"},"pinned":true}]},"script":"","contracts":[]}"#]},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
+            parameters: json!({"type":"object","required":["summary","source_json"],"properties":{"summary":{"type":"string","maxLength":400},"source_json":{"type":"string","maxLength":150000,"description":"JSON text of one native extension source draft, containing only manifest and script.","examples":[r#"{"manifest":{"id":"example","name":"Example","version":"1.0.0","api":"3","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"done","name":"Done","value":{"type":"occurrence"},"pinned":true}]},"script":""}"#]},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
         },
     ]
 }
@@ -119,18 +119,18 @@ pub(super) async fn prepare(args: &Value) -> Result<ExtensionDraft, String> {
         !(2..=3).contains(&object.len())
             || object
                 .keys()
-                .any(|key| !matches!(key.as_str(), "summary" | "package_json" | "proposal_id"))
+                .any(|key| !matches!(key.as_str(), "summary" | "source_json" | "proposal_id"))
     }) {
         return Err("invalid_tool_arguments".into());
     }
     let summary = super::assistant_tools::string(args, "summary", 400)?.to_owned();
-    let bytes = super::assistant_tools::string(args, "package_json", 150_000)?.as_bytes();
-    let package = Package::parse(bytes).map_err(|_| "extension_invalid_package")?;
+    let bytes = super::assistant_tools::string(args, "source_json", 150_000)?.as_bytes();
+    let package = Package::from_source_json(bytes).map_err(|_| "extension_invalid_package")?;
     let draft = ExtensionDraft { summary, package };
     draft.check()?;
     // Review validates package metadata and the exact installed baseline.
     // No candidate code is loaded before the owner authorizes installation.
-    extensions::prepare(bytes)
+    extensions::prepare_package(draft.package.clone())
         .await
         .map_err(|_| "extension_metadata_or_revision_failed")?;
     Ok(draft)

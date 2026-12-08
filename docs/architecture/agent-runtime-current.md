@@ -220,49 +220,61 @@ the app, not pi-rust. [Product Scope](../product/product-scope.md#extension-plat
 owns what they may do; [Extension-first Architecture](extension-first.md) owns
 the target design. This section records the current executable contracts.
 
-The mixed NSH application loads the four bundled tab providers, valuation maintenance and installed independent
-asset feature providers as independent native TSX modules from their installed
-NWX packages. The same loader mounts owner-installed page providers. The Rust
-`NativePages` module handles their direct typed domain queries, commands and
-revision accessors. NWX
-format 2 uses `{format:2, manifest, script, contracts:[]}`, with `script`
-containing a compiled standalone ES module exporting `Page`, `Contribution`
-or supported named non-visual handlers. It accepts the `extension-page` slot,
-including semantic tabs and declared feature routes, and scoped Today, Review,
-account, holding, record and Settings components. Metadata is checked at package review, but the
-module executes only after the owner confirms installation and opens a page or
-requests a declared operation. The engine's source
-resolver loads the exact staged revision; normal NSH imports, signals and
-components work in the main application runtime. Native modules are trusted
-code, not isolated from the app. The direct query and command service still
-checks the manifest, grants and native domain context.
+The mixed NSH application loads the four bundled tab providers, valuation
+maintenance and installed independent feature providers as native TSX modules
+from verified `.nshpkg` packages. The same loader mounts owner-installed
+providers. The Rust `NativePages` module handles their typed domain queries,
+commands and revision accessors. The signed module source exports `Page`,
+`Contribution` or declared non-visual handlers. It accepts `extension-page`,
+semantic tabs and declared feature routes, and scoped Today, Review, account,
+holding, record and Settings components. The engine's source resolver stages
+the exact approved revision; normal NSH imports, signals and components work
+in the main application runtime. This uses NSH's signed package delivery
+without a second root application or its app-bytecode execution path. Native
+modules are trusted code, not isolated from the app. The direct query and
+command service still checks the manifest, grants and native domain context.
 
-A local `.nwx` file is compact UTF-8 JSON with required fields
-`{format:2, manifest, script, contracts:[]}`. The format is independent of
-host API `"3"` and the extension's version. The manifest declares identity,
-contribution slots, permissions, routes, record kinds, draft kinds and named
-handler capabilities. A metadata-only package can declare record kinds with
-an empty script. The cap is 256 KiB per package and 128 KiB of compiled module.
-Review validates metadata without executing module code; the owner separately
-confirms installation and grants. Only trusted modules should be installed.
+NSH's `nsh-package` implementation owns the binary package format, certificate
+chain, signature, file integrity and runtime compatibility check. Its signed
+`extension.json` asset contains NaviWealth's domain manifest. Package identity,
+name and version must match that manifest; it declares contribution slots,
+permissions, routes, record kinds, draft kinds and named operation capabilities.
+A metadata-only package can declare record kinds with an empty script. The cap
+is 256 KiB per package and 128 KiB of compiled module. Review verifies the bytes
+using the bundled root, the Store catalog's authenticated root, or an
+owner-selected `.pub` verification key for a local file. Metadata review
+never executes code; the owner separately confirms installation and grants.
 
-The same package parser checks active and archived revision identities during
-loading, review, export and restore. Exact previously shipped bundled packages
-can be upgraded to their native successor with existing owner decisions and
-retained data. An incompatible non-bundled package remains inert until the
-owner reviews a current-format replacement. Replacement checks retained data
-and grants, including dependency pairs. Restore and ordinary backup export
-reject invalid package bodies; a private pre-restore safety copy still
-preserves the original bytes. Incompatible unreviewed proposals do not replay
-or execute at startup.
+The same signed package parser checks active and archived revision identities
+during loading, review, export and restore. SQLite and encrypted backups
+retain `{root, package}` (the public verification root and base64 exact signed
+bytes), never an unsigned installable script. An update preserves the reviewed
+revision and grants; an explicitly selected rollback reuses an archived
+verified revision. The app's owner-approved revision lifecycle remains distinct
+from NSH root-application build acceptance.
+
+Schema 59 retires unsigned installers once. Previously active core slots are
+repopulated from the signed bundle without reviving explicit uninstall
+markers; other old packages and their unsigned archives become unavailable.
+Private data, event namespaces and ordinary business records remain. Optional
+features need a reviewed signed installation; dependency decisions and pending
+import hooks for unavailable code cannot authorize a run. Incompatible
+unconfirmed extension drafts are removed, clearing their selected edit target
+and resolving the corresponding task artifact as unavailable while leaving
+other pending actions, transcript and unsent text intact. The same cutover
+applies to staged restores of older schemas. Current-schema backup validation
+rejects malformed signatures or revision identities before replacement.
 
 First-party extensions are independent TypeScript packages under
 [`extensions/`](../../extensions/README.md). Each has `manifest.json` and a
-native module entry under `src/` when executable. The pinned NSH compiler
-builds native ES modules; Biome, types and independent tests check source and
-installer freshness. Built-ins use those same generated packages. Rust builds
-do not require TypeScript tooling. Modules share the app's NSH runtime, not a
-second isolated interpreter.
+native module entry under `src/` when executable. The shared
+[`naviwealth-sdk`](../../extensions/sdk/nsh.json) is a TSX nshm with explicit
+exports, pinned by the app's `nsh.lock`. NSH's split compiler bundles its source
+into each named module. Biome, types and independent tests check source and
+installer freshness; an unchanged verified package keeps its exact bytes and
+public root. Built-ins use those same generated packages. Rust builds do not
+require TypeScript tooling. Modules share the app's NSH runtime, not a second
+isolated interpreter.
 
 ### Extension-first page and interaction contract (API 3)
 
@@ -677,13 +689,16 @@ grant, replacing the version, or uninstalling removes pending batches.
 Older backups cannot recreate them; restoration never invokes the hook.
 
 The static first-party Store supplies optional packages and updates. Its
-catalog and NWX verification live in
+catalog and NSH package verification live in
 [`data/extensions/store.rs`](../../apps/nsh-client/src/data/extensions/store.rs);
 the existing version lifecycle is the only installation path. An unsigned
 offline catalog may describe features, but a package download requires an
-Ed25519-verified remote catalog and exact content digest. Store and provider
-selection are distinct; opening a missing optional semantic feature retains
-its exact route and offers reviewed installation.
+Ed25519-verified remote format-2 catalog, exact content digest and the
+catalog's authenticated per-revision verification root. NSH verifies the
+`.nshpkg` against that root and the domain manifest must agree with the
+catalog before review. Store and provider selection are distinct; opening a
+missing optional semantic feature retains its exact route and offers reviewed
+installation.
 
 An imported package with the same identity and a distinct version opens an
 update review; a newer bundled package is offered there explicitly, never
@@ -785,17 +800,19 @@ boundary on foreground entry. It does not schedule historical jobs. Ordinary
 
 ### Owner-selected extension export
 
-An installed extension (enabled or disabled) offers **Package only (.nwx)**
-and **Extension and data** in its detail, also before uninstall. Package export
-copies the exact reviewed current package; import requires the ordinary
-package review and explicit grant decisions. Package code and samples may
-contain author-supplied information.
+An installed extension (enabled or disabled) offers **Package only (.nshpkg)**,
+**Public verification key (.pub)** and **Extension and data** in its detail,
+also before uninstall. Export the package and its verification root separately
+for installation on another device. Package export copies the exact reviewed
+signed bytes; the `.pub` export supplies their public root. Local import still
+requires verification, ordinary package review and explicit grant decisions.
+Package code may contain author-supplied information.
 
-The separate `.nwx-data.json` format is a readable JSON file with
-`format: "naviwealth-extension-data"`, `version: 1`, the current package,
-its private storage, typed private tables with their schema, own event
-records and owner-kind definitions, archived
-packages with archival times, and dismissed suggestion keys with timestamps.
+The separate `.nshpkg-data.json` format is a readable JSON file with
+`format: "naviwealth-extension-data"`, `version: 2`, the current signed package
+and root, its private storage, typed private tables with their schema, own event
+records and owner-kind definitions, archived signed packages with archival
+times, and dismissed suggestion keys with timestamps.
 It does not include runtime grants, host credentials, pair permissions,
 host audit logs, derived facts or other storage namespaces. Package code
 and private storage can themselves contain sensitive information. The owner
@@ -942,15 +959,13 @@ not recommended intake limits. Revoking the pair removes the contributions.
 
 Restore validates records before replacement. Current components recompute from restored observations; past actions are not replayed. Uninstalling removes the package
 and grants, with an explicit choice to retain or delete its private data.
-Restoring a schema-28 backup still replaces its ordinary extension packages,
-but preserves this phone's newer event namespaces, including the built-in's
-uninstall marker, enable state and revoked grants, even when it has no events.
-Restoring a schema-28 or schema-29 backup also preserves whole current
-owner-defined namespaces, including kinds, records and grant decisions that
-those schemas could not represent. For ordinary packages, an older backup
-can restore its selected revision while preserving the current version
-history; a conflicting version identity is rejected. These merges are
-performed on the checked scratch database before atomic replacement.
+Restores of schema-28 and schema-29 backups preserve newer event and
+owner-defined namespaces that those schemas could not represent, including
+uninstall markers, records, and owner decisions. Schema 59 retires unsigned
+revisions rather than reactivating old code. For verified signed packages,
+restoration can select a saved revision while preserving current version
+history; a conflicting version identity is rejected. These migrations and
+merges run on the checked scratch database before atomic replacement.
 
 The assistant can inspect installed extension manifests and code and draft
 new packages or revisions through the `inspect_extensions`
@@ -1149,9 +1164,13 @@ native authoring flow and its available host capabilities.
   business mutation or scheduled execution is authorized by the tool.
   A changed or revoked package capability discards its result before it can
   become a durable artifact.
-- **AI-authored packages.** A proposed native package passes the same metadata
-  and package checks as a picked `.nwx` file. The durable conversation card
-  shows identity, requested permissions, mounts and code without executing it. Review opens the
+- **AI-authored packages.** `propose_extension` accepts `source_json` containing
+  only `{manifest, script}` and a summary. The host validates the inert source
+  draft and signs a native `.nshpkg` using an ephemeral local root; the model
+  supplies neither signing keys nor an installer. The signed bytes and root
+  become the exact durable conversation proposal. It passes the same metadata
+  and package checks as an imported `.nshpkg`. The card shows identity,
+  requested permissions, mounts and code without executing it. Review opens the
   shared install/update page; new access defaults to off when updating.
   Package revision, grants, audit and the conversation receipt commit in the
   same SQLite transaction. A cancelled, stale or failed review leaves the

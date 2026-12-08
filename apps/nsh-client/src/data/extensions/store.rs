@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use super::Prepared;
 
 const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/extension-store/";
-const CACHE: &str = "extension.store.catalog.v1";
+const CACHE: &str = "extension.store.catalog.v2";
 const MAX_CATALOG_BYTES: usize = 64 * 1024;
 const MAX_ENVELOPE_BYTES: usize = 96 * 1024;
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -46,6 +46,7 @@ pub struct StoreEntry {
     package: String,
     bytes: usize,
     sha256: String,
+    root: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -76,7 +77,7 @@ fn is_core(id: &str) -> bool {
 }
 
 fn filename(id: &str, version: &str, sha256: &str) -> String {
-    format!("{id}-{}-{sha256}.nwx", version.replace('+', "_"))
+    format!("{id}-{}-{sha256}.nshpkg", version.replace('+', "_"))
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -109,6 +110,12 @@ fn validate_entry(entry: &StoreEntry) -> Result<(), String> {
             .dependencies
             .iter()
             .any(|id| id == &entry.id || !valid_extension_id(id))
+        || STANDARD
+            .decode(&entry.root)
+            .ok()
+            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+            .and_then(|bytes| VerifyingKey::from_bytes(&bytes).ok())
+            .is_none_or(|key| key.is_weak())
         || entry.bytes == 0
         || entry.bytes > MAX_PACKAGE_BYTES
         || entry.sha256.len() != 64
@@ -129,7 +136,7 @@ fn parse_catalog(raw: &[u8]) -> Result<Catalog, String> {
     }
     let catalog: Catalog =
         serde_json::from_slice(raw).map_err(|_| "Invalid extension Store catalog")?;
-    if catalog.format != 1 || catalog.entries.is_empty() || catalog.entries.len() > 64 {
+    if catalog.format != 2 || catalog.entries.is_empty() || catalog.entries.len() > 64 {
         return Err("Unsupported extension Store catalog".into());
     }
     let mut ids = BTreeSet::new();
@@ -209,7 +216,8 @@ fn accept_catalog(current: Option<&Catalog>, offered: &Catalog) -> Result<(), St
     for old in &current.entries {
         if let Some(next) = offered.entries.iter().find(|entry| entry.id == old.id)
             && ((next.version != old.version && !newer(&next.version, &old.version)?)
-                || (next.version == old.version && next.sha256 != old.sha256))
+                || (next.version == old.version
+                    && (next.sha256 != old.sha256 || next.root != old.root)))
         {
             return Err("Store package version regressed or its immutable content changed".into());
         }
@@ -427,11 +435,11 @@ pub fn update_available(id: &str) -> bool {
     })
 }
 
-fn verify_package(entry: &StoreEntry, bytes: &[u8]) -> Result<(), String> {
+fn verify_package(entry: &StoreEntry, bytes: &[u8]) -> Result<Package, String> {
     if bytes.len() != entry.bytes || digest(bytes) != entry.sha256 {
         return Err("Store package does not match its signed size and digest".into());
     }
-    let package = Package::parse_revision(bytes, &entry.id, Some(&entry.version))?;
+    let package = Package::parse_with_root(bytes, &entry.root)?;
     let manifest = &package.manifest;
     let mut dependencies: Vec<_> = manifest
         .dependencies
@@ -439,17 +447,19 @@ fn verify_package(entry: &StoreEntry, bytes: &[u8]) -> Result<(), String> {
         .map(|dep| dep.provider.as_str())
         .collect();
     dependencies.sort_unstable();
-    if manifest.api != entry.api
+    if manifest.id != entry.id
+        || manifest.version != entry.version
+        || manifest.api != entry.api
         || manifest.name != entry.name
         || dependencies != entry.dependencies
     {
         return Err("Store package metadata does not match the signed catalog".into());
     }
-    Ok(())
+    Ok(package)
 }
 
 /// Fetch an exact verified revision and pass it to the same metadata, grant,
-/// dependency, version and atomic commit workflow as a picked NWX file.
+/// dependency, version and atomic commit workflow as a picked NSH package.
 pub async fn prepare(id: &str) -> Result<Prepared, String> {
     if state().with_untracked(|s| s.verified.is_none()) {
         refresh().await?;
@@ -495,9 +505,9 @@ pub async fn prepare(id: &str) -> Result<Prepared, String> {
     if verified_entry().as_ref() != Some(&entry) {
         return Err("The Store revision changed; review it again".into());
     }
-    verify_package(&entry, &bytes)?;
+    let package = verify_package(&entry, &bytes)?;
     install_allowed()?;
-    super::prepare(&bytes).await
+    super::prepare_package(package).await
 }
 
 #[cfg(test)]
@@ -507,9 +517,9 @@ mod tests {
     use serde_json::{Value, json};
 
     const EVENTS: &[u8] =
-        include_bytes!("../../../../../crates/navi-extensions/examples/events.nwx");
+        include_bytes!("../../../../../crates/navi-extensions/examples/events.nshpkg");
     const CAFFEINE: &[u8] =
-        include_bytes!("../../../../../crates/navi-extensions/examples/caffeine.nwx");
+        include_bytes!("../../../../../crates/navi-extensions/examples/caffeine.nshpkg");
 
     fn signed(payload: &[u8], key: &SigningKey) -> Vec<u8> {
         serde_json::to_vec(&json!({
@@ -586,7 +596,7 @@ mod tests {
         assert!(verify_catalog(&vec![b' '; MAX_ENVELOPE_BYTES + 1], &key.verifying_key()).is_err());
 
         let mut bad = value.clone();
-        bad["entries"][0]["package"] = json!("../../unsafe.nwx");
+        bad["entries"][0]["package"] = json!("../../unsafe.nshpkg");
         assert!(
             verify_catalog(
                 &signed(&serde_json::to_vec(&bad).unwrap(), &key),
@@ -701,6 +711,9 @@ mod tests {
         wrong_id.bytes = EVENTS.len();
         wrong_id.sha256 = digest(EVENTS);
         assert!(verify_package(&wrong_id, EVENTS).is_err());
+        let mut wrong_root = caffeine.clone();
+        wrong_root.root = events.root.clone();
+        assert!(verify_package(&wrong_root, CAFFEINE).is_err());
         let mut wrong_dep = caffeine.clone();
         wrong_dep.dependencies.clear();
         assert!(verify_package(&wrong_dep, CAFFEINE).is_err());

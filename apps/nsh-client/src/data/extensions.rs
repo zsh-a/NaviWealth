@@ -61,7 +61,8 @@ pub use publications::{
 };
 pub use versions::{
     Prepared, ReviewMode, bundled_update, commit, commit_pairs, commit_with_pairs, history,
-    prepare, prepare_bundled, prepare_bundled_recovery, prepare_rollback, recoverable_packages,
+    prepare_bundled, prepare_bundled_recovery, prepare_package, prepare_rollback,
+    recoverable_packages,
 };
 
 /// Local civil marks for enabled event kinds without cloning event bodies.
@@ -198,6 +199,10 @@ fn stored() -> Result<Vec<Extension>, String> {
                     )?;
                 }
                 tx.execute("INSERT OR IGNORE INTO ext_state VALUES(?1,1)", [id])?;
+                tx.execute(
+                    "INSERT OR REPLACE INTO ext_bundled(ext,root) VALUES(?1,?2)",
+                    params![id, package.root()],
+                )?;
             }
         }
         tx.commit()?;
@@ -448,6 +453,7 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
             tx.execute("DELETE FROM ext_versions WHERE ext=?1", [id])?;
         }
         tx.execute("UPDATE ext_packages SET body=NULL WHERE ext=?1", [id])?;
+        tx.execute("DELETE FROM ext_bundled WHERE ext=?1", [id])?;
         tx.execute("DELETE FROM ext_state WHERE ext=?1", [id])?;
         tx.execute("DELETE FROM ext_grants WHERE ext=?1", [id])?;
         tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;

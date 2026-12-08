@@ -1,4 +1,5 @@
-import type { NativeData } from "../../native-sdk/runtime";
+import type { NativeData } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
 
 // Monthly subscriptions are inferred from equal, 27–32 day charges.
 // Only an exact owned posting supplies an account identity.

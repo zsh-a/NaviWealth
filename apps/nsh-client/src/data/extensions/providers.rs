@@ -294,8 +294,8 @@ mod tests {
             Some(ProviderKey::Assets.default_id())
         );
 
-        let package = Package::parse(
-            br#"{"format":2,"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"3","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}","contracts":[]}"#,
+        let package = Package::from_source_json(
+            br#"{"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"3","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}"}"#,
         )
         .unwrap();
         super::super::registry().update(|r| {
@@ -391,9 +391,8 @@ mod tests {
             let optional = ProviderKey::AssetHistory;
             let id = optional.default_id();
             assert!(super::super::bundled_update(id).is_none());
-            let prepared = super::super::prepare(navi_extensions::examples::ASSET_HISTORY)
-                .await
-                .unwrap();
+            let package = Package::parse(navi_extensions::examples::ASSET_HISTORY).unwrap();
+            let prepared = super::super::prepare_package(package).await.unwrap();
             super::super::commit(prepared, vec![Permission::ReadAssetHistory])
                 .await
                 .unwrap();

@@ -1,61 +1,26 @@
-//! Native NSH extension installer.
+//! NSH signed module delivery. The host owns the domain manifest; NSH owns the
+//! file format, certificate chain, signature and file integrity.
 use crate::Manifest;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use nsh_package::{App, Certificate, Contents, PublicKey, SecretKey, TrustStore};
 use serde::{Deserialize, Serialize};
-pub const MAX_PACKAGE_BYTES: usize = 256 * 1024;
-pub const PACKAGE_FORMAT: u8 = 2;
-pub const NATIVE_PACKAGE_FORMAT: u8 = PACKAGE_FORMAT;
+use std::collections::BTreeMap;
 
+pub const MAX_PACKAGE_BYTES: usize = 256 * 1024;
+const MANIFEST_ASSET: &str = "extension.json";
+const APP_PREFIX: &str = "io.naviwealth.extension.";
+
+/// Inert authoring input, not an installable file format.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Package {
-    pub format: u8,
+pub struct ModuleSource {
     pub manifest: Manifest,
     pub script: String,
-    #[serde(default)]
-    pub contracts: Vec<serde_json::Value>,
 }
 
-impl Package {
-    pub fn is_native_module(&self) -> bool {
-        self.format == PACKAGE_FORMAT
-    }
-    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() > MAX_PACKAGE_BYTES {
-            return Err("package over 256 KB".into());
-        }
-        let package: Self = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-        package.validate()?;
-        Ok(package)
-    }
-
-    /// Check the package against the identity of its active or archived revision.
-    pub fn parse_revision(bytes: &[u8], id: &str, version: Option<&str>) -> Result<Self, String> {
-        let package = Self::parse(bytes)?;
-        if package.manifest.id != id
-            || version.is_some_and(|version| package.manifest.version != version)
-        {
-            return Err("package identity does not match revision".into());
-        }
-        Ok(package)
-    }
-
-    pub fn encode(&self) -> Result<String, String> {
-        self.validate()?;
-        let encoded = serde_json::to_string(self).map_err(|e| e.to_string())?;
-        if encoded.len() > MAX_PACKAGE_BYTES {
-            return Err("package over 256 KB".into());
-        }
-        Ok(encoded)
-    }
-
+impl ModuleSource {
     fn validate(&self) -> Result<(), String> {
-        if !self.is_native_module() {
-            return Err(format!("unsupported NWX format {}", self.format));
-        }
         self.manifest.check().map_err(|error| error.to_string())?;
-        if !self.contracts.is_empty() {
-            return Err("native packages cannot contain legacy contracts".into());
-        }
         let manifest = &self.manifest;
         let executable = !manifest.slots.is_empty()
             || manifest.importer.is_some()
@@ -70,5 +35,310 @@ impl Package {
             );
         }
         Ok(())
+    }
+}
+
+/// Exact signed NSH bytes plus the public root used to verify them. The root
+/// is selected by the host (bundled, authenticated Store, or owner import).
+/// SQLite and encrypted backups retain this pair, never unsigned module text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Package {
+    pub manifest: Manifest,
+    pub script: String,
+    manifest_json: serde_json::Value,
+    root: String,
+    bytes: Vec<u8>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredPackage {
+    root: String,
+    package: String,
+}
+
+impl Serialize for Package {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        StoredPackage {
+            root: self.root.clone(),
+            package: STANDARD.encode(&self.bytes),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Package {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let stored = StoredPackage::deserialize(deserializer)?;
+        if stored.package.len() > MAX_PACKAGE_BYTES.div_ceil(3) * 4 {
+            return Err(serde::de::Error::custom("package over 256 KB"));
+        }
+        let bytes = STANDARD
+            .decode(stored.package)
+            .map_err(serde::de::Error::custom)?;
+        Self::parse_with_root(&bytes, &stored.root).map_err(serde::de::Error::custom)
+    }
+}
+
+impl Package {
+    /// Verify a package using the roots shipped with this build. The Store and
+    /// external file picker supply their independently authorized roots.
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let roots: BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../examples/roots.json"))
+                .expect("generated extension roots");
+        for root in roots.values() {
+            if let Ok(package) = Self::parse_with_root(bytes, root) {
+                return Ok(package);
+            }
+        }
+        Err("package is not signed by a bundled extension root".into())
+    }
+
+    pub fn parse_with_root(bytes: &[u8], root: &str) -> Result<Self, String> {
+        if bytes.len() > MAX_PACKAGE_BYTES {
+            return Err("package over 256 KB".into());
+        }
+        let root = PublicKey::from_base64(root).map_err(|error| error.to_string())?;
+        let mut trust = TrustStore::new();
+        trust.add_root(root);
+        // Native modules enter the existing application as ES module source,
+        // not an independently mounted app bundle. Never consume app bytecode.
+        let verified = trust.verify(bytes, "").map_err(|error| error.to_string())?;
+        if verified.capabilities.is_some() {
+            return Err("native extension capabilities belong in the domain manifest".into());
+        }
+        let [(path, manifest)] = verified.assets.as_slice() else {
+            return Err("native extension must contain exactly extension.json".into());
+        };
+        if path != MANIFEST_ASSET {
+            return Err("native extension is missing extension.json".into());
+        }
+        let source = ModuleSource {
+            manifest: serde_json::from_slice(manifest).map_err(|error| error.to_string())?,
+            script: verified.source,
+        };
+        source.validate()?;
+        if verified.app.id != format!("{APP_PREFIX}{}", source.manifest.id)
+            || verified.app.name != source.manifest.name
+            || verified.app.version != source.manifest.version
+        {
+            return Err("signed NSH identity does not match the extension manifest".into());
+        }
+        Ok(Self {
+            manifest: source.manifest,
+            script: source.script,
+            manifest_json: serde_json::from_slice(manifest).map_err(|error| error.to_string())?,
+            root: root.to_base64(),
+            bytes: bytes.to_vec(),
+        })
+    }
+
+    pub fn decode(body: &str) -> Result<Self, String> {
+        serde_json::from_str(body).map_err(|error| error.to_string())
+    }
+
+    /// Verify persisted signed bytes and the identity of their active/archive row.
+    pub fn parse_revision(bytes: &[u8], id: &str, version: Option<&str>) -> Result<Self, String> {
+        let body = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+        let package = Self::decode(body)?;
+        if package.manifest.id != id
+            || version.is_some_and(|version| package.manifest.version != version)
+        {
+            return Err("package identity does not match revision".into());
+        }
+        Ok(package)
+    }
+
+    pub fn encode(&self) -> Result<String, String> {
+        serde_json::to_string(self).map_err(|error| error.to_string())
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn manifest_json(&self) -> &serde_json::Value {
+        &self.manifest_json
+    }
+
+    pub fn root(&self) -> &str {
+        &self.root
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let verified = Self::parse_with_root(&self.bytes, &self.root)?;
+        if self.manifest != verified.manifest || self.script != verified.script {
+            return Err("module differs from its signed contents".into());
+        }
+        Ok(())
+    }
+
+    /// Local, inert source authoring (including assistant proposals). Signing
+    /// does not grant access or install anything; the normal owner review does.
+    pub fn from_source_json(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_PACKAGE_BYTES {
+            return Err("module source over 256 KB".into());
+        }
+        let source: ModuleSource =
+            serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        Self::from_source(source.manifest, source.script)
+    }
+
+    pub fn from_source(manifest: Manifest, script: String) -> Result<Self, String> {
+        let source = ModuleSource { manifest, script };
+        source.validate()?;
+        let root = SecretKey::generate().map_err(|error| error.to_string())?;
+        let release = SecretKey::generate().map_err(|error| error.to_string())?;
+        let certificate = nsh_package::certify(
+            &root,
+            &release.public(),
+            &[format!("{APP_PREFIX}*")],
+            0,
+            u64::MAX,
+        );
+        let bytes = build_package(
+            &serde_json::to_vec(&source.manifest).map_err(|error| error.to_string())?,
+            &source.script,
+            &release,
+            &certificate,
+        )?;
+        Self::parse_with_root(&bytes, &root.public().to_base64())
+    }
+}
+
+/// Build a native named module using the official NSH signed package encoder.
+/// Build numbers follow the numeric release components (the registry retains
+/// its explicit owner-reviewed semantic-version policy and archived rollback).
+pub fn build_package(
+    manifest_bytes: &[u8],
+    script: &str,
+    key: &SecretKey,
+    certificate: &Certificate,
+) -> Result<Vec<u8>, String> {
+    let source = ModuleSource {
+        manifest: serde_json::from_slice(manifest_bytes).map_err(|error| error.to_string())?,
+        script: script.into(),
+    };
+    source.validate()?;
+    let manifest = &source.manifest;
+    let mut build = 0u64;
+    let core = manifest
+        .version
+        .split(['-', '+'])
+        .next()
+        .unwrap_or_default();
+    let mut parts = core.split('.');
+    for _ in 0..3 {
+        let part = parts
+            .next()
+            .unwrap_or("0")
+            .parse::<u64>()
+            .map_err(|_| "version needs numeric release components")?;
+        if part >= 1 << 20 {
+            return Err("version component exceeds NSH build numbering range".into());
+        }
+        build = (build << 20) | part;
+    }
+    if parts.next().is_some() {
+        return Err("version has too many numeric release components".into());
+    }
+    let contents = Contents {
+        app: App {
+            id: format!("{APP_PREFIX}{}", manifest.id),
+            name: manifest.name.clone(),
+            version: manifest.version.clone(),
+            build: build.max(1),
+        },
+        capabilities: None,
+        source: source.script.clone(),
+        bytecode: None,
+        source_map: None,
+        assets: vec![(MANIFEST_ASSET.into(), manifest_bytes.to_vec())],
+        min_runtime: Some(nsh_package::RUNTIME_VERSION.into()),
+    };
+    let bytes =
+        nsh_package::build(&contents, key, certificate).map_err(|error| error.to_string())?;
+    if bytes.len() > MAX_PACKAGE_BYTES {
+        return Err("package over 256 KB".into());
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source() -> ModuleSource {
+        serde_json::from_str(r#"{"manifest":{"id":"probe","name":"Probe","version":"1.2.3","api":"3","slots":["extension-page"]},"script":"export function Page(){return null;}"}"#).unwrap()
+    }
+
+    #[test]
+    fn signed_module_verification_and_storage_are_exact() {
+        let ModuleSource { manifest, script } = source();
+        let package = Package::from_source(manifest, script).unwrap();
+        assert!(package.bytes().starts_with(b"NSHP"));
+        assert_eq!(
+            Package::decode(&package.encode().unwrap()).unwrap(),
+            package
+        );
+        assert_eq!(
+            Package::parse_with_root(package.bytes(), package.root()).unwrap(),
+            package
+        );
+        let mut changed = package.bytes().to_vec();
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(Package::parse_with_root(&changed, package.root()).is_err());
+        let unrelated = SecretKey::generate().unwrap().public().to_base64();
+        assert!(Package::parse_with_root(package.bytes(), &unrelated).is_err());
+        assert!(
+            Package::parse_revision(package.encode().unwrap().as_bytes(), "other", None).is_err()
+        );
+        assert!(
+            Package::parse_revision(package.encode().unwrap().as_bytes(), "probe", Some("1.2.4"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn signed_identity_and_business_manifest_must_agree() {
+        let root = SecretKey::generate().unwrap();
+        let release = SecretKey::generate().unwrap();
+        let cert = nsh_package::certify(
+            &root,
+            &release.public(),
+            &[format!("{APP_PREFIX}*")],
+            0,
+            u64::MAX,
+        );
+        let source = source();
+        let contents = Contents {
+            app: App {
+                id: format!("{APP_PREFIX}other"),
+                name: source.manifest.name.clone(),
+                version: source.manifest.version.clone(),
+                build: 1,
+            },
+            capabilities: None,
+            source: source.script,
+            bytecode: None,
+            source_map: None,
+            assets: vec![(
+                MANIFEST_ASSET.into(),
+                serde_json::to_vec(&source.manifest).unwrap(),
+            )],
+            min_runtime: None,
+        };
+        let bytes = nsh_package::build(&contents, &release, &cert).unwrap();
+        assert!(Package::parse_with_root(&bytes, &root.public().to_base64()).is_err());
+    }
+
+    #[test]
+    fn unsigned_json_is_authoring_input_only() {
+        let source = serde_json::to_vec(&source()).unwrap();
+        assert!(Package::parse(&source).is_err());
+        assert!(Package::decode(std::str::from_utf8(&source).unwrap()).is_err());
+        assert!(Package::from_source_json(&source).is_ok());
     }
 }

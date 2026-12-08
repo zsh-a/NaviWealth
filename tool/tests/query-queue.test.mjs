@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LatestRead } from "../../extensions/native-sdk/query-queue.ts";
+import { LatestRead } from "../../extensions/sdk/query-queue.ts";
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 

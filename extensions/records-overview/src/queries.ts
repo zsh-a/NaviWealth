@@ -1,4 +1,5 @@
-import type { PageScope } from "../../native-sdk/runtime";
+import type { PageScope } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
 
 export const ID = "records-overview";
 export type Kind = "all" | "body" | Exclude<NaviExtension.RecordType, "draft">;

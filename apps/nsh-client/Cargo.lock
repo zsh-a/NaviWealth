@@ -2743,7 +2743,9 @@ dependencies = [
 name = "navi-extensions"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "jiff",
+ "nsh-package",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2789,7 +2791,7 @@ dependencies = [
 
 [[package]]
 name = "naviwealth-app"
-version = "0.31.22"
+version = "0.31.23"
 dependencies = [
  "argon2",
  "base64 0.23.1",

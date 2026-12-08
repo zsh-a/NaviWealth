@@ -1,9 +1,8 @@
-import { fontScale, locale, signal, View, windowSize } from "nsh";
-import { Button } from "nsh/base";
-import { displayAmount } from "../../native-sdk/assets/money";
-import { Contribution, TodaySuggestions } from "../../native-sdk/contributions";
-import { amount, civilDate, kindNames, recordValue } from "../../native-sdk/format";
-import { command, type NativePageProps, useQuery } from "../../native-sdk/runtime";
+import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
+import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
+import { civilDate, kindNames, recordValue } from "naviwealth-sdk/format";
+import { command, type NativePageProps, useQuery } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
   ActionRow,
@@ -19,7 +18,9 @@ import {
   Screen,
   Section,
   Surface,
-} from "../../native-sdk/ui";
+} from "naviwealth-sdk/ui";
+import { fontScale, locale, signal, View, windowSize } from "nsh";
+import { Button } from "nsh/base";
 
 const ID = "today-overview";
 const PAGE_SIZE = 6;
