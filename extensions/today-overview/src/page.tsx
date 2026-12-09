@@ -351,7 +351,18 @@ export function Page(props: NativePageProps) {
                 />
               </Surface>
             )}
-            {s.first_use && s.pending_count === 0 && (
+            {s.receipt_count > 0 && (
+              <Surface padding={16} gap={4}>
+                <ActionRow
+                  label={`${s.receipt_count} 笔支付待确认`}
+                  subtitle="核对后入账"
+                  leading={<DesignIcon icon="import" size={19} tone="muted" />}
+                  id="review-receipts"
+                  run={() => action("statement-import")}
+                />
+              </Surface>
+            )}
+            {s.first_use && s.pending_count === 0 && !s.receipt_count && (
               <Section glass title="从第一条记录开始">
                 <Note>说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。</Note>
                 <Action primary label="开始记录" id="new-entry" run={() => action("new-entry")} />

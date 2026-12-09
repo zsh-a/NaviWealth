@@ -287,6 +287,8 @@ const MIGRATIONS: &[&str] = &[
     "DELETE FROM scale_drafts WHERE
        json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.extension') IS NOT 'text'
        OR json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.version') IS NOT 'text';",
+    // 63: explicitly provided payment receipts awaiting batch confirmation.
+    navi_finance::import::receipts::SCHEMA,
 ];
 
 #[derive(Clone, Default)]
@@ -1704,6 +1706,49 @@ pub fn with<R>(f: impl FnOnce(&Connection) -> R) -> Option<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restore() {
+        use navi_finance::{
+            import::{receipts, store},
+            statement::{self, CanonicalSource, Provider},
+        };
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let mut report = statement::review(
+            concat!(
+                "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n",
+                "2026-12-08 12:10:03,商户消费,示例餐厅,午餐,支出,38.50,零钱,支付成功,sample-one\n",
+            ),
+            "CNY",
+        );
+        report.rows[0].line = Some(1);
+        report.provider = Provider::Extension(
+            statement::ExtensionProvider::canonical(
+                "statement-importers",
+                "Statements".into(),
+                "1.1.0".into(),
+                CanonicalSource::Wechat,
+            )
+            .unwrap(),
+        );
+        receipts::enqueue(&source, &report).unwrap();
+        let mut prepared = store::prepare_receipts(&source).unwrap().unwrap();
+        store::keep_prepared(&source, &mut prepared).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("receipts.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        restore_file(&target, &path).unwrap();
+        assert_eq!(receipts::count(&target).unwrap(), 1);
+        assert_eq!(store::active(&target).unwrap(), Some(prepared.draft));
+        let corrupt = Connection::open(&path).unwrap();
+        corrupt
+            .execute("UPDATE finance_receipt_queue SET reference='different'", [])
+            .unwrap();
+        drop(corrupt);
+        assert!(restore_file(&target, &path).is_err());
+        assert_eq!(receipts::count(&target).unwrap(), 1);
+    }
 
     fn signed(source: &str) -> String {
         navi_extensions::Package::from_source_json(source.as_bytes())

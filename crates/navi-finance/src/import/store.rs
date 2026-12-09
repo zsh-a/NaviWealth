@@ -27,6 +27,9 @@ pub struct Draft {
     /// Only drafts created by the retired native readers retain raw text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parsed: Option<statement::Report>,
+    /// Stable snapshot of the pending receipt queue, rather than a picked file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub receipt_batch: bool,
     pub rules: Rules,
     pub selected: BTreeMap<usize, bool>,
     pub corrections: BTreeMap<usize, Correction>,
@@ -265,6 +268,7 @@ pub fn read_file(
         name: name.into(),
         text,
         parsed: None,
+        receipt_batch: false,
         rules: rules.clone(),
         selected: BTreeMap::new(),
         corrections: BTreeMap::new(),
@@ -293,6 +297,7 @@ pub fn read_parsed(
         name: name.into(),
         text: String::new(),
         parsed: Some(report.clone()),
+        receipt_batch: false,
         rules: rules.clone(),
         selected: BTreeMap::new(),
         corrections: BTreeMap::new(),
@@ -309,10 +314,38 @@ pub fn read_parsed(
     })
 }
 
+/// Open the next batch without removing pending evidence. New receipts can
+/// arrive during review; only selected rows are consumed on confirmation.
+pub fn prepare_receipts(connection: &Connection) -> Result<Option<Prepared>, Error> {
+    let Some(report) = super::receipts::next_batch(connection)? else {
+        return Ok(None);
+    };
+    let mut prepared = read_parsed(
+        "payment-receipts.txt",
+        report,
+        repository::rules(connection)?,
+        repository::transactions(connection)?,
+    )?;
+    prepared.draft.receipt_batch = true;
+    Ok(Some(prepared))
+}
+
+#[cfg(test)]
+pub(super) fn open_receipts(connection: &Connection) -> Result<Option<Prepared>, Error> {
+    let Some(mut prepared) = prepare_receipts(connection)? else {
+        return Ok(None);
+    };
+    keep_prepared(connection, &mut prepared)?;
+    Ok(Some(prepared))
+}
+
 pub fn keep_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
     if active(&tx)?.is_some() {
         return Err(Error::Invalid("resume or discard the current import first"));
+    }
+    if prepared.draft.receipt_batch {
+        super::receipts::validate_batch(&tx, &prepared.report)?;
     }
     // The owner can disable an account while the file is parsed off-thread.
     if prepared
@@ -366,6 +399,14 @@ fn check(draft: &Draft) -> Result<(), Error> {
         }
         report.check_external().map_err(Error::Invalid)?;
     }
+    if draft.receipt_batch
+        && (draft.parsed.is_none()
+            || report.rows.is_empty()
+            || report.rows.iter().any(|row| row.reference.is_none())
+            || !report.issues.is_empty())
+    {
+        return Err(Error::Invalid("invalid receipt batch"));
+    }
     if report.candidates == 0
         || !report.accounts_for_every_candidate()
         || draft
@@ -404,6 +445,7 @@ pub fn save(connection: &Connection, draft: &Draft) -> Result<(), Error> {
             old.text == draft.text
                 && old.parsed == draft.parsed
                 && old.name == draft.name
+                && old.receipt_batch == draft.receipt_batch
                 && old.payee_overrides == draft.payee_overrides
         });
     if !unchanged {
@@ -468,7 +510,19 @@ pub(crate) fn archive_account(
     Ok(None)
 }
 pub fn discard(connection: &Connection) -> Result<(), Error> {
-    connection.execute("DELETE FROM finance_import_drafts", [])?;
+    let tx = connection.unchecked_transaction()?;
+    if let Some(draft) = active(&tx)?
+        && draft.receipt_batch
+    {
+        let report = draft.report();
+        for row in &report.rows {
+            if let Some(reference) = &row.reference {
+                super::receipts::remove(&tx, report.provider.key(), reference)?;
+            }
+        }
+    }
+    tx.execute("DELETE FROM finance_import_drafts", [])?;
+    tx.commit()?;
     Ok(())
 }
 pub fn validate(connection: &Connection) -> Result<(), Error> {
@@ -482,6 +536,9 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
         && let Some(draft) = active(connection)?
     {
         draft.check_active_accounts(connection)?;
+        if draft.receipt_batch {
+            super::receipts::validate_batch(connection, &draft.report())?;
+        }
     }
     Ok(())
 }
@@ -492,6 +549,7 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
 pub struct Receipt {
     pub name: String,
     entries: Vec<Transaction>,
+    consumed_receipts: Vec<statement::Report>,
 }
 
 impl Receipt {
@@ -525,6 +583,9 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
         )?;
         tx.execute("DELETE FROM finance_transactions WHERE id=?1", [&entry.id])?;
     }
+    for evidence in &receipt.consumed_receipts {
+        super::receipts::enqueue(&tx, evidence)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -539,6 +600,9 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
         || repository::rules(&tx)? != draft.baseline_rules
     {
         return Ok(None);
+    }
+    if draft.receipt_batch {
+        super::receipts::validate_batch(&tx, &draft.report())?;
     }
     let rows = draft.review();
     let selected: Vec<_> = rows
@@ -576,6 +640,7 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
             }
         }
     }
+    let mut consumed_receipts = Vec::new();
     for (_, c) in &selected {
         repository::save_in_transaction(
             &tx,
@@ -583,6 +648,13 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
                 .as_ref()
                 .ok_or(Error::Invalid("missing import transaction"))?,
         )?;
+        if let Some(entry) = &c.transaction
+            && let Source::Statement { provider, id } = &entry.source
+            && let Some(evidence) =
+                super::receipts::consume_matching(&tx, provider, id, c.row.amount, &c.row.currency)?
+        {
+            consumed_receipts.push(evidence);
+        }
     }
     repository::save_rules_in_transaction(&tx, &draft.rules)?;
     tx.execute(
@@ -599,6 +671,7 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
                     .expect("selected validated transaction")
             })
             .collect(),
+        consumed_receipts,
     };
     tx.commit()?;
     Ok(Some(receipt))

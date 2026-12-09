@@ -115,7 +115,10 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                                 from, to, category, currency,
                             ),
                             Route::StatementImport => {
-                                crate::pages::statement_import::statement_import_page()
+                                crate::pages::statement_import::statement_import_page(false)
+                            }
+                            Route::ReceiptReview => {
+                                crate::pages::statement_import::statement_import_page(true)
                             }
                             Route::Account(_)
                             | Route::Holding(_)

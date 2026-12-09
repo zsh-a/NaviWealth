@@ -7,6 +7,7 @@
 //! a day, as when an Alipay purchase paid by card is also on the card's
 //! statement). Nothing is kept here; the client keeps what is confirmed.
 
+pub mod receipts;
 pub mod store;
 use crate::currency::Currency;
 

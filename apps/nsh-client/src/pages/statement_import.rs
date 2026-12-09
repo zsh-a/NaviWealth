@@ -73,7 +73,7 @@ fn fail(error: Signal<Option<String>>, result: Result<(), String>) {
     }
 }
 
-pub fn statement_import_page() -> NavPage {
+pub fn statement_import_page(receipts_first: bool) -> NavPage {
     let panel = signal(None::<Panel>);
     let confirmation = signal(None::<Confirmation>);
     let receipt = signal(None::<Receipt>);
@@ -82,6 +82,22 @@ pub fn statement_import_page() -> NavPage {
     let shown = signal(50usize);
     let shown_issues = signal(50usize);
     let filter = signal(ReviewFilter::All);
+    let review_receipts = move || {
+        if busy.get_untracked() || untracked(data::has_draft) {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        tasks::spawn_app(async move {
+            if data::open_receipt_batch().await.is_err() {
+                error.try_set(Some(tr::failed().into()));
+            }
+            busy.try_set(false);
+        });
+    };
+    if receipts_first && untracked(data::receipt_count) > 0 {
+        review_receipts();
+    }
     let open_panel = move |next| {
         error.set(None);
         panel.set(Some(next));
@@ -153,7 +169,7 @@ pub fn statement_import_page() -> NavPage {
                         if let Some(draft) = data::current() {
                             return review_body(draft, filter, shown, shown_issues, open_panel, error).into_element();
                         }
-                        entry_body(pick, busy).into_element()
+                        entry_body(pick, busy, review_receipts).into_element()
                     }))))
             .child(when(move || data::has_draft() && receipt.get().is_none(), move || {
                 dynamic(move || {
@@ -227,7 +243,11 @@ pub fn statement_import_page() -> NavPage {
                         .child(card().p_3().child(summary_lines(&summary)))
                         .child(detail_kit::facts(tr::copy("Affected accounts", "写入账户"), vec![(tr::copy("Accounts", "账户").into(), accounts)]))
                         .child((outside_filter > 0).then(|| text(format!("{} {outside_filter} {}", tr::copy("Includes", "包括"), tr::copy("selected records outside this filter.", "条当前筛选外的已选记录。"))).typo(Type::Body).text_color(color::CAUTION)))
-                        .child(text(tr::copy("Only selected records will be saved. You can undo the entire batch.", "仅写入已选记录，导入后可整批撤销。")).typo(Type::Subhead).text_color(color::MUTED)),
+                    .child(text(if review.draft.receipt_batch {
+                        tr::copy("Unselected receipts stay pending. Undo returns saved receipts to the queue.", "未选回执继续待确认，撤销会将已保存回执退回队列。")
+                    } else {
+                        tr::copy("Only selected records will be saved. You can undo the entire batch.", "仅写入已选记录，导入后可整批撤销。")
+                    }).typo(Type::Subhead).text_color(color::MUTED)),
                     Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press(move || {
                             match data::confirm(&review.draft) {
                                 Ok(Some(saved)) => {
@@ -277,6 +297,7 @@ fn open_error(failure: data::OpenFailure) -> &'static str {
 fn entry_body(
     pick: impl Fn(data::Reader) + Copy + 'static,
     busy: Signal<bool>,
+    review_receipts: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let mut list = view();
     for (idx, reader) in data::readers()
@@ -365,6 +386,18 @@ fn entry_body(
             .into_element()
     };
     view().gap_4()
+        .child(when(|| data::receipt_count() > 0, move || {
+            row_button(review_receipts)
+                .test_id("review-payment-receipts")
+                .disabled(move || busy.get())
+                .min_h(px(60.0))
+                .gap_3()
+                .child(icon(Icon::Receipt, 20.0, color::MUTED))
+                .child(view().flex_1().gap_1()
+                    .child(text(|| format!("{} {}", data::receipt_count(), tr::copy("pending payments", "笔支付待确认"))).typo(Type::Headline).text_color(color::INK))
+                    .child(text(tr::copy("Review saved receipts", "核对已保留回执")).typo(Type::Caption).text_color(color::MUTED)))
+                .child(icon(Icon::ChevronRight, 14.0, color::FAINT))
+        }))
         .child(automatic)
         .child(detail_kit::group(tr::copy("Choose a statement reader", "选择账单解析器"), list))
         .child(text(tr::copy(
@@ -868,15 +901,26 @@ fn review_row(
         Kind::NeedsDirection => tr::attention().into(),
         _ => super::finance::category_label(&c.category),
     };
-    let meta = if status == Status::PossibleDuplicate {
-        c.transaction
-            .as_ref()
-            .and_then(|t| matching_kept(t, &draft.journal).next())
-            .map(|t| format!("{} {} · {}", tr::copy("Matches", "已有"), t.payee, t.at))
-            .unwrap_or_default()
-    } else {
-        format!("{} · {}{mapping} · {category}", row_date(&c), c.method)
-    };
+    let meta =
+        if draft.receipt_batch && status == Status::Duplicate {
+            draft.journal.iter().find(|entry| matches!(
+            &entry.source, navi_finance::journal::Source::Statement { provider: key, id }
+            if key == provider.key() && id == &c.id
+        )).map(|entry| {
+            let existing = entry.own_postings().map(|posting| {
+                crate::ui::currency::signed(posting.amount, posting.account.currency())
+            }).collect::<Vec<_>>().join(" · ");
+            format!("{} {existing}", tr::copy("Already recorded", "账本已有"))
+        }).unwrap_or_else(|| tr::duplicate().into())
+        } else if status == Status::PossibleDuplicate {
+            c.transaction
+                .as_ref()
+                .and_then(|t| matching_kept(t, &draft.journal).next())
+                .map(|t| format!("{} {} · {}", tr::copy("Matches", "已有"), t.payee, t.at))
+                .unwrap_or_default()
+        } else {
+            format!("{} · {}{mapping} · {category}", row_date(&c), c.method)
+        };
     let select_name = name.clone();
     let detail_name = name.clone();
     view()
@@ -1199,6 +1243,14 @@ fn edit_panel(
             ];
             if let Some(item) = c.row.item.as_ref().filter(|item| !item.is_empty()) {
                 facts.push((tr::copy("Description", "说明").into(), item.clone()));
+            }
+            if d.receipt_batch
+                && let Some(reference) = &c.row.reference
+            {
+                facts.push((
+                    tr::copy("Transaction reference", "交易单号").into(),
+                    reference.clone(),
+                ));
             }
             body = body.child(detail_kit::facts(
                 tr::copy("Statement row", "账单记录"),

@@ -30,7 +30,7 @@ Flutter (`apps/mobile`) and Sync v3 (`apps/backend`) retired on 2026-11-15 and r
 
 ### Gate 1 — Physical Android Daily Path & Signed In-Place Upgrade
 Verify on the owner's physical Android phone with a signed release APK (`com.naviwealth.app`):
-- **In-place upgrade & migrations:** Upgrade from the previously installed signed release; confirm SQLite schema migrations (through current schema 62+), photos, preferences, signed extension cutover and existing business records survive cleanly.
+- **In-place upgrade & migrations:** Upgrade from the previously installed signed release; confirm SQLite schema migrations (through current schema 63+), photos, preferences, signed extension cutover, pending payment receipts and existing business records survive cleanly.
 - **Clean-install restore:** Export an encrypted `NWBK` backup (with photos), restore onto a clean install via both WebDAV and the Android share sheet / Files picker, and verify balances, holdings, prices, recorded snapshots, conversations, memories and extensions match exactly.
 - **Real networking & TLS:** Exercise live HTTPS/TLS on-device for LLM streaming (Anthropic / OpenAI Chat / Responses), Tencent quotes, Frankfurter FX, catalog download, Garmin Personal API, WebDAV backup, GitHub update check and signed Extension Store download.
 - **Android system lifecycle:** Verify real IME/keyboard placement across sheets and composer, system Back across retained extension/native stacks, incoming Android shares (Alipay, WeChat, Gallery, Files) on both cold start and warm `singleTask` resume, and process-death recovery (interrupted tasks never auto-replay).
@@ -51,6 +51,7 @@ Measure on physical hardware (emulator timing is comparative only):
 ### Gate 4 — Real-Model Quality Acceptance
 Scripted loopback SSE fixtures verify protocol, cancellation, validation and persistence contracts, not model intelligence. Validate against real owner models and data:
 - Multimodal meal/receipt/screenshot recognition accuracy, clarification ergonomics and `source_image` attribution.
+- Local receipt OCR on explicitly shared real payment images: supported-field coverage, exact amount and reference, uncertain-image fallback, cold/warm latency, peak memory and installed APK size.
 - Long-conversation compaction/summary fidelity across real multi-day Main threads.
 - Review AI reading usefulness and adherence to fact-only citation constraints.
 

@@ -130,6 +130,7 @@ fn today_action(target: TodayAction) -> Result<(), String> {
     let day = clock::today();
     match target {
         TodayAction::NewEntry => nav::push(Route::Assistant),
+        TodayAction::StatementImport => nav::push(Route::ReceiptReview),
         TodayAction::Records => {
             nav::truncate(0);
             nav::select(nav::Tab::Records);

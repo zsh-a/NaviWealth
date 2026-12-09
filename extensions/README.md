@@ -111,8 +111,24 @@ Full request/response types live in [`sdk/index.d.ts`](sdk/index.d.ts):
 - **Consent tasks:** `NativePages.requestModel` (`model-tasks`), `NativePages.requestFile` (`file-tasks`, returns UTF-8 `{name, text}` only) and `NativePages.requestSource` (`source-tasks`, allowlisted Brave Search) each enforce native per-call consent and stale-scope rejection.
 - **Active assistant capabilities (`assistant-tools`):** Declare canonical `agent_contexts` (`today-summary`, `spending`, `health`, `review-summary`, `portfolio`, `asset-history`, `asset-history-breakdown`—no handler needed) or mark `model_tasks` with `"agent": true` so the active model can fulfill the typed schema inside the current conversation turn.
 - **Statement importers (`import-file`):** Receive bounded decoded text (never file paths) and emit signed minor-unit strings plus complete candidate accounting. Bundled `statement-importers` owns canonical sources (`alipay`, `wechat`, `cmb-credit`, `generic`) with larger limits; optional readers such as `ccb-import` stay under `ext:<id>`.
+
 - **External integrations (`run-integration`, optional `write-health-observations`):** Declare exact HTTPS `origins` and native credential form fields. Credentials never enter script scope. Inside `integrationTask`, call `NativePages.integrationFetch(ticket, { url, method, accept, ... })` (`accept`: `"any"` | `"json"` | `"text"`, redirects disabled) and `NativePages.integrationPublish(ticket, patch)` to update state or atomically merge source-tagged health observations. Use short local error codes (never echo response bodies or keys). Reference: [`garmin-health/src/service.ts`](garmin-health/src/service.ts).
 - **Bluetooth measurements (`use-ble`, `write-measurement-drafts`):** Declare reviewed GATT service/write/notify UUIDs and optional advertisement prefixes. Use `createBleSession` (`naviwealth-sdk/ble`) for foreground scan/connect/write/notify and `naviwealth-sdk/measurements` to submit normalized weight (grams) and optional impedance (ohms) for host composition estimation and native confirmation. Close sessions on cleanup. Reference: [`afu-wl-scale/`](afu-wl-scale/).
+
+The bundled importer also accepts an explicitly shared, single-payment text receipt. The owner can share text in this format to retain it in the local pending queue without opening a separate flow or sending it to a model. Today opens the ordinary statement review for the next batch:
+
+```text
+微信支付
+交易类型：商户消费
+交易状态：支付成功
+支付时间：2026-12-08 12:10:03
+实付金额：¥38.50
+交易单号：example-001
+交易对方：示例餐厅
+支付方式：零钱
+```
+
+For Alipay, use `支付宝` as the heading and `交易订单号` as the reference field. Only completed CNY purchases with an explicit transaction identity and exact timestamp are accepted; other shared text remains unsent in Personal Agent. This is a supported text format, not a claim that either payment app exports it verbatim. Review reuses canonical source rules and exact-reference deduplication.
 
 ## Build, Test, Local Preview & Packaging
 

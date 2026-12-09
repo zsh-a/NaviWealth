@@ -2,7 +2,7 @@
 use super::{db, finance};
 use navi_finance::{
     import::{
-        Status, Summary,
+        Status, Summary, receipts,
         store::{self, Draft, Receipt},
     },
     repository,
@@ -174,6 +174,28 @@ fn publish_state(next: State) {
     global::<Generation>().update(|g| g.0 += 1);
     state().set(next);
 }
+#[derive(Clone, Default, PartialEq)]
+struct PendingReceipts(usize);
+
+pub fn receipt_count() -> usize {
+    global::<PendingReceipts>().with(|value| value.0)
+}
+
+fn publish_receipt_count(count: usize) {
+    if untracked(receipt_count) != count {
+        global::<PendingReceipts>().set(PendingReceipts(count));
+        #[cfg(feature = "extensions")]
+        global::<Generation>().update(|g| g.0 += 1);
+    }
+}
+
+fn refresh_receipts() -> Result<(), String> {
+    let count = db::with(receipts::count)
+        .ok_or("database unavailable")?
+        .map_err(|error| error.to_string())?;
+    publish_receipt_count(count);
+    Ok(())
+}
 pub fn has_draft() -> bool {
     state().with(|s| s.draft.is_some())
 }
@@ -197,11 +219,11 @@ pub fn load() -> Result<(), String> {
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
     publish_state(State::new(draft));
-    Ok(())
+    refresh_receipts()
 }
 
 pub(crate) async fn load_async() -> Result<(), String> {
-    let (draft, report, rows) = db::read(|c| {
+    let (draft, report, rows, count) = db::read(|c| {
         let draft = store::active(c).map_err(|e| e.to_string())?;
         let report = draft.as_ref().map(Draft::report);
         let rows = draft
@@ -209,7 +231,8 @@ pub(crate) async fn load_async() -> Result<(), String> {
             .zip(report.as_ref())
             .map(|(draft, report)| draft.review_report(report))
             .unwrap_or_default();
-        Ok((draft, report, rows))
+        let count = receipts::count(c).map_err(|error| error.to_string())?;
+        Ok((draft, report, rows, count))
     })
     .await?;
     publish_state(State::from_parts(
@@ -217,6 +240,7 @@ pub(crate) async fn load_async() -> Result<(), String> {
         report.map(Rc::new),
         Rc::new(rows),
     ));
+    publish_receipt_count(count);
     Ok(())
 }
 
@@ -233,6 +257,88 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
     if untracked(has_draft) {
         return Err(OpenFailure::Busy);
     }
+    let (report, lease) = parse_reader(reader, name.clone(), bytes).await?;
+    // Snapshot the complete ledger and mapping rules off the event loop.
+    let (rules, journal) = db::read(|c| {
+        Ok((
+            repository::rules(c).map_err(|e| e.to_string())?,
+            repository::transactions(c).map_err(|e| e.to_string())?,
+        ))
+    })
+    .await
+    .map_err(|_| OpenFailure::Storage)?;
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let result = store::read_parsed(&name, report, rules, journal)
+            .map_err(|_| OpenFailure::ExtensionFailed);
+        let _ = send.send(result);
+    });
+    let mut prepared = receive.await.map_err(|_| OpenFailure::ExtensionFailed)??;
+    if !lease.current() {
+        return Err(OpenFailure::ExtensionFailed);
+    }
+    db::with(|c| store::keep_prepared(c, &mut prepared))
+        .ok_or(OpenFailure::Storage)?
+        .map_err(|_| {
+            if untracked(has_draft) {
+                OpenFailure::Busy
+            } else {
+                OpenFailure::Storage
+            }
+        })?;
+    publish_state(State::from_parts(
+        Some(Rc::new(prepared.draft)),
+        Some(Rc::new(prepared.report)),
+        Rc::new(prepared.rows),
+    ));
+    Ok(())
+}
+
+/// Explicitly supplied receipt text uses the same signed parser, but may be
+/// staged while an ordinary import is open. No records are written here.
+pub async fn enqueue_receipt(text: &str) -> Result<bool, OpenFailure> {
+    let (report, lease) = parse_reader(
+        Reader::Automatic,
+        "payment-receipt.txt".into(),
+        text.as_bytes().to_vec(),
+    )
+    .await?;
+    if !lease.current() {
+        return Err(OpenFailure::ExtensionFailed);
+    }
+    let (added, count) = db::with(|c| -> Result<_, repository::Error> {
+        let added = receipts::enqueue(c, &report)?;
+        Ok((added, receipts::count(c)?))
+    })
+    .ok_or(OpenFailure::Storage)?
+    .map_err(|_| OpenFailure::Storage)?;
+    publish_receipt_count(count);
+    Ok(added)
+}
+
+pub async fn open_receipt_batch() -> Result<(), String> {
+    if untracked(has_draft) {
+        return Err("resume current review first".into());
+    }
+    let mut prepared = db::read(|c| store::prepare_receipts(c).map_err(|error| error.to_string()))
+        .await?
+        .ok_or("no pending receipts")?;
+    db::with(|c| store::keep_prepared(c, &mut prepared))
+        .ok_or("database unavailable")?
+        .map_err(|error| error.to_string())?;
+    publish_state(State::from_parts(
+        Some(Rc::new(prepared.draft)),
+        Some(Rc::new(prepared.report)),
+        Rc::new(prepared.rows),
+    ));
+    Ok(())
+}
+
+async fn parse_reader(
+    reader: Reader,
+    name: String,
+    bytes: Vec<u8>,
+) -> Result<(statement::Report, super::extensions::StatementParserLease), OpenFailure> {
     if bytes.len() > reader.max_file_bytes() {
         return Err(OpenFailure::TooLarge);
     }
@@ -302,42 +408,12 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
     if source.is_some_and(|expected| Some(expected) != output.source) {
         return Err(OpenFailure::ReaderMismatch);
     }
-    // Snapshot the complete ledger and mapping rules off the event loop.
-    let (rules, journal) = db::read(|c| {
-        Ok((
-            repository::rules(c).map_err(|e| e.to_string())?,
-            repository::transactions(c).map_err(|e| e.to_string())?,
-        ))
-    })
-    .await
-    .map_err(|_| OpenFailure::Storage)?;
     let (send, receive) = futures::channel::oneshot::channel();
     std::thread::spawn(move || {
-        let result = external_report(&id, parser_name, version, output).and_then(|report| {
-            store::read_parsed(&name, report, rules, journal)
-                .map_err(|_| OpenFailure::ExtensionFailed)
-        });
-        let _ = send.send(result);
+        let _ = send.send(external_report(&id, parser_name, version, output));
     });
-    let mut prepared = receive.await.map_err(|_| OpenFailure::ExtensionFailed)??;
-    if !lease.current() {
-        return Err(OpenFailure::ExtensionFailed);
-    }
-    db::with(|c| store::keep_prepared(c, &mut prepared))
-        .ok_or(OpenFailure::Storage)?
-        .map_err(|_| {
-            if untracked(has_draft) {
-                OpenFailure::Busy
-            } else {
-                OpenFailure::Storage
-            }
-        })?;
-    publish_state(State::from_parts(
-        Some(Rc::new(prepared.draft)),
-        Some(Rc::new(prepared.report)),
-        Rc::new(prepared.rows),
-    ));
-    Ok(())
+    let report = receive.await.map_err(|_| OpenFailure::ExtensionFailed)??;
+    Ok((report, lease))
 }
 
 #[cfg(feature = "extensions")]
@@ -463,7 +539,7 @@ pub fn discard() -> Result<(), String> {
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
     publish_state(State::new(None));
-    Ok(())
+    refresh_receipts()
 }
 /// A stale review is retained and refreshed; the owner must confirm again.
 pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
@@ -488,6 +564,7 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
             publish_state(State::new(None));
             finance::reflect_import(receipt.entries(), true);
         });
+        refresh_receipts()?;
         #[cfg(feature = "extensions")]
         {
             super::extensions::after_commit(receipt, &draft.journal);
@@ -506,5 +583,5 @@ pub fn undo(receipt: &Receipt) -> Result<(), String> {
     #[cfg(feature = "extensions")]
     super::extensions::cancel_undo(receipt);
     finance::reflect_import(receipt.entries(), false);
-    Ok(())
+    refresh_receipts()
 }

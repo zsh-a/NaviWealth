@@ -87,6 +87,7 @@ pub enum Route {
     AssetSnapshots,
     ClosedHoldings,
     StatementImport,
+    ReceiptReview,
     PricesAndRates(Option<String>),
     HistoricalRate {
         currency: navi_finance::currency::Currency,

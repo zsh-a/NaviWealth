@@ -108,9 +108,21 @@ own provider are refused, and copies left by an earlier process are deleted on
 start. It then sends one `share.received` event (`{text, files:[{path, name,
 mime}]}`). NSH queues the event until the Rust app subscribes, including when
 the share launched the app. Rust reads only plain files directly inside that
-folder, removes each copy, and opens images/text as an unsent capture draft or
-a statement file in its review (`src/data/incoming.rs`). No model call, record
+folder, removes each copy, and opens images and ordinary text as an unsent
+capture draft, a statement file in its review, or explicitly shared supported
+payment receipts in the local pending queue (`src/data/incoming.rs`). No model call, record
 or upload happens without the owner. There is no host call to whitelist.
+
+A single owner-shared image without a text note is first checked using the
+bundled PP-OCRv6 Tiny engine (see [vendor provenance](../../../third_party/paddleocr-android/VENDORED.md)).
+The serial share worker bounds the decoded bitmap to 4 Mi pixels / 4096 px per
+edge, runs recognition locally, releases the engine, and forwards only complete,
+high-confidence receipt-shaped text alongside the original share copy. The
+existing signed statement parser owns semantic validation and pending-queue
+insertion. An incomplete or conflicting result preserves the original image in
+the ordinary unsent conversation. No device screen, other application window,
+or remote OCR endpoint is accessed. Receipt recognition coverage and latency on
+the owner's actual images remain a physical-device acceptance item.
 
 ## Evidence boundary
 

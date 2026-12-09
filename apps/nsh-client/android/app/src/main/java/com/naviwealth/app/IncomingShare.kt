@@ -50,11 +50,16 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
         worker.execute {
             if (destroyed) return@execute
             val files = uris.mapNotNull(::copy)
+            // Only the single image the owner actually shared is inspected. A
+            // non-receipt or ambiguous OCR result keeps the ordinary image path.
+            val receipt = if (text.isBlank() && files.size == 1 && files[0].getValue("mime").startsWith("image/")) {
+                LocalReceiptOcr.recognize(activity.applicationContext, File(files[0].getValue("path")))
+            } else null
             main.post {
                 if (destroyed) {
                     files.forEach { File(it.getValue("path")).delete() }
                 } else if (files.isNotEmpty() || text.isNotBlank()) {
-                    nsh.send("share.received", mapOf("text" to text, "files" to files))
+                    nsh.send("share.received", mapOf("text" to text, "files" to files, "receipt_text" to receipt))
                 }
             }
         }

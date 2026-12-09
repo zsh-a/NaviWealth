@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "NaviWealthAndroid"
 include(":app")
+include(":ppocr-sdk")
+project(":ppocr-sdk").projectDir = file("../../../third_party/paddleocr-android")

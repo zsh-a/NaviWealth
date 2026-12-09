@@ -798,6 +798,7 @@ export declare namespace NaviExtension {
     | "new-entry"
     | "records"
     | "spending"
+    | "statement-import"
     | "calorie-goal"
     | "body"
     | "log-weight"
@@ -809,6 +810,7 @@ export declare namespace NaviExtension {
     first_use: boolean;
     pending_count: number;
     pending_names: string[];
+    receipt_count: number;
     review_ready: boolean;
     account_ready: boolean;
     ledger_present: boolean;

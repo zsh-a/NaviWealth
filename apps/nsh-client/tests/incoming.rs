@@ -114,6 +114,111 @@ fn shared_images_and_text_open_an_unsent_conversation() -> Result<(), String> {
 }
 
 #[test]
+fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger()
+-> Result<(), String> {
+    let text = format!(
+        "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:10:03\n实付金额：¥38.50\n交易单号：receipt-001\n交易对方：示例餐厅\n支付方式：零钱",
+        today()
+    );
+    let (dir, mut app) = share(&text, vec![]);
+    app.wait_for("id:extension-action-review-receipts")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
+    assert!(navi_finance::import::store::active(&db).unwrap().is_none());
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.wait_for("text:/^payment-receipts.txt · /")?;
+    let mut draft = navi_finance::import::store::active(&db).unwrap().unwrap();
+    let report = draft.report();
+    assert_eq!(report.provider.key(), "wechat");
+    assert_eq!(report.rows.len(), 1);
+    assert_eq!(report.rows[0].amount, -3850);
+    assert_eq!(report.rows[0].reference.as_deref(), Some("receipt-001"));
+    assert!(draft.receipt_batch);
+    assert!(
+        navi_finance::repository::transactions(&db)
+            .unwrap()
+            .is_empty()
+    );
+    // The official file uses the same provider/reference identity. A receipt
+    // confirmed first must not become a second purchase on later import.
+    use navi_finance::{account::Account, import, statement};
+    draft.rules.remember_method(
+        report.provider,
+        "零钱",
+        Account::parse("资产:零钱").unwrap(),
+    );
+    let entry = draft.review()[0].transaction.clone().unwrap();
+    let official = statement::review(
+        &format!(
+            "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n{} 12:10:03,商户消费,示例餐厅,午餐,支出,38.50,零钱,支付成功,receipt-001\n",
+            today()
+        ),
+        "CNY",
+    );
+    assert_eq!(
+        import::prepare(&official, &draft.rules, &[entry])[0].status,
+        import::Status::Duplicate
+    );
+    Ok(())
+}
+
+#[test]
+fn ambiguous_shared_payment_receipt_remains_unsent_text() -> Result<(), String> {
+    let text = "支付宝\n实付金额：¥38.50\n实付金额：¥12.00";
+    let (dir, mut app) = share(text, vec![]);
+    app.wait_for("label:Message")?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some(text));
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert!(navi_finance::import::store::active(&db).unwrap().is_none());
+    assert!(
+        navi_finance::repository::transactions(&db)
+            .unwrap()
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn explicitly_shared_image_with_complete_local_ocr_queues_receipt() -> Result<(), String> {
+    let source = tempfile::tempdir().unwrap();
+    let file = copy(source.path(), "ocr-receipt.png", &photo());
+    let (dir, mut app) = share("", vec![]);
+    app.send_host_event("share.received", json!({
+        "files": [{"path": file, "name": "receipt.png", "mime": "image/png"}],
+        "receipt_text": format!("微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:10:03\n实付金额：¥38.50\n交易单号：ocr-receipt-001\n交易对方：示例餐厅\n支付方式：零钱", today()),
+    }))?;
+    app.wait_for("id:extension-action-review-receipts")?;
+    eventually_gone(&file);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
+    assert!(
+        navi_finance::repository::transactions(&db)
+            .unwrap()
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn incomplete_local_ocr_keeps_original_image_in_unsent_composer() -> Result<(), String> {
+    let source = tempfile::tempdir().unwrap();
+    let file = copy(source.path(), "ocr-incomplete.png", &photo());
+    let (dir, mut app) = share("", vec![]);
+    app.send_host_event(
+        "share.received",
+        json!({
+            "files": [{"path": file, "name": "receipt.png", "mime": "image/png"}],
+            "receipt_text": "微信支付\n实付金额：¥38.50",
+        }),
+    )?;
+    app.wait_for("label:Remove photo")?;
+    eventually_gone(&file);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 0);
+    Ok(())
+}
+
+#[test]
 fn a_shared_statement_opens_its_review_and_other_files_are_declined() -> Result<(), String> {
     let source = tempfile::tempdir().unwrap();
     let csv = format!(

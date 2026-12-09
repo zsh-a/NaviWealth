@@ -113,6 +113,13 @@ fn open_shared(sheets: Sheets) {
             incoming::clear();
             match opened {
                 Opened::Statement => nav::push(Route::StatementImport),
+                Opened::ReceiptQueued => show_toast(
+                    crate::i18n::statement_import::copy(
+                        "Payment receipt processed",
+                        "支付回执已处理",
+                    ),
+                    None,
+                ),
                 Opened::Capture(id) => {
                     if let Err(problem) = crate::data::assistant::open_capture_session(&id) {
                         show_toast(problem, None);

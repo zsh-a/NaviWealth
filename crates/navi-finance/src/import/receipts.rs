@@ -1,0 +1,360 @@
+//! Durable, owner-supplied payment receipts awaiting the ordinary import review.
+//! Receipts are evidence, not ledger entries; only import confirmation writes money.
+use crate::{
+    account::Account,
+    currency::Currency,
+    repository::Error,
+    statement::{CanonicalSource, Kind, Provider, Report},
+};
+use navi_storage::sqlite::{Connection, OptionalExtension, params};
+
+pub const SCHEMA: &str = "CREATE TABLE finance_receipt_queue (
+    ordinal INTEGER PRIMARY KEY,
+    provider TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    body TEXT NOT NULL,
+    UNIQUE(provider, reference)
+);";
+
+const MAX_PENDING: usize = 2048;
+const BATCH_SIZE: usize = 100;
+
+fn identity(report: &Report) -> Result<(&str, &str), Error> {
+    report.check_external().map_err(Error::Invalid)?;
+    if !matches!(&report.provider, Provider::Extension(parser)
+        if parser.source == Some(CanonicalSource::Wechat) || parser.source == Some(CanonicalSource::Alipay))
+        || report.rows.len() != 1
+        || !report.issues.is_empty()
+    {
+        return Err(Error::Invalid("not a single payment receipt"));
+    }
+    let row = &report.rows[0];
+    if row.kind != Kind::Expense || row.currency != "CNY" || !row.has_time || row.line != Some(1) {
+        return Err(Error::Invalid("invalid payment receipt"));
+    }
+    Ok((
+        report.provider.key(),
+        row.reference
+            .as_deref()
+            .ok_or(Error::Invalid("missing receipt reference"))?,
+    ))
+}
+
+pub fn count(connection: &Connection) -> Result<usize, Error> {
+    let count: u32 =
+        connection.query_row("SELECT count(*) FROM finance_receipt_queue", [], |r| {
+            r.get(0)
+        })?;
+    Ok(count as usize)
+}
+
+/// An exact already-reviewed identity is a no-op; conflicting pending evidence
+/// is rejected so the owner can resolve it through the existing capture path.
+pub fn enqueue(connection: &Connection, report: &Report) -> Result<bool, Error> {
+    let (provider, reference) = identity(report)?;
+    let body = serde_json::to_string(report)?;
+    if body.len() > 16 * 1024 {
+        return Err(Error::Invalid("payment receipt too large"));
+    }
+    let mut kept = connection.prepare(
+        "SELECT p.account FROM finance_transactions t JOIN finance_postings p ON p.transaction_id=t.id
+         WHERE t.source_provider=?1 AND t.source_id=?2 AND p.amount=?3",
+    )?;
+    for row in kept.query_map(params![provider, reference, report.rows[0].amount], |r| {
+        r.get::<_, String>(0)
+    })? {
+        let account =
+            Account::parse(&row?).map_err(|_| Error::Invalid("invalid kept receipt account"))?;
+        if account.currency() == Currency::CNY {
+            return Ok(false);
+        }
+    }
+    let existing: Option<String> = connection
+        .query_row(
+            "SELECT body FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
+            params![provider, reference],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(body) = existing {
+        let old: Report = serde_json::from_str(&body)?;
+        return if old.rows == report.rows {
+            Ok(false)
+        } else {
+            Err(Error::Invalid("conflicting payment receipt"))
+        };
+    }
+    if count(connection)? >= MAX_PENDING {
+        return Err(Error::Invalid("receipt queue full"));
+    }
+    connection.execute(
+        "INSERT INTO finance_receipt_queue(provider, reference, body) VALUES(?1,?2,?3)",
+        params![provider, reference, body],
+    )?;
+    Ok(true)
+}
+
+/// A stable batch from one source and parser revision. Newly supplied receipts
+/// do not alter an open review and remain in the queue for the next batch.
+pub fn next_batch(connection: &Connection) -> Result<Option<Report>, Error> {
+    let mut query =
+        connection.prepare("SELECT body FROM finance_receipt_queue ORDER BY ordinal")?;
+    let mut result: Option<Report> = None;
+    for body in query.query_map([], |r| r.get::<_, String>(0))? {
+        let mut receipt: Report = serde_json::from_str(&body?)?;
+        identity(&receipt)?;
+        if let Some(batch) = &mut result {
+            if batch.provider != receipt.provider {
+                continue;
+            }
+            let mut row = receipt.rows.remove(0);
+            row.line = Some(batch.rows.len() + 1);
+            batch.rows.push(row);
+            batch.candidates += 1;
+            if batch.rows.len() == BATCH_SIZE {
+                break;
+            }
+        } else {
+            result = Some(receipt);
+        }
+    }
+    Ok(result)
+}
+
+pub(super) fn validate_batch(connection: &Connection, report: &Report) -> Result<(), Error> {
+    if report.rows.is_empty() || report.rows.len() > BATCH_SIZE {
+        return Err(Error::Invalid("receipt batch size"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for row in &report.rows {
+        let reference = row
+            .reference
+            .as_deref()
+            .ok_or(Error::Invalid("missing receipt reference"))?;
+        if !seen.insert(reference) {
+            return Err(Error::Invalid("duplicate receipt in batch"));
+        }
+        let body: String = connection.query_row(
+            "SELECT body FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
+            params![report.provider.key(), reference],
+            |r| r.get(0),
+        )?;
+        let receipt: Report = serde_json::from_str(&body)?;
+        identity(&receipt)?;
+        let mut comparison = row.clone();
+        comparison.line = receipt.rows[0].line;
+        if receipt.provider != report.provider || comparison != receipt.rows[0] {
+            return Err(Error::Invalid("receipt batch evidence mismatch"));
+        }
+    }
+    Ok(())
+}
+
+/// Called only within the ledger confirmation transaction. Returns the exact
+/// removed evidence so guarded Undo can restore it atomically.
+pub(super) fn remove(
+    connection: &Connection,
+    provider: &str,
+    reference: &str,
+) -> Result<Option<Report>, Error> {
+    if !connection.table_exists(None, "finance_receipt_queue")? {
+        return Ok(None);
+    }
+    let body: Option<String> = connection
+        .query_row(
+            "DELETE FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 RETURNING body",
+            params![provider, reference],
+            |r| r.get(0),
+        )
+        .optional()?;
+    body.map(|body| Ok(serde_json::from_str(&body)?))
+        .transpose()
+}
+
+/// An identical source reference with a different amount needs another look,
+/// not silent removal. Keep that receipt in the pending queue for review.
+pub(super) fn consume_matching(
+    connection: &Connection,
+    provider: &str,
+    reference: &str,
+    amount: i64,
+    currency: &str,
+) -> Result<Option<Report>, Error> {
+    if !connection.table_exists(None, "finance_receipt_queue")? {
+        return Ok(None);
+    }
+    let body: Option<String> = connection
+        .query_row(
+            "SELECT body FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
+            params![provider, reference],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(body) = body {
+        let receipt: Report = serde_json::from_str(&body)?;
+        identity(&receipt)?;
+        if receipt.rows[0].amount == amount && receipt.rows[0].currency == currency {
+            return remove(connection, provider, reference);
+        }
+    }
+    Ok(None)
+}
+
+pub fn validate(connection: &Connection) -> Result<(), Error> {
+    if !connection.table_exists(None, "finance_receipt_queue")? {
+        return Ok(());
+    }
+    if count(connection)? > MAX_PENDING {
+        return Err(Error::Invalid("receipt queue full"));
+    }
+    let mut query = connection
+        .prepare("SELECT ordinal, provider, reference, body FROM finance_receipt_queue")?;
+    for row in query.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+        ))
+    })? {
+        let (ordinal, provider, reference, body) = row?;
+        if ordinal <= 0 || body.len() > 16 * 1024 {
+            return Err(Error::Invalid("invalid receipt queue row"));
+        }
+        let receipt: Report = serde_json::from_str(&body)?;
+        if identity(&receipt)? != (provider.as_str(), reference.as_str()) {
+            return Err(Error::Invalid("receipt identity mismatch"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{account::Account, import::store, repository, statement};
+
+    fn db() -> Connection {
+        navi_storage::memory(&[repository::SCHEMA, store::SCHEMA, SCHEMA]).unwrap()
+    }
+
+    fn receipt(source: CanonicalSource, reference: &str, amount: i64) -> Report {
+        Report {
+            provider: Provider::Extension(
+                statement::ExtensionProvider::canonical(
+                    "statement-importers",
+                    "Statements".into(),
+                    "1.1.0".into(),
+                    source,
+                )
+                .unwrap(),
+            ),
+            rows: vec![statement::Row {
+                line: Some(1),
+                at: "2026-12-08T12:10:03".parse().unwrap(),
+                has_time: true,
+                description: "Lunch".into(),
+                payee: Some("Lunch".into()),
+                item: None,
+                provider_type: Some("消费".into()),
+                payment_method: Some("Wallet".into()),
+                amount,
+                currency: "CNY".into(),
+                kind: Kind::Expense,
+                category_hint: None,
+                reference: Some(reference.into()),
+            }],
+            issues: vec![],
+            candidates: 1,
+        }
+    }
+
+    #[test]
+    fn pending_receipts_are_idempotent_and_review_is_a_frozen_snapshot() {
+        let db = db();
+        let first = receipt(CanonicalSource::Wechat, "one", -3850);
+        assert!(enqueue(&db, &first).unwrap());
+        assert!(!enqueue(&db, &first).unwrap());
+        let conflicting = receipt(CanonicalSource::Wechat, "one", -3950);
+        assert!(enqueue(&db, &conflicting).is_err());
+        let second = receipt(CanonicalSource::Wechat, "two", -1250);
+        enqueue(&db, &second).unwrap();
+        enqueue(&db, &receipt(CanonicalSource::Alipay, "one", -650)).unwrap();
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert_eq!(draft.report().rows.len(), 2);
+        enqueue(&db, &receipt(CanonicalSource::Wechat, "three", -2400)).unwrap();
+        assert_eq!(store::active(&db).unwrap().unwrap(), draft);
+        assert_eq!(count(&db).unwrap(), 4);
+        draft.rules.remember_method(
+            first.provider.clone(),
+            "Wallet",
+            Account::parse("资产:零钱").unwrap(),
+        );
+        draft.selected.insert(1, false);
+        store::save(&db, &draft).unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(count(&db).unwrap(), 3);
+        assert!(!enqueue(&db, &first).unwrap());
+        store::undo(&db, &saved).unwrap();
+        assert_eq!(count(&db).unwrap(), 4);
+        assert!(repository::transactions(&db).unwrap().is_empty());
+        validate(&db).unwrap();
+        let next = store::open_receipts(&db).unwrap().unwrap();
+        assert!(next.draft.receipt_batch);
+        store::discard(&db).unwrap();
+        assert_eq!(
+            count(&db).unwrap(),
+            1,
+            "discard only clears the reviewed source batch"
+        );
+    }
+
+    #[test]
+    fn formal_statement_confirmation_consumes_matching_pending_evidence_and_undo_restores_it() {
+        let db = db();
+        enqueue(&db, &receipt(CanonicalSource::Wechat, "same", -3850)).unwrap();
+        let mut draft = store::create(&db, "wechat.csv", concat!(
+            "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n",
+            "2026-12-08 12:10:03,商户消费,Lunch,午餐,支出,38.50,Wallet,支付成功,same\n",
+        ).as_bytes()).unwrap();
+        assert!(!draft.receipt_batch);
+        draft.rules.remember_method(
+            Provider::WechatPay,
+            "Wallet",
+            Account::parse("资产:零钱").unwrap(),
+        );
+        store::save(&db, &draft).unwrap();
+        let receipt = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(count(&db).unwrap(), 0);
+        store::undo(&db, &receipt).unwrap();
+        assert_eq!(count(&db).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_differing_formal_amount_does_not_consume_evidence_or_create_another_entry() {
+        let db = db();
+        let observed = receipt(CanonicalSource::Wechat, "same", -3850);
+        enqueue(&db, &observed).unwrap();
+        let mut draft = store::create(&db, "wechat.csv", concat!(
+            "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n",
+            "2026-12-08 12:10:03,商户消费,Lunch,午餐,支出,39.50,Wallet,支付成功,same\n",
+        ).as_bytes()).unwrap();
+        draft.rules.remember_method(
+            Provider::WechatPay,
+            "Wallet",
+            Account::parse("资产:零钱").unwrap(),
+        );
+        store::save(&db, &draft).unwrap();
+        store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(count(&db).unwrap(), 1);
+        assert!(
+            !enqueue(&db, &observed).unwrap(),
+            "repeated conflicting evidence is idempotent"
+        );
+        let next = store::open_receipts(&db).unwrap().unwrap();
+        assert_eq!(next.rows[0].status, crate::import::Status::Duplicate);
+        assert_eq!(next.report.rows[0].amount, -3850);
+        assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+    }
+}

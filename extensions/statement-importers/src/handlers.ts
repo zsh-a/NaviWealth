@@ -1,6 +1,7 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { isCmbStatement, parseCmb } from "./cmb";
 import { parseDelimited } from "./delimited";
+import { parseReceipt } from "./receipt";
 import { compact } from "./scalars";
 
 type Source = NonNullable<NaviExtension.ImportReport["source"]>;
@@ -47,6 +48,10 @@ function applyAlipayHint(row: NaviExtension.ImportRow) {
 // and (when explicitly selected) requested source. Detect actual provenance
 // from the contents regardless of that selection; the host checks any mismatch.
 export function parseStatement(file: NaviExtension.ImportFile): NaviExtension.ImportReport {
+  const receipt = parseReceipt(file.text);
+  if (receipt) {
+    return receipt;
+  }
   const source = detect(file.text);
   let report: Pick<NaviExtension.ImportReport, "rows" | "issues" | "candidate_count">;
   if (source === "cmb-credit") {

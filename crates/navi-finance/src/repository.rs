@@ -73,6 +73,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ),
     ("finance_mapping_rules", "kind, provider, pattern, account"),
     ("finance_import_drafts", "singleton, body"),
+    ("finance_receipt_queue", "ordinal,provider,reference,body"),
     (
         "finance_balance_checks",
         "id, account, day, actual, checked_at",
@@ -779,6 +780,7 @@ pub fn validated_ledger(
     }
     rules(connection)?;
     crate::import::store::validate(connection)?;
+    crate::import::receipts::validate(connection)?;
     let has_catalog: i64 = connection.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='finance_security_bindings'", [], |r| r.get(0))?;
     if has_catalog != 0 {
         crate::catalog::validate(connection).map_err(|_| Error::Invalid("security binding"))?;

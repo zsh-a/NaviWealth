@@ -1,7 +1,8 @@
 //! Content another app shares to NaviWealth through Android's share sheet.
 //! The Kotlin host copies each item into the app-private
 //! `naviwealth-incoming` folder and sends one host event.
-//! Images, with any shared text, start an unsent
+//! An explicitly shared structured payment receipt joins the local pending
+//! receipt queue. Other text and images start an unsent
 //! capture draft: nothing reaches a model until the owner sends it, after the
 //! usual consent. A statement file (CSV, XLSX or CMB text) opens the
 //! deterministic statement review, never replacing one in progress.
@@ -25,11 +26,24 @@ const MAX_TEXT: usize = 4000;
 /// Statement file extensions the import reads.
 const STATEMENTS: [&str; 3] = ["csv", "xlsx", "txt"];
 
+/// A coarse dispatch hint, never evidence of a payment. The bundled
+/// importer validates the entire explicitly shared receipt before review.
+fn receipt_text(text: &str) -> bool {
+    matches!(text.lines().next(), Some("微信支付" | "支付宝"))
+        && text
+            .lines()
+            .skip(1)
+            .any(|line| line.starts_with("实付金额：") || line.starts_with("实付金额:"))
+}
+
 /// What the host copied from one share.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 struct Shared {
     #[serde(default)]
     text: String,
+    /// Local OCR of the one explicitly shared image; never received from a screen observer.
+    #[serde(default)]
+    receipt_text: Option<String>,
     #[serde(default)]
     files: Vec<SharedFile>,
 }
@@ -51,6 +65,8 @@ pub enum Opened {
     Capture(String),
     /// The statement review, with the shared file open in it.
     Statement,
+    /// Validated payment evidence was retained without interrupting a review.
+    ReceiptQueued,
     /// A review was already in progress; it is kept and the file declined
     /// with a notice.
     StatementBusy,
@@ -134,6 +150,7 @@ pub fn listen() {
 }
 
 async fn open(shared: Shared) -> Opened {
+    let receipt_untruncated = shared.text.chars().count() < MAX_TEXT;
     let text: String = shared.text.trim().chars().take(MAX_TEXT).collect();
     let (mut images, mut statements) = (Vec::new(), Vec::new());
     for file in shared.files {
@@ -146,6 +163,28 @@ async fn open(shared: Shared) -> Opened {
     }
     if images.is_empty() && text.is_empty() {
         return open_statement(statements).await;
+    }
+    if images.is_empty()
+        && statements.is_empty()
+        && receipt_untruncated
+        && receipt_text(&text)
+        && statement_import::enqueue_receipt(&text).await.is_ok()
+    {
+        return Opened::ReceiptQueued;
+    }
+    if text.is_empty()
+        && statements.is_empty()
+        && images.len() == 1
+        && inside_folder(&images[0].path)
+        && std::fs::symlink_metadata(&images[0].path)
+            .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_BYTES)
+        && let Some(ocr) = shared.receipt_text.as_deref()
+        && ocr.chars().count() < MAX_TEXT
+        && receipt_text(ocr)
+        && statement_import::enqueue_receipt(ocr).await.is_ok()
+    {
+        drop(take(&images[0].path));
+        return Opened::ReceiptQueued;
     }
     for file in &statements {
         drop(take(&file.path));
@@ -267,5 +306,14 @@ mod tests {
         );
         assert_eq!(kind(&file("cmb.txt", "text/plain")), Kind::Statement);
         assert_eq!(kind(&file("bill.pdf", "application/pdf")), Kind::Other);
+    }
+
+    #[test]
+    fn receipt_dispatch_requires_an_explicit_payment_heading_and_amount_field() {
+        assert!(receipt_text("微信支付\n实付金额：¥38.50"));
+        assert!(receipt_text("支付宝\n实付金额:￥12.00"));
+        assert!(!receipt_text("微信支付 38.50 元"));
+        assert!(!receipt_text("我用支付宝付款\n实付金额：¥38.50"));
+        assert!(!receipt_text("微信支付\n聊天消息：你好"));
     }
 }

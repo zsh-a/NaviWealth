@@ -58,6 +58,36 @@ test("bundled statement handler matches the original native review corpus", asyn
   assert.equal(actual.source, "wechat", "selection must not override detected provenance");
 });
 
+test("explicit shared payment receipt becomes one exact, source-bound expense", async () => {
+  const { module } = await nativeHandler("statement-importers");
+  const text = [
+    "微信支付", "交易类型：商户消费", "交易状态：支付成功",
+    "支付时间：2026-12-08 12:10:03", "实付金额：¥38.50",
+    "交易单号：receipt-001", "交易对方：示例餐厅", "支付方式：零钱",
+  ].join("\n");
+  const parse = (text) => module.parseStatement({ name: "payment-receipt.txt", text });
+  const report = parse(text);
+  assert.equal(report.source, "wechat");
+  assert.equal(report.candidate_count, 1);
+  assert.deepEqual(report.rows, [{
+    line: 1, date: "2026-12-08T12:10:03", kind: "expense", amount_minor: "-3850",
+    currency: "CNY", description: "示例餐厅", payee: "示例餐厅", payment_method: "零钱",
+    provider_type: "商户消费", reference: "receipt-001",
+  }]);
+  const alipay = parse(text.replace("微信支付", "支付宝").replace("交易单号", "交易订单号"));
+  assert.equal(alipay.source, "alipay");
+  for (const bad of [
+    text + "\n实付金额：¥12.00",
+    text + "\n退款金额：¥12.00",
+    text.replace("支付成功", "支付失败"),
+    text.replace("商户消费", "转账"),
+    text.replace("¥38.50", "USD 38.50"),
+    text.replace("¥38.50", "¥38.501"),
+    text.replace("2026-12-08", "2026-02-30"),
+    text.replace("交易单号：receipt-001\n", ""),
+  ]) assert.throws(() => parse(bad));
+});
+
 test("bundled delimited reader preserves civil dates, signed minor units and unresolved rows", async () => {
   const { module } = await nativeHandler("statement-importers");
   const text = [
