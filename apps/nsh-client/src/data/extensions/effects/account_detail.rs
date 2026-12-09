@@ -258,7 +258,16 @@ pub(super) fn action(id: &str, action: &AccountAction) -> Result<(), String> {
         AccountAction::EditAccount {} => task(AccountTask::EditAccount),
         AccountAction::Record {} => {
             active()?;
-            crate::pages::assistant::ask(&format!("{} ", account.name()));
+            let prompt = if account.kind() == navi_finance::account::AccountKind::Liabilities {
+                format!(
+                    "{}{} ",
+                    crate::i18n::catalog::copy("Repay ", "还"),
+                    account.name()
+                )
+            } else {
+                format!("{} ", account.name())
+            };
+            crate::pages::assistant::ask(&prompt);
         }
         AccountAction::OpenTransaction {
             id,

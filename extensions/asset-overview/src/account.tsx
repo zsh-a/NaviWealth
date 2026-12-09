@@ -87,7 +87,11 @@ function AccountActions(props: { data: Detail }) {
           label: account().balance_minor === null ? "设置起始余额" : "核对余额",
           action: "account-check-balance",
         }}
-        secondary={{ icon: "pencil", label: "记一笔", action: "account-record" }}
+        secondary={{
+          icon: "pencil",
+          label: account().kind === "liability" ? "还款" : "记一笔",
+          action: "account-record",
+        }}
       />
     </If>
   );
