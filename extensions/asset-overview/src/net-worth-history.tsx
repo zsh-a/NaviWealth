@@ -255,12 +255,14 @@ function EstimatedGaps(props: {
                   disabled={props.pending}
                 />
               ) : (
-                <Stack gap={4}>
+                <View
+                  style={{ minHeight: 48, paddingVertical: 8, justifyContent: "center", gap: 4 }}
+                >
                   <DesignText variant="body" tone="caution">
                     无法估值
                   </DesignText>
                   <Caption text={`${gap.from}${gap.from === gap.to ? "" : ` — ${gap.to}`}`} />
-                </Stack>
+                </View>
               )}
             </>
           ))}

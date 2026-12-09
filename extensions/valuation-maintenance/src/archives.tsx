@@ -110,11 +110,13 @@ export function VersionsPage(props: {
         {props.data.page.total === 0 ? (
           <Caption text="此分组没有可显示的版本。" />
         ) : (
-          <Stack gap={16}>
+          <Stack gap={0}>
             {props.data.page.items.map((bar, index) => (
-              <Stack gap={12}>
+              <Stack gap={0}>
                 {index > 0 && <Hairline />}
-                <VersionRow bar={bar} group={props.data.group} />
+                <View style={{ paddingVertical: 10 }}>
+                  <VersionRow bar={bar} group={props.data.group} />
+                </View>
               </Stack>
             ))}
           </Stack>

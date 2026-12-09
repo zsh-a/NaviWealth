@@ -85,6 +85,7 @@ function Glance(props: TodayActions) {
               style={{
                 flex: 0.9,
                 minWidth: 0,
+                minHeight: p().touch,
                 paddingLeft: small ? 15 : 0,
                 paddingTop: 0,
                 borderLeftWidth: small ? 0.5 : 0,
@@ -119,7 +120,7 @@ function Glance(props: TodayActions) {
               style={{
                 height: 4,
                 width: `${Math.min(100, (n.kcal / goal) * 100)}%`,
-                backgroundColor: n.kcal > goal ? p().caution : p().accent,
+                backgroundColor: n.kcal > goal ? p().caution : p().ink,
                 borderRadius: 2,
               }}
             />
@@ -139,10 +140,10 @@ function Glance(props: TodayActions) {
               goal === null ? "设置每日热量目标" : `每日目标 ${measure(goal, "kcal")} · 修改`
             }
             onPress={() => props.action("calorie-goal")}
-            style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 5 }}
+            style={{ minHeight: p().touch, flexDirection: "row", alignItems: "center", gap: 5 }}
             activeStyle={{ opacity: 0.65 }}
           >
-            <DesignText variant="subhead" tone="muted">
+            <DesignText variant="caption" tone="muted">
               {goal === null ? "设置每日热量目标" : `每日目标 ${measure(goal, "kcal")}`}
             </DesignText>
             <DesignIcon icon="pencil" size={13} tone="muted" />
@@ -248,7 +249,7 @@ function Body(props: TodayActions) {
                     accessibilityLabel="查看身体指标"
                     onPress={() => props.action("body")}
                     style={{
-                      minHeight: 44,
+                      minHeight: palette()().touch,
                       alignItems: "flex-start",
                       gap: 2,
                       backgroundColor: "transparent",
@@ -338,7 +339,7 @@ export function Page(props: NativePageProps) {
               {civilDate(s.day, locale(), true)}
             </DesignText>
             {s.pending_count > 0 && (
-              <Surface padding={12} gap={2}>
+              <Surface padding={16} gap={4}>
                 <ActionRow
                   label={`${s.pending_count} 条待确认`}
                   subtitle={[s.pending_names.join("、"), "确认后才写入"]
@@ -459,12 +460,15 @@ export function Page(props: NativePageProps) {
               </Section>
             )}
             {!s.account_ready && (
-              <ActionRow
-                label="配置模型账户"
-                subtitle="配置后可使用 AI 识别与解读。"
-                id="setup-model"
-                run={() => action("settings")}
-              />
+              <View style={{ gap: 0 }}>
+                <Hairline />
+                <ActionRow
+                  label="配置模型账户"
+                  subtitle="配置后可使用 AI 识别与解读。"
+                  id="setup-model"
+                  run={() => action("settings")}
+                />
+              </View>
             )}
           </>
         );

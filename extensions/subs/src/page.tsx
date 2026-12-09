@@ -117,7 +117,7 @@ function ChargeRow(props: { item: Subscription; showAccount?: boolean; share?: n
             gap: 3,
           }}
         >
-          <Text style={{ ...textStyle("headline"), fontVariant: ["tabular-nums"], color: p().ink }}>
+          <Text style={{ ...textStyle("callout"), fontVariant: ["tabular-nums"], color: p().ink }}>
             {yuan(props.item.minor)}
           </Text>
           {props.showAccount && (
@@ -126,10 +126,12 @@ function ChargeRow(props: { item: Subscription; showAccount?: boolean; share?: n
         </View>
       </View>
       {props.share !== undefined && (
-        <View style={{ height: 3, borderRadius: 2, overflow: "hidden", backgroundColor: p().well }}>
+        <View
+          style={{ height: 4, borderRadius: 2, overflow: "hidden", backgroundColor: p().track }}
+        >
           <View
             style={{
-              height: 3,
+              height: 4,
               borderRadius: 2,
               backgroundColor: p().accent,
               width: `${props.share * 100}%`,
@@ -147,23 +149,29 @@ function ChargeList(props: {
   total?: number;
 }) {
   return (
-    <View style={{ gap: 8 }}>
+    <View style={{ gap: 0 }}>
       {props.items.slice(0, 24).map((item, index) => (
-        <>
+        <View style={{ gap: 0 }}>
           {index > 0 && <Hairline />}
-          <ChargeRow
-            item={item}
-            showAccount={props.showAccount}
-            share={props.total ? item.minor / props.total : undefined}
-          />
-        </>
+          <View style={{ paddingVertical: 4 }}>
+            <ChargeRow
+              item={item}
+              showAccount={props.showAccount}
+              share={props.total ? item.minor / props.total : undefined}
+            />
+          </View>
+        </View>
       ))}
-      {props.items.length > 24 && <Note>{`显示前 24 项，共 ${props.items.length} 项`}</Note>}
+      {props.items.length > 24 && (
+        <View style={{ paddingTop: 8 }}>
+          <Note>{`显示前 24 项，共 ${props.items.length} 项`}</Note>
+        </View>
+      )}
     </View>
   );
 }
 
-function LeadControl(props: NativePageProps & { data: NativeData }) {
+function LeadControl(props: NativePageProps & { data: NativeData; hideTitle?: boolean }) {
   const pending = signal(false);
   const error = signal<string | null>(null);
   const choice = () => leadChoice(props.data.storage);
@@ -182,7 +190,7 @@ function LeadControl(props: NativePageProps & { data: NativeData }) {
 
   return (
     <View testID="extension-control-leadDays" style={{ gap: 6 }}>
-      <DesignText variant="headline">提前提醒</DesignText>
+      {!props.hideTitle && <DesignText variant="headline">提前提醒</DesignText>}
       {choice() === null && <Note error>保存的提前提醒设置无效，请重新选择。</Note>}
       <Tabs
         label="提前提醒"
@@ -284,7 +292,7 @@ function AccountCard(props: { extension: string; data: NativeData }) {
 function SettingsCard(props: NativePageProps & { data: NativeData }) {
   return (
     <Section title="订阅设置">
-      <LeadControl {...props} />
+      <LeadControl {...props} hideTitle />
     </Section>
   );
 }
@@ -306,6 +314,7 @@ function SubscriptionDetails(props: { data: NativeData }) {
         caption={`${items.length} 个订阅 · 按实际扣款识别`}
         scale="lead"
       />
+      <Hairline />
       <View style={{ gap: 8 }}>
         <DesignText variant="headline">订阅明细</DesignText>
         <Note>按金额排序 · 色条表示月度金额占比</Note>

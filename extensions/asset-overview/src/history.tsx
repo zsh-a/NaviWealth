@@ -103,12 +103,13 @@ export function Comparison(props: PeriodComparison) {
       onPress={() => action("tool-asset-history", { tool: "asset-history" })}
       style={{
         width: "100%",
-        paddingVertical: 2,
+        minHeight: 48,
+        paddingVertical: 6,
         backgroundColor: "transparent",
         flexDirection: "row",
         flexWrap: "wrap",
         justifyContent: "space-between",
-        alignItems: "baseline",
+        alignItems: "center",
         gap: 6,
       }}
     >

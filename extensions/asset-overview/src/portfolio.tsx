@@ -88,13 +88,20 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
           text={`缺少 ${data().missing_currencies.join("、")} 汇率，以上仅为可折算部分。明细保留原币金额。`}
         />
       )}
-      {data().missing_currencies.map((currency) => (
-        <ActionRow
-          label={`查看 ${currency} 汇率`}
-          action={`missing-rate-${currency.toLowerCase()}`}
-          payload={{ currency }}
-        />
-      ))}
+      {data().missing_currencies.length > 0 && (
+        <Stack gap={0}>
+          {data().missing_currencies.map((currency, i) => (
+            <Stack gap={0}>
+              {i > 0 && <Hairline />}
+              <ActionRow
+                label={`查看 ${currency} 汇率`}
+                action={`missing-rate-${currency.toLowerCase()}`}
+                payload={{ currency }}
+              />
+            </Stack>
+          ))}
+        </Stack>
+      )}
       <If when={props.canHistory && known()}>
         <HistoryOverview
           period={props.period()}
@@ -426,16 +433,18 @@ export function PortfolioPage(
             <Caption text="暂无账户。" />
           ) : (
             <>
-              {accounts().items.map((row, i) => (
-                <Stack gap={0}>
-                  {i > 0 && (
-                    <View style={{ marginLeft: 42 }}>
-                      <Hairline />
-                    </View>
-                  )}
-                  <AccountRow row={row} index={i} />
-                </Stack>
-              ))}
+              <Stack gap={0}>
+                {accounts().items.map((row, i) => (
+                  <Stack gap={0}>
+                    {i > 0 && (
+                      <View style={{ marginLeft: 42 }}>
+                        <Hairline />
+                      </View>
+                    )}
+                    <AccountRow row={row} index={i} />
+                  </Stack>
+                ))}
+              </Stack>
               <Pager
                 page={accounts()}
                 kind="accounts"
@@ -455,16 +464,18 @@ export function PortfolioPage(
               {(holdings().total > 1 || data().unrealized.unavailable_count > 0) && (
                 <Unrealized data={data()} />
               )}
-              {holdings().items.map((row, i) => (
-                <Stack gap={0}>
-                  {i > 0 && (
-                    <View style={{ marginLeft: 42 }}>
-                      <Hairline />
-                    </View>
-                  )}
-                  <HoldingRow row={row} index={i} />
-                </Stack>
-              ))}
+              <Stack gap={0}>
+                {holdings().items.map((row, i) => (
+                  <Stack gap={0}>
+                    {i > 0 && (
+                      <View style={{ marginLeft: 42 }}>
+                        <Hairline />
+                      </View>
+                    )}
+                    <HoldingRow row={row} index={i} />
+                  </Stack>
+                ))}
+              </Stack>
               <Pager
                 page={holdings()}
                 kind="holdings"
@@ -481,16 +492,18 @@ export function PortfolioPage(
             <Caption text="暂无负债。" />
           ) : (
             <>
-              {debts().items.map((row, i) => (
-                <Stack gap={0}>
-                  {i > 0 && (
-                    <View style={{ marginLeft: 42 }}>
-                      <Hairline />
-                    </View>
-                  )}
-                  <AccountRow row={row} index={i} />
-                </Stack>
-              ))}
+              <Stack gap={0}>
+                {debts().items.map((row, i) => (
+                  <Stack gap={0}>
+                    {i > 0 && (
+                      <View style={{ marginLeft: 42 }}>
+                        <Hairline />
+                      </View>
+                    )}
+                    <AccountRow row={row} index={i} />
+                  </Stack>
+                ))}
+              </Stack>
               <Pager
                 page={debts()}
                 kind="debts"
@@ -502,17 +515,28 @@ export function PortfolioPage(
         </Stack>
       </Stack>
       <Section title="资产工具">
-        <Hairline />
-        {data().archived_account_count > 0 && (
-          <ToolButton
-            tool="archived-accounts"
-            label={`已归档账户（${data().archived_account_count}）`}
-          />
-        )}
-        {data().closed_holding_count > 0 && (
-          <ToolButton tool="closed-holdings" label={`清仓记录（${data().closed_holding_count}）`} />
-        )}
-        <ToolButton tool="prices-and-rates" label="价格与汇率" />
+        <Stack gap={0}>
+          <Hairline />
+          {data().archived_account_count > 0 && (
+            <>
+              <ToolButton
+                tool="archived-accounts"
+                label={`已归档账户（${data().archived_account_count}）`}
+              />
+              <Hairline />
+            </>
+          )}
+          {data().closed_holding_count > 0 && (
+            <>
+              <ToolButton
+                tool="closed-holdings"
+                label={`清仓记录（${data().closed_holding_count}）`}
+              />
+              <Hairline />
+            </>
+          )}
+          <ToolButton tool="prices-and-rates" label="价格与汇率" />
+        </Stack>
       </Section>
     </Stack>
   );

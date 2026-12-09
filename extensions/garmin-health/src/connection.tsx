@@ -1,6 +1,6 @@
 import type { NativePageProps, QueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ActionRow, DesignText, Note, ResourceState, Row } from "naviwealth-sdk/ui";
+import { Action, DesignText, Note, ResourceState, Row } from "naviwealth-sdk/ui";
 import { signal, View } from "nsh";
 import type { Range } from "./observations";
 import { failureLabel, rangeCovered, readState } from "./protocol";
@@ -151,11 +151,15 @@ export function Connection(props: {
           </View>
         </If>
         <If when={props.backfill && managed() && status()?.connected && !syncing() && !rejected()}>
-          <ActionRow
-            label={expanded() ? "收起历史补全" : "补全历史数据"}
-            id="garmin-backfill"
-            run={() => expanded.set(!expanded())}
-          />
+          <View style={{ alignItems: "flex-start" }}>
+            <Action
+              label={expanded() ? "收起历史补全" : "补全历史数据"}
+              variant="quiet"
+              size="compact"
+              id="garmin-backfill"
+              run={() => expanded.set(!expanded())}
+            />
+          </View>
           <If when={expanded()}>
             <Note>分批同步更早日期，已保存的观测不会被清除。</Note>
             <Row>

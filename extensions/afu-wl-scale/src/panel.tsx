@@ -148,12 +148,12 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
   }
 
   return (
-    <View testID="scale-panel" style={{ gap: 18 }}>
+    <View testID="scale-panel" style={{ gap: 20 }}>
       <Text style={{ ...typography("title"), color: palette().ink }}>
         {preview() ? labels.results : labels.title}
       </Text>
       <View>
-        <View style={{ gap: 22, paddingBottom: 8 }}>
+        <View style={{ gap: 20, paddingBottom: 8 }}>
           <If
             when={
               profileReady() &&
@@ -178,15 +178,14 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                                   state() === "measuring" ||
                                   state() === "scanning")
                               ? palette().action
-                              : palette().line,
+                              : palette().track,
                         transitionProperty: "background-color",
                         transitionDuration: reduceMotion() ? 0 : 180,
                       }}
                     />
                     <Text
                       style={{
-                        fontSize: 12,
-                        lineHeight: 16,
+                        ...typography("caption"),
                         fontWeight: stage() >= index() ? 600 : 500,
                         color: stage() > index() ? palette().ink : palette().muted,
                       }}
@@ -297,7 +296,10 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                             marginTop: 3,
                             borderRadius: 9,
                             borderWidth: 1,
-                            borderColor: palette().muted,
+                            borderColor:
+                              currentAlgorithm()?.id === option().id
+                                ? palette().accent
+                                : palette().muted,
                             alignItems: "center",
                             justifyContent: "center",
                           }}
@@ -308,7 +310,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                                 width: 8,
                                 height: 8,
                                 borderRadius: 4,
-                                backgroundColor: palette().ink,
+                                backgroundColor: palette().accent,
                               }}
                             />
                           </If>
@@ -323,7 +325,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                             {option().name}
                           </Text>
                           <If when={option().experimental}>
-                            <Text style={{ ...noteStyle(), fontSize: 12.5 }}>
+                            <Text style={{ ...typography("caption"), color: palette().muted }}>
                               {labels.experimental}
                             </Text>
                           </If>
@@ -354,7 +356,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
             }
           >
             <View style={{ gap: 8 }}>
-              <Text style={{ fontSize: 24, lineHeight: 32, fontWeight: 600, color: palette().ink }}>
+              <Text style={{ ...typography("largeTitle"), color: palette().ink }}>
                 {labels.ready}
               </Text>
               <Text style={noteStyle()}>{labels.readyHint}</Text>
@@ -365,8 +367,8 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
               style={{
                 paddingVertical: 16,
                 gap: 6,
-                borderTopWidth: 1,
-                borderBottomWidth: 1,
+                borderTopWidth: 0.5,
+                borderBottomWidth: 0.5,
                 borderColor: palette().line,
               }}
             >
@@ -407,7 +409,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                   }}
                 />
                 <Text
-                  style={{ fontSize: 24, lineHeight: 32, fontWeight: 600, color: palette().ink }}
+                  style={{ ...typography("largeTitle"), color: palette().ink }}
                   android={{ accessibilityLiveRegion: "polite" }}
                 >
                   {progress()}
@@ -424,15 +426,22 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
               <Text
                 accessibilityLabel={`${labels.liveWeight} ${((liveReading()?.weight_grams ?? 0) / 1000).toFixed(2)} kg`}
                 style={{
-                  fontSize: 56,
-                  lineHeight: 66,
-                  fontWeight: 600,
+                  ...typography("display"),
                   fontVariant: ["tabular-nums"],
                   color: palette().ink,
                 }}
               >
                 {((liveReading()?.weight_grams ?? 0) / 1000).toFixed(2)}
-                <Text style={{ fontSize: 20, fontWeight: 400, color: palette().muted }}> kg</Text>
+                <Text
+                  style={{
+                    fontSize: typography("caption").fontSize,
+                    fontWeight: typography("caption").fontWeight,
+                    lineHeight: typography("display").lineHeight,
+                    color: palette().muted,
+                  }}
+                >
+                  {" kg"}
+                </Text>
               </Text>
               <Text style={noteStyle()}>{labels.liveHint}</Text>
             </View>
@@ -447,7 +456,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                   style={{
                     minHeight: 80,
                     paddingVertical: 16,
-                    borderBottomWidth: 1,
+                    borderBottomWidth: 0.5,
                     borderColor: palette().line,
                     gap: 6,
                   }}
@@ -485,7 +494,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
               gap: 6,
               borderTopWidth: 0.5,
               borderColor: palette().line,
-              paddingTop: 14,
+              paddingTop: 16,
             }}
           >
             <Action
@@ -512,8 +521,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
             <If when={!preview() && state() !== "saved" && !useRemembered()}>
               <Text
                 style={{
-                  fontSize: 12.5,
-                  lineHeight: 19,
+                  ...typography("caption"),
                   textAlign: "center",
                   color: palette().muted,
                   paddingTop: 8,

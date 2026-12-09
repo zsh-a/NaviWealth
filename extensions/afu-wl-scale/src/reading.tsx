@@ -59,7 +59,7 @@ export function ScaleReading(props: {
         <Text
           style={{
             ...noteStyle(),
-            minHeight: !stacked() && windowSize().width < 360 ? 38 : undefined,
+            minHeight: !stacked() && windowSize().width < 360 ? 36 * fontScale() : undefined,
           }}
         >
           {metric.label}
@@ -67,16 +67,20 @@ export function ScaleReading(props: {
         <Text
           accessibilityLabel={`${metric.label} ${metric.value}${metric.unit ?? ""}`}
           style={{
-            fontSize: 24,
-            lineHeight: 30,
-            fontWeight: 400,
-            letterSpacing: -0.3,
+            ...typography("figure"),
             fontVariant: ["tabular-nums"],
             color: palette().ink,
           }}
         >
           {metric.value}
-          <Text style={{ fontSize: 14, fontWeight: 400, color: palette().muted }}>
+          <Text
+            style={{
+              fontSize: typography("caption").fontSize,
+              fontWeight: typography("caption").fontWeight,
+              lineHeight: typography("figure").lineHeight,
+              color: palette().muted,
+            }}
+          >
             {metric.unit ? ` ${metric.unit}` : ""}
           </Text>
         </Text>
@@ -174,7 +178,16 @@ export function ScaleReading(props: {
         >
           {kg().split(".")[0]}
           <Text style={{ color: palette().muted }}>.{kg().split(".")[1]}</Text>
-          <Text style={{ fontSize: 15, fontWeight: 400, color: palette().muted }}> kg</Text>
+          <Text
+            style={{
+              fontSize: typography("caption").fontSize,
+              fontWeight: typography("caption").fontWeight,
+              lineHeight: fontScale() > 1.4 ? 36 : windowSize().width < 360 ? 42 : 52,
+              color: palette().muted,
+            }}
+          >
+            {" kg"}
+          </Text>
         </Text>
       </View>
       <If when={reading().measurement.metrics}>

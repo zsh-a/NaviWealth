@@ -8,11 +8,11 @@ import {
   QueryView,
   useCommand,
 } from "naviwealth-sdk/assets/page-tools";
-import { Stack } from "naviwealth-sdk/assets/ui";
+import { Caption, Stack } from "naviwealth-sdk/assets/ui";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
-import { batch, effect, signal, Text, untracked } from "nsh";
+import { batch, effect, signal, untracked } from "nsh";
 import { ChangesPage, ClosesPage, VersionsPage } from "./archives";
 import {
   Entry,
@@ -272,7 +272,7 @@ function Maintenance(props: AssetPageProps) {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <Stack gap={18}>
+    <Stack gap={20}>
       <Sections security={security} section={section()} />
       <If when={section() === "rates"}>
         <QueryView
@@ -327,13 +327,13 @@ export function Page(props: AssetPageProps): JSX.Element {
     );
   }
   if (props.scope.type !== "feature") {
-    return <Text>此估值维护页面不可用。</Text>;
+    return <Caption text="此估值维护页面不可用。" />;
   }
   return props.scope.route === "historical-rate" ? (
     <Historical scope={props.scope} active={props.active} contributions={props.contributions} />
   ) : props.scope.route === "valuation" ? (
     <Maintenance scope={props.scope} active={props.active} contributions={props.contributions} />
   ) : (
-    <Text>此估值维护页面不可用。</Text>
+    <Caption text="此估值维护页面不可用。" />
   );
 }

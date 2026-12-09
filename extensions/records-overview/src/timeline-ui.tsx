@@ -75,48 +75,48 @@ export function Drafts(props: {
           return null;
         }
         return (
-          <View style={{ marginHorizontal: -4 }}>
-            <Surface padding={14} gap={6} radius={24}>
+          <Surface padding={16} gap={8} radius={18}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}
-              >
-                <View
-                  style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }}
-                />
-                <View style={{ flexGrow: 1 }}>
-                  <DesignText variant="headline">共 {page.total} 条待审核草稿</DesignText>
-                </View>
+                style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }}
+              />
+              <View style={{ flexGrow: 1 }}>
+                <DesignText variant="headline">共 {page.total} 条待审核草稿</DesignText>
               </View>
+            </View>
+            <View style={{ gap: 0 }}>
               {page.items.map((r, i) => (
-                <>
+                <View style={{ gap: 0 }}>
                   {i > 0 && <View style={{ height: 0.5, backgroundColor: p().line }} />}
                   <DraftRow
                     row={r}
                     index={i}
                     run={(action) => props.run({ type: "record-action", record: r.record, action })}
                   />
-                </>
+                </View>
               ))}
-              {(page.offset > 0 || page.offset + page.items.length < page.total) && (
-                <Row>
-                  {page.offset > 0 && (
-                    <Action
-                      label="上一页草稿"
-                      id="drafts-prev"
-                      run={() => props.offset(Math.max(0, page.offset - page.limit))}
-                    />
-                  )}
-                  {page.offset + page.items.length < page.total && (
-                    <Action
-                      label="下一页草稿"
-                      id="drafts-next"
-                      run={() => props.offset(page.offset + page.limit)}
-                    />
-                  )}
-                </Row>
-              )}
-            </Surface>
-          </View>
+            </View>
+            {(page.offset > 0 || page.offset + page.items.length < page.total) && (
+              <Row>
+                {page.offset > 0 && (
+                  <Action
+                    label="上一页草稿"
+                    size="compact"
+                    id="drafts-prev"
+                    run={() => props.offset(Math.max(0, page.offset - page.limit))}
+                  />
+                )}
+                {page.offset + page.items.length < page.total && (
+                  <Action
+                    label="下一页草稿"
+                    size="compact"
+                    id="drafts-next"
+                    run={() => props.offset(page.offset + page.limit)}
+                  />
+                )}
+              </Row>
+            )}
+          </Surface>
         );
       }}
     </>
@@ -136,6 +136,7 @@ export function DateBand(props: {
       props.day.weight_kg !== null ? `体重 ${props.day.weight_kg} kg` : null,
       props.day.garmin ? "有 Garmin 记录" : null,
     ].filter((value): value is string => value !== null);
+  const p = palette();
   return (
     <View
       testID={`extension-timeline-day-${props.day.day}`}
@@ -143,13 +144,13 @@ export function DateBand(props: {
         position: "sticky",
         top: 0,
         zIndex: 1,
-        marginHorizontal: -20,
+        marginHorizontal: -p().gutter,
       }}
     >
       <Surface kind="date" padding={0} radius={0} gap={0}>
         <View
           style={{
-            paddingHorizontal: 20,
+            paddingHorizontal: p().gutter,
             paddingVertical: 8,
             gap: 4,
           }}

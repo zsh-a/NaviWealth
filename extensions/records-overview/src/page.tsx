@@ -202,6 +202,7 @@ function Timeline(props: {
             <Action
               label="‹"
               accessibilityLabel="上一记录日"
+              size="compact"
               disabled={!query.data()?.index?.previous}
               id="focus-prev"
               run={() => {
@@ -211,10 +212,16 @@ function Timeline(props: {
                 }
               }}
             />
-            <Action label="全部日期" id="all-days" run={() => utility({ type: "all-days" })} />
+            <Action
+              label="全部日期"
+              size="compact"
+              id="all-days"
+              run={() => utility({ type: "all-days" })}
+            />
             <Action
               label="›"
               accessibilityLabel="下一记录日"
+              size="compact"
               disabled={!query.data()?.index?.next}
               id="focus-next"
               run={() => {
@@ -323,6 +330,7 @@ function Timeline(props: {
                 <Action
                   label="回到今天"
                   id="range-today"
+                  size="compact"
                   run={() => {
                     end.set(undefined);
                     offset.set(0);
@@ -338,10 +346,11 @@ function Timeline(props: {
             maxLength={120}
             onChange={(event) => changeSearch(event.value)}
             style={{
-              minHeight: 44,
-              padding: 10,
+              minHeight: p().touch,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
               borderRadius: 12,
-              borderWidth: 1,
+              borderWidth: 0.5,
               borderColor: p().line,
               color: p().ink,
             }}
@@ -371,7 +380,7 @@ function Timeline(props: {
               drafts.data()?.page.total !== 0 &&
               kind() === "all" &&
               !search().trim() ? null : (
-                <Surface padding={16} gap={12} radius={24}>
+                <Surface padding={16} gap={12} radius={18}>
                   <DesignText variant="title">还没有记录</DesignText>
                   <Note>
                     {focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}
@@ -486,7 +495,7 @@ export function Page(props: NativePageProps) {
   return (
     <View
       testID={`native-records-${props.scope.type === "feature" ? props.scope.route : "overview"}`}
-      style={{ gap: 12 }}
+      style={{ gap: 16 }}
     >
       {error() && <Note error>{error()}</Note>}
       <Timeline scope={props.scope} active={active} run={run} />

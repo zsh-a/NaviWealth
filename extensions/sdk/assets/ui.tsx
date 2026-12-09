@@ -87,7 +87,7 @@ export function Stack(props: Children & { testID?: string; gap?: number }) {
 export { Row, Section };
 export function Glass(props: Children & { padding?: number; gap?: number; radius?: number }) {
   return (
-    <Surface padding={props.padding ?? 18} gap={props.gap ?? 12} radius={props.radius}>
+    <Surface padding={props.padding ?? 16} gap={props.gap ?? 12} radius={props.radius}>
       {props.children}
     </Surface>
   );
@@ -466,7 +466,7 @@ export function Ribbon(props: { items: RibbonItem[] }) {
   );
   return (
     <Stack gap={2}>
-      <View style={{ flexDirection: "row", alignItems: "center", height: 38, gap: 3 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", height: p().touch, gap: 3 }}>
         {props.items.map((item, i) => {
           const band = () => (
             <View
@@ -484,7 +484,7 @@ export function Ribbon(props: { items: RibbonItem[] }) {
             flexBasis: 0,
             minWidth: 0,
             justifyContent: "center" as const,
-            height: 38,
+            height: p().touch,
           };
           return item.action ? (
             <Button
@@ -511,11 +511,12 @@ export function Ribbon(props: { items: RibbonItem[] }) {
               activeStyle={{ opacity: 0.72 }}
               style={{
                 width: fontScale() > 1.2 ? "100%" : "48%",
-                minHeight: 44,
+                minHeight: p().touch,
                 paddingVertical: 4,
                 paddingHorizontal: 3,
                 backgroundColor: item.selected ? p().accentSoft : "transparent",
                 borderRadius: 10,
+                justifyContent: "center",
               }}
             >
               {entry(item, i)}
@@ -564,7 +565,7 @@ export function SelectableTile(props: {
         paddingVertical: 12,
         paddingHorizontal: 14,
         borderRadius: 14,
-        borderWidth: props.selected ? 1.25 : 0.75,
+        borderWidth: props.selected ? 1 : 0.5,
         borderColor: props.selected ? p().accent : p().line,
         backgroundColor: props.selected ? p().accentSoft : p().surface,
         gap: 6,
@@ -594,7 +595,7 @@ export function SelectableTile(props: {
       </View>
       <Text
         style={{
-          ...textStyle("title"),
+          ...textStyle("figure"),
           fontVariant: ["tabular-nums"],
           color: p().ink,
         }}

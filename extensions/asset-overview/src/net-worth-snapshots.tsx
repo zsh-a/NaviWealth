@@ -277,11 +277,13 @@ function SnapshotHoldings(props: {
         {page.total === 0 ? (
           <Caption text="本次未留存持仓。" />
         ) : (
-          <Stack gap={10}>
+          <Stack gap={0}>
             {page.items.map((row, index) => (
-              <Stack gap={8}>
+              <Stack gap={0}>
                 {index > 0 && <Hairline />}
-                <SnapshotHoldingRow row={row} />
+                <View style={{ paddingVertical: 8 }}>
+                  <SnapshotHoldingRow row={row} />
+                </View>
               </Stack>
             ))}
           </Stack>

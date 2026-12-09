@@ -250,7 +250,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
     metric("resting_burned_kcal"),
   ];
   return (
-    <View testID="native-garmin-day" style={{ gap: 18 }}>
+    <View testID="native-garmin-day" style={{ gap: 20 }}>
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
         <Action
           id="garmin-day-prev"
@@ -326,6 +326,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
           </DesignText>
         </If>
         <ResourceState resource={resource} />
+        <Hairline />
         <Section title="同步">
           <Connection
             owner={props}
@@ -400,7 +401,7 @@ function Dashboard(props: NativePageProps) {
     expanded.set(false);
   }
   return (
-    <View testID="native-garmin-dashboard" style={{ gap: 18 }}>
+    <View testID="native-garmin-dashboard" style={{ gap: 20 }}>
       <If when={canRead(props)} else={<PermissionNotice />}>
         <Section>
           <Tabs options={PERIODS} label="日期范围" selected={period()} onChange={changePeriod} />
@@ -425,6 +426,7 @@ function Dashboard(props: NativePageProps) {
               run={() => changeWindow(offset() - Number(period()))}
             />
           </View>
+          <Hairline />
           <Tabs
             options={TREND_OPTIONS}
             label="健康指标"
@@ -434,7 +436,7 @@ function Dashboard(props: NativePageProps) {
               selected.set(null);
             }}
           />
-          <View style={{ minHeight: 64 }}>
+          <View style={{ minHeight: 64 * fontScale() }}>
             <Measure
               spec={spec()}
               label={`平均${spec().label}`}
@@ -452,6 +454,7 @@ function Dashboard(props: NativePageProps) {
             selectionKey={selectionKey()}
             onSelectionChange={(day) => selected.set(day)}
           />
+          <Hairline />
           <ActionRow
             label="查看选中日期"
             subtitle={selectedDay()}

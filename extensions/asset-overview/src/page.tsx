@@ -15,7 +15,7 @@ import { type NativePageProps, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Screen } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { batch, computed, effect, signal, Text, untracked } from "nsh";
+import { batch, computed, effect, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
 import { ArchivePage } from "./archive";
@@ -499,6 +499,6 @@ export function Page(props: NativePageProps): JSX.Element {
     case "closed-holdings":
       return <Archive scope={props.scope} active={props.active} kind="closed-holdings" />;
     default:
-      return <Text>此资产页面不可用。</Text>;
+      return <Caption text="此资产页面不可用。" />;
   }
 }
