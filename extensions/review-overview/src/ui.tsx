@@ -4,6 +4,7 @@ import {
   ActionRow,
   Action as DesignAction,
   DesignText,
+  Hairline,
   Metric,
   palette,
   QueryContent,
@@ -25,12 +26,22 @@ export function colors() {
     accent: p.accent,
     soft: p.accentSoft,
     line: p.line,
+    track: p.track,
   };
 }
 
 export function Stack(props: { children?: JSX.Element; gap?: number; testID?: string }) {
   return (
-    <View testID={props.testID} style={{ gap: props.gap ?? 12 }}>
+    <View testID={props.testID} style={{ gap: props.gap ?? 10 }}>
+      {props.children}
+    </View>
+  );
+}
+
+/** Page-level vertical rhythm: generous separation between distinct chapters. */
+export function PageStack(props: { children?: JSX.Element; testID?: string }) {
+  return (
+    <View testID={props.testID} style={{ gap: 20 }}>
       {props.children}
     </View>
   );
@@ -44,8 +55,46 @@ export function Label(props: { children?: JSX.Element; muted?: boolean; small?: 
   );
 }
 
+/** Quiet supporting copy: methodology notes, footnotes and secondary metadata. */
+export function Footnote(props: { children?: JSX.Element; testID?: string }) {
+  return (
+    <DesignText variant="caption" tone="muted" testID={props.testID}>
+      {props.children}
+    </DesignText>
+  );
+}
+
 export function Heading(props: { children?: JSX.Element }) {
   return <DesignText variant="headline">{props.children}</DesignText>;
+}
+
+/** Context header for pushed detail routes without a period switcher. */
+export function ContextHeader(props: {
+  title: string;
+  meta?: string;
+  note?: string;
+  trailing?: JSX.Element;
+}) {
+  return (
+    <View style={{ gap: 4 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <DesignText variant="title">{props.title}</DesignText>
+        </View>
+        {props.trailing}
+      </View>
+      {props.meta && <Footnote>{props.meta}</Footnote>}
+      {props.note && <Footnote>{props.note}</Footnote>}
+    </View>
+  );
 }
 
 /** Reading chapters are continuous sections, rather than repeated cards.
@@ -55,6 +104,7 @@ export function Panel(props: {
   trailing?: JSX.Element;
   children?: JSX.Element;
   glass?: boolean;
+  first?: boolean;
 }) {
   const content = () => (
     <>
@@ -79,11 +129,18 @@ export function Panel(props: {
     </>
   );
   return props.glass ? (
-    <Surface kind="content" padding={16} gap={10} radius={24}>
+    <Surface kind="content" padding={16} gap={10} radius={18}>
       {content()}
     </Surface>
   ) : (
-    <View style={{ gap: 8, paddingTop: 12, borderTopWidth: 0.5, borderColor: colors().line }}>
+    <View
+      style={{
+        gap: 10,
+        paddingTop: props.first ? 0 : 16,
+        borderTopWidth: props.first ? 0 : 0.5,
+        borderColor: colors().line,
+      }}
+    >
       {content()}
     </View>
   );
@@ -94,13 +151,16 @@ export function Figure(props: {
   value: string;
   caption?: string;
   large?: boolean;
+  scale?: "lead" | "tile";
+  tone?: Tone;
 }) {
   return (
     <Metric
       label={props.label}
       value={props.value}
       caption={props.caption}
-      scale={props.large ? "lead" : "tile"}
+      scale={props.scale ?? (props.large === false ? "tile" : "lead")}
+      tone={props.tone}
     />
   );
 }
@@ -181,25 +241,32 @@ export function Row(props: {
   );
 }
 
-export function Rows(props: {
-  items: {
-    title: string;
-    sub?: string;
-    value: string;
-    valueTone?: Tone;
-    id?: string;
-    onPress?: () => void;
-  }[];
-}) {
+export type RowItem = {
+  title: string;
+  sub?: string;
+  value?: string;
+  valueTone?: Tone;
+  accessibilityLabel?: string;
+  id?: string;
+  onPress?: () => void;
+};
+
+export function Rows(props: { items: RowItem[]; topHairline?: boolean }) {
   return (
-    <View>
+    <View style={{ gap: 0 }}>
       {props.items.map((item, index) => (
-        <View style={{ borderTopWidth: index === 0 ? 0 : 0.5, borderColor: colors().line }}>
+        <View
+          style={{
+            borderTopWidth: index === 0 && !props.topHairline ? 0 : 0.5,
+            borderColor: colors().line,
+          }}
+        >
           <Row
             title={item.title}
             subtitle={item.sub}
             value={item.value}
             valueTone={item.valueTone}
+            accessibilityLabel={item.accessibilityLabel}
             id={item.id}
             onPress={item.onPress}
           />
@@ -207,6 +274,71 @@ export function Rows(props: {
       ))}
     </View>
   );
+}
+
+/** Related drill-down actions at the foot of a chapter, separated by one hairline. */
+export function ActionGroup(props: { items: RowItem[] }) {
+  return props.items.length ? <Rows items={props.items} topHairline /> : null;
+}
+
+/** In-page selection row without a drill-down chevron. */
+export function SelectRow(props: {
+  title: string;
+  subtitle?: string;
+  value?: string;
+  selected: boolean;
+  id?: string;
+  onPress: () => void;
+}) {
+  const p = palette();
+  return (
+    <Button
+      testID={props.id ? `extension-action-${props.id}` : undefined}
+      accessibilityLabel={`${props.selected ? "已选 · " : ""}${props.title}`}
+      accessibilityState={{ selected: props.selected }}
+      onPress={props.onPress}
+      activeStyle={{ opacity: 0.68 }}
+      style={{
+        minHeight: 48,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingVertical: 8,
+        backgroundColor: "transparent",
+      }}
+    >
+      <View
+        style={{
+          width: 6,
+          height: 6,
+          borderRadius: 3,
+          backgroundColor: props.selected ? p().accent : "transparent",
+        }}
+      />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <DesignText
+          variant={props.selected ? "callout" : "body"}
+          tone={props.selected ? "accent" : "ink"}
+        >
+          {props.title}
+        </DesignText>
+        {props.subtitle && (
+          <DesignText variant="caption" tone="muted">
+            {props.subtitle}
+          </DesignText>
+        )}
+      </View>
+      {props.value && (
+        <DesignText variant="callout" tone={props.selected ? "accent" : "ink"}>
+          {props.value}
+        </DesignText>
+      )}
+    </Button>
+  );
+}
+
+export function SectionDivider() {
+  return <Hairline />;
 }
 
 export function Segments<T extends string>(props: {
@@ -586,15 +718,15 @@ export function Bars(props: {
         <Stack gap={4}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
             <View style={{ flex: 1 }}>
-              <Label small>{item.label}</Label>
+              <Footnote>{item.label}</Footnote>
             </View>
-            <Label small>{item.display}</Label>
+            <Footnote>{item.display}</Footnote>
           </View>
-          <View style={{ height: 6, borderRadius: 3, backgroundColor: colors().line }}>
+          <View style={{ height: 4, borderRadius: 2, backgroundColor: colors().track }}>
             <View
               style={{
-                height: 6,
-                borderRadius: 3,
+                height: 4,
+                borderRadius: 2,
                 width: `${Math.min(100, (Math.abs(item.value) / item.max) * 100)}%`,
                 backgroundColor: colors().accent,
               }}

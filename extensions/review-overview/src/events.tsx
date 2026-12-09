@@ -1,13 +1,29 @@
 import { shiftDay } from "naviwealth-sdk/dates";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { batch, computed, effect, signal } from "nsh";
+import { batch, computed, effect, signal, View } from "nsh";
 import { eventAmount, eventRef, originalValue, sameEvent, sleepMinutes } from "./event-format";
 import { chartMinor, short, span } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { type Feature, periodLabel, type Selection } from "./selection";
-import { Figure, Heatmap, Label, Pager, Panel, Resource, Row, Rows, Stack, Trend } from "./ui";
+import {
+  ActionGroup,
+  ContextHeader,
+  colors,
+  Figure,
+  Footnote,
+  Heatmap,
+  Label,
+  Pager,
+  PageStack,
+  Panel,
+  Resource,
+  Rows,
+  SelectRow,
+  Stack,
+  Trend,
+} from "./ui";
 
 type Detail = NaviExtension.ReviewEventDetail;
 type RecordDetail = Extract<Detail["detail"], { type: "records" }>;
@@ -37,7 +53,7 @@ function EventSeries(props: {
     openPage(props.run, "event-records", summary().selection, { ...identity(), day });
   return (
     <Panel title={item().name}>
-      <Label small muted>
+      <Footnote>
         {[
           item().owner_name,
           props.row.archived ? "已归档 · 可查看历史记录" : props.row.pinned ? "已固定" : "",
@@ -45,9 +61,11 @@ function EventSeries(props: {
         ]
           .filter(Boolean)
           .join(" · ")}
-      </Label>
-      <Figure value={eventAmount(item().current, item().unit)} caption="本期" />
-      <Label>前期 {eventAmount(item().previous, item().unit)}</Label>
+      </Footnote>
+      <Figure
+        value={eventAmount(item().current, item().unit)}
+        caption={`本期 · 前期 ${eventAmount(item().previous, item().unit)}`}
+      />
       <If when={!monthly()}>
         <Trend
           label="每日事件计数"
@@ -70,31 +88,36 @@ function EventSeries(props: {
           onDay={openRecords}
         />
       )}
-      {!safe() && <Label>计数超出图形精确范围，以下保留实际计数。</Label>}
+      {!safe() && <Footnote>计数超出图形精确范围，以下保留实际计数。</Footnote>}
       {observed().length ? (
-        <Stack>
-          {observed().map((day) => (
-            <Row
-              title={day.day}
-              value={eventAmount(day.value, item().unit)}
-              id={monthly() && safe() ? undefined : `event-day-${day.day}`}
-              onPress={monthly() && safe() ? undefined : () => openRecords(day.day)}
-            />
-          ))}
-          {observed().length < days().length && (
-            <Label small muted>
-              其余日期没有该事件的记录。
-            </Label>
-          )}
+        <Stack gap={6}>
+          <Rows
+            items={observed().map((day) => ({
+              title: day.day,
+              value: eventAmount(day.value, item().unit),
+              id: monthly() && safe() ? undefined : `event-day-${day.day}`,
+              onPress: monthly() && safe() ? undefined : () => openRecords(day.day),
+            }))}
+          />
+          {observed().length < days().length && <Footnote>其余日期没有该事件的记录。</Footnote>}
         </Stack>
       ) : (
-        <Label>本期没有该事件的记录。</Label>
+        <Label muted>本期没有该事件的记录。</Label>
       )}
-      <Row title="查看本期全部记录" id="open-event-records" onPress={() => openRecords()} />
-      <Row
-        title="与睡眠记录关联"
-        id="open-event-association"
-        onPress={() => openPage(props.run, "event-association", summary().selection, identity())}
+      <ActionGroup
+        items={[
+          {
+            title: "查看本期全部记录",
+            id: "open-event-records",
+            onPress: () => openRecords(),
+          },
+          {
+            title: "与睡眠记录关联",
+            id: "open-event-association",
+            onPress: () =>
+              openPage(props.run, "event-association", summary().selection, identity()),
+          },
+        ]}
       />
     </Panel>
   );
@@ -133,11 +156,16 @@ export function EventsPage(props: PageProps) {
       selection.set(next);
     });
   }
+  const compare = () => {
+    const result = query.display();
+    return result ? `前期完整区间：${span(result.previous_full)}` : undefined;
+  };
   return (
-    <Stack>
+    <PageStack>
       <Period
         selection={selection()}
         summary={query.display()}
+        compare={compare()}
         pending={query.previous()}
         updating={query.loading()}
         onChange={change}
@@ -157,22 +185,30 @@ export function EventsPage(props: PageProps) {
               : page().items[0];
           };
           return (
-            <Stack>
-              <Label small muted>
-                前期完整区间：{span(result().previous_full)}
-              </Label>
+            <PageStack>
               <Panel title="事件类型">
                 {page().items.length ? (
-                  page().items.map((item, index) => (
-                    <Row
-                      title={`${item === chosen() ? "已选 · " : "查看 · "}${short(item.event.name, 28)} · ${short(item.event.owner_name, 24)}`}
-                      value={eventAmount(item.event.current, item.event.unit)}
-                      id={`event-select-${index}`}
-                      onPress={() => selected.set(eventRef(item.event))}
-                    />
-                  ))
+                  <View style={{ gap: 0 }}>
+                    {page().items.map((item, index) => (
+                      <View
+                        style={{
+                          borderTopWidth: index === 0 ? 0 : 0.5,
+                          borderColor: colors().line,
+                        }}
+                      >
+                        <SelectRow
+                          title={short(item.event.name, 28)}
+                          subtitle={short(item.event.owner_name, 24)}
+                          value={eventAmount(item.event.current, item.event.unit)}
+                          selected={item === chosen()}
+                          id={`event-select-${index}`}
+                          onPress={() => selected.set(eventRef(item.event))}
+                        />
+                      </View>
+                    ))}
+                  </View>
                 ) : (
-                  <Label>所选期间没有可显示的事件类型。</Label>
+                  <Label muted>所选期间没有可显示的事件类型。</Label>
                 )}
                 <Pager
                   offset={page().offset}
@@ -198,11 +234,11 @@ export function EventsPage(props: PageProps) {
                   run={props.run}
                 />
               </If>
-            </Stack>
+            </PageStack>
           );
         }}
       </Resource>
-    </Stack>
+    </PageStack>
   );
 }
 function EventRecords(
@@ -212,44 +248,44 @@ function EventRecords(
   const detail = () => props.detail;
   const page = () => detail().page;
   return (
-    <Panel title={detail().name}>
-      <Label small muted>
-        {detail().owner_name}
-      </Label>
-      <Label>
-        {periodLabel(summary().selection)} · {detail().day ?? span(summary().current)}
-      </Label>
-      {page().items.length ? (
-        page().items.map((row, i) => (
-          <Row
-            title={`${row.day} ${row.time}`}
-            subtitle={`${row.owner_name} · ${row.name}`}
-            value={originalValue(row.value, detail().value)}
-            id={`open-event-record-${i}`}
-            onPress={() =>
-              props.run({
-                type: "open-review-event",
-                selection: summary().selection,
-                event: detail().event,
-                id: row.id,
-                day: row.day,
-              })
-            }
-          />
-        ))
-      ) : (
-        <Label>没有该事件的记录。</Label>
-      )}
-      <Pager
-        offset={page().offset}
-        count={page().items.length}
-        limit={page().limit}
-        total={page().total}
-        noun="条记录"
-        id="records"
-        onChange={props.onOffset}
+    <PageStack>
+      <ContextHeader
+        title={detail().name}
+        meta={`${detail().owner_name} · ${periodLabel(summary().selection)} · ${detail().day ?? span(summary().current)}`}
       />
-    </Panel>
+      {page().items.length ? (
+        <Stack gap={8}>
+          <Rows
+            topHairline
+            items={page().items.map((row, i) => ({
+              title: `${row.day} ${row.time}`,
+              sub: `${row.owner_name} · ${row.name}`,
+              value: originalValue(row.value, detail().value),
+              id: `open-event-record-${i}`,
+              onPress: () =>
+                props.run({
+                  type: "open-review-event",
+                  selection: summary().selection,
+                  event: detail().event,
+                  id: row.id,
+                  day: row.day,
+                }),
+            }))}
+          />
+          <Pager
+            offset={page().offset}
+            count={page().items.length}
+            limit={page().limit}
+            total={page().total}
+            noun="条记录"
+            id="records"
+            onChange={props.onOffset}
+          />
+        </Stack>
+      ) : (
+        <Label muted>没有该事件的记录。</Label>
+      )}
+    </PageStack>
   );
 }
 function SleepAssociation(props: { summary: Detail; detail: Association }) {
@@ -261,34 +297,35 @@ function SleepAssociation(props: { summary: Detail; detail: Association }) {
       : "—";
   };
   return (
-    <Panel title={`${props.detail.name}与睡眠`}>
-      <Label small muted>
-        {props.detail.owner_name}
-      </Label>
-      <Label>
-        {periodLabel(props.summary.selection)} · {span(props.summary.current)}
-      </Label>
-      <Label>仅比较本期有睡眠时长记录的日期；未记录该事件不等于事件未发生。</Label>
-      <Rows
-        items={[
-          {
-            title: "记录该事件的睡眠观测日",
-            sub: `${observed().logged_days} 天`,
-            value: minutes(true),
-          },
-          {
-            title: "未记录该事件的睡眠观测日",
-            sub: `${observed().other_days} 天`,
-            value: minutes(false),
-          },
-        ]}
+    <PageStack>
+      <ContextHeader
+        title={`${props.detail.name}与睡眠`}
+        meta={`${props.detail.owner_name} · ${periodLabel(props.summary.selection)} · ${span(props.summary.current)}`}
+        note="仅比较本期有睡眠时长记录的日期；未记录该事件不等于事件未发生。"
       />
-      <Label>
-        {observed().status === "complete"
-          ? "以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。"
-          : "两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。"}
-      </Label>
-    </Panel>
+      <Stack gap={8}>
+        <Rows
+          topHairline
+          items={[
+            {
+              title: "记录该事件的睡眠观测日",
+              sub: `${observed().logged_days} 天`,
+              value: minutes(true),
+            },
+            {
+              title: "未记录该事件的睡眠观测日",
+              sub: `${observed().other_days} 天`,
+              value: minutes(false),
+            },
+          ]}
+        />
+        <Footnote>
+          {observed().status === "complete"
+            ? "以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。"
+            : "两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。"}
+        </Footnote>
+      </Stack>
+    </PageStack>
   );
 }
 export function EventDetailPage(

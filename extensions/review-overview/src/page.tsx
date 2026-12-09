@@ -11,7 +11,7 @@ import { Overview } from "./overview";
 import { ID, type PageProps } from "./page-types";
 import { ReadingPage } from "./reading";
 import { DEFAULT_SELECTION, detail } from "./selection";
-import { Label, Stack } from "./ui";
+import { Label, PageStack } from "./ui";
 
 export function Page(props: NativePageProps) {
   if (!props.granted.includes("read-review")) {
@@ -81,8 +81,6 @@ export function Page(props: NativePageProps) {
       {body()}
     </Screen>
   ) : (
-    <Stack gap={16} testID={`native-review-${feature?.route ?? "overview"}`}>
-      {body()}
-    </Stack>
+    <PageStack testID={`native-review-${feature?.route ?? "overview"}`}>{body()}</PageStack>
   );
 }

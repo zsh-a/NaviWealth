@@ -1,12 +1,12 @@
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText } from "naviwealth-sdk/ui";
-import { batch, computed, signal, View } from "nsh";
+import { batch, computed, fontScale, signal, View } from "nsh";
 import { DatePicker } from "nsh/base";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
-import { Action, colors, Label, Pager, Panel, Resource, Row, Stack } from "./ui";
+import { Action, colors, Label, Pager, PageStack, Panel, Resource, Rows, Stack } from "./ui";
 
 const SIZE = 6;
 export function NotesPage(props: PageProps) {
@@ -34,7 +34,7 @@ export function NotesPage(props: PageProps) {
     }
   };
   return (
-    <Stack>
+    <PageStack>
       <Period
         selection={selection()}
         summary={query.display()}
@@ -54,43 +54,54 @@ export function NotesPage(props: PageProps) {
           const dateMatcher = (date: string) =>
             date < summary().current.from || date > summary().current.to;
           return (
-            <Stack>
+            <PageStack>
               <Panel title="写下本期观察">
-                <DatePicker
-                  accessibilityLabel="笔记日期"
-                  testID="extension-control-note-day"
-                  value={day()}
-                  dateFormat="%Y-%m-%d"
-                  disabledMatcher={dateMatcher}
-                  trigger={
-                    <View
-                      style={{
-                        borderWidth: 0.5,
-                        borderColor: colors().line,
-                        borderRadius: 12,
-                        padding: 12,
-                        minHeight: 44,
-                      }}
-                    >
-                      <DesignText variant="body">{day()}</DesignText>
-                    </View>
-                  }
-                  onChange={({ value }) => {
-                    if (typeof value === "string") {
-                      chosen.set(value);
-                    }
+                <View
+                  style={{
+                    flexDirection: fontScale() > 1.2 ? "column" : "row",
+                    alignItems: fontScale() > 1.2 ? "stretch" : "center",
+                    gap: 8,
                   }}
-                />
-                <Action
-                  label={
-                    items().some((item) => item.day === day())
-                      ? "编辑所选日期笔记"
-                      : "添加所选日期笔记"
-                  }
-                  id="edit-note"
-                  tonal
-                  onPress={() => edit(day())}
-                />
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <DatePicker
+                      accessibilityLabel="笔记日期"
+                      testID="extension-control-note-day"
+                      value={day()}
+                      dateFormat="%Y-%m-%d"
+                      disabledMatcher={dateMatcher}
+                      trigger={
+                        <View
+                          style={{
+                            borderWidth: 0.5,
+                            borderColor: colors().line,
+                            borderRadius: 12,
+                            paddingHorizontal: 12,
+                            minHeight: 48,
+                            justifyContent: "center",
+                          }}
+                        >
+                          <DesignText variant="body">{day()}</DesignText>
+                        </View>
+                      }
+                      onChange={({ value }) => {
+                        if (typeof value === "string") {
+                          chosen.set(value);
+                        }
+                      }}
+                    />
+                  </View>
+                  <Action
+                    label={
+                      items().some((item) => item.day === day())
+                        ? "编辑所选日期笔记"
+                        : "添加所选日期笔记"
+                    }
+                    id="edit-note"
+                    tonal
+                    onPress={() => edit(day())}
+                  />
+                </View>
               </Panel>
               <Panel title="本期笔记">
                 {() => {
@@ -100,16 +111,16 @@ export function NotesPage(props: PageProps) {
                   );
                   const page = items().slice(position, position + SIZE);
                   return page.length ? (
-                    <Stack>
-                      {page.map((item, i) => (
-                        <Row
-                          title={item.text}
-                          subtitle={item.day}
-                          accessibilityLabel={`编辑 ${item.day} 笔记`}
-                          id={`edit-note-${i}`}
-                          onPress={() => edit(item.day)}
-                        />
-                      ))}
+                    <Stack gap={8}>
+                      <Rows
+                        items={page.map((item, i) => ({
+                          title: item.text,
+                          sub: item.day,
+                          accessibilityLabel: `编辑 ${item.day} 笔记`,
+                          id: `edit-note-${i}`,
+                          onPress: () => edit(item.day),
+                        }))}
+                      />
                       <Pager
                         offset={position}
                         count={page.length}
@@ -121,14 +132,14 @@ export function NotesPage(props: PageProps) {
                       />
                     </Stack>
                   ) : (
-                    <Label>本期还没有笔记。</Label>
+                    <Label muted>本期还没有笔记。</Label>
                   );
                 }}
               </Panel>
-            </Stack>
+            </PageStack>
           );
         }}
       </Resource>
-    </Stack>
+    </PageStack>
   );
 }

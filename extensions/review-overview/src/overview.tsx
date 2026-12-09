@@ -1,14 +1,14 @@
 import { displayMoneyLabel } from "naviwealth-sdk/assets/money";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline, Metric } from "naviwealth-sdk/ui";
+import { Hairline, Metric } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View, windowSize } from "nsh";
 import { eventAmount } from "./event-format";
 import { flowAmount, measured, short, signedMoney, weight } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
-import { Period, PeriodControls } from "./period";
+import { Period } from "./period";
 import { ReadingOverview } from "./reading";
-import { Resource, Row, Stack } from "./ui";
+import { PageStack, Panel, Resource, Rows } from "./ui";
 
 function Figures(props: { summary: NaviExtension.ReviewSummary }) {
   const change = computed(() => {
@@ -47,60 +47,63 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
       },
     ];
   });
-  // Four independent values fit an ordinary phone; a longer exact amount or
-  // accessibility font scale chooses two columns rather than clipping or
-  // silently shortening monetary values. A very narrow viewport stacks.
+  // A 2×2 figure grid gives the four review metrics a clear typographic anchor
+  // on phones; narrow widths, large accessibility scales, or long exact amounts
+  // fall back to a single column instead of clipping.
   const columns = computed(() => {
     const width = windowSize().width - 40;
     const scale = fontScale();
     if (
-      width < 240 ||
-      values().some((item) => [...item.value].length * 8 * scale > (width - 12) / 2)
+      scale > 1.25 ||
+      width < 260 ||
+      values().some((item) => [...item.value].length * 10.5 * scale > (width - 16) / 2)
     ) {
       return 1;
     }
-    if (
-      scale > 1.2 ||
-      width < 300 ||
-      values().some((item) => [...item.value].length * 7.6 * scale > (width - 24) / 4)
-    ) {
-      return 2;
-    }
-    return 4;
+    return 2;
   });
   return (
-    <Stack gap={10}>
+    <View style={{ gap: 0 }}>
       {() =>
         Array.from({ length: Math.ceil(4 / columns()) }, (_, row) => (
-          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-            {Array.from({ length: columns() }, (_, i) => {
-              const index = row * columns() + i;
-              const item = () => values()[index];
-              return (
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Metric
-                    label={item().label}
-                    value={item().value}
-                    labelAfter
-                    scale="compact"
-                    tone={
-                      item().id === "net-worth" && change() !== null
-                        ? BigInt(change() ?? "0") > 0n
-                          ? "positive"
-                          : BigInt(change() ?? "0") < 0n
-                            ? "danger"
-                            : "ink"
-                        : "ink"
-                    }
-                    testID={`review-metric-${item().id}`}
-                  />
-                </View>
-              );
-            })}
+          <View style={{ gap: 0 }}>
+            {row > 0 && <Hairline />}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "flex-start",
+                gap: 16,
+                paddingVertical: 12,
+              }}
+            >
+              {Array.from({ length: columns() }, (_, i) => {
+                const index = row * columns() + i;
+                const item = () => values()[index];
+                return (
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Metric
+                      label={item().label}
+                      value={item().value}
+                      scale="tile"
+                      tone={
+                        item().id === "net-worth" && change() !== null
+                          ? BigInt(change() ?? "0") > 0n
+                            ? "positive"
+                            : BigInt(change() ?? "0") < 0n
+                              ? "danger"
+                              : "ink"
+                          : "ink"
+                      }
+                      testID={`review-metric-${item().id}`}
+                    />
+                  </View>
+                );
+              })}
+            </View>
           </View>
         ))
       }
-    </Stack>
+    </View>
   );
 }
 
@@ -133,17 +136,27 @@ function bodySummary(health: NaviExtension.ReviewHealth): string {
 function Topics(props: { summary: NaviExtension.ReviewSummary; open: (route: string) => void }) {
   const rows = computed(() => {
     const { finance, health, events, notes, selection } = props.summary;
-    const rows: { title: string; subtitle: string; route: string }[] = [];
+    const rows: { title: string; sub: string; id: string; onPress: () => void }[] = [];
     if (finance) {
-      rows.push({ title: "财务", subtitle: financeSummary(finance, selection), route: "finance" });
+      rows.push({
+        title: "财务",
+        sub: financeSummary(finance, selection),
+        id: "open-finance",
+        onPress: () => props.open("finance"),
+      });
     }
     if (health) {
-      rows.push({ title: "身体", subtitle: bodySummary(health), route: "body" });
+      rows.push({
+        title: "身体",
+        sub: bodySummary(health),
+        id: "open-body",
+        onPress: () => props.open("body"),
+      });
     }
     if (events) {
       rows.push({
         title: "事件",
-        subtitle: events.items.length
+        sub: events.items.length
           ? short(
               events.items
                 .slice(0, 2)
@@ -152,39 +165,27 @@ function Topics(props: { summary: NaviExtension.ReviewSummary; open: (route: str
               150,
             )
           : "本期没有事件记录",
-        route: "events",
+        id: "open-events",
+        onPress: () => props.open("events"),
       });
     }
     if (notes) {
       rows.push({
         title: "笔记",
-        subtitle: notes.items.length
+        sub: notes.items.length
           ? short(notes.items[notes.items.length - 1].text, 140)
           : "写下本期观察",
-        route: "notes",
+        id: "open-notes",
+        onPress: () => props.open("notes"),
       });
     }
     return rows;
   });
   return (
     <If when={rows().length > 0}>
-      <Stack gap={8}>
-        <Hairline />
-        <DesignText variant="headline">本期明细</DesignText>
-        <Stack gap={0}>
-          {rows().map((row, index) => (
-            <View style={{ gap: 0 }}>
-              {index > 0 && <Hairline />}
-              <Row
-                title={row.title}
-                subtitle={row.subtitle}
-                id={`open-${row.route}`}
-                onPress={() => props.open(row.route)}
-              />
-            </View>
-          ))}
-        </Stack>
-      </Stack>
+      <Panel title="本期明细">
+        <Rows items={rows()} />
+      </Panel>
     </If>
   );
 }
@@ -199,9 +200,10 @@ export function Overview(props: PageProps) {
     () => "review-overview",
   );
   return (
-    <Stack gap={16}>
+    <PageStack>
       <Period
         overview
+        currencies
         selection={selection()}
         summary={summary.display()}
         pending={summary.previous()}
@@ -210,14 +212,14 @@ export function Overview(props: PageProps) {
       />
       <Resource {...summary}>
         {(value) => (
-          <Stack gap={16}>
+          <PageStack>
             <Figures summary={value()} />
             <Topics
               summary={value()}
               open={(route) => openPage(props.run, route, value().selection)}
             />
             {props.contributions?.(value().selection)}
-          </Stack>
+          </PageStack>
         )}
       </Resource>
       <ReadingOverview
@@ -225,7 +227,6 @@ export function Overview(props: PageProps) {
         active={props.active}
         selection={summary.display()?.selection ?? selection()}
       />
-      <PeriodControls currencies selection={selection()} onChange={selection.set} />
-    </Stack>
+    </PageStack>
   );
 }

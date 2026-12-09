@@ -15,7 +15,7 @@ import { Input } from "nsh/base";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
-import { Action, Label, Pager, Panel, Resource, Row, Stack } from "./ui";
+import { Action, Footnote, Label, Pager, PageStack, Panel, Resource, Row, Stack } from "./ui";
 
 const READING_PAGE_SIZE = 12;
 export const QUESTIONS = ["钱都花在哪了？", "睡眠和头疼有关吗？", "和上一期比呢？"];
@@ -162,9 +162,7 @@ function ReadingContent(props: {
               );
             })}
             {props.compact && status.page.items.length < status.page.total && (
-              <Label small muted>
-                另有 {status.page.total - status.page.items.length} 项解读内容
-              </Label>
+              <Footnote>另有 {status.page.total - status.page.items.length} 项解读内容</Footnote>
             )}
             {props.onOffset && (
               <Pager
@@ -177,17 +175,13 @@ function ReadingContent(props: {
                 onChange={props.onOffset}
               />
             )}
-            <Label small muted>
-              模型 · {status.by}
-            </Label>
-            <Label small muted>
-              数字来自你的记录，查看来源可核对应用计算依据。
-            </Label>
+            <Footnote>模型 · {status.by} · 数字来自你的记录，查看来源可核对应用计算依据。</Footnote>
             {!props.compact && (
               <View style={{ alignItems: "flex-start" }}>
                 <Action
                   label="重新生成"
                   quiet
+                  size="compact"
                   id="generate-reading"
                   onPress={() => props.execute({ type: "generate" })}
                 />
@@ -221,12 +215,12 @@ export function ReadingOverview(props: PageProps) {
   const open = () => openPage(props.run, "reading", props.selection);
   const ask = (question: string) => execute({ type: "ask", question });
   return (
-    <Stack gap={8}>
+    <Panel>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <DesignIcon icon="sparkle" tone="accent" size={18} />
         <DesignText variant="headline">AI 解读</DesignText>
       </View>
-      <Surface kind="content" padding={12} radius={18} gap={8}>
+      <Surface kind="content" padding={16} radius={18} gap={10}>
         <Resource {...reading}>
           {(result) => (
             <ReadingContent compact status={result().status} execute={execute} open={open} />
@@ -234,14 +228,20 @@ export function ReadingOverview(props: PageProps) {
         </Resource>
         {reading.data()?.status.status !== "idle" && (
           <View style={{ alignItems: "flex-start" }}>
-            <DesignAction label="完整解读与依据" id="open-reading" run={open} />
+            <DesignAction
+              label="完整解读与依据"
+              variant="quiet"
+              size="compact"
+              id="open-reading"
+              run={open}
+            />
           </View>
         )}
         <Hairline />
         <AskComposer ask={ask} inline disabled={!reading.data()} />
         <QuestionCapsules ask={ask} disabled={!reading.data()} />
       </Surface>
-    </Stack>
+    </Panel>
   );
 }
 
@@ -382,7 +382,7 @@ export function ReadingPage(props: PageProps) {
     });
   }
   return (
-    <Stack>
+    <PageStack>
       <Period
         currencies
         selection={selection()}
@@ -406,17 +406,19 @@ export function ReadingPage(props: PageProps) {
           )}
         </Resource>
       </Panel>
-      <AskComposer
-        ask={(question) => execute({ type: "ask", question })}
-        disabled={!reading.data()}
-      />
-      <Label small muted>
-        提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。
-      </Label>
-      <QuestionCapsules
-        ask={(text) => execute({ type: "ask", question: text })}
-        disabled={!reading.data()}
-      />
-    </Stack>
+      <Stack gap={8}>
+        <AskComposer
+          ask={(question) => execute({ type: "ask", question })}
+          disabled={!reading.data()}
+        />
+        <Footnote>
+          提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。
+        </Footnote>
+        <QuestionCapsules
+          ask={(text) => execute({ type: "ask", question: text })}
+          disabled={!reading.data()}
+        />
+      </Stack>
+    </PageStack>
   );
 }

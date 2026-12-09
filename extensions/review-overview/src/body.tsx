@@ -9,14 +9,17 @@ import { Period } from "./period";
 import { periodLabel } from "./selection";
 import {
   Action,
+  ActionGroup,
+  ContextHeader,
   Figure,
+  Footnote,
   Heatmap,
   IntakeWeek,
   Label,
   Pager,
+  PageStack,
   Panel,
   Resource,
-  Row,
   Rows,
   Segments,
   Stack,
@@ -51,13 +54,13 @@ function Recovery(props: { summary: NaviExtension.ReviewBodyDetail }) {
   });
   return (
     <Panel title="恢复与消耗">
-      <Label>
+      <Footnote>
         本期 {now().measured_days} 天 / 前期 {prior().measured_days} 天有恢复数据。
-      </Label>
+      </Footnote>
       {rows().length ? (
         <MetricsGrid items={rows()} />
       ) : (
-        <Label>本期与前期均没有睡眠或消耗观测。</Label>
+        <Label muted>本期与前期均没有睡眠或消耗观测。</Label>
       )}
     </Panel>
   );
@@ -144,21 +147,21 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
             onDay={props.onDay}
           />
         </If>
-        <Label small muted>
+        <Footnote>
           空白为未记录；体重标记表示有实测。
           {monthly() ? "点有记录的日期打开当天记录。" : "点选日期查看摄入与目标偏差。"}
-        </Label>
+        </Footnote>
       </If>
       <If when={observed().length > 0 && !safe()}>
-        <Label>以下保留各日实测记录；未测日期不填零。</Label>
-        {observed().map((row) => (
-          <Row
-            title={row.day}
-            value={`${measured(row.kcal, "kcal")} / ${measured(row.weight_kg, "kg", 1)}`}
-            id={`day-${row.day}`}
-            onPress={() => props.onDay(row.day)}
-          />
-        ))}
+        <Footnote>以下保留各日实测记录；未测日期不填零。</Footnote>
+        <Rows
+          items={observed().map((row) => ({
+            title: row.day,
+            value: `${measured(row.kcal, "kcal")} / ${measured(row.weight_kg, "kg", 1)}`,
+            id: `day-${row.day}`,
+            onPress: () => props.onDay(row.day),
+          }))}
+        />
       </If>
     </Stack>
   );
@@ -179,11 +182,16 @@ export function BodyPage(props: PageProps) {
       props.run({ type: "open-review-body", selection: result.selection, target });
     }
   };
+  const compare = () => {
+    const result = query.display();
+    return result ? `前期完整区间：${span(result.previous_full)}` : undefined;
+  };
   return (
-    <Stack>
+    <PageStack>
       <Period
         selection={selection()}
         summary={query.display()}
+        compare={compare()}
         pending={query.previous()}
         updating={query.loading()}
         onChange={selection.set}
@@ -204,25 +212,11 @@ export function BodyPage(props: PageProps) {
           const canChart = () =>
             points().filter((point) => point.value !== null).length >= 2 && chartable(points());
           return (
-            <Stack>
-              <Label small muted>
-                前期完整区间：{span(summary().previous_full)}
-              </Label>
+            <PageStack>
               <Panel title="饮食与摄入">
-                <Figure value={intake(current())} caption="已记录日日均摄入" />
-                <Label>
-                  前期 {intake(prior())} · 本期 {current().logged_days} 天 / 前期{" "}
-                  {prior().logged_days} 天有饮食记录
-                </Label>
-                <Row
-                  title="查看与修改每日目标"
-                  subtitle={
-                    health().goal_kcal !== null
-                      ? `当前每日目标 ${measured(health().goal_kcal, "kcal")}`
-                      : "尚未设置每日热量目标。"
-                  }
-                  id="open-calorie-goal"
-                  onPress={() => utility({ type: "calorie-goal" })}
+                <Figure
+                  value={intake(current())}
+                  caption={`已记录日日均摄入 · 前期 ${intake(prior())} · 本期 ${current().logged_days} 天 / 前期 ${prior().logged_days} 天`}
                 />
                 <Intake
                   summary={summary()}
@@ -249,17 +243,29 @@ export function BodyPage(props: PageProps) {
                     ]}
                   />
                 )}
+                <ActionGroup
+                  items={[
+                    {
+                      title: "查看与修改每日目标",
+                      sub:
+                        health().goal_kcal !== null
+                          ? `当前每日目标 ${measured(health().goal_kcal, "kcal")}`
+                          : "尚未设置每日热量目标",
+                      id: "open-calorie-goal",
+                      onPress: () => utility({ type: "calorie-goal" }),
+                    },
+                  ]}
+                />
               </Panel>
               <Panel title="体重与身体成分">
-                <Figure value={weight(current().weight_change_kg)} caption="所选周期体重趋势变化" />
-                <Label>
-                  前期 {weight(prior().weight_change_kg)} · 本期 {current().weight_days} 天 / 前期{" "}
-                  {prior().weight_days} 天有体重观测
-                </Label>
+                <Figure
+                  value={weight(current().weight_change_kg)}
+                  caption={`前期 ${weight(prior().weight_change_kg)} · 本期 ${current().weight_days} 天 / 前期 ${prior().weight_days} 天有体重观测`}
+                />
                 {trend().latest && (
-                  <Label>
+                  <Footnote>
                     最近实测 {trend().latest?.day} · {measured(trend().latest?.kg ?? null, "kg", 1)}
-                  </Label>
+                  </Footnote>
                 )}
                 <Trend
                   label="本期实测体重"
@@ -269,23 +275,27 @@ export function BodyPage(props: PageProps) {
                   status={canChart() ? null : "本期暂无可绘制的实测体重。"}
                   selectionKey={`${summary().current.from}:${summary().current.to}`}
                 />
-                <Row
-                  title="查看体重与体脂趋势"
-                  id="open-body-trends"
-                  onPress={() => openPage(props.run, "body-trends", summary().selection)}
-                />
-                <Row
-                  title="身体资料与体脂算法"
-                  id="open-body-profile"
-                  onPress={() => utility({ type: "body-profile" })}
+                <ActionGroup
+                  items={[
+                    {
+                      title: "查看体重与体脂趋势",
+                      id: "open-body-trends",
+                      onPress: () => openPage(props.run, "body-trends", summary().selection),
+                    },
+                    {
+                      title: "身体资料与体脂算法",
+                      id: "open-body-profile",
+                      onPress: () => utility({ type: "body-profile" }),
+                    },
+                  ]}
                 />
               </Panel>
               <Recovery summary={summary()} />
-            </Stack>
+            </PageStack>
           );
         }}
       </Resource>
-    </Stack>
+    </PageStack>
   );
 }
 
@@ -379,27 +389,41 @@ function FatChart(props: { trend: WeightTrend }) {
         }
         selectionKey={`${props.trend.from}:${props.trend.to}:${group()?.algorithm}`}
       />
-      <Label small muted>
-        不同算法分别显示，不拼接为同一趋势。
-      </Label>
-      {index() > 0 && (
-        <Action
-          label="上一个体脂算法"
-          id="fat-prev"
-          onPress={() => algorithm.set(algorithms()[index() - 1].algorithm)}
-        />
-      )}
-      {index() + 1 < algorithms().length && (
-        <Action
-          label="下一个体脂算法"
-          id="fat-next"
-          onPress={() => algorithm.set(algorithms()[index() + 1].algorithm)}
-        />
-      )}
+      <Footnote>不同算法分别显示，不拼接为同一趋势。</Footnote>
       {algorithms().length > 1 && (
-        <Label small muted>
-          算法 {index() + 1} / {algorithms().length}
-        </Label>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <Footnote>
+            算法 {index() + 1} / {algorithms().length}
+          </Footnote>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            {index() > 0 && (
+              <Action
+                label="上一个体脂算法"
+                quiet
+                size="compact"
+                id="fat-prev"
+                onPress={() => algorithm.set(algorithms()[index() - 1].algorithm)}
+              />
+            )}
+            {index() + 1 < algorithms().length && (
+              <Action
+                label="下一个体脂算法"
+                quiet
+                size="compact"
+                id="fat-next"
+                onPress={() => algorithm.set(algorithms()[index() + 1].algorithm)}
+              />
+            )}
+          </View>
+        </View>
       )}
     </Stack>
   );
@@ -419,13 +443,29 @@ export function TrendsPage(props: PageProps) {
     props.run({ type: "open-review-body", selection: props.selection, target });
   const presentedWindow = () => {
     const result = query.display();
-    return result ? `${result.trend.from.slice(5)} — ${result.trend.to.slice(5)}` : "";
+    return result ? span(result.trend) : "";
+  };
+  const presentedMeta = () => {
+    const result = query.display();
+    return result ? `${periodLabel(result.selection)} · 回顾至 ${result.current.to}` : undefined;
   };
   return (
-    <Stack>
-      <Panel title="趋势窗口">
+    <PageStack>
+      <Stack gap={6}>
+        <ContextHeader
+          title="体重与体脂趋势"
+          meta={presentedMeta()}
+          note={`${
+            query.previous()
+              ? query.loading()
+                ? "更新中 · 当前显示 "
+                : "更新未完成 · 当前显示 "
+              : ""
+          }${presentedWindow() || "正在读取趋势窗口"}`}
+        />
         <Segments
           label="趋势窗口"
+          alignment="start"
           selected={`days-${days()}` as "days-30" | "days-90"}
           options={[
             { value: "days-30", label: "近 30 天" },
@@ -438,17 +478,7 @@ export function TrendsPage(props: PageProps) {
             });
           }}
         />
-        <View style={{ minHeight: 32 * fontScale(), justifyContent: "center" }}>
-          <Label muted small>
-            {query.previous()
-              ? query.loading()
-                ? "更新中 · 当前显示 "
-                : "更新未完成 · 当前显示 "
-              : ""}
-            {presentedWindow() || "正在读取趋势窗口"}
-          </Label>
-        </View>
-      </Panel>
+      </Stack>
       <Resource {...query}>
         {(summary) => {
           const trend = () => summary().trend;
@@ -458,33 +488,20 @@ export function TrendsPage(props: PageProps) {
             [...trend().points].reverse().filter((row) => row.kg !== null),
           );
           return (
-            <Stack>
-              <Panel title="体重与体脂趋势">
-                <Label>
-                  {periodLabel(summary().selection)} · 回顾至 {summary().current.to}
-                </Label>
-                <Label small muted>
-                  {span(trend())}
-                </Label>
+            <PageStack>
+              <Panel title="趋势概览">
                 {latest() ? (
-                  <Stack>
+                  <Stack gap={4}>
                     <Figure
                       value={measured(latest()?.kg ?? null, "kg", 1)}
                       caption={`最近实测 · ${latest()?.day ?? ""}`}
                     />
                     {(latest()?.day ?? "") < trend().from && (
-                      <Label small muted>
-                        最近实测早于所选趋势窗口。
-                      </Label>
+                      <Footnote>最近实测早于所选趋势窗口。</Footnote>
                     )}
-                    <Action
-                      label="查看最近实测"
-                      id="open-latest-weight"
-                      onPress={() => utility({ type: "weight-day", day: latest()?.day ?? "" })}
-                    />
                   </Stack>
                 ) : (
-                  <Label>过去 90 天没有实测体重。</Label>
+                  <Label muted>过去 90 天没有实测体重。</Label>
                 )}
                 <Rows
                   items={[
@@ -493,15 +510,31 @@ export function TrendsPage(props: PageProps) {
                     { title: "趋势与目标差值", value: weight(trend().goal_delta_kg) },
                   ]}
                 />
-                <Action
-                  label="身体资料与体重目标"
-                  id="open-body-profile"
-                  onPress={() => utility({ type: "body-profile" })}
+                <ActionGroup
+                  items={[
+                    ...(latest()
+                      ? [
+                          {
+                            title: "查看最近实测",
+                            sub: latest()?.day,
+                            id: "open-latest-weight",
+                            onPress: () =>
+                              utility({ type: "weight-day", day: latest()?.day ?? "" }),
+                          },
+                        ]
+                      : []),
+                    {
+                      title: "身体资料与体重目标",
+                      id: "open-body-profile",
+                      onPress: () => utility({ type: "body-profile" }),
+                    },
+                  ]}
                 />
               </Panel>
               <Panel title="观察曲线">
                 <Segments<Mode>
                   label="曲线"
+                  alignment="start"
                   selected={hasFat() || mode() !== "fat" ? mode() : "trend"}
                   options={[
                     { value: "trend", label: "体重趋势" },
@@ -516,11 +549,7 @@ export function TrendsPage(props: PageProps) {
                 <If when={mode() !== "fat" || !hasFat()}>
                   <WeightChart trend={trend()} mode={mode() === "raw" ? "raw" : "trend"} />
                 </If>
-                {!hasFat() && (
-                  <Label small muted>
-                    所选趋势窗口没有体脂估计。
-                  </Label>
-                )}
+                {!hasFat() && <Footnote>所选趋势窗口没有体脂估计。</Footnote>}
               </Panel>
               <Panel title="实测日期">
                 {() => {
@@ -530,14 +559,15 @@ export function TrendsPage(props: PageProps) {
                   );
                   const visible = rows().slice(position, position + 8);
                   return rows().length ? (
-                    <Stack>
-                      {visible.map((row) => (
-                        <Action
-                          label={`${row.day} · ${measured(row.kg, "kg", 1)}`}
-                          id={`weight-day-${row.day}`}
-                          onPress={() => utility({ type: "weight-day", day: row.day })}
-                        />
-                      ))}
+                    <Stack gap={8}>
+                      <Rows
+                        items={visible.map((row) => ({
+                          title: row.day,
+                          value: measured(row.kg, "kg", 1),
+                          id: `weight-day-${row.day}`,
+                          onPress: () => utility({ type: "weight-day", day: row.day }),
+                        }))}
+                      />
                       <Pager
                         offset={position}
                         count={visible.length}
@@ -549,14 +579,14 @@ export function TrendsPage(props: PageProps) {
                       />
                     </Stack>
                   ) : (
-                    <Label>所选区间没有实测体重。</Label>
+                    <Label muted>所选区间没有实测体重。</Label>
                   );
                 }}
               </Panel>
-            </Stack>
+            </PageStack>
           );
         }}
       </Resource>
-    </Stack>
+    </PageStack>
   );
 }
