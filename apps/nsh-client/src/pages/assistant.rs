@@ -48,6 +48,21 @@ fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
 }
 
+fn format_time_hm(ms: i64) -> String {
+    let dt = clock::zoned(ms).datetime();
+    format!("{:02}:{:02}", dt.hour(), dt.minute())
+}
+
+fn meal_starter_prompt() -> &'static str {
+    match clock::zoned(clock::now_ms()).hour() {
+        5..=10 => copy("Breakfast: ", "早餐吃了"),
+        11..=14 => copy("Lunch: ", "午餐吃了"),
+        15..=16 => copy("Snack: ", "下午茶吃了"),
+        17..=21 => copy("Dinner: ", "晚餐吃了"),
+        _ => copy("Snack: ", "夜宵吃了"),
+    }
+}
+
 /// Generic record and extension starters resume Main's existing unsent draft.
 /// Explicit scoped questions use ask_context instead.
 pub fn ask(prefill: &str) {
@@ -143,8 +158,15 @@ fn report(error: Signal<Option<String>>, result: Result<(), String>) {
 fn chat_toolbar(
     conversation_title: impl Fn() -> String + 'static,
     back: impl Fn() + 'static,
+    start: impl Fn() + 'static,
     directory: impl Fn() + 'static,
 ) -> View {
+    let pending_total = computed(|| {
+        assistant::thread_list()
+            .iter()
+            .map(|t| t.pending_count)
+            .sum::<usize>()
+    });
     view()
         .flex_row()
         .items_center()
@@ -209,8 +231,55 @@ fn chat_toolbar(
                 ),
         )
         .child(
-            crate::ui::toolbar::ToolbarIcon::new(Icon::List, || copy("Threads", "主题").into())
-                .on_press(directory),
+            crate::ui::toolbar::ToolbarIcon::new(Icon::Plus, || {
+                copy("New topic", "新建主题").into()
+            })
+            .on_press(move || {
+                if !assistant::busy() {
+                    start();
+                }
+            }),
+        )
+        .child(
+            view()
+                .relative()
+                .child(
+                    crate::ui::toolbar::ToolbarIcon::new(Icon::List, || {
+                        copy("Threads", "主题").into()
+                    })
+                    .on_press(directory),
+                )
+                .child(when(
+                    move || pending_total.get() > 0,
+                    move || {
+                        view()
+                            .absolute()
+                            .top(px(4.0))
+                            .right(px(4.0))
+                            .min_w(px(16.0))
+                            .h(px(16.0))
+                            .px(px(4.0))
+                            .rounded_full()
+                            .bg(color::ACCENT)
+                            .items_center()
+                            .justify_center()
+                            .pointer_events(PointerEvents::None)
+                            .accessibility_elements_hidden(true)
+                            .child(
+                                text(move || {
+                                    let count = pending_total.get();
+                                    if count > 9 {
+                                        "9+".to_owned()
+                                    } else {
+                                        count.to_string()
+                                    }
+                                })
+                                .typo(Type::Caption)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(color::ON_ACTION),
+                            )
+                    },
+                )),
         )
 }
 
@@ -361,6 +430,7 @@ pub(crate) fn page() -> NavPage {
                     Panel::Chat => chat_toolbar(
                         move || conversation_title.get(),
                         back,
+                        start,
                         move || {
                             dismiss_keyboard();
                             assistant::refresh_directory();
@@ -767,11 +837,11 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                                 _ => [
                                     (
                                         copy("Log a meal", "记一顿饭"),
-                                        copy("Lunch: ", "午餐吃了"),
+                                        meal_starter_prompt(),
                                     ),
                                     (
                                         copy("Log an expense", "记一笔支出"),
-                                        copy("Lunch cost ", "午饭花了"),
+                                        copy("Spent ", "刚花了"),
                                     ),
                                     (
                                         copy("How was my week?", "这周过得怎么样？"),
@@ -1030,6 +1100,17 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                     })
                     .typo(Type::Caption)
                     .text_color(color::MUTED),
+                )
+            },
+        ))
+        .child(when(
+            move || message.with(|row| row.time_start),
+            move || {
+                view().items_center().py_1().mb_1().child(
+                    text(move || format_time_hm(message.with(|row| row.message.created_at_ms)))
+                        .typo(Type::Caption)
+                        .tabular_nums()
+                        .text_color(color::MUTED),
                 )
             },
         ))
@@ -1521,6 +1602,19 @@ fn composer(
                                 options.update(|value| *value = !*value);
                             })
                             .style_when(move || options.get(), |s| s.bg(color::ACCENT_SOFT)),
+                        )
+                        .child(
+                            IconBtn::new(Icon::Photo, || copy("Attach photo", "添加照片").into())
+                                .disabled(move || {
+                                    picking.get()
+                                        || assistant::busy()
+                                        || assistant::attachments().len()
+                                            >= crate::domain::capture::MAX_ATTACHMENTS
+                                })
+                                .on_press(move || {
+                                    options.set(false);
+                                    pick_photos(picking, error);
+                                }),
                         )
                         .child(
                             composer_input(input)

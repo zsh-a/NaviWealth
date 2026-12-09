@@ -79,12 +79,15 @@ impl Structure {
     }
 }
 
+const TIME_DIVIDER_GAP_MS: i64 = 30 * 60_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct IndexedRow {
     position: usize,
     capture_id: Option<String>,
     latest_capture: bool,
     date_start: bool,
+    time_start: bool,
 }
 
 fn indexed_rows<D: PartialEq>(
@@ -115,15 +118,21 @@ fn indexed_rows<D: PartialEq>(
                 capture_id: message.capture_id.clone(),
                 latest_capture,
                 date_start: false,
+                time_start: false,
             })
         })
         .collect();
     rows.reverse();
     let mut previous = None;
+    let mut previous_at = None;
     for row in &mut rows {
-        let current = day(source.messages[row.position].created_at_ms);
+        let at = source.messages[row.position].created_at_ms;
+        let current = day(at);
         row.date_start = previous.as_ref() != Some(&current);
+        row.time_start = !row.date_start
+            && previous_at.is_some_and(|prev| at.saturating_sub(prev) >= TIME_DIVIDER_GAP_MS);
         previous = Some(current);
+        previous_at = Some(at);
     }
     rows
 }
@@ -134,6 +143,7 @@ pub(super) struct DisplayRow {
     pub message: Rc<Message>,
     pub latest_capture: bool,
     pub date_start: bool,
+    pub time_start: bool,
     pub historical: bool,
 }
 
@@ -144,6 +154,7 @@ impl PartialEq for DisplayRow {
             && self.historical == other.historical
             && self.latest_capture == other.latest_capture
             && self.date_start == other.date_start
+            && self.time_start == other.time_start
     }
 }
 
@@ -171,6 +182,7 @@ fn project_rows(
             message,
             latest_capture: row.latest_capture,
             date_start: row.date_start,
+            time_start: row.time_start,
             historical: false,
         });
     }
@@ -216,6 +228,7 @@ fn combine_rows(
                 message: row.message.clone(),
                 latest_capture,
                 date_start: false,
+                time_start: false,
                 historical: true,
             })
         })
@@ -223,10 +236,15 @@ fn combine_rows(
     earlier.reverse();
     earlier.extend(current);
     let mut previous = None;
+    let mut previous_at = None;
     for row in &mut earlier {
-        let day = clock::day_of(row.message.created_at_ms);
+        let at = row.message.created_at_ms;
+        let day = clock::day_of(at);
         row.date_start = previous != Some(day);
+        row.time_start = !row.date_start
+            && previous_at.is_some_and(|prev| at.saturating_sub(prev) >= TIME_DIVIDER_GAP_MS);
         previous = Some(day);
+        previous_at = Some(at);
     }
     earlier
 }
@@ -490,5 +508,28 @@ mod tests {
         assert_eq!(page[0].message.id, "3");
         assert!(page[0].latest_capture && page[0].date_start);
         assert!(!page[1].date_start);
+    }
+
+    #[test]
+    fn same_day_time_gap_marks_time_divider() {
+        let t0 = 1_765_253_700_000i64;
+        let session = Session {
+            id: "session".into(),
+            messages: vec![
+                message(0, "lunch", None, t0),
+                message(1, "lunch reply", None, t0 + 2 * 60_000),
+                message(2, "dinner", None, t0 + 6 * 3_600_000),
+            ],
+            ..Session::default()
+        };
+        let source = Structure::update(&mut Rc::new(Structure::default()), Some(&session));
+        let index = indexed_rows(&source, |_| true, |_| 1);
+        assert_eq!(
+            index
+                .iter()
+                .map(|row| (row.date_start, row.time_start))
+                .collect::<Vec<_>>(),
+            vec![(true, false), (false, false), (false, true)]
+        );
     }
 }

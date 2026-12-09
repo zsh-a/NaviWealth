@@ -406,6 +406,60 @@ pub fn view_capture(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(super) const IMAGE_REUSE_WINDOW_MS: i64 = 15 * 60_000;
+pub(super) const IMPLICIT_REVISION_MAX_AGE_MINUTES: i64 = 60;
+
+fn recent_reusable_images(
+    session: &Session,
+    now_ms: i64,
+    is_pending: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut user_turns = 0usize;
+    let Some((index, message)) = session
+        .messages
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, m)| m.role == Role::User)
+        .find(|(_, m)| {
+            user_turns += 1;
+            user_turns <= 2 && !m.images.is_empty()
+        })
+    else {
+        return Vec::new();
+    };
+    if now_ms.saturating_sub(message.created_at_ms) > IMAGE_REUSE_WINDOW_MS {
+        return Vec::new();
+    }
+    let mut related_captures = Vec::new();
+    for later in &session.messages[index..] {
+        for target in &later.record_targets {
+            related_captures.push(target.as_str());
+        }
+        if let Some(capture_id) = later.capture_id.as_deref() {
+            related_captures.push(capture_id);
+        }
+    }
+    // If this photo exchange already produced record cards and none remain
+    // pending (all saved or discarded), do not silently re-attach the old photo.
+    if !related_captures.is_empty() && !related_captures.iter().any(|id| is_pending(id)) {
+        return Vec::new();
+    }
+    message.images.clone()
+}
+
+pub(super) fn has_recent_pending_draft(session: &Session, max_age_minutes: i64) -> bool {
+    let now_ms = clock::now_ms();
+    session
+        .messages
+        .iter()
+        .filter_map(|m| m.capture_id.as_deref())
+        .filter_map(capture::get)
+        .any(|draft| {
+            (now_ms.saturating_sub(draft.created_at_ms) / 60_000).max(0) <= max_age_minutes
+        })
+}
+
 pub(super) fn request_images(session: &Session) -> Result<Vec<String>, String> {
     let mut images = session
         .editing_capture
@@ -414,17 +468,9 @@ pub(super) fn request_images(session: &Session) -> Result<Vec<String>, String> {
         .map(|d| d.sent_images())
         .unwrap_or_default();
     if images.is_empty() && session.attachments.is_empty() {
-        // Reuse only the most recent image-bearing exchange within two user turns.
-        // Long conversations never resend all historical photos.
-        images = session
-            .messages
-            .iter()
-            .rev()
-            .filter(|m| m.role == Role::User)
-            .take(2)
-            .find(|m| !m.images.is_empty())
-            .map(|m| m.images.clone())
-            .unwrap_or_default();
+        // Reuse only a recent, still-unsettled image exchange within two user turns.
+        // Stale or already-confirmed photos are never silently re-sent on later turns.
+        images = recent_reusable_images(session, clock::now_ms(), |id| capture::get(id).is_some());
     }
     for name in &session.attachments {
         if !images.contains(name) {
@@ -470,7 +516,8 @@ pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
         .filter_map(|id| capture::get(id))
         .take(8)
         .map(|draft| {
-            let mut value = json!({"capture_id":draft.id});
+            let mut value = json!({"capture_id":draft.id,"created_at_ms":draft.created_at_ms,
+                "age_minutes":(clock::now_ms().saturating_sub(draft.created_at_ms) / 60_000).max(0)});
             super::super::vision::record_context(&mut value, &draft);
             let original = draft.sent_images();
             value["images_available"] = json!(original.iter().all(|name| images.contains(name)));
@@ -511,6 +558,25 @@ pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
         }),
         "model_task_context":session.messages.iter().rev().find_map(|m|m.model_task_receipt.as_ref()).map(|receipt|json!({"source":receipt.source,"task":receipt.task.id,"label":receipt.task.label,"input":receipt.input,"result":receipt.value,"model":receipt.model})),
         "local_context":settings::ready_account().map(|account|super::super::capture_context::for_request(&account))})
+}
+
+/// True when both batches hold meals but none shares a (day, slot): a new meal, not a correction.
+fn meal_slots_differ(
+    old: &[crate::domain::capture::Record],
+    new: &[crate::domain::capture::Record],
+) -> bool {
+    use crate::domain::capture::Record;
+    let keys = |records: &[Record]| -> Vec<String> {
+        records
+            .iter()
+            .filter_map(|r| match r {
+                Record::Meal { day, slot, .. } => Some(format!("{day:?}/{slot:?}")),
+                _ => None,
+            })
+            .collect()
+    };
+    let (old, new) = (keys(old), keys(new));
+    !old.is_empty() && !new.is_empty() && !new.iter().any(|k| old.contains(k))
 }
 
 pub(in crate::data) fn propose_records(
@@ -560,6 +626,12 @@ pub(in crate::data) fn propose_records(
         if expected != &current {
             return Err("draft_changed_review_again".into());
         }
+        if session.editing_capture.is_none()
+            && (clock::now_ms().saturating_sub(current.created_at_ms) / 60_000).max(0)
+                > IMPLICIT_REVISION_MAX_AGE_MINUTES
+        {
+            return Err("revision_draft_expired_use_propose_record".into());
+        }
         if !current
             .sent_images()
             .iter()
@@ -573,10 +645,14 @@ pub(in crate::data) fn propose_records(
         draft.id = format!("{request_id}-record");
         draft
     };
-    if explicit_target.is_some() {
-        capture::remember_previous(&draft.id, &draft.records);
-    }
+    let replaced = explicit_target.is_some().then(|| draft.records.clone());
     record_proposal::apply_with_images(value, &mut draft, &images, &owner_text)?;
+    if let Some(old) = replaced {
+        if meal_slots_differ(&old, &draft.records) {
+            return Err("revision_changes_meal_slot_use_propose_record".into());
+        }
+        capture::remember_previous(&draft.id, &old);
+    }
     if explicit_target.is_none() {
         // A retry of the same submitted message never creates another batch.
         if let Some(existing) = capture::get(&draft.id) {
@@ -1208,4 +1284,68 @@ pub(super) fn migrate_proposals() -> Result<(), String> {
         }
     }
     capture::load()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user_photo_message(id: &str, at_ms: i64, targets: &[&str]) -> Message {
+        Message {
+            id: id.into(),
+            role: Role::User,
+            images: vec!["lunch.jpg".into()],
+            record_targets: targets.iter().map(|t| (*t).into()).collect(),
+            created_at_ms: at_ms,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn stale_or_settled_photo_is_not_reused_on_later_turns() {
+        let noon = 1_765_253_700_000i64;
+        let five_min = noon + 5 * 60_000;
+        let evening = noon + 6 * 3_600_000;
+
+        // Recent photo with no draft yet (e.g. ask_user follow-up): reused.
+        let active_ask = Session {
+            messages: vec![user_photo_message("u1", noon, &[])],
+            ..Default::default()
+        };
+        assert_eq!(
+            recent_reusable_images(&active_ask, five_min, |_| false),
+            vec!["lunch.jpg".to_owned()]
+        );
+
+        // Same photo 6 hours later (evening): NOT reused.
+        assert!(recent_reusable_images(&active_ask, evening, |_| true).is_empty());
+
+        // Recent photo whose draft is still pending: reused.
+        let pending = Session {
+            messages: vec![user_photo_message("u1", noon, &["pending-draft-id"])],
+            ..Default::default()
+        };
+        assert_eq!(
+            recent_reusable_images(&pending, five_min, |id| id == "pending-draft-id"),
+            vec!["lunch.jpg".to_owned()]
+        );
+
+        // Recent photo whose draft is already settled (not in pending store): NOT reused.
+        let settled = Session {
+            messages: vec![user_photo_message("u1", noon, &["settled-draft-id"])],
+            ..Default::default()
+        };
+        assert!(recent_reusable_images(&settled, five_min, |_| false).is_empty());
+    }
+
+    #[test]
+    fn revise_record_tool_only_exposed_when_allowed() {
+        let without = super::super::assistant_tools::specs_for(false);
+        assert!(!without.iter().any(|t| t.name == "revise_record"));
+        assert!(without.iter().any(|t| t.name == "propose_record"));
+
+        let with = super::super::assistant_tools::specs_for(true);
+        assert!(with.iter().any(|t| t.name == "revise_record"));
+        assert!(with.iter().any(|t| t.name == "propose_record"));
+    }
 }

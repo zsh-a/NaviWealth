@@ -1635,11 +1635,16 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         let start = owner.history_start.or_else(|| {
             session.history.iter().rposition(|m| {
                 m["kind"] == "user"
-                    && (m["content"].as_str() == Some(text.as_str())
+                    && (m["content"]
+                        .as_str()
+                        .is_some_and(|s| s == text || s.ends_with(&text))
                         || m["content"].as_array().is_some_and(|blocks| {
-                            blocks
-                                .iter()
-                                .any(|b| b["type"] == "text" && b["text"] == text)
+                            blocks.iter().any(|b| {
+                                b["type"] == "text"
+                                    && b["text"]
+                                        .as_str()
+                                        .is_some_and(|s| s == text || s.ends_with(&text))
+                            })
                         }))
             })
         });
@@ -1687,14 +1692,27 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         session.composer.clear();
         session.attachments.clear();
     }
-    let request_id = session
-        .messages
-        .iter()
-        .rev()
-        .find(|m| m.role == Role::User)
-        .ok_or("owner_message_missing")?
-        .id
-        .clone();
+    let (request_id, owner_created_at_ms, previous_message_at_ms) = {
+        let (owner_index, owner) = session
+            .messages
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, m)| m.role == Role::User)
+            .ok_or("owner_message_missing")?;
+        let previous = session.messages[..owner_index]
+            .iter()
+            .rev()
+            .find(|m| m.role != Role::Tool)
+            .map(|m| m.created_at_ms);
+        (owner.id.clone(), owner.created_at_ms, previous)
+    };
+    let allow_revise = session.editing_capture.is_some()
+        || conversation::has_recent_pending_draft(
+            &session,
+            conversation::IMPLICIT_REVISION_MAX_AGE_MINUTES,
+        );
+    let model_prompt = format_user_turn_prompt(&text, owner_created_at_ms, previous_message_at_ms);
     let draft_snapshots = session
         .messages
         .iter()
@@ -1872,7 +1890,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
     };
     #[cfg(feature = "extensions")]
     let extension_tools = super::extensions::RegisteredTools::capture();
-    let tools = assistant_tools::specs();
+    let tools = assistant_tools::specs_for(allow_revise);
     #[cfg(feature = "extensions")]
     let tools = tools.into_iter().chain(extension_tools.specs()).collect();
     let worker_cancel = cancel.clone();
@@ -1880,7 +1898,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         let result = navi_assistant::run_multimodal(
             config,
             history,
-            text,
+            model_prompt,
             image_inputs,
             tools,
             handler,
@@ -2371,4 +2389,80 @@ pub(super) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
         json!({"status":"awaiting_confirmation","proposal_id":proposal_id,
         "note":if extension { "Only a metadata-checked proposal was saved. No extension was installed, enabled or granted access. The owner must review the package and confirm separately." } else { "Only a proposal was saved. The owner must use the confirmation button; no memory or business record was written." }}),
     )
+}
+
+const PROMPT_GAP_NOTICE_MS: i64 = 30 * 60_000;
+
+fn format_user_turn_prompt(text: &str, created_at_ms: i64, previous_at_ms: Option<i64>) -> String {
+    let dt = clock::zoned(created_at_ms).datetime();
+    let stamp = format!("{} {:02}:{:02}", dt.date(), dt.hour(), dt.minute());
+    format_user_turn_prompt_with_stamp(text, &stamp, created_at_ms, previous_at_ms)
+}
+
+fn format_user_turn_prompt_with_stamp(
+    text: &str,
+    stamp: &str,
+    created_at_ms: i64,
+    previous_at_ms: Option<i64>,
+) -> String {
+    let gap = previous_at_ms
+        .map(|prev| created_at_ms.saturating_sub(prev))
+        .filter(|delta| *delta >= PROMPT_GAP_NOTICE_MS)
+        .map(|delta| {
+            let mins = delta / 60_000;
+            let hours = mins / 60;
+            let rem = mins % 60;
+            if hours > 0 && rem > 0 {
+                format!(" · {hours}h {rem}m since previous message")
+            } else if hours > 0 {
+                format!(" · {hours}h since previous message")
+            } else {
+                format!(" · {mins}m since previous message")
+            }
+        })
+        .unwrap_or_default();
+    let header = format!("[{stamp}{gap}]");
+    if text.trim().is_empty() {
+        header
+    } else {
+        format!("{header}\n{text}")
+    }
+}
+
+#[cfg(test)]
+mod prompt_time_tests {
+    use super::format_user_turn_prompt_with_stamp;
+
+    #[test]
+    fn prompt_includes_timestamp_and_elapsed_gap_when_large() {
+        let noon = 1_765_253_700_000i64;
+        let five_min_later = noon + 5 * 60_000;
+        let evening = noon + 6 * 3_600_000 + 40 * 60_000;
+
+        let short_gap = format_user_turn_prompt_with_stamp(
+            "Half portion",
+            "2026-12-09 12:20",
+            five_min_later,
+            Some(noon),
+        );
+        assert_eq!(short_gap, "[2026-12-09 12:20]\nHalf portion");
+
+        let long_gap = format_user_turn_prompt_with_stamp(
+            "Beef noodles",
+            "2026-12-09 18:55",
+            evening,
+            Some(noon),
+        );
+        assert_eq!(
+            long_gap,
+            "[2026-12-09 18:55 · 6h 40m since previous message]\nBeef noodles"
+        );
+
+        let image_only =
+            format_user_turn_prompt_with_stamp("", "2026-12-09 18:55", evening, Some(noon));
+        assert_eq!(
+            image_only,
+            "[2026-12-09 18:55 · 6h 40m since previous message]"
+        );
+    }
 }
