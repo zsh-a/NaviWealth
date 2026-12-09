@@ -101,6 +101,10 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       dimension.set(id === "overview-allocation-type" ? "type" : "currency");
       return;
     }
+    if (id === "tool-add-account") {
+      native.run({ type: "open-asset-tool", tool: "new-entry" });
+      return;
+    }
     const tool = ASSET_TOOLS.find((item) => item === data.tool && id === `tool-${item}`);
     if (tool) {
       native.run({ type: "open-asset-tool", tool });

@@ -516,7 +516,11 @@ export function PortfolioPage(
       </Stack>
       <Section title="资产工具">
         <Stack gap={0}>
-          <ToolButton tool="new-entry" label="新建账户或持仓" />
+          <ActionRow
+            label="新建账户或持仓"
+            action="tool-add-account"
+            payload={{ tool: "new-entry" }}
+          />
           <Hairline />
           {data().archived_account_count > 0 && (
             <>
