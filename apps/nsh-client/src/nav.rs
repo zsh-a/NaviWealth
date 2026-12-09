@@ -37,6 +37,8 @@ pub enum Route {
     IntegrationCredentials(crate::data::extensions::integrations::Owner),
     /// Backup and restore, from Settings.
     BackupSettings,
+    /// Local Android Accessibility auto-capture, from Settings.
+    AutoCaptureSettings,
     /// What each connection sends and receives, from Settings.
     DataFlow,
     /// Installed extensions and their permissions, from Settings.

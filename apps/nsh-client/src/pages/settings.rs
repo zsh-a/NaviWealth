@@ -64,6 +64,8 @@ pub fn settings_page() -> NavPage {
                                         .overflow_hidden()
                                         .child(super::settings_backup::backup_row())
                                         .child(row_divider())
+                                        .child(super::settings_auto_capture::auto_capture_row())
+                                        .child(row_divider())
                                         .child(super::settings_status::data_flow_row()),
                                 ))
                                 .child(settings_group(

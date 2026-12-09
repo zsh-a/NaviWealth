@@ -53,6 +53,9 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                                 crate::pages::integration_credentials::credentials_page(owner)
                             }
                             Route::BackupSettings => crate::pages::settings_backup::backup_page(),
+                            Route::AutoCaptureSettings => {
+                                crate::pages::settings_auto_capture::auto_capture_page()
+                            }
                             Route::DataFlow => crate::pages::settings_status::data_flow_page(),
                             #[cfg(feature = "extensions")]
                             Route::Extensions => crate::pages::extensions_page::extensions_page(),

@@ -130,6 +130,45 @@ fn open_shared(sheets: Sheets) {
             }
         });
     });
+    effect(move || {
+        let Some(event) = crate::data::accessibility::event() else {
+            return;
+        };
+        if sheets.any_open() || crate::pages::record_actions::overlay_open() {
+            return;
+        }
+        untracked(|| {
+            crate::data::accessibility::clear_event();
+            match event {
+                crate::data::accessibility::Event::Queued(count) => {
+                    let message = if count == 1 {
+                        crate::i18n::catalog::copy(
+                            "Captured 1 payment receipt for review",
+                            "已自动采集 1 笔支付，可在今日审核入账",
+                        )
+                        .to_owned()
+                    } else {
+                        format!(
+                            "{} {count} {}",
+                            crate::i18n::catalog::copy("Captured", "已自动采集"),
+                            crate::i18n::catalog::copy(
+                                "payment receipts for review",
+                                "笔支付，可在今日审核入账"
+                            )
+                        )
+                    };
+                    show_toast(message, None);
+                }
+                crate::data::accessibility::Event::OpenReceipts => {
+                    if crate::data::statement_import::receipt_count() > 0 {
+                        nav::push(Route::ReceiptReview);
+                    } else {
+                        nav::select(Tab::Today);
+                    }
+                }
+            }
+        });
+    });
 }
 
 pub fn home_page() -> NavPage {

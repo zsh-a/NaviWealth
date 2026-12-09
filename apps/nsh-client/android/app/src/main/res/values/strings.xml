@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">NaviWealth 自动记账</string>
+    <string name="accessibility_service_description">仅在本地识别微信支付与支付宝的支付成功或账单详情页面，自动将交易加入 NaviWealth 待确认队列，不上传任何屏幕内容。</string>
+</resources>

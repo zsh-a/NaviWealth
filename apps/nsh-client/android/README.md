@@ -124,6 +124,25 @@ the ordinary unsent conversation. No device screen, other application window,
 or remote OCR endpoint is accessed. Receipt recognition coverage and latency on
 the owner's actual images remain a physical-device acceptance item.
 
+## Accessibility auto-capture
+
+`PaymentAccessibilityService` is an opt-in, local-only Android
+`AccessibilityService` restricted to WeChat (`com.tencent.mm`) and Alipay
+(`com.eg.android.AlipayGphone`). It is inactive until the owner enables both
+Android's system Accessibility service and NaviWealth's in-app toggle under
+**Settings → Data & privacy → Auto-capture receipts**.
+
+When enabled, `PaymentScreenExtractor` inspects bounded window text in memory
+for completed payment-success or bill-detail screens, rejects refunds, income,
+unpaid states and unrelated screens, and writes normalized receipt text
+atomically to app-private `files/naviwealth-auto-receipts/` via
+`AccessibilityReceiptSpool` (idempotent SHA-256 filenames, capped at 200 files
+/ 4 KiB each). Raw screen text is never persisted or uploaded. `AccessibilityBridge`
+drains spooled files into Rust (`src/data/accessibility.rs`), which validates
+paths, removes each copy and enqueues valid receipts into `finance_receipt_queue`
+for explicit owner review and confirmation. An optional quiet local notification
+opens the pending receipt review directly.
+
 ## Evidence boundary
 
 The NSH 0.8.0 upgrade passes release lint, debug and release JVM tests and

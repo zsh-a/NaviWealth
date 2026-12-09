@@ -236,6 +236,7 @@ fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
         }
     });
     data::incoming::listen();
+    data::accessibility::listen();
     data::keyboard::track();
     photos::sweep_orphans();
     #[cfg(target_os = "android")]

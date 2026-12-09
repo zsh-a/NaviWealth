@@ -475,3 +475,50 @@ fn shared_statement_waits_for_an_open_records_date_picker() -> Result<(), String
     assert!(!app.screen().matches("id:task-sheet")?);
     Ok(())
 }
+
+#[test]
+fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spool()
+-> Result<(), String> {
+    let source = tempfile::tempdir().unwrap();
+    let spool = source.path().join("naviwealth-auto-receipts");
+    std::fs::create_dir_all(&spool).unwrap();
+    let receipt_file = spool.join("a1b2c3d4.txt");
+    let receipt_text = format!(
+        "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:56\n实付金额：¥42.50\n交易单号：auto-wx-202612091234-4250-1234abcd\n交易对方：麦当劳\n支付方式：零钱",
+        today()
+    );
+    std::fs::write(&receipt_file, &receipt_text).unwrap();
+    let outside = source.path().join("outside.txt");
+    std::fs::write(&outside, &receipt_text).unwrap();
+
+    let (dir, mut app) = share("", vec![]);
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({
+            "files": [
+                {"path": outside},
+                {"path": receipt_file},
+            ]
+        }),
+    )?;
+    app.wait_for("id:extension-action-review-receipts")?;
+    eventually_gone(&receipt_file);
+    assert!(
+        outside.exists(),
+        "files outside the spool folder are never read or removed"
+    );
+
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
+    assert!(
+        navi_finance::repository::transactions(&db)
+            .unwrap()
+            .is_empty(),
+        "auto-capture never writes ledger entries without explicit confirmation"
+    );
+
+    // Tapping a local capture notification opens the pending receipt review.
+    app.send_host_event("accessibility.openReceipts", json!({}))?;
+    app.wait_for("text:/^payment-receipts.txt · /")?;
+    Ok(())
+}

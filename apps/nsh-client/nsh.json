@@ -37,7 +37,11 @@
       "ble.connect",
       "ble.disconnect",
       "ble.write",
-      "storage.exportCache"
+      "storage.exportCache",
+      "accessibility.status",
+      "accessibility.setConfig",
+      "accessibility.openSettings",
+      "accessibility.drain"
     ],
     "fs": {
       "read": [

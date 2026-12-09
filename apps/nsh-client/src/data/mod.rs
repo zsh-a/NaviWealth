@@ -1,6 +1,7 @@
 //! Device and reactive adapters over domain repositories, with host-owned
 //! transactions for capture, measuring evidence and encrypted backup/restore.
 
+pub mod accessibility;
 pub mod assistant;
 mod assistant_analysis;
 #[cfg(feature = "extensions")]

@@ -38,6 +38,7 @@ pub(crate) mod review_reading;
 pub(crate) mod review_v5;
 pub(crate) mod rows;
 mod settings;
+pub(crate) mod settings_auto_capture;
 pub(crate) mod settings_backup;
 mod settings_backup_file;
 mod settings_body;

@@ -12,6 +12,7 @@ class MainActivity : Activity() {
     private lateinit var nsh: NaviStandalone
     private lateinit var ble: BleBridge
     private lateinit var shares: IncomingShare
+    private lateinit var accessibility: AccessibilityBridge
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -22,20 +23,29 @@ class MainActivity : Activity() {
         }
         ble = BleBridge(this, nsh)
         shares = IncomingShare(this, nsh)
+        accessibility = AccessibilityBridge(this, nsh)
         setContentView(nsh)
         nsh.handleNotificationIntent(intent)
         if (state == null) nsh.handleUrlSchemeIntent(intent)
         // Handlers exist before evaluating the TSX bundle.
         nsh.loadNaviWealth()
         // A share that launched the app; a recreated activity already had it.
-        if (state == null) shares.receive(intent)
+        if (state == null) {
+            shares.receive(intent)
+            accessibility.handleIntent(intent)
+        }
     }
 
-    override fun onStart() { super.onStart(); if (::ble.isInitialized) ble.onForeground() }
+    override fun onStart() {
+        super.onStart()
+        if (::ble.isInitialized) ble.onForeground()
+        if (::accessibility.isInitialized) accessibility.onForeground()
+    }
     override fun onStop() { if (::ble.isInitialized) ble.onBackground(); super.onStop() }
     override fun onDestroy() {
         if (::ble.isInitialized) ble.destroy()
         if (::shares.isInitialized) shares.destroy()
+        if (::accessibility.isInitialized) accessibility.destroy()
         if (::nsh.isInitialized) nsh.destroy()
         super.onDestroy()
     }
@@ -48,6 +58,7 @@ class MainActivity : Activity() {
         nsh.handleNotificationIntent(intent)
         nsh.handleUrlSchemeIntent(intent)
         shares.receive(intent)
+        accessibility.handleIntent(intent)
     }
     @Suppress("DEPRECATION")
     @Deprecated("Android 12 and earlier back handling")
