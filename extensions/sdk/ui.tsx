@@ -683,7 +683,7 @@ export function SelectRow(props: {
   return (
     <Button
       testID={props.id ? `extension-action-${props.id}` : undefined}
-      accessibilityLabel={`${props.selected ? "已选 · " : ""}${props.title}`}
+      accessibilityLabel={`${props.selected ? "已选 · " : ""}${props.title}${props.subtitle ? ` · ${props.subtitle}` : ""}`}
       accessibilityState={{ selected: props.selected }}
       onPress={props.onPress}
       activeStyle={{ opacity: 0.68 }}

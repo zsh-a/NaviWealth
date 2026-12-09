@@ -132,7 +132,7 @@ export function Period(props: {
       `${prefix}${periodLabel(props.summary.selection)}`,
       span(props.summary.current),
       props.summary.selection.back === 0 && !props.overview ? "进行中" : null,
-      props.currencies ? props.summary.selection.currency : null,
+      props.overview && props.currencies ? props.summary.selection.currency : null,
     ].filter(Boolean);
     return parts.join(" · ");
   };

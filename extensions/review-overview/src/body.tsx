@@ -259,6 +259,7 @@ export function BodyPage(props: PageProps) {
               </Panel>
               <Panel title="体重与身体成分">
                 <Figure
+                  label="所选周期体重趋势变化"
                   value={weight(current().weight_change_kg)}
                   caption={`前期 ${weight(prior().weight_change_kg)} · 本期 ${current().weight_days} 天 / 前期 ${prior().weight_days} 天有体重观测`}
                 />

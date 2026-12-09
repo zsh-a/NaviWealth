@@ -194,8 +194,8 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
     review::press(&mut app, "id:extension-action-open-events")?;
-    app.wait_for("text:查看 · Water intake · 通用事件")?;
-    app.press_ready("text:查看 · Water intake · 通用事件")?;
+    app.wait_for("label:Water intake · 通用事件")?;
+    app.press_ready("label:Water intake · 通用事件")?;
     app.wait_for("text:Water intake")?;
     app.wait_for("text:250 ml")?;
     drop(app);
@@ -299,8 +299,8 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
         app.press_ready("label:Review")?;
         app.wait_for("text:/.*头疼 2 days.*/")?;
         review::press(app, "id:extension-action-open-events")?;
-        ready(app, "text:/^(已选|查看) · 头疼 · 通用事件$/")?;
-        app.wait_for("text:已选 · 头疼 · 通用事件")?;
+        ready(app, "label:/^(已选 · )?头疼 · 通用事件$/")?;
+        app.wait_for("label:已选 · 头疼 · 通用事件")?;
         action(app, "open-event-association")?;
         app.wait_for("text:头疼与睡眠")?;
         app.wait_for("text:6 小时 30 分")?;

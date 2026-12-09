@@ -341,10 +341,11 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
             .unwrap()
             .unwrap()
     });
-    for pair in metrics.windows(2) {
-        assert!(pair[0].bounds.origin.x.0 < pair[1].bounds.origin.x.0);
-        assert_eq!(pair[0].bounds.origin.y, pair[1].bounds.origin.y);
-    }
+    assert!(metrics[0].bounds.origin.x.0 < metrics[1].bounds.origin.x.0);
+    assert_eq!(metrics[0].bounds.origin.y, metrics[1].bounds.origin.y);
+    assert!(metrics[2].bounds.origin.x.0 < metrics[3].bounds.origin.x.0);
+    assert_eq!(metrics[2].bounds.origin.y, metrics[3].bounds.origin.y);
+    assert!(metrics[0].bounds.origin.y.0 < metrics[2].bounds.origin.y.0);
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:前期 CNY 80.00 · 本期 1 笔 / 前期 1 笔")?;
     app.press_ready("label:Back")?;
@@ -368,9 +369,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
             .unwrap()
             .unwrap()
     });
-    assert_eq!(metrics[0].bounds.origin.y, metrics[1].bounds.origin.y);
-    assert!(metrics[2].bounds.origin.y.0 > metrics[0].bounds.origin.y.0);
-    assert_eq!(metrics[2].bounds.origin.y, metrics[3].bounds.origin.y);
+    for pair in metrics.windows(2) {
+        assert!(pair[0].bounds.origin.y.0 < pair[1].bounds.origin.y.0);
+    }
     for selector in [DEFAULT_WEEK_TAB, "label:期间: 本周", "label:期间: 上周"] {
         let mut layout = app.screen().layout(selector)?.unwrap();
         if layout.clipped {
@@ -594,7 +595,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:事件详情")?;
     app.wait_for(DEFAULT_WEEK)?;
-    ready(&mut app, "text:/^(已选|查看) · 咖啡 · 通用事件$/")?;
+    ready(&mut app, "label:/^(已选 · )?咖啡 · 通用事件$/")?;
     app.wait_for("text:/^通用事件 ·/")?;
     app.wait_for("text:2026-11-24")?;
     app.wait_for("id:extension-sparkline")?;
@@ -1150,7 +1151,7 @@ fn install_event_package(
 fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), String> {
     // Search actual host pages, not the bounded overview projection. Wait for
     // each requested page before using its accepted actions.
-    let selector = format!("text:/^(已选|查看) · {name} · {owner}$/");
+    let selector = format!("label:/^(已选 · )?{name} · {owner}$/");
     let pages = [
         "text:第 1–8 / 共 26 个类型",
         "text:第 9–16 / 共 26 个类型",
@@ -1164,7 +1165,7 @@ fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), Strin
     })?;
     if app.screen().matches(&selector)? {
         ready(app, &selector)?;
-        return app.wait_for(&format!("text:已选 · {name} · {owner}"));
+        return app.wait_for(&format!("label:已选 · {name} · {owner}"));
     }
     let current = pages
         .iter()
@@ -1178,7 +1179,7 @@ fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), Strin
         app.wait_for(page)?;
         if app.screen().matches(&selector)? {
             ready(app, &selector)?;
-            return app.wait_for(&format!("text:已选 · {name} · {owner}"));
+            return app.wait_for(&format!("label:已选 · {name} · {owner}"));
         }
         if index + 1 < pages.len() {
             ready(app, "id:extension-action-event-page-next")?;
