@@ -8,7 +8,7 @@ use nsh_core::{Haptic, prelude::*};
 use super::{
     Lift, Typo,
     surface::HAIRLINE,
-    theme::{Type, color, motion, shadow, size},
+    theme::{Type, motion, shadow, size},
 };
 
 /// One choice: its value and its label (read in a binding).
@@ -142,9 +142,12 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
                 .style_when(is_selected, |s| {
                     s.bg(|| super::theme::active().surface)
                         .border(px(HAIRLINE))
-                        .border_color(color::LINE)
+                        .border_color(|| super::theme::active().line)
                         .lift(&shadow::CONTACT)
-                        .dark(|d| d.bg(color::SURFACE).border_color(color::LINE_STRONG))
+                        .dark(|d| {
+                            d.bg(|| super::theme::active().surface)
+                                .border_color(|| super::theme::active().line_strong)
+                        })
                 })
                 .child(
                     text(move || label())
@@ -153,11 +156,8 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
                         .number_of_lines(1)
                         .text_center()
                         .text_color(move || {
-                            if is_selected() {
-                                color::INK
-                            } else {
-                                color::MUTED
-                            }
+                            let p = super::theme::active();
+                            if is_selected() { p.ink } else { p.muted }
                         }),
                 )
         }))

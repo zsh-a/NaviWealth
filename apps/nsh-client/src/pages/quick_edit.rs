@@ -7,7 +7,7 @@ use crate::{
     domain::format::{field_number, parse_number},
     i18n::{catalog::copy, s},
     ui::{
-        Btn, Type, Typo, color,
+        Btn,
         field::{note, number_input_focused},
         sheet::{SheetMode, initial_focus, retained_after_close, sheet_header, task_sheet},
         toast::show_toast,
@@ -145,29 +145,25 @@ fn budget_form(open: Signal<bool>) -> impl IntoElement {
                 move || title,
                 Some(focus),
             ))
-            .child(
-                text(move || {
-                    if value().is_err() {
-                        copy(
-                            "Enter an amount like 6000 or 6000.50.",
-                            "请输入金额，例如 6000 或 6000.50。",
-                        )
-                    } else {
-                        copy(
-                            "Spending in CNY each calendar month. Leave empty to remove it.",
-                            "每个自然月的人民币支出。留空则移除。",
-                        )
-                    }
-                })
-                .typo(Type::Caption)
-                .text_color(move || {
-                    if value().is_err() {
-                        color::DANGER
-                    } else {
-                        color::MUTED
-                    }
-                }),
-            ),
+            .child(note(
+                move || {
+                    Some(
+                        if value().is_err() {
+                            copy(
+                                "Enter an amount like 6000 or 6000.50.",
+                                "请输入金额，例如 6000 或 6000.50。",
+                            )
+                        } else {
+                            copy(
+                                "Spending in CNY each calendar month. Leave empty to remove it.",
+                                "每个自然月的人民币支出。留空则移除。",
+                            )
+                        }
+                        .into(),
+                    )
+                },
+                move || value().is_err(),
+            )),
         move || {
             if let Ok(budget) = untracked(value) {
                 settings::save_monthly_budget(budget);

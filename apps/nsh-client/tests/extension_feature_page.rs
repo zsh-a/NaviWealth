@@ -130,7 +130,7 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
     }
     app.press_ready("label:Review")?;
     app.wait_for_gone("text:Alternate Review fixture", GONE)?;
-    app.wait_for("text:回顾期间")?;
+    app.wait_for("id:review-presented-period")?;
 
     // Disabling an optional provider restores the bundled extension.
     manager(&mut app, "review-provider-probe", "Alternate Review probe")?;
@@ -141,7 +141,7 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Review")?;
-    app.wait_for("text:回顾期间")?;
+    app.wait_for("id:review-presented-period")?;
     assert!(!app.shows("text:Alternate Review fixture"));
     Ok(())
 }

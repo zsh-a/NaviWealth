@@ -420,7 +420,7 @@ fn detail(
             .child(when(
                 move || !artifacts.with(Vec::is_empty),
                 move || {
-                    card().child(each(
+                    card().overflow_hidden().child(each(
                         move || {
                             artifacts.with(|rows| {
                                 rows.iter().take(shown.get()).cloned().collect::<Vec<_>>()
@@ -429,7 +429,10 @@ fn detail(
                         |artifact| artifact.id.clone(),
                         move |artifact, index| {
                             view()
-                                .child(when(move || index.get() > 0, || inset_hairline(40.0, 12.0)))
+                                .child(when(
+                                    move || index.get() > 0,
+                                    || inset_hairline(46.0, space::CARD),
+                                ))
                                 .child(
                                     row_button(move || {
                                         thread_directory::open(

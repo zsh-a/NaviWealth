@@ -169,7 +169,7 @@ pub fn backup_page() -> NavPage {
                                                 )
                                             })
                                             .typo(Type::Caption)
-                                            .text_color(color::FAINT),
+                                            .text_color(color::MUTED),
                                         ),
                                 )
                                 .child(view().gap_2().child(group_label(|| s().backup_group_file())).child(file))

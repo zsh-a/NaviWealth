@@ -1468,7 +1468,7 @@ fn enrichment_panel(index: usize, error: Signal<Option<String>>) -> impl IntoEle
                 let mut fields=Vec::new();
                 if let Some(payee)=card_value.payee.as_ref(){fields.push(format!("{} → {payee}",tr::copy("Merchant","商户")));}
                 if let Some(category)=card_value.category.as_ref(){fields.push(format!("{} → {}",tr::copy("Category","分类"),super::finance::category_label(category)));}
-                card().test_id(&format!("import-enrichment-suggestion-{i}")).p_3().gap_1()
+                card().test_id(&format!("import-enrichment-suggestion-{i}")).p(px(space::CARD)).gap_1()
                     .children(fields.into_iter().map(|field|text(field).typo(Type::Body).text_color(color::INK)))
                     .child(text(format!("{} {} · {}",tr::copy("Suggested by","建议来自"),card_value.name,card_value.reason)).typo(Type::Caption).text_color(color::MUTED))
                     .child(Btn::tonal().label(||tr::copy("Apply suggestion","应用建议").into()).on_press(move||{
@@ -1480,7 +1480,7 @@ fn enrichment_panel(index: usize, error: Signal<Option<String>>) -> impl IntoEle
 
 fn choice_chip(label: String, active: bool, press: impl Fn() + 'static) -> impl IntoElement {
     row_button(press)
-        .min_h(px(44.0))
+        .min_h(px(crate::ui::theme::size::TOUCH))
         .px_3()
         .py_2()
         .rounded_full()

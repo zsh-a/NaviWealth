@@ -190,7 +190,7 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                             );
                         })
                         .px_0()
-                        .min_h(px(44.0))
+                        .min_h(px(crate::ui::theme::size::TOUCH))
                         .gap_2()
                         .child(
                             text(title)
@@ -207,7 +207,7 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                         .child(icon(
                             Icon::ChevronRight,
                             14.0,
-                            color::MUTED,
+                            color::FAINT,
                         )),
                     )
                 })),

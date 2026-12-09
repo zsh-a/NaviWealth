@@ -74,7 +74,7 @@ pub(super) fn connection_task_page(
                             view()
                                 .px(px(space::GUTTER))
                                 .pt_2()
-                                .pb_safe_area_plus(px(12.0))
+                                .pb_3()
                                 .gap_3()
                                 .child(body),
                         ),

@@ -1167,7 +1167,13 @@ mod enabled {
                                 let detail_id = id.clone();
                                 let glyph = extension_icon(&id, "");
                                 view()
-                                    .child(when(move || index.get() > 0, || hairline(0.0)))
+                                    .child(when(
+                                        move || index.get() > 0,
+                                        || crate::ui::surface::inset_hairline(
+                                            compact::GLYPH_SLOT + compact::GAP,
+                                            0.0,
+                                        ),
+                                    ))
                                     .child(
                                         view()
                                             .test_id(&format!("extension-{id}"))
@@ -1188,7 +1194,7 @@ mod enabled {
                                                     .flex_row()
                                                     .items_center()
                                                     .gap(px(compact::GAP))
-                                                    .py(px(6.0))
+                                                    .py_2()
                                                     .rounded(px(crate::ui::radius::FIELD))
                                                     .active(|s| s.bg(color::SUNKEN))
                                                     .child(compact::glyph(glyph))
@@ -1217,7 +1223,7 @@ mod enabled {
                                                                     .child(status_label(move || ext.with(status), move || ext.with(status_tint))),
                                                             ),
                                                     )
-                                                    .child(icon(Icon::ChevronRight, 14.0, color::MUTED)),
+                                                    .child(icon(Icon::ChevronRight, 14.0, color::FAINT)),
                                             )
                                             .child(compact_switch(
                                                 move || ext.with(|e| e.enabled),

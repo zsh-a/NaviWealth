@@ -119,7 +119,7 @@ fn declared_pages_open_from_root_and_tab_back_restores_exact_parent_and_depth_is
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Review")?;
-    app.wait_for("text:回顾期间")?;
+    app.wait_for("id:review-presented-period")?;
     assert!(!app.shows("text:Tab root"));
     Ok(())
 }

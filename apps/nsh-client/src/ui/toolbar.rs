@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 
 use super::{
     icons::{Icon, icon},
-    theme::{color, motion, size},
+    theme::{motion, size},
 };
 
 /// Visual height of toolbar controls; hit slop preserves the 48 pt touch target.
@@ -54,9 +54,13 @@ impl ToolbarIcon {
             .rounded_full()
             .transition_colors()
             .duration(motion::INSTANT)
-            .hover(|s| s.bg(color::SURFACE_2))
-            .active(|s| s.bg(color::SUNKEN))
-            .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK));
-        super::material::glass_control_face(control).child(icon(glyph, 19.0, color::INK))
+            .hover(|s| s.bg(|| super::theme::active().surface_2))
+            .active(|s| s.bg(|| super::theme::active().sunken))
+            .focus_visible(|s| {
+                s.outline(px(2.0))
+                    .outline_color(|| super::theme::active().ink)
+            });
+        super::material::glass_control_face(control)
+            .child(icon(glyph, 19.0, || super::theme::active().ink))
     }
 }

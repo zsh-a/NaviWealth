@@ -71,6 +71,8 @@ pub fn updates_section() -> impl IntoElement {
                         link()
                             .href(url.clone())
                             .title(|| SharedString::from(s().update))
+                            .min_h(px(crate::ui::theme::size::TOUCH))
+                            .justify_center()
                             .child(
                                 text(|| s().update_open)
                                     .typo(Type::Body)

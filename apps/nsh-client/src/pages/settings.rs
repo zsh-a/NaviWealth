@@ -133,7 +133,7 @@ pub(super) fn row_divider() -> impl IntoElement {
 fn appearance_group() -> impl IntoElement {
     card()
         .p(px(space::CARD))
-        .gap(px(14.0))
+        .gap_4()
         .child(pill_segmented(
             vec![
                 Segment::new(settings::Appearance::System, || {
@@ -151,7 +151,7 @@ fn appearance_group() -> impl IntoElement {
 
 fn theme_picker() -> impl IntoElement {
     view()
-        .gap(px(10.0))
+        .gap_3()
         .child(
             text(|| crate::i18n::catalog::copy("Color theme", "主题配色"))
                 .typo(Type::Label)
@@ -181,7 +181,7 @@ fn theme_swatch(choice: settings::Theme) -> impl IntoElement {
         .flex_row()
         .items_center()
         .gap(px(8.0))
-        .min_h(px(44.0))
+        .min_h(px(crate::ui::theme::size::TOUCH))
         .px(px(12.0))
         .py(px(8.0))
         .rounded_full()
@@ -281,7 +281,7 @@ pub(super) fn setting_details_row(
         .content(
             view()
                 .child(hairline(space::CARD))
-                .child(view().px(px(space::CARD)).py(px(14.0)).child(content)),
+                .child(view().px(px(space::CARD)).py_4().child(content)),
         )
         .child(
             button()

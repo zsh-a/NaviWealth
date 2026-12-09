@@ -44,7 +44,7 @@ fn first_use_has_a_record_entry_and_local_setup_shortcuts() -> Result<(), String
     app.press_ready("label:Assets")?;
     app.wait_for("id:extension-action-tool-new-entry")?;
     app.press_ready("label:Review")?;
-    app.wait_for("回顾期间")?;
+    app.wait_for("id:review-presented-period")?;
     app.wait_for("text:从记录一周开始。回顾会比较各期支出、摄入、体重与净资产变化。")?;
     assert!(!app.shows("Generate reading"));
     assert!(!app.shows("Where did the money go?"));

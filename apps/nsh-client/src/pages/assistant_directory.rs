@@ -282,7 +282,7 @@ pub(super) fn directory(
                                                         .text_color(color::MUTED),
                                                     ),
                                             )
-                                            .child(icon(Icon::ChevronRight, 16.0, color::MUTED)),
+                                            .child(icon(Icon::ChevronRight, 16.0, color::FAINT)),
                                         )
                                 },
                             ))
@@ -292,6 +292,7 @@ pub(super) fn directory(
                             .gap_4()
                             .child(
                                 card()
+                                    .overflow_hidden()
                                     .child(
                                         row_button(move || panel.set(Panel::Tasks))
                                             .min_h(px(48.0))
@@ -302,9 +303,9 @@ pub(super) fn directory(
                                                     .text_color(color::INK)
                                                     .flex_1(),
                                             )
-                                            .child(icon(Icon::ChevronRight, 16.0, color::MUTED)),
+                                            .child(icon(Icon::ChevronRight, 16.0, color::FAINT)),
                                     )
-                                    .child(inset_hairline(40.0, 12.0))
+                                    .child(inset_hairline(48.0, space::CARD))
                                     .child(shortcut(
                                         Icon::Check,
                                         copy("Pending review", "待确认"),
@@ -315,7 +316,7 @@ pub(super) fn directory(
                                         },
                                         move || panel.set(Panel::Pending),
                                     ))
-                                    .child(inset_hairline(40.0, 12.0))
+                                    .child(inset_hairline(48.0, space::CARD))
                                     .child(shortcut(
                                         Icon::Bookmark,
                                         copy("Saved memories", "已保存的记忆"),

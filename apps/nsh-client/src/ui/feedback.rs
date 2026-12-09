@@ -78,7 +78,7 @@ pub fn offline_notice() -> impl IntoElement {
         || !network().online(),
         || {
             super::surface::card()
-                .px(px(14.0))
+                .px(px(super::space::CARD))
                 .py_3()
                 .flex_row()
                 .items_center()

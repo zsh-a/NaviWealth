@@ -182,7 +182,7 @@ fn suggestion_cards() -> AnyElement {
                     && extensions::dependencies_available(&id))
                 .then_some(id.clone());
                 card()
-                    .p(px(14.0))
+                    .p(px(crate::ui::space::CARD))
                     .gap_1()
                     .child(
                         view()

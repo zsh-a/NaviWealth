@@ -496,7 +496,7 @@ fn extension_flow() -> Option<AnyElement> {
                     row_button(|| nav::push(Route::Extensions))
                         .px_0()
                         .gap_2()
-                        .min_h(px(44.0))
+                        .min_h(px(crate::ui::theme::size::TOUCH))
                         .child(icon(Icon::Bolt, 18.0, color::MUTED))
                         .child(
                             text(if external_actions {
@@ -511,7 +511,7 @@ fn extension_flow() -> Option<AnyElement> {
                             .text_color(color::INK)
                             .flex_1(),
                         )
-                        .child(icon(Icon::ChevronRight, 15.0, color::MUTED)),
+                        .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
                 )
                 .child(if rows.is_empty() {
                     text(|| copy("No extensions running", "没有运行中的扩展"))

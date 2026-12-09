@@ -1,13 +1,20 @@
 import { InteractiveTrend } from "naviwealth-sdk/assets/ui";
 import type { QueryResource } from "naviwealth-sdk/runtime";
 import {
+  ActionGroup,
   ActionRow,
+  ContextHeader,
   Action as DesignAction,
   DesignText,
+  Footnote,
   Hairline,
   Metric,
+  PageStack,
   palette,
   QueryContent,
+  RowList,
+  type RowListItem,
+  SelectRow,
   Surface,
   Tabs,
   type Tone,
@@ -15,6 +22,10 @@ import {
 import { type Accessor, computed, fontScale, locale, localeSettings, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
+
+export { ActionGroup, ContextHeader, Footnote, PageStack, SelectRow };
+export type RowItem = RowListItem;
+export const Rows = RowList;
 
 // Review owns the composition and visualisation of its domain. Shared SDK
 // primitives own the optical finish, text roles and interaction styling.
@@ -38,15 +49,6 @@ export function Stack(props: { children?: JSX.Element; gap?: number; testID?: st
   );
 }
 
-/** Page-level vertical rhythm: generous separation between distinct chapters. */
-export function PageStack(props: { children?: JSX.Element; testID?: string }) {
-  return (
-    <View testID={props.testID} style={{ gap: 20 }}>
-      {props.children}
-    </View>
-  );
-}
-
 export function Label(props: { children?: JSX.Element; muted?: boolean; small?: boolean }) {
   return (
     <DesignText variant={props.small ? "subhead" : "body"} tone={props.muted ? "muted" : "body"}>
@@ -55,46 +57,8 @@ export function Label(props: { children?: JSX.Element; muted?: boolean; small?: 
   );
 }
 
-/** Quiet supporting copy: methodology notes, footnotes and secondary metadata. */
-export function Footnote(props: { children?: JSX.Element; testID?: string }) {
-  return (
-    <DesignText variant="caption" tone="muted" testID={props.testID}>
-      {props.children}
-    </DesignText>
-  );
-}
-
 export function Heading(props: { children?: JSX.Element }) {
   return <DesignText variant="headline">{props.children}</DesignText>;
-}
-
-/** Context header for pushed detail routes without a period switcher. */
-export function ContextHeader(props: {
-  title: string;
-  meta?: string;
-  note?: string;
-  trailing?: JSX.Element;
-}) {
-  return (
-    <View style={{ gap: 4 }}>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <DesignText variant="title">{props.title}</DesignText>
-        </View>
-        {props.trailing}
-      </View>
-      {props.meta && <Footnote>{props.meta}</Footnote>}
-      {props.note && <Footnote>{props.note}</Footnote>}
-    </View>
-  );
 }
 
 /** Reading chapters are continuous sections, rather than repeated cards.
@@ -238,102 +202,6 @@ export function Row(props: {
         </View>
       )}
     </View>
-  );
-}
-
-export type RowItem = {
-  title: string;
-  sub?: string;
-  value?: string;
-  valueTone?: Tone;
-  accessibilityLabel?: string;
-  id?: string;
-  onPress?: () => void;
-};
-
-export function Rows(props: { items: RowItem[]; topHairline?: boolean }) {
-  return (
-    <View style={{ gap: 0 }}>
-      {props.items.map((item, index) => (
-        <View
-          style={{
-            borderTopWidth: index === 0 && !props.topHairline ? 0 : 0.5,
-            borderColor: colors().line,
-          }}
-        >
-          <Row
-            title={item.title}
-            subtitle={item.sub}
-            value={item.value}
-            valueTone={item.valueTone}
-            accessibilityLabel={item.accessibilityLabel}
-            id={item.id}
-            onPress={item.onPress}
-          />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** Related drill-down actions at the foot of a chapter, separated by one hairline. */
-export function ActionGroup(props: { items: RowItem[] }) {
-  return props.items.length ? <Rows items={props.items} topHairline /> : null;
-}
-
-/** In-page selection row without a drill-down chevron. */
-export function SelectRow(props: {
-  title: string;
-  subtitle?: string;
-  value?: string;
-  selected: boolean;
-  id?: string;
-  onPress: () => void;
-}) {
-  const p = palette();
-  return (
-    <Button
-      testID={props.id ? `extension-action-${props.id}` : undefined}
-      accessibilityLabel={`${props.selected ? "已选 · " : ""}${props.title}`}
-      accessibilityState={{ selected: props.selected }}
-      onPress={props.onPress}
-      activeStyle={{ opacity: 0.68 }}
-      style={{
-        minHeight: 48,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        paddingVertical: 8,
-        backgroundColor: "transparent",
-      }}
-    >
-      <View
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: 3,
-          backgroundColor: props.selected ? p().accent : "transparent",
-        }}
-      />
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <DesignText
-          variant={props.selected ? "callout" : "body"}
-          tone={props.selected ? "accent" : "ink"}
-        >
-          {props.title}
-        </DesignText>
-        {props.subtitle && (
-          <DesignText variant="caption" tone="muted">
-            {props.subtitle}
-          </DesignText>
-        )}
-      </View>
-      {props.value && (
-        <DesignText variant="callout" tone={props.selected ? "accent" : "ink"}>
-          {props.value}
-        </DesignText>
-      )}
-    </Button>
   );
 }
 

@@ -313,7 +313,7 @@ fn task_sheet_for(
                 .flex_shrink(1.0)
                 .style_when(fills, |s| s.flex_1())
                 .min_h(px(0.0))
-                .child(view().px(px(space::GUTTER)).py(px(10.0)).child(body)),
+                .child(view().px(px(space::GUTTER)).py_3().child(body)),
         )
         .child(
             view()
@@ -321,7 +321,7 @@ fn task_sheet_for(
                 .flex_shrink(0.0)
                 .px(px(space::GUTTER))
                 .pt_2()
-                .pb_safe_area_plus(px(10.0))
+                .pb_safe_area_plus(px(12.0))
                 .child(super::toast::toast_inline())
                 .child(actions),
         );
