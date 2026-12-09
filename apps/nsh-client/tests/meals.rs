@@ -1,7 +1,7 @@
 //! Meal logging: from a photo with consent, editing saved records, recent
 //! foods, and the meals' storage. Favorites are in `favorites.rs`.
 
-mod common;
+use crate::common;
 
 use common::provider::*;
 use common::*;

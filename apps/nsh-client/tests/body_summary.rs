@@ -1,5 +1,5 @@
 //! The default Today provider keeps the real measurement date and trend.
-mod common;
+use crate::common;
 use common::*;
 
 #[test]

@@ -1,6 +1,6 @@
 //! The bundled Today provider retains native data and owner workflows.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use jiff::{civil::date, tz::TimeZone};
 use navi_finance::{

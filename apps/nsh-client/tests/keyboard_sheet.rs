@@ -1,6 +1,6 @@
 //! NSH's Android dialog keeps the full window height and reports the
 //! software keyboard inset to the sheet.
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_core::{Points, Size};

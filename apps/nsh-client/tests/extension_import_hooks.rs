@@ -1,7 +1,7 @@
 //! Owner-confirmed statement imports and optional row enrichment share the
 //! existing ledger review. Hooks only propose private extension storage changes.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, defaults},

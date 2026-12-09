@@ -1,5 +1,5 @@
 //! Owner-visible account lifecycle, balance confirmation and storage recovery.
-mod common;
+use crate::common;
 use common::provider::*;
 use common::*;
 use navi_finance::{account::Account, assets, journal, repository};

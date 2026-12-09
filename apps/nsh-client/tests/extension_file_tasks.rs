@@ -2,7 +2,7 @@
 //! picker contract rather than a script-accessible filesystem.
 #![cfg(feature = "extensions")]
 
-mod common;
+use crate::common;
 use common::*;
 use nsh_core::{picker::Pick, platform::Lifecycle};
 

@@ -1,5 +1,5 @@
 //! Financial entry flows across the editor, timeline, restart and disk failures.
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, AccountPurpose, defaults},

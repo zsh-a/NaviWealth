@@ -1,0 +1,33 @@
+//! Extension headless flows share one linked app; export and signed Store tests stay isolated.
+mod common;
+
+mod event_mounts;
+mod event_review;
+mod extension_account_detail;
+mod extension_assets_finish;
+mod extension_assistant_tools;
+mod extension_controls;
+mod extension_domain_effects;
+mod extension_feature_page;
+mod extension_file_tasks;
+mod extension_foreground_navigation;
+mod extension_foreground_records;
+mod extension_historical_rates;
+mod extension_holding_detail;
+mod extension_import;
+mod extension_import_hooks;
+mod extension_interaction;
+mod extension_model_tasks;
+mod extension_pairs;
+mod extension_private_data;
+mod extension_proposals;
+mod extension_record_actions;
+mod extension_recorded_net_worth;
+mod extension_review_overview;
+mod extension_routes;
+mod extension_source_tasks;
+mod extension_today_overview;
+mod extension_valuation_maintenance;
+mod extension_versions;
+mod extension_views;
+mod extensions;

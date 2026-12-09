@@ -1,5 +1,5 @@
 //! Algorithm preferences must not reinterpret recorded body composition.
-mod common;
+use crate::common;
 use common::*;
 
 #[test]

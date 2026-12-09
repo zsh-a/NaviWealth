@@ -1,5 +1,5 @@
 //! Recalculated history and immutable observed revisions remain separate.
-mod common;
+use crate::common;
 use common::*;
 use jiff::civil::{Date, date};
 

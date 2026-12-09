@@ -1,5 +1,5 @@
 //! Durable conversation cards and interrupted runs are reachable from the app.
-mod common;
+use crate::common;
 use common::provider::*;
 use common::*;
 
@@ -266,8 +266,13 @@ fn old_single_meal_unfinished_drafts_keep_photo_and_explicit_continuation() -> R
         ("no_food", "earlier recognition found no food"),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let (_, photo_path) = seed_single_meal(dir.path(), status, false);
-        let model = Provider::new(vec![photo_reply()]);
+        let (source, photo_path) = seed_single_meal(dir.path(), status, false);
+        // Explicit continuation revises the original meal, not a new meal slot.
+        let mut meal = meal_record();
+        meal["day"] = source["day"].clone();
+        meal["slot"] = source["slot"].clone();
+        meal["meal"]["source_image"] = json!(1);
+        let model = Provider::new(vec![propose(vec![meal])]);
         let (app, storage) = start_in(Some(dir.path()), model.account(), None);
         assert!(records(dir.path(), "meal_drafts").is_empty());
         let drafts = records(dir.path(), "capture_drafts");
@@ -302,6 +307,8 @@ fn old_single_meal_unfinished_drafts_keep_photo_and_explicit_continuation() -> R
         app.wait_for("Saved 1 record")?;
         let meals = stored_meals(dir.path());
         assert_eq!(meals.len(), 1);
+        assert_eq!(meals[0]["day"], source["day"]);
+        assert_eq!(meals[0]["slot"], source["slot"]);
         assert_eq!(meals[0]["photo"], "original-draft.png");
         assert_eq!(std::fs::read(&photo_path).unwrap(), photo());
     }

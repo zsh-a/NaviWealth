@@ -2,7 +2,7 @@
 //! as native queries. A successful command refreshes all views of its data.
 #![cfg(feature = "extensions")]
 
-mod common;
+use crate::common;
 use common::*;
 
 fn press_ready(app: &mut Headless, selector: &str) -> Result<(), String> {

@@ -1,5 +1,5 @@
 //! File picker, durable review, confirmation and repeat imports.
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, AccountPurpose},

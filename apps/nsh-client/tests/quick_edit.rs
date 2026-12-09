@@ -1,6 +1,6 @@
 //! The goal and the budget are changed where they are read: Today's goal line and Review's budget
 //! line open a small edit page; invalid input is never applied.
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, AccountKind, defaults},

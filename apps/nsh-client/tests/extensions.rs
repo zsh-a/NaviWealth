@@ -2,7 +2,7 @@
 //! ledger projection and contributes a Today card; a revoked grant
 //! (persisted) keeps it away.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, defaults},

@@ -1,6 +1,6 @@
 //! Selected holding detail: real exact price and trade histories, native tasks.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::Account,

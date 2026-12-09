@@ -1,7 +1,7 @@
 //! AI-authored native packages are checked without executing code, persisted as inert
 //! conversation cards, then installed only through the package review.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::provider::*;
 use common::*;
 

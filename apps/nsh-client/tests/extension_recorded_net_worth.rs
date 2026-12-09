@@ -1,6 +1,6 @@
 //! Independent bundled recorded-net-worth route: immutable captured values and unavailable recovery.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::Account,

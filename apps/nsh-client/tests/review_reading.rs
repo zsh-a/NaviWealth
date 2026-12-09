@@ -2,7 +2,7 @@
 //! their calculation, a reply that writes a number is rejected, and without a model the page names
 //! the fix instead of inventing a rule-written summary.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, AccountKind, defaults},

@@ -2,7 +2,7 @@
 //! record value. An owner must review the private-table suggestion first.
 #![cfg(feature = "extensions")]
 
-mod common;
+use crate::common;
 use common::provider::*;
 use common::*;
 use navi_extensions::{PrivateDatabase, PrivateRow};

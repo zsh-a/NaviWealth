@@ -1,7 +1,7 @@
 //! Owner-picked extension file parsing, ordinary exact review and durable
 //! report recovery without the parsing package or its permission.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, AccountPurpose, defaults},

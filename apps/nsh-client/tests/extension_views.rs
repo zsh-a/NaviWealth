@@ -1,7 +1,7 @@
 //! Native contribution mounts compose independently installed modules and
 //! only execute package code after installation.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {

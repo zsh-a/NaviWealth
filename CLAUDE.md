@@ -98,6 +98,14 @@ Run for `apps/nsh-client`, `crates/navi-finance`, `crates/navi-health`,
 CI runs fmt, clippy (`-D warnings`) and `--locked` tests automatically; signed
 Android packaging and Extension Store publishing are manual workflows.
 
+Before a full local NSH client verification or release build, run
+`bash tool/clean-nsh-build-cache.sh` to reclaim accumulated app/host dev builds
+when the target reaches 80 GiB. Register new Rust flow tests as modules of
+`tests/headless.rs` or `tests/extension_flows.rs`; use module-name filters for
+focused testing. Keep app version/build numbers stable during development;
+bump them only when preparing an actual tagged release (see
+`docs/operations/branch-protection.md`).
+
 Extensions (`extensions/README.md`):
 
 ```bash

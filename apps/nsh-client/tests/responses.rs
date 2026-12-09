@@ -1,5 +1,5 @@
 //! Responses protocol settings and durable, explicitly confirmed capture flows.
-mod common;
+use crate::common;
 use common::provider::*;
 use common::*;
 

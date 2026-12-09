@@ -1,6 +1,6 @@
 //! Review's net-worth change: parts, drill-down, missing rates and the
 //! ledger-only headline.
-mod common;
+use crate::common;
 
 use common::*;
 use navi_finance::{

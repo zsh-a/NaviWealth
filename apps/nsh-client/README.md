@@ -41,6 +41,8 @@ Run from `apps/nsh-client/`:
 cargo fmt --all -- --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked                                         # unit tests & headless flows
+cargo test --locked --test headless capture::                # focused native flow
+cargo test --locked --test extension_flows extension_review_overview::
 
 npm ci --ignore-scripts --no-audit
 npm run format:check                                        # checks App.tsx, tsx/, tests/*.test.ts
@@ -63,6 +65,7 @@ bash tool/build-nsh-android-host.sh release   # unsigned production arm64 APK
 ```
 
 - WSL2 + Windows emulator debugging setup: see [Local Development](../../docs/development/local-development.md#nsh-android-debugging-from-wsl2-emulator-on-windows).
+- Native flow registration and build-cache cleanup: see [NSH test and build cache](../../docs/development/local-development.md#nsh-test-and-build-cache).
 - Release signing (`tool/sign-nsh-apk.sh`), `latest.json` updater manifest and diagnostic APK builds (`NW_DIAG=1`, keyboard diagnostics in Settings): see [Branch Protection & Releases](../../docs/operations/branch-protection.md#nsh-android-releases).
 
 ## Desktop Previews

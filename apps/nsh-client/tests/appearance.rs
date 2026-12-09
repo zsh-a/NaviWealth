@@ -1,7 +1,7 @@
 //! The appearance setting: the engine shows what it asks for at start and
 //! on change, and 跟随系统 hands the decision back to the device.
 
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_core::{Command, StatusBarConfig, StatusBarStyle};

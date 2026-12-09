@@ -1,5 +1,5 @@
 //! Recovery and navigation contracts for record cards in persistent conversations.
-mod common;
+use crate::common;
 use common::*;
 use naviwealth_app::domain::capture::{Draft, Record, Status};
 

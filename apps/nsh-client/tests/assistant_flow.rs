@@ -1,6 +1,6 @@
 //! Real provider SSE over loopback through the NSH UI and SQLite host tools.
 //! No external model, search service, or model-side fake host is involved.
-mod common;
+use crate::common;
 
 use common::provider::*;
 

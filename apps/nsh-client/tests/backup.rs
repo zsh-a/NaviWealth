@@ -1,5 +1,5 @@
 //! Encrypted backup and restore through a real, isolated HTTP WebDAV server.
-mod common;
+use crate::common;
 #[path = "common/dav.rs"]
 mod dav;
 

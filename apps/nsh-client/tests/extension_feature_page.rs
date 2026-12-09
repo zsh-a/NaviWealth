@@ -1,7 +1,7 @@
 //! First-party feature packages: bundled defaults and owner-selected alternatives,
 //! query the real ledger, and prepare the normal confirmation draft.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, defaults},

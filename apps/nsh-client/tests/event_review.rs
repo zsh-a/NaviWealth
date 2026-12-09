@@ -1,5 +1,5 @@
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::provider::records;
 use common::*;
 use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};

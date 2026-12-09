@@ -1,5 +1,5 @@
 //! The assistant's local navigation, memory lifecycle and explicit model consent.
-mod common;
+use crate::common;
 
 use common::*;
 use nsh_testing::DialogAnswer;

@@ -1,6 +1,6 @@
 //! V5 runtime states reflect actual platform connectivity; offline never erases
 //! a committed meal or replaces it with a fabricated zero.
-mod common;
+use crate::common;
 use common::*;
 use nsh_core::platform::{Network, NetworkKind};
 

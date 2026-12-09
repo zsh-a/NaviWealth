@@ -1,7 +1,7 @@
 //! Cross-extension reads are explicit grants to one exact provider and scope,
 //! not a global read-events/read-facts permission.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use nsh_testing::DialogAnswer;
 

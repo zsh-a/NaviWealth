@@ -1,6 +1,6 @@
 //! Real selected account-detail provider: exact history, native tasks and recovery.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, AccountPurpose, defaults},

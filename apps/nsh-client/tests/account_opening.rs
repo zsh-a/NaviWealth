@@ -1,4 +1,4 @@
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::{Account, defaults},

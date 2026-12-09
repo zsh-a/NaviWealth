@@ -2,7 +2,7 @@
 //! removing it from the conversation menu (and Undo), and keeping it across a restart and the
 //! deletion of the meal it came from.
 
-mod common;
+use crate::common;
 
 use common::*;
 

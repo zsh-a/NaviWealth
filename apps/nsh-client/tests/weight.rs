@@ -1,6 +1,6 @@
 //! Body weight on Today: logging, checking, keeping and deleting.
 
-mod common;
+use crate::common;
 
 use common::*;
 

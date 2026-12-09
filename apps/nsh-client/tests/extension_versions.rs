@@ -1,7 +1,7 @@
 //! Local version review is metadata-only; the owner commits a specific
 //! candidate with explicit new permissions. Exercise the native entry points.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 
 fn v1() -> Value {

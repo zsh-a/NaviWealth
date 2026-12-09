@@ -2,7 +2,7 @@
 //! bounded text completion path. A stopped or stale worker never writes a receipt.
 #![cfg(feature = "extensions")]
 
-mod common;
+use crate::common;
 use common::provider::records;
 use common::*;
 use nsh_core::platform::Lifecycle;

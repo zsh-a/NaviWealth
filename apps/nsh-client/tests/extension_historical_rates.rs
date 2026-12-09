@@ -1,6 +1,6 @@
 //! The selected valuation family owns exact Review rate spans, not a generic FX page.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use jiff::{civil::date, tz::TimeZone};
 use navi_finance::{

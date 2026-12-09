@@ -1,7 +1,7 @@
 //! Native record sheets and destructive confirmation above a pushed extension page.
 #![cfg(feature = "extensions")]
 
-mod common;
+use crate::common;
 use common::*;
 
 fn press_ready(app: &mut Headless, selector: &str) -> Result<(), String> {

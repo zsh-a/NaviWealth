@@ -1,0 +1,37 @@
+//! Native headless flows grouped into one test binary to avoid linking the app repeatedly.
+mod common;
+
+mod account_opening;
+mod appearance;
+mod assets;
+mod assistant_flow;
+mod assistant_ui;
+mod backup;
+mod body_summary;
+mod capture;
+mod capture_preferences;
+mod drafts;
+mod favorites;
+mod finance;
+mod financial_review;
+mod garmin;
+mod holdings;
+mod incoming;
+mod interaction_review;
+mod keyboard_sheet;
+mod meals;
+mod multicurrency;
+mod net_worth_review;
+mod personal_agent;
+mod presentation;
+mod proposals;
+mod quick_edit;
+mod records;
+mod responses;
+mod review;
+mod review_reading;
+mod scale_algorithms;
+mod statement_import;
+mod states;
+mod valuation;
+mod weight;

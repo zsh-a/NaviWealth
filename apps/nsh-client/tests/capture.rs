@@ -1,5 +1,5 @@
 //! Unified conversation card review, local editing, and explicit atomic writes.
-mod common;
+use crate::common;
 use common::provider::*;
 use common::*;
 

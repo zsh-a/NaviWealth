@@ -1,7 +1,7 @@
 //! The General events package contributes to the existing four tabs. No
 //! extension-only timeline or alternate source of record truth is involved.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {

@@ -1,6 +1,6 @@
 //! Garmin through the Personal API: connecting a key and its days.
 
-mod common;
+use crate::common;
 
 use common::*;
 

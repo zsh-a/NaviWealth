@@ -1,5 +1,5 @@
 //! Portfolio ownership through the real UI, exact cash coupling and recovery.
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::Account,

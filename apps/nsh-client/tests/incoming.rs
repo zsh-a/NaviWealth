@@ -2,7 +2,7 @@
 //! text become an unsent conversation message, a statement
 //! file opens its review, anything else is declined, and nothing outside the
 //! share folder is read.
-mod common;
+use crate::common;
 
 use common::*;
 

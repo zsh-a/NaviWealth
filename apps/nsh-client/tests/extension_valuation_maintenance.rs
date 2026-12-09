@@ -1,6 +1,6 @@
 //! The standalone semantic valuation provider works independently of the Assets tab.
 #![cfg(feature = "extensions")]
-mod common;
+use crate::common;
 use common::*;
 use navi_finance::{
     account::Account,

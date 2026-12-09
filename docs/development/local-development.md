@@ -86,3 +86,30 @@ Known pitfalls:
 - For full debugger variable inspection in `apps/nsh-client/`, run `cargo --config 'profile.dev.package.naviwealth-app.debug=2' build` (or `CARGO_PROFILE_DEV_DEBUG=2` in other workspaces).
 - Cargo resolves `.cargo/config.toml` and `rust-toolchain.toml` from the **current working directory**, not `--manifest-path`. Enter the crate workspace when you need its workspace-specific toolchain.
 - Avoid global linker flags or `target-cpu=native`; optional `RUSTC_WRAPPER=sccache` is supported locally.
+
+### NSH test and build cache
+
+The native client links the shared app into five integration test binaries:
+`headless`, `extension_flows`, `backup_file`, `extension_export`, and
+`extension_store`. Add new flow files as modules of `tests/headless.rs` or
+`tests/extension_flows.rs`, rather than adding another standalone test target.
+The share-backed flows and signed Store checks retain separate processes.
+From `apps/nsh-client/`, run a single flow module with
+`cargo test --locked --test headless capture::` or
+`cargo test --locked --test extension_flows extension_review_overview::`.
+
+Before a local full client verification or release build, run from the repository root:
+
+```sh
+bash tool/clean-nsh-build-cache.sh           # clean if target reaches 80 GiB
+bash tool/clean-nsh-build-cache.sh --force --dry-run # inspect the cleanup without deleting artifacts
+bash tool/clean-nsh-build-cache.sh --force   # reclaim app/host dev artifacts now
+```
+
+The script uses Cargo's package/workspace cleanup to remove accumulated native
+app and generated NSH host builds, including their current dev artifacts. The
+next build recompiles those packages, reusing available dependency caches.
+Release artifacts, the `.nsh/` APK staging directory and app data are retained.
+Run cleanup between builds. If host dependency artifacts themselves become
+too large, `cargo clean --profile dev` from `apps/nsh-client/` resets the
+entire host dev cache.

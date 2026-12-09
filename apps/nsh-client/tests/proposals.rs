@@ -1,6 +1,6 @@
 //! AI proposals replace the account form and the budget field: one sentence becomes
 //! draft cards that save atomically on Confirm and save and undo together.
-mod common;
+use crate::common;
 use common::provider::*;
 use common::*;
 

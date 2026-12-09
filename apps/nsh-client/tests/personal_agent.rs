@@ -1,5 +1,5 @@
 //! Personal Agent identity survives provider changes and context rotation.
-mod common;
+use crate::common;
 
 use common::{provider::*, *};
 

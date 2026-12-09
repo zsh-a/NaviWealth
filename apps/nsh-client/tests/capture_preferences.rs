@@ -1,5 +1,5 @@
 //! Unsent text and stored examples have independently scoped permissions.
-mod common;
+use crate::common;
 use common::provider::*;
 use common::*;
 
