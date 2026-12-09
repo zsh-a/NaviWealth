@@ -179,9 +179,8 @@ impl Draft {
                 {
                     if self
                         .rules
-                        .methods
-                        .get(report.provider.key())
-                        .is_none_or(|m| !m.contains_key(&c.method))
+                        .resolve_method(&report.provider, &c.method)
+                        .is_none()
                     {
                         Status::NeedsAccount
                     } else {

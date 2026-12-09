@@ -517,6 +517,25 @@ pub fn confirm_balance(
     Ok(())
 }
 
+pub fn payment_methods_for_account(account: &Account) -> Vec<(String, String)> {
+    db::with(|c| repository::rules(c).ok())
+        .flatten()
+        .map(|rules| rules.methods_for_account(account))
+        .unwrap_or_default()
+}
+
+pub fn forget_payment_method(provider_key: &str, method: &str) -> Result<bool, repository::Error> {
+    db::with(|c| {
+        let mut rules = repository::rules(c)?;
+        let removed = rules.forget_method(provider_key, method);
+        if removed {
+            repository::save_rules(c, &rules)?;
+        }
+        Ok(removed)
+    })
+    .ok_or(repository::Error::Invalid("database unavailable"))?
+}
+
 pub fn edit_account(
     old: &Account,
     new: &Account,

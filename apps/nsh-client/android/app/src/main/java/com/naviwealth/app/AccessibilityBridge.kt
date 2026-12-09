@@ -1,8 +1,11 @@
 package com.naviwealth.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -19,6 +22,10 @@ import java.io.File
  * - `accessibility.drain` -> emits `accessibility.receipts` for any spooled files
  */
 internal class AccessibilityBridge(private val activity: Activity, private val nsh: NshView) {
+    companion object {
+        private const val REQ_POST_NOTIFICATIONS = 4109
+    }
+
     private val main = Handler(Looper.getMainLooper())
     private val spool = AccessibilityReceiptSpool(File(activity.filesDir, AccessibilityReceiptSpool.DIR))
     @Volatile private var destroyed = false
@@ -32,6 +39,9 @@ internal class AccessibilityBridge(private val activity: Activity, private val n
             val enabled = data?.get("enabled") as? Boolean ?: AccessibilityPrefs.isEnabled(activity)
             val notify = data?.get("notify") as? Boolean ?: AccessibilityPrefs.isNotifyEnabled(activity)
             AccessibilityPrefs.setConfig(activity, enabled, notify)
+            if (enabled && notify) {
+                requestNotificationPermissionIfNeeded()
+            }
             val status = statusPayload()
             reply.resolve(status)
             emitStatus()
@@ -105,6 +115,9 @@ internal class AccessibilityBridge(private val activity: Activity, private val n
         "enabled" to AccessibilityPrefs.isEnabled(activity),
         "notify" to AccessibilityPrefs.isNotifyEnabled(activity),
         "spooled" to spool.pendingFiles().size,
+        "last_source" to PaymentAccessibilityService.lastSource,
+        "last_nodes" to PaymentAccessibilityService.lastNodeCount,
+        "last_reason" to PaymentAccessibilityService.lastReason,
     )
 
     private fun isSystemServiceEnabled(): Boolean {
@@ -128,5 +141,13 @@ internal class AccessibilityBridge(private val activity: Activity, private val n
         true
     } catch (_: Exception) {
         false
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+        }
     }
 }

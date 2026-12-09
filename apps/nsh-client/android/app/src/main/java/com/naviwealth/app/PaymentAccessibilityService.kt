@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -29,15 +30,27 @@ import java.util.concurrent.Executors
 class PaymentAccessibilityService : AccessibilityService() {
     companion object {
         const val EXTRA_OPEN_RECEIPTS = "com.naviwealth.app.OPEN_RECEIPTS"
-        private const val CHANNEL_ID = "naviwealth_auto_receipts"
+        private const val CHANNEL_ID = "naviwealth_auto_receipts_v2"
         private const val CHANNEL_NAME = "自动记账采集"
         private const val DEBOUNCE_MS = 350L
         private const val RECENT_TTL_MS = 5L * 60L * 1000L
-        private const val MAX_TREE_NODES = 160
-        private const val MAX_TREE_DEPTH = 18
+        private const val MAX_TREE_NODES = 320
+        private const val MAX_TREE_DEPTH = 64
 
         @Volatile
         internal var isConnected: Boolean = false
+            private set
+
+        @Volatile
+        internal var lastSource: String = ""
+            private set
+
+        @Volatile
+        internal var lastNodeCount: Int = 0
+            private set
+
+        @Volatile
+        internal var lastReason: String = "idle"
             private set
 
         @Volatile
@@ -53,10 +66,12 @@ class PaymentAccessibilityService : AccessibilityService() {
     private val recentCaptured = LinkedHashMap<String, Long>()
     private var pendingScan: Runnable? = null
     private lateinit var spool: AccessibilityReceiptSpool
+    private lateinit var islandOverlay: CaptureIslandOverlay
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         spool = AccessibilityReceiptSpool(File(filesDir, AccessibilityReceiptSpool.DIR))
+        islandOverlay = CaptureIslandOverlay(this)
         isConnected = true
         ensureNotificationChannel()
         main.post { onConnectionChanged?.invoke() }
@@ -66,7 +81,10 @@ class PaymentAccessibilityService : AccessibilityService() {
         if (event == null) return
         val pkg = event.packageName?.toString()
         if (!PaymentScreenExtractor.isAllowlistedPackage(pkg)) return
-        if (!AccessibilityPrefs.isEnabled(this)) return
+        if (!AccessibilityPrefs.isEnabled(this)) {
+            recordDiagnostic(pkg!!, 0, "disabled")
+            return
+        }
 
         val type = event.eventType
         if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
@@ -91,39 +109,97 @@ class PaymentAccessibilityService : AccessibilityService() {
         isConnected = false
         pendingScan?.let { main.removeCallbacks(it) }
         pendingScan = null
+        if (::islandOverlay.isInitialized) islandOverlay.dismissNow()
         worker.shutdown()
         main.post { onConnectionChanged?.invoke() }
         super.onDestroy()
     }
 
     private fun inspectActiveWindow(expectedPackage: String) {
-        if (!AccessibilityPrefs.isEnabled(this)) return
-        val root = try {
+        if (!AccessibilityPrefs.isEnabled(this)) {
+            recordDiagnostic(expectedPackage, 0, "disabled")
+            return
+        }
+        val root = resolvePackageRoot(expectedPackage)
+        if (root == null) {
+            recordDiagnostic(expectedPackage, 0, "no_window")
+            return
+        }
+
+        val texts = ArrayList<String>(64)
+        collectTexts(root, texts, 0)
+        if (texts.size < 3) {
+            recordDiagnostic(expectedPackage, texts.size, "too_few_nodes")
+            return
+        }
+
+        val nodeCount = texts.size
+        worker.execute {
+            when (val outcome = PaymentScreenExtractor.extractOutcome(expectedPackage, texts)) {
+                is PaymentScreenExtractor.Outcome.Skipped -> {
+                    recordDiagnostic(expectedPackage, nodeCount, outcome.reason)
+                }
+                is PaymentScreenExtractor.Outcome.Captured -> {
+                    val extracted = outcome.receipt
+                    val dedupKey = "${extracted.source}|${extracted.reference}"
+                    if (!markCapturedIfFresh(dedupKey)) {
+                        recordDiagnostic(expectedPackage, nodeCount, "duplicate")
+                        return@execute
+                    }
+                    val written = spool.write(extracted.source, extracted.reference, extracted.canonicalText)
+                    if (written != null) {
+                        recordDiagnostic(expectedPackage, nodeCount, "captured")
+                        if (AccessibilityPrefs.isNotifyEnabled(this)) {
+                            if (::islandOverlay.isInitialized) {
+                                islandOverlay.show(extracted)
+                            }
+                            postCaptureNotification(extracted)
+                        }
+                        main.post { onReceiptSpooled?.invoke() }
+                    } else {
+                        recordDiagnostic(expectedPackage, nodeCount, "already_spooled")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolvePackageRoot(expectedPackage: String): AccessibilityNodeInfo? {
+        val active = try {
             rootInActiveWindow
         } catch (_: Exception) {
             null
-        } ?: return
-
-        val rootPkg = root.packageName?.toString()
-        if (rootPkg != expectedPackage) return
-
-        val texts = ArrayList<String>(48)
-        collectTexts(root, texts, 0)
-        if (texts.size < 3) return
-
-        worker.execute {
-            val extracted = PaymentScreenExtractor.extract(expectedPackage, texts) ?: return@execute
-            val dedupKey = "${extracted.source}|${extracted.reference}"
-            if (!markCapturedIfFresh(dedupKey)) return@execute
-
-            val written = spool.write(extracted.source, extracted.reference, extracted.canonicalText)
-            if (written != null) {
-                if (AccessibilityPrefs.isNotifyEnabled(this)) {
-                    postCaptureNotification(extracted)
-                }
-                main.post { onReceiptSpooled?.invoke() }
+        }
+        if (active != null && active.packageName?.toString() == expectedPackage) {
+            return active
+        }
+        val allWindows = try {
+            windows
+        } catch (_: Exception) {
+            emptyList()
+        }
+        for (window in allWindows) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val root = try {
+                window.root
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (root.packageName?.toString() == expectedPackage) {
+                return root
             }
         }
+        return null
+    }
+
+    private fun recordDiagnostic(packageName: String, nodeCount: Int, reason: String) {
+        lastSource = when (packageName) {
+            PaymentScreenExtractor.PACKAGE_WECHAT -> "wechat"
+            PaymentScreenExtractor.PACKAGE_ALIPAY -> "alipay"
+            else -> ""
+        }
+        lastNodeCount = nodeCount
+        lastReason = reason
     }
 
     private fun collectTexts(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int) {
@@ -131,11 +207,10 @@ class PaymentAccessibilityService : AccessibilityService() {
         val text = node.text?.toString()?.trim()
         if (!text.isNullOrEmpty()) {
             out.add(text)
-        } else {
-            val desc = node.contentDescription?.toString()?.trim()
-            if (!desc.isNullOrEmpty() && desc.length <= 120) {
-                out.add(desc)
-            }
+        }
+        val desc = node.contentDescription?.toString()?.trim()
+        if (!desc.isNullOrEmpty() && desc.length <= 120 && desc != text && out.size < MAX_TREE_NODES) {
+            out.add(desc)
         }
         val count = node.childCount
         for (i in 0 until count) {
@@ -169,10 +244,10 @@ class PaymentAccessibilityService : AccessibilityService() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_LOW,
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "微信支付与支付宝自动采集到新交易时的本地提醒"
-            setShowBadge(false)
+            setShowBadge(true)
         }
         manager.createNotificationChannel(channel)
     }

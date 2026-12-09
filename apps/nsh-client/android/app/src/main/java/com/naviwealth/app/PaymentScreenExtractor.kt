@@ -12,7 +12,8 @@ import java.time.format.DateTimeFormatter
  * `extensions/statement-importers/src/receipt.ts`.
  *
  * Supports:
- * 1. Bill detail screens (exact order reference + payment timestamp).
+ * 1. Bill detail screens (exact order reference when visible, or deterministic
+ *    bill-timestamp reference when the order number is collapsed).
  * 2. Immediate payment-success screens (amount + payee + deterministic
  *    short-window reference for seamless deduplication).
  *
@@ -23,7 +24,7 @@ internal object PaymentScreenExtractor {
     const val PACKAGE_WECHAT = "com.tencent.mm"
     const val PACKAGE_ALIPAY = "com.eg.android.AlipayGphone"
 
-    private const val MAX_NODES = 120
+    private const val MAX_NODES = 300
     private const val MAX_FIELD_LEN = 256
     private const val MAX_AMOUNT_MINOR = 100_000_000L // 1,000,000.00 CNY
     private const val DEDUP_WINDOW_SECONDS = 120L
@@ -32,43 +33,46 @@ internal object PaymentScreenExtractor {
     private val BUCKET_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmm")
 
     private val INLINE_KV = Regex("^([^:：]{1,20})[:：]\\s*(.*)$")
-    private val TIME_FULL = Regex("^(\\d{4})[-/](\\d{2})[-/](\\d{2})[ T](\\d{2}:\\d{2}:\\d{2})$")
-    private val TIME_MINUTE = Regex("^(\\d{4})[-/](\\d{2})[-/](\\d{2})[ T](\\d{2}:\\d{2})$")
+    private val TIME_FULL = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})[ T](\\d{2}:\\d{2}:\\d{2})$")
+    private val TIME_MINUTE = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})[ T](\\d{2}:\\d{2})$")
+    private val TIME_CN_FULL = Regex("^(\\d{4})年(\\d{1,2})月(\\d{1,2})日\\s*(\\d{2}:\\d{2}:\\d{2})$")
+    private val TIME_CN_MINUTE = Regex("^(\\d{4})年(\\d{1,2})月(\\d{1,2})日\\s*(\\d{2}:\\d{2})$")
     private val REF_PATTERN = Regex("^[0-9A-Za-z][0-9A-Za-z_-]{2,127}$")
-    private val CURRENCY_AMOUNT = Regex("^-?[¥￥]\\s*(\\d+(?:\\.\\d{1,2})?)$")
-    private val YUAN_AMOUNT = Regex("^-?(\\d+(?:\\.\\d{1,2})?)\\s*元$")
-    private val SIGNED_EXPENSE_AMOUNT = Regex("^-(\\d+(?:\\.\\d{1,2})?)$")
-    private val PLAIN_AMOUNT = Regex("^(\\d+(?:\\.\\d{1,2})?)$")
-    private val POSITIVE_AMOUNT = Regex("^\\+[¥￥]?\\s*\\d+(?:\\.\\d{1,2})?元?$")
+    private val CURRENCY_AMOUNT = Regex("^-?[¥￥]\\s*(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)$")
+    private val YUAN_AMOUNT = Regex("^-?(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)\\s*元$")
+    private val EXPENSE_PREFIX_AMOUNT = Regex("^(?:支出|实付|付款)\\s*[¥￥]?\\s*(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)\\s*元?$")
+    private val SIGNED_EXPENSE_AMOUNT = Regex("^-(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)$")
+    private val PLAIN_AMOUNT = Regex("^(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)$")
+    private val POSITIVE_AMOUNT = Regex("^(?:\\+[¥￥]?|(?:收入|收款|退款)\\s*[¥￥]?)\\s*\\d[\\d,]*(?:\\.\\d{1,2})?元?$")
 
-    private val SUCCESS_STATUSES = setOf("支付成功", "交易成功", "付款成功", "已支付", "已扣款")
+    private val SUCCESS_STATUSES = setOf("支付成功", "交易成功", "付款成功", "已支付", "已扣款", "对方已收钱")
     private val SUCCESS_MARKERS = setOf("支付成功", "付款成功", "微信支付成功", "支付宝付款成功")
 
     private val REJECT_EXACT = setOf(
         "已退款", "已全额退款", "退款成功", "部分退款", "退款中", "已退还",
         "已收钱", "收款成功", "收到转账", "已收款", "待支付", "待付款",
         "支付失败", "交易关闭", "已取消", "付款失败", "提现成功", "充值成功",
-        "零钱提现", "零钱充值",
+        "零钱提现", "零钱充值", "已存入零钱",
     )
 
     private val STATUS_KEYS = setOf("当前状态", "交易状态")
-    private val TIME_KEYS = setOf("支付时间", "创建时间", "付款时间")
+    private val TIME_KEYS = setOf("支付时间", "创建时间", "付款时间", "交易时间", "转账时间")
     private val AMOUNT_KEYS = setOf("实付金额", "支付金额", "付款金额", "金额")
     private val METHOD_KEYS = setOf("支付方式", "付款方式")
     private val PAYEE_KEYS = setOf("交易对方", "商户全称", "收款方", "收款方全称", "商户名称")
     private val GOODS_KEYS = setOf("商品", "商品说明")
-    private val WECHAT_REF_KEYS = setOf("交易单号")
-    private val ALIPAY_REF_KEYS = setOf("交易订单号", "订单号", "流水号")
+    private val WECHAT_REF_KEYS = setOf("交易单号", "转账单号")
+    private val ALIPAY_REF_KEYS = setOf("交易订单号", "订单号", "流水号", "账单编号")
 
     private val ALL_KNOWN_KEYS = STATUS_KEYS + TIME_KEYS + AMOUNT_KEYS + METHOD_KEYS +
         PAYEE_KEYS + GOODS_KEYS + WECHAT_REF_KEYS + ALIPAY_REF_KEYS +
-        setOf("交易类型", "商户单号", "商家订单号", "账单分类", "标签和备注", "账单管理", "账单详情", "全部账单")
+        setOf("交易类型", "商户单号", "商家订单号", "账单分类", "标签和备注", "账单管理", "账单详情", "全部账单", "消费记录", "收支明细")
 
     private val PROMO_KEYWORDS = listOf("立减", "优惠", "满减", "抵扣", "积分", "红包", "奖励", "抽奖", "返现", "折扣")
 
     private val CHROME_TEXTS = setOf(
-        "支付成功", "付款成功", "微信支付成功", "支付宝付款成功", "微信支付", "支付宝",
-        "完成", "返回", "关闭", "确定", "账单详情", "全部账单", "查看账单", "查看详情",
+        "支付成功", "付款成功", "交易成功", "微信支付成功", "支付宝付款成功", "微信支付", "支付宝",
+        "完成", "返回", "关闭", "确定", "复制", "账单详情", "全部账单", "查看账单", "查看详情",
         "支付有礼", "摇优惠", "领积分", "去看看", "继续支付", "更多", "常见问题", "对此订单有疑惑",
         "¥", "￥", "-", "元",
     )
@@ -83,6 +87,11 @@ internal object PaymentScreenExtractor {
         val canonicalText: String,
     )
 
+    sealed class Outcome {
+        data class Captured(val receipt: ExtractedReceipt) : Outcome()
+        data class Skipped(val reason: String) : Outcome()
+    }
+
     fun isAllowlistedPackage(packageName: String?): Boolean =
         packageName == PACKAGE_WECHAT || packageName == PACKAGE_ALIPAY
 
@@ -90,11 +99,17 @@ internal object PaymentScreenExtractor {
         packageName: String?,
         rawNodes: List<String>,
         now: ZonedDateTime = ZonedDateTime.now(),
-    ): ExtractedReceipt? {
+    ): ExtractedReceipt? = (extractOutcome(packageName, rawNodes, now) as? Outcome.Captured)?.receipt
+
+    fun extractOutcome(
+        packageName: String?,
+        rawNodes: List<String>,
+        now: ZonedDateTime = ZonedDateTime.now(),
+    ): Outcome {
         val source = when (packageName) {
             PACKAGE_WECHAT -> "wechat"
             PACKAGE_ALIPAY -> "alipay"
-            else -> return null
+            else -> return Outcome.Skipped("not_allowlisted")
         }
         val heading = if (source == "wechat") "微信支付" else "支付宝"
         val refKey = if (source == "wechat") "交易单号" else "交易订单号"
@@ -105,20 +120,26 @@ internal object PaymentScreenExtractor {
             .filter { it.isNotEmpty() }
             .take(MAX_NODES)
             .toList()
-        if (nodes.size < 3) return null
-        if (nodes.any { it in REJECT_EXACT }) return null
+        if (nodes.size < 3) return Outcome.Skipped("too_few_nodes")
+        if (nodes.any { it in REJECT_EXACT }) return Outcome.Skipped("rejected_screen")
 
         val fields = parseFields(nodes)
 
         // If an explicit status field exists, it must indicate completed payment.
         val explicitStatus = firstField(fields, STATUS_KEYS)
-        if (explicitStatus != null && explicitStatus !in SUCCESS_STATUSES) return null
+        if (explicitStatus != null && explicitStatus !in SUCCESS_STATUSES) {
+            return Outcome.Skipped("non_success_status")
+        }
 
-        // Strategy 1: Bill Detail screen (exact reference + exact timestamp).
-        extractBillDetail(source, heading, refKey, nodes, fields, explicitStatus)?.let { return it }
+        // Strategy 1: Bill Detail screen (exact timestamp + exact or collapsed reference).
+        val billOutcome = extractBillDetail(source, heading, refKey, nodes, fields, explicitStatus)
+        if (billOutcome is Outcome.Captured) return billOutcome
 
         // Strategy 2: Immediate Payment Success screen (seamless capture on pay).
-        return extractPaymentSuccess(source, heading, refKey, nodes, fields, now)
+        val successOutcome = extractPaymentSuccess(source, heading, refKey, nodes, fields, now)
+        if (successOutcome is Outcome.Captured) return successOutcome
+
+        return billOutcome
     }
 
     private fun extractBillDetail(
@@ -128,38 +149,52 @@ internal object PaymentScreenExtractor {
         nodes: List<String>,
         fields: Map<String, String>,
         explicitStatus: String?,
-    ): ExtractedReceipt? {
-        if (explicitStatus == null) return null
-        val refKeys = if (source == "wechat") WECHAT_REF_KEYS else ALIPAY_REF_KEYS
-        val rawRef = firstField(fields, refKeys)?.replace(" ", "") ?: return null
-        if (!REF_PATTERN.matches(rawRef)) return null
+    ): Outcome {
+        // Alipay bill detail often displays "交易成功" directly under the amount without a "当前状态" label.
+        val resolvedStatus = explicitStatus ?: nodes.firstOrNull { it in SUCCESS_STATUSES }
+            ?: return Outcome.Skipped("no_status")
 
-        val rawTime = firstField(fields, TIME_KEYS) ?: return null
-        val timestamp = normalizeTimestamp(rawTime) ?: return null
+        val rawTime = firstField(fields, TIME_KEYS)
+            ?: nodes.firstOrNull { normalizeTimestamp(it) != null }
+            ?: return Outcome.Skipped("no_time")
+        val timestamp = normalizeTimestamp(rawTime) ?: return Outcome.Skipped("invalid_time")
 
         val amountMinor = parseAmountFromFields(fields)
             ?: findBillHeaderAmount(nodes)
-            ?: return null
+            ?: return Outcome.Skipped("no_amount")
 
         val payee = sanitizeOptionalField(
-            firstField(fields, PAYEE_KEYS)
+            firstField(fields, setOf("交易对方", "商户名称", "收款方"))
                 ?: findBillHeaderPayee(nodes)
+                ?: firstField(fields, PAYEE_KEYS)
                 ?: firstField(fields, GOODS_KEYS),
         )
         val method = sanitizeOptionalField(firstField(fields, METHOD_KEYS))
-        val statusText = if (explicitStatus == "交易成功") "交易成功" else "支付成功"
+        val statusText = if (resolvedStatus == "交易成功") "交易成功" else "支付成功"
 
-        return buildReceipt(
+        val refKeys = if (source == "wechat") WECHAT_REF_KEYS else ALIPAY_REF_KEYS
+        val exactRef = firstField(fields, refKeys)
+            ?.replace(" ", "")
+            ?.takeIf { REF_PATTERN.matches(it) }
+        val reference = exactRef ?: run {
+            val prefix = if (source == "wechat") "wx" else "ali"
+            val compactTime = timestamp.filter { it.isDigit() }
+            val hash = shortHash("$prefix|bill|$compactTime|$amountMinor|${payee.orEmpty()}")
+            "auto-$prefix-$compactTime-$amountMinor-$hash"
+        }
+
+        val built = buildReceipt(
             source = source,
             heading = heading,
             refKey = refKey,
             status = statusText,
             timestamp = timestamp,
             amountMinor = amountMinor,
-            reference = rawRef,
+            reference = reference,
             payee = payee,
             method = method,
-        )
+        ) ?: return Outcome.Skipped("invalid_receipt")
+        return Outcome.Captured(built)
     }
 
     private fun extractPaymentSuccess(
@@ -169,12 +204,12 @@ internal object PaymentScreenExtractor {
         nodes: List<String>,
         fields: Map<String, String>,
         now: ZonedDateTime,
-    ): ExtractedReceipt? {
+    ): Outcome {
         val markerIndex = nodes.indexOfFirst { it in SUCCESS_MARKERS }
-        if (markerIndex < 0) return null
+        if (markerIndex < 0) return Outcome.Skipped("no_success_marker")
 
         // Search around the payment success marker for a currency-marked amount.
-        val amountResult = findSuccessAmount(nodes, markerIndex) ?: return null
+        val amountResult = findSuccessAmount(nodes, markerIndex) ?: return Outcome.Skipped("no_amount")
         val (amountMinor, amountIndex) = amountResult
 
         val payee = sanitizeOptionalField(
@@ -191,7 +226,7 @@ internal object PaymentScreenExtractor {
         val hash = shortHash("$prefix|$bucket|$amountMinor|${payee.orEmpty()}")
         val reference = "auto-$prefix-$bucketTime-$amountMinor-$hash"
 
-        return buildReceipt(
+        val built = buildReceipt(
             source = source,
             heading = heading,
             refKey = refKey,
@@ -201,7 +236,8 @@ internal object PaymentScreenExtractor {
             reference = reference,
             payee = payee,
             method = method,
-        )
+        ) ?: return Outcome.Skipped("invalid_receipt")
+        return Outcome.Captured(built)
     }
 
     private fun buildReceipt(
@@ -290,13 +326,15 @@ internal object PaymentScreenExtractor {
     }
 
     private fun findBillHeaderAmount(nodes: List<String>): Long? {
-        val limit = minOf(nodes.size, 15)
+        val limit = minOf(nodes.size, 24)
         for (i in 0 until limit) {
             val node = nodes[i]
             if (POSITIVE_AMOUNT.matches(node)) return null
             if (isPromo(node)) continue
+            EXPENSE_PREFIX_AMOUNT.matchEntire(node)?.let { return parseDecimalToMinor(it.groupValues[1]) }
             SIGNED_EXPENSE_AMOUNT.matchEntire(node)?.let { return parseDecimalToMinor(it.groupValues[1]) }
             CURRENCY_AMOUNT.matchEntire(node)?.let { return parseDecimalToMinor(it.groupValues[1]) }
+            YUAN_AMOUNT.matchEntire(node)?.let { return parseDecimalToMinor(it.groupValues[1]) }
             if ((node == "-" || node == "¥" || node == "￥" || node == "-¥" || node == "-￥") && i + 1 < limit) {
                 PLAIN_AMOUNT.matchEntire(nodes[i + 1])?.let { return parseDecimalToMinor(it.groupValues[1]) }
             }
@@ -305,7 +343,7 @@ internal object PaymentScreenExtractor {
     }
 
     private fun findBillHeaderPayee(nodes: List<String>): String? {
-        val limit = minOf(nodes.size, 8)
+        val limit = minOf(nodes.size, 12)
         for (i in 0 until limit) {
             val node = nodes[i]
             if (isCandidatePayee(node)) return node
@@ -314,8 +352,8 @@ internal object PaymentScreenExtractor {
     }
 
     private fun findSuccessAmount(nodes: List<String>, markerIndex: Int): Pair<Long, Int>? {
-        val start = maxOf(0, markerIndex - 3)
-        val end = minOf(nodes.size, markerIndex + 10)
+        val start = maxOf(0, markerIndex - 4)
+        val end = minOf(nodes.size, markerIndex + 12)
         for (i in start until end) {
             val node = nodes[i]
             if (POSITIVE_AMOUNT.matches(node)) return null
@@ -355,18 +393,20 @@ internal object PaymentScreenExtractor {
         if (isPromo(node)) return false
         if (INLINE_KV.matches(node)) return false
         if (CURRENCY_AMOUNT.matches(node) || YUAN_AMOUNT.matches(node) ||
+            EXPENSE_PREFIX_AMOUNT.matches(node) ||
             SIGNED_EXPENSE_AMOUNT.matches(node) || PLAIN_AMOUNT.matches(node) ||
             POSITIVE_AMOUNT.matches(node)
         ) {
             return false
         }
-        if (TIME_FULL.matches(node) || TIME_MINUTE.matches(node)) return false
+        if (normalizeTimestamp(node) != null) return false
         return true
     }
 
     private fun isPromo(node: String): Boolean = PROMO_KEYWORDS.any { node.contains(it) }
 
     private fun parseCurrencyOrPlainMinor(raw: String): Long? {
+        EXPENSE_PREFIX_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
         CURRENCY_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
         YUAN_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
         SIGNED_EXPENSE_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
@@ -375,7 +415,8 @@ internal object PaymentScreenExtractor {
     }
 
     private fun parseDecimalToMinor(decimal: String): Long? = try {
-        val minor = BigDecimal(decimal).movePointRight(2).longValueExact()
+        val cleaned = decimal.replace(",", "")
+        val minor = BigDecimal(cleaned).movePointRight(2).longValueExact()
         minor.takeIf { it in 1L..MAX_AMOUNT_MINOR }
     } catch (_: Exception) {
         null
@@ -389,12 +430,25 @@ internal object PaymentScreenExtractor {
 
     private fun normalizeTimestamp(raw: String): String? {
         TIME_FULL.matchEntire(raw)?.let { m ->
-            return "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]} ${m.groupValues[4]}"
+            return formatDateParts(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
         }
         TIME_MINUTE.matchEntire(raw)?.let { m ->
-            return "${m.groupValues[1]}-${m.groupValues[2]}-${m.groupValues[3]} ${m.groupValues[4]}:00"
+            return formatDateParts(m.groupValues[1], m.groupValues[2], m.groupValues[3], "${m.groupValues[4]}:00")
+        }
+        TIME_CN_FULL.matchEntire(raw)?.let { m ->
+            return formatDateParts(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
+        }
+        TIME_CN_MINUTE.matchEntire(raw)?.let { m ->
+            return formatDateParts(m.groupValues[1], m.groupValues[2], m.groupValues[3], "${m.groupValues[4]}:00")
         }
         return null
+    }
+
+    private fun formatDateParts(year: String, month: String, day: String, time: String): String? {
+        val m = month.toIntOrNull() ?: return null
+        val d = day.toIntOrNull() ?: return null
+        if (m !in 1..12 || d !in 1..31) return null
+        return "%s-%02d-%02d %s".format(year, m, d, time)
     }
 
     private fun sanitizeOptionalField(value: String?): String? {

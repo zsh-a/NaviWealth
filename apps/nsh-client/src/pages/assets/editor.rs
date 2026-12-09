@@ -90,6 +90,90 @@ fn account_value_row(
         ))
 }
 
+fn provider_display_name(provider_key: &str) -> String {
+    match provider_key {
+        "alipay" => copy("Alipay", "支付宝").into(),
+        "wechat" => copy("WeChat Pay", "微信支付").into(),
+        "cmb-credit" => copy("CMB credit card", "招行信用卡").into(),
+        "generic" => copy("Statement", "账单").into(),
+        other => other.strip_prefix("ext:").unwrap_or(other).to_owned(),
+    }
+}
+
+fn payment_methods_section(
+    own: Signal<Account>,
+    bindings: Signal<Vec<(String, String)>>,
+    error: Signal<Option<String>>,
+) -> impl IntoElement {
+    dynamic(move || {
+        let items = bindings.get();
+        if items.is_empty() {
+            return view().into_element();
+        }
+        let mut list = view().gap_1();
+        for (idx, (provider_key, method)) in items.into_iter().enumerate() {
+            if idx > 0 {
+                list = list.child(crate::ui::surface::hairline(0.0));
+            }
+            let provider_label = provider_display_name(&provider_key);
+            let remove_provider = provider_key.clone();
+            let remove_method = method.clone();
+            list = list.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .py_2()
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(text(method).typo(Type::Body).text_color(color::INK))
+                            .child(
+                                text(provider_label)
+                                    .typo(Type::Caption)
+                                    .text_color(color::MUTED),
+                            ),
+                    )
+                    .child(
+                        Btn::ghost()
+                            .label(|| copy("Unlink", "解绑").into())
+                            .on_press(move || {
+                                match finance::forget_payment_method(
+                                    &remove_provider,
+                                    &remove_method,
+                                ) {
+                                    Ok(_) => {
+                                        error.set(None);
+                                        bindings.set(finance::payment_methods_for_account(
+                                            &own.get_untracked(),
+                                        ));
+                                        show_toast(
+                                            copy("Payment method unlinked", "已解绑该付款方式"),
+                                            None,
+                                        );
+                                    }
+                                    Err(problem) => error.set(Some(message(&problem).to_owned())),
+                                }
+                            }),
+                    ),
+            );
+        }
+        view()
+            .pt_2()
+            .gap_2()
+            .child(crate::ui::surface::hairline(0.0))
+            .child(
+                text(|| copy("Linked payment methods", "已绑定的付款方式"))
+                    .typo(Type::Caption)
+                    .text_color(color::MUTED),
+            )
+            .child(list)
+            .into_element()
+    })
+}
+
 fn message(error: &Error) -> &'static str {
     match error {
         Error::AccountExists => s().account_exists,
@@ -146,6 +230,7 @@ pub(super) fn account_editor_after_close(
                 let focus = initial_focus();
                 let choosing_purpose = signal(false);
                 let error = signal(None::<String>);
+                let bindings = signal(finance::payment_methods_for_account(&initial));
                 let dirty = move || {
                     original_name.with(|saved| saved != name.get_untracked().trim())
                         || purpose.get_untracked() != original_purpose
@@ -248,6 +333,7 @@ pub(super) fn account_editor_after_close(
                                             ),
                                     ),
                             )
+                            .child(payment_methods_section(own, bindings, error))
                             .child(when(
                                 move || {
                                     name.get().trim() == own.get().name()

@@ -126,7 +126,7 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
     assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
     assert!(navi_finance::import::store::active(&db).unwrap().is_none());
     app.press_ready("id:extension-action-review-receipts")?;
-    app.wait_for("text:/^payment-receipts.txt · /")?;
+    app.wait_for("text:/^Pending receipts · /")?;
     let mut draft = navi_finance::import::store::active(&db).unwrap().unwrap();
     let report = draft.report();
     assert_eq!(report.provider.key(), "wechat");
@@ -519,6 +519,6 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
 
     // Tapping a local capture notification opens the pending receipt review.
     app.send_host_event("accessibility.openReceipts", json!({}))?;
-    app.wait_for("text:/^payment-receipts.txt · /")?;
+    app.wait_for("text:/^Pending receipts · /")?;
     Ok(())
 }

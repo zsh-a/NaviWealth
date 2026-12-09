@@ -49,9 +49,123 @@ impl Rules {
         }
     }
 
-    fn own(&self, provider: &Provider, method: &str) -> Option<Account> {
-        self.methods.get(provider.key())?.get(method).cloned()
+    /// Forgets one remembered payment-method mapping. Returns whether a rule existed.
+    pub fn forget_method(&mut self, provider_key: &str, method: &str) -> bool {
+        let Some(methods) = self.methods.get_mut(provider_key) else {
+            return false;
+        };
+        let removed = methods.remove(method).is_some();
+        if methods.is_empty() {
+            self.methods.remove(provider_key);
+        }
+        removed
     }
+
+    /// All `(provider_key, method)` pairs currently mapped to `account`.
+    pub fn methods_for_account(&self, account: &Account) -> Vec<(String, String)> {
+        let mut pairs = Vec::new();
+        for (provider, methods) in &self.methods {
+            for (method, mapped) in methods {
+                if mapped == account {
+                    pairs.push((provider.clone(), method.clone()));
+                }
+            }
+        }
+        pairs
+    }
+
+    /// Resolves `method` for `provider`: prefers an exact mapping on `provider`,
+    /// then falls back to an unambiguous bank-card match (same 4-digit suffix and
+    /// compatible card kind) remembered under another provider.
+    pub fn resolve_method(&self, provider: &Provider, method: &str) -> Option<Account> {
+        if let Some(exact) = self.methods.get(provider.key()).and_then(|m| m.get(method)) {
+            return Some(exact.clone());
+        }
+        let target = card_signature(method)?;
+        let mut matched: Option<&Account> = None;
+        for (other_provider, methods) in &self.methods {
+            if other_provider == provider.key() {
+                continue;
+            }
+            for (other_method, account) in methods {
+                let Some(candidate) = card_signature(other_method) else {
+                    continue;
+                };
+                if candidate.matches(target) {
+                    if let Some(prev) = matched {
+                        if prev != account {
+                            return None;
+                        }
+                    } else {
+                        matched = Some(account);
+                    }
+                }
+            }
+        }
+        matched.cloned()
+    }
+
+    fn own(&self, provider: &Provider, method: &str) -> Option<Account> {
+        self.resolve_method(provider, method)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CardKind {
+    Credit,
+    Debit,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CardSignature {
+    kind: CardKind,
+    last4: [u8; 4],
+}
+
+impl CardSignature {
+    fn matches(self, other: Self) -> bool {
+        self.last4 == other.last4
+            && (self.kind == other.kind
+                || self.kind == CardKind::Unknown
+                || other.kind == CardKind::Unknown)
+    }
+}
+
+/// Extracts a bank-card signature (card kind + 4-digit suffix such as `(8803)`
+/// or `尾号8803`). Generic wallet labels (`余额`, `零钱`) return `None` so they
+/// never cross-match across providers.
+fn card_signature(method: &str) -> Option<CardSignature> {
+    let bytes = method.as_bytes();
+    let mut last4: Option<[u8; 4]> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i - start == 4 {
+                last4 = Some([
+                    bytes[start],
+                    bytes[start + 1],
+                    bytes[start + 2],
+                    bytes[start + 3],
+                ]);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    let last4 = last4?;
+    let kind = if method.contains("信用卡") || method.contains("贷记卡") {
+        CardKind::Credit
+    } else if method.contains("储蓄卡") || method.contains("借记卡") {
+        CardKind::Debit
+    } else {
+        CardKind::Unknown
+    };
+    Some(CardSignature { kind, last4 })
 }
 
 /// The payment method a row is matched by: what the statement says, or
@@ -577,5 +691,48 @@ mod tests {
         let at = |d: i8| jiff::civil::date(2026, 7, d).at(23, 0, 0, 0);
         assert!(within_a_day(at(1), at(2)) && within_a_day(at(2), at(1)));
         assert!(!within_a_day(at(1), at(3)));
+    }
+
+    #[test]
+    fn resolves_same_bank_card_across_providers_without_matching_wallets_or_ambiguity() {
+        let card = acct("负债:招行信用卡");
+        let debit = acct("资产:招行储蓄卡");
+        let wallet = acct("资产:支付宝余额");
+        let mut rules = Rules::default();
+        rules.remember_method(Provider::Alipay, "招商银行信用卡(8803)", card.clone());
+        rules.remember_method(Provider::Alipay, "余额", wallet.clone());
+
+        // Same card (4-digit suffix + compatible kind) resolves cleanly on WeChat.
+        assert_eq!(
+            rules.resolve_method(&Provider::WechatPay, "招商银行信用卡(8803)"),
+            Some(card.clone())
+        );
+        assert_eq!(
+            rules.resolve_method(&Provider::WechatPay, "招行信用卡（8803）"),
+            Some(card.clone())
+        );
+        // Different card kind (debit vs credit) with same last 4 does NOT cross-match.
+        assert_eq!(
+            rules.resolve_method(&Provider::WechatPay, "招商银行储蓄卡(8803)"),
+            None
+        );
+        // Generic wallets never cross-match across providers.
+        assert_eq!(rules.resolve_method(&Provider::WechatPay, "余额"), None);
+
+        // Ambiguous last-4 across two distinct accounts returns None.
+        rules.remember_method(Provider::CmbCreditCard, "另一张信用卡(8803)", debit.clone());
+        assert_eq!(
+            rules.resolve_method(&Provider::WechatPay, "招商银行信用卡(8803)"),
+            None
+        );
+
+        // Account bindings query & forget_method.
+        assert_eq!(
+            rules.methods_for_account(&card),
+            vec![("alipay".into(), "招商银行信用卡(8803)".into())]
+        );
+        assert!(rules.forget_method("alipay", "招商银行信用卡(8803)"));
+        assert!(rules.methods_for_account(&card).is_empty());
+        assert!(!rules.forget_method("alipay", "招商银行信用卡(8803)"));
     }
 }

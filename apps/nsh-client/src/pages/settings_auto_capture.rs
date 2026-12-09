@@ -45,6 +45,39 @@ fn tint() -> AdaptiveColor {
     }
 }
 
+fn diagnostic_summary(state: &accessibility::Status) -> String {
+    if state.last_reason.is_empty() || state.last_reason == "idle" {
+        return copy(
+            "No WeChat or Alipay screen observed yet.",
+            "尚未检测到微信或支付宝页面事件。",
+        )
+        .into();
+    }
+    let app = match state.last_source.as_str() {
+        "wechat" => copy("WeChat", "微信"),
+        "alipay" => copy("Alipay", "支付宝"),
+        _ => copy("Payment app", "支付应用"),
+    };
+    let reason = match state.last_reason.as_str() {
+        "captured" => copy("captured", "已采集"),
+        "duplicate" | "already_spooled" => copy("already captured", "已去重跳过"),
+        "disabled" => copy("toggle off", "应用内开关未开启"),
+        "no_window" => copy("window unavailable", "未获取到应用窗口"),
+        "too_few_nodes" => copy("too few text nodes", "文本节点不足"),
+        "rejected_screen" | "non_success_status" => copy("non-expense screen", "非消费完成页"),
+        "no_status" => copy("no payment status", "未匹配支付状态"),
+        "no_time" | "invalid_time" => copy("no payment time", "未匹配支付时间"),
+        "no_amount" => copy("no payment amount", "未匹配金额"),
+        other => other,
+    };
+    format!(
+        "{}: {app} · {} {} · {reason}",
+        copy("Last check", "最近检测"),
+        state.last_nodes,
+        copy("nodes", "个节点"),
+    )
+}
+
 pub(super) fn auto_capture_row() -> impl IntoElement {
     entry_list_row(
         Icon::Bolt,
@@ -117,7 +150,9 @@ pub fn auto_capture_page() -> NavPage {
                 untracked(move || {
                     let mut actions = view().gap_3();
                     if state.available {
-                        let service_label = if state.service_enabled {
+                        let diag = diagnostic_summary(&state);
+                        let service_enabled = state.service_enabled;
+                        let service_label = if service_enabled {
                             copy(
                                 "Android Accessibility service is enabled.",
                                 "系统无障碍服务已开启。",
@@ -137,10 +172,11 @@ pub fn auto_capture_page() -> NavPage {
                                         .typo(Type::Subhead)
                                         .text_color(color::BODY),
                                 )
+                                .child(text(diag).typo(Type::Subhead).text_color(color::MUTED))
                                 .child(
                                     Btn::primary()
                                         .label(move || {
-                                            if state.service_enabled {
+                                            if service_enabled {
                                                 copy(
                                                     "Open Accessibility Settings",
                                                     "查看系统无障碍设置",

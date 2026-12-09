@@ -39,12 +39,6 @@ pub fn method() -> &'static str {
         "为付款方式选择账户",
     )
 }
-pub fn remember() -> &'static str {
-    copy(
-        "Mappings are remembered only when you confirm the import.",
-        "确认导入后才会记住账户映射。",
-    )
-}
 pub fn other() -> &'static str {
     copy("Choose the other own account", "选择另一自有账户")
 }

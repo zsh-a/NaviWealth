@@ -211,9 +211,6 @@ pub fn rows() -> Rc<Vec<navi_finance::import::Candidate>> {
 pub fn selected_summary() -> Summary {
     state().with(|s| s.selected.clone())
 }
-pub fn selected_count() -> usize {
-    state().with(|s| s.selected.count)
-}
 pub fn load() -> Result<(), String> {
     let draft = db::with(store::active)
         .ok_or("database unavailable")?
@@ -332,6 +329,43 @@ pub async fn open_receipt_batch() -> Result<(), String> {
         Rc::new(prepared.rows),
     ));
     Ok(())
+}
+
+/// Opens a fresh receipt batch, or refreshes an unmodified open receipt batch
+/// when newer receipts have arrived in `finance_receipt_queue`.
+pub async fn refresh_receipt_batch() -> Result<(), String> {
+    if let Some(existing) = untracked(current) {
+        let unmodified = existing.receipt_batch
+            && existing.selected.is_empty()
+            && existing.corrections.is_empty()
+            && existing.payee_overrides.is_empty()
+            && existing.pending_purposes.is_empty()
+            && existing.rules == existing.baseline_rules;
+        if !unmodified {
+            return Ok(());
+        }
+        let current_len = untracked(report).map_or(0, |r| r.rows.len());
+        let mut prepared =
+            db::read(|c| store::prepare_receipts(c).map_err(|error| error.to_string()))
+                .await?
+                .ok_or("no pending receipts")?;
+        if prepared.report.rows.len() <= current_len && prepared.report == existing.report() {
+            return Ok(());
+        }
+        db::with(|c| {
+            store::discard(c)?;
+            store::keep_prepared(c, &mut prepared)
+        })
+        .ok_or("database unavailable")?
+        .map_err(|error| error.to_string())?;
+        publish_state(State::from_parts(
+            Some(Rc::new(prepared.draft)),
+            Some(Rc::new(prepared.report)),
+            Rc::new(prepared.rows),
+        ));
+        return Ok(());
+    }
+    open_receipt_batch().await
 }
 
 async fn parse_reader(

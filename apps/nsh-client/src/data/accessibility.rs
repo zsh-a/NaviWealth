@@ -37,6 +37,12 @@ pub struct Status {
     pub notify: bool,
     #[serde(default)]
     pub spooled: usize,
+    #[serde(default)]
+    pub last_source: String,
+    #[serde(default)]
+    pub last_nodes: usize,
+    #[serde(default)]
+    pub last_reason: String,
 }
 
 impl Status {
@@ -137,6 +143,7 @@ pub fn listen() {
         global::<PendingEvent>().set(PendingEvent(Some(Event::OpenReceipts)));
     });
     refresh_status();
+    drain();
 }
 
 async fn ingest_batch(batch: ReceiptBatch) -> usize {
@@ -186,6 +193,13 @@ pub fn set_config(enabled: bool, notify: bool) {
 pub fn open_settings() {
     tasks::spawn_app(async {
         let _ = host_call("accessibility.openSettings", Value::Null).await;
+    });
+}
+
+/// Asks the Android host to emit any spooled receipts captured while closed.
+pub fn drain() {
+    tasks::spawn_app(async {
+        let _ = host_call("accessibility.drain", Value::Null).await;
     });
 }
 

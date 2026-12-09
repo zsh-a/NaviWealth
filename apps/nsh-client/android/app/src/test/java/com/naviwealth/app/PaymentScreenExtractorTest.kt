@@ -123,4 +123,90 @@ class PaymentScreenExtractorTest {
         val chatNodes = listOf("微信", "张三", "昨天买咖啡花了 38.50", "发送")
         assertNull(PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_WECHAT, chatNodes, fixedNow))
     }
+
+    @Test
+    fun extractsWeChatBillDetailWithChineseDateAndThousandsSeparator() {
+        val nodes = listOf(
+            "账单详情",
+            "山姆会员商店",
+            "-1,234.50",
+            "当前状态", "支付成功",
+            "支付时间", "2026年12月9日 12:10:03",
+            "支付方式", "招商银行信用卡(1234)",
+            "交易单号", "4200002481202612099999999999",
+        )
+        val extracted = PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_WECHAT, nodes, fixedNow)
+        assertNotNull(extracted)
+        assertEquals(123450L, extracted!!.amountMinor)
+        assertEquals("¥1234.50", extracted.amountText)
+        assertTrue(extracted.canonicalText.contains("支付时间：2026-12-09 12:10:03"))
+        assertTrue(extracted.canonicalText.contains("交易单号：4200002481202612099999999999"))
+    }
+
+    @Test
+    fun extractsAlipayBillDetailWithStandaloneStatusAndCollapsedOrderNumber() {
+        val nodes = listOf(
+            "账单详情",
+            "瑞幸咖啡",
+            "-15.90",
+            "交易成功",
+            "付款方式", "花呗",
+            "创建时间", "2026-12-09 09:15:20",
+            "更多",
+        )
+        val first = PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_ALIPAY, nodes, fixedNow)
+        val second = PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_ALIPAY, nodes, fixedNow.plusHours(5))
+        assertNotNull(first)
+        assertNotNull(second)
+        assertEquals(1590L, first!!.amountMinor)
+        assertEquals("瑞幸咖啡", first.payee)
+        assertTrue(first.reference.startsWith("auto-ali-20261209091520-1590-"))
+        // Deterministic from exact bill timestamp even when reopened hours later.
+        assertEquals(first.reference, second!!.reference)
+    }
+
+    @Test
+    fun extractsRealAlipayBillDetailWithExpensePrefixAndRejectsIncomePrefix() {
+        val expenseNodes = listOf(
+            "示例餐厅",
+            "支出23.17元",
+            "交易成功",
+            "支付时间", "2026-12-09 12:13:05", "2026-12-09 12:13:05",
+            "付款方式", "招商银行信用卡(8803)",
+            "商品说明", "示例餐厅",
+            "收款方全称", "示例餐饮服务有限公司",
+            "更多",
+            "账单详情",
+        )
+        val extracted = PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_ALIPAY, expenseNodes, fixedNow)
+        assertNotNull(extracted)
+        assertEquals(2317L, extracted!!.amountMinor)
+        assertEquals("示例餐厅", extracted.payee)
+        assertTrue(extracted.canonicalText.contains("支付时间：2026-12-09 12:13:05"))
+        assertTrue(extracted.canonicalText.contains("支付方式：招商银行信用卡(8803)"))
+
+        val incomeNodes = expenseNodes.map { if (it == "支出23.17元") "收入23.17元" else it }
+        assertNull(PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_ALIPAY, incomeNodes, fixedNow))
+    }
+
+    @Test
+    fun extractsRealWeChatOutgoingTransferBillDetail() {
+        val nodes = listOf(
+            "转账-转给示例好友",
+            "-50.00",
+            "当前状态", "对方已收钱",
+            "转账说明", "微信转账",
+            "转账时间", "2026年12月2日 10:16:21",
+            "收款时间", "2026年12月2日 10:26:07",
+            "支付方式", "招商银行储蓄卡(2721)",
+            "转账单号", "1000050001202612020227520926752",
+        )
+        val extracted = PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_WECHAT, nodes, fixedNow)
+        assertNotNull(extracted)
+        assertEquals(5000L, extracted!!.amountMinor)
+        assertEquals("转账-转给示例好友", extracted.payee)
+        assertEquals("1000050001202612020227520926752", extracted.reference)
+        assertTrue(extracted.canonicalText.contains("支付时间：2026-12-02 10:16:21"))
+        assertTrue(extracted.canonicalText.contains("支付方式：招商银行储蓄卡(2721)"))
+    }
 }
