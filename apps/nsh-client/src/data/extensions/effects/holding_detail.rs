@@ -259,7 +259,7 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
         })
     };
     match action {
-        HoldingAction::Record {} => crate::pages::assistant::ask(&format!("{} ", security.name)),
+        HoldingAction::Record {} => crate::pages::holdings::open_add_trade(security.id.clone()),
         HoldingAction::EditHolding {} => task(HoldingTask::EditHolding),
         HoldingAction::UpdatePrice {} => {
             if book

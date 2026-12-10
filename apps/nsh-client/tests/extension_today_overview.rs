@@ -74,11 +74,7 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     app.press_ready("label:Back")?;
     app.wait_for("text:从第一条记录开始")?;
     ready(&mut app, "log-weight")?;
-    app.wait_for("label:Message")?;
-    assert_eq!(
-        app.screen().input_text("label:Message")?,
-        Some("My weight today: ")
-    );
+    app.wait_for("Save weight")?;
     assert!(stored_weights(dir.path()).is_empty());
     app.press_ready("label:Back")?;
     app.wait_for("text:从第一条记录开始")?;

@@ -5,7 +5,10 @@ use crate::ui::{
     account_purpose::{label as purpose_label, settlement_accounts},
     field::{field, note, text_input},
     radius,
-    sheet::{SheetMode, initial_focus, retained_after_close, step_header, task_sheet},
+    segmented::{Segment, pill_segmented},
+    sheet::{
+        SheetMode, initial_focus, retained_after_close, sheet_header, step_header, task_sheet,
+    },
     surface::{hairline, row_button},
 };
 use crate::{
@@ -1035,4 +1038,231 @@ pub(super) fn trade_edit_editor_after_close(
         },
         after_close,
     )
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct AddTradeTarget(Option<String>);
+
+pub(crate) fn open_add_trade(security_id: String) {
+    global::<AddTradeTarget>().set(AddTradeTarget(Some(security_id)));
+}
+
+pub(crate) fn add_trade_host() -> AnyElement {
+    let target = global::<AddTradeTarget>();
+    retained_after_close(
+        move || {
+            let id = target.get().0?;
+            let book = finance::holdings_snapshot();
+            book.securities.iter().find(|s| s.id == id).cloned()
+        },
+        move |security| {
+            crate::ui::toast::clear_notice();
+            untracked(move || {
+                let currency = security.currency();
+                let accounts = settlement_accounts(currency);
+                let kind = signal(Kind::Buy);
+                let quantity = signal(String::new());
+                let price = signal(String::new());
+                let dividend = signal(String::new());
+                let fee = signal(String::new());
+                let cash = signal(accounts.first().cloned());
+                let error = signal(None::<String>);
+                let close_now = move || target.set(AddTradeTarget(None));
+                let dirty = move || {
+                    !quantity.get_untracked().trim().is_empty()
+                        || !price.get_untracked().trim().is_empty()
+                        || !dividend.get_untracked().trim().is_empty()
+                        || !fee.get_untracked().trim().is_empty()
+                };
+                let close = guarded(dirty, close_now);
+
+                let title_name = security.name.clone();
+                let header = sheet_header(
+                    move || {
+                        format!("{} · {title_name}", copy("Record trade", "记录交易")).into()
+                    },
+                    None,
+                    || s().close.into(),
+                    close,
+                );
+
+                let cash_chips = if accounts.is_empty() {
+                    text(copy(
+                        "No matching-currency bank or brokerage cash account. Create one in Assets first.",
+                        "暂无同币种银行或证券资金账户，请先在资产页新建。",
+                    ))
+                    .typo(Type::Subhead)
+                    .text_color(color::CAUTION)
+                    .into_element()
+                } else {
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(accounts.into_iter().map(move |account| {
+                            let chip_acc = account.clone();
+                            let active = computed(move || cash.get().as_ref() == Some(&chip_acc));
+                            let label = account.name().to_owned();
+                            let pick_acc = account.clone();
+                            nsh_base::button()
+                                .on_press(move || {
+                                    dismiss_keyboard();
+                                    error.set(None);
+                                    cash.set(Some(pick_acc.clone()));
+                                })
+                                .px(px(12.0))
+                                .py(px(8.0))
+                                .rounded(px(16.0))
+                                .border_1()
+                                .border_color(move || {
+                                    if active.get() {
+                                        color::ACCENT_INK
+                                    } else {
+                                        color::LINE
+                                    }
+                                })
+                                .bg(move || {
+                                    if active.get() {
+                                        color::ACCENT_SOFT
+                                    } else {
+                                        color::SURFACE_2
+                                    }
+                                })
+                                .child(
+                                    text(label).typo(Type::Subhead).text_color(move || {
+                                        if active.get() {
+                                            color::ACCENT_INK
+                                        } else {
+                                            color::BODY
+                                        }
+                                    }),
+                                )
+                        }))
+                        .into_element()
+                };
+
+                let body = view()
+                    .gap_4()
+                    .child(pill_segmented(
+                        vec![
+                            Segment::new(Kind::Buy, || s().buy.into()),
+                            Segment::new(Kind::Sell, || s().sell.into()),
+                            Segment::new(Kind::Dividend, || s().dividend.into()),
+                        ],
+                        move || kind.get(),
+                        move |next| {
+                            kind.set(next);
+                            error.set(None);
+                        },
+                    ))
+                    .child(dynamic(move || {
+                        if kind.get() == Kind::Dividend {
+                            decimal(dividend, || copy("Dividend amount", "分红金额"))
+                                .into_element()
+                        } else {
+                            view()
+                                .flex_row()
+                                .gap_3()
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .child(decimal(quantity, || s().quantity)),
+                                )
+                                .child(
+                                    view().flex_1().child(decimal(price, || {
+                                        copy("Unit price", "成交单价")
+                                    })),
+                                )
+                                .into_element()
+                        }
+                    }))
+                    .child(decimal(fee, || copy("Fee (optional)", "手续费（选填）")))
+                    .child(field(
+                        move || -> SharedString {
+                            format!(
+                                "{} ({})",
+                                copy("Settlement account", "结算账户"),
+                                currency.code()
+                            )
+                            .into()
+                        },
+                        cash_chips,
+                    ))
+                    .child(note(move || error.get().map(Into::into), || true));
+
+                let security_id = security.id.clone();
+                let security_name_for_ai = security.name.clone();
+                let actions = view()
+                    .gap_2()
+                    .child(
+                        Btn::primary()
+                            .label(|| copy("Save trade", "保存交易").into())
+                            .disabled(move || cash.get().is_none())
+                            .on_press(move || {
+                                dismiss_keyboard();
+                                let chosen_kind = kind.get_untracked();
+                                let amounts = match TradeAmounts::parse(
+                                    chosen_kind,
+                                    &quantity.get_untracked(),
+                                    &price.get_untracked(),
+                                    &dividend.get_untracked(),
+                                    &fee.get_untracked(),
+                                ) {
+                                    Ok(parsed) => parsed,
+                                    Err(msg) => {
+                                        error.set(Some(msg.to_owned()));
+                                        return;
+                                    }
+                                };
+                                let Some(settlement) = cash.get_untracked() else {
+                                    error.set(Some(s().holding_cash_error.to_owned()));
+                                    return;
+                                };
+                                let now = clock::now_ms();
+                                let trade = Trade {
+                                    id: format!("trade:{now}:{}", std::process::id()),
+                                    security: security_id.clone(),
+                                    at: clock::zoned(now).datetime(),
+                                    kind: chosen_kind,
+                                    quantity: amounts.quantity,
+                                    price: amounts.price,
+                                    amount: amounts.amount,
+                                    fee: amounts.fee,
+                                    cash: Some(settlement),
+                                };
+                                match finance::add_trade(None, &trade) {
+                                    Ok(()) => {
+                                        close_now();
+                                        show_toast(copy("Trade saved", "交易已保存"), None);
+                                    }
+                                    Err(cause) => {
+                                        error.set(Some(failure(&cause).to_owned()));
+                                    }
+                                }
+                            }),
+                    )
+                    .child(
+                        Btn::ghost()
+                            .label(|| copy("Record via AI", "用 AI 对话记录").into())
+                            .on_press(move || {
+                                dismiss_keyboard();
+                                close_now();
+                                crate::pages::assistant::ask(&format!("{security_name_for_ai} "));
+                            }),
+                    );
+
+                task_sheet(
+                    move || target.get().0.is_some(),
+                    close,
+                    || SheetMode::Editor,
+                    header,
+                    body,
+                    actions,
+                )
+                .into_element()
+            })
+        },
+        || {},
+    )
+    .into_element()
 }

@@ -708,11 +708,10 @@ test("scale mixed: cancelling a reviewed measurement writes no weight and ignore
   await app.waitFor("text:尚未记录体重。");
   await app.waitFor("id:extension-action-log-weight");
   expect(calls(app, "ble.disconnect").length).toBe(1);
-  // The Rust conversation entry remains usable after TSX cancellation.
+  // The native weight entry remains usable after TSX cancellation.
   expect(app.shows("id:extension-action-scale")).toBe(true);
   await app.press("id:extension-action-log-weight");
-  await app.waitFor("label:Message");
-  expect(app.shows("Save weight")).toBe(false);
+  await app.waitFor("Save weight");
 }, 30000);
 
 test("scale mixed: missing body profile opens the dedicated editor before any hardware calls", async () => {

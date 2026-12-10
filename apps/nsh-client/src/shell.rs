@@ -144,6 +144,8 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
         .child(meals)
         .child(health)
         .child(crate::pages::assets::create_account_host())
+        .child(crate::pages::assets::repay_account_host())
+        .child(crate::pages::holdings::add_trade_host())
         .child(crate::presentation::host())
         .child(crate::pages::records_jump::host());
     #[cfg(feature = "extensions")]

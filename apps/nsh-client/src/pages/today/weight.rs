@@ -93,17 +93,19 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
     )
 }
 
-/// Corrects an existing day's weight; deletes it with Undo.
+/// Logs a new day's weight or corrects an existing one, in a sheet.
 pub fn weight_editor(open: Signal<Option<Day>>, overview: Signal<Option<Day>>) -> impl IntoElement {
     retained(
-        move || open.get().filter(|day| weights::on(*day).is_some()),
+        move || open.get(),
         move |day| editor(day, open, overview).into_element(),
     )
 }
 
 fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) -> impl IntoElement {
-    let existing = weights::on(day).expect("only saved weights open the editor");
-    let start = field_number(existing.kg);
+    let existing = weights::on(day);
+    let start = existing
+        .map(|entry| field_number(entry.kg))
+        .unwrap_or_default();
     let initial = stored(start.clone());
     let value = signal(start);
     let asking = signal(false);
@@ -129,7 +131,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
     let save = move || {
         attempted.set(true);
         if let Some(kg) = untracked(parsed).filter(|kg| valid_kg(*kg)) {
-            if weights::on(day).is_some() && weights::set(day, kg) {
+            if weights::set(day, kg) {
                 open.set(None);
             } else {
                 write_error.set(Some(s().error_transaction_storage));

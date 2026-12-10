@@ -76,7 +76,9 @@ pub(crate) fn today_body(day: Day) -> Option<navi_extensions::TodayBody> {
 }
 
 pub(crate) fn log_weight() {
-    crate::pages::assistant::ask(crate::i18n::catalog::copy("My weight today: ", "今天体重 "));
+    crate::pages::home::health_sheets()
+        .weight
+        .set(Some(crate::data::clock::today()));
 }
 
 pub fn body_overview(

@@ -287,6 +287,8 @@ export function Contribution(props){
     }));
     app.wait_for("text:Holding contribution fund-open")?;
     action(&mut app, "holding-record")?;
+    app.wait_for("text:Save trade")?;
+    app.press_ready("text:Record via AI")?;
     app.wait_for("label:Message")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,

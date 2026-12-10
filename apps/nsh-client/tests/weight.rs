@@ -21,12 +21,7 @@ fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result
     assert!(!app.shows("text:Sleep"));
     assert!(!app.shows("text:Body Battery"));
     app.press_ready("id:extension-action-log-weight")?;
-    app.wait_for("label:Message")?;
-    assert_eq!(
-        app.screen().input_text("label:Message")?,
-        Some("My weight today: ")
-    );
-    assert!(!app.shows("Save weight"));
+    app.wait_for("Save weight")?;
     assert!(stored_weights(dir.path()).is_empty());
     drop(app);
 
@@ -277,10 +272,9 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
         !dates.is_empty(),
         "the kept measurement is explicitly dated"
     );
-    // A new weight is spoken or photographed: the conversation opens with the sentence
-    // started, and nothing is written until a weight card is confirmed.
+    // A new weight opens the native weight editor directly without writing until saved.
     app.press_ready("Log weight")?;
-    app.wait_for("text:My weight today:")?;
+    app.wait_for("Save weight")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:70.0 kg")?;
     assert_eq!(stored_weights(dir.path()).len(), 1);

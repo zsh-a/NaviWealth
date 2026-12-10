@@ -328,7 +328,6 @@ pub(super) fn reflect_import(entries: &[Transaction], adding: bool) {
 
 /// The production proposal path commits trades as part of a reviewed batch.
 /// Preview and unit fixtures can seed a standalone trade.
-#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn add_trade(
     security: Option<&navi_finance::holdings::Security>,
     trade: &navi_finance::holdings::Trade,
@@ -445,6 +444,60 @@ pub fn manual_quotes_for(security: &str) -> Vec<navi_finance::holdings::Quote> {
 #[cfg(test)]
 pub fn checks() -> Vec<repository::BalanceCheck> {
     (*checks_snapshot()).clone()
+}
+
+pub fn record_transfer(
+    from: Account,
+    to: Account,
+    amount_minor: i64,
+    payee: String,
+) -> Result<Transaction, repository::Error> {
+    if from == to || from.currency() != to.currency() || amount_minor <= 0 {
+        return Err(repository::Error::Invalid("invalid transfer"));
+    }
+    let now = super::clock::now_ms();
+    let entry = Transaction {
+        id: format!("transfer:{now}:{}", std::process::id()),
+        at: super::clock::zoned(now).datetime(),
+        payee,
+        note: String::new(),
+        source: navi_finance::journal::Source::Manual,
+        postings: vec![
+            navi_finance::journal::Posting {
+                account: from,
+                amount: -amount_minor,
+            },
+            navi_finance::journal::Posting {
+                account: to,
+                amount: amount_minor,
+            },
+        ],
+    };
+    db::with(|c| -> Result<(), repository::Error> {
+        let tx = c.unchecked_transaction()?;
+        repository::save_in_transaction(&tx, &entry)?;
+        tx.commit()?;
+        Ok(())
+    })
+    .ok_or(repository::Error::Invalid("database unavailable"))??;
+    CaptureChanges {
+        entries: vec![entry.clone()],
+        ..Default::default()
+    }
+    .reflect(true);
+    #[cfg(feature = "extensions")]
+    {
+        let expected_id = entry.id.clone();
+        super::extensions::emissions::record(
+            navi_extensions::ConfirmedRecordKind::Transaction,
+            move || {
+                transactions_snapshot()
+                    .iter()
+                    .any(|item| item.id == expected_id)
+            },
+        );
+    }
+    Ok(entry)
 }
 
 pub fn create_account_with_purpose(

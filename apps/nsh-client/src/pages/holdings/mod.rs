@@ -10,6 +10,7 @@ use crate::{
     ui::{Type, Typo, color, toast::show_toast},
 };
 pub(in crate::pages) use editor::trade_edit_editor;
+pub(crate) use editor::{add_trade_host, open_add_trade};
 pub(crate) use list::closed_holdings;
 use navi_finance::holdings::{self, Kind, Security};
 use nsh_base::alert_dialog;

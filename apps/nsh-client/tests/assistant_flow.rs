@@ -887,14 +887,10 @@ fn first_weight_from_today_requires_a_reviewed_conversation_card() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.wait_for("id:extension-action-log-weight")?;
-    app.press_ready("id:extension-action-log-weight")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("label:Message")?;
-    assert_eq!(
-        app.screen().input_text("label:Message")?,
-        Some("My weight today: ")
-    );
     assert!(provider.requests().is_empty());
-    send(&mut app, "68.2 kg")?;
+    send(&mut app, "My weight today: 68.2 kg")?;
     app.wait_for("Pending · 1 record")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert!(stored_weights(dir.path()).is_empty());
