@@ -27,9 +27,9 @@ fn fields(spec: &[navi_extensions::ModelField], values: &Map<String, Value>) -> 
                 .child(
                     text(field.name.clone())
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 )
-                .child(text(value).typo(Type::Body).text_color(color::INK))
+                .child(text(value).typo(Type::Body).text_color(color::ink()))
         }))
         .into_element()
 }
@@ -51,7 +51,7 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(icon(Icon::Conversation, 20.0, color::ACCENT_INK))
+                .child(icon(Icon::Conversation, 20.0, color::accent_ink()))
                 .child(
                     view()
                         .flex_1()
@@ -60,12 +60,12 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
                         .child(
                             text(receipt.task.label.clone())
                                 .typo(Type::Headline)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
                         .child(
                             text(provenance)
                                 .typo(Type::Caption)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                         ),
                 ),
         )
@@ -92,12 +92,12 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
                     .child(
                         text(copy("Task instructions", "任务提示词"))
                             .typo(Type::Caption)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     )
                     .child(
                         text(receipt.task.instructions.clone())
                             .typo(Type::Body)
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                     )
                     .child(hairline(0.0))
                     .child(fields(&receipt.task.input, &receipt.input))
@@ -109,7 +109,7 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
                 "AI 生成结果 · 已记录于此任务",
             ))
             .typo(Type::Caption)
-            .text_color(color::MUTED),
+            .text_color(color::muted()),
         )
         .into_element()
 }

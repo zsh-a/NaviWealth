@@ -202,7 +202,7 @@ fn chat_toolbar(
                 .child(
                     text(conversation_title)
                         .typo(Type::Title)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .role(AccessibilityRole::Header)
                         .number_of_lines(1),
                 )
@@ -240,9 +240,9 @@ fn chat_toolbar(
                                 .flex_shrink_0()
                                 .bg(|| {
                                     if assistant::busy() {
-                                        color::ACCENT
+                                        color::accent()
                                     } else {
-                                        color::MUTED
+                                        color::muted()
                                     }
                                 })
                                 .accessibility_elements_hidden(true),
@@ -258,12 +258,12 @@ fn chat_toolbar(
                             .flex_1()
                             .min_w(px(0.0))
                             .typo(Type::Caption)
-                            .text_color(color::MUTED)
+                            .text_color(color::muted())
                             .number_of_lines(1),
                         )
                         .child(when(
                             || !crate::data::settings::model_switch_blocked(),
-                            || icon(Icon::ChevronDown, 13.0, color::MUTED),
+                            || icon(Icon::ChevronDown, 13.0, color::muted()),
                         )),
                 ),
         )
@@ -297,7 +297,7 @@ fn chat_toolbar(
                             .h(px(16.0))
                             .px(px(4.0))
                             .rounded_full()
-                            .bg(color::ACCENT)
+                            .bg(color::accent())
                             .items_center()
                             .justify_center()
                             .pointer_events(PointerEvents::None)
@@ -313,7 +313,7 @@ fn chat_toolbar(
                                 })
                                 .typo(Type::Caption)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color::ON_ACTION),
+                                .text_color(color::on_action()),
                             )
                     },
                 )),
@@ -497,21 +497,21 @@ pub(crate) fn page() -> NavPage {
                             .px_3()
                             .py_2()
                             .rounded(px(radius::FIELD))
-                            .bg(color::DANGER_SOFT)
+                            .bg(color::danger_soft())
                             .flex_row()
                             .items_start()
                             .gap_2()
                             .child(
                                 view()
                                     .pt(px(1.0))
-                                    .child(icon(Icon::Alert, 16.0, color::DANGER)),
+                                    .child(icon(Icon::Alert, 16.0, color::danger())),
                             )
                             .child(
                                 text(move || {
                                     error.get().or_else(assistant::error).unwrap_or_default()
                                 })
                                 .typo(Type::Subhead)
-                                .text_color(color::DANGER)
+                                .text_color(color::danger())
                                 .flex_1()
                                 .min_w(px(0.0)),
                             )
@@ -536,7 +536,7 @@ pub(crate) fn page() -> NavPage {
                                         .child(
                                             text(copy("Viewing an earlier item", "正在查看历史事项"))
                                                 .typo(Type::Headline)
-                                                .text_color(color::INK),
+                                                .text_color(color::ink()),
                                         )
                                         .child(
                                             text(move || {
@@ -550,7 +550,7 @@ pub(crate) fn page() -> NavPage {
                                                 })
                                             })
                                             .typo(Type::Caption)
-                                            .text_color(color::MUTED),
+                                            .text_color(color::muted()),
                                         ),
                                 )
                                 .child(
@@ -606,8 +606,8 @@ pub(crate) fn page() -> NavPage {
                                                         view().items_center().child(
                                                             when(move || messages.loading.get(), || {
                                                                 view().flex_row().gap_2().items_center().py_2()
-                                                                    .child(spinner(14.0, color::MUTED))
-                                                                    .child(text(copy("Loading earlier messages…", "正在加载更早消息…")).typo(Type::Caption).text_color(color::MUTED))
+                                                                    .child(spinner(14.0, color::muted()))
+                                                                    .child(text(copy("Loading earlier messages…", "正在加载更早消息…")).typo(Type::Caption).text_color(color::muted()))
                                                             }).otherwise(move || {
                                                                 Btn::ghost().size(Size::Small)
                                                                     .label(|| copy("Earlier messages", "更早的消息").into())
@@ -629,11 +629,11 @@ pub(crate) fn page() -> NavPage {
                                                             .items_center()
                                                             .gap_2()
                                                             .py_1()
-                                                            .child(icon(Icon::Alert, 14.0, color::CAUTION))
+                                                            .child(icon(Icon::Alert, 14.0, color::caution()))
                                                             .child(
                                                                 text(assistant::status_text)
                                                                     .typo(Type::Subhead)
-                                                                    .text_color(color::CAUTION),
+                                                                    .text_color(color::caution()),
                                                             )
                                                     },
                                                 ))
@@ -734,7 +734,7 @@ fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
                 .absolute()
                 .inset_0()
                 .z_index(10)
-                .bg(color::MEDIA_SCRIM.opacity(0.92))
+                .bg(color::media_scrim().opacity(0.92))
                 .child(
                     button()
                         .accessibility_label(|| {
@@ -785,17 +785,18 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
             })
             .min_h(px(size::TOUCH))
             .min_w(px(size::TOUCH))
-            .px_3()
-            .py(px(6.0))
+            .items_center()
+            .justify_center()
+            .px_4()
             .rounded_full()
-            .bg(color::SURFACE)
+            .bg(color::surface())
             .border(px(HAIRLINE))
-            .border_color(color::LINE)
-            .active(|s| s.bg(color::SURFACE_2))
+            .border_color(color::line())
+            .active(|s| s.bg(color::surface_2()))
             .child(
                 text(label)
                     .typo(Type::Subhead)
-                    .text_color(color::BODY)
+                    .text_color(color::body())
                     .number_of_lines(1),
             )
     };
@@ -811,7 +812,7 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                 _ => copy("What can I help with?", "今天想做什么？"),
             })
                 .typo(Type::LargeTitle)
-                .text_color(color::INK),
+                .text_color(color::ink()),
         )
         .child(
             text(move || match tab {
@@ -829,7 +830,7 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                 ),
             })
             .typo(Type::Body)
-            .text_color(color::MUTED),
+            .text_color(color::muted()),
         )
         .child(when(
             assistant::ready,
@@ -895,7 +896,7 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                             )
                         })
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     )
             },
         ))
@@ -913,7 +914,7 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                             "未配置模型时，仍可从下方＋使用收藏餐食或导入账单。",
                         ))
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     )
                     .child(
                         Btn::primary()
@@ -950,12 +951,12 @@ fn message_images(message: ReadSignal<DisplayRow>, align_end: bool) -> impl Into
                         .w(px(164.0))
                         .h(px(124.0))
                         .rounded(px(radius::THUMB))
-                        .bg(color::PHOTO_WELL)
+                        .bg(color::photo_well())
                         .border(px(HAIRLINE))
-                        .border_color(color::LINE)
+                        .border_color(color::line())
                         .overflow_hidden()
                         .active(|s| s.opacity(0.86))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
                         .child(
                             image(move || source.get().unwrap_or_else(|| "".into()))
                                 .size_full()
@@ -1045,7 +1046,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                     view()
                         .rounded(px(radius::WELL))
                         .border_curve(BorderCurve::Continuous)
-                        .bg(color::ACCENT_SOFT)
+                        .bg(color::accent_soft())
                         .style_when(
                             move || message.with(|row| !row.message.images.is_empty()),
                             |s| s.mt_2(),
@@ -1055,7 +1056,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                         .child(
                             text(move || message.with(|row| row.message.text.clone()))
                                 .typo(Type::Body)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
                 },
             ))
@@ -1084,7 +1085,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                             )
                             .otherwise(move || {
                                 view()
-                                    .child(message_markdown(message, color::BODY))
+                                    .child(message_markdown(message, color::body()))
                                     .child(when(has_receipt, move || {
                                         Btn::ghost()
                                             .size(Size::Small)
@@ -1126,7 +1127,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                             latest && thread.highlighted.get().as_deref() == Some(&id)
                         }))
             },
-            |style| style.bg(color::ACCENT_SOFT).p_2(),
+            |style| style.bg(color::accent_soft()).p_2(),
         )
         .child(when(
             move || message.with(|row| row.date_start),
@@ -1136,7 +1137,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                         s().long_date(clock::day_of(message.with(|row| row.message.created_at_ms)))
                     })
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 )
             },
         ))
@@ -1147,7 +1148,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                     text(move || format_time_hm(message.with(|row| row.message.created_at_ms)))
                         .typo(Type::Caption)
                         .tabular_nums()
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 )
             },
         ))
@@ -1218,7 +1219,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                                     .flex_row()
                                     .items_center()
                                     .gap_2()
-                                    .child(icon(Icon::Receipt, 17.0, color::MUTED))
+                                    .child(icon(Icon::Receipt, 17.0, color::muted()))
                                     .child(
                                         text(if pending {
                                             copy("Pending record", "待确认记录")
@@ -1226,13 +1227,13 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                                             copy("Record receipt", "记录凭证")
                                         })
                                         .typo(Type::Headline)
-                                        .text_color(color::INK)
+                                        .text_color(color::ink())
                                         .flex_1(),
                                     ),
                             )
                             .child(draft_summary.filter(|summary| !summary.is_empty()).map(
                                 |summary| {
-                                    text(summary).typo(Type::Caption).text_color(color::MUTED)
+                                    text(summary).typo(Type::Caption).text_color(color::muted())
                                 },
                             ))
                             .child(
@@ -1265,7 +1266,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 text(copy("Record updated below", "记录已在下方更新"))
                     .mt_2()
                     .typo(Type::Caption)
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
                     .into_element()
             }
         }))
@@ -1274,7 +1275,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
             move || {
                 text(move || history_error.get().unwrap_or_default())
                     .typo(Type::Caption)
-                    .text_color(color::DANGER)
+                    .text_color(color::danger())
             },
         ))
 }
@@ -1371,7 +1372,7 @@ fn composer(
                     .items_center()
                     .gap_2()
                     .px_2()
-                    .child(spinner(14.0, color::ACCENT_INK))
+                    .child(spinner(14.0, color::accent_ink()))
                     .child(
                         text(|| {
                             let activity = assistant::status_text();
@@ -1384,7 +1385,7 @@ fn composer(
                         .flex_1()
                         .min_w(px(0.0))
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .number_of_lines(2),
                     )
             },
@@ -1403,8 +1404,8 @@ fn composer(
                     .px_3()
                     .py_2()
                     .rounded(px(radius::FIELD))
-                    .bg(color::ACCENT_SOFT)
-                    .child(icon(Icon::Pencil, 15.0, color::ACCENT_INK))
+                    .bg(color::accent_soft())
+                    .child(icon(Icon::Pencil, 15.0, color::accent_ink()))
                     .child(
                         view()
                             .flex_1()
@@ -1414,7 +1415,7 @@ fn composer(
                                 text(|| copy("Editing selected record", "正在修改选中的记录"))
                                     .typo(Type::Caption)
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(color::ACCENT_INK),
+                                    .text_color(color::accent_ink()),
                             )
                             .child(
                                 text(|| {
@@ -1424,7 +1425,7 @@ fn composer(
                                         .unwrap_or_default()
                                 })
                                 .typo(Type::Caption)
-                                .text_color(color::BODY)
+                                .text_color(color::body())
                                 .number_of_lines(2),
                             ),
                     )
@@ -1472,24 +1473,24 @@ fn composer(
                         .rounded(px(radius::FIELD))
                         .transition_colors()
                         .duration(motion::INSTANT)
-                        .hover(|s| s.bg(color::SURFACE_2))
-                        .active(|s| s.bg(color::SUNKEN))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                        .hover(|s| s.bg(color::surface_2()))
+                        .active(|s| s.bg(color::sunken()))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
                         .disabled_style(|s| s.opacity(0.4))
                         .child(
                             view()
                                 .size(px(36.0))
                                 .rounded(px(12.0))
-                                .bg(color::SURFACE_2)
+                                .bg(color::surface_2())
                                 .items_center()
                                 .justify_center()
-                                .child(icon(glyph, 18.0, color::INK)),
+                                .child(icon(glyph, 18.0, color::ink())),
                         )
                         .child(
                             text(label)
                                 .typo(Type::Caption)
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(color::BODY)
+                                .text_color(color::body())
                                 .text_center()
                                 .number_of_lines(2),
                         )
@@ -1544,11 +1545,11 @@ fn composer(
                     .items_center()
                     .gap_2()
                     .px_2()
-                    .child(spinner(13.0, color::ACCENT_INK))
+                    .child(spinner(13.0, color::accent_ink()))
                     .child(
                         text(|| copy("Preparing photos…", "正在准备照片…"))
                             .typo(Type::Caption)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     )
             },
         ))
@@ -1557,7 +1558,7 @@ fn composer(
                 .rounded(px(28.0))
                 .border_curve(BorderCurve::Continuous)
                 .style_with(crate::ui::material::glass_float)
-                .focus_within(|s| s.border_color(color::LINE_STRONG))
+                .focus_within(|s| s.border_color(color::line_strong()))
                 .child(when(
                     || !assistant::attachments().is_empty(),
                     move || {
@@ -1581,9 +1582,9 @@ fn composer(
                                             view()
                                                 .size(px(64.0))
                                                 .rounded(px(radius::THUMB))
-                                                .bg(color::PHOTO_WELL)
+                                                .bg(color::photo_well())
                                                 .border(px(HAIRLINE))
-                                                .border_color(color::LINE)
+                                                .border_color(color::line())
                                                 .overflow_hidden()
                                                 .child(
                                                     image(move || {
@@ -1615,9 +1616,11 @@ fn composer(
                                                 .rounded_full()
                                                 .items_end()
                                                 .justify_start()
-                                                .active(|s| s.bg(color::MEDIA_SCRIM.opacity(0.12)))
+                                                .active(|s| {
+                                                    s.bg(color::media_scrim().opacity(0.12))
+                                                })
                                                 .focus_visible(|s| {
-                                                    s.outline(px(2.0)).outline_color(color::INK)
+                                                    s.outline(px(2.0)).outline_color(color::ink())
                                                 })
                                                 .child(
                                                     view()
@@ -1625,12 +1628,12 @@ fn composer(
                                                         .rounded_full()
                                                         .items_center()
                                                         .justify_center()
-                                                        .bg(color::MEDIA_SCRIM
+                                                        .bg(color::media_scrim()
                                                             .opacity(material::MEDIA_OPACITY))
                                                         .child(icon(
                                                             Icon::Close,
                                                             12.0,
-                                                            color::ON_MEDIA,
+                                                            color::on_media(),
                                                         )),
                                                 ),
                                         )
@@ -1652,7 +1655,7 @@ fn composer(
                                 dismiss_keyboard();
                                 options.update(|value| *value = !*value);
                             })
-                            .style_when(move || options.get(), |s| s.bg(color::ACCENT_SOFT)),
+                            .style_when(move || options.get(), |s| s.bg(color::accent_soft())),
                         )
                         .child(
                             IconBtn::new(Icon::Photo, || copy("Attach photo", "添加照片").into())
@@ -1732,7 +1735,7 @@ fn composer(
                             "在餐食详情中收藏，之后就能在这里快速记录。",
                         ))
                         .typo(Type::Body)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                     }),
                 )
                 .child(
@@ -1893,17 +1896,17 @@ fn pending(error: Signal<Option<String>>) -> impl IntoElement {
                             .flex_row()
                             .items_center()
                             .gap_2()
-                            .child(icon(glyph, 16.0, color::ACCENT_INK))
+                            .child(icon(glyph, 16.0, color::accent_ink()))
                             .child(
                                 text(heading)
                                     .typo(Type::Headline)
-                                    .text_color(color::INK)
+                                    .text_color(color::ink())
                                     .flex_1(),
                             ),
                     )
                     .child(
                         (!body.is_empty())
-                            .then(|| text(body).typo(Type::Body).text_color(color::BODY)),
+                            .then(|| text(body).typo(Type::Body).text_color(color::body())),
                     )
                     .child(
                         view()
@@ -1964,7 +1967,7 @@ fn questions(
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .typo(Type::Headline)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
                         .child(
                             text(if question.required {
@@ -1974,16 +1977,16 @@ fn questions(
                             })
                             .typo(Type::Caption)
                             .text_color(if question.required {
-                                color::CAUTION
+                                color::caution()
                             } else {
-                                color::MUTED
+                                color::muted()
                             }),
                         ),
                 )
                 .child((!question.reason.is_empty()).then(|| {
                     text(question.reason)
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                 }))
                 .children(question.options.into_iter().map(move |option| {
                     let question_id = question.id.clone();
@@ -2031,15 +2034,15 @@ fn questions(
                         .px_3()
                         .py_2()
                         .rounded(px(radius::FIELD))
-                        .bg(color::SURFACE_2)
+                        .bg(color::surface_2())
                         .border(px(1.0))
-                        .border_color(color::LINE)
+                        .border_color(color::line())
                         .transition_colors()
                         .duration(motion::INSTANT)
                         .style_when(checked, |style| {
-                            style.bg(color::ACCENT_SOFT).border_color(color::ACCENT)
+                            style.bg(color::accent_soft()).border_color(color::accent())
                         })
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
                         .child(
                             view()
                                 .flex_1()
@@ -2047,15 +2050,15 @@ fn questions(
                                 .gap(px(2.0))
                                 .child(text(option.label).typo(Type::Body).text_color(move || {
                                     if checked() {
-                                        color::ACCENT_INK
+                                        color::accent_ink()
                                     } else {
-                                        color::INK
+                                        color::ink()
                                     }
                                 }))
                                 .child((!option.description.is_empty()).then(|| {
                                     text(option.description)
                                         .typo(Type::Caption)
-                                        .text_color(color::MUTED)
+                                        .text_color(color::muted())
                                 })),
                         )
                         .child(
@@ -2067,13 +2070,15 @@ fn questions(
                                 .border(px(1.5))
                                 .border_color(move || {
                                     if checked() {
-                                        color::ACCENT
+                                        color::accent()
                                     } else {
-                                        color::LINE_STRONG
+                                        color::line_strong()
                                     }
                                 })
-                                .style_when(checked, |s| s.bg(color::ACCENT))
-                                .child(when(checked, || icon(Icon::Check, 12.0, color::ON_ACTION))),
+                                .style_when(checked, |s| s.bg(color::accent()))
+                                .child(when(checked, || {
+                                    icon(Icon::Check, 12.0, color::on_action())
+                                })),
                         )
                 }))
         }))
@@ -2085,7 +2090,7 @@ fn questions(
                 )
             })
             .typo(Type::Caption)
-            .text_color(color::MUTED),
+            .text_color(color::muted()),
         )
         .child(
             view()
@@ -2191,7 +2196,7 @@ pub(crate) fn memories_page() -> NavPage {
                 move || {
                     text(move || error.get().unwrap_or_default())
                         .typo(Type::Subhead)
-                        .text_color(color::DANGER)
+                        .text_color(color::danger())
                 },
             ))
             .child(memory_list(error, input, editing, open)),
@@ -2222,7 +2227,7 @@ pub(crate) fn memories_page() -> NavPage {
                             move || {
                                 text(move || editor_error.get().unwrap_or_default())
                                     .typo(Type::Subhead)
-                                    .text_color(color::DANGER)
+                                    .text_color(color::danger())
                             },
                         )),
                     view()
@@ -2271,13 +2276,13 @@ fn memory_list(
                 .child(text(|| copy(
                     "These notes can be recalled in any conversation. Save only what you want the assistant to remember.",
                     "这些内容可在不同对话中被检索。只保存你希望助手记住的信息。",
-                )).typo(Type::Subhead).text_color(color::MUTED))
+                )).typo(Type::Subhead).text_color(color::muted()))
                 .child(view()
                     .gap_2().items_start()
                     .style_when(move || !saved.with(Vec::is_empty) && window().width.0 >= 340.0 && font_scale() <= 1.2,
                         |v| v.flex_row().items_center().justify_between())
                     .child(text(move || if saved.with(Vec::is_empty) { copy("No saved memories.", "还没有保存的记忆。").to_owned() } else { format!("{} {}", saved.with(Vec::len), copy("saved", "条已保存")) })
-                        .typo(Type::Headline).text_color(move || if saved.with(Vec::is_empty) { color::MUTED } else { color::INK }))
+                        .typo(Type::Headline).text_color(move || if saved.with(Vec::is_empty) { color::muted() } else { color::ink() }))
                     .child(Btn::tonal()
                         .icon(Icon::Plus)
                         .label(move || if has_draft() { copy("Resume draft", "继续草稿") } else { copy("Add memory", "添加记忆") }.into())
@@ -2286,7 +2291,7 @@ fn memory_list(
                 .child(when(move || has_draft() && !open.get(), || text(|| copy(
                     "Resume or discard your draft before editing another memory.",
                     "继续或放弃草稿后即可编辑其他记忆。",
-                )).typo(Type::Caption).text_color(color::MUTED)))
+                )).typo(Type::Caption).text_color(color::muted())))
                 .child(when(
                     move || saved.with(|items| !items.is_empty()),
                     move || {
@@ -2316,7 +2321,7 @@ fn memory_list(
                                                     .child(
                                                         text(move || memory.get().text)
                                                             .typo(Type::Body)
-                                                            .text_color(color::BODY),
+                                                            .text_color(color::body()),
                                                     )
                                                     .child(
                                                         text(move || {
@@ -2342,7 +2347,7 @@ fn memory_list(
                                                         })
                                                         .typo(Type::Caption)
                                                         .tabular_nums()
-                                                        .text_color(color::MUTED)
+                                                        .text_color(color::muted())
                                                         .number_of_lines(1),
                                                     ),
                                             )

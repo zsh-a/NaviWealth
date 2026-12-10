@@ -125,17 +125,17 @@ pub(super) fn extended(
                 .flex_row()
                 .gap_2()
                 .items_center()
-                .child(icon(glyph, 18.0, color::ACCENT_INK))
+                .child(icon(glyph, 18.0, color::accent_ink()))
                 .child(
                     text(label)
                         .typo(Type::Headline)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .flex_1(),
                 )
                 .child(
                     text(s().long_date(date))
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 ),
         )
         .child(edit_figure(
@@ -149,7 +149,7 @@ pub(super) fn extended(
                         },
                     )
                     .tabular_nums()
-                    .text_color(color::INK),
+                    .text_color(color::ink()),
             ),
             metric,
             index,
@@ -227,7 +227,7 @@ pub(super) fn extended(
             .child(
                 text(|| s().manual_source)
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
             )
             .into_element(),
         Record::Account {
@@ -264,7 +264,7 @@ pub(super) fn extended(
                     )
                 })
                 .typo(Type::Caption)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
             )
             .into_element(),
         _ => body.into_element(),
@@ -295,5 +295,5 @@ pub(super) fn issue(draft: &Draft, index: usize) -> Option<impl IntoElement> {
         InvalidDate => copy("Check the date for this record.", "请核对这条记录的日期。"),
         Overflow => s().error_transaction,
     };
-    Some(text(label).typo(Type::Subhead).text_color(color::CAUTION))
+    Some(text(label).typo(Type::Subhead).text_color(color::caution()))
 }

@@ -36,7 +36,7 @@ pub fn top_bar(
             text(title)
                 .test_id("page-title")
                 .typo(Type::Title)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .number_of_lines(1)
                 .flex_1()
                 .min_w(px(0.0))
@@ -58,9 +58,9 @@ pub fn bottom_bar(content: impl IntoElement) -> View {
         .px(px(space::GUTTER))
         .pb_safe_area_plus(px(14.0))
         .bg_linear_to_t()
-        .gradient_from(color::CANVAS)
-        .gradient_via(color::CANVAS.opacity(0.92))
-        .gradient_to(color::CANVAS.opacity(0.0))
+        .gradient_from(color::canvas())
+        .gradient_via(color::canvas().opacity(0.92))
+        .gradient_to(color::canvas().opacity(0.0))
         .child(content)
 }
 
@@ -71,11 +71,11 @@ pub(crate) fn task_footer(content: impl IntoElement) -> View {
     view()
         .flex_shrink_0()
         .border_t(px(crate::ui::surface::HAIRLINE))
-        .border_color(color::LINE)
+        .border_color(color::line())
         .px(px(space::GUTTER))
         .pt_3()
         .pb_safe_area_plus(px(12.0))
-        .bg(color::CANVAS)
+        .bg(color::canvas())
         .child(content)
 }
 

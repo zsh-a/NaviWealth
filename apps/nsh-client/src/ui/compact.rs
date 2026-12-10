@@ -17,7 +17,7 @@ pub fn glyph(glyph: Icon) -> View {
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .child(icon(glyph, 20.0, color::MUTED))
+        .child(icon(glyph, 20.0, color::muted()))
 }
 
 /// Pressable list row with a full-width target and a compact minimum height.
@@ -69,7 +69,7 @@ pub fn title_status(
         .child(
             text(move || title.get())
                 .typo(Type::Headline)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .min_w(px(0.0))
                 .style_when(move || !stacked.get(), |s| s.flex_1()),
         )
@@ -81,7 +81,7 @@ pub fn title_status(
                 .gap(px(5.0))
                 .style_when(move || !stacked.get(), |s| s.max_w(relative(0.56)))
                 .child(when(
-                    move || matches!(tint.get(), t if t == color::POSITIVE || t == color::CAUTION || t == color::DANGER),
+                    move || matches!(tint.get(), t if t == color::positive() || t == color::caution() || t == color::danger()),
                     move || view().size(px(6.0)).rounded_full().flex_shrink_0()
                         .bg(move || tint.get()).accessibility_elements_hidden(true),
                 ))

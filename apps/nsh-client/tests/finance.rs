@@ -103,7 +103,7 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     assert_eq!(balances[&Account::parse("资产:Cash").unwrap()], 4850);
     assert_eq!(balances[&Account::parse("负债:Card").unwrap()], 2000);
     app.press_ready("label:Records")?;
-    app.wait_for("text:净支出 CNY 31.50")?;
+    app.wait_for("text:净支出 ¥31.50")?;
     app.wait_for("text:Tomato pasta")?;
     app.wait_for("text:Employer")?;
     app.press_ready("label:记录类型: 交易")?;

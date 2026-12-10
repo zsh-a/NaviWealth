@@ -67,7 +67,7 @@ pub(super) fn open(
 }
 
 fn heading(label: &'static str) -> impl IntoElement {
-    text(label).typo(Type::Headline).text_color(color::INK)
+    text(label).typo(Type::Headline).text_color(color::ink())
 }
 
 fn shortcut(
@@ -78,18 +78,23 @@ fn shortcut(
 ) -> impl IntoElement {
     row_button(action)
         .min_h(px(48.0))
-        .child(icon(glyph, 19.0, color::MUTED))
-        .child(text(label).typo(Type::Body).text_color(color::INK).flex_1())
+        .child(icon(glyph, 19.0, color::muted()))
+        .child(
+            text(label)
+                .typo(Type::Body)
+                .text_color(color::ink())
+                .flex_1(),
+        )
         .child(when(
             move || count() > 0,
             move || {
                 text(move || count().to_string())
                     .typo(Type::Subhead)
                     .tabular_nums()
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
             },
         ))
-        .child(icon(Icon::ChevronRight, 16.0, color::MUTED))
+        .child(icon(Icon::ChevronRight, 16.0, color::muted()))
 }
 
 pub(super) fn directory(
@@ -205,12 +210,12 @@ pub(super) fn directory(
                                         .gap_2()
                                         .child(crate::ui::feedback::spinner(
                                             14.0,
-                                            color::ACCENT_INK,
+                                            color::accent_ink(),
                                         ))
                                         .child(
                                             text(copy("Searching messages…", "正在搜索消息…"))
                                                 .typo(Type::Subhead)
-                                                .text_color(color::MUTED),
+                                                .text_color(color::muted()),
                                         )
                                 },
                             ))
@@ -219,7 +224,7 @@ pub(super) fn directory(
                                 || {
                                     text(copy("No matching messages.", "没有匹配的消息。"))
                                         .typo(Type::Subhead)
-                                        .text_color(color::MUTED)
+                                        .text_color(color::muted())
                                 },
                             ))
                             .child(each(
@@ -252,7 +257,7 @@ pub(super) fn directory(
                                                         text(move || hit.get().text)
                                                             .number_of_lines(3)
                                                             .typo(Type::Body)
-                                                            .text_color(color::INK),
+                                                            .text_color(color::ink()),
                                                     )
                                                     .child(
                                                         text(move || {
@@ -279,10 +284,10 @@ pub(super) fn directory(
                                                             )
                                                         })
                                                         .typo(Type::Caption)
-                                                        .text_color(color::MUTED),
+                                                        .text_color(color::muted()),
                                                     ),
                                             )
-                                            .child(icon(Icon::ChevronRight, 16.0, color::FAINT)),
+                                            .child(icon(Icon::ChevronRight, 16.0, color::faint())),
                                         )
                                 },
                             ))
@@ -296,14 +301,14 @@ pub(super) fn directory(
                                     .child(
                                         row_button(move || panel.set(Panel::Tasks))
                                             .min_h(px(48.0))
-                                            .child(icon(Icon::List, 19.0, color::MUTED))
+                                            .child(icon(Icon::List, 19.0, color::muted()))
                                             .child(
                                                 text(copy("Tasks", "任务"))
                                                     .typo(Type::Body)
-                                                    .text_color(color::INK)
+                                                    .text_color(color::ink())
                                                     .flex_1(),
                                             )
-                                            .child(icon(Icon::ChevronRight, 16.0, color::FAINT)),
+                                            .child(icon(Icon::ChevronRight, 16.0, color::faint())),
                                     )
                                     .child(inset_hairline(48.0, space::CARD))
                                     .child(shortcut(
@@ -365,7 +370,7 @@ pub(super) fn directory(
                                         || {
                                             text(copy("No topics yet.", "还没有专题。"))
                                                 .typo(Type::Subhead)
-                                                .text_color(color::MUTED)
+                                                .text_color(color::muted())
                                         },
                                     ))
                                     .child(each(
@@ -438,13 +443,13 @@ fn thread_row(
             .flex_1()
             .min_w(px(0.0))
             .rounded(px(14.0))
-            .style_when(active, |s| s.bg(color::ACCENT_SOFT))
+            .style_when(active, |s| s.bg(color::accent_soft()))
             .disabled(assistant::busy)
             .child(icon(Icon::Conversation, 19.0, move || {
                 if active() {
-                    color::ACCENT_INK
+                    color::accent_ink()
                 } else {
-                    color::MUTED
+                    color::muted()
                 }
             }))
             .child(
@@ -459,9 +464,9 @@ fn thread_row(
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(move || {
                                 if active() {
-                                    color::ACCENT_INK
+                                    color::accent_ink()
                                 } else {
-                                    color::INK
+                                    color::ink()
                                 }
                             }),
                     )
@@ -496,10 +501,12 @@ fn thread_row(
                             })
                         })
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     ),
             )
-            .child(when(active, || icon(Icon::Check, 16.0, color::ACCENT_INK))),
+            .child(when(active, || {
+                icon(Icon::Check, 16.0, color::accent_ink())
+            })),
         )
         .child(when(
             move || !thread.with(|t| t.main),
@@ -543,7 +550,7 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
                 || {
                     text(copy("Nothing waiting for review.", "没有待确认内容。"))
                         .typo(Type::Body)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                 },
             ))
             .child(each(
@@ -575,13 +582,17 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
                                     .flex_1()
                                     .min_w(px(0.0))
                                     .gap_1()
-                                    .child(text(item.title).typo(Type::Body).text_color(color::INK))
-                                    .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
+                                    .child(
+                                        text(item.title).typo(Type::Body).text_color(color::ink()),
+                                    )
+                                    .child(
+                                        text(name).typo(Type::Caption).text_color(color::muted()),
+                                    ),
                             )
                             .child(icon(
                                 Icon::ChevronRight,
                                 16.0,
-                                color::MUTED,
+                                color::muted(),
                             )),
                         )
                 },

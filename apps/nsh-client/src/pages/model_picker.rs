@@ -59,14 +59,14 @@ fn picker_form(open: Signal<bool>, manage: Signal<bool>) -> impl IntoElement {
                     )
                 })
                 .typo(Type::Subhead)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
             )
             .child(dynamic(move || {
                 let models = settings::model_profiles();
                 if models.is_empty() {
                     return text(|| copy("No saved models", "还没有保存的模型"))
                         .typo(Type::Body)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .into_element();
                 }
                 card()
@@ -133,16 +133,18 @@ fn picker_form(open: Signal<bool>, manage: Signal<bool>) -> impl IntoElement {
                                         .flex_1()
                                         .gap_1()
                                         .child(
-                                            text(name).typo(Type::Headline).text_color(color::INK),
+                                            text(name)
+                                                .typo(Type::Headline)
+                                                .text_color(color::ink()),
                                         )
                                         .child(
                                             text(detail)
                                                 .typo(Type::Subhead)
-                                                .text_color(color::MUTED),
+                                                .text_color(color::muted()),
                                         ),
                                 )
                                 .child(when(selected, || {
-                                    icon(Icon::Check, 20.0, color::ACCENT_INK)
+                                    icon(Icon::Check, 20.0, color::accent_ink())
                                 })),
                             )
                     }))
@@ -153,7 +155,7 @@ fn picker_form(open: Signal<bool>, manage: Signal<bool>) -> impl IntoElement {
                 move || {
                     text(move || error.get().unwrap_or_default())
                         .typo(Type::Subhead)
-                        .text_color(color::DANGER)
+                        .text_color(color::danger())
                 },
             ))
             .child(when(settings::model_switch_blocked, || {
@@ -164,7 +166,7 @@ fn picker_form(open: Signal<bool>, manage: Signal<bool>) -> impl IntoElement {
                     )
                 })
                 .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
             })),
         Btn::secondary()
             .label(|| copy("Manage models", "管理模型").into())

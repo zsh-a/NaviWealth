@@ -68,10 +68,10 @@ pub(crate) fn account_option_with_purpose(
                 .flex_1()
                 .min_w(px(0.0))
                 .gap_1()
-                .child(text(name).typo(Type::Body).text_color(color::INK))
-                .child(text(detail).typo(Type::Subhead).text_color(color::MUTED)),
+                .child(text(name).typo(Type::Body).text_color(color::ink()))
+                .child(text(detail).typo(Type::Subhead).text_color(color::muted())),
         )
-        .child(selected.then(|| crate::ui::icon(crate::ui::Icon::Check, 18.0, color::INK)))
+        .child(selected.then(|| crate::ui::icon(crate::ui::Icon::Check, 18.0, color::ink())))
 }
 
 /// A ledger row for Today and Records. Transfers explicitly say Transfer and
@@ -201,9 +201,9 @@ pub fn transaction_row(
         Type::Headline
     };
     let tint = if system_record {
-        color::MUTED
+        color::muted()
     } else {
-        color::INK
+        color::ink()
     };
     row_button(on_press)
         .mx(px(-crate::pages::rows::PRESS_BLEED))
@@ -231,7 +231,7 @@ pub fn transaction_row(
                     text(sub)
                         .typo(Type::Subhead)
                         .tabular_nums()
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .number_of_lines(1),
                 )
                 .child(when(stacked, move || {

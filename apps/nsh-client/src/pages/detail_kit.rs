@@ -15,10 +15,10 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
                 .w(px(40.0))
                 .h(px(40.0))
                 .rounded(px(crate::ui::radius::WELL))
-                .bg(color::SURFACE_2)
+                .bg(color::surface_2())
                 .items_center()
                 .justify_center()
-                .child(icon(glyph, 20.0, color::INK)),
+                .child(icon(glyph, 20.0, color::ink())),
         )
         .child(
             view()
@@ -28,13 +28,13 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
                 .child(
                     text(title)
                         .typo(Type::Title)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .number_of_lines(2),
                 )
                 .child(
                     text(sub)
                         .typo(Type::Caption)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .number_of_lines(2),
                 ),
         )
@@ -77,11 +77,11 @@ pub fn delete_action(
         .items_center()
         .justify_center()
         .rounded(px(12.0))
-        .active(|s| s.bg(color::DANGER_SOFT))
+        .active(|s| s.bg(color::danger_soft()))
         .child(
             text(move || label())
                 .typo(Type::Body)
-                .text_color(color::DANGER),
+                .text_color(color::danger()),
         )
 }
 
@@ -110,7 +110,7 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
                                 .child(
                                     text(label)
                                         .typo(Type::Subhead)
-                                        .text_color(color::MUTED)
+                                        .text_color(color::muted())
                                         .style_when(|| font_scale() <= 1.2, |s| s.flex_1())
                                         .min_w(px(0.0)),
                                 )
@@ -118,7 +118,7 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
                                     text(value)
                                         .typo(Type::Subhead)
                                         .tabular_nums()
-                                        .text_color(color::INK)
+                                        .text_color(color::ink())
                                         .style_when(
                                             || font_scale() <= 1.2,
                                             |s| s.text_right().max_w(relative(0.6)),
@@ -141,7 +141,7 @@ pub fn group(title: &'static str, content: impl IntoElement) -> impl IntoElement
         .child(
             text(title)
                 .typo(Type::Headline)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .role(AccessibilityRole::Header),
         )
         .child(content)

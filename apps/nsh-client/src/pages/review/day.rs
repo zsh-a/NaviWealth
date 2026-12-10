@@ -28,20 +28,20 @@ pub fn day_chip(draft: Draft) -> impl IntoElement {
                 left: px(2.0),
                 right: px(2.0),
             })
-            .bg(color::SURFACE_2)
-            .active(|s| s.bg(color::SUNKEN))
+            .bg(color::surface_2())
+            .active(|s| s.bg(color::sunken()))
             .accessibility_label(move || {
                 Some(format!("{}, {}", s().meal_day, s().long_date(draft.day.get())).into())
             })
-            .child(icon(Icon::Calendar, 16.0, color::MUTED))
+            .child(icon(Icon::Calendar, 16.0, color::muted()))
             .child(
                 text(move || s().day_title(draft.day.get(), clock::today()))
                     .typo(Type::Subhead)
                     .font_weight(FontWeight::SEMIBOLD)
                     .tabular_nums()
-                    .text_color(color::BODY),
+                    .text_color(color::body()),
             )
-            .child(icon(Icon::ChevronDown, 16.0, color::MUTED)),
+            .child(icon(Icon::ChevronDown, 16.0, color::muted())),
     )
 }
 

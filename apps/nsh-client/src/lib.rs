@@ -143,26 +143,26 @@ pub fn App(props: AppProps) -> impl IntoElement {
     dynamic(move || match loaded.get() {
         None => view()
             .flex_1()
-            .bg(color::CANVAS)
+            .bg(color::canvas())
             .items_center()
             .justify_center()
-            .child(ui::feedback::spinner(28.0, color::MUTED))
+            .child(ui::feedback::spinner(28.0, color::muted()))
             .into_element(),
         Some(Err(_)) => view()
             .flex_1()
-            .bg(color::CANVAS)
+            .bg(color::canvas())
             .p(px(space::GUTTER))
             .pt_safe_area_plus(px(40.0))
             .gap_4()
             .child(
                 text(|| s().storage_unavailable)
                     .typo(Type::Title)
-                    .text_color(color::INK),
+                    .text_color(color::ink()),
             )
             .child(
                 text(|| s().storage_unavailable_body)
                     .typo(Type::Body)
-                    .text_color(color::BODY),
+                    .text_color(color::body()),
             )
             .children(cfg!(target_os = "android").then(|| {
                 let busy = signal(false);
@@ -196,7 +196,7 @@ pub fn App(props: AppProps) -> impl IntoElement {
                                 )
                             })
                             .typo(Type::Subhead)
-                            .text_color(color::DANGER)
+                            .text_color(color::danger())
                         },
                     ))
             }))
@@ -283,10 +283,19 @@ fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
     });
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     preview::apply();
-    view()
-        .flex_1()
-        .bg(color::CANVAS)
-        .text_color(color::BODY)
-        .child(shell::shell(native_slots))
-        .into_element()
+    // Screens capture theme colors while they are built; a new theme
+    // rebuilds the shell. Navigation lives in globals, so the open route stays.
+    let theme = computed(settings::theme);
+    dynamic(move || {
+        let _ = theme.get();
+        untracked(|| {
+            view()
+                .flex_1()
+                .bg(color::canvas())
+                .text_color(color::body())
+                .child(shell::shell(native_slots))
+                .into_element()
+        })
+    })
+    .into_element()
 }

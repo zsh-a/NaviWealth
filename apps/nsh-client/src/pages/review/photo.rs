@@ -61,11 +61,11 @@ fn header(draft: Draft, scroll: AnimatedValue, height: f32) -> impl IntoElement 
                             .items_center()
                             .justify_center()
                             .gap_2()
-                            .child(spinner(24.0, color::MUTED))
+                            .child(spinner(24.0, color::muted()))
                             .child(
                                 text(|| s().preparing_photo)
                                     .typo(Type::Subhead)
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             )
                     }),
                 ),
@@ -79,8 +79,8 @@ fn header(draft: Draft, scroll: AnimatedValue, height: f32) -> impl IntoElement 
                 .right_0()
                 .h(px(140.0))
                 .bg_linear_to_b()
-                .gradient_from(color::MEDIA_SCRIM.opacity(0.45))
-                .gradient_to(color::MEDIA_SCRIM.opacity(0.0))
+                .gradient_from(color::media_scrim().opacity(0.45))
+                .gradient_to(color::media_scrim().opacity(0.0))
                 .pointer_events(PointerEvents::None),
         )
 }

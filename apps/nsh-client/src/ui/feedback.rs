@@ -38,9 +38,9 @@ pub enum Tone {
 impl Tone {
     fn colors(self) -> (AdaptiveColor, AdaptiveColor, AdaptiveColor) {
         match self {
-            Tone::Neutral => (color::SURFACE_2, color::MUTED, color::MUTED),
-            Tone::Caution => (color::CAUTION_SOFT, color::CAUTION, color::CAUTION),
-            Tone::Positive => (color::POSITIVE_SOFT, color::POSITIVE, color::POSITIVE),
+            Tone::Neutral => (color::surface_2(), color::muted(), color::muted()),
+            Tone::Caution => (color::caution_soft(), color::caution(), color::caution()),
+            Tone::Positive => (color::positive_soft(), color::positive(), color::positive()),
         }
     }
 }
@@ -83,7 +83,7 @@ pub fn offline_notice() -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(icon(Icon::Link, 18.0, color::MUTED))
+                .child(icon(Icon::Link, 18.0, color::muted()))
                 .child(
                     text(|| {
                         crate::i18n::catalog::copy(
@@ -92,7 +92,7 @@ pub fn offline_notice() -> impl IntoElement {
                         )
                     })
                     .typo(Type::Subhead)
-                    .text_color(color::BODY)
+                    .text_color(color::body())
                     .flex_1(),
                 )
         },
@@ -144,8 +144,8 @@ impl IntoElement for EmptyState {
                     .rounded_full()
                     .items_center()
                     .justify_center()
-                    .bg(color::SURFACE_2)
-                    .child(icon(self.glyph, 28.0, color::INK)),
+                    .bg(color::surface_2())
+                    .child(icon(self.glyph, 28.0, color::ink())),
             )
             .child(
                 view()
@@ -154,13 +154,13 @@ impl IntoElement for EmptyState {
                     .child(
                         text(self.title)
                             .typo(Type::Title)
-                            .text_color(color::INK)
+                            .text_color(color::ink())
                             .text_center(),
                     )
                     .child(self.body.map(|body| {
                         text(body)
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED)
+                            .text_color(color::muted())
                             .text_center()
                     })),
             )

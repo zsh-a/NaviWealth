@@ -182,18 +182,22 @@ pub fn event_row(event: EventRecord) -> AnyElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .gap_1()
-                .child(text(event.name).typo(Type::Headline).text_color(color::INK))
+                .child(
+                    text(event.name)
+                        .typo(Type::Headline)
+                        .text_color(color::ink()),
+                )
                 .child(
                     text(event.extension_name)
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 ),
         )
         .child(
             text(value)
                 .typo(Type::Headline)
                 .tabular_nums()
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .flex_shrink_0(),
         )
         .into_element()
@@ -266,11 +270,11 @@ fn manager(extension: String) -> AnyElement {
         copy("Event kinds", "事件类型").into(),
         view().gap_4()
             .child(text(copy("Kinds define what one tap records. Archive a kind to stop new logs; existing records stay in Records and Review.", "事件类型定义每次点击记录什么。归档类型会停止新增记录，历史仍保留在记录与回顾中。"))
-                .typo(Type::Subhead).text_color(color::MUTED))
+                .typo(Type::Subhead).text_color(color::muted()))
             .child(dynamic(move || {
                 let kinds = extensions::managed_kinds(&extension);
                 if kinds.is_empty() {
-                    return text(copy("No event kinds yet", "还没有事件类型")).typo(Type::Body).text_color(color::MUTED).into_element();
+                    return text(copy("No event kinds yet", "还没有事件类型")).typo(Type::Body).text_color(color::muted()).into_element();
                 }
                 card().children(kinds.into_iter().enumerate().map(|(i, kind)| {
                     let detail = format!("{} · {}", KindType::detail(&kind.kind.value), if kind.archived { copy("Archived", "已归档") } else if kind.kind.pinned { copy("Quick log", "快捷记录") } else { copy("All events", "全部事件") });
@@ -279,11 +283,11 @@ fn manager(extension: String) -> AnyElement {
                     view().child((i > 0).then(|| hairline(16.0))).child(
                         row_button(move || edit_kind(kind.extension_id.clone(), Some(kind.clone())))
                             .min_h(px(62.0)).px_3().gap_3()
-                            .child(icon(glyph, 20.0, color::INK))
+                            .child(icon(glyph, 20.0, color::ink()))
                             .child(view().flex_1().min_w(px(0.0)).gap_1()
-                                .child(text(name).typo(Type::Body).text_color(color::INK))
-                                .child(text(detail).typo(Type::Caption).text_color(color::MUTED)))
-                            .child(icon(Icon::ChevronRight, 16.0, color::MUTED))
+                                .child(text(name).typo(Type::Body).text_color(color::ink()))
+                                .child(text(detail).typo(Type::Caption).text_color(color::muted())))
+                            .child(icon(Icon::ChevronRight, 16.0, color::muted()))
                     )
                 })).into_element()
             })),
@@ -424,7 +428,7 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
                     .child(
                         text(KindType::detail(&spec))
                             .typo(Type::Headline)
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                     )
                     .child(
                         text(copy(
@@ -432,7 +436,7 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
                             "类型与单位固定，已保存的数值不会改变含义。",
                         ))
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     )
                     .into_element()
             } else {
@@ -603,18 +607,18 @@ fn event_review_action(event: EventRecord) -> AnyElement {
                 .child(row_button(begin)
                     .disabled(move || running.get() || assistant::busy())
                     .gap_3().min_h(px(56.0)).px_2()
-                    .child(icon(Icon::Conversation, 20.0, color::ACCENT_INK))
+                    .child(icon(Icon::Conversation, 20.0, color::accent_ink()))
                     .child(view().flex_1().gap_1().min_w(px(0.0))
-                        .child(text(|| if settings::ready_account().is_some() { copy("AI review", "AI 复盘") } else { copy("Set up model for AI review", "设置模型后复盘") }).typo(Type::Headline).text_color(color::INK))
-                        .child(text(copy("Selected event and granted context · one model request", "本次事件与已授权上下文 · 1 次模型请求")).typo(Type::Caption).text_color(color::MUTED)))
-                    .child(icon(Icon::ChevronRight, 14.0, color::MUTED)))
+                        .child(text(|| if settings::ready_account().is_some() { copy("AI review", "AI 复盘") } else { copy("Set up model for AI review", "设置模型后复盘") }).typo(Type::Headline).text_color(color::ink()))
+                        .child(text(copy("Selected event and granted context · one model request", "本次事件与已授权上下文 · 1 次模型请求")).typo(Type::Caption).text_color(color::muted())))
+                    .child(icon(Icon::ChevronRight, 14.0, color::muted())))
                 .child(when(move || running.get(), move || view().flex_row().items_center().gap_2()
-                    .child(text(copy("Reviewing the event…", "正在复盘…")).typo(Type::Subhead).text_color(color::MUTED).flex_1())
+                    .child(text(copy("Reviewing the event…", "正在复盘…")).typo(Type::Subhead).text_color(color::muted()).flex_1())
                     .child(Btn::tonal().label(|| copy("Stop review", "停止复盘").into()).on_press(move || {
                         running.set(false);
                         if let Some(task) = task.replace(None) { task.cancel(); }
                     }))))
-                .child(when(move || error.get().is_some(), move || text(move || error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::DANGER)))
+                .child(when(move || error.get().is_some(), move || text(move || error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::danger())))
         }))
         .into_element()
 }
@@ -636,9 +640,14 @@ pub fn event_host() -> impl IntoElement {
                         row_button(move || choose(kind.clone()))
                             .gap_3()
                             .min_h(px(48.0))
-                            .child(icon(icon_, 18.0, color::INK))
-                            .child(text(title).typo(Type::Body).text_color(color::INK).flex_1())
-                            .child(icon(Icon::ChevronRight, 14.0, color::MUTED))
+                            .child(icon(icon_, 18.0, color::ink()))
+                            .child(
+                                text(title)
+                                    .typo(Type::Body)
+                                    .text_color(color::ink())
+                                    .flex_1(),
+                            )
+                            .child(icon(Icon::ChevronRight, 14.0, color::muted()))
                     })),
                     view(),
                 )
@@ -672,12 +681,12 @@ pub fn event_host() -> impl IntoElement {
                                 .child(
                                     text(copy("Mild", "轻微"))
                                         .typo(Type::Caption)
-                                        .text_color(color::MUTED),
+                                        .text_color(color::muted()),
                                 )
                                 .child(
                                     text(copy("Severe", "剧烈"))
                                         .typo(Type::Caption)
-                                        .text_color(color::MUTED),
+                                        .text_color(color::muted()),
                                 ),
                         ),
                     view(),
@@ -708,7 +717,7 @@ pub fn event_host() -> impl IntoElement {
                                 value
                             })
                             .typo(Type::Display)
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                         )
                         .child(detail_kit::facts(
                             copy("Details", "详情"),

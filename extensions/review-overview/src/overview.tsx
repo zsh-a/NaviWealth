@@ -34,7 +34,7 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
       },
       {
         id: "net-worth",
-        label: "净资产",
+        label: "净资产变化",
         value: delta === null ? "—" : displayMoneyLabel(signedMoney(delta, "CNY")),
       },
       { id: "weight", label: "体重", value: weight(health?.current.weight_change_kg ?? null) },

@@ -154,22 +154,22 @@ pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
         list = list.child(
             row_button(move || open_record(id.clone(), &record, finance, body))
                 .accessibility_label(move || Some(label.clone().into()))
-                .child(icon(glyph, 20.0, color::MUTED))
+                .child(icon(glyph, 20.0, color::muted()))
                 .child(
                     view()
                         .flex_1()
                         .min_w(px(0.0))
                         .gap_1()
-                        .child(text(title).typo(Type::Headline).text_color(color::INK))
+                        .child(text(title).typo(Type::Headline).text_color(color::ink()))
                         .child(
                             text(figure)
                                 .typo(Type::Body)
                                 .tabular_nums()
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
-                        .child(text(date).typo(Type::Caption).text_color(color::MUTED)),
+                        .child(text(date).typo(Type::Caption).text_color(color::muted())),
                 )
-                .child(icon(Icon::ChevronRight, 16.0, color::MUTED)),
+                .child(icon(Icon::ChevronRight, 16.0, color::muted())),
         );
     }
     nsh_base::nav_page()
@@ -209,7 +209,7 @@ pub(crate) fn observation_page(record: Rc<Record>) -> NavPage {
         .child(
             text(date_label(day))
                 .typo(Type::Headline)
-                .text_color(color::INK),
+                .text_color(color::ink()),
         );
     if matches!(*record, Record::Note { .. }) {
         body = body.child(review_note::input(day));
@@ -218,13 +218,13 @@ pub(crate) fn observation_page(record: Rc<Record>) -> NavPage {
             .child(
                 text(subject(&record))
                     .typo(Type::Headline)
-                    .text_color(color::INK),
+                    .text_color(color::ink()),
             )
             .child(
                 text(value)
                     .typo(Type::Lead)
                     .tabular_nums()
-                    .text_color(color::INK),
+                    .text_color(color::ink()),
             );
         let link = match record.as_ref() {
             Record::Balance { account, .. } => Some((

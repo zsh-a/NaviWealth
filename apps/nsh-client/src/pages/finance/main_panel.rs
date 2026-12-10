@@ -68,7 +68,7 @@ pub(super) fn main_panel(
                             .code()
                     })
                     .typo(Type::Title)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 )
                 .child(
                     text_input(form.amount)
@@ -215,7 +215,7 @@ pub(super) fn main_panel(
                             text(move || implied().unwrap_or_default())
                                 .typo(Type::Caption)
                                 .tabular_nums()
-                                .text_color(color::MUTED)
+                                .text_color(color::muted())
                         },
                     ))
             },
@@ -259,6 +259,6 @@ pub(super) fn main_panel(
         .child((!editable).then(|| {
             text(|| s().error_transaction)
                 .typo(Type::Subhead)
-                .text_color(color::DANGER)
+                .text_color(color::danger())
         }))
 }

@@ -20,6 +20,7 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
@@ -58,7 +59,7 @@ function quoteCaption(data: Detail): string | null {
   }
   const source = sourceLabel(holding.quote_source);
   const previous = obs?.previous_close === true ? " · 前收盘价" : "";
-  return `${source}${previous} · ${holding.quote_day}${obs?.earlier === true ? " · 较早报价" : ""}`;
+  return `${source}${previous} · ${civilDate(holding.quote_day)}${obs?.earlier === true ? " · 较早报价" : ""}`;
 }
 function Valuation(props: { data: Detail }): JSX.Element {
   const data = () => props.data;
@@ -112,7 +113,7 @@ function Valuation(props: { data: Detail }): JSX.Element {
           </DesignText>
           {() => {
             const day = holding().quote_day;
-            return day ? <Caption text={day} /> : null;
+            return day ? <Caption text={civilDate(day)} /> : null;
           }}
         </View>
       )}

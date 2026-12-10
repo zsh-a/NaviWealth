@@ -86,7 +86,7 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     app.press_ready("label:Assets")?;
     app.wait_for("text:US$75.98")?;
     holding(&mut app, "Ultra QQQ")?;
-    app.wait_for("text:腾讯行情 · 2026-11-17")?;
+    app.wait_for("text:腾讯行情 · 11月17日")?;
     assert!(!app.shows("text:/较早报价/"));
 
     // Beijing is still on November 18 when the New York market date advances.

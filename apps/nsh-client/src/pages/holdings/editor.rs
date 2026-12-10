@@ -153,7 +153,7 @@ fn cash_preview(
         match preview {
             Err(hint) => text(hint)
                 .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .into_element(),
             Ok((total, fee)) => {
                 let signed = if kind == Kind::Buy { -total } else { total };
@@ -176,7 +176,7 @@ fn cash_preview(
                                 .min_w(px(0.0))
                                 .max_w(relative(1.0))
                                 .typo(Type::Body)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                         )
                         .child(
                             text(crate::ui::currency::signed(signed, currency))
@@ -184,7 +184,7 @@ fn cash_preview(
                                 .max_w(relative(1.0))
                                 .typo(Type::Headline)
                                 .tabular_nums()
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         ),
                 );
                 if fee > 0 {
@@ -195,7 +195,7 @@ fn cash_preview(
                             crate::ui::currency::format(fee, currency),
                         ))
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     );
                 }
                 row.into_element()
@@ -270,7 +270,7 @@ pub(super) fn price_editor_after_close(
                             .child(
                                 text(title.with(|v| v.clone()))
                                     .typo(Type::Headline)
-                                    .text_color(color::INK),
+                                    .text_color(color::ink()),
                             )
                             .child(field(
                                 || s().holding_price,
@@ -293,7 +293,7 @@ pub(super) fn price_editor_after_close(
                                 .child(
                                     text(|| s().price_date)
                                         .typo(Type::Body)
-                                        .text_color(color::MUTED)
+                                        .text_color(color::muted())
                                         .flex_1(),
                                 )
                                 .child(
@@ -309,12 +309,12 @@ pub(super) fn price_editor_after_close(
                                             .unwrap_or_default()
                                     })
                                     .typo(Type::Body)
-                                    .text_color(color::INK),
+                                    .text_color(color::ink()),
                                 )
                                 .child(crate::ui::icon(
                                     Icon::ChevronRight,
                                     15.0,
-                                    color::FAINT,
+                                    color::faint(),
                                 )),
                             )
                             .child(dynamic(move || {
@@ -355,13 +355,13 @@ pub(super) fn price_editor_after_close(
                                                             )
                                                         })
                                                         .typo(Type::Caption)
-                                                        .text_color(color::MUTED),
+                                                        .text_color(color::muted()),
                                                     )
                                                     .child(
                                                         text(format!("{date_str} · {price_str}"))
                                                             .typo(Type::Subhead)
                                                             .tabular_nums()
-                                                            .text_color(color::BODY),
+                                                            .text_color(color::body()),
                                                     ),
                                             )
                                             .child(
@@ -529,7 +529,7 @@ pub(super) fn holding_editor_after_close(
                                 )
                             };
                             view()
-                                .bg(color::CAUTION_SOFT)
+                                .bg(color::caution_soft())
                                 .rounded(px(radius::WELL))
                                 .border_curve(BorderCurve::Continuous)
                                 .px(px(14.0))
@@ -537,11 +537,11 @@ pub(super) fn holding_editor_after_close(
                                 .flex_row()
                                 .items_center()
                                 .gap_2()
-                                .child(crate::ui::icon(Icon::Alert, 16.0, color::CAUTION))
+                                .child(crate::ui::icon(Icon::Alert, 16.0, color::caution()))
                                 .child(
                                     text(message)
                                         .typo(Type::Caption)
-                                        .text_color(color::BODY)
+                                        .text_color(color::body())
                                         .flex_1(),
                                 )
                         })
@@ -549,7 +549,7 @@ pub(super) fn holding_editor_after_close(
                     .child(
                         text(format!("{} · {}", s().currency_label, sec_currency.code()))
                             .typo(Type::Caption)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     )
                     .child(dynamic(move || {
                         let Some(b) = binding.get() else {
@@ -568,7 +568,7 @@ pub(super) fn holding_editor_after_close(
                             .child(
                                 text(summary)
                                     .typo(Type::Caption)
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             )
                             .child(
                                 Btn::ghost()
@@ -781,7 +781,7 @@ pub(super) fn trade_edit_editor_after_close(
                                         "当前币种暂无结算账户。",
                                     ))
                                     .typo(Type::Body)
-                                    .text_color(color::MUTED)
+                                    .text_color(color::muted())
                                     .py_4(),
                                 );
                             }
@@ -813,19 +813,19 @@ pub(super) fn trade_edit_editor_after_close(
                                             .gap(px(2.0))
                                             .child(text(name).typo(Type::Body).text_color(
                                                 if selected {
-                                                    color::ACCENT_INK
+                                                    color::accent_ink()
                                                 } else {
-                                                    color::INK
+                                                    color::ink()
                                                 },
                                             ))
                                             .child(
                                                 text(detail)
                                                     .typo(Type::Caption)
-                                                    .text_color(color::MUTED),
+                                                    .text_color(color::muted()),
                                             ),
                                     )
                                     .child(selected.then(
-                                        || crate::ui::icon(Icon::Check, 18.0, color::ACCENT_INK),
+                                        || crate::ui::icon(Icon::Check, 18.0, color::accent_ink()),
                                     )),
                                 );
                             }
@@ -839,7 +839,7 @@ pub(super) fn trade_edit_editor_after_close(
                                 .child(
                                     text(subtitle.with(|v| v.clone()))
                                         .typo(Type::Subhead)
-                                        .text_color(color::MUTED),
+                                        .text_color(color::muted()),
                                 )
                                 .child(if is_dividend {
                                     decimal(dividend, || s().dividend_amount).into_element()
@@ -880,7 +880,7 @@ pub(super) fn trade_edit_editor_after_close(
                                     .child(
                                         text(|| s().cash_account)
                                             .typo(Type::Body)
-                                            .text_color(color::MUTED)
+                                            .text_color(color::muted())
                                             .flex_1(),
                                     )
                                     .child(
@@ -890,9 +890,13 @@ pub(super) fn trade_edit_editor_after_close(
                                                 .unwrap_or_else(|| s().choose_account.to_owned())
                                         })
                                         .typo(Type::Body)
-                                        .text_color(color::INK),
+                                        .text_color(color::ink()),
                                     )
-                                    .child(crate::ui::icon(Icon::ChevronRight, 15.0, color::FAINT))
+                                    .child(crate::ui::icon(
+                                        Icon::ChevronRight,
+                                        15.0,
+                                        color::faint(),
+                                    ))
                                 }))
                                 .child(
                                     row_button(move || {
@@ -907,7 +911,7 @@ pub(super) fn trade_edit_editor_after_close(
                                     .child(
                                         text(|| s().transaction_date)
                                             .typo(Type::Body)
-                                            .text_color(color::MUTED)
+                                            .text_color(color::muted())
                                             .flex_1(),
                                     )
                                     .child(
@@ -923,9 +927,13 @@ pub(super) fn trade_edit_editor_after_close(
                                                 .unwrap_or_default()
                                         })
                                         .typo(Type::Body)
-                                        .text_color(color::INK),
+                                        .text_color(color::ink()),
                                     )
-                                    .child(crate::ui::icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                                    .child(crate::ui::icon(
+                                        Icon::ChevronRight,
+                                        15.0,
+                                        color::faint(),
+                                    )),
                                 )
                                 .child((!is_opening).then(|| decimal(fee, || s().fee)))
                                 .into_element()
@@ -1092,7 +1100,7 @@ pub(crate) fn add_trade_host() -> AnyElement {
                         "暂无同币种银行或证券资金账户，请先在资产页新建。",
                     ))
                     .typo(Type::Subhead)
-                    .text_color(color::CAUTION)
+                    .text_color(color::caution())
                     .into_element()
                 } else {
                     view()
@@ -1116,24 +1124,24 @@ pub(crate) fn add_trade_host() -> AnyElement {
                                 .border_1()
                                 .border_color(move || {
                                     if active.get() {
-                                        color::ACCENT_INK
+                                        color::accent_ink()
                                     } else {
-                                        color::LINE
+                                        color::line()
                                     }
                                 })
                                 .bg(move || {
                                     if active.get() {
-                                        color::ACCENT_SOFT
+                                        color::accent_soft()
                                     } else {
-                                        color::SURFACE_2
+                                        color::surface_2()
                                     }
                                 })
                                 .child(
                                     text(label).typo(Type::Subhead).text_color(move || {
                                         if active.get() {
-                                            color::ACCENT_INK
+                                            color::accent_ink()
                                         } else {
-                                            color::BODY
+                                            color::body()
                                         }
                                     }),
                                 )

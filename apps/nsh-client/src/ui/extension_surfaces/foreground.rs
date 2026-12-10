@@ -84,7 +84,7 @@ fn suggestion_card(proposal: Card) -> AnyElement {
                 .flex_row()
                 .items_start()
                 .gap_3()
-                .child(icon(Icon::Bolt, 20.0, color::MUTED))
+                .child(icon(Icon::Bolt, 20.0, color::muted()))
                 .child(
                     view()
                         .flex_1()
@@ -93,17 +93,17 @@ fn suggestion_card(proposal: Card) -> AnyElement {
                         .child(
                             text(proposal.title)
                                 .typo(Type::Headline)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
                         .child(
                             text(proposal.subtitle)
                                 .typo(Type::Subhead)
-                                .text_color(color::BODY),
+                                .text_color(color::body()),
                         )
                         .child(
                             text(proposal.name)
                                 .typo(Type::Caption)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                         ),
                 ),
         )
@@ -169,9 +169,9 @@ fn review_sheet(ticket: u64) -> AnyElement {
             close,
         ),
         view().gap_4()
-            .child(text(card.title).typo(Type::Title).text_color(color::INK))
-            .child(text(card.name).typo(Type::Headline).text_color(color::BODY))
-            .child(text(copy("Only this extension’s private tables will change. Your native records will not be changed.","仅变更此扩展的私有数据表，不修改原生记录。")).typo(Type::Subhead).text_color(color::MUTED))
+            .child(text(card.title).typo(Type::Title).text_color(color::ink()))
+            .child(text(card.name).typo(Type::Headline).text_color(color::body()))
+            .child(text(copy("Only this extension’s private tables will change. Your native records will not be changed.","仅变更此扩展的私有数据表，不修改原生记录。")).typo(Type::Subhead).text_color(color::muted()))
             .children(card.changes.into_iter().enumerate().map(|(index,change)| change_view(index,change))),
         view().gap_2()
             .child(note(move||error.get().map(Into::into),||true))
@@ -193,15 +193,15 @@ fn review_sheet(ticket: u64) -> AnyElement {
 fn values(title: &'static str, row: PrivateRow) -> AnyElement {
     view()
         .gap_1()
-        .child(text(title).typo(Type::Caption).text_color(color::MUTED))
+        .child(text(title).typo(Type::Caption).text_color(color::muted()))
         .children(row.values.into_iter().map(|(field, value)| {
             view()
                 .gap_1()
-                .child(text(field).typo(Type::Caption).text_color(color::MUTED))
+                .child(text(field).typo(Type::Caption).text_color(color::muted()))
                 .child(
                     text(value.to_string())
                         .typo(Type::Body)
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 )
         }))
         .into_element()
@@ -221,12 +221,16 @@ fn change_view(index: usize, change: Change) -> AnyElement {
             text(format!("{kind} · {}", change.table))
                 .typo(Type::Headline)
                 .text_color(if change.after.is_none() {
-                    color::DANGER
+                    color::danger()
                 } else {
-                    color::BODY
+                    color::body()
                 }),
         )
-        .child(text(change.id).typo(Type::Caption).text_color(color::MUTED))
+        .child(
+            text(change.id)
+                .typo(Type::Caption)
+                .text_color(color::muted()),
+        )
         .children(
             change
                 .before

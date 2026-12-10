@@ -84,16 +84,16 @@ pub(super) fn body(
             .child(
                 text(label)
                     .typo(Type::Subhead)
-                    .text_color(color::BODY)
+                    .text_color(color::body())
                     .flex_1(),
             )
             .child(
                 text(value)
                     .typo(Type::Subhead)
                     .tabular_nums()
-                    .text_color(color::INK),
+                    .text_color(color::ink()),
             )
-            .child(icon(Icon::ChevronRight, 14.0, color::MUTED))
+            .child(icon(Icon::ChevronRight, 14.0, color::muted()))
             .into_element(),
         );
     }
@@ -141,16 +141,16 @@ pub(super) fn body(
                 .shrink_to_fit(0.75)
                 .text_color(
                     if amount > 0 && parsed.as_ref().is_some_and(|p| p.0 == Kind::Income) {
-                        color::POSITIVE
+                        color::positive()
                     } else {
-                        color::INK
+                        color::ink()
                     },
                 )
         }))
         .child(
             text(format!("{date} · {source}"))
                 .typo(Type::Subhead)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
         .child(detail_kit::group(copy("Details", "详情"), divided(facts)))
         .child(record_extensions(entry.id.clone(), open, panel))
@@ -181,11 +181,11 @@ pub(super) fn body(
                             .child(
                                 text(title)
                                     .typo(Type::Subhead)
-                                    .text_color(color::BODY)
+                                    .text_color(color::body())
                                     .flex_1(),
                             )
-                            .child(text(value).typo(Type::Subhead).text_color(color::INK))
-                            .child(icon(Icon::ChevronRight, 14.0, color::MUTED))
+                            .child(text(value).typo(Type::Subhead).text_color(color::ink()))
+                            .child(icon(Icon::ChevronRight, 14.0, color::muted()))
                             .into_element()
                         })
                         .collect(),
@@ -214,7 +214,7 @@ pub(super) fn delete_section(
                 )
             })
             .typo(Type::Caption)
-            .text_color(color::MUTED)
+            .text_color(color::muted())
             .text_center(),
         )
 }
@@ -228,13 +228,13 @@ fn fact(label: &str, value: String) -> impl IntoElement {
         .child(
             text(label.to_owned())
                 .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .flex_1(),
         )
         .child(
             text(value)
                 .typo(Type::Subhead)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .text_right()
                 .flex_shrink(1.0),
         )

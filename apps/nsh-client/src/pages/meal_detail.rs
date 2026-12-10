@@ -135,15 +135,15 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                     text(format::kcal(total.kcal))
                         .typo(Type::Display)
                         .tabular_nums()
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 )
                 .child(
                     text(|| s().kcal)
                         .typo(Type::Headline)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 ),
         )
-        .child(text(source).typo(Type::Subhead).text_color(color::MUTED))
+        .child(text(source).typo(Type::Subhead).text_color(color::muted()))
         .child(detail_kit::group(
             copy("Nutrition", "营养构成"),
             view().py_3().child(macro_ribbon(
@@ -194,19 +194,19 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                         .child(
                             text(title)
                                 .typo(Type::Subhead)
-                                .text_color(color::BODY)
+                                .text_color(color::body())
                                 .flex_1(),
                         )
                         .child(
                             text(value)
                                 .typo(Type::Subhead)
                                 .tabular_nums()
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
                         .child(icon(
                             Icon::ChevronRight,
                             14.0,
-                            color::FAINT,
+                            color::faint(),
                         )),
                     )
                 })),
@@ -295,7 +295,7 @@ fn delete_section(id: String, close: impl Fn() + Copy + 'static) -> impl IntoEle
         .child(
             text(|| copy("You can undo deletion.", "删除后可撤销。"))
                 .typo(Type::Caption)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .text_center(),
         )
 }

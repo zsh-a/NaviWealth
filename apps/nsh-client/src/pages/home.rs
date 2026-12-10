@@ -40,6 +40,24 @@ pub(crate) fn dock_top_inset() -> f32 {
     dock::BAR + DOCK_GAP + safe_area().bottom.0
 }
 
+/// Rows dissolve into the canvas before they pass under the floating dock,
+/// so its glass never sits over legible text.
+fn dock_fade() -> View {
+    view()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(move || px(dock_top_inset() + 44.0))
+        .pointer_events(PointerEvents::None)
+        .accessibility_elements_hidden(true)
+        .bg(AdaptiveColor::TRANSPARENT)
+        .bg_linear_to_b()
+        .gradient_from(|| crate::ui::color::canvas().opacity(0.0))
+        .gradient_to(|| crate::ui::color::canvas().opacity(0.94))
+        .gradient_to_position(percentage(0.55))
+}
+
 /// Root-owned record sheets are also available above pushed pages.
 #[derive(Clone, Copy)]
 pub(crate) struct HealthSheets {
@@ -210,6 +228,7 @@ pub fn home_page() -> NavPage {
                         .zip(fades)
                         .map(|(tab, fade)| pane(tab, fade)),
                 )
+                .child(dock_fade())
                 .child(dock::dock())
                 .child(
                     view()
@@ -333,7 +352,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .typo(Type::LargeTitle)
-                                .text_color(color::INK)
+                                .text_color(color::ink())
                                 .role(AccessibilityRole::Header),
                         )
                         .child(

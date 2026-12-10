@@ -28,8 +28,8 @@ pub(crate) fn host() -> impl IntoElement {
 fn field(label: &'static str, value: String) -> impl IntoElement {
     view()
         .gap_1()
-        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
-        .child(text(value).typo(Type::Body).text_color(color::INK))
+        .child(text(label).typo(Type::Caption).text_color(color::muted()))
+        .child(text(value).typo(Type::Body).text_color(color::ink()))
 }
 
 fn sheet(review: Review) -> AnyElement {
@@ -43,11 +43,11 @@ fn sheet(review: Review) -> AnyElement {
     let close = move || model_tasks::cancel(ticket);
     let error = signal(None::<String>);
     let body=view().gap_4()
-        .child(text(review.task).typo(Type::Title).text_color(color::INK))
+        .child(text(review.task).typo(Type::Title).text_color(color::ink()))
         .child(field(copy("Extension","扩展"),format!("{} · {} v{}",review.source.name,review.source.id,review.source.version)))
         .child(field(copy("Model","模型"),review.model))
         .child(field(copy("Destination URL","发送目标地址"),review.destination))
-        .children(review.cleartext.then(||text(copy("HTTP sends the request without transport encryption.","HTTP 传输未加密。")).typo(Type::Body).text_color(color::DANGER)))
+        .children(review.cleartext.then(||text(copy("HTTP sends the request without transport encryption.","HTTP 传输未加密。")).typo(Type::Body).text_color(color::danger())))
         .child(hairline(0.0))
         .child(field(copy("Instructions sent to the model","发送给模型的指令"),review.instructions))
         .child(field(copy("Input sent to the model (JSON)","发送给模型的输入（JSON）"),review.input))
@@ -56,7 +56,7 @@ fn sheet(review: Review) -> AnyElement {
         .child(text(copy(
             "The host sends one text request to your configured model only after you choose Send. A checked reply is kept in your local conversation history; the extension receives only the checked values.",
             "只有点击发送后，系统才会向已配置模型发送一次文本请求。通过校验的返回将保存在本地对话历史中，扩展仅接收校验后的值。",
-        )).typo(Type::Subhead).text_color(color::MUTED));
+        )).typo(Type::Subhead).text_color(color::muted()));
     let actions = view()
         .gap_2()
         .child(note(move || error.get().map(Into::into), || true))
@@ -85,7 +85,7 @@ fn sheet(review: Review) -> AnyElement {
                 .child(
                     text(copy("Waiting for the model…", "正在等待模型…"))
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 )
                 .child(
                     Btn::secondary()
@@ -96,7 +96,7 @@ fn sheet(review: Review) -> AnyElement {
                 .into_element(),
             Some(Phase::Stopping) => text(copy("Stopping…", "正在停止…"))
                 .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .into_element(),
             None => view().into_element(),
         }));

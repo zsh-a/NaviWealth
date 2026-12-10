@@ -176,19 +176,21 @@ fn suggestion_cards() -> AnyElement {
                             .child(crate::ui::icon(
                                 crate::ui::Icon::Calendar,
                                 18.0,
-                                color::MUTED,
+                                color::muted(),
                             ))
                             .child(
                                 view()
                                     .flex_1()
-                                    .child(text(item.title).typo(Type::Body).text_color(color::INK))
+                                    .child(
+                                        text(item.title).typo(Type::Body).text_color(color::ink()),
+                                    )
                                     .child(
                                         text(item.subtitle)
                                             .typo(Type::Subhead)
-                                            .text_color(color::MUTED),
+                                            .text_color(color::muted()),
                                     ),
                             )
-                            .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
+                            .child(text(name).typo(Type::Caption).text_color(color::muted())),
                     )
                     .child(
                         view()

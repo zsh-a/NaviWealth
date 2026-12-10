@@ -31,7 +31,7 @@ pub(super) fn receipt(receipt: EventReviewReceipt, allow_followups: bool) -> Any
                 .flex_row()
                 .gap_2()
                 .items_center()
-                .child(icon(Icon::Pulse, 20.0, color::ACCENT_INK))
+                .child(icon(Icon::Pulse, 20.0, color::accent_ink()))
                 .child(
                     view()
                         .flex_1()
@@ -40,15 +40,15 @@ pub(super) fn receipt(receipt: EventReviewReceipt, allow_followups: bool) -> Any
                         .child(
                             text(copy("Event review", "事件复盘"))
                                 .typo(Type::Headline)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
-                        .child(text(source).typo(Type::Caption).text_color(color::MUTED)),
+                        .child(text(source).typo(Type::Caption).text_color(color::muted())),
                 ),
         )
         .child(
             text(interpretation)
                 .typo(Type::Body)
-                .text_color(color::BODY),
+                .text_color(color::body()),
         )
         .child(
             view()
@@ -59,9 +59,13 @@ pub(super) fn receipt(receipt: EventReviewReceipt, allow_followups: bool) -> Any
                         .child(
                             text(receipt.render(&item.claim))
                                 .typo(Type::Headline)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
-                        .child(text(item.note).typo(Type::Subhead).text_color(color::MUTED))
+                        .child(
+                            text(item.note)
+                                .typo(Type::Subhead)
+                                .text_color(color::muted()),
+                        )
                 })),
         )
         .child(
@@ -91,12 +95,12 @@ pub(super) fn receipt(receipt: EventReviewReceipt, allow_followups: bool) -> Any
                                     .child(
                                         text(fact.label.clone())
                                             .typo(Type::Caption)
-                                            .text_color(color::MUTED),
+                                            .text_color(color::muted()),
                                     )
                                     .child(
                                         text(fact.value.clone())
                                             .typo(Type::Body)
-                                            .text_color(color::INK)
+                                            .text_color(color::ink())
                                             .tabular_nums(),
                                     ),
                             )
@@ -111,7 +115,7 @@ pub(super) fn receipt(receipt: EventReviewReceipt, allow_followups: bool) -> Any
                 "以上为记录中的观察，不是医疗判断。",
             ))
             .typo(Type::Caption)
-            .text_color(color::MUTED),
+            .text_color(color::muted()),
         )
         .child(allow_followups.then(|| {
             view()

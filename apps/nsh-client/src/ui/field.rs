@@ -21,7 +21,7 @@ pub fn field(label: impl IntoReactive<SharedString>, control: impl IntoElement) 
             text(label)
                 .typo(Type::Subhead)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .pl(px(4.0)),
         )
         .child(control)
@@ -42,12 +42,18 @@ pub fn note(
                 .gap_1()
                 .pl(px(4.0))
                 .child(when(error, || {
-                    icon(Icon::Alert, 14.0, color::DANGER).into_element()
+                    icon(Icon::Alert, 14.0, color::danger()).into_element()
                 }))
                 .child(
                     text(move || content().unwrap_or_default())
                         .typo(Type::Subhead)
-                        .text_color(move || if error() { color::DANGER } else { color::MUTED })
+                        .text_color(move || {
+                            if error() {
+                                color::danger()
+                            } else {
+                                color::muted()
+                            }
+                        })
                         // The row must constrain the text, or long notes
                         // run off the edge instead of wrapping.
                         .flex_1()
@@ -66,11 +72,11 @@ pub fn text_input(value: Signal<String>) -> Input {
     )
     .min_h(px(size::MEDIUM + 2.0))
     .px_4()
-    .bg(color::SUNKEN)
+    .bg(color::sunken())
     .rounded(px(radius::FIELD))
     .border(px(1.5))
     .border_color(AdaptiveColor::TRANSPARENT)
-    .focus(|s| s.border_color(color::INK).bg(color::SURFACE))
+    .focus(|s| s.border_color(color::ink()).bg(color::surface()))
 }
 
 /// A borderless multiline input for the unified conversation composer capsule.
@@ -97,28 +103,28 @@ pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
                 .min_h(px(size::MEDIUM + 2.0))
                 .px_4()
                 .py_2()
-                .bg(color::SUNKEN)
+                .bg(color::sunken())
                 .rounded(px(radius::FIELD))
                 .border(px(1.5))
                 .border_color(AdaptiveColor::TRANSPARENT)
-                .focus_visible(|s| s.border_color(color::INK))
+                .focus_visible(|s| s.border_color(color::ink()))
                 .child(
                     text(label)
                         .typo(Type::Body)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .flex_1()
                         .min_w(px(0.0)),
                 )
-                .child(icon(Icon::ChevronDown, 18.0, color::MUTED)),
+                .child(icon(Icon::ChevronDown, 18.0, color::muted())),
         )
         .popup_style(|s| {
-            s.bg(color::SURFACE)
+            s.bg(color::surface())
                 .rounded(px(radius::FIELD))
                 .lift(&shadow::FLOAT)
-                .dark(|s| s.border_1().border_color(color::LINE))
+                .dark(|s| s.border_1().border_color(color::line()))
         })
         .list_style(|s| s.p_1())
-        .backdrop_style(|s| s.bg(color::SCRIM))
+        .backdrop_style(|s| s.bg(color::scrim()))
         .item_class("focus:outline-2")
         .item_style(|s| {
             s.min_h(px(52.0))
@@ -126,8 +132,8 @@ pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
                 .py_3()
                 .rounded(px(radius::BADGE))
                 .typo(Type::Body)
-                .text_color(color::INK)
-                .selected(|s| s.bg(color::SUNKEN))
+                .text_color(color::ink())
+                .selected(|s| s.bg(color::sunken()))
         })
 }
 
@@ -169,22 +175,22 @@ pub fn number_input_focused(
         .items_center()
         .min_h(px(size::MEDIUM + 2.0))
         .pr_4()
-        .bg(color::SUNKEN)
+        .bg(color::sunken())
         .rounded(px(radius::FIELD))
         .border(px(1.5))
         .border_color(AdaptiveColor::TRANSPARENT)
         .transition_colors()
         .duration(super::theme::motion::INSTANT)
-        .focus_within(|s| s.border_color(color::INK).bg(color::SURFACE))
+        .focus_within(|s| s.border_color(color::ink()).bg(color::surface()))
         .child(field)
-        .child(text(unit).typo(Type::Callout).text_color(color::MUTED))
+        .child(text(unit).typo(Type::Callout).text_color(color::muted()))
 }
 
 fn styled(input: Input) -> Input {
     input
         .typo(Type::Body)
-        .text_color(color::INK)
-        .placeholder_color(|| nsh_core::prelude::color(color::MUTED))
-        .caret_color(|| nsh_core::prelude::color(color::INK))
-        .selection_color(|| nsh_core::prelude::color(color::INK.opacity(0.2)))
+        .text_color(color::ink())
+        .placeholder_color(|| nsh_core::prelude::color(color::muted()))
+        .caret_color(|| nsh_core::prelude::color(color::ink()))
+        .selection_color(|| nsh_core::prelude::color(color::ink().opacity(0.2)))
 }

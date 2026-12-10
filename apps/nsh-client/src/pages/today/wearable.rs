@@ -42,7 +42,7 @@ fn wearable_panel(active: Signal<Option<Day>>) -> impl IntoElement {
             .otherwise(|| {
                 text(|| s().garmin_no_data)
                     .typo(Type::Subhead)
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
             }),
         )
         .child(record_extensions(active));
@@ -91,7 +91,7 @@ fn metrics(
             .style_when(stacked, |s| {
                 s.w_full().h(px(HAIRLINE)).my(px(0.0)).mx(px(0.0))
             })
-            .bg(color::LINE)
+            .bg(color::line())
     };
     let row = move |a: AnyElement, b: AnyElement| {
         view()
@@ -271,11 +271,11 @@ fn tile(
                 .flex_row()
                 .items_center()
                 .gap(px(6.0))
-                .child(icon(glyph, 15.0, color::MUTED))
+                .child(icon(glyph, 15.0, color::muted()))
                 .child(
                     text(label)
                         .typo(Type::Label)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .number_of_lines(1),
                 ),
         )
@@ -283,7 +283,7 @@ fn tile(
             text(value)
                 .typo(Type::Figure)
                 .tabular_nums()
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .number_of_lines(1),
         )
         .child(when(
@@ -292,7 +292,7 @@ fn tile(
                 text(move || detail().unwrap_or_default())
                     .typo(Type::Caption)
                     .tabular_nums()
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
             },
         ))
         .into_element()

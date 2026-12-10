@@ -224,14 +224,14 @@ impl RestoreFlow {
             move || if self.preview.with(Option::is_none) { SheetMode::Editor } else { SheetMode::Detail },
             sheet_header(|| s().restore_title.into(), None, || s().close.into(), close),
             view().gap_4()
-                .child(text(source.name().to_owned()).typo(Type::Subhead).text_color(color::MUTED))
+                .child(text(source.name().to_owned()).typo(Type::Subhead).text_color(color::muted()))
                 .child(dynamic(move || match self.preview.get() {
                     Some(preview) => untracked(|| review(preview, self.understood).into_element()),
                     None => view().gap_3()
                         .child(text(copy(
                             "Restore replaces the covered records. The backup's exact contents are available only after decryption and verification.",
                             "恢复会替换备份涵盖的记录。备份的确切内容需解密并校验后才能读取。"
-                        )).typo(Type::Body).text_color(color::BODY))
+                        )).typo(Type::Body).text_color(color::body()))
                         .child(secure_field(|| copy("Restore passphrase", "恢复口令"), self.phrase, show_key,
                             || if backup::has_passphrase() {
                                     copy("Leave empty to use the saved passphrase", "留空使用已保存的口令").to_owned()
@@ -240,14 +240,14 @@ impl RestoreFlow {
                         .child(text(copy(
                             "For older backups, enter the passphrase used when that backup was created. This never changes your saved passphrase.",
                             "旧备份需要创建它时的口令。这不会更改已保存的口令。"
-                        )).typo(Type::Caption).text_color(color::MUTED))
+                        )).typo(Type::Caption).text_color(color::muted()))
                         .child(when(move || self.checking.get(), || {
-                            text(copy("Opening and checking the backup…", "正在解密并校验备份…")).typo(Type::Subhead).text_color(color::MUTED)
+                            text(copy("Opening and checking the backup…", "正在解密并校验备份…")).typo(Type::Subhead).text_color(color::muted())
                         }))
                         .into_element()
                 }))
                 .child(when(move || self.error.get().is_some(), move || {
-                    text(move || self.error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::DANGER)
+                    text(move || self.error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::danger())
                 })),
             dynamic(move || {
                     if self.preview.with(Option::is_some) {
@@ -275,14 +275,14 @@ fn row(label: &'static str, backup: i64, current: i64) -> impl IntoElement {
         .child(
             text(label)
                 .typo(Type::Subhead)
-                .text_color(color::BODY)
+                .text_color(color::body())
                 .flex_1(),
         )
         .child(
             text(backup.to_string())
                 .typo(Type::Subhead)
                 .tabular_nums()
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .w(px(72.0))
                 .text_right(),
         )
@@ -290,7 +290,7 @@ fn row(label: &'static str, backup: i64, current: i64) -> impl IntoElement {
             text(current.to_string())
                 .typo(Type::Subhead)
                 .tabular_nums()
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .w(px(72.0))
                 .text_right(),
         )
@@ -308,14 +308,14 @@ fn impact(backup: Contents, current: Contents) -> impl IntoElement {
                 .child(
                     text(copy("After restore", "恢复后"))
                         .typo(Type::Label)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .w(px(72.0))
                         .text_right(),
                 )
                 .child(
                     text(copy("This phone", "本机"))
                         .typo(Type::Label)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .w(px(72.0))
                         .text_right(),
                 ),
@@ -345,7 +345,7 @@ fn impact(backup: Contents, current: Contents) -> impl IntoElement {
 
 fn review(preview: Preview, understood: Signal<bool>) -> impl IntoElement {
     view().test_id("restore-review").gap_3()
-        .child(text(copy("Check before restoring", "恢复前确认")).typo(Type::Headline).text_color(color::INK))
+        .child(text(copy("Check before restoring", "恢复前确认")).typo(Type::Headline).text_color(color::ink()))
         .child(impact(preview.backup, preview.current))
         // These rows are rendered only after the actual authenticated
         // decryption + integrity + migration/validation dry-run has succeeded.
@@ -356,14 +356,14 @@ fn review(preview: Preview, understood: Signal<bool>) -> impl IntoElement {
             copy("Dry run · no writes", "预演恢复 · 不写入"),
         ].into_iter().map(|label| {
             view().flex_row().items_center().gap_2()
-                .child(icon(Icon::Check, 16.0, color::POSITIVE))
-                .child(text(label).typo(Type::Subhead).text_color(color::INK).flex_1())
-                .child(text(copy("Passed", "通过")).typo(Type::Caption).text_color(color::POSITIVE))
+                .child(icon(Icon::Check, 16.0, color::positive()))
+                .child(text(label).typo(Type::Subhead).text_color(color::ink()).flex_1())
+                .child(text(copy("Passed", "通过")).typo(Type::Caption).text_color(color::positive()))
         })))
         .child(text(copy(
             "Before replacing, a safety copy of the current data is kept on this phone. Older backups may cover only some data.",
             "替换前，会在本机保留一份当前数据的安全副本。旧版备份可能仅涵盖部分数据。"
-        )).typo(Type::Caption).text_color(color::MUTED))
+        )).typo(Type::Caption).text_color(color::muted()))
         .child(card().p_3().child(checkbox_row(understood, || copy(
             "I understand the data on this phone will be replaced", "我了解本机数据将被替换"
         ).into())))

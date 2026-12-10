@@ -352,9 +352,9 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.wait_for("text:共 13 条记录")?;
     app.wait_for("text:共 1 条待审核草稿")?;
     app.wait_for("text:13 条记录")?;
-    app.wait_for("text:净支出 CNY 98.72")?;
-    app.wait_for("text:净支出 HKD 12.34")?;
-    app.wait_for("text:饮食 130.0 kcal")?;
+    app.wait_for("text:净支出 ¥98.72")?;
+    app.wait_for("text:净支出 HK$12.34")?;
+    app.wait_for("text:饮食 130 kcal")?;
     app.wait_for("text:体重 70.5 kg")?;
     app.wait_for("text:有 Garmin 记录")?;
     assert!(
@@ -393,8 +393,8 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
         app.screen().texts()
     );
     app.wait_for("text:13 条记录")?;
-    app.wait_for("text:净支出 CNY 98.72")?;
-    app.wait_for("text:净支出 HKD 12.34")?;
+    app.wait_for("text:净支出 ¥98.72")?;
+    app.wait_for("text:净支出 HK$12.34")?;
     app.press_ready("label:Records")?;
     app.press_ready("label:记录类型: 交易")?;
     app.wait_for("Ledger item 09")?;
@@ -665,7 +665,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:date-2026-12-05")?;
     app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("Calendar expense")?;
-    app.wait_for("text:净支出 CNY 4.50")?;
+    app.wait_for("text:净支出 ¥4.50")?;
     app.press_ready("label:Back")?;
     app.wait_for("id:native-records-overview")?;
     app.wait_for("id:extension-action-toggle-filters")?;

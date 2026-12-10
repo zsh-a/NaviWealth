@@ -23,7 +23,7 @@ pub(super) fn cards() -> Vec<AnyElement> {
                         .flex_row()
                         .items_start()
                         .gap_3()
-                        .child(icon(Icon::Refresh, 20.0, color::MUTED))
+                        .child(icon(Icon::Refresh, 20.0, color::muted()))
                         .child(
                             view()
                                 .flex_1()
@@ -32,12 +32,12 @@ pub(super) fn cards() -> Vec<AnyElement> {
                                 .child(
                                     text(proposal.suggestion.title)
                                         .typo(Type::Headline)
-                                        .text_color(color::INK),
+                                        .text_color(color::ink()),
                                 )
                                 .child(
                                     text(proposal.suggestion.subtitle)
                                         .typo(Type::Subhead)
-                                        .text_color(color::MUTED),
+                                        .text_color(color::muted()),
                                 ),
                         ),
                 )
@@ -48,7 +48,7 @@ pub(super) fn cards() -> Vec<AnyElement> {
                         copy("After statement import", "账单导入后")
                     ))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 )
                 .child(
                     text(copy(
@@ -56,7 +56,7 @@ pub(super) fn cards() -> Vec<AnyElement> {
                         "仅更新扩展自有数据。",
                     ))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 )
                 .child(
                     view()

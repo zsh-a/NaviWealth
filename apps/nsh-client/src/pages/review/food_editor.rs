@@ -269,7 +269,7 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
         .child(
             text(move || if is_new { s().add_food } else { s().edit_food })
                 .typo(Type::Title)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .role(AccessibilityRole::Header),
         )
         .child((!is_new).then(|| {
@@ -309,7 +309,7 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
                 text_input(name)
                     .placeholder(|| s().name_placeholder.to_owned())
                     .max_length(80_u32)
-                    .style_when(name_error, |s| s.border_color(color::DANGER)),
+                    .style_when(name_error, |s| s.border_color(color::danger())),
             )
             .child(note(
                 move || name_error().then(|| s().error_name.into()),
@@ -360,7 +360,7 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
                         })
                         .typo(Type::Title)
                         .tabular_nums()
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                     )
                     .child(
                         text(move || {
@@ -377,7 +377,7 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
                         })
                         .typo(Type::Subhead)
                         .tabular_nums()
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     )
                     .child(when(
                         move || {
@@ -391,7 +391,7 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
                             })
                             .typo(Type::Subhead)
                             .tabular_nums()
-                            .text_color(color::MUTED)
+                            .text_color(color::muted())
                         },
                     ))
             },
@@ -458,7 +458,7 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
                 FoodSource::Manual => s().source_manual.to_owned(),
             })
             .typo(Type::Caption)
-            .text_color(color::MUTED),
+            .text_color(color::muted()),
         );
 
     let actions = view()

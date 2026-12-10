@@ -10,6 +10,7 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline, palette, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
@@ -300,10 +301,10 @@ export function AllocationPage(props: {
   );
   const periodStatus = () => {
     if (!props.previous) {
-      return data().day;
+      return civilDate(data().day);
     }
     const label = data().dimension === "type" ? "按类型" : "按币种";
-    return `${data().day} · ${props.loading ? "读取中" : "上次结果"}（${label}）`;
+    return `${civilDate(data().day)} · ${props.loading ? "读取中" : "上次结果"}（${label}）`;
   };
   return (
     <Stack testID="native-assets-allocation">

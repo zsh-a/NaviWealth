@@ -98,7 +98,7 @@ pub fn records(
                     .rounded(px(crate::ui::radius::WELL))
                     .style_when(
                         move || revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index))),
-                        |s| s.bg(color::ACCENT_SOFT),
+                        |s| s.bg(color::accent_soft()),
                     )
                     .gap_1()
                     .child(record_view(draft, record, index, choosing, editable))
@@ -139,12 +139,12 @@ fn remove_row(
         .gap_1()
         .min_h(px(48.0))
         .px_2()
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
-        .child(icon(Icon::Minus, 14.0, color::MUTED))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+        .child(icon(Icon::Minus, 14.0, color::muted()))
         .child(
             text(copy("Remove", "移除"))
                 .typo(Type::Caption)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
         .on_press(move || {
             let mut next = draft.get_untracked();
@@ -199,11 +199,15 @@ pub(super) fn line(label: impl IntoReactive<SharedString>, value: String, missin
         .flex_row()
         .gap_3()
         .items_start()
-        .child(text(label).typo(Type::Subhead).text_color(color::MUTED))
+        .child(text(label).typo(Type::Subhead).text_color(color::muted()))
         .child(
             text(value)
                 .typo(Type::Body)
-                .text_color(if missing { color::CAUTION } else { color::INK })
+                .text_color(if missing {
+                    color::caution()
+                } else {
+                    color::ink()
+                })
                 .flex_1()
                 .text_right(),
         )
@@ -266,9 +270,9 @@ fn choice_line(
         .items_center()
         .min_h(px(48.0))
         .rounded(px(8.0))
-        .active(|s| s.bg(color::SUNKEN))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
-        .child(text(label).typo(Type::Subhead).text_color(color::MUTED))
+        .active(|s| s.bg(color::sunken()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+        .child(text(label).typo(Type::Subhead).text_color(color::muted()))
         .child(if attention {
             view()
                 .flex_1()
@@ -282,14 +286,14 @@ fn choice_line(
                         .px(px(10.0))
                         .py(px(4.0))
                         .rounded_full()
-                        .bg(color::CAUTION_SOFT)
+                        .bg(color::caution_soft())
                         .child(
                             text(value)
                                 .typo(Type::Subhead)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color::CAUTION),
+                                .text_color(color::caution()),
                         )
-                        .child(icon(Icon::ChevronRight, 14.0, color::CAUTION)),
+                        .child(icon(Icon::ChevronRight, 14.0, color::caution())),
                 )
                 .into_element()
         } else {
@@ -301,11 +305,11 @@ fn choice_line(
                 .child(
                     text(value)
                         .typo(Type::Body)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .flex_1()
                         .text_right(),
                 )
-                .child(icon(Icon::ChevronRight, 16.0, color::MUTED))
+                .child(icon(Icon::ChevronRight, 16.0, color::muted()))
                 .into_element()
         })
         .into_element()
@@ -370,7 +374,7 @@ pub(super) fn edit_figure(
         ))
         .typo(Type::Caption)
         .tabular_nums()
-        .text_color(color::MUTED)
+        .text_color(color::muted())
     });
     if !editable {
         return view().child(figure).child(was).into_element();
@@ -386,10 +390,10 @@ pub(super) fn edit_figure(
         .gap_2()
         .min_h(px(48.0))
         .rounded(px(8.0))
-        .active(|s| s.bg(color::SUNKEN))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+        .active(|s| s.bg(color::sunken()))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
         .child(figure.flex_1().min_w(px(0.0)))
-        .child(icon(Icon::Pencil, 18.0, color::MUTED));
+        .child(icon(Icon::Pencil, 18.0, color::muted()));
     view().child(control).child(was).into_element()
 }
 
@@ -450,14 +454,16 @@ fn record_view(
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .gap_1()
-                                .child(text(name).typo(Type::Headline).text_color(color::INK))
-                                .child(text(context).typo(Type::Caption).text_color(color::MUTED)),
+                                .child(text(name).typo(Type::Headline).text_color(color::ink()))
+                                .child(
+                                    text(context).typo(Type::Caption).text_color(color::muted()),
+                                ),
                         )
                         .child(
                             text(money_amount_text(draft))
                                 .typo(Type::Title)
                                 .tabular_nums()
-                                .text_color(color::INK)
+                                .text_color(color::ink())
                                 .text_right(),
                         ),
                     s().capture_edit_amount,
@@ -514,7 +520,7 @@ fn record_view(
                 .child((!draft.note.is_empty()).then(|| {
                     text(draft.note.clone())
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                 }))
                 .child(missing.map(|missing| {
                     text(match missing {
@@ -525,7 +531,7 @@ fn record_view(
                         Missing::OtherAccount => s().capture_need_destination,
                     })
                     .typo(Type::Body)
-                    .text_color(color::CAUTION)
+                    .text_color(color::caution())
                 }))
                 .into_element()
         }
@@ -541,7 +547,7 @@ fn record_view(
                 .child(
                     text(estimate.title.clone().unwrap_or_else(|| s().meals.into()))
                         .typo(Type::Title)
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 )
                 .child(
                     text(format!(
@@ -550,7 +556,7 @@ fn record_view(
                         super::super::today::slot_name(s(), *slot)
                     ))
                     .typo(Type::Subhead)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 )
                 .child(source_image.number().and_then(|number| {
                     let photo = batch.meal_photo(*source_image).ok()??;
@@ -575,7 +581,7 @@ fn record_view(
                                     crate::i18n::catalog::copy("Photo", "照片")
                                 ))
                                 .typo(Type::Caption)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                             ),
                     )
                 }))
@@ -584,7 +590,7 @@ fn record_view(
                         text(format!("{} {}", format::kcal(total.kcal), s().kcal))
                             .typo(Type::Lead)
                             .tabular_nums()
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                     ),
                     s().capture_edit_meal,
                     index,
@@ -600,7 +606,7 @@ fn record_view(
                     text(s().extras_line(&extra, complete))
                         .typo(Type::Subhead)
                         .tabular_nums()
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                 }))
                 .children(estimate.foods.iter().map(|food| {
                     line(
@@ -617,12 +623,12 @@ fn record_view(
                 .child((estimate.skipped > 0).then(|| {
                     text(s().skipped(estimate.skipped))
                         .typo(Type::Caption)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                 }))
                 .child(
                     text(|| s().estimate_hint)
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 )
                 .into_element()
         }
@@ -631,14 +637,14 @@ fn record_view(
             .child(
                 text(|| s().weight)
                     .typo(Type::Headline)
-                    .text_color(color::INK),
+                    .text_color(color::ink()),
             )
             .child(edit_figure(
                 view().child(
                     text(format!("{kg:.1} kg"))
                         .typo(Type::Lead)
                         .tabular_nums()
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 ),
                 s().edit_weight,
                 index,
@@ -648,12 +654,12 @@ fn record_view(
             .child(
                 text(s().long_date(*day))
                     .typo(Type::Subhead)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
             )
             .child(weights::on(*day).map(|_| {
                 text(|| s().capture_weight_replace)
                     .typo(Type::Subhead)
-                    .text_color(color::CAUTION)
+                    .text_color(color::caution())
             }))
             .into_element(),
         _ => super::details::extended(batch, index, choosing, editable),
@@ -795,7 +801,7 @@ pub(super) fn edit_value(
                             .flex_1()
                             .min_w(px(0.0))
                             .typo(Type::Body)
-                            .text_color(color::INK)
+                            .text_color(color::ink())
                             .number_of_lines(1),
                     )
                     .child(

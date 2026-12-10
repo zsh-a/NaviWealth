@@ -38,9 +38,9 @@ pub(super) fn action(
                     .typo(Type::Subhead)
                     .text_color(move || {
                         if status.get().is_some_and(|status| status.ok) {
-                            color::POSITIVE
+                            color::positive()
                         } else {
-                            color::DANGER
+                            color::danger()
                         }
                     })
             },

@@ -53,14 +53,14 @@
       "category": "health",
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "api": "3",
       "min_app_version": "0.31.29",
       "dependencies": [],
-      "package": "garmin-health-1.0.11-22d3189b77cdc15ffbf90f017068559e60f6ecce1ebad2e5a3062d49e950f415.nshpkg",
-      "root": "muXtSa5Dqha5LMHlIsU5TpR5aMiSCThBoIIlLnlsgAw=",
-      "bytes": 47862,
-      "sha256": "22d3189b77cdc15ffbf90f017068559e60f6ecce1ebad2e5a3062d49e950f415"
+      "package": "garmin-health-1.0.12-1da7a90285b0fe68ed26ddb98ea8cac96e2abeb1c89399719420dd74dc1a4ff3.nshpkg",
+      "root": "TkdKO/5yLgRLb4tWofXf+KaAd/GrY4JkBbz3PyHP5mk=",
+      "bytes": 47920,
+      "sha256": "1da7a90285b0fe68ed26ddb98ea8cac96e2abeb1c89399719420dd74dc1a4ff3"
     },
     {
       "id": "subs",

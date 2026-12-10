@@ -65,7 +65,7 @@ pub(super) fn input(day: Day) -> impl IntoElement {
                     .typo(Type::Caption)
                     .tabular_nums()
                     .text_right()
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
             },
         ))
         .child(note(
@@ -104,7 +104,7 @@ pub fn note_day_page(day: Day) -> nsh_core::element::NavPage {
                             .child(
                                 text(move || s().long_date(day))
                                     .typo(Type::Subhead)
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             )
                             .child(input(day)),
                     ),

@@ -158,7 +158,7 @@ pub fn credentials_page(owner: Owner) -> NavPage {
     connection_task_page(title,back,when(move||current.get(),move||{
         view().gap_3()
             .child(detail_kit::identity(Icon::Bolt,name.clone(),copy("Authorized extension service","已授权扩展服务").into()))
-            .child(status(move||{let value=state.get();if connecting.get(){copy("Connecting","正在连接").into()}else if value.error.is_some(){copy("Connection issue","连接异常").into()}else if value.connected{copy("Connected","已连接").into()}else{copy("Not connected","未连接").into()}},move||if state.get().error.is_some(){color::DANGER}else if state.get().connected{color::POSITIVE}else{color::MUTED}))
+            .child(status(move||{let value=state.get();if connecting.get(){copy("Connecting","正在连接").into()}else if value.error.is_some(){copy("Connection issue","连接异常").into()}else if value.connected{copy("Connected","已连接").into()}else{copy("Not connected","未连接").into()}},move||if state.get().error.is_some(){color::danger()}else if state.get().connected{color::positive()}else{color::muted()}))
             .child(dynamic(move||{
                 let value=state.get();
                 view().gap_2().children(value.last_success_ms.map(|ms|detail_kit::facts(copy("Data","数据"),vec![(copy("Last synced","上次同步").into(),format!("{} {}",clock::day_of(ms),clock::time_label(ms)))])))
@@ -175,6 +175,6 @@ pub fn credentials_page(owner: Owner) -> NavPage {
             .child(when(move||state.get().connected,move||Btn::ghost().label(||copy("Disconnect","断开连接").into()).disabled(move||connecting.get()).on_press(move||{
                 if let Err(e)=integrations::disconnect(&owner.get_untracked()){local_error.set(Some(e));}else{key.set(String::new());replacing.set(false);local_error.set(None);}
             })))
-            .child(text(||copy("Previously saved observations stay on this device after disconnecting.","断开连接后，已保存的观测仍保留在本机。")).typo(Type::Caption).text_color(color::MUTED))
+            .child(text(||copy("Previously saved observations stay on this device after disconnecting.","断开连接后，已保存的观测仍保留在本机。")).typo(Type::Caption).text_color(color::muted()))
     }).otherwise(||note(||Some(copy("The integration is no longer authorized.","扩展已无权管理此连接。").into()),||false)),footer)
 }

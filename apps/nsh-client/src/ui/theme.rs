@@ -99,55 +99,55 @@ const fn ad(light: u32, dark: u32) -> AdaptiveColor {
 }
 
 const IRIS_PALETTE: ThemePalette = ThemePalette {
-    canvas: color::CANVAS,
-    surface: color::SURFACE,
-    surface_2: color::SURFACE_2,
-    sunken: color::SUNKEN,
-    line: color::LINE,
-    line_strong: color::LINE_STRONG,
-    ink: color::INK,
-    body: color::BODY,
-    muted: color::MUTED,
-    faint: color::FAINT,
-    accent: color::ACCENT,
-    accent_ink: color::ACCENT_INK,
-    accent_soft: color::ACCENT_SOFT,
-    action: color::ACTION,
-    action_pressed: color::ACTION_PRESSED,
-    action_sheen: color::ACTION_SHEEN,
-    on_action: color::ON_ACTION,
-    on_glass_muted: color::ON_GLASS_MUTED,
-    dock_top: color::DOCK_TOP,
-    dock_center: color::DOCK_CENTER,
-    dock_bottom: color::DOCK_BOTTOM,
-    dock_edge: color::DOCK_EDGE,
-    lens_top: color::LENS_TOP,
-    lens_bottom: color::LENS_BOTTOM,
-    lens_edge: color::LENS_EDGE,
-    glass_edge: color::GLASS_EDGE,
-    group: color::GROUP,
-    glass_2_top: color::GLASS_2_TOP,
-    glass_2_bottom: color::GLASS_2_BOTTOM,
-    timeline_top: color::TIMELINE_TOP,
-    timeline_bottom: color::TIMELINE_BOTTOM,
-    glass_dialog_top: color::GLASS_DIALOG_TOP,
-    glass_dialog_bottom: color::GLASS_DIALOG_BOTTOM,
-    glass_rim: color::GLASS_RIM,
-    danger: color::DANGER,
-    danger_soft: color::DANGER_SOFT,
-    caution: color::CAUTION,
-    caution_soft: color::CAUTION_SOFT,
-    positive: color::POSITIVE,
-    positive_soft: color::POSITIVE_SOFT,
-    protein: color::PROTEIN,
-    carbs: color::CARBS,
-    fat: color::FAT,
-    allocation: color::ALLOCATION,
-    track: color::TRACK,
-    scrim: color::SCRIM,
-    photo_well: color::PHOTO_WELL,
-    on_media: color::ON_MEDIA,
-    media_scrim: color::MEDIA_SCRIM,
+    canvas: iris::CANVAS,
+    surface: iris::SURFACE,
+    surface_2: iris::SURFACE_2,
+    sunken: iris::SUNKEN,
+    line: iris::LINE,
+    line_strong: iris::LINE_STRONG,
+    ink: iris::INK,
+    body: iris::BODY,
+    muted: iris::MUTED,
+    faint: iris::FAINT,
+    accent: iris::ACCENT,
+    accent_ink: iris::ACCENT_INK,
+    accent_soft: iris::ACCENT_SOFT,
+    action: iris::ACTION,
+    action_pressed: iris::ACTION_PRESSED,
+    action_sheen: iris::ACTION_SHEEN,
+    on_action: iris::ON_ACTION,
+    on_glass_muted: iris::ON_GLASS_MUTED,
+    dock_top: iris::DOCK_TOP,
+    dock_center: iris::DOCK_CENTER,
+    dock_bottom: iris::DOCK_BOTTOM,
+    dock_edge: iris::DOCK_EDGE,
+    lens_top: iris::LENS_TOP,
+    lens_bottom: iris::LENS_BOTTOM,
+    lens_edge: iris::LENS_EDGE,
+    glass_edge: iris::GLASS_EDGE,
+    group: iris::GROUP,
+    glass_2_top: iris::GLASS_2_TOP,
+    glass_2_bottom: iris::GLASS_2_BOTTOM,
+    timeline_top: iris::TIMELINE_TOP,
+    timeline_bottom: iris::TIMELINE_BOTTOM,
+    glass_dialog_top: iris::GLASS_DIALOG_TOP,
+    glass_dialog_bottom: iris::GLASS_DIALOG_BOTTOM,
+    glass_rim: iris::GLASS_RIM,
+    danger: iris::DANGER,
+    danger_soft: iris::DANGER_SOFT,
+    caution: iris::CAUTION,
+    caution_soft: iris::CAUTION_SOFT,
+    positive: iris::POSITIVE,
+    positive_soft: iris::POSITIVE_SOFT,
+    protein: iris::PROTEIN,
+    carbs: iris::CARBS,
+    fat: iris::FAT,
+    allocation: iris::ALLOCATION,
+    track: iris::TRACK,
+    scrim: iris::SCRIM,
+    photo_well: iris::PHOTO_WELL,
+    on_media: iris::ON_MEDIA,
+    media_scrim: iris::MEDIA_SCRIM,
 };
 
 const JADE_PALETTE: ThemePalette = ThemePalette {
@@ -176,7 +176,7 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
     lens_top: ad(0xFFFFFFE8, 0x3B5952D4),
     lens_bottom: ad(0xD7EFE7D9, 0x29443ED4),
     lens_edge: ad(0xFFFFFFF0, 0xCCF0E455),
-    glass_edge: color::GLASS_EDGE,
+    glass_edge: iris::GLASS_EDGE,
     group: ad(0xFFFFFFE8, 0x151E1CE8),
     glass_2_top: ad(0xFFFFFFE2, 0x2E3D39D9),
     glass_2_bottom: ad(0xF3F9F7BD, 0x182320C0),
@@ -185,10 +185,10 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
     glass_dialog_top: rgb(0xF8FCFA, 0x212D2A),
     glass_dialog_bottom: rgb(0xEFF4F2, 0x151E1C),
     glass_rim: ad(0x1B4A3E14, 0xFFFFFF12),
-    danger: color::DANGER,
-    danger_soft: color::DANGER_SOFT,
-    caution: color::CAUTION,
-    caution_soft: color::CAUTION_SOFT,
+    danger: iris::DANGER,
+    danger_soft: iris::DANGER_SOFT,
+    caution: iris::CAUTION,
+    caution_soft: iris::CAUTION_SOFT,
     positive: rgb(0x16694A, 0x9AD8BB),
     positive_soft: rgb(0xE1EFE8, 0x13261E),
     protein: rgb(0x167460, 0x62D0B4),
@@ -203,10 +203,10 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
         rgb(0xBAC6C2, 0x313A38),
     ],
     track: rgb(0xD3DFDA, 0x283733),
-    scrim: color::SCRIM,
+    scrim: iris::SCRIM,
     photo_well: rgb(0xE0EAE6, 0x131B19),
-    on_media: color::ON_MEDIA,
-    media_scrim: color::MEDIA_SCRIM,
+    on_media: iris::ON_MEDIA,
+    media_scrim: iris::MEDIA_SCRIM,
 };
 
 const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
@@ -235,7 +235,7 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
     lens_top: ad(0xFFFDFCE8, 0x5B4D3ED4),
     lens_bottom: ad(0xF1E4CED9, 0x43372BD4),
     lens_edge: ad(0xFFFFFFF0, 0xF4DFC055),
-    glass_edge: color::GLASS_EDGE,
+    glass_edge: iris::GLASS_EDGE,
     group: ad(0xFFFDFAE8, 0x1E1B18E8),
     glass_2_top: ad(0xFFFDFAE2, 0x3F372FD9),
     glass_2_bottom: ad(0xF6F1E8BD, 0x24201BC0),
@@ -262,10 +262,10 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
         rgb(0xC7C0B6, 0x3D3833),
     ],
     track: rgb(0xDCD4C6, 0x352F29),
-    scrim: color::SCRIM,
+    scrim: iris::SCRIM,
     photo_well: rgb(0xEAE3D6, 0x1A1714),
-    on_media: color::ON_MEDIA,
-    media_scrim: color::MEDIA_SCRIM,
+    on_media: iris::ON_MEDIA,
+    media_scrim: iris::MEDIA_SCRIM,
 };
 
 const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
@@ -294,7 +294,7 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
     lens_top: ad(0xFFFFFFE8, 0x5F4442D4),
     lens_bottom: ad(0xF4DFDCD9, 0x47302ED4),
     lens_edge: ad(0xFFFFFFF0, 0xF8D5D155),
-    glass_edge: color::GLASS_EDGE,
+    glass_edge: iris::GLASS_EDGE,
     group: ad(0xFFFFFFE8, 0x1F1818E8),
     glass_2_top: ad(0xFFFFFFE2, 0x423332D9),
     glass_2_bottom: ad(0xF7F1EFBD, 0x261D1DC0),
@@ -321,10 +321,10 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
         rgb(0xC9BFBD, 0x3D3736),
     ],
     track: rgb(0xDFD3CE, 0x372B2B),
-    scrim: color::SCRIM,
+    scrim: iris::SCRIM,
     photo_well: rgb(0xEBE2DF, 0x1B1414),
-    on_media: color::ON_MEDIA,
-    media_scrim: color::MEDIA_SCRIM,
+    on_media: iris::ON_MEDIA,
+    media_scrim: iris::MEDIA_SCRIM,
 };
 
 const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
@@ -353,7 +353,7 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
     lens_top: ad(0xFFFFFFE8, 0x474D5AD4),
     lens_bottom: ad(0xE4E7EED9, 0x343944D4),
     lens_edge: ad(0xFFFFFFF0, 0xDDE2EC55),
-    glass_edge: color::GLASS_EDGE,
+    glass_edge: iris::GLASS_EDGE,
     group: ad(0xFFFFFFE8, 0x181B21E8),
     glass_2_top: ad(0xFFFFFFE2, 0x343944D9),
     glass_2_bottom: ad(0xF4F5F8BD, 0x1E222AC0),
@@ -362,12 +362,12 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
     glass_dialog_top: rgb(0xFAFBFD, 0x252932),
     glass_dialog_bottom: rgb(0xF3F4F6, 0x181B21),
     glass_rim: ad(0x22262E14, 0xFFFFFF12),
-    danger: color::DANGER,
-    danger_soft: color::DANGER_SOFT,
-    caution: color::CAUTION,
-    caution_soft: color::CAUTION_SOFT,
-    positive: color::POSITIVE,
-    positive_soft: color::POSITIVE_SOFT,
+    danger: iris::DANGER,
+    danger_soft: iris::DANGER_SOFT,
+    caution: iris::CAUTION,
+    caution_soft: iris::CAUTION_SOFT,
+    positive: iris::POSITIVE,
+    positive_soft: iris::POSITIVE_SOFT,
     protein: rgb(0x2D3340, 0xC6CDD9),
     carbs: rgb(0x767E8E, 0x7A8294),
     fat: rgb(0xB8BFC9, 0x444A57),
@@ -380,10 +380,10 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
         rgb(0xD5D9E0, 0x30343D),
     ],
     track: rgb(0xD9DDE4, 0x2D313B),
-    scrim: color::SCRIM,
+    scrim: iris::SCRIM,
     photo_well: rgb(0xE6E8EC, 0x16181E),
-    on_media: color::ON_MEDIA,
-    media_scrim: color::MEDIA_SCRIM,
+    on_media: iris::ON_MEDIA,
+    media_scrim: iris::MEDIA_SCRIM,
 };
 
 const IRIS_FIELDS: LightFields = LightFields {
@@ -456,8 +456,9 @@ pub fn active_fields() -> &'static LightFields {
     fields_for(settings::theme())
 }
 
-/// Color roles.
-pub mod color {
+/// The Iris palette's color roles: the default theme's constants. Screens
+/// read [`color`] instead, which follows the chosen theme.
+pub mod iris {
     use super::AdaptiveColor;
 
     const fn c(light: u32, dark: u32) -> AdaptiveColor {
@@ -620,6 +621,100 @@ pub mod color {
     pub const ON_MEDIA: AdaptiveColor = c(0xFFFFFF, 0xFFFFFF);
     /// The shade that keeps text over a photo readable.
     pub const MEDIA_SCRIM: AdaptiveColor = c(0x050506, 0x050506);
+}
+
+/// Color roles of the chosen theme. Each read is an untracked snapshot: the
+/// root rebuilds the shell when the theme changes, so values captured while
+/// building a screen stay current without subscribing every closure to all
+/// settings.
+pub mod color {
+    use super::{AdaptiveColor, ThemePalette, palette_for};
+
+    fn p() -> &'static ThemePalette {
+        palette_for(crate::data::settings::theme_snapshot())
+    }
+
+    pub fn canvas() -> AdaptiveColor {
+        p().canvas
+    }
+    pub fn surface() -> AdaptiveColor {
+        p().surface
+    }
+    pub fn surface_2() -> AdaptiveColor {
+        p().surface_2
+    }
+    pub fn sunken() -> AdaptiveColor {
+        p().sunken
+    }
+    pub fn line() -> AdaptiveColor {
+        p().line
+    }
+    pub fn line_strong() -> AdaptiveColor {
+        p().line_strong
+    }
+    pub fn ink() -> AdaptiveColor {
+        p().ink
+    }
+    pub fn body() -> AdaptiveColor {
+        p().body
+    }
+    pub fn muted() -> AdaptiveColor {
+        p().muted
+    }
+    pub fn faint() -> AdaptiveColor {
+        p().faint
+    }
+    pub fn accent() -> AdaptiveColor {
+        p().accent
+    }
+    pub fn accent_ink() -> AdaptiveColor {
+        p().accent_ink
+    }
+    pub fn accent_soft() -> AdaptiveColor {
+        p().accent_soft
+    }
+    pub fn action() -> AdaptiveColor {
+        p().action
+    }
+    pub fn action_sheen() -> AdaptiveColor {
+        p().action_sheen
+    }
+    pub fn on_action() -> AdaptiveColor {
+        p().on_action
+    }
+    pub fn danger() -> AdaptiveColor {
+        p().danger
+    }
+    pub fn danger_soft() -> AdaptiveColor {
+        p().danger_soft
+    }
+    pub fn caution() -> AdaptiveColor {
+        p().caution
+    }
+    pub fn caution_soft() -> AdaptiveColor {
+        p().caution_soft
+    }
+    pub fn positive() -> AdaptiveColor {
+        p().positive
+    }
+    pub fn positive_soft() -> AdaptiveColor {
+        p().positive_soft
+    }
+    pub fn track() -> AdaptiveColor {
+        p().track
+    }
+    pub fn scrim() -> AdaptiveColor {
+        p().scrim
+    }
+    pub fn photo_well() -> AdaptiveColor {
+        p().photo_well
+    }
+    pub fn on_media() -> AdaptiveColor {
+        p().on_media
+    }
+    pub fn media_scrim() -> AdaptiveColor {
+        p().media_scrim
+    }
 }
 
 /// Corner radii, from the largest surfaces down, concentric where they
@@ -883,7 +978,7 @@ pub mod motion {
 
 #[cfg(test)]
 mod tests {
-    use super::{AdaptiveColor, color};
+    use super::{AdaptiveColor, iris};
 
     fn luminance(packed: u32) -> f64 {
         let channel = |shift: u32| {
@@ -949,24 +1044,24 @@ mod tests {
         let base: serde_json::Value =
             serde_json::from_str(include_str!("../../theme.json")).unwrap();
         let roles = [
-            ("background", color::CANVAS),
-            ("foreground", color::INK),
-            ("card", color::SURFACE),
-            ("card-foreground", color::INK),
-            ("popover", color::SURFACE),
-            ("popover-foreground", color::INK),
-            ("primary", color::ACTION),
-            ("primary-foreground", color::ON_ACTION),
-            ("secondary", color::SURFACE_2),
-            ("secondary-foreground", color::INK),
-            ("muted", color::SUNKEN),
-            ("muted-foreground", color::MUTED),
-            ("accent", color::ACCENT_SOFT),
-            ("accent-foreground", color::ACCENT_INK),
-            ("destructive", color::DANGER),
-            ("border", color::LINE),
-            ("input", color::LINE_STRONG),
-            ("ring", color::ACCENT),
+            ("background", iris::CANVAS),
+            ("foreground", iris::INK),
+            ("card", iris::SURFACE),
+            ("card-foreground", iris::INK),
+            ("popover", iris::SURFACE),
+            ("popover-foreground", iris::INK),
+            ("primary", iris::ACTION),
+            ("primary-foreground", iris::ON_ACTION),
+            ("secondary", iris::SURFACE_2),
+            ("secondary-foreground", iris::INK),
+            ("muted", iris::SUNKEN),
+            ("muted-foreground", iris::MUTED),
+            ("accent", iris::ACCENT_SOFT),
+            ("accent-foreground", iris::ACCENT_INK),
+            ("destructive", iris::DANGER),
+            ("border", iris::LINE),
+            ("input", iris::LINE_STRONG),
+            ("ring", iris::ACCENT),
         ];
         for (appearance, dark) in [("light", false), ("dark", true)] {
             for (role, token) in roles {

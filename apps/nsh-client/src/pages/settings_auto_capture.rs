@@ -53,9 +53,9 @@ impl CaptureState {
 
     pub(super) fn tint(self) -> AdaptiveColor {
         match self {
-            Self::PermissionRequired | Self::WaitingForService => color::CAUTION,
-            Self::Running => color::POSITIVE,
-            _ => color::MUTED,
+            Self::PermissionRequired | Self::WaitingForService => color::caution(),
+            Self::Running => color::positive(),
+            _ => color::muted(),
         }
     }
 
@@ -146,11 +146,11 @@ impl Overview {
 
     fn tint(self) -> AdaptiveColor {
         if self.attention > 0 {
-            color::CAUTION
+            color::caution()
         } else if self.running > 0 {
-            color::POSITIVE
+            color::positive()
         } else {
-            color::MUTED
+            color::muted()
         }
     }
 }
@@ -178,7 +178,7 @@ pub(super) fn auto_capture_row() -> impl IntoElement {
 }
 
 fn note(line: impl Fn() -> &'static str + 'static) -> impl IntoElement {
-    text(line).typo(Type::Subhead).text_color(color::MUTED)
+    text(line).typo(Type::Subhead).text_color(color::muted())
 }
 
 /// A single surface groups the three capture methods. The switch controls
@@ -206,7 +206,7 @@ fn channel(
                         .flex_1()
                         .min_w(px(0.0))
                         .gap_1()
-                        .child(text(title).typo(Type::Headline).text_color(color::INK))
+                        .child(text(title).typo(Type::Headline).text_color(color::ink()))
                         .child(
                             text(move || state().label())
                                 .typo(Type::Subhead)
@@ -265,14 +265,14 @@ pub fn auto_capture_page() -> NavPage {
                         Icon::Archive,
                         || copy("Review captured receipts", "审核待确认交易"),
                         || format!("{} {}", statement_import::receipt_count(), copy("pending", "条待确认")),
-                        || color::MUTED,
+                        color::muted,
                         || nav::push(Route::ReceiptReview),
                     )).child(super::settings::row_divider())))
                     .child(entry_list_row(
                         Icon::Pulse,
                         || copy("View capture diagnostics", "查看记账诊断"),
                         || copy("Recent activity", "最近活动").into(),
-                        || color::MUTED,
+                        color::muted,
                         || nav::push(Route::Diagnostics(Some("payment".into()))),
                     )))),
     )
@@ -385,7 +385,7 @@ mod tests {
                 attention: 2
             }
         );
-        assert_eq!(status.tint(), color::CAUTION);
+        assert_eq!(status.tint(), color::caution());
         assert_eq!(
             CaptureState::from_parts(true, false, false, false),
             CaptureState::Off

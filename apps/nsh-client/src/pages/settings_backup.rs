@@ -111,16 +111,16 @@ fn cloud_summary() -> String {
 
 fn tint() -> AdaptiveColor {
     match backup::status() {
-        Status::Failed(_) => color::DANGER,
+        Status::Failed(_) => color::danger(),
         Status::Idle
             if backup::last_backup_ms()
                 .max(backup::last_export_ms())
                 .is_some() =>
         {
-            color::POSITIVE
+            color::positive()
         }
-        Status::Idle if backup::configured() => color::CAUTION,
-        _ => color::MUTED,
+        Status::Idle if backup::configured() => color::caution(),
+        _ => color::muted(),
     }
 }
 
@@ -200,10 +200,10 @@ pub fn backup_page() -> NavPage {
                 if backup::configured() { cloud_summary() }
                 else { copy("Backup passphrase required", "需要备份口令").into() }
             }).typo(Type::Subhead).text_color(|| match backup::status() {
-                Status::Failed(_) => color::DANGER,
-                Status::Idle if backup::last_backup_ms().is_some() => color::POSITIVE,
-                Status::Idle if backup::configured() => color::CAUTION,
-                _ => color::MUTED,
+                Status::Failed(_) => color::danger(),
+                Status::Idle if backup::last_backup_ms().is_some() => color::positive(),
+                Status::Idle if backup::configured() => color::caution(),
+                _ => color::muted(),
             }))
             .child(when(backup::configured, move || {
                 view().gap_2()
@@ -220,7 +220,7 @@ pub fn backup_page() -> NavPage {
                     .child(crate::ui::toggle::bound_switch(backup::automatic_enabled, backup::set_automatic,
                         || copy("Automatic backup", "自动备份").into()))
                     .child(text(|| copy("Once a day when opening or returning to the app, without photos.", "每天打开或返回 App 时备份一次，不含照片。"))
-                        .typo(Type::Caption).text_color(color::MUTED))
+                        .typo(Type::Caption).text_color(color::muted()))
             }))
             .child(when(|| backup::has_folder() && !backup::configured(), move || {
                 Btn::secondary().label(|| s().restore.into())
@@ -235,7 +235,7 @@ pub fn backup_page() -> NavPage {
         .child(when(backup::has_folder, super::settings::row_divider))
         .child(entry_list_row(Icon::Server, || copy("WebDAV folder", "WebDAV 文件夹"),
             || if backup::has_folder() { copy("Configured", "已配置").into() } else { s().not_set_up.to_owned() },
-            || color::MUTED, || nav::push(Route::BackupWebDav)));
+            color::muted, || nav::push(Route::BackupWebDav)));
     settings_kit::page_with_overlay(
         || s().backup,
         back,
@@ -246,36 +246,36 @@ pub fn backup_page() -> NavPage {
                         || s().backup_never.to_owned(),
                         |ms| s().backup_last(&format!("{} {}", s().long_date(clock::day_of(ms)), clock::time_label(ms))),
                     )
-                }).typo(Type::Title).text_color(color::INK))
+                }).typo(Type::Title).text_color(color::ink()))
                 .child(text(|| match (backup::last_backup_ms(), backup::last_export_ms()) {
                     (Some(remote), local) if local.is_none_or(|ms| remote >= ms) => copy("WebDAV · encrypted", "WebDAV · 加密备份"),
                     (_, Some(_)) => copy("Local file · encrypted", "本地文件 · 加密备份"),
                     _ => copy("Choose how to back up this phone.", "选择备份本机数据的方式。"),
-                }).typo(Type::Subhead).text_color(color::MUTED)))
+                }).typo(Type::Subhead).text_color(color::muted())))
             .child(when(move || message.with(Option::is_some), move || {
                 text(move || message.get().map(|note| note.text).unwrap_or_default())
                     .typo(Type::Subhead).text_color(move || {
-                        if message.get().is_some_and(|note| note.ok) { color::POSITIVE } else { color::DANGER }
+                        if message.get().is_some_and(|note| note.ok) { color::positive() } else { color::danger() }
                     })
             }))
             .child(settings_kit::section(|| s().backup_group_file(), file_group(restore)))
             .child(settings_kit::section(|| copy("WebDAV backups", "WebDAV 备份"), view().gap_2().child(cloud)
                 .child(text(|| copy("Only encrypted backups are uploaded to your WebDAV folder. Restore downloads the file you choose.", "仅上传加密备份至你的 WebDAV 文件夹；恢复时下载你选择的备份。"))
-                    .typo(Type::Subhead).text_color(color::MUTED).px_1())))
+                    .typo(Type::Subhead).text_color(color::muted()).px_1())))
             .child(settings_kit::section(|| copy("Protection", "备份保护"), card().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || s().backup_passphrase,
                     || if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { s().not_set_up.to_owned() },
-                    || color::MUTED, || nav::push(Route::BackupEncryption)))
+                    color::muted, || nav::push(Route::BackupEncryption)))
                 .child(super::settings::row_divider())
                 .child(super::settings::setting_details_row(Icon::Archive,
                     || copy("Backup contents", "备份范围"),
                     || copy("Data and exclusions", "包含及排除内容").into(),
-                    || color::MUTED, signal(false),
+                    color::muted, signal(false),
                     view().gap_2()
                         .child(text(|| copy("Includes: ledger, holdings, meals, weights, Garmin days, conversations, saved memories, extensions and extension data.", "包含：账本、持仓、餐食、体重、Garmin 数据、对话、已保存记忆、扩展及扩展数据。"))
-                            .typo(Type::Subhead).text_color(color::BODY))
+                            .typo(Type::Subhead).text_color(color::body()))
                         .child(text(|| copy("Excluded: API keys, credentials, model consent and market caches. Manual backups can include record and conversation photos; daily automatic backups omit photos.", "不包含：API 密钥、凭据、模型授权与行情缓存。手动备份可包含记录及对话照片，每日自动备份不包含照片。"))
-                            .typo(Type::Subhead).text_color(color::MUTED)))))),
+                            .typo(Type::Subhead).text_color(color::muted())))))),
         restore.sheet(),
     )
 }
@@ -310,7 +310,7 @@ pub fn encryption_page() -> NavPage {
             .child(super::settings_connections::status(
                 move || if saved.get() && !dirty() { copy("Backup passphrase saved", "备份口令已保存").into() }
                     else if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { s().not_set_up.to_owned() },
-                || if backup::has_passphrase() { color::POSITIVE } else { color::MUTED },
+                || if backup::has_passphrase() { color::positive() } else { color::muted() },
             ))
             .child(card().p(px(space::CARD)).gap_3()
                 .child(secure_field(|| s().backup_passphrase, passphrase, signal(false), || {
@@ -320,7 +320,7 @@ pub fn encryption_page() -> NavPage {
                 .child(note(|| Some(s().backup_passphrase_note.into()), short))
                 .child(note(move || mismatch().then(|| copy("The passphrases do not match.", "两次输入的口令不一致。").into()), || true)))
             .child(text(|| copy("Changing the passphrase affects future backups only. Older backups still need their original passphrase.",
-                "更改口令仅影响之后的备份。旧备份仍需使用当时的口令。")).typo(Type::Subhead).text_color(color::MUTED)),
+                "更改口令仅影响之后的备份。旧备份仍需使用当时的口令。")).typo(Type::Subhead).text_color(color::muted())),
         task_footer(view().gap_2()
             .child(note(move || error.get().map(Into::into), || true))
             .child(Btn::primary().label(|| copy("Save passphrase", "保存口令").into())
@@ -375,7 +375,7 @@ pub fn webdav_page() -> NavPage {
         view().gap_4()
             .child(super::settings_connections::status(
                 || if backup::has_folder() { copy("Configured", "已配置").into() } else { s().not_set_up.to_owned() },
-                || color::MUTED,
+                color::muted,
             ))
             .child(settings_kit::section(|| copy("Connection", "连接配置"), card().p(px(space::CARD)).gap_3()
                 .child(field(|| s().webdav_url, text_input(url)
@@ -387,9 +387,9 @@ pub fn webdav_page() -> NavPage {
                 .child(note(move || (!snapshot().is_complete() || !backup::has_passphrase()).then(|| s().backup_not_configured.into()), || false))))
             .child(when(|| !backup::has_passphrase(), || card().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || copy("Set backup passphrase", "设置备份口令"),
-                    || copy("Required for backups", "备份需要口令").into(), || color::CAUTION,
+                    || copy("Required for backups", "备份需要口令").into(), color::caution,
                     || nav::push(Route::BackupEncryption)))))
-            .child(text(|| s().backup_note).typo(Type::Subhead).text_color(color::MUTED))
+            .child(text(|| s().backup_note).typo(Type::Subhead).text_color(color::muted()))
             .child(when(backup::has_folder, move || {
                 super::detail_kit::delete_action(
                     || copy("Remove WebDAV configuration", "清除 WebDAV 配置").into(),
@@ -441,7 +441,7 @@ fn restore_list(names: Vec<String>, restore: RestoreFlow) -> AnyElement {
     if names.is_empty() {
         return text(|| s().no_backups)
             .typo(Type::Subhead)
-            .text_color(color::MUTED)
+            .text_color(color::muted())
             .into_element();
     }
     view()
@@ -466,7 +466,7 @@ fn restore_list(names: Vec<String>, restore: RestoreFlow) -> AnyElement {
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(text(when_text).typo(Type::Body).text_color(color::INK))
+                        .child(text(when_text).typo(Type::Body).text_color(color::ink()))
                         .child(when(
                             move || photos,
                             move || badge(s().with_photos, Tone::Neutral, None),

@@ -46,7 +46,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       host: { params: { testMode: true } },
     });
     await app.waitFor("id:native-today-overview");
-    await app.waitFor("text:今日");
+    await app.waitFor("text:今天");
     await app.waitFor("text:Meal today 13");
     expect(app.shows("Use default page")).toBe(false);
     await app.press("label:Records");

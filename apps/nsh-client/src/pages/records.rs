@@ -120,7 +120,7 @@ fn focus_bar(
         .child(
             text(move || focus.get().map(|d| s().short_date(d)).unwrap_or_default())
                 .typo(Type::Headline)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .text_center()
                 .number_of_lines(1)
                 .flex_1(),
@@ -185,7 +185,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                 .child(
                     text(title)
                         .typo(Type::Headline)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .min_w(px(0.0))
                         .flex_1()
                         .style_when(
@@ -214,7 +214,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                             text("·")
                                 .style_when(|| font_scale() > 1.2, |s| s.hidden())
                                 .typo(Type::Subhead)
-                                .text_color(color::FAINT)
+                                .text_color(color::faint())
                                 .accessibility_elements_hidden(true)
                         }))
                         .child(
@@ -223,7 +223,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                                 .tabular_nums()
                                 .min_w(px(0.0))
                                 .style_when(|| font_scale() > 1.2, |s| s.flex_1())
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                         )
                 }))
         }))

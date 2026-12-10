@@ -776,7 +776,7 @@ mod enabled {
     pub(crate) fn tab_label(tab: navi_extensions::PageTab) -> &'static str {
         use navi_extensions::PageTab;
         match tab {
-            PageTab::Today => copy("Today", "今日"),
+            PageTab::Today => copy("Today", "今天"),
             PageTab::Records => copy("Records", "记录"),
             PageTab::Assets => copy("Assets", "资产"),
             PageTab::Review => copy("Review", "回顾"),
@@ -798,8 +798,8 @@ mod enabled {
                     .items_center()
                     .gap_2()
                     .py_2()
-                    .child(icon(Icon::Check, 16.0, color::POSITIVE))
-                    .child(text(label).typo(Type::Subhead).text_color(color::MUTED))
+                    .child(icon(Icon::Check, 16.0, color::positive()))
+                    .child(text(label).typo(Type::Subhead).text_color(color::muted()))
                     .into_element();
             }
             let id = id.clone();
@@ -1024,11 +1024,11 @@ mod enabled {
             .flex_row()
             .gap_2()
             .items_start()
-            .child(icon(Icon::Lock, 16.0, color::MUTED))
+            .child(icon(Icon::Lock, 16.0, color::muted()))
             .child(
                 text(text_)
                     .typo(Type::Subhead)
-                    .text_color(color::BODY)
+                    .text_color(color::body())
                     .flex_1(),
             )
     }
@@ -1038,7 +1038,7 @@ mod enabled {
             move || {
                 text(move || error.get().unwrap_or_default())
                     .typo(Type::Subhead)
-                    .text_color(color::DANGER)
+                    .text_color(color::danger())
             },
         )
     }
@@ -1066,11 +1066,11 @@ mod enabled {
     }
     fn status_tint(ext: &Extension) -> AdaptiveColor {
         if !ext.enabled {
-            color::MUTED
+            color::muted()
         } else if !extensions::management_running(&ext.manifest().id) {
-            color::CAUTION
+            color::caution()
         } else {
-            color::POSITIVE
+            color::positive()
         }
     }
 
@@ -1124,7 +1124,7 @@ mod enabled {
                 || {
                     text(copy("No extensions installed", "未安装扩展"))
                         .typo(Type::Body)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .py_2()
                 },
             ))
@@ -1162,7 +1162,7 @@ mod enabled {
                             )
                         })
                         .typo(Type::Label)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .role(AccessibilityRole::Header)
                         .px(px(space::CARD)),
                     )
@@ -1210,7 +1210,7 @@ mod enabled {
                                                 .gap(px(compact::GAP))
                                                 .py_2()
                                                 .rounded(px(crate::ui::radius::FIELD))
-                                                .active(|s| s.bg(color::SUNKEN))
+                                                .active(|s| s.bg(color::sunken()))
                                                 .child(compact::glyph(glyph))
                                                 .child(
                                                     view()
@@ -1224,7 +1224,7 @@ mod enabled {
                                                                 })
                                                             })
                                                             .typo(Type::Headline)
-                                                            .text_color(color::INK),
+                                                            .text_color(color::ink()),
                                                         )
                                                         .child(
                                                             view()
@@ -1243,7 +1243,7 @@ mod enabled {
                                                                         })
                                                                     })
                                                                     .typo(Type::Caption)
-                                                                    .text_color(color::MUTED),
+                                                                    .text_color(color::muted()),
                                                                 )
                                                                 .child(status_label(
                                                                     move || ext.with(status),
@@ -1254,7 +1254,7 @@ mod enabled {
                                                 .child(icon(
                                                     Icon::ChevronRight,
                                                     14.0,
-                                                    color::FAINT,
+                                                    color::faint(),
                                                 )),
                                         )
                                         .child(compact_switch(
@@ -1622,26 +1622,26 @@ mod enabled {
             .map(|entry| entry.name.clone())
             .unwrap_or_default();
         view().gap_4()
-            .child(text(final_name).typo(Type::Title).text_color(color::INK))
+            .child(text(final_name).typo(Type::Title).text_color(color::ink()))
             .child(text(if count > 1 {
                 copy("Required packages are listed first. Review each package and choose its access separately. Going back keeps completed installations and stops the remaining ones.",
                      "依赖扩展排列在前。请逐个审查并选择权限。返回将保留已完成的安装，并停止剩余安装。")
             } else {
                 copy("Review the package's code and requested access before installing.", "安装前请审查扩展代码和请求的权限。")
-            }).typo(Type::Body).text_color(color::BODY))
+            }).typo(Type::Body).text_color(color::body()))
             .child(card().px(px(space::CARD)).child(view().children(plan.entries.into_iter().enumerate().map(move |(index, entry)| {
                 view().children((index > 0).then(|| hairline(0.0))).child(
                     view().flex_row().items_center().gap_3().min_h(px(compact::ROW)).py_2()
                         .child(view().flex_1().gap_1().min_w(px(0.0))
-                            .child(text(entry.name).typo(Type::Body).text_color(color::INK))
-                            .child(text(format!("v{}",entry.version)).typo(Type::Caption).text_color(color::MUTED)))
+                            .child(text(entry.name).typo(Type::Body).text_color(color::ink()))
+                            .child(text(format!("v{}",entry.version)).typo(Type::Caption).text_color(color::muted())))
                         .child(text(if index < current {
                             copy("Complete", "已完成")
                         } else if index == current {
                             copy("Next", "待审查")
                         } else {
                             copy("Waiting", "待安装")
-                        }).typo(Type::Subhead).text_color(if index < current { color::POSITIVE } else { color::MUTED }))
+                        }).typo(Type::Subhead).text_color(if index < current { color::positive() } else { color::muted() }))
                 )
             }))))
             .into_element()
@@ -1677,11 +1677,11 @@ mod enabled {
             None => format!("v{}", entry.version),
         };
         let state_tint = if !compatible || update {
-            color::CAUTION
+            color::caution()
         } else if installed.is_some() {
-            color::POSITIVE
+            color::positive()
         } else {
-            color::MUTED
+            color::muted()
         };
         let description = if crate::i18n::catalog::is_zh() {
             entry.description_zh
@@ -1720,7 +1720,7 @@ mod enabled {
         } else {
             text(copy("Unavailable", "不可用"))
                 .typo(Type::Caption)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .into_element()
         };
         view()
@@ -1735,11 +1735,15 @@ mod enabled {
                     .flex_1()
                     .min_w(px(0.0))
                     .gap_1()
-                    .child(text(entry.name).typo(Type::Headline).text_color(color::INK))
+                    .child(
+                        text(entry.name)
+                            .typo(Type::Headline)
+                            .text_color(color::ink()),
+                    )
                     .child(
                         text(description)
                             .typo(Type::Subhead)
-                            .text_color(color::BODY),
+                            .text_color(color::body()),
                     )
                     .child(text(details).typo(Type::Caption).text_color(state_tint)),
             )
@@ -1778,7 +1782,7 @@ mod enabled {
                             }
                         })
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .flex_1()
                         .min_w(px(0.0)),
                     )
@@ -1792,7 +1796,7 @@ mod enabled {
                             .min_h(px(48.0)),
                     ),
             )
-            .child(text(|| copy("Refresh, install and update requests fetch the public signed catalog and selected package; no personal records are sent.", "刷新、安装及更新仅请求公开签名目录和所选扩展包，不发送个人记录。")).typo(Type::Subhead).text_color(color::MUTED))
+            .child(text(|| copy("Refresh, install and update requests fetch the public signed catalog and selected package; no personal records are sent.", "刷新、安装及更新仅请求公开签名目录和所选扩展包，不发送个人记录。")).typo(Type::Subhead).text_color(color::muted()))
             .child(dynamic(move || {
                 let search = query.get().trim().to_lowercase();
                 let entries: Vec<_> = store::entries()
@@ -1812,7 +1816,7 @@ mod enabled {
                 if entries.is_empty() {
                     return text(copy("No matching extensions", "没有符合条件的扩展"))
                         .typo(Type::Body)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .into_element();
                 }
                 view()
@@ -1832,7 +1836,7 @@ mod enabled {
                                         .child(
                                             text(store_category(category))
                                                 .typo(Type::Headline)
-                                                .text_color(color::INK)
+                                                .text_color(color::ink())
                                                 .role(AccessibilityRole::Header),
                                         )
                                         .child(view().children(group.into_iter().enumerate().map(
@@ -1911,7 +1915,7 @@ mod enabled {
     fn installed_body(ui: ReviewUi) -> AnyElement {
         view().gap_4()
                     .child(when(|| !extensions::recoverable_packages().is_empty(), move || view().gap_2()
-                        .child(text(copy("Needs attention", "需要处理")).typo(Type::Headline).text_color(color::INK))
+                        .child(text(copy("Needs attention", "需要处理")).typo(Type::Headline).text_color(color::ink()))
                         .child(each(
                         extensions::recoverable_packages,
                         |(id, _)| id.clone(),
@@ -1920,7 +1924,7 @@ mod enabled {
                             let bundled = name.is_some();
                             let offered = store::entry(&id).is_some();
                             card().p_3().gap_2()
-                                .child(text(name.unwrap_or_else(|| id.clone())).typo(Type::Body).text_color(color::INK))
+                                .child(text(name.unwrap_or_else(|| id.clone())).typo(Type::Body).text_color(color::ink()))
                                 .child(note(copy("Package missing or incompatible. Review a replacement before enabling it.", "扩展包缺失或不兼容，请审查替换版本后再启用。")))
                                 .child(Btn::tonal()
                                     .label(move || if bundled {copy("Review replacement", "审查替换版本")} else {copy("Import replacement", "导入替换版本")}.into())
@@ -1956,7 +1960,7 @@ mod enabled {
                         .child(
                             text(copy("Feature provider unavailable", "功能提供者不可用"))
                                 .typo(Type::Headline)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
                         .child(note(if key.is_core() {
                             copy("Enable the built-in provider or review its permissions to continue.", "请启用内置提供者或检查权限后继续。")
@@ -2028,15 +2032,15 @@ mod enabled {
                         return view()
                             .test_id("provider-unavailable")
                             .gap_3()
-                            .child(text(entry.name).typo(Type::Title).text_color(color::INK))
-                            .child(text(description).typo(Type::Body).text_color(color::BODY))
+                            .child(text(entry.name).typo(Type::Title).text_color(color::ink()))
+                            .child(text(description).typo(Type::Body).text_color(color::body()))
                             .child(
                                 text(copy(
                                     "Install this optional extension to open the feature.",
                                     "安装此可选扩展后即可使用该功能。",
                                 ))
                                 .typo(Type::Subhead)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                             )
                             .child(
                                 Btn::primary()
@@ -2087,7 +2091,7 @@ mod enabled {
                         "新增或扩大的访问范围默认关闭，只开启你愿意授予的范围。",
                     ))
                     .typo(Type::Subhead)
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
                     .py_2(),
                 )
                 .children(added.into_iter().map(move |p| {
@@ -2112,7 +2116,7 @@ mod enabled {
         .into_element()
     }
     fn assistant_tool_disclosure() -> impl IntoElement {
-        text(copy("Read-only tool/context results and granted Today facts can go to your configured model during your requested conversation. Declared conversation tasks may produce validated local receipts; they never start another model request or change records.","在你请求的对话中，只读工具与上下文结果、获准公开的今日事实可能发送给你配置的模型。已声明的对话任务可生成经验证的本地凭证，不会启动其他模型请求或修改记录。")).typo(Type::Subhead).text_color(color::MUTED)
+        text(copy("Read-only tool/context results and granted Today facts can go to your configured model during your requested conversation. Declared conversation tasks may produce validated local receipts; they never start another model request or change records.","在你请求的对话中，只读工具与上下文结果、获准公开的今日事实可能发送给你配置的模型。已声明的对话任务可生成经验证的本地凭证，不会启动其他模型请求或修改记录。")).typo(Type::Subhead).text_color(color::muted())
     }
     fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>) -> AnyElement {
         let manifest = &p.package().manifest;
@@ -2228,10 +2232,10 @@ mod enabled {
             .children((!kept.is_empty()).then(||detail_kit::facts(copy("Existing shared access","已有共享授权"),kept.into_iter().map(|(dep,on)|(format!("{} · {}",read_label(&dep),pair_scope(&dep)),if on{copy("Keep allowed","继续允许").into()}else{copy("Keep revoked","继续撤销").into()})).collect())))
             .children((!removed.is_empty()).then(||detail_kit::facts(copy("Removed shared access","移除共享授权"),removed.into_iter().map(|dep|(format!("{} · {}",read_label(&dep),pair_scope(&dep)),copy("No access","不再访问").into())).collect())))
             .children((!added.is_empty()).then(||detail_kit::group(copy("New shared access","新增共享授权"),view().gap_2()
-                .child(text(copy("Only explicitly selected extension pairs can share these declared data and services. Disabled by default.","仅你明确选择的扩展对可共享这些指定数据和服务，默认关闭。")).typo(Type::Subhead).text_color(color::MUTED))
+                .child(text(copy("Only explicitly selected extension pairs can share these declared data and services. Disabled by default.","仅你明确选择的扩展对可共享这些指定数据和服务，默认关闭。")).typo(Type::Subhead).text_color(color::muted()))
                 .children(added.into_iter().map(move|dep|{
                     let provider=dep.provider.clone();let read=provider.clone();let write=provider.clone();let label=read_label(&dep);
-                    view().gap_1().child(hairline(0.0)).child(if extensions::get(&provider).is_some(){bound_switch(move||selected.with(|values|values.contains(&read)),move|on|selected.update(|values|{values.retain(|old|old!=&write);if on{values.push(write.clone());}}),move||label.clone().into()).into_element()}else{text(format!("{label} · {}",copy("Provider not installed","未安装提供方"))).typo(Type::Body).text_color(color::MUTED).into_element()}).child(text(pair_scope(&dep)).typo(Type::Subhead).text_color(color::MUTED)).children(service_dependency_issue(&dep).map(|reason| text(reason).typo(Type::Subhead).text_color(color::MUTED)))
+                    view().gap_1().child(hairline(0.0)).child(if extensions::get(&provider).is_some(){bound_switch(move||selected.with(|values|values.contains(&read)),move|on|selected.update(|values|{values.retain(|old|old!=&write);if on{values.push(write.clone());}}),move||label.clone().into()).into_element()}else{text(format!("{label} · {}",copy("Provider not installed","未安装提供方"))).typo(Type::Body).text_color(color::muted()).into_element()}).child(text(pair_scope(&dep)).typo(Type::Subhead).text_color(color::muted())).children(service_dependency_issue(&dep).map(|reason| text(reason).typo(Type::Subhead).text_color(color::muted())))
                 })))))
             .into_element()
     }
@@ -2300,16 +2304,16 @@ mod enabled {
                                     copy("Provider not installed", "未安装提供方")
                                 ))
                                 .typo(Type::Body)
-                                .text_color(color::MUTED)
+                                .text_color(color::muted())
                                 .into_element()
                             })
                             .child(
                                 text(pair_scope(&dep))
                                     .typo(Type::Subhead)
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             )
                             .children(service_dependency_issue(&dep).map(|reason| {
-                                text(reason).typo(Type::Subhead).text_color(color::MUTED)
+                                text(reason).typo(Type::Subhead).text_color(color::muted())
                             }))
                     },
                 )),
@@ -2345,7 +2349,7 @@ mod enabled {
         let pair_body = pair_review(&p, ui.selected_pairs);
         view().gap_4()
             .child(detail_kit::identity(extension_icon(&manifest.id, ""), manifest.name.clone(), subtitle))
-            .children(ui.plan.get_untracked().map(|plan| text(format!("{} {}/{}", copy("Installation plan", "安装计划"), plan.next + 1, plan.entries.len())).typo(Type::Subhead).text_color(color::MUTED)))
+            .children(ui.plan.get_untracked().map(|plan| text(format!("{} {}/{}", copy("Installation plan", "安装计划"), plan.next + 1, plan.entries.len())).typo(Type::Subhead).text_color(color::muted())))
             .child(note(copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")))
             .child(p.replacing_incompatible().then(|| note(copy("This replaces unreadable package code and incompatible archived revisions. Your retained extension data stays. Choose access again; previous grants are not reused.", "这会替换无法读取的扩展代码，并移除不兼容的历史版本。保留扩展数据，请重新选择权限；不会沿用以前的授权。"))))
             .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, None)))
@@ -2359,7 +2363,7 @@ mod enabled {
             .child(pair_body)
             .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into()), (copy("Verified signing root", "已验证签名根密钥").into(), root)]))
             .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
-            .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::BODY)).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::BODY))))
+            .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::body())).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::body()))))
             .into_element()
     }
 
@@ -2537,7 +2541,7 @@ mod enabled {
                     .children(detail.map(|detail| {
                         text(detail)
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED)
+                            .text_color(color::muted())
                             .pb_2()
                     }))
                     .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
@@ -2570,14 +2574,14 @@ mod enabled {
                             .child(
                                 text(copy("Private storage", "自有数据空间"))
                                     .typo(Type::Body)
-                                    .text_color(color::INK)
+                                    .text_color(color::ink())
                                     .flex_1()
                                     .min_w(px(0.0)),
                             )
                             .child(
                                 text(copy("Always on", "始终开启"))
                                     .typo(Type::Subhead)
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             ),
                     )
                     .children(permissions),
@@ -2628,7 +2632,7 @@ mod enabled {
                                 copy("Built-in update available", "有内置更新")
                             ))
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                         )
                         .child(
                             Btn::tonal()
@@ -2653,7 +2657,7 @@ mod enabled {
                                 entry.version
                             ))
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                         )
                         .child(
                             Btn::tonal()
@@ -2753,8 +2757,8 @@ mod enabled {
         view().gap_4()
             .child(view().gap_2()
                 .child(view().flex_row().items_center().gap_2()
-                    .child(icon(extension_icon(&id, ""), 20.0, color::MUTED))
-                    .child(text(format!("v{} · {}", manifest.version, if is_core_extension(&id) { copy("Core package", "基础扩展") } else { copy("Local package", "本地扩展") })).typo(Type::Subhead).text_color(color::MUTED)))
+                    .child(icon(extension_icon(&id, ""), 20.0, color::muted()))
+                    .child(text(format!("v{} · {}", manifest.version, if is_core_extension(&id) { copy("Core package", "基础扩展") } else { copy("Local package", "本地扩展") })).typo(Type::Subhead).text_color(color::muted())))
                 .child(view().flex_row().items_center().justify_between().gap_2()
                     .child(dynamic(move || {
                         let label = status(&status_extension);
@@ -2789,7 +2793,7 @@ mod enabled {
                         let granted = ext.manifest().permissions.iter().filter(|p| ext.granted.contains(p)).count() + shared_granted;
                         if total == 0 { copy("No requested access", "无需授权").into() } else { format!("{granted}/{total} {}", copy("granted", "已授权")) }
                     })),
-                    || color::MUTED,
+                    color::muted,
                     disclosures.permissions,
                     permission_body,
                 ))
@@ -2801,7 +2805,7 @@ mod enabled {
                         let update = extensions::bundled_update(id).is_some() || store::update_available(id);
                         if update { copy("Update available", "有可用更新").into() } else { version.with(|v| format!("v{v}")) }
                     }),
-                    move || summary_id.with(|id| if extensions::bundled_update(id).is_some() || store::update_available(id) { color::CAUTION } else { color::MUTED }),
+                    move || summary_id.with(|id| if extensions::bundled_update(id).is_some() || store::update_available(id) { color::caution() } else { color::muted() }),
                     disclosures.package,
                     package_body,
                 ))
@@ -2810,7 +2814,7 @@ mod enabled {
                     Icon::List,
                     || copy("Data & activity", "数据与活动"),
                     || copy("Storage, export & logs", "存储、导出与日志").into(),
-                    || color::MUTED,
+                    color::muted,
                     disclosures.data,
                     data_body,
                 )))
@@ -2859,7 +2863,7 @@ mod enabled {
                                     .child(
                                         text(format!("v{}", version.version))
                                             .typo(Type::Headline)
-                                            .text_color(color::INK),
+                                            .text_color(color::ink()),
                                     )
                                     .children(version.archived_at_ms.map(|ms| {
                                         text(format!(
@@ -2868,18 +2872,18 @@ mod enabled {
                                             clock::day_of(ms)
                                         ))
                                         .typo(Type::Caption)
-                                        .text_color(color::MUTED)
+                                        .text_color(color::muted())
                                     })),
                             )
                             .child(if version.archived_at_ms.is_none() {
                                 text(copy("Current", "当前"))
                                     .typo(Type::Subhead)
-                                    .text_color(color::POSITIVE)
+                                    .text_color(color::positive())
                                     .into_element()
                             } else if version.retired {
                                 text(copy("Requires retired host", "需要旧版宿主"))
                                     .typo(Type::Subhead)
-                                    .text_color(color::MUTED)
+                                    .text_color(color::muted())
                                     .into_element()
                             } else {
                                 let label =
@@ -3004,7 +3008,7 @@ mod enabled {
                     } else if ui.busy.get() {
                         text(copy("Checking extension…", "正在检查扩展…"))
                             .typo(Type::Body)
-                            .text_color(color::MUTED)
+                            .text_color(color::muted())
                             .into_element()
                     } else {
                         view().into_element()
@@ -3262,7 +3266,7 @@ mod enabled {
                                 "这个扩展已卸载。",
                             ))
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED)
+                            .text_color(color::muted())
                             .into_element()
                         })
                 })),

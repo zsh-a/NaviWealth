@@ -52,11 +52,11 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     assert_eq!(rice["day"], yesterday.to_string());
 
     app.press_ready("label:Records")?;
-    app.wait_for("text:饮食 300.0 kcal")?;
+    app.wait_for("text:饮食 300 kcal")?;
     app.wait_for(&format!(
         "id:extension-timeline-day-{yesterday} >> text:/Yesterday$/"
     ))?;
-    app.wait_for("text:饮食 260.0 kcal")?;
+    app.wait_for("text:饮食 260 kcal")?;
     app.wait_for("Rice")?;
     Ok(())
 }
@@ -363,10 +363,10 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
         "day band: {band:?}"
     );
     for label in [
-        "text:净支出 CNY 123,456,789.00",
-        "text:净支出 HKD 123,456,789.00",
-        "text:净支出 USD 123,456,789.00",
-        "text:饮食 300.0 kcal",
+        "text:净支出 ¥123,456,789.00",
+        "text:净支出 HK$123,456,789.00",
+        "text:净支出 US$123,456,789.00",
+        "text:饮食 300 kcal",
         "text:体重 70 kg",
         "text:有 Garmin 记录",
     ] {

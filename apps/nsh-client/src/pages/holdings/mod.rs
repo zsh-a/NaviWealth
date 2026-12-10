@@ -38,14 +38,14 @@ pub(super) fn pair(
         .child(
             text(label)
                 .typo(Type::Body)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .flex_1(),
         )
         .child(
             text(value)
                 .typo(Type::Headline)
                 .tabular_nums()
-                .text_color(color::INK),
+                .text_color(color::ink()),
         )
 }
 

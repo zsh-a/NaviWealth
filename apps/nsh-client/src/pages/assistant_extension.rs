@@ -16,7 +16,7 @@ use crate::{
 use nsh_core::prelude::*;
 
 fn section_title(title: &'static str) -> impl IntoElement {
-    text(title).typo(Type::Subhead).text_color(color::MUTED)
+    text(title).typo(Type::Subhead).text_color(color::muted())
 }
 
 fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
@@ -176,11 +176,11 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                         .flex_row()
                         .items_start()
                         .gap_2()
-                        .child(icon(Icon::Check, 15.0, color::POSITIVE))
+                        .child(icon(Icon::Check, 15.0, color::positive()))
                         .child(
                             text(label)
                                 .typo(Type::Body)
-                                .text_color(color::INK)
+                                .text_color(color::ink())
                                 .flex_1()
                                 .min_w(px(0.0)),
                         )
@@ -216,12 +216,12 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                         .child(
                             text(dep.provider.clone())
                                 .typo(Type::Body)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
                         .child(
                             text(lines.join("\n"))
                                 .typo(Type::Subhead)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                         )
                 }))
                 .child(
@@ -230,7 +230,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                         "每对扩展须在审查时明确授权；默认关闭。",
                     ))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 )
         }))
         .child(
@@ -240,7 +240,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                 .children(
                     excludes
                         .into_iter()
-                        .map(|label| text(label).typo(Type::Subhead).text_color(color::MUTED)),
+                        .map(|label| text(label).typo(Type::Subhead).text_color(color::muted())),
                 ),
         )
         .child((!manifest.record_kinds.is_empty()).then(|| {
@@ -261,25 +261,25 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                 .child(section_title(copy("Read-only assistant tools", "只读助手工具")))
                 .children(manifest.tools.iter().map(|tool| {
                     view().gap_1()
-                        .child(text(tool.label.clone()).typo(Type::Body).text_color(color::INK))
-                        .child(text(tool.description.clone()).typo(Type::Subhead).text_color(color::MUTED))
+                        .child(text(tool.label.clone()).typo(Type::Body).text_color(color::ink()))
+                        .child(text(tool.description.clone()).typo(Type::Subhead).text_color(color::muted()))
                 }))
-                .child(text(copy("Requires a separate explicit grant. Results are sent only in an owner-initiated assistant turn.", "需要单独明确授权，仅在你发起的助手对话中传送结果。")).typo(Type::Caption).text_color(color::MUTED))
+                .child(text(copy("Requires a separate explicit grant. Results are sent only in an owner-initiated assistant turn.", "需要单独明确授权，仅在你发起的助手对话中传送结果。")).typo(Type::Caption).text_color(color::muted()))
         }))
         .child((!manifest.agent_contexts.is_empty() || manifest.model_tasks.iter().any(|task| task.agent)).then(|| {
             view().gap_2()
                 .child(section_title(copy("Assistant capabilities", "对话扩展能力")))
                 .children(manifest.agent_contexts.iter().map(|context| {
                     view().gap_1()
-                        .child(text(context.label.clone()).typo(Type::Body).text_color(color::INK))
-                        .child(text(copy("Canonical bounded read · assistant-tools + domain grant", "原生限定读取 · 对话工具与领域授权")).typo(Type::Caption).text_color(color::MUTED))
+                        .child(text(context.label.clone()).typo(Type::Body).text_color(color::ink()))
+                        .child(text(copy("Canonical bounded read · assistant-tools + domain grant", "原生限定读取 · 对话工具与领域授权")).typo(Type::Caption).text_color(color::muted()))
                 }))
                 .children(manifest.model_tasks.iter().filter(|task| task.agent).map(|task| {
                     view().gap_1()
-                        .child(text(task.label.clone()).typo(Type::Body).text_color(color::INK))
-                        .child(text(copy("Structured result · assistant-tools + model-tasks grants", "结构化结果 · 对话工具与模型任务授权")).typo(Type::Caption).text_color(color::MUTED))
+                        .child(text(task.label.clone()).typo(Type::Body).text_color(color::ink()))
+                        .child(text(copy("Structured result · assistant-tools + model-tasks grants", "结构化结果 · 对话工具与模型任务授权")).typo(Type::Caption).text_color(color::muted()))
                 }))
-                .child(text(copy("These grants start off. A conversation task records a validated local result only in the owner-requested turn.", "这些授权默认关闭。对话任务仅在你发起的会话轮次内保存经验证的本地结果。")).typo(Type::Caption).text_color(color::MUTED))
+                .child(text(copy("These grants start off. A conversation task records a validated local result only in the owner-requested turn.", "这些授权默认关闭。对话任务仅在你发起的会话轮次内保存经验证的本地结果。")).typo(Type::Caption).text_color(color::muted()))
         }))
         .child(
             view()
@@ -294,7 +294,7 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                         "原生扩展代码将在安装后于应用内运行。请检查代码，只安装你信任的扩展。",
                     ))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 ),
         )
         .child(when(
@@ -306,12 +306,12 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                     .child(
                         text(json.clone())
                             .typo(Type::Caption)
-                            .text_color(color::BODY),
+                            .text_color(color::body()),
                     )
                     .child((!script.is_empty()).then(|| {
                         text(script.clone())
                             .typo(Type::Caption)
-                            .text_color(color::BODY)
+                            .text_color(color::body())
                     }))
             },
         ))
@@ -355,7 +355,7 @@ pub(super) fn proposal_card(
                             .items_center()
                             .justify_center(),
                     )
-                    .child(icon(Icon::Chip, 22.0, color::INK)),
+                    .child(icon(Icon::Chip, 22.0, color::ink())),
                 )
                 .child(
                     view()
@@ -368,7 +368,7 @@ pub(super) fn proposal_card(
                                 .flex_wrap()
                                 .items_center()
                                 .gap_2()
-                                .child(text(name).typo(Type::Headline).text_color(color::INK))
+                                .child(text(name).typo(Type::Headline).text_color(color::ink()))
                                 .child(badge(copy("Proposal", "提案"), Tone::Caution, None)),
                         )
                         .child(
@@ -377,14 +377,14 @@ pub(super) fn proposal_card(
                                 copy("AI generated", "由 AI 生成")
                             ))
                             .typo(Type::Caption)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                         ),
                 ),
         )
         .child(
             text(draft.summary.clone())
                 .typo(Type::Body)
-                .text_color(color::BODY),
+                .text_color(color::body()),
         );
     let body = body.child(proposal_details(&draft));
     let actions = view().flex_row().flex_wrap().gap_2().items_center();
@@ -438,23 +438,23 @@ pub(super) fn receipt(receipt: ExtensionReceipt) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(icon(Icon::Check, 18.0, color::POSITIVE))
+                .child(icon(Icon::Check, 18.0, color::positive()))
                 .child(
                     text(copy("Extension confirmed", "扩展已确认"))
                         .typo(Type::Headline)
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 ),
         )
         .child(
             text(format!("{} · v{}", receipt.name, receipt.version))
                 .typo(Type::Body)
-                .text_color(color::BODY),
+                .text_color(color::body()),
         );
     let body = body.child(dynamic(move || {
         let Some(installed) = crate::data::extensions::get(&receipt.id) else {
             return text(copy("No longer installed", "已卸载"))
                 .typo(Type::Caption)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .into_element();
         };
         let id = receipt.id.clone();

@@ -15,7 +15,7 @@ use crate::{
         segmented::{Segment, segmented},
         space,
         surface::card,
-        toggle::bound_switch,
+        toggle::compact_switch,
     },
 };
 
@@ -54,7 +54,7 @@ pub fn settings_page() -> NavPage {
                                 copy("memories", "条")
                             )
                         },
-                        || color::MUTED,
+                        color::muted,
                         || nav::push(Route::SavedMemories),
                     ))
                     .child(row_divider())
@@ -69,7 +69,7 @@ pub fn settings_page() -> NavPage {
                         Icon::Moon,
                         || s().appearance,
                         appearance_summary,
-                        || color::MUTED,
+                        color::muted,
                         || nav::push(Route::AppearanceSettings),
                     ))
                     .child(row_divider())
@@ -80,7 +80,7 @@ pub fn settings_page() -> NavPage {
                     .child(super::settings_updates::updates_row()),
             ))
             .child(text(|| copy("Local storage · no NaviWealth account or sync. Market refreshes send holding symbols and currency pairs.", "本地存储，无应用账号或同步；行情刷新发送持仓代码与货币对。"))
-                .typo(Type::Subhead).text_color(color::MUTED).px_1()),
+                .typo(Type::Subhead).text_color(color::muted()).px_1()),
     )
 }
 
@@ -102,7 +102,7 @@ fn budget_row() -> impl IntoElement {
                 .map(|v| crate::ui::currency::format(v, navi_finance::currency::Currency::CNY))
                 .unwrap_or_else(|| s().goal_unset.into())
         },
-        || color::MUTED,
+        color::muted,
         || presentation::present(Task::Budget),
     )
 }
@@ -269,11 +269,11 @@ fn theme_row(choice: settings::Theme) -> impl IntoElement {
     .child(
         text(move || choice.label())
             .typo(Type::Body)
-            .text_color(color::INK)
+            .text_color(color::ink())
             .flex_1(),
     )
     .child(when(selected, || {
-        icon(Icon::Check, 20.0, color::ACCENT_INK)
+        icon(Icon::Check, 20.0, color::accent_ink())
     }))
 }
 
@@ -292,9 +292,9 @@ fn model_row() -> impl IntoElement {
     };
     let tint = move || {
         if settings::ready_account().is_some() {
-            color::POSITIVE
+            color::positive()
         } else {
-            color::CAUTION
+            color::caution()
         }
     };
     entry_list_row(
@@ -319,7 +319,7 @@ fn extensions_row() -> impl IntoElement {
                 copy("running", "个运行中")
             )
         },
-        || color::MUTED,
+        color::muted,
         || nav::push(Route::Extensions),
     )
 }
@@ -355,11 +355,11 @@ fn extension_settings_group() -> impl IntoElement {
                         .child(
                             text(name)
                                 .typo(Type::Headline)
-                                .text_color(color::INK)
+                                .text_color(color::ink())
                                 .flex_1()
                                 .min_w(px(0.0)),
                         )
-                        .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                        .child(icon(Icon::ChevronRight, 15.0, color::faint())),
                 );
             }
             list
@@ -368,10 +368,37 @@ fn extension_settings_group() -> impl IntoElement {
 }
 
 fn consent_controls() -> impl IntoElement {
-    view().px(px(space::CARD)).py_2().gap_1()
-        .child(bound_switch(settings::ask_before_send, settings::save_ask_before_send, || {
-            copy("Ask before sending messages", "发送消息前询问").into()
-        }))
-        .child(text(|| copy("Review text, photos, context and destination before sending. You can stop asking in a conversation.", "发送前确认文字、照片、上下文及去向；可在单个对话中停止询问。"))
-            .typo(Type::Subhead).text_color(color::MUTED))
+    // Same anatomy as the rows above: glyph slot, title, trailing control,
+    // and the explanation aligned under the title.
+    let label = || copy("Ask before sending messages", "发送消息前询问");
+    view()
+        .px(px(compact::INSET))
+        .py(px(8.0))
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(compact::GAP))
+                .min_h(px(compact::ROW - 16.0))
+                .child(compact::glyph(Icon::Lock))
+                .child(
+                    text(label)
+                        .typo(Type::Headline)
+                        .text_color(color::ink())
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
+                .child(compact_switch(
+                    settings::ask_before_send,
+                    settings::save_ask_before_send,
+                    move || label().into(),
+                )),
+        )
+        .child(
+            text(|| copy("Review text, photos, context and destination before sending. You can stop asking in a conversation.", "发送前确认文字、照片、上下文及去向；可在单个对话中停止询问。"))
+                .typo(Type::Subhead)
+                .text_color(color::muted())
+                .pl(px(compact::GLYPH_SLOT + compact::GAP)),
+        )
 }

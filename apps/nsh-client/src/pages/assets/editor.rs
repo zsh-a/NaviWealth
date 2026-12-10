@@ -84,12 +84,17 @@ fn account_value_row(
         .px(px(crate::pages::rows::PRESS_BLEED))
         .rounded(px(crate::ui::radius::FIELD))
         .min_h(px(48.0))
-        .child(text(label).typo(Type::Body).text_color(color::INK).flex_1())
-        .child(text(value).typo(Type::Body).text_color(color::MUTED))
+        .child(
+            text(label)
+                .typo(Type::Body)
+                .text_color(color::ink())
+                .flex_1(),
+        )
+        .child(text(value).typo(Type::Body).text_color(color::muted()))
         .child(crate::ui::icon(
             crate::ui::Icon::ChevronRight,
             15.0,
-            color::FAINT,
+            color::faint(),
         ))
 }
 
@@ -133,11 +138,11 @@ fn payment_methods_section(
                             .flex_1()
                             .min_w(px(0.0))
                             .gap(px(2.0))
-                            .child(text(method).typo(Type::Body).text_color(color::INK))
+                            .child(text(method).typo(Type::Body).text_color(color::ink()))
                             .child(
                                 text(provider_label)
                                     .typo(Type::Caption)
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             ),
                     )
                     .child(
@@ -171,7 +176,7 @@ fn payment_methods_section(
             .child(
                 text(|| copy("Linked payment methods", "已绑定的付款方式"))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
             )
             .child(list)
             .into_element()
@@ -306,19 +311,19 @@ pub(super) fn account_editor_after_close(
                                                 .child(
                                                     text(|| s().account_type)
                                                         .typo(Type::Caption)
-                                                        .text_color(color::MUTED),
+                                                        .text_color(color::muted()),
                                                 )
                                                 .child(
                                                     text(purpose_label)
                                                         .typo(Type::Body)
-                                                        .text_color(color::INK),
+                                                        .text_color(color::ink()),
                                                 ),
                                         )
                                         .child(
                                             crate::ui::icon(
                                                 crate::ui::Icon::ChevronRight,
                                                 15.0,
-                                                color::FAINT,
+                                                color::faint(),
                                             ),
                                         ),
                                     )
@@ -328,12 +333,12 @@ pub(super) fn account_editor_after_close(
                                             .child(
                                                 text(|| s().currency_label)
                                                     .typo(Type::Caption)
-                                                    .text_color(color::MUTED),
+                                                    .text_color(color::muted()),
                                             )
                                             .child(
                                                 text(currency.code())
                                                     .typo(Type::Body)
-                                                    .text_color(color::MUTED),
+                                                    .text_color(color::muted()),
                                             ),
                                     ),
                             )
@@ -516,12 +521,12 @@ pub(super) fn balance_editor_after_close(
                                 .child(
                                     text(crate::ui::currency::account_label(&a))
                                         .typo(Type::Headline)
-                                        .text_color(color::INK),
+                                        .text_color(color::ink()),
                                 )
                                 .child(
                                     text(s().axis_date(p.day, true))
                                         .typo(Type::Subhead)
-                                        .text_color(color::MUTED),
+                                        .text_color(color::muted()),
                                 )
                                 .child(pair(
                                     if a.kind() == AccountKind::Liabilities {
@@ -545,7 +550,7 @@ pub(super) fn balance_editor_after_close(
                                         s().balance_explanation
                                     })
                                     .typo(Type::Body)
-                                    .text_color(color::BODY),
+                                    .text_color(color::body()),
                                 )
                                 .into_element();
                         }
@@ -554,7 +559,7 @@ pub(super) fn balance_editor_after_close(
                             .child(
                                 text(crate::ui::currency::account_label(&a))
                                     .typo(Type::Headline)
-                                    .text_color(color::INK),
+                                    .text_color(color::ink()),
                             )
                             // Default keyboard permits a leading minus for credit/overdrawn balances.
                             .child(field(
@@ -568,7 +573,7 @@ pub(super) fn balance_editor_after_close(
                             .child((a.kind() == AccountKind::Liabilities).then(|| {
                                 text(|| s().debt_hint)
                                     .typo(Type::Subhead)
-                                    .text_color(color::MUTED)
+                                    .text_color(color::muted())
                             }))
                             .child(date_row(day, s().transaction_date, move || {
                                 dismiss_keyboard();
@@ -584,7 +589,7 @@ pub(super) fn balance_editor_after_close(
                                     s().balance_date_hint
                                 })
                                 .typo(Type::Subhead)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                             )
                             .into_element()
                     })
@@ -689,7 +694,7 @@ fn pair(label: &'static str, value: i64, currency: Currency) -> impl IntoElement
         .child(
             text(label)
                 .typo(Type::Body)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .flex_1(),
         )
         .child(super::amount_in(value, Type::Figure, currency))
@@ -767,16 +772,16 @@ pub(crate) fn create_account_host() -> AnyElement {
                                 .border_1()
                                 .border_color(move || {
                                     if active() {
-                                        color::ACCENT_INK
+                                        color::accent_ink()
                                     } else {
-                                        color::LINE
+                                        color::line()
                                     }
                                 })
                                 .bg(move || {
                                     if active() {
-                                        color::ACCENT_SOFT
+                                        color::accent_soft()
                                     } else {
-                                        color::SURFACE_2
+                                        color::surface_2()
                                     }
                                 })
                                 .child(
@@ -784,9 +789,9 @@ pub(crate) fn create_account_host() -> AnyElement {
                                         .typo(Type::Subhead)
                                         .text_color(move || {
                                             if active() {
-                                                color::ACCENT_INK
+                                                color::accent_ink()
                                             } else {
-                                                color::BODY
+                                                color::body()
                                             }
                                         }),
                                 )
@@ -973,7 +978,7 @@ pub(crate) fn repay_account_host() -> AnyElement {
                         "暂无同币种资产账户，请先新建银行账户或电子钱包。",
                     ))
                     .typo(Type::Subhead)
-                    .text_color(color::CAUTION)
+                    .text_color(color::caution())
                     .into_element()
                 } else {
                     view()
@@ -998,24 +1003,24 @@ pub(crate) fn repay_account_host() -> AnyElement {
                                 .border_1()
                                 .border_color(move || {
                                     if active.get() {
-                                        color::ACCENT_INK
+                                        color::accent_ink()
                                     } else {
-                                        color::LINE
+                                        color::line()
                                     }
                                 })
                                 .bg(move || {
                                     if active.get() {
-                                        color::ACCENT_SOFT
+                                        color::accent_soft()
                                     } else {
-                                        color::SURFACE_2
+                                        color::surface_2()
                                     }
                                 })
                                 .child(
                                     text(label).typo(Type::Subhead).text_color(move || {
                                         if active.get() {
-                                            color::ACCENT_INK
+                                            color::accent_ink()
                                         } else {
-                                            color::BODY
+                                            color::body()
                                         }
                                     }),
                                 )

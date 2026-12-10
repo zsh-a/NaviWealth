@@ -114,17 +114,17 @@ fn sources(fields: &[FieldEvidence]) -> AnyElement {
                         .justify_center()
                         .bg(move || {
                             if active() {
-                                color::ACCENT_SOFT
+                                color::accent_soft()
                             } else {
-                                color::SURFACE_2
+                                color::surface_2()
                             }
                         })
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
                         .child(text(title).typo(Type::Caption).text_color(move || {
                             if active() {
-                                color::ACCENT_INK
+                                color::accent_ink()
                             } else {
-                                color::MUTED
+                                color::muted()
                             }
                         }))
                 })),
@@ -133,7 +133,7 @@ fn sources(fields: &[FieldEvidence]) -> AnyElement {
             selected
                 .get()
                 .and_then(|i| reasons.get(i).cloned())
-                .map(|why| text(why).typo(Type::Subhead).text_color(color::BODY))
+                .map(|why| text(why).typo(Type::Subhead).text_color(color::body()))
         }))
         .into_element()
 }

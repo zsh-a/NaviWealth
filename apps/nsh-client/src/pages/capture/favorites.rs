@@ -42,7 +42,7 @@ pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
                     .child(
                         text(|| s().favorites)
                             .typo(Type::Headline)
-                            .text_color(color::INK)
+                            .text_color(color::ink())
                             .role(AccessibilityRole::Header),
                     )
                     .child(
@@ -55,7 +55,7 @@ pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
                                 text(move || if editing.get() { s().done } else { s().edit })
                                     .typo(Type::Subhead)
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(color::INK),
+                                    .text_color(color::ink()),
                             ),
                     ),
             )
@@ -132,8 +132,8 @@ fn tile(
                     .rounded_full()
                     .items_center()
                     .justify_center()
-                    .bg(color::ACTION)
-                    .child(icon(Icon::Minus, 14.0, color::ON_ACTION))
+                    .bg(color::action())
+                    .child(icon(Icon::Minus, 14.0, color::on_action()))
             },
         )))
         .child(
@@ -144,14 +144,14 @@ fn tile(
                     text(name)
                         .typo(Type::Subhead)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .number_of_lines(1),
                 )
                 .child(
                     text(kcal)
                         .typo(Type::Caption)
                         .tabular_nums()
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 ),
         )
 }
@@ -163,7 +163,7 @@ fn photo(name: Option<String>) -> impl IntoElement {
         .h(px(PHOTO))
         .rounded(px(radius::WELL))
         .overflow_hidden()
-        .bg(color::SURFACE_2)
+        .bg(color::surface_2())
         .items_center()
         .justify_center()
         .child(
@@ -177,7 +177,7 @@ fn photo(name: Option<String>) -> impl IntoElement {
                         .accessibility_elements_hidden(true)
                 },
             )
-            .otherwise(|| icon(Icon::Utensils, 28.0, color::FAINT)),
+            .otherwise(|| icon(Icon::Utensils, 28.0, color::faint())),
         )
 }
 

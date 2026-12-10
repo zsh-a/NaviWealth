@@ -400,7 +400,7 @@ fn service_status(name: &'static str, state: fn() -> CaptureState) -> impl IntoE
         .child(
             text(name)
                 .typo(Type::Subhead)
-                .text_color(color::BODY)
+                .text_color(color::body())
                 .flex_1()
                 .min_w(px(0.0)),
         )
@@ -444,10 +444,10 @@ fn event_content(event: &Event, show_details: bool) -> impl IntoElement {
     let module = label(MODULES, &event.module);
     let outcome = outcome_label(&event.outcome);
     let tint = match event.outcome.as_str() {
-        "failed" => color::DANGER,
-        "skipped" => color::CAUTION,
-        "success" => color::POSITIVE,
-        _ => color::MUTED,
+        "failed" => color::danger(),
+        "skipped" => color::caution(),
+        "success" => color::positive(),
+        _ => color::muted(),
     };
     let mut meta = vec![event.runtime.clone()];
     if let Some(source) = &event.source {
@@ -473,7 +473,7 @@ fn event_content(event: &Event, show_details: bool) -> impl IntoElement {
                     text(title)
                         .typo(Type::Subhead)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .flex_1()
                         .min_w(px(0.0)),
                 )
@@ -482,17 +482,17 @@ fn event_content(event: &Event, show_details: bool) -> impl IntoElement {
         .child(
             text(format!("{} · {module}", when_label(event.ts_ms)))
                 .typo(Type::Caption)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
         .children(event.reason.as_ref().map(|reason| {
             text(reason_label(reason))
                 .typo(Type::Subhead)
-                .text_color(color::BODY)
+                .text_color(color::body())
         }))
         .children(show_details.then(|| {
             text(meta.join(" · "))
                 .typo(Type::Caption)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
         }))
         .children((show_details && !event.details.is_empty()).then(|| {
             let details = event
@@ -507,7 +507,7 @@ fn event_content(event: &Event, show_details: bool) -> impl IntoElement {
                 })
                 .collect::<Vec<_>>()
                 .join(" · ");
-            text(details).typo(Type::Caption).text_color(color::MUTED)
+            text(details).typo(Type::Caption).text_color(color::muted())
         }))
 }
 
@@ -515,7 +515,7 @@ fn event_row(event: Event, linked: bool) -> AnyElement {
     if linked && let Some(trace) = event.trace_id.clone() {
         return compact::row(move || nav::push(Route::DiagnosticTrace(trace.clone())))
             .child(event_content(&event, false))
-            .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
+            .child(icon(Icon::ChevronRight, 15.0, color::faint()))
             .into_element();
     }
     view()
@@ -529,7 +529,7 @@ pub(super) fn row() -> impl IntoElement {
         Icon::Pulse,
         || copy("Diagnostics & logs", "诊断与日志"),
         || copy("On-device", "本地记录").into(),
-        || color::MUTED,
+        color::muted,
         || nav::push(Route::Diagnostics(None)),
     )
 }
@@ -621,28 +621,28 @@ pub fn page(initial: Option<&str>) -> NavPage {
                     Some(s) if s.available => copy("Standard · always on", "标准模式 · 持续记录").into(),
                     None if busy.get() => copy("Reading diagnostics…", "正在读取诊断…").into(),
                     _ => copy("Diagnostics unavailable", "诊断服务暂不可用").into(),
-                }).typo(Type::Headline).text_color(move || if recording() { color::ACCENT_INK } else { color::INK }))
+                }).typo(Type::Headline).text_color(move || if recording() { color::accent_ink() } else { color::ink() }))
                 .child(text(|| copy("No payment text, amounts, credentials, or conversations are recorded.", "不记录支付原文、金额、账号凭据或对话内容。"))
-                    .typo(Type::Subhead).text_color(color::BODY))
+                    .typo(Type::Subhead).text_color(color::body()))
                 .child(when(move || !available() && !busy.get(), move || Btn::secondary().icon(Icon::Refresh)
                     .label(|| copy("Retry", "重试").into()).busy(move || busy.get()).on_press(refresh).self_start())))
-            .child(when(move || message.get().is_some(), move || text(move || message.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::MUTED)))
+            .child(when(move || message.get().is_some(), move || text(move || message.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::muted())))
             .child(when(available, move || {
                 view().gap_4()
                     .child(settings_kit::section(|| copy("Recording", "诊断记录"),
                         card().p(px(space::CARD)).gap_2()
-                            .child(text(|| copy("Module", "模块")).typo(Type::Label).text_color(color::MUTED))
+                            .child(text(|| copy("Module", "模块")).typo(Type::Label).text_color(color::muted()))
                             .child(filter(MODULES, module, refresh))
                             .child(when(recording, move || text(move || {
                                 let active_module = status.get().and_then(|s| s.detailed_module).unwrap_or_default();
                                 format!("{} · {}", copy("Detailed module", "详细记录模块"), label(MODULES, &active_module))
-                            }).typo(Type::Subhead).text_color(color::MUTED)))
+                            }).typo(Type::Subhead).text_color(color::muted())))
                             .child(Btn::secondary().icon(Icon::Pulse)
                                 .label(move || if recording() { copy("Stop detailed recording", "停止详细诊断").into() } else if supports_detail(module.get()) { copy("Detailed recording · 15 min", "详细诊断 · 15 分钟").into() } else { copy("Standard captures this module", "该模块已记录关键事件").into() })
                                 .disabled(move || busy.get() || (!supports_detail(module.get()) && !recording()))
                                 .on_press(move || action(!untracked(recording))))
                             .child(text(|| copy("7 days · 10 MiB · Manual export only", "保留最多 7 天 · 10 MiB · 仅主动导出"))
-                                .typo(Type::Subhead).text_color(color::MUTED))))
+                                .typo(Type::Subhead).text_color(color::muted()))))
                     .child(settings_kit::section(|| copy("Log management", "日志管理"),
                         card().p(px(space::CARD)).gap_2()
                             .child(Btn::secondary().icon(Icon::Send).label(|| copy("Export report", "导出报告").into())
@@ -669,7 +669,7 @@ pub fn page(initial: Option<&str>) -> NavPage {
                     .child(view().gap_2()
                         .child(view().flex_row().items_center().gap_2()
                             .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_start())
-                            .child(text(|| copy("Recent activity", "最近活动")).typo(Type::Headline).text_color(color::INK).flex_1())
+                            .child(text(|| copy("Recent activity", "最近活动")).typo(Type::Headline).text_color(color::ink()).flex_1())
                             .child(Btn::ghost().size(Size::Small).icon(Icon::Refresh).label(|| copy("Refresh", "刷新").into()).busy(move || busy.get()).on_press(refresh)))
                         .child(view().flex_row().gap_2()
                             .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col())
@@ -685,17 +685,17 @@ pub fn page(initial: Option<&str>) -> NavPage {
                             let items = events.get();
                             let total = items.len();
                             if total == 0 {
-                                return card().p(px(space::CARD)).child(text(move || if busy.get() { copy("Loading…", "正在读取…") } else if query_failed.get() { copy("Could not read diagnostic history. Refresh to retry.", "无法读取诊断历史，请刷新重试。") } else { copy("No events in this filter", "该条件下暂无记录") }).typo(Type::Subhead).text_color(color::MUTED)).into_element();
+                                return card().p(px(space::CARD)).child(text(move || if busy.get() { copy("Loading…", "正在读取…") } else if query_failed.get() { copy("Could not read diagnostic history. Refresh to retry.", "无法读取诊断历史，请刷新重试。") } else { copy("No events in this filter", "该条件下暂无记录") }).typo(Type::Subhead).text_color(color::muted())).into_element();
                             }
                             card().overflow_hidden().children(items.into_iter().enumerate().map(move |(index, item)| {
                                 view().child(event_row(item, true)).children((index + 1 < total).then(|| hairline(space::CARD)))
                             })).into_element()
                         }))
-                        .child(when(move || !query_failed.get() && !events.get().is_empty(), move || text(move || format!("{} {} · {}", events.get().len(), copy("events shown", "条记录"), copy("Newest first · export for full history", "最新优先 · 导出查看完整历史"))).typo(Type::Subhead).text_color(color::MUTED)))
+                        .child(when(move || !query_failed.get() && !events.get().is_empty(), move || text(move || format!("{} {} · {}", events.get().len(), copy("events shown", "条记录"), copy("Newest first · export for full history", "最新优先 · 导出查看完整历史"))).typo(Type::Subhead).text_color(color::muted())))
                         .child(when(move || status.get().is_some_and(|s| s.dropped > 0 || s.suppressed > 0), move || text(move || {
                             let s = status.get().unwrap_or_default();
                             format!("{} {} · {} {}", copy("Dropped", "拥塞丢弃"), s.dropped, copy("Repeated", "重复合并"), s.suppressed)
-                        }).typo(Type::Caption).text_color(color::MUTED))))
+                        }).typo(Type::Caption).text_color(color::muted()))))
 
             })),
     )
@@ -723,7 +723,7 @@ pub fn trace_page(trace: String) -> NavPage {
                 view()
                     .gap_2()
                     .child(group_label(|| copy("Trace ID", "链路标识")))
-                    .child(text(trace).typo(Type::Body).text_color(color::INK))
+                    .child(text(trace).typo(Type::Body).text_color(color::ink()))
                     .child(
                         Btn::secondary()
                             .size(Size::Small)
@@ -755,7 +755,7 @@ pub fn trace_page(trace: String) -> NavPage {
                             Some(Err(())) => copy("Could not read trace", "无法读取链路"),
                         })
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     )
                     .into_element(),
             })),

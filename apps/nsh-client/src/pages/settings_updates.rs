@@ -33,12 +33,12 @@ pub(crate) fn updates_page() -> nsh_core::element::NavPage {
                     .child(
                         text(|| format!("v{}", updates::current()))
                             .typo(Type::LargeTitle)
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                     )
                     .child(
                         text("NaviWealth")
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     ),
             )
             .child(super::settings_kit::section(
@@ -64,7 +64,7 @@ fn update_controls() -> impl IntoElement {
                     s().update_checked_at(&when)
                 })
                 .typo(Type::Caption)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
             },
         ))
         .child(dynamic(move || {
@@ -75,7 +75,7 @@ fn update_controls() -> impl IntoElement {
                         || {
                             text(move || s().update_uptodate(updates::current()))
                                 .typo(Type::Headline)
-                                .text_color(color::MUTED)
+                                .text_color(color::muted())
                         },
                     ))
                     .into_element();
@@ -90,12 +90,12 @@ fn update_controls() -> impl IntoElement {
                 .child(
                     text(move || s().update_found(&version))
                         .typo(Type::Headline)
-                        .text_color(color::CAUTION),
+                        .text_color(color::caution()),
                 )
                 .child(
                     text(move || notes.clone())
                         .typo(Type::Caption)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .number_of_lines(6),
                 )
                 .child(
@@ -107,7 +107,7 @@ fn update_controls() -> impl IntoElement {
                         .child(
                             text(|| s().update_open)
                                 .typo(Type::Body)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         ),
                 )
                 .into_element()
@@ -157,11 +157,11 @@ fn summary() -> String {
 
 fn tint() -> AdaptiveColor {
     if updates::status() == Check::Failed {
-        return color::DANGER;
+        return color::danger();
     }
     match updates::latest() {
-        Some(_) => color::CAUTION,
-        None if updates::checked_at_ms().is_some() => color::POSITIVE,
-        None => color::MUTED,
+        Some(_) => color::caution(),
+        None if updates::checked_at_ms().is_some() => color::positive(),
+        None => color::muted(),
     }
 }

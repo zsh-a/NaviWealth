@@ -62,9 +62,9 @@ pub(super) fn profile_row() -> impl IntoElement {
         },
         move || {
             if is_complete() {
-                color::POSITIVE
+                color::positive()
             } else {
-                color::CAUTION
+                color::caution()
             }
         },
         open_body_profile,
@@ -92,7 +92,7 @@ pub(crate) fn body_profile_page() -> NavPage {
                             )
                         })
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     ),
             ))
             .child(section(
@@ -107,7 +107,7 @@ pub(crate) fn body_profile_page() -> NavPage {
                                 .map(|goal| format!("{} {}", field_number(goal), s().kcal))
                                 .unwrap_or_else(|| s().goal_unset.into())
                         },
-                        || color::MUTED,
+                        color::muted,
                         || presentation::present(Task::Goal),
                     ))
                     .child(super::settings::row_divider())
@@ -119,14 +119,14 @@ pub(crate) fn body_profile_page() -> NavPage {
                                 .map(|goal| format!("{} kg", field_number(goal)))
                                 .unwrap_or_else(|| s().goal_unset.into())
                         },
-                        || color::MUTED,
+                        color::muted,
                         || presentation::present(Task::WeightGoal),
                     )),
             ))
             .child(
                 text(|| copy("Goals are optional.", "健康目标可选。"))
                     .typo(Type::Subhead)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
             ),
     )
 }
@@ -180,13 +180,13 @@ fn profile_form() -> impl IntoElement {
         .child(
             text(|| s().body_profile_note)
                 .typo(Type::Subhead)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
         .child(
             field(
                 || s().height,
                 number_input(height, || "cm", || s().height)
-                    .style_when(height_error, |s| s.border_color(color::DANGER)),
+                    .style_when(height_error, |s| s.border_color(color::danger())),
             )
             .child(note(
                 move || height_error().then(|| s().error_height.into()),
@@ -206,7 +206,7 @@ fn profile_form() -> impl IntoElement {
                             .placeholder("YYYY-MM-DD")
                             .flex_1()
                             .min_w(px(0.0))
-                            .style_when(date_error, |s| s.border_color(color::DANGER)),
+                            .style_when(date_error, |s| s.border_color(color::danger())),
                     )
                     .child(birth_date_picker(birth_date)),
             )
@@ -264,9 +264,9 @@ fn birth_date_picker(date: Signal<String>) -> impl IntoElement {
                 .size(px(48.0))
                 .items_center()
                 .justify_center()
-                .bg(color::SUNKEN)
+                .bg(color::sunken())
                 .rounded(px(12.0))
-                .child(icon(Icon::Calendar, 20.0, color::INK))
+                .child(icon(Icon::Calendar, 20.0, color::ink()))
                 .on_press(move || {
                     dismiss_keyboard();
                     let current = date

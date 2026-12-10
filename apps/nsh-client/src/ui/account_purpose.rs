@@ -29,7 +29,7 @@ pub fn picker(
                             s().debt_accounts
                         })
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .role(AccessibilityRole::Header),
                     )
                     .children(
@@ -48,14 +48,15 @@ pub fn picker(
                                         text(label(p))
                                             .typo(Type::Body)
                                             .text_color(if checked {
-                                                color::ACCENT_INK
+                                                color::accent_ink()
                                             } else {
-                                                color::INK
+                                                color::ink()
                                             })
                                             .flex_1(),
                                     )
                                     .child(
-                                        checked.then(|| icon(Icon::Check, 18.0, color::ACCENT_INK)),
+                                        checked
+                                            .then(|| icon(Icon::Check, 18.0, color::accent_ink())),
                                     )
                             }),
                     )

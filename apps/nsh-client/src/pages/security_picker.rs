@@ -22,14 +22,14 @@ fn currency_badge(currency: String) -> impl IntoElement {
         .py(px(2.0))
         .rounded(px(radius::BADGE))
         .border_curve(BorderCurve::Continuous)
-        .bg(color::SURFACE_2)
+        .bg(color::surface_2())
         .border(px(HAIRLINE))
-        .border_color(color::LINE)
+        .border_color(color::line())
         .child(
             text(currency)
                 .typo(Type::Caption)
                 .tabular_nums()
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
 }
 
@@ -109,7 +109,7 @@ impl Search {
                     view().pt_1().child(
                         text(copy::hint)
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     )
                 },
             ))
@@ -127,7 +127,7 @@ impl Search {
                             }
                         })
                         .typo(Type::Body)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     )
                 },
             ))
@@ -182,24 +182,29 @@ impl Search {
                                             .min_w(px(0.0))
                                             .gap(px(2.0))
                                             .child(text(title).typo(Type::Headline).text_color(
-                                                if supported { color::INK } else { color::MUTED },
+                                                if supported {
+                                                    color::ink()
+                                                } else {
+                                                    color::muted()
+                                                },
                                             ))
                                             .child(
                                                 text(meta)
                                                     .typo(Type::Caption)
                                                     .tabular_nums()
-                                                    .text_color(color::MUTED),
+                                                    .text_color(color::muted()),
                                             )
                                             .child((!supported).then(|| {
                                                 text(copy::unsupported)
                                                     .typo(Type::Caption)
-                                                    .text_color(color::MUTED)
+                                                    .text_color(color::muted())
                                             })),
                                     )
                                     .child(supported.then(|| currency_badge(currency)))
                                     .child(
-                                        supported
-                                            .then(|| icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                                        supported.then(|| {
+                                            icon(Icon::ChevronRight, 15.0, color::faint())
+                                        }),
                                     ),
                                 )
                                 .child(show_divider.then(|| hairline(0.0)))

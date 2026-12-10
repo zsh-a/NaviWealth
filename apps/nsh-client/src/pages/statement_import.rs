@@ -217,9 +217,9 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                     let is_receipt_batch = data::current().is_some_and(|draft| draft.receipt_batch);
                     task_footer(view().gap_2().test_id("import-summary")
                             .child(view().flex_row().flex_wrap().items_center().gap_2()
-                                .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::INK))
+                                .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::ink()))
                                 .child(summary_lines(&summary).into_element()))
-                            .child((pending > 0).then(|| text(format!("{pending} {}", tr::copy("need a payment mapping or correction and are not selected.", "条需映射付款方式或补充类型，尚未选中。"))).typo(Type::Caption).text_color(color::CAUTION)))
+                            .child((pending > 0).then(|| text(format!("{pending} {}", tr::copy("need a payment mapping or correction and are not selected.", "条需映射付款方式或补充类型，尚未选中。"))).typo(Type::Caption).text_color(color::caution())))
                             .child(view().flex_row().gap_2().items_center()
                                 .child(Btn::ghost().label(|| tr::copy("Discard", "放弃").into()).on_press(discard))
                                 .child(view().flex_1().child(Btn::primary().label(move || {
@@ -298,12 +298,12 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                     view().gap_4()
                         .child(card().p_3().child(summary_lines(&summary)))
                         .child(detail_kit::facts(tr::copy("Affected accounts", "写入账户"), vec![(tr::copy("Accounts", "账户").into(), accounts)]))
-                        .child((outside_filter > 0).then(|| text(format!("{} {outside_filter} {}", tr::copy("Includes", "包括"), tr::copy("selected records outside this filter.", "条当前筛选外的已选记录。"))).typo(Type::Body).text_color(color::CAUTION)))
+                        .child((outside_filter > 0).then(|| text(format!("{} {outside_filter} {}", tr::copy("Includes", "包括"), tr::copy("selected records outside this filter.", "条当前筛选外的已选记录。"))).typo(Type::Body).text_color(color::caution())))
                     .child(text(if review.draft.receipt_batch {
                         tr::copy("Unselected receipts stay pending. Undo returns saved receipts to the queue.", "未选回执继续待确认，撤销会将已保存回执退回队列。")
                     } else {
                         tr::copy("Only selected records will be saved. You can undo the entire batch.", "仅写入已选记录，导入后可整批撤销。")
-                    }).typo(Type::Subhead).text_color(color::MUTED)),
+                    }).typo(Type::Subhead).text_color(color::muted())),
                     Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press(move || {
                             match data::confirm(&review.draft) {
                                 Ok(Some(saved)) => {
@@ -379,7 +379,7 @@ fn legacy_body(name: &str, busy: Signal<bool>, error: Signal<Option<String>>) ->
     view().gap_4()
         .child(empty_state(Icon::Receipt, || tr::copy("Retained statement draft", "保留的账单草稿").into())
             .body(|| tr::copy("This draft uses the retired statement reader. Review it again with the current importer before confirming any transactions.", "此草稿使用旧账单解析器。请用当前导入器重新核对后再确认交易。").into()))
-        .child(text(name.to_owned()).typo(Type::Subhead).text_color(color::BODY))
+        .child(text(name.to_owned()).typo(Type::Subhead).text_color(color::body()))
         .child(recover)
         .child(Btn::ghost()
             .label(|| tr::copy("Discard draft", "放弃草稿").into())
@@ -452,20 +452,20 @@ fn entry_body(
                 .min_h(px(60.0))
                 .gap_3()
                 .py_2()
-                .child(icon(glyph, 20.0, color::MUTED))
+                .child(icon(glyph, 20.0, color::muted()))
                 .child(
                     view()
                         .flex_1()
                         .min_w(px(0.0))
                         .gap_1()
-                        .child(text(name).typo(Type::Headline).text_color(color::INK))
+                        .child(text(name).typo(Type::Headline).text_color(color::ink()))
                         .child(
                             text(description)
                                 .typo(Type::Caption)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                         ),
                 )
-                .child(icon(Icon::ChevronRight, 14.0, color::FAINT)),
+                .child(icon(Icon::ChevronRight, 14.0, color::faint())),
         );
     }
     let automatic = if data::canonical_available() {
@@ -495,24 +495,24 @@ fn entry_body(
                 .disabled(move || busy.get())
                 .min_h(px(60.0))
                 .gap_3()
-                .child(icon(Icon::Receipt, 20.0, color::MUTED))
+                .child(icon(Icon::Receipt, 20.0, color::muted()))
                 .child(view().flex_1().gap_1()
-                    .child(text(|| format!("{} {}", data::receipt_count(), tr::copy("pending payments", "笔支付待确认"))).typo(Type::Headline).text_color(color::INK))
-                    .child(text(tr::copy("Review saved receipts", "核对已保留回执")).typo(Type::Caption).text_color(color::MUTED)))
-                .child(icon(Icon::ChevronRight, 14.0, color::FAINT))
+                    .child(text(|| format!("{} {}", data::receipt_count(), tr::copy("pending payments", "笔支付待确认"))).typo(Type::Headline).text_color(color::ink()))
+                    .child(text(tr::copy("Review saved receipts", "核对已保留回执")).typo(Type::Caption).text_color(color::muted())))
+                .child(icon(Icon::ChevronRight, 14.0, color::faint()))
         }))
         .child(automatic)
         .child(detail_kit::group(tr::copy("Choose a statement reader", "选择账单解析器"), list))
         .child(text(tr::copy(
             "Automatic detection uses the built-in importer. Other extensions receive only the file you choose for them. All imports process files locally without a model.",
             "自动识别使用内置导入器。其他扩展仅接收明确选给它们的文件。所有账单在本机解析，不使用模型。",
-        )).typo(Type::Caption).text_color(color::MUTED))
+        )).typo(Type::Caption).text_color(color::muted()))
 }
 
 fn error_message(error: Signal<Option<String>>) -> impl IntoElement {
     text(move || error.get().unwrap_or_default())
         .typo(Type::Body)
-        .text_color(color::DANGER)
+        .text_color(color::danger())
 }
 
 fn summary_lines(summary: &Summary) -> impl IntoElement {
@@ -529,7 +529,7 @@ fn summary_lines(summary: &Summary) -> impl IntoElement {
                 ))
                 .typo(Type::Caption)
                 .tabular_nums()
-                .text_color(color::BODY),
+                .text_color(color::body()),
             );
         }
         if totals.income != 0 {
@@ -541,7 +541,7 @@ fn summary_lines(summary: &Summary) -> impl IntoElement {
                 ))
                 .typo(Type::Caption)
                 .tabular_nums()
-                .text_color(color::BODY),
+                .text_color(color::body()),
             );
         }
         if totals.spending != 0 || totals.income != 0 {
@@ -552,7 +552,7 @@ fn summary_lines(summary: &Summary) -> impl IntoElement {
         body = body.child(
             text(tr::copy("No ready records selected", "尚未选择可导入记录"))
                 .typo(Type::Caption)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         );
     }
     if summary.transfers > 0 {
@@ -563,7 +563,7 @@ fn summary_lines(summary: &Summary) -> impl IntoElement {
                 tr::copy("transfers (not income or spending)", "笔转账（不计入收支）")
             ))
             .typo(Type::Caption)
-            .text_color(color::MUTED),
+            .text_color(color::muted()),
         );
     }
     body
@@ -579,7 +579,7 @@ fn receipt_body(
         .child(detail_kit::identity(Icon::Check, tr::copy("Imported", "已导入").into(), saved.name.clone()))
         .child(badge(format!("{} {}", summary.count, tr::copy("records saved", "条已写入")), Tone::Positive, None))
         .child(card().p_4().gap_2().child(summary_lines(&summary)))
-        .child(text(tr::copy("Unselected and skipped rows were not saved. Undo removes these transactions and keeps your payment mappings and accounts.", "未选中和跳过的行没有写入。撤销将移除本次交易，保留付款方式映射和账户。")).typo(Type::Body).text_color(color::MUTED))
+        .child(text(tr::copy("Unselected and skipped rows were not saved. Undo removes these transactions and keeps your payment mappings and accounts.", "未选中和跳过的行没有写入。撤销将移除本次交易，保留付款方式映射和账户。")).typo(Type::Body).text_color(color::muted()))
         .child(view().flex_row().gap_2().style_when(|| font_scale() > 1.2, |s| s.flex_col())
             .child(view().flex_1().child(Btn::secondary().label(|| tr::copy("Undo import", "撤销这次导入").into()).on_press(move || match data::undo(&saved) {
                 Ok(()) => {
@@ -736,7 +736,7 @@ fn review_body(
             .child(
                 text(header_note)
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
             ),
     );
     let methods: BTreeSet<_> = rows
@@ -809,18 +809,22 @@ fn review_body(
                             .child(
                                 text(method.clone())
                                     .typo(Type::Headline)
-                                    .text_color(color::INK),
+                                    .text_color(color::ink()),
                             )
-                            .child(text(sub).typo(Type::Caption).text_color(color::MUTED)),
+                            .child(text(sub).typo(Type::Caption).text_color(color::muted())),
                     )
                     .child(
                         text(value)
                             .max_w(relative(0.45))
                             .typo(Type::Subhead)
                             .text_right()
-                            .text_color(if mapped { color::BODY } else { color::CAUTION }),
+                            .text_color(if mapped {
+                                color::body()
+                            } else {
+                                color::caution()
+                            }),
                     )
-                    .child(icon(Icon::ChevronRight, 14.0, color::FAINT)),
+                    .child(icon(Icon::ChevronRight, 14.0, color::faint())),
             );
         }
         if unmapped_count > 0 {
@@ -851,7 +855,7 @@ fn review_body(
                                 .child(compact::title_status(
                                     || tr::copy("Payment methods", "付款方式").into(),
                                     move || mapped_summary.clone(),
-                                    || color::POSITIVE,
+                                    color::positive,
                                 ))
                                 .child(crate::ui::surface::disclosure_chevron(open_methods)),
                         ),
@@ -883,7 +887,7 @@ fn review_body(
     let mut transactions = view().gap_2().child(
         text(tr::copy("Transactions", "交易"))
             .typo(Type::Headline)
-            .text_color(color::INK),
+            .text_color(color::ink()),
     );
     if filter_segments.len() > 1 {
         transactions = transactions.child(pill_segmented(
@@ -945,7 +949,7 @@ fn review_body(
                     .child(view().w(px(44.0)).items_center().child(icon(
                         Icon::Minus,
                         18.0,
-                        color::FAINT,
+                        color::faint(),
                     )))
                     .child(
                         view()
@@ -954,12 +958,12 @@ fn review_body(
                             .child(
                                 text(format!("{} {}", tr::copy("Line", "第"), issue.line))
                                     .typo(Type::Headline)
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             )
                             .child(
                                 text(issue_reason(issue.code))
                                     .typo(Type::Caption)
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             ),
                     )
                     .child(badge(tr::copy("Skipped", "忽略"), Tone::Neutral, None)),
@@ -977,19 +981,19 @@ fn review_body(
         list = list.child(
             text(tr::copy("No records in this view.", "当前筛选下没有记录。"))
                 .typo(Type::Body)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .py_4(),
         );
     }
     transactions = transactions.child(card().px_2().py_1().child(list));
     if duplicates > 0 && matches!(current_filter, ReviewFilter::Duplicates | ReviewFilter::All) {
-        transactions = transactions.child(text(tr::copy("Possible duplicates match an amount on the same account within a day. Review the existing records before selecting them.", "同一账户相隔一天以内的相同金额为疑似重复。选中前请核对已有记录。")).typo(Type::Caption).text_color(color::MUTED));
+        transactions = transactions.child(text(tr::copy("Possible duplicates match an amount on the same account within a day. Review the existing records before selecting them.", "同一账户相隔一天以内的相同金额为疑似重复。选中前请核对已有记录。")).typo(Type::Caption).text_color(color::muted()));
     }
     if show_issues && skipped > 0 {
         transactions = transactions.child(
             text(tr::issues())
                 .typo(Type::Caption)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         );
     }
     body.child(transactions)
@@ -1108,14 +1112,14 @@ fn review_row(
                     s.size(px(23.0))
                         .rounded_full()
                         .border(px(1.5))
-                        .border_color(color::LINE_STRONG)
+                        .border_color(color::line_strong())
                         .items_center()
                         .justify_center()
-                        .checked(|s| s.bg(color::ACTION).border_color(color::ACTION))
+                        .checked(|s| s.bg(color::action()).border_color(color::action()))
                 })
                 .indicator(when(
                     move || selected,
-                    || icon(Icon::Check, 15.0, color::ON_ACTION),
+                    || icon(Icon::Check, 15.0, color::on_action()),
                 )),
         )
         .child(
@@ -1145,22 +1149,22 @@ fn review_row(
                                 .gap_1()
                                 .child(text(name).typo(Type::Headline).text_color(
                                     if status == Status::Duplicate {
-                                        color::MUTED
+                                        color::muted()
                                     } else {
-                                        color::INK
+                                        color::ink()
                                     },
                                 ))
                                 .child(status_tag.map(|(label, tone)| badge(label, tone, None))),
                         )
-                        .child(text(meta).typo(Type::Caption).text_color(color::MUTED)),
+                        .child(text(meta).typo(Type::Caption).text_color(color::muted())),
                 )
                 .child(text(amount).typo(Type::Headline).tabular_nums().text_color(
                     if status == Status::Duplicate {
-                        color::MUTED
+                        color::muted()
                     } else if matches!(c.row.kind, Kind::Income | Kind::Refund | Kind::TransferIn) {
-                        color::POSITIVE
+                        color::positive()
                     } else {
-                        color::INK
+                        color::ink()
                     },
                 )),
         )
@@ -1247,7 +1251,11 @@ fn edit_panel(
                 .filter_map(|c| Currency::parse(&c.row.currency))
                 .collect();
             let purpose_hint = method_purpose(&provider, &method);
-            body = body.child(text(tr::method()).typo(Type::Body).text_color(color::MUTED));
+            body = body.child(
+                text(tr::method())
+                    .typo(Type::Body)
+                    .text_color(color::muted()),
+            );
             if purpose_hint == Some(AccountPurpose::Credit) {
                 body = body.child(
                     text(tr::copy(
@@ -1255,11 +1263,11 @@ fn edit_panel(
                         "消费信贷付款应映射到负债账户。",
                     ))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 );
             }
             if currencies.len() > 1 {
-                body = body.child(text(tr::copy("A payment mapping uses one native currency. Other-currency rows need a matching account before importing.", "每种付款方式映射到一个原币账户，其他币种的记录需匹配相应账户后再导入。")).typo(Type::Caption).text_color(color::CAUTION));
+                body = body.child(text(tr::copy("A payment mapping uses one native currency. Other-currency rows need a matching account before importing.", "每种付款方式映射到一个原币账户，其他币种的记录需匹配相应账户后再导入。")).typo(Type::Caption).text_color(color::caution()));
             }
             let mut options = view();
             let mut shown = false;
@@ -1322,7 +1330,7 @@ fn edit_panel(
                     "选择转账的另一账户以记录两侧金额。",
                 ))
                 .typo(Type::Body)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
             );
             let mut options = view();
             let mut shown = false;
@@ -1431,7 +1439,7 @@ fn edit_panel(
                         "不支持此账单币种，无法导入该行。",
                     ))
                     .typo(Type::Body)
-                    .text_color(color::CAUTION),
+                    .text_color(color::caution()),
                 );
             };
             if mapping.is_none_or(|a| a.currency() != source_currency) {
@@ -1485,32 +1493,32 @@ fn edit_panel(
                                     kept.payee.clone()
                                 })
                                 .typo(Type::Headline)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                             )
                             .child(
                                 text(kept.at.to_string())
                                     .typo(Type::Caption)
                                     .tabular_nums()
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                             )
                             .child(
                                 text(account_label)
                                     .typo(Type::Body)
                                     .tabular_nums()
-                                    .text_color(color::INK),
+                                    .text_color(color::ink()),
                             )
                             .child((!categories.is_empty()).then(|| {
                                 text(categories)
                                     .typo(Type::Caption)
-                                    .text_color(color::MUTED)
+                                    .text_color(color::muted())
                             })),
                     );
                 }
                 if !matches.is_empty() {
                     body = body.child(detail_kit::group(tr::copy("Existing records", "已有的记录"), list))
-                        .child(text(tr::copy("Same own account, amount and day or neighbouring day. Select Import anyway only if these are different transactions.", "同一自有账户、相同金额、相隔一天以内。确认不是同一笔后再选择仍然导入。")).typo(Type::Subhead).text_color(color::MUTED));
+                        .child(text(tr::copy("Same own account, amount and day or neighbouring day. Select Import anyway only if these are different transactions.", "同一自有账户、相同金额、相隔一天以内。确认不是同一笔后再选择仍然导入。")).typo(Type::Subhead).text_color(color::muted()));
                 } else if provider.key() == "bank-sms" {
-                    body = body.child(text(tr::copy("Another SMS receipt in this batch has the same account, amount and date. Confirm that these are different purchases before selecting both.", "本批次另有同账户、同金额、同日期的短信凭证。确认是不同消费后再同时选择导入。")).typo(Type::Subhead).text_color(color::MUTED));
+                    body = body.child(text(tr::copy("Another SMS receipt in this batch has the same account, amount and date. Confirm that these are different purchases before selecting both.", "本批次另有同账户、同金额、同日期的短信凭证。确认是不同消费后再同时选择导入。")).typo(Type::Subhead).text_color(color::muted()));
                 }
             }
             let mut types = view().flex_row().flex_wrap().gap_2();
@@ -1562,7 +1570,7 @@ fn edit_panel(
                 .child(
                     text(tr::copy("Type", "交易类型"))
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 )
                 .child(types);
             if matches!(c.row.kind, Kind::TransferIn | Kind::TransferOut) {
@@ -1577,7 +1585,7 @@ fn edit_panel(
                             other.map(selected_account_label).unwrap_or_default()
                         ))
                         .typo(Type::Body)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                     }))
                     .child(Btn::tonal().label(|| tr::other().into()).on_press(move || {
                         match data::update(|d| {
@@ -1641,7 +1649,7 @@ fn edit_panel(
                     .child(
                         text(tr::copy("Category", "分类"))
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     )
                     .child(c.row.payee.is_some().then(|| {
                         switch_row(remember, || {
@@ -1654,7 +1662,7 @@ fn edit_panel(
                     }))
                     .child(chips);
                 if c.row.payee.is_some() {
-                    body = body.child(text(tr::copy("Remembered categories apply to this payee in later imports after confirmation.", "确认导入后会记住交易对方的分类，用于以后导入。" )).typo(Type::Caption).text_color(color::MUTED));
+                    body = body.child(text(tr::copy("Remembered categories apply to this payee in later imports after confirmation.", "确认导入后会记住交易对方的分类，用于以后导入。" )).typo(Type::Caption).text_color(color::muted()));
                 }
             }
         }
@@ -1678,8 +1686,8 @@ fn enrichment_panel(index: usize, error: Signal<Option<String>>) -> impl IntoEle
         .child(dynamic(move||{
             let Some(outcome)=result.get()else{return view().into_element();};
             let cards=match outcome {
-                Err(problem)=>return text(problem).typo(Type::Caption).text_color(color::DANGER).into_element(),
-                Ok(cards) if cards.is_empty()=>return text(tr::copy("No applicable extension suggestions for this row.","此账单行暂无可用扩展建议。")).typo(Type::Caption).text_color(color::MUTED).into_element(),
+                Err(problem)=>return text(problem).typo(Type::Caption).text_color(color::danger()).into_element(),
+                Ok(cards) if cards.is_empty()=>return text(tr::copy("No applicable extension suggestions for this row.","此账单行暂无可用扩展建议。")).typo(Type::Caption).text_color(color::muted()).into_element(),
                 Ok(cards)=>cards,
             };
             view().gap_2().children(cards.into_iter().enumerate().map(|(i,card_value)|{
@@ -1688,12 +1696,12 @@ fn enrichment_panel(index: usize, error: Signal<Option<String>>) -> impl IntoEle
                 if let Some(payee)=card_value.payee.as_ref(){fields.push(format!("{} → {payee}",tr::copy("Merchant","商户")));}
                 if let Some(category)=card_value.category.as_ref(){fields.push(format!("{} → {}",tr::copy("Category","分类"),super::finance::category_label(category)));}
                 card().test_id(&format!("import-enrichment-suggestion-{i}")).p(px(space::CARD)).gap_1()
-                    .children(fields.into_iter().map(|field|text(field).typo(Type::Body).text_color(color::INK)))
-                    .child(text(format!("{} {} · {}",tr::copy("Suggested by","建议来自"),card_value.name,card_value.reason)).typo(Type::Caption).text_color(color::MUTED))
+                    .children(fields.into_iter().map(|field|text(field).typo(Type::Body).text_color(color::ink())))
+                    .child(text(format!("{} {} · {}",tr::copy("Suggested by","建议来自"),card_value.name,card_value.reason)).typo(Type::Caption).text_color(color::muted()))
                     .child(Btn::tonal().label(||tr::copy("Apply suggestion","应用建议").into()).on_press(move||{
                         match extensions::apply_enrichment(&chosen){Ok(())=>{error.set(None);result.set(None);},Err(problem)=>error.set(Some(problem))}
                     }))
-            })).child(text(tr::copy("Applies to this draft row only. Confirm the import separately to write records.","仅修改当前草稿行；账单仍需单独确认后才写入。")).typo(Type::Caption).text_color(color::MUTED)).into_element()
+            })).child(text(tr::copy("Applies to this draft row only. Confirm the import separately to write records.","仅修改当前草稿行；账单仍需单独确认后才写入。")).typo(Type::Caption).text_color(color::muted())).into_element()
         }))
 }
 
@@ -1705,20 +1713,20 @@ fn choice_chip(label: String, active: bool, press: impl Fn() + 'static) -> impl 
         .rounded_full()
         .border(px(0.5))
         .border_color(if active {
-            color::ACCENT
+            color::accent()
         } else {
-            color::LINE_STRONG
+            color::line_strong()
         })
         .bg(if active {
-            color::ACCENT_SOFT
+            color::accent_soft()
         } else {
             AdaptiveColor::TRANSPARENT
         })
-        .child(active.then(|| icon(Icon::Check, 14.0, color::ACCENT_INK)))
+        .child(active.then(|| icon(Icon::Check, 14.0, color::accent_ink())))
         .child(text(label).typo(Type::Subhead).text_color(if active {
-            color::ACCENT_INK
+            color::accent_ink()
         } else {
-            color::INK
+            color::ink()
         }))
 }
 
@@ -1751,13 +1759,13 @@ fn new_account(
         .child(
             text(tr::copy("New account", "新建账户"))
                 .typo(Type::Headline)
-                .text_color(color::INK),
+                .text_color(color::ink()),
         )
         .child(purpose_field(purpose))
         .child(if currencies.len() == 1 {
             text(format!("{} · {first}", s().currency_label))
                 .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .into_element()
         } else {
             field(

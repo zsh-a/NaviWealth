@@ -19,23 +19,23 @@ use nsh_core::prelude::*;
 
 fn task_status(status: &TaskStatus) -> (&'static str, AdaptiveColor) {
     match status {
-        TaskStatus::Running => (copy("In progress", "进行中"), color::ACCENT_INK),
-        TaskStatus::AwaitingInput => (copy("Waiting for input", "等待补充"), color::CAUTION),
-        TaskStatus::AwaitingConfirmation => (copy("Needs review", "待确认"), color::CAUTION),
-        TaskStatus::Completed => (copy("Completed", "已完成"), color::POSITIVE),
-        TaskStatus::Failed => (copy("Failed", "失败"), color::DANGER),
-        TaskStatus::Interrupted => (copy("Interrupted", "已中断"), color::CAUTION),
-        TaskStatus::Cancelled => (copy("Cancelled", "已取消"), color::MUTED),
+        TaskStatus::Running => (copy("In progress", "进行中"), color::accent_ink()),
+        TaskStatus::AwaitingInput => (copy("Waiting for input", "等待补充"), color::caution()),
+        TaskStatus::AwaitingConfirmation => (copy("Needs review", "待确认"), color::caution()),
+        TaskStatus::Completed => (copy("Completed", "已完成"), color::positive()),
+        TaskStatus::Failed => (copy("Failed", "失败"), color::danger()),
+        TaskStatus::Interrupted => (copy("Interrupted", "已中断"), color::caution()),
+        TaskStatus::Cancelled => (copy("Cancelled", "已取消"), color::muted()),
     }
 }
 
 fn artifact_status(status: &ArtifactStatus) -> (&'static str, AdaptiveColor) {
     match status {
-        ArtifactStatus::Pending => (copy("Pending", "待处理"), color::CAUTION),
-        ArtifactStatus::Completed => (copy("Completed", "已完成"), color::POSITIVE),
-        ArtifactStatus::Dismissed => (copy("Dismissed", "已忽略"), color::MUTED),
-        ArtifactStatus::Undone => (copy("Undone", "已撤销"), color::MUTED),
-        ArtifactStatus::Unavailable => (copy("Unavailable", "不可用"), color::MUTED),
+        ArtifactStatus::Pending => (copy("Pending", "待处理"), color::caution()),
+        ArtifactStatus::Completed => (copy("Completed", "已完成"), color::positive()),
+        ArtifactStatus::Dismissed => (copy("Dismissed", "已忽略"), color::muted()),
+        ArtifactStatus::Undone => (copy("Undone", "已撤销"), color::muted()),
+        ArtifactStatus::Unavailable => (copy("Unavailable", "不可用"), color::muted()),
     }
 }
 
@@ -110,11 +110,11 @@ fn loading_row() -> impl IntoElement {
         .items_center()
         .gap_2()
         .py_2()
-        .child(spinner(14.0, color::ACCENT_INK))
+        .child(spinner(14.0, color::accent_ink()))
         .child(
             text(copy("Loading tasks…", "正在加载任务…"))
                 .typo(Type::Subhead)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
 }
 
@@ -187,7 +187,7 @@ fn list(selected: Signal<Option<TaskSummary>>, error: Signal<Option<String>>) ->
                 || {
                     text(copy("No tasks yet.", "还没有任务。"))
                         .typo(Type::Body)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                 },
             ))
             .child(each(
@@ -209,7 +209,7 @@ fn list(selected: Signal<Option<TaskSummary>>, error: Signal<Option<String>>) ->
                                             text(move || task.get().title)
                                                 .typo(Type::Body)
                                                 .font_weight(FontWeight::MEDIUM)
-                                                .text_color(color::INK)
+                                                .text_color(color::ink())
                                                 .number_of_lines(2),
                                         )
                                         .child(
@@ -236,7 +236,7 @@ fn list(selected: Signal<Option<TaskSummary>>, error: Signal<Option<String>>) ->
                                                 )
                                             })
                                             .typo(Type::Caption)
-                                            .text_color(color::MUTED),
+                                            .text_color(color::muted()),
                                         )
                                         .child(when(
                                             move || task.with(|t| t.pending_count > 0),
@@ -252,7 +252,7 @@ fn list(selected: Signal<Option<TaskSummary>>, error: Signal<Option<String>>) ->
                                                     }
                                                 })
                                                 .typo(Type::Caption)
-                                                .text_color(color::CAUTION)
+                                                .text_color(color::caution())
                                             },
                                         )),
                                 )
@@ -265,7 +265,7 @@ fn list(selected: Signal<Option<TaskSummary>>, error: Signal<Option<String>>) ->
                                             }),
                                     ),
                                 )
-                                .child(icon(Icon::ChevronRight, 16.0, color::MUTED)),
+                                .child(icon(Icon::ChevronRight, 16.0, color::muted())),
                         )
                 },
             ))
@@ -341,7 +341,7 @@ fn detail(
                     .child(
                         text(task.title.clone())
                             .typo(Type::LargeTitle)
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                     )
                     .child(
                         view()
@@ -357,7 +357,11 @@ fn detail(
                             )
                             .child(text(status.0).typo(Type::Subhead).text_color(status.1)),
                     )
-                    .child(text(metadata).typo(Type::Caption).text_color(color::MUTED))
+                    .child(
+                        text(metadata)
+                            .typo(Type::Caption)
+                            .text_color(color::muted()),
+                    )
                     .child(
                         text(
                             if crate::i18n::s().lang == crate::domain::recognition::Lang::Zh {
@@ -381,7 +385,7 @@ fn detail(
                             },
                         )
                         .typo(Type::Subhead)
-                        .text_color(color::BODY),
+                        .text_color(color::body()),
                     )
                     .child(
                         Btn::tonal()
@@ -404,7 +408,7 @@ fn detail(
             .child(
                 text(copy("Outputs and actions", "结果与操作"))
                     .typo(Type::Headline)
-                    .text_color(color::INK),
+                    .text_color(color::ink()),
             )
             .child(when(
                 move || loaded.get() && artifacts.with(Vec::is_empty),
@@ -414,7 +418,7 @@ fn detail(
                         "此任务还没有结果。",
                     ))
                     .typo(Type::Subhead)
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
                 },
             ))
             .child(when(
@@ -459,7 +463,7 @@ fn detail(
                                         icon(
                                             artifact_glyph(&artifact.get().kind),
                                             18.0,
-                                            color::MUTED,
+                                            color::muted(),
                                         )
                                         .into_element()
                                     }))
@@ -471,7 +475,7 @@ fn detail(
                                             .child(
                                                 text(move || artifact.get().label)
                                                     .typo(Type::Body)
-                                                    .text_color(color::INK),
+                                                    .text_color(color::ink()),
                                             )
                                             .child(
                                                 text(move || {
@@ -488,7 +492,7 @@ fn detail(
                                             artifact
                                                 .with(|a| a.status != ArtifactStatus::Unavailable)
                                         },
-                                        || icon(Icon::ChevronRight, 16.0, color::MUTED),
+                                        || icon(Icon::ChevronRight, 16.0, color::muted()),
                                     )),
                                 )
                         },

@@ -233,18 +233,18 @@ fn body(state: Picker, limits: Limits, marks: Option<Memo<BTreeSet<Day>>>) -> im
                                 .justify_center()
                                 .rounded_full()
                                 .border(px(0.75))
-                                .border_color(color::LINE_STRONG)
+                                .border_color(color::line_strong())
                                 .pressed_style(|s| {
-                                    s.bg(color::ACCENT_SOFT).border_color(color::ACCENT)
+                                    s.bg(color::accent_soft()).border_color(color::accent())
                                 })
                                 .active(|s| s.opacity(0.75))
                                 .disabled_style(|s| s.opacity(0.4))
-                                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
                                 .child(text(label).typo(Type::Subhead).text_color(move || {
                                     if state.selected.get() == Some(day) {
-                                        color::ACCENT_INK
+                                        color::accent_ink()
                                     } else {
-                                        color::BODY
+                                        color::body()
                                     }
                                 }))
                         },
@@ -268,7 +268,7 @@ fn body(state: Picker, limits: Limits, marks: Option<Memo<BTreeSet<Day>>>) -> im
                         .text_center()
                         .typo(Type::Headline)
                         .tabular_nums()
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 )
                 .child(step_button(state, limits.clone(), 1))
                 .child(limits.year_nav.then(|| step_button(state, limits, 12))),
@@ -292,7 +292,7 @@ fn body(state: Picker, limits: Limits, marks: Option<Memo<BTreeSet<Day>>>) -> im
                         .text_center()
                         .number_of_lines(1)
                         .typo(Type::Caption)
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                 })))
                 .children((0..count / 7).map(|week| {
                     view().flex_row().children((0..7).map(|column| {
@@ -317,14 +317,14 @@ fn body(state: Picker, limits: Limits, marks: Option<Memo<BTreeSet<Day>>>) -> im
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(view().size(px(5.0)).rounded_full().bg(color::MUTED))
+                .child(view().size(px(5.0)).rounded_full().bg(color::muted()))
                 .child(
                     text(copy(
                         "Dates with a dot have records.",
                         "有圆点的日期有记录。",
                     ))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 )
         }))
 }
@@ -391,11 +391,11 @@ fn step_button(state: Picker, limits: Rc<Limits>, months: i32) -> AnyElement {
             .items_center()
             .justify_center()
             .rounded_full()
-            .active(|s| s.bg(color::SUNKEN))
+            .active(|s| s.bg(color::sunken()))
             .disabled_style(|s| s.opacity(0.35))
-            .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
-            .child(icon(icon_kind, 13.0, color::INK))
-            .child(icon(icon_kind, 13.0, color::INK))
+            .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+            .child(icon(icon_kind, 13.0, color::ink()))
+            .child(icon(icon_kind, 13.0, color::ink()))
             .into_element()
     } else {
         IconBtn::new(icon_kind, move || {
@@ -420,13 +420,13 @@ fn cell(day: Day, today: Day, state: Picker, enabled: bool, marked: bool) -> Any
     let selected = move || state.selected.get() == Some(day);
     let ink = move || {
         if !enabled {
-            color::FAINT
+            color::faint()
         } else if selected() {
-            color::ON_ACTION
+            color::on_action()
         } else if day == today {
-            color::ACCENT_INK
+            color::accent_ink()
         } else {
-            color::INK
+            color::ink()
         }
     };
     nsh_base::toggle()
@@ -450,9 +450,9 @@ fn cell(day: Day, today: Day, state: Picker, enabled: bool, marked: bool) -> Any
         .items_center()
         .justify_center()
         .rounded_full()
-        .pressed_style(|s| s.bg(color::ACTION))
+        .pressed_style(|s| s.bg(color::action()))
         .active(|s| s.opacity(0.72))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
         .child(
             text(day.0.day().to_string())
                 .typo(Type::Body)
@@ -467,9 +467,9 @@ fn cell(day: Day, today: Day, state: Picker, enabled: bool, marked: bool) -> Any
             if !marked {
                 AdaptiveColor::TRANSPARENT
             } else if selected() {
-                color::ON_ACTION
+                color::on_action()
             } else {
-                color::MUTED
+                color::muted()
             }
         }))
         .into_element()

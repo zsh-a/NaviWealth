@@ -87,10 +87,10 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     let summary = computed(move || steps.with(|steps| TraceSummary::from_steps(steps)));
     let tone = computed(move || summary.get().tone());
     let tint = move || match tone.get() {
-        TraceTone::Running => color::ACCENT_INK,
-        TraceTone::Failed => color::DANGER,
-        TraceTone::Interrupted => color::CAUTION,
-        TraceTone::Settled => color::MUTED,
+        TraceTone::Running => color::accent_ink(),
+        TraceTone::Failed => color::danger(),
+        TraceTone::Interrupted => color::caution(),
+        TraceTone::Settled => color::muted(),
     };
     let slop = (size::TOUCH - 28.0) / 2.0;
     view()
@@ -107,16 +107,16 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 .hit_slop(EdgeInsets::all(px(slop)))
                 .transition_colors()
                 .duration(motion::INSTANT)
-                .hover(|s| s.bg(color::SUNKEN))
+                .hover(|s| s.bg(color::sunken()))
                 .active(|s| s.opacity(0.75))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
                 .child(dynamic(move || match tone.get() {
-                    TraceTone::Running => spinner(13.0, color::ACCENT_INK).into_element(),
-                    TraceTone::Failed => icon(Icon::Alert, 13.0, color::DANGER).into_element(),
+                    TraceTone::Running => spinner(13.0, color::accent_ink()).into_element(),
+                    TraceTone::Failed => icon(Icon::Alert, 13.0, color::danger()).into_element(),
                     TraceTone::Interrupted => {
-                        icon(Icon::Alert, 13.0, color::CAUTION).into_element()
+                        icon(Icon::Alert, 13.0, color::caution()).into_element()
                     }
-                    TraceTone::Settled => icon(Icon::Check, 13.0, color::MUTED).into_element(),
+                    TraceTone::Settled => icon(Icon::Check, 13.0, color::muted()).into_element(),
                 }))
                 .child(
                     text(move || summary_label(summary.get()))
@@ -236,19 +236,19 @@ fn step_node(step: RunStep) -> AnyElement {
         RunStep::Reply { chars } => reply_node(chars).into_element(),
         RunStep::MoreStepsOmitted => text(copy("Further steps omitted", "更多步骤已省略"))
             .typo(Type::Caption)
-            .text_color(color::MUTED)
+            .text_color(color::muted())
             .into_element(),
     }
 }
 
 fn round_node(number: usize, outcome: RoundOutcome) -> View {
     let (label, tint) = match outcome {
-        RoundOutcome::Running => (copy("Running…", "进行中…"), color::ACCENT_INK),
-        RoundOutcome::ToolUse => (copy("Tool call", "调用工具"), color::MUTED),
-        RoundOutcome::Stop => (copy("Completed", "完成"), color::POSITIVE),
-        RoundOutcome::Length => (copy("Output limit", "达到输出上限"), color::CAUTION),
-        RoundOutcome::Error => (copy("Failed", "请求失败"), color::DANGER),
-        RoundOutcome::Aborted => (copy("Stopped", "已中断"), color::CAUTION),
+        RoundOutcome::Running => (copy("Running…", "进行中…"), color::accent_ink()),
+        RoundOutcome::ToolUse => (copy("Tool call", "调用工具"), color::muted()),
+        RoundOutcome::Stop => (copy("Completed", "完成"), color::positive()),
+        RoundOutcome::Length => (copy("Output limit", "达到输出上限"), color::caution()),
+        RoundOutcome::Error => (copy("Failed", "请求失败"), color::danger()),
+        RoundOutcome::Aborted => (copy("Stopped", "已中断"), color::caution()),
     };
     let heading = if s().lang == Lang::Zh {
         format!("第 {number} 轮模型")
@@ -268,7 +268,7 @@ fn round_node(number: usize, outcome: RoundOutcome) -> View {
                     text(heading)
                         .typo(Type::Caption)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 )
                 .child(text(label).typo(Type::Caption).text_color(tint)),
         )
@@ -286,24 +286,24 @@ fn rail(tint: AdaptiveColor, body: View) -> View {
 
 fn thinking_node(preview: String) -> View {
     rail(
-        color::LINE_STRONG,
+        color::line_strong(),
         view()
             .gap_1()
             .child(
                 text(copy("Model thinking", "模型思考"))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
             )
-            .child(text(preview).typo(Type::Subhead).text_color(color::BODY)),
+            .child(text(preview).typo(Type::Subhead).text_color(color::body())),
     )
 }
 
 fn tool_node(name: String, call_id: String, phase: ToolPhase, error: Option<String>) -> View {
     let (glyph, tint) = match phase {
-        ToolPhase::Running => (Icon::Refresh, color::ACCENT_INK),
-        ToolPhase::Completed => (Icon::Check, color::POSITIVE),
-        ToolPhase::Failed => (Icon::Alert, color::DANGER),
-        ToolPhase::Interrupted | ToolPhase::NoResult => (Icon::Alert, color::CAUTION),
+        ToolPhase::Running => (Icon::Refresh, color::accent_ink()),
+        ToolPhase::Completed => (Icon::Check, color::positive()),
+        ToolPhase::Failed => (Icon::Alert, color::danger()),
+        ToolPhase::Interrupted | ToolPhase::NoResult => (Icon::Alert, color::caution()),
     };
     let action = assistant::tool_label(&name);
     let outcome = tool_outcome(phase, error.as_deref());
@@ -318,14 +318,14 @@ fn tool_node(name: String, call_id: String, phase: ToolPhase, error: Option<Stri
                     .items_center()
                     .gap_2()
                     .child(icon(glyph, 14.0, tint))
-                    .child(text(action).typo(Type::Subhead).text_color(color::INK))
-                    .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
+                    .child(text(action).typo(Type::Subhead).text_color(color::ink()))
+                    .child(text(name).typo(Type::Caption).text_color(color::muted())),
             )
             .child(text(outcome).typo(Type::Caption).text_color(tint))
             .child((!call_id.is_empty()).then(|| {
                 text(format!("{} {call_id}", copy("Call ID", "调用 ID")))
                     .typo(Type::Caption)
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
             })),
     )
 }
@@ -337,13 +337,13 @@ fn reply_node(chars: usize) -> View {
         format!("Reply · {chars} chars")
     };
     rail(
-        color::POSITIVE,
+        color::positive(),
         view()
             .flex_row()
             .items_center()
             .gap_2()
-            .child(icon(Icon::Check, 14.0, color::POSITIVE))
-            .child(text(label).typo(Type::Caption).text_color(color::MUTED)),
+            .child(icon(Icon::Check, 14.0, color::positive()))
+            .child(text(label).typo(Type::Caption).text_color(color::muted())),
     )
 }
 

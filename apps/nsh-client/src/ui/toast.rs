@@ -244,7 +244,7 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
         .child(
             text(initial.text)
                 .typo(Type::Callout)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .pointer_events(PointerEvents::None)
                 .min_w(px(0.0))
                 .flex_shrink(1.0),
@@ -272,14 +272,14 @@ fn action_button(id: u64, label: SharedString) -> impl IntoElement {
         .min_h(px(40.0))
         .justify_center()
         .rounded_full()
-        .bg(color::ACCENT_SOFT)
+        .bg(color::accent_soft())
         .hit_slop(EdgeInsets::all(px(4.0)))
         .active(|s| s.opacity(0.6))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ACCENT_INK))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::accent_ink()))
         .child(
             text(label)
                 .typo(Type::Headline)
-                .text_color(color::ACCENT_INK),
+                .text_color(color::accent_ink()),
         )
 }
 

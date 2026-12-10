@@ -52,9 +52,9 @@ fn search_summary() -> String {
 }
 fn search_tint() -> AdaptiveColor {
     if assistant::search_configured() {
-        color::POSITIVE
+        color::positive()
     } else {
-        color::MUTED
+        color::muted()
     }
 }
 
@@ -90,7 +90,7 @@ pub(super) fn secure_field<L: Into<SharedString> + 'static>(
                     .auto_capitalize(AutoCapitalize::None)
                     .auto_correct(false)
                     .placeholder(placeholder)
-                    .style_when(invalid, |style| style.border_color(color::DANGER))
+                    .style_when(invalid, |style| style.border_color(color::danger()))
                     .flex_1()
                     .min_w(px(0.0)),
             )
@@ -154,6 +154,6 @@ fn search_form(open: Signal<bool>) -> impl IntoElement {
                     .on_press(move || { key.set(String::new()); show.set(false); }).self_start()
             }))
             .child(text(|| copy("Search terms go to Brave; the assistant is instructed to exclude private records. Opening links needs no key.", "搜索时关键词会发送至 Brave，助手被要求排除私人记录。打开网页链接无需密钥。"))
-                .typo(Type::Subhead).text_color(color::MUTED)),
+                .typo(Type::Subhead).text_color(color::muted())),
         Btn::primary().label(|| copy("Save", "保存").into()).disabled(move || !dirty()).on_press(save))
 }

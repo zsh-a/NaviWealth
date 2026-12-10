@@ -86,7 +86,11 @@ impl Variant {
                 .gradient_to(|| super::theme::active().action)
                 .lift(&shadow::ACTION),
             Variant::Secondary => glass_control_face(element),
-            Variant::Tonal => element,
+            // A hairline keeps the tonal fill legible on light canvases,
+            // matching the SDK's tonal action.
+            Variant::Tonal => element
+                .border(px(0.5))
+                .border_color(|| super::theme::active().line),
             Variant::Glass => element.backdrop_blur(px(18.0)),
             Variant::Dock => dock_face(element),
             _ => element,
@@ -291,17 +295,17 @@ impl Btn {
             .hover(move |s| s.bg(variant.pressed_fill()))
             .focus_visible(|s| {
                 s.outline(px(2.0))
-                    .outline_color(color::INK)
+                    .outline_color(color::ink())
                     .outline_offset(px(2.0))
             });
         element = variant.surface(element);
         if variant == Variant::Primary {
-            let quiet = move |dim: bool, on: AdaptiveColor| if dim { color::SUNKEN } else { on };
+            let quiet = move |dim: bool, on: AdaptiveColor| if dim { color::sunken() } else { on };
             let (bg, from, to) = (dim.clone(), dim.clone(), dim.clone());
             element = element
-                .bg(move || quiet(bg(), color::ACTION))
-                .gradient_from(move || quiet(from(), color::ACTION_SHEEN))
-                .gradient_to(move || quiet(to(), color::ACTION))
+                .bg(move || quiet(bg(), color::action()))
+                .gradient_from(move || quiet(from(), color::action_sheen()))
+                .gradient_to(move || quiet(to(), color::action()))
                 .disabled_style(|s| s.shadow_none());
         }
         if size == Size::Small {
@@ -390,7 +394,7 @@ impl IconBtn {
             let is_disabled = is_disabled.clone();
             move || {
                 if variant == Variant::Primary && is_disabled() {
-                    color::FAINT
+                    color::faint()
                 } else {
                     ink
                 }
@@ -420,7 +424,7 @@ impl IconBtn {
             .duration(motion::INSTANT)
             .hover(move |s| s.bg(variant.pressed_fill()))
             .active(move |s| variant.pressed_surface(s))
-            .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+            .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
             .child(icon(
                 glyph,
                 if side > 48.0 { 24.0 } else { 22.0 },

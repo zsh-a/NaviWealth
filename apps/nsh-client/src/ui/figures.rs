@@ -89,9 +89,9 @@ pub fn stat(
                 .number_of_lines(1)
                 .text_color(move || {
                     if value().is_some() {
-                        color::INK
+                        color::ink()
                     } else {
-                        color::MUTED
+                        color::muted()
                     }
                 }),
         )
@@ -100,7 +100,7 @@ pub fn stat(
                 .typo(Type::Display)
                 .tabular_nums()
                 .number_of_lines(1)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
         .child(
             text(move || match value() {
@@ -108,7 +108,7 @@ pub fn stat(
                 None => String::new(),
             })
             .typo(Type::Callout)
-            .text_color(color::MUTED)
+            .text_color(color::muted())
             .number_of_lines(1)
             .ml(px(4.0)),
         )
@@ -133,7 +133,7 @@ pub fn macro_ribbon(
                 .gap(px(2.0))
                 .rounded_full()
                 .overflow_hidden()
-                .bg(color::TRACK)
+                .bg(color::track())
                 .accessibility_elements_hidden(true)
                 .children((0..3).map(move |part| {
                     let share = move || {
@@ -171,7 +171,7 @@ pub fn macro_ribbon(
                                 .child(
                                     text(labels[part])
                                         .typo(Type::Caption)
-                                        .text_color(color::MUTED)
+                                        .text_color(color::muted())
                                         .number_of_lines(1),
                                 ),
                         )
@@ -192,7 +192,7 @@ pub fn macro_ribbon(
                                     .typo(Type::Subhead)
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .tabular_nums()
-                                    .text_color(color::INK)
+                                    .text_color(color::ink())
                                     .number_of_lines(1),
                                 )
                                 .child(
@@ -205,7 +205,7 @@ pub fn macro_ribbon(
                                     })
                                     .typo(Type::Caption)
                                     .tabular_nums()
-                                    .text_color(color::MUTED)
+                                    .text_color(color::muted())
                                     .number_of_lines(1),
                                 ),
                         )

@@ -26,7 +26,7 @@ pub fn checkbox_row(
         .items_center()
         .gap_3()
         .min_h(px(size::TOUCH))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
         .indicator_style(|s| {
             s.size(px(24.0))
                 .items_center()
@@ -70,7 +70,7 @@ pub fn bound_switch(
     switch_control(checked, change).child(
         text(label)
             .typo(Type::Body)
-            .text_color(color::INK)
+            .text_color(color::ink())
             .flex_1()
             .min_w(px(0.0)),
     )
@@ -105,7 +105,7 @@ fn switch_control(
         .justify_between()
         .gap_3()
         .min_h(px(size::TOUCH))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::INK))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
         .track_style(|s| {
             s.w(px(50.0))
                 .h(px(30.0))

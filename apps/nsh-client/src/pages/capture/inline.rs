@@ -46,7 +46,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 }
                 return if failed {
                     text(copy("The earlier attempt did not finish. Your input is kept; send it again to continue.", "上次识别未完成，输入已保留。重新发送即可继续。"))
-                        .typo(Type::Subhead).text_color(color::MUTED).into_element()
+                        .typo(Type::Subhead).text_color(color::muted()).into_element()
                 } else { view().into_element() };
             }
             let Some(outcome) = outcome.get() else {
@@ -60,9 +60,9 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 RecordStatus::Undone => copy("Save undone", "已撤销保存").into(),
             };
             let (glyph, tint) = match outcome.status {
-                RecordStatus::Saved => (Icon::Check, color::POSITIVE),
-                RecordStatus::Discarded => (Icon::Trash, color::MUTED),
-                RecordStatus::Undone => (Icon::Refresh, color::MUTED),
+                RecordStatus::Saved => (Icon::Check, color::positive()),
+                RecordStatus::Discarded => (Icon::Trash, color::muted()),
+                RecordStatus::Undone => (Icon::Refresh, color::muted()),
             };
             crate::ui::surface::card()
                 .rounded(px(radius::WELL))
@@ -79,13 +79,13 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                             text(label)
                                 .typo(Type::Subhead)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         ),
                 )
                 .child(
                     text(summary::record_brief(&outcome.records))
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 )
                 .child(when(
                     move || discarded && id.with(|id| assistant::can_restore_capture(id)),
@@ -135,7 +135,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
             move || {
                 text(move || error.get().unwrap_or_default())
                     .typo(Type::Subhead)
-                    .text_color(color::DANGER)
+                    .text_color(color::danger())
             },
         ))
 }
@@ -171,7 +171,7 @@ fn editor(
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(view().size(px(8.0)).rounded_full().bg(color::CAUTION))
+                        .child(view().size(px(8.0)).rounded_full().bg(color::caution()))
                         .child(
                             text(move || {
                                 let count = draft.with(|d| d.records.len());
@@ -185,13 +185,13 @@ fn editor(
                             })
                             .typo(Type::Subhead)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                         ),
                 )
                 .child(
                     text(|| copy("Review before saving", "确认后才会写入"))
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 ),
         )
         .child(hairline(0.0))

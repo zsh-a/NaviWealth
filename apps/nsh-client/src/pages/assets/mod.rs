@@ -28,7 +28,7 @@ pub(super) fn amount_in(
         .min_w(px(0.0))
         .flex_shrink(1.0_f32)
         .tabular_nums()
-        .text_color(color::INK)
+        .text_color(color::ink())
 }
 
 /// A task-only native route from an extension detail. The existing guarded
@@ -85,7 +85,7 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
         .child(
             text(s().long_date(Day(t.at.date())))
                 .typo(Type::Body)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
         .children(t.own_postings().map(|p| {
             view()
@@ -93,7 +93,7 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
                 .child(
                     text(p.account.name().to_owned())
                         .typo(Type::Headline)
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 )
                 .child(amount_in(
                     assets::displayed(&p.account, p.amount),
@@ -104,7 +104,7 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
         .child(
             text(|| s().balance_readonly)
                 .typo(Type::Body)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         )
         .child(crate::pages::detail_kit::delete_action(
             || s().revoke_balance.into(),

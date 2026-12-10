@@ -677,7 +677,7 @@ export function ActionPair(props: { primary: ActionProps; secondary?: ActionProp
       <If when={props.secondary != null}>
         <View style={{ flex: 1 }}>
           <ActionButton
-            variant="ghost"
+            variant="tonal"
             icon={props.secondary?.icon}
             label={props.secondary?.label ?? ""}
             action={props.secondary?.action ?? ""}

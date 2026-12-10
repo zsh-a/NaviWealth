@@ -39,7 +39,7 @@ fn summary(draft: Draft) -> impl IntoElement {
             .pt_2()
             .pb_5()
             .border_b(px(0.5))
-            .border_color(color::LINE)
+            .border_color(color::line())
             .gap_4()
             .child(
                 view()
@@ -47,7 +47,7 @@ fn summary(draft: Draft) -> impl IntoElement {
                     .child(
                         text(|| s().total)
                             .typo(Type::Label)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     )
                     .child({
                         let shown = counted(move || sum.get().kcal);
@@ -72,7 +72,7 @@ fn summary(draft: Draft) -> impl IntoElement {
                     })
                     .typo(Type::Caption)
                     .tabular_nums()
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
                 },
             )),
     )
@@ -116,7 +116,7 @@ fn food_row(draft: Draft, food: ReadSignal<Food>, index: ReadSignal<usize>) -> i
                         .child(
                             text(move || food.with(|f| f.name.clone()))
                                 .typo(Type::Headline)
-                                .text_color(color::INK)
+                                .text_color(color::ink())
                                 .number_of_lines(2),
                         )
                         .child(
@@ -141,7 +141,7 @@ fn food_row(draft: Draft, food: ReadSignal<Food>, index: ReadSignal<usize>) -> i
                                     })
                                     .typo(Type::Subhead)
                                     .tabular_nums()
-                                    .text_color(color::MUTED),
+                                    .text_color(color::muted()),
                                 )
                                 .child(dynamic(move || {
                                     let (source, check) =
@@ -157,15 +157,15 @@ fn food_row(draft: Draft, food: ReadSignal<Food>, index: ReadSignal<usize>) -> i
                             text(move || food.with(|f| format::kcal(f.amount().kcal)))
                                 .typo(Type::Headline)
                                 .tabular_nums()
-                                .text_color(color::INK),
+                                .text_color(color::ink()),
                         )
                         .child(
                             text(|| s().kcal)
                                 .typo(Type::Caption)
-                                .text_color(color::MUTED),
+                                .text_color(color::muted()),
                         ),
                 )
-                .child(icon(Icon::ChevronRight, 16.0, color::FAINT)),
+                .child(icon(Icon::ChevronRight, 16.0, color::faint())),
         )
 }
 

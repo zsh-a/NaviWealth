@@ -180,7 +180,7 @@ fn manual_rate_form(
                             .px_4()
                             .min_h(px(50.0))
                             .rounded(px(radius::FIELD))
-                            .bg(color::SUNKEN)
+                            .bg(color::sunken())
                             .gap_2()
                             .child(
                                 text(move || {
@@ -191,10 +191,10 @@ fn manual_rate_form(
                                 })
                                     .typo(Type::Body)
                                     .tabular_nums()
-                                    .text_color(color::INK)
+                                    .text_color(color::ink())
                                     .flex_1(),
                             )
-                            .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                            .child(icon(Icon::ChevronRight, 15.0, color::faint())),
                     ))
                     .child(
                         text(|| {
@@ -204,7 +204,7 @@ fn manual_rate_form(
                             )
                         })
                         .typo(Type::Caption)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                     )
                     .child(field::note(
                         move || error.get().map(SharedString::from),

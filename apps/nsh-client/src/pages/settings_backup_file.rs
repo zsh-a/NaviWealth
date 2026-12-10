@@ -89,7 +89,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
     card()
         .p(px(space::CARD))
         .gap_3()
-        .child(text(last_export).typo(Type::Subhead).text_color(color::MUTED))
+        .child(text(last_export).typo(Type::Subhead).text_color(color::muted()))
         .child(switch_row(photos, || s().backup_include_photos().into()))
         .child(
             view()
@@ -116,7 +116,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
         )
         .child(when(|| !backup::has_passphrase(), || {
             text(|| copy("Export requires an encryption passphrase. You can still restore an existing file with its original passphrase.", "导出需设置加密口令。仍可使用原口令恢复已有文件。"))
-                .typo(Type::Subhead).text_color(color::MUTED)
+                .typo(Type::Subhead).text_color(color::muted())
         }))
         .child(when(
             move || message.with(Option::is_some),
@@ -124,12 +124,12 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
                 text(move || message.get().map(|note| note.text).unwrap_or_default())
                     .typo(Type::Subhead)
                     .text_color(move || match message.get() {
-                        Some(note) if note.ok => color::POSITIVE,
-                        _ => color::DANGER,
+                        Some(note) if note.ok => color::positive(),
+                        _ => color::danger(),
                     })
             },
         ))
         .child(when(backup::has_passphrase, || {
-            text(|| s().backup_file_note()).typo(Type::Caption).text_color(color::MUTED)
+            text(|| s().backup_file_note()).typo(Type::Caption).text_color(color::muted())
         }))
 }

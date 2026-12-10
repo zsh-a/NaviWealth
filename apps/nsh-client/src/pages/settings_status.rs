@@ -23,17 +23,17 @@ fn attention(title: &'static str, detail: &'static str, route: Route) -> impl In
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .child(icon(Icon::Alert, 18.0, color::CAUTION)),
+                .child(icon(Icon::Alert, 18.0, color::caution())),
         )
         .child(
             view()
                 .flex_1()
                 .min_w(px(0.0))
                 .gap(px(2.0))
-                .child(text(title).typo(Type::Headline).text_color(color::INK))
-                .child(text(detail).typo(Type::Subhead).text_color(color::MUTED)),
+                .child(text(title).typo(Type::Headline).text_color(color::ink()))
+                .child(text(detail).typo(Type::Subhead).text_color(color::muted())),
         )
-        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
+        .child(icon(Icon::ChevronRight, 15.0, color::faint()))
 }
 
 /// Only unresolved, actionable setup issues earn the prominent status group.
@@ -119,11 +119,11 @@ pub fn status_card() -> impl IntoElement {
                     .flex_row()
                     .items_center()
                     .gap_2()
-                    .child(icon(Icon::Check, 16.0, color::POSITIVE))
+                    .child(icon(Icon::Check, 16.0, color::positive()))
                     .child(
                         text(|| copy("No setup issues", "暂无配置问题"))
                             .typo(Type::Subhead)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     )
                     .into_element();
             }
@@ -140,7 +140,7 @@ pub fn status_card() -> impl IntoElement {
                 view().px(px(compact::INSET)).pt_3().pb_2().child(
                     text(heading)
                         .typo(Type::Headline)
-                        .text_color(color::CAUTION),
+                        .text_color(color::caution()),
                 ),
             );
             for (index, item) in needs.into_iter().enumerate() {

@@ -26,8 +26,8 @@ pub(crate) fn host() -> impl IntoElement {
 fn field(label: &'static str, value: String) -> impl IntoElement {
     view()
         .gap_1()
-        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
-        .child(text(value).typo(Type::Body).text_color(color::INK))
+        .child(text(label).typo(Type::Caption).text_color(color::muted()))
+        .child(text(value).typo(Type::Body).text_color(color::ink()))
 }
 
 fn sheet(review: Review) -> AnyElement {
@@ -40,14 +40,14 @@ fn sheet(review: Review) -> AnyElement {
     let close = move || file_tasks::cancel(ticket);
     let error = signal(None::<String>);
     let body=view().gap_4()
-        .child(text(review.task.label).typo(Type::Title).text_color(color::INK))
+        .child(text(review.task.label).typo(Type::Title).text_color(color::ink()))
         .child(field(copy("Extension","扩展"),format!("{} · {} v{}",review.source.name,review.source.id,review.source.version)))
         .child(field(copy("Allowed file types","允许的文件类型"),review.task.extensions.iter().map(|suffix|format!(".{suffix}")).collect::<Vec<_>>().join(", ")))
         .child(field(copy("Maximum file size","最大文件大小"),format!("{} {}",review.task.max_bytes,copy("bytes","字节"))))
         .child(text(copy(
             "Choose one UTF-8 text file. The extension receives only its file name and text. No storage path or file-system access is given.",
             "请选择一个 UTF-8 文本文件。扩展仅接收文件名和文本内容，不获得存储路径或文件系统访问权限。",
-        )).typo(Type::Body).text_color(color::MUTED));
+        )).typo(Type::Body).text_color(color::muted()));
     let actions = view()
         .gap_2()
         .child(note(move || error.get().map(Into::into), || true))
@@ -76,7 +76,7 @@ fn sheet(review: Review) -> AnyElement {
                 "正在等待你选择的文件…",
             ))
             .typo(Type::Subhead)
-            .text_color(color::MUTED)
+            .text_color(color::muted())
             .into_element(),
             None => view().into_element(),
         }));

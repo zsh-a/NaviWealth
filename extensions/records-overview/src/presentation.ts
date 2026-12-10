@@ -79,10 +79,28 @@ export function sourceName(source: NaviExtension.RecordOrigin): string {
   }
 }
 
+/** A move between two own accounts in one currency: one amount, a direction. */
+export function ownTransfer(postings: NaviExtension.RecordPosting[]) {
+  if (postings.length !== 2 || postings[0].currency !== postings[1].currency) {
+    return null;
+  }
+  const [a, b] = postings.map((posting) => BigInt(posting.minor));
+  if (a + b !== 0n || a === 0n) {
+    return null;
+  }
+  const [from, to] = a < 0n ? postings : [postings[1], postings[0]];
+  const name = (posting: NaviExtension.RecordPosting) => posting.account.split(":").at(-1);
+  return { from: name(from), to: name(to), minor: to.minor, currency: to.currency };
+}
+
 export function recordSubtitle(row: NaviExtension.RecordRow): string {
   const s = row.summary;
   switch (s.type) {
     case "transaction": {
+      const transfer = ownTransfer(s.postings);
+      if (transfer) {
+        return [`${transfer.from} → ${transfer.to}`, sourceName(s.source)].join(" · ");
+      }
       const account = s.postings[0]?.account.split(":").at(-1);
       return [account, sourceName(s.source)].filter(Boolean).join(" · ");
     }

@@ -80,12 +80,12 @@ pub fn picker(
                 s().capture_need_account
             })
             .typo(Type::Body)
-            .text_color(color::MUTED),
+            .text_color(color::muted()),
         )
         .child(accounts.is_empty().then(|| {
             text(s().capture_no_accounts)
                 .typo(Type::Body)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
         }))
         .children(accounts.into_iter().map(move |account| {
             let checked = selected.as_ref() == Some(&account);
@@ -206,10 +206,10 @@ pub fn category_picker(
             .child(
                 text(name)
                     .typo(Type::Headline)
-                    .text_color(color::INK)
+                    .text_color(color::ink())
                     .flex_1(),
             )
-            .child(checked.then(|| icon(Icon::Check, 20.0, color::INK)))
+            .child(checked.then(|| icon(Icon::Check, 20.0, color::ink())))
         }))
         .into_element()
 }

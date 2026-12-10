@@ -33,7 +33,7 @@ pub(super) fn header(
             text(title)
                 .test_id("page-title")
                 .typo(Type::LargeTitle)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .flex_1()
                 .min_w(px(0.0))
                 .role(AccessibilityRole::Header),
@@ -178,7 +178,7 @@ pub(super) fn entry_list_row(
             move || summary.get(),
             move || tint.get(),
         ))
-        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
+        .child(icon(Icon::ChevronRight, 15.0, color::faint()))
 }
 
 /// A disclosure inside a shared settings surface.
@@ -216,9 +216,9 @@ pub(super) fn setting_details_row(
                 .py(px(8.0))
                 .transition_colors()
                 .duration(motion::INSTANT)
-                .hover(|s| s.bg(color::SURFACE_2))
-                .active(|s| s.bg(color::SUNKEN))
-                .focus_visible(|s| s.bg(color::SURFACE_2))
+                .hover(|s| s.bg(color::surface_2()))
+                .active(|s| s.bg(color::sunken()))
+                .focus_visible(|s| s.bg(color::surface_2()))
                 .child(compact::glyph(glyph))
                 .child(compact::title_status(
                     move || label().to_owned(),

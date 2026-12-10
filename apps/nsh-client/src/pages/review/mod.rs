@@ -105,7 +105,7 @@ fn page(draft: Draft) -> NavPage {
         .child(
             view()
                 .flex_1()
-                .bg(color::CANVAS)
+                .bg(color::canvas())
                 .child(
                     scroll()
                         .flex_1()
@@ -147,7 +147,7 @@ fn content(draft: Draft, immersive: impl Fn() -> bool + Copy + 'static) -> impl 
     view()
         .mt(move || px(if immersive() { -photo::OVERLAP } else { 0.0 }))
         .rounded_t(px(radius::SHEET))
-        .bg(color::CANVAS)
+        .bg(color::canvas())
         .px(px(space::GUTTER))
         .pt(move || px(if immersive() { 22.0 } else { 6.0 }))
         .pb(move || px(bottom_clearance()))
@@ -190,11 +190,11 @@ fn chrome(
             let background = view()
                 .absolute()
                 .inset_0()
-                .bg(color::CANVAS)
+                .bg(color::canvas())
                 .pointer_events(PointerEvents::None);
             let heading = text(title)
                 .typo(Type::Headline)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .number_of_lines(1)
                 .text_center()
                 .role(AccessibilityRole::Header)
@@ -202,7 +202,7 @@ fn chrome(
             let (background, heading) = if over_photo {
                 (
                     background
-                        .bg(color::CANVAS.opacity(0.94))
+                        .bg(color::canvas().opacity(0.94))
                         .backdrop_blur(px(20.0))
                         .bind_opacity(&frost),
                     heading.bind_opacity(&frost),

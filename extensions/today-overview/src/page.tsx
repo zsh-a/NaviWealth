@@ -464,7 +464,7 @@ export function Page(props: NativePageProps) {
   );
   return props.scope.type === "tab" ? (
     <Screen
-      title="今日"
+      title="今天"
       notices="today"
       actions={
         <IconAction

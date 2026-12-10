@@ -33,7 +33,8 @@ export function recordValue(row: NaviExtension.RecordRow): string {
     case "transaction":
       return s.postings.map((p) => formatNativeAmount(p.minor, p.currency)).join(" · ");
     case "meal":
-      return `${s.kcal.toFixed(1)} kcal`;
+      // Energy is an estimate: whole kilocalories, grouped like money.
+      return `${Math.round(s.kcal).toLocaleString("en-US")} kcal`;
     case "weight":
       return `${s.kg.toFixed(1)} kg`;
     // biome-ignore lint/suspicious/noFallthroughSwitchClause: the typed event value is exhaustive.

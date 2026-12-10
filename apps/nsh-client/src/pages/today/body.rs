@@ -38,7 +38,7 @@ pub fn body_overview(
         .child(
             text(|| s().body_metrics)
                 .typo(Type::Title)
-                .text_color(color::INK)
+                .text_color(color::ink())
                 .flex_1()
                 .role(AccessibilityRole::Header),
         );
@@ -123,20 +123,20 @@ pub fn body_overview(
                         text(s().kg(d.weight.kg))
                             .typo(Type::Display)
                             .tabular_nums()
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                     )
-                    .child(text("kg").typo(Type::Headline).text_color(color::MUTED)),
+                    .child(text("kg").typo(Type::Headline).text_color(color::muted())),
             )
             .child(
                 text(change.map_or_else(|| source.to_owned(), |c| format!("{source} · {c}")))
                     .typo(Type::Subhead)
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
             )
             .child(detail_kit::facts(copy("Details", "详情"), facts))
             .child(d.metrics.is_none().then(|| {
                 text(|| s().body_missing)
                     .typo(Type::Subhead)
-                    .text_color(color::MUTED)
+                    .text_color(color::muted())
             }))
             .child(d.measurement.is_some().then(|| {
                 nsh_base::collapsible()
@@ -156,7 +156,7 @@ pub fn body_overview(
             || {
                 text(|| s().error_transaction_delete)
                     .typo(Type::Caption)
-                    .text_color(color::DANGER)
+                    .text_color(color::danger())
             },
         ))
         .child(detail_kit::delete_action(
@@ -296,13 +296,13 @@ fn detail(
         .gap_1()
         .pb_3()
         .border_b(px(HAIRLINE))
-        .border_color(color::LINE)
-        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
+        .border_color(color::line())
+        .child(text(label).typo(Type::Caption).text_color(color::muted()))
         .child(
             text(move || value().unwrap_or_else(|| "—".into()))
                 .typo(Type::Headline)
                 .tabular_nums()
-                .text_color(color::INK),
+                .text_color(color::ink()),
         )
 }
 

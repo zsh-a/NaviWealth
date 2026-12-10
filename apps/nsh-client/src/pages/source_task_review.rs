@@ -26,8 +26,8 @@ pub(crate) fn host() -> impl IntoElement {
 fn field(label: &'static str, value: String) -> impl IntoElement {
     view()
         .gap_1()
-        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
-        .child(text(value).typo(Type::Body).text_color(color::INK))
+        .child(text(label).typo(Type::Caption).text_color(color::muted()))
+        .child(text(value).typo(Type::Body).text_color(color::ink()))
 }
 fn sheet(review: Review) -> AnyElement {
     let ticket = review.ticket;
@@ -40,7 +40,7 @@ fn sheet(review: Review) -> AnyElement {
     let close = move || source_tasks::cancel(ticket);
     let error = signal(None::<String>);
     let body=view().gap_4()
-        .child(text(review.task).typo(Type::Title).text_color(color::INK))
+        .child(text(review.task).typo(Type::Title).text_color(color::ink()))
         .child(field(copy("Extension","扩展"),format!("{} · {} v{}",review.source.name,review.source.id,review.source.version)))
         .child(field(copy("Search provider","搜索服务"),"Brave Search".into()))
         .child(field(copy("Destination URL","发送目标地址"),crate::data::assistant::PUBLIC_SEARCH_DESTINATION.into()))
@@ -48,7 +48,7 @@ fn sheet(review: Review) -> AnyElement {
         .child(text(copy(
             "Only this query will be sent in one public search request after you choose Search. The extension receives checked public search results, never your search key.",
             "只有点击搜索后，系统才会发送此次查询并执行一次公共搜索。扩展仅接收经过校验的搜索结果，不会获得你的搜索密钥。",
-        )).typo(Type::Body).text_color(color::MUTED));
+        )).typo(Type::Body).text_color(color::muted()));
     let actions = view()
         .gap_2()
         .child(note(move || error.get().map(Into::into), || true))
@@ -77,7 +77,7 @@ fn sheet(review: Review) -> AnyElement {
                 .child(
                     text(copy("Searching…", "正在搜索…"))
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 )
                 .child(
                     Btn::secondary()
@@ -88,7 +88,7 @@ fn sheet(review: Review) -> AnyElement {
                 .into_element(),
             Some(Phase::Stopping) => text(copy("Stopping…", "正在停止…"))
                 .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .into_element(),
             None => view().into_element(),
         }));

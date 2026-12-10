@@ -2,6 +2,7 @@ import { signedNativeAmount } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import { AssetActions, Caption, InteractiveTrend, Stack } from "naviwealth-sdk/assets/ui";
 import { shiftDay } from "naviwealth-sdk/dates";
+import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, DesignText, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
@@ -118,7 +119,7 @@ export function Comparison(props: PeriodComparison) {
           variant="subhead"
           tone={tone()}
           accessibilityLabel={`较 ${props.from}：${signedNativeAmount(props.value, props.currency)}`}
-        >{`较 ${props.from}：${displayAmount(props.value, props.currency, true)}`}</DesignText>
+        >{`较 ${civilDate(props.from)}：${displayAmount(props.value, props.currency, true)}`}</DesignText>
         {percent() && (
           <DesignText variant="caption" tone={tone()}>
             {percent()}

@@ -74,7 +74,7 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
                         ))
                         .typo(Type::Subhead)
                         .tabular_nums()
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .number_of_lines(2)
                         .into_element()
                     },
@@ -85,7 +85,7 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
                         text(move || bmi_text().unwrap_or_default())
                             .typo(Type::Subhead)
                             .tabular_nums()
-                            .text_color(color::MUTED)
+                            .text_color(color::muted())
                             .into_element()
                     },
                 ))
@@ -152,13 +152,13 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
                 .child(
                     text(|| s().weight)
                         .typo(Type::Title)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .role(AccessibilityRole::Header),
                 )
                 .child(
                     text(move || s().long_date(day))
                         .typo(Type::Subhead)
-                        .text_color(color::MUTED),
+                        .text_color(color::muted()),
                 ),
         )
         .child((!nested).then(|| sheet_close(|| s().back.into(), move || leave(false))));
@@ -174,7 +174,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
                     || s().weight,
                     Some(kg_focus),
                 )
-                .style_when(error, |s| s.border_color(color::DANGER)),
+                .style_when(error, |s| s.border_color(color::danger())),
             )
             .child(note(
                 move || {

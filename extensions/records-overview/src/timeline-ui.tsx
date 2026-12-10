@@ -1,5 +1,5 @@
 import { RecordPhoto } from "naviwealth/native";
-import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
+import { displayAmount } from "naviwealth-sdk/assets/money";
 import { kindNames, recordValue } from "naviwealth-sdk/format";
 import type { InfiniteQueryResource, PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
@@ -13,7 +13,7 @@ import {
 } from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
 import { Button } from "nsh/base";
-import { dateLabel, draftStatus, recordSubtitle } from "./presentation";
+import { dateLabel, draftStatus, ownTransfer, recordSubtitle } from "./presentation";
 import { ID } from "./queries";
 
 function DraftRow(props: {
@@ -115,6 +115,13 @@ export function Drafts(props: {
   );
 }
 
+/** Daily energy is an estimate: whole kilocalories, grouped like money. */
+function groupedKcal(kcal: number) {
+  return Math.round(kcal)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
 export function DateBand(props: {
   day: NaviExtension.RecordDay;
   filtered: boolean;
@@ -123,8 +130,8 @@ export function DateBand(props: {
   const label = () => dateLabel(props.day.day, props.current);
   const totals = () =>
     [
-      ...props.day.spending.map((item) => `净支出 ${amount(item.minor, item.currency)}`),
-      props.day.kcal !== null ? `饮食 ${props.day.kcal.toFixed(1)} kcal` : null,
+      ...props.day.spending.map((item) => `净支出 ${displayAmount(item.minor, item.currency)}`),
+      props.day.kcal !== null ? `饮食 ${groupedKcal(props.day.kcal)} kcal` : null,
       props.day.weight_kg !== null ? `体重 ${props.day.weight_kg} kg` : null,
       props.day.garmin ? "有 Garmin 记录" : null,
     ].filter((value): value is string => value !== null);
@@ -200,10 +207,16 @@ export function TimelineRow(props: {
   const p = palette();
   const large = () => fontScale() > 1.2;
   const timeWidth = () => Math.min(88, 44 * Math.max(1, fontScale()));
-  const values = () =>
-    props.row.summary.type === "transaction"
-      ? props.row.summary.postings.map((posting) => displayAmount(posting.minor, posting.currency))
-      : [recordValue(props.row)];
+  const values = () => {
+    const s = props.row.summary;
+    if (s.type !== "transaction") {
+      return [recordValue(props.row)];
+    }
+    const transfer = ownTransfer(s.postings);
+    return transfer
+      ? [displayAmount(transfer.minor, transfer.currency)]
+      : s.postings.map((posting) => displayAmount(posting.minor, posting.currency));
+  };
   return (
     <View style={{ flexDirection: "row", gap: 8, alignItems: "stretch" }}>
       <View style={{ width: timeWidth(), paddingTop: 13, flexShrink: 0 }}>

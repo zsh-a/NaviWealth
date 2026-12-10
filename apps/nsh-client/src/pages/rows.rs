@@ -49,7 +49,7 @@ pub fn glyph(icon: Icon, width: f32, height: f32) -> View {
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .child(crate::ui::icon(icon, 20.0, color::MUTED))
+        .child(crate::ui::icon(icon, 20.0, color::muted()))
 }
 
 /// V5 timeline marker: the record's time, then a dot on the day's line.
@@ -67,7 +67,7 @@ pub fn time_marker(time: String) -> View {
             text(time.replace(' ', "\n"))
                 .typo(Type::Caption)
                 .tabular_nums()
-                .text_color(color::MUTED)
+                .text_color(color::muted())
                 .w(px(48.0))
                 .mt(px(3.0)),
         )
@@ -81,7 +81,7 @@ pub fn time_marker(time: String) -> View {
                         .top_0()
                         .bottom_0()
                         .w(px(1.0))
-                        .bg(color::LINE),
+                        .bg(color::line()),
                 )
                 .child(
                     view()
@@ -89,7 +89,7 @@ pub fn time_marker(time: String) -> View {
                         .w(px(7.0))
                         .h(px(7.0))
                         .rounded_full()
-                        .bg(color::INK),
+                        .bg(color::ink()),
                 ),
         )
 }
@@ -127,14 +127,14 @@ pub fn meal_row(meal: Meal, _leading: f32) -> impl IntoElement {
                 .child(
                     text(meal_title(&meal))
                         .typo(Type::Headline)
-                        .text_color(color::INK)
+                        .text_color(color::ink())
                         .number_of_lines(1),
                 )
                 .child(
                     text(slot_name(s(), meal.slot).to_owned())
                         .typo(Type::Subhead)
                         .tabular_nums()
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                         .number_of_lines(1),
                 )
                 .child(when(
@@ -175,7 +175,7 @@ pub fn weight_row(entry: Weight, open: impl Fn() + 'static) -> impl IntoElement 
                     text(format!("{kg} kg"))
                         .typo(Type::Headline)
                         .tabular_nums()
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 )
                 .child(
                     text(format!(
@@ -186,10 +186,10 @@ pub fn weight_row(entry: Weight, open: impl Fn() + 'static) -> impl IntoElement 
                     ))
                     .typo(Type::Subhead)
                     .tabular_nums()
-                    .text_color(color::MUTED),
+                    .text_color(color::muted()),
                 ),
         )
-        .child(has_composition.then(|| icon(Icon::ChevronRight, 15.0, color::FAINT)))
+        .child(has_composition.then(|| icon(Icon::ChevronRight, 15.0, color::faint())))
 }
 
 /// Compact summary of one day's wearable measurements; pressing opens its full sheet.
@@ -258,16 +258,16 @@ pub fn wearable_row(summary: WearableDay, open: impl Fn() + 'static) -> impl Int
                         .typo(Type::Callout)
                         .font_weight(FontWeight::MEDIUM)
                         .tabular_nums()
-                        .text_color(color::INK),
+                        .text_color(color::ink()),
                 )
                 .child((!line2.is_empty()).then(|| {
                     text(line2)
                         .typo(Type::Subhead)
                         .tabular_nums()
-                        .text_color(color::MUTED)
+                        .text_color(color::muted())
                 })),
         )
-        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
+        .child(icon(Icon::ChevronRight, 15.0, color::faint()))
 }
 
 fn figure(value: String, unit: &'static str) -> impl IntoElement {
@@ -279,9 +279,9 @@ fn figure(value: String, unit: &'static str) -> impl IntoElement {
             text(value)
                 .typo(Type::Headline)
                 .tabular_nums()
-                .text_color(color::INK),
+                .text_color(color::ink()),
         )
-        .child(text(unit).typo(Type::Caption).text_color(color::MUTED))
+        .child(text(unit).typo(Type::Caption).text_color(color::muted()))
 }
 
 /// The meal's photo; its well shows while the photo loads.
@@ -291,7 +291,7 @@ fn thumbnail(photo: String) -> impl IntoElement {
         .size(px(THUMB))
         .rounded(px(radius::THUMB))
         .overflow_hidden()
-        .bg(color::PHOTO_WELL)
+        .bg(color::photo_well())
         .child(when(
             move || source.with(Option::is_some),
             move || {

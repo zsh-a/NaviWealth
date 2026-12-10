@@ -47,15 +47,15 @@ pub(super) fn choice(
                         .gap_1()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(text(label).typo(Type::Caption).text_color(color::MUTED))
+                        .child(text(label).typo(Type::Caption).text_color(color::muted()))
                         .child(
                             text(value)
                                 .typo(Type::Body)
-                                .text_color(color::INK)
+                                .text_color(color::ink())
                                 .number_of_lines(1),
                         ),
                 )
-                .child(icon(Icon::ChevronDown, 16.0, color::MUTED)),
+                .child(icon(Icon::ChevronDown, 16.0, color::muted())),
         )
         .child(hairline(0.0))
 }
@@ -124,10 +124,10 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
             .child(
                 text(|| s().account_type)
                     .typo(Type::Body)
-                    .text_color(color::INK)
+                    .text_color(color::ink())
                     .flex_1(),
             )
-            .child(text(value).typo(Type::Body).text_color(color::INK))
+            .child(text(value).typo(Type::Body).text_color(color::ink()))
             .child(crate::ui::surface::disclosure_chevron(expanded)),
         )
         .content(dynamic(move || {
@@ -164,8 +164,13 @@ pub(super) fn category_panel(form: Form, panel: Signal<Panel>) -> View {
                 .min_h(px(48.0))
                 .py_2()
                 .px_2()
-                .child(text(name).typo(Type::Body).text_color(color::INK).flex_1())
-                .child(chosen.then(|| icon(Icon::Check, 18.0, color::INK)))
+                .child(
+                    text(name)
+                        .typo(Type::Body)
+                        .text_color(color::ink())
+                        .flex_1(),
+                )
+                .child(chosen.then(|| icon(Icon::Check, 18.0, color::ink())))
             }),
     )
 }

@@ -67,7 +67,7 @@ pub fn model_page() -> NavPage {
                         } else {
                             copy("Add a model to start personal assistance and Review readings.", "添加模型后即可使用个人助理与回顾解读。")
                         }
-                    }).typo(Type::Subhead).text_color(color::MUTED))
+                    }).typo(Type::Subhead).text_color(color::muted()))
                     .child(has_profiles.then_some(rows))
                     .child(if has_profiles { Btn::secondary() } else { Btn::primary() }
                         .icon(Icon::Plus)
@@ -79,7 +79,7 @@ pub fn model_page() -> NavPage {
             }))
             .child(when(settings::model_switch_blocked, || {
                 text(|| copy("Wait for the current AI task to finish before switching models.", "当前 AI 任务结束后即可切换模型。"))
-                    .typo(Type::Subhead).text_color(color::MUTED)
+                    .typo(Type::Subhead).text_color(color::muted())
             }))
             .child(note(move || error.get().map(Into::into), || true)),
     )
@@ -133,28 +133,28 @@ fn profile_row(
                     .child(
                         text(profile.name)
                             .typo(Type::Headline)
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                     )
-                    .child(text(detail).typo(Type::Subhead).text_color(color::MUTED))
+                    .child(text(detail).typo(Type::Subhead).text_color(color::muted()))
                     .child(selected.then(|| {
                         view()
                             .flex_row()
                             .gap_1()
                             .items_center()
-                            .child(icon(Icon::Check, 14.0, color::POSITIVE))
+                            .child(icon(Icon::Check, 14.0, color::positive()))
                             .child(
                                 text(|| copy("Current default", "当前默认"))
                                     .typo(Type::Caption)
-                                    .text_color(color::POSITIVE),
+                                    .text_color(color::positive()),
                             )
                     }))
                     .child((!ready).then(|| {
                         text(|| copy("Needs setup", "需完善"))
                             .typo(Type::Caption)
-                            .text_color(color::CAUTION)
+                            .text_color(color::caution())
                     })),
             )
-            .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+            .child(icon(Icon::ChevronRight, 15.0, color::faint())),
         )
         .child((!selected).then(|| {
             view()
@@ -190,7 +190,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
             || copy("Edit model", "编辑模型"),
             text(|| copy("This model was removed.", "此模型已移除。"))
                 .typo(Type::Body)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         );
     }
     let account = profile
@@ -353,7 +353,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
             .auto_capitalize(AutoCapitalize::None)
             .auto_correct(false)
             .placeholder(move || provider.get().default_base_url().to_owned())
-            .style_when(url_error, |s| s.border_color(color::DANGER)),
+            .style_when(url_error, |s| s.border_color(color::danger())),
     )
     .child(note(
         move || url_error().then(|| s().error_url.into()),
@@ -366,7 +366,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
             .auto_capitalize(AutoCapitalize::None)
             .auto_correct(false)
             .placeholder(|| s().model_placeholder.to_owned())
-            .style_when(model_error, |s| s.border_color(color::DANGER)),
+            .style_when(model_error, |s| s.border_color(color::danger())),
     )
     .child(note(
         move || model_error().then(|| s().error_model.into()),
@@ -375,7 +375,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
     .child(text(|| crate::i18n::catalog::copy(
         "Photo recording requires image support. Test connection checks the text endpoint, not image capability.",
         "照片记录需要模型支持图片输入。连接测试只校验文字接口，不验证图片能力。"
-    )).typo(Type::Caption).text_color(color::MUTED));
+    )).typo(Type::Caption).text_color(color::muted()));
     let key = view()
         .gap_1()
         .child(secure_field(
@@ -430,12 +430,12 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                     .child(
                         text(entry.title.clone())
                             .typo(Type::Body)
-                            .text_color(color::INK),
+                            .text_color(color::ink()),
                     )
                     .child(
                         text(provider_path(choice))
                             .typo(Type::Caption)
-                            .text_color(color::MUTED),
+                            .text_color(color::muted()),
                     )
             }),
     );
@@ -463,7 +463,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         .child(
             text(|| s().key_note)
                 .typo(Type::Caption)
-                .text_color(color::MUTED),
+                .text_color(color::muted()),
         );
     let footer = task_footer(
         view()
@@ -499,14 +499,14 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                     )
                 })
                 .typo(Type::Subhead)
-                .text_color(color::MUTED)
+                .text_color(color::muted())
             }))
             .child(when(
                 move || save_error.get().is_some(),
                 move || {
                     text(move || save_error.get().unwrap_or_default())
                         .typo(Type::Subhead)
-                        .text_color(color::DANGER)
+                        .text_color(color::danger())
                 },
             ))
             .child(
@@ -618,11 +618,11 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                 },
                 move || {
                     if saved().is_some_and(|p| !p.is_ready()) {
-                        color::CAUTION
+                        color::caution()
                     } else if active() {
-                        color::POSITIVE
+                        color::positive()
                     } else {
-                        color::MUTED
+                        color::muted()
                     }
                 },
             ))
@@ -631,7 +631,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                 || {
                     text(|| copy("Unsaved account changes", "账户修改尚未保存"))
                         .typo(Type::Subhead)
-                        .text_color(color::CAUTION)
+                        .text_color(color::caution())
                 },
             ))
             .child(settings_kit::section(
@@ -655,7 +655,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                                     copy("Off", "未启用").into()
                                 }
                             },
-                            || color::MUTED,
+                            color::muted,
                             signal(false),
                             dynamic(move || {
                                 saved().map(|profile| {
@@ -712,10 +712,10 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
             let state = test.get();
             untracked(|| match state {
                 Test::Passed(line) => {
-                    Some(text(line).typo(Type::Subhead).text_color(color::POSITIVE))
+                    Some(text(line).typo(Type::Subhead).text_color(color::positive()))
                 }
                 Test::Failed(line) => {
-                    Some(text(line).typo(Type::Subhead).text_color(color::DANGER))
+                    Some(text(line).typo(Type::Subhead).text_color(color::danger()))
                 }
                 Test::Idle | Test::Testing => None,
             })
@@ -728,21 +728,21 @@ fn capture_preferences(account: ModelAccount) -> impl IntoElement {
     view().gap_4()
         .child(view().gap_1()
             .child(text(move || account.with(|a| format!("{} · {}", provider_label(a.provider), a.model)))
-                .typo(Type::Headline).text_color(color::INK))
-            .child(text(move || account.with(|a| a.normalized_base_url())).typo(Type::Subhead).text_color(color::MUTED)))
+                .typo(Type::Headline).text_color(color::ink()))
+            .child(text(move || account.with(|a| a.normalized_base_url())).typo(Type::Subhead).text_color(color::muted())))
         .child(text(|| copy(
             "Unsent messages and photos stay on this device. They are sent only when you press Send.",
             "未发送的消息和照片保留在本机，只有点击发送才会发送给模型。",
-        )).typo(Type::Body).text_color(color::BODY))
+        )).typo(Type::Body).text_color(color::body()))
         .child(text(|| copy(
             "Submitted text and photos, account context, records read by tools and approved memories may be sent to this saved model. Generating a Review reading sends the selected period’s summary figures.",
             "已发送的文字、图片、账户上下文、按需读取的记录及已批准的记忆可发送至此已保存的模型；生成回顾解读会发送该期汇总数字。",
-        )).typo(Type::Subhead).text_color(color::MUTED))
+        )).typo(Type::Subhead).text_color(color::muted()))
         .child(view().gap_2()
             .child(crate::ui::toggle::bound_switch(
                 move || options().recent_context,
                 move |on| account.with(|a| settings::save_capture_options(a, |o| o.recent_context = on)),
                 || crate::i18n::capture_options::copy().context.into(),
             ))
-            .child(text(|| crate::i18n::capture_options::copy().context_note).typo(Type::Subhead).text_color(color::MUTED)))
+            .child(text(|| crate::i18n::capture_options::copy().context_note).typo(Type::Subhead).text_color(color::muted())))
 }
