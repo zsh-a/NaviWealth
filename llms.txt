@@ -25,7 +25,7 @@
 - [Extension Development](extensions/README.md): TypeScript/TSX authoring, `naviwealth-sdk`, local preview and packaging guide.
 - [NSH Native Client](apps/nsh-client/README.md): Client layout, commands, desktop previews, NSH 0.9.0 reuse and encrypted backups.
 - [Local Development](docs/development/local-development.md): Rust toolchains, crate checks and WSL2 Android debugging.
-- [Branch Protection & Releases](docs/operations/branch-protection.md): CI checks, Extension Store publishing and APK release policy.
+- [Branch Protection & Releases](docs/operations/branch-protection.md): Unified CI, ./tool/check.sh, ./tool/release.sh, Extension Store publishing and APK release policy.
 
 ## Current Code Roots
 

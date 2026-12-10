@@ -1,109 +1,78 @@
-name: nsh checks
+name: NSH checks
 
+# Reusable validation for the client and the independent Extension Store.
+# The caller owns triggering and concurrency; each CI phase is also runnable locally.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/nsh-client/**'
-      - '!apps/nsh-client/android/**'
-      - 'crates/**'
-      - 'extensions/**'
-      - 'tool/build-extensions.mjs'
-      - 'tool/build-extension-store.mjs'
-      - 'tool/tests/build-extension-store.test.mjs'
-      - 'tool/build-native-extension.mjs'
-      - 'tool/build-extension-test-fixtures.mjs'
-      - 'tool/build-native-test-app.mjs'
-      - 'tool/tests/build-extensions.test.mjs'
-      - 'third_party/market-data-rs/**'
-      - 'third_party/nsh-engine/**'
-      - 'third_party/ppocr-v6-tiny/**'
-      - 'rust-toolchain.toml'
-      - '.cargo/config.toml'
-      - '.github/actions/nsh-build-setup/**'
-      - '.github/workflows/nsh-checks.yml'
-      - '.github/workflows/extension-store.yml'
-  pull_request:
-    paths:
-      - 'apps/nsh-client/**'
-      - '!apps/nsh-client/android/**'
-      - 'crates/**'
-      - 'extensions/**'
-      - 'tool/build-extensions.mjs'
-      - 'tool/build-extension-store.mjs'
-      - 'tool/tests/build-extension-store.test.mjs'
-      - 'tool/build-native-extension.mjs'
-      - 'tool/build-extension-test-fixtures.mjs'
-      - 'tool/build-native-test-app.mjs'
-      - 'tool/tests/build-extensions.test.mjs'
-      - 'third_party/market-data-rs/**'
-      - 'third_party/nsh-engine/**'
-      - 'third_party/ppocr-v6-tiny/**'
-      - 'rust-toolchain.toml'
-      - '.cargo/config.toml'
-      - '.github/actions/nsh-build-setup/**'
-      - '.github/workflows/nsh-checks.yml'
-      - '.github/workflows/extension-store.yml'
-  workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-linux-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
   NSH_VERSION: v0.9.0
 
 jobs:
-  client:
-    name: Rust and mixed TSX flows
+  core:
+    name: Static checks and Rust core
     runs-on: ubuntu-24.04
-    # Full Rust and mixed-flow checks can exceed 45 minutes on a cold runner.
-    timeout-minutes: 90
-    defaults:
-      run:
-        working-directory: apps/nsh-client
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          package-manager-cache: false
-      - name: Check TypeScript formatting
-        run: |
-          npm ci --ignore-scripts --no-audit
-          npm run format:check
+          cache: npm
+          cache-dependency-path: apps/nsh-client/package-lock.json
+      - run: npm ci --prefix apps/nsh-client --ignore-scripts --no-audit
+      - name: TypeScript formatting
+        run: bash tool/check.sh --ci app-format
       - uses: ./.github/actions/nsh-build-setup
         with:
           cache-key: checks-client
-      - name: Check TypeScript extension packages
-        run: |
-          npm ci --ignore-scripts --no-audit
-          npm run check
-        working-directory: extensions
-      - name: Check Rust
-        run: |
-          node ../../tool/build-native-test-app.mjs --check
-          cargo fmt --all -- --check
-          cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked --no-fail-fast
-      - name: Check TSX types and mixed flows
-        run: |
-          nsh check
-          # File arguments keep NSH from running cargo test a second time.
-          for test in tests/*-mixed.test.ts tests/extension-defaults-native.test.ts tests/extension-store-native.test.ts; do
-            if [ "$test" = "tests/scale-mixed.test.ts" ]; then
-              NW_PREVIEW=afu-wl-scale nsh test "$test"
-            else
-              nsh test "$test"
-            fi
-          done
-      - name: Exercise signed Store installation
-        env:
-          # Test-only key matching tests/extension_store.rs; never used for APKs.
-          NW_EXTENSION_STORE_PUBLIC_KEY: '6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw='
-        run: cargo test --locked --test extension_store -- --ignored
+      - name: Rust formatting
+        run: bash tool/check.sh --ci rust-fmt
+      - name: Clippy
+        run: bash tool/check.sh --ci clippy
+      - name: Core Rust tests
+        run: bash tool/check.sh --ci rust-core
+
+  flows:
+    name: Rust ${{ matrix.phase }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [rust-headless, rust-extensions]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/nsh-build-setup
+        with:
+          cache-key: checks-client
+          save-cache: 'false'
+      - name: Run ${{ matrix.phase }}
+        run: bash tool/check.sh --ci "${{ matrix.phase }}"
+
+  mixed:
+    name: Extensions, mixed TSX and signed Store
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: extensions/package-lock.json
+      - run: npm ci --prefix extensions --ignore-scripts --no-audit
+      - uses: ./.github/actions/nsh-build-setup
+        with:
+          cache-key: checks-tsx
+          cache-all-crates: 'true'
+      - name: Extension packages and generated fixtures
+        run: bash tool/check.sh --ci extensions
+      - name: TSX types and mixed flows
+        run: bash tool/check.sh --ci mixed
+      - name: Signed Store installation
+        run: bash tool/check.sh --ci store

@@ -1,6 +1,6 @@
 [toolchain]
-# Default to the latest nightly, matching the NSH client and CI.
+# Pin the same tested nightly for local development and CI cache reuse.
 # Cross-compilation targets live in each app's own rust-toolchain.toml.
-channel = "nightly"
+channel = "nightly-2026-12-10"
 profile = "minimal"
 components = ["clippy", "rustfmt"]

@@ -5,6 +5,12 @@ inputs:
   cache-key:
     description: Rust cache namespace for this build.
     required: true
+  save-cache:
+    description: Allow this job to update the main-branch Rust cache.
+    default: 'true'
+  cache-all-crates:
+    description: Retain dependencies of NSH-generated Cargo workspaces as well.
+    default: 'false'
 
 runs:
   using: composite
@@ -33,7 +39,9 @@ runs:
       with:
         workspaces: apps/nsh-client
         shared-key: ${{ inputs.cache-key }}
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        env-vars: NSH_VERSION ANDROID_NDK_VERSION
+        cache-all-crates: ${{ inputs.cache-all-crates }}
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.save-cache == 'true' }}
     - name: Install pinned NSH CLI
       shell: bash
       run: |

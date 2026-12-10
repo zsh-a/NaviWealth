@@ -7,8 +7,7 @@
 
 <p align="center">
   <a href="https://github.com/zsh-a/NaviWealth/releases/latest"><img src="https://img.shields.io/github/v/release/zsh-a/NaviWealth?style=flat-square&label=release" alt="Latest release"></a>
-  <a href="https://github.com/zsh-a/NaviWealth/actions/workflows/crates.yml"><img src="https://img.shields.io/github/actions/workflow/status/zsh-a/NaviWealth/crates.yml?style=flat-square&label=crates%20CI" alt="Rust domain crates CI"></a>
-  <a href="https://github.com/zsh-a/NaviWealth/actions/workflows/nsh-checks.yml"><img src="https://img.shields.io/github/actions/workflow/status/zsh-a/NaviWealth/nsh-checks.yml?style=flat-square&label=nsh%20checks" alt="NSH client CI"></a>
+  <a href="https://github.com/zsh-a/NaviWealth/actions/workflows/nsh-client.yml"><img src="https://img.shields.io/github/actions/workflow/status/zsh-a/NaviWealth/nsh-client.yml?style=flat-square&label=CI" alt="Unified CI and release"></a>
 </p>
 
 ---
@@ -82,7 +81,7 @@ npm --prefix extensions run check   # Biome 规范、类型、工具测试与安
 
 - 扩展开发与本地桌面热预览：见 [Extension Development](extensions/README.md)
 - 本地环境与 WSL2 + Windows Android 模拟器调试：见 [Local Development](docs/development/local-development.md)
-- 发布 APK 与扩展商店分发：由手动工作流（`nsh-vX.Y.Z` 标签 / `extension-store`）构建签名，见 [Branch Protection & Releases](docs/operations/branch-protection.md)
+- 日常验证使用 `./tool/check.sh`；正式 APK 发布使用 `./tool/release.sh`，由统一 CI 签名、打标签并发布。扩展商店仍独立手动发布，见 [Branch Protection & Releases](docs/operations/branch-protection.md)
 
 ## 文档导航
 

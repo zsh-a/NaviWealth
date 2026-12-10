@@ -1,28 +1,122 @@
 name: nsh client
 
-# Manual Android release. Run Linux checks and package the unsigned arm64-v8a
-# APK in parallel. Require both jobs to pass before signing with the fixed key.
-
+# Main and pull requests validate once. A release commit is an explicit intent
+# to also build, sign and publish that exact SHA after all client checks pass.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+    inputs:
+      android:
+        description: Build a signed Android artifact (main only; do not publish)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-
-concurrency:
-  group: nsh-client-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
   NSH_VERSION: v0.9.0
   ANDROID_BUILD_TOOLS_VERSION: '35.0.1'
+  ANDROID_NDK_VERSION: '27.2.12479018'
 
 jobs:
+  plan:
+    name: Resolve release intent
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      android: ${{ steps.plan.outputs.android }}
+      client: ${{ steps.plan.outputs.client }}
+      domain: ${{ steps.plan.outputs.domain }}
+      android_host: ${{ steps.plan.outputs.android_host }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Resolve exact commit and release metadata
+        id: plan
+        env:
+          MANUAL_ANDROID: ${{ inputs.android }}
+          DIFF_BASE: ${{ github.event.before || github.event.pull_request.base.sha }}
+        run: |
+          tag=""
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            tag=$(python3 tool/release.py intent)
+          fi
+          android=false
+          if [[ -n "$tag" || "$GITHUB_REF" == refs/heads/main && "$MANUAL_ANDROID" == true ]]; then
+            android=true
+          fi
+          printf 'tag=%s\nandroid=%s\n' "$tag" "$android" >> "$GITHUB_OUTPUT"
+          if [[ "$android" == true || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            scope=$(python3 tool/ci-plan.py --full)
+          else
+            scope=$(python3 tool/ci-plan.py --base "$DIFF_BASE")
+          fi
+          printf '%s\n' "$scope" >> "$GITHUB_OUTPUT"
+          printf 'Commit: `%s`\n\nRelease: `%s`\n\nAndroid: `%s`\n' "$GITHUB_SHA" "${tag:-none}" "$android" >> "$GITHUB_STEP_SUMMARY"
+          printf '\n```\n%s\ndocumentation=true\n```\n' "$scope" >> "$GITHUB_STEP_SUMMARY"
+
+  # Cancel superseded checks by suite, not by workflow. A docs-only push must
+  # not cancel the prior commit's still-running Rust checks. Release checks
+  # are isolated by SHA so ordinary development cannot cancel a release.
   client:
+    needs: plan
+    if: needs.plan.outputs.client == 'true'
+    concurrency:
+      group: nsh-client-check-${{ needs.plan.outputs.android == 'true' && github.sha || github.ref }}
+      cancel-in-progress: true
     uses: ./.github/workflows/nsh-checks.yml
 
+  domain:
+    needs: plan
+    if: needs.plan.outputs.domain == 'true'
+    concurrency:
+      group: nsh-domain-check-${{ needs.plan.outputs.android == 'true' && github.sha || github.ref }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/crates.yml
+
+  documentation:
+    needs: plan
+    concurrency:
+      group: nsh-docs-check-${{ needs.plan.outputs.android == 'true' && github.sha || github.ref }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/docs.yml
+
+  android-host:
+    name: Android host checks
+    needs: plan
+    if: needs.plan.outputs.android_host == 'true' && needs.plan.outputs.android != 'true'
+    concurrency:
+      group: nsh-host-check-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Install Android SDK and pinned NSH CLI
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "platforms;android-35" "build-tools;$ANDROID_BUILD_TOOLS_VERSION" > /dev/null
+          curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - name: Android unit tests and release lint
+        run: bash tool/check.sh --ci android-host
+
   package:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
     name: Package and check Android (arm64-v8a)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -31,11 +125,15 @@ jobs:
         working-directory: apps/nsh-client
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nsh-client/target
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: s
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/nsh-build-setup
         with:
           cache-key: android-release
+          cache-all-crates: 'true'
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -44,7 +142,7 @@ jobs:
       - name: Android SDK platform, build tools and NDK
         run: |
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          ndk_version=27.2.12479018
+          ndk_version="$ANDROID_NDK_VERSION"
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" --install "platforms;android-35" "build-tools;$ANDROID_BUILD_TOOLS_VERSION" "ndk;$ndk_version" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
@@ -70,11 +168,11 @@ jobs:
           path: apps/nsh-client/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: 14
 
   sign:
     name: Sign and verify the Android APK
-    needs: [client, package]
+    needs: [client, domain, documentation, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -88,8 +186,6 @@ jobs:
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null || true
           "$sdkmanager" --install "build-tools;$ANDROID_BUILD_TOOLS_VERSION" > /dev/null
-      - name: Signing failure and credential-handling checks
-        run: python3 -m unittest discover -s tool/tests -p test_nsh_signing.py
       - uses: actions/download-artifact@v8
         with:
           name: intermediate-unsigned-arm64-v8a
@@ -108,6 +204,15 @@ jobs:
           apk="$RUNNER_TEMP/release-apk/NaviWealth.apk"
           aapt2="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION/aapt2"
           badging=$("$aapt2" dump badging "$apk")
+          BADGING="$badging" python3 - <<'PY'
+          import json, os, pathlib, re
+          metadata = json.loads(pathlib.Path("apps/nsh-client/nsh.json").read_text())
+          package = next(line for line in os.environ["BADGING"].splitlines() if line.startswith("package:"))
+          for key, expected in [("name", metadata["id"]), ("versionName", metadata["version"]), ("versionCode", str(metadata["build"]))]:
+              match = re.search(r"\b" + key + r"='([^']*)'", package)
+              if not match or match[1] != expected:
+                  raise SystemExit("Signed APK metadata does not match nsh.json: " + key)
+          PY
           grep -Fx "native-code: 'arm64-v8a'" <<< "$badging"
           if grep -q '^application-debuggable' <<< "$badging"; then
             echo '::error::A release APK must not be debuggable'
@@ -129,14 +234,18 @@ jobs:
   publish:
     name: Publish the tagged release
     runs-on: ubuntu-24.04
-    needs: sign
-    if: startsWith(github.ref, 'refs/tags/nsh-v')
+    needs: [plan, sign]
+    if: needs.plan.outputs.tag != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 10
+    concurrency:
+      group: nsh-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           name: naviwealth-release-arm64-v8a
@@ -145,32 +254,8 @@ jobs:
         run: |
           curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
-      - name: Generate release files and publish
+      - name: Verify intent, create tag and publish exact signed artifact
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="$GITHUB_REF_NAME"
-          python3 - "$tag" <<'PY'
-          import json, pathlib, sys, tomllib
-          app = pathlib.Path("apps/nsh-client")
-          metadata = json.loads((app / "nsh.json").read_text())
-          crate = tomllib.loads((app / "Cargo.toml").read_text())
-          if sys.argv[1] != "nsh-v" + metadata["version"] or metadata["version"] != crate["package"]["version"]:
-              raise SystemExit("The release tag, app metadata and Rust version must match")
-          PY
-          {
-            git log -1 --format=%b
-            printf '\n[Release build](https://github.com/%s/actions/runs/%s) · commit `%s`.\n' \
-              "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
-          } > notes.md
-          nsh update-manifest --entry apps/nsh-client --notes notes.md \
-            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag" \
-            --link "android=https://github.com/${GITHUB_REPOSITORY}/releases/tag/$tag" --out artifact
-          (cd artifact && sha256sum NaviWealth.apk latest.json > SHA256SUMS)
-          assets=(artifact/NaviWealth.apk artifact/latest.json artifact/SHA256SUMS)
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" --clobber "${assets[@]}"
-          else
-            title="$(git tag -l --format='%(contents:subject)' "$tag")"
-            gh release create "$tag" --verify-tag --latest --title "$title" --notes-file notes.md "${assets[@]}"
-          fi
+          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+        run: bash tool/publish-nsh-release.sh artifact

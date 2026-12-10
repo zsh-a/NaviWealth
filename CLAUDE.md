@@ -96,8 +96,10 @@ rtk cargo test --manifest-path <crate>/Cargo.toml --locked
 
 Run for `apps/nsh-client`, `crates/navi-finance`, `crates/navi-health`,
 `crates/navi-storage`, `crates/navi-assistant` and `crates/navi-extensions`.
-CI runs fmt, clippy (`-D warnings`) and `--locked` tests automatically; signed
-Android packaging and Extension Store publishing are manual workflows.
+Prefer `./tool/check.sh` for changed-scope local verification, `--plan` to
+inspect commands, `--full` for the complete local non-release gates, and
+`--ci PHASE` to reproduce a CI failure. CI runs the required suites in parallel
+once per candidate; explicit APK release commits also build and sign Android.
 
 Before a full local NSH client verification or release build, run
 `bash tool/clean-nsh-build-cache.sh` to reclaim accumulated app/host dev builds
@@ -131,8 +133,11 @@ node tool/check-docs.mjs                       # first-party documentation link/
 node --test tool/tests/check-docs.test.mjs     # document checker regressions
 ```
 
-Release: `nsh-vX.Y.Z` tags, built and signed by the manual `nsh client`
-workflow; see `docs/operations/branch-protection.md`.
+Release only on explicit user request: from clean `main`, run
+`./tool/release.sh` (optional `--version X.Y.Z` and `--notes TEXT`). It prepares
+and pushes the version/fixture commit; unified CI alone signs, tags and publishes.
+Use the printed SHA to inspect the run or retry failed jobs. See
+`docs/operations/branch-protection.md`.
 
 ## Search Workflow
 
@@ -149,7 +154,7 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
 
 ## Conventions
 
-- Rust: nightly toolchain per workspace; `rustfmt` and strict clippy with
+- Rust: pinned dated nightly per workspace; `rustfmt` and strict clippy with
   `-D warnings`; errors are `Result`, UI-facing errors are strings mapped at
   the seam.
 - Money is exact: integer minor units and string decimals; floating point
@@ -177,7 +182,7 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
   `KEYSTORE_BASE64`/password secrets (`tool/sign-nsh-apk.sh` keeps passwords out
   of argv); Extension Store signing uses `EXTENSION_STORE_SIGNING_KEY` and
   `EXTENSION_STORE_PUBLIC_KEY`.
-- Local development defaults: nightly toolchain per workspace; WSL2 + Windows
+- Local development defaults: pinned nightly per workspace; WSL2 + Windows
   emulator topology is in `docs/development/local-development.md`.
 - NSH generates `.nsh/` and `target/` inside `apps/nsh-client/`; both are
   gitignored. Pass a single test file to `nsh test` (e.g.,

@@ -4,29 +4,36 @@ Environment setup for the NSH native client, Rust domain crates, TypeScript exte
 
 ## Rust Workspaces
 
-The repository uses the rolling `nightly` channel in `rust-toolchain.toml`, matching the NSH client. It installs `rustfmt` and `clippy` with the minimal profile; `apps/nsh-client/rust-toolchain.toml` adds Android targets (`aarch64-linux-android` for devices and `x86_64-linux-android` for emulators).
+Both Rust toolchain files pin `nightly-2026-12-10`, including `rustfmt` and
+`clippy`; `apps/nsh-client/rust-toolchain.toml` also includes Android targets
+(`aarch64-linux-android` for devices and `x86_64-linux-android` for emulators).
+Update both pins together in a verified toolchain-upgrade commit. The Cargo
+lockfiles pin dependencies, including pi-rust.
 
-To refresh nightly locally, run `rustup update nightly`. For an exact compiler reproduction, record `rustc -Vv` and select the dated toolchain with `cargo +nightly-YYYY-MM-DD`. Pinned `pi-rust` sources resolve from committed lockfiles.
+There is no root `Cargo.toml`—each crate is an independent Cargo workspace. Keep
+each `Cargo.lock` committed. Install the selected toolchain with
+`rustup toolchain install` from the workspace.
 
-There is no root `Cargo.toml`—each crate is an independent Cargo workspace. Keep each workspace's `Cargo.lock` committed and use `--locked`:
+## Quick Verification
+
+Run from the repository root:
 
 ```bash
-rustup toolchain install
-rustup show active-toolchain
-
-for manifest in \
-  crates/navi-storage/Cargo.toml \
-  crates/navi-finance/Cargo.toml \
-  crates/navi-health/Cargo.toml \
-  crates/navi-assistant/Cargo.toml \
-  crates/navi-extensions/Cargo.toml \
-  crates/navi-ocr/Cargo.toml \
-  apps/nsh-client/Cargo.toml; do
-  cargo fmt --manifest-path "$manifest" --all -- --check
-  cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
-  cargo test --manifest-path "$manifest" --locked
-done
+./tool/check.sh --plan                   # show the changed-scope commands
+./tool/check.sh                          # relevant local checks
+./tool/check.sh --rust navi-finance trade # focused crate tests + fmt/Clippy
+./tool/check.sh --ci rust-headless        # reproduce a CI phase
+./tool/check.sh --full                   # complete local gates (no APK assembly)
 ```
+
+The default compares the local branch with its `origin/main` merge base,
+including staged, unstaged and untracked changes; on clean, up-to-date `main`
+it checks the last commit. Use `--base REF` to review another range. It performs
+quick checks and targeted tests; CI always exercises all required suites.
+The checker reports exact commands and never regenerates committed installers or
+fixtures silently. Use the package/build commands below to refresh those inputs.
+The verification and release tooling uses Bash, Python 3.11+, Node.js 24, Git
+and `jq`; release status and retry commands use the GitHub CLI.
 
 Dependency updates should be explicit `cargo update` commits reviewed with their lockfile diffs.
 

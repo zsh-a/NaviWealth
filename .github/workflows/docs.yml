@@ -1,18 +1,10 @@
 name: Documentation
 
 on:
-  # Source moves can break documentation links without changing Markdown.
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: docs-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   check:
@@ -23,5 +15,5 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node --test tool/tests/check-docs.test.mjs
-      - run: node tool/check-docs.mjs
+      - name: Documentation and workflow tooling checks
+        run: bash tool/check.sh --ci docs

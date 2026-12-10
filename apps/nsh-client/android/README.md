@@ -31,9 +31,10 @@ SDK. The script checks or installs the CLI-matched Android runtime,
 before pinning the runtime path, and verifies the exact 0.9.0 Java SDK digest. The default embedding
 SDK download also verifies its pinned official release archive checksum.
 
-The manual `nsh client` workflow runs release JVM tests and strict lint while
-assembling the APK, before signing. Run the `runtime` and Gradle commands above
-to check the host locally without building the NDK library.
+The unified `nsh client` workflow checks host changes with JVM tests and strict
+release lint; release commits run the same checks during APK assembly before
+signing. Use `./tool/check.sh --ci android-host` from the repository root to check
+the host without building the NDK library.
 
 Only **classes.jar** and the consumer rules are taken from the embedding AAR.
 Its prebuilt `libnsh.so` is never shipped: the application-linked library comes

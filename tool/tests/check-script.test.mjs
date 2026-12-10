@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const checker = fileURLToPath(new URL("../check.sh", import.meta.url));
+
+// Only --plan is exercised in miniature Git repositories. Actual builds run
+// against the real project, never fake dependency workspaces.
+function repository(t) {
+  const cwd = mkdtempSync(join(tmpdir(), "naviwealth-check-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
+  const write = (name, value) => {
+    const path = join(cwd, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, value);
+  };
+  git("init", "-q");
+  git("config", "user.name", "Checker fixture");
+  git("config", "user.email", "fixture@example.test");
+  git("config", "commit.gpgsign", "false");
+  mkdirSync(join(cwd, "tool"));
+  copyFileSync(checker, join(cwd, "tool/check.sh"));
+  write(".gitignore", "ignored/\n");
+  write("crates/navi-health/tests/body.rs", "old");
+  write("apps/nsh-client/tests/headless.rs", "mod responses;\n");
+  write("apps/nsh-client/tests/extension_flows.rs", "mod extension_pairs;\n");
+  write("apps/nsh-client/tests/responses.rs", "old");
+  write("apps/nsh-client/tests/scale-mixed.test.ts", "old");
+  write("apps/nsh-client/android/app/Host.kt", "old");
+  git("add", ".");
+  git("commit", "-qm", "baseline");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const plan = (...args) =>
+    execFileSync("bash", ["tool/check.sh", "--plan", ...args], { cwd, encoding: "utf8" });
+  return { git, write, plan };
+}
+
+test("scope includes commits, staged, working and untracked files without full mixed runs", (t) => {
+  const { git, write, plan } = repository(t);
+  write("crates/navi-health/tests/body.rs", "committed");
+  git("add", ".");
+  git("commit", "-qm", "health fixture");
+  write("apps/nsh-client/tests/responses.rs", "staged");
+  git("add", "apps/nsh-client/tests/responses.rs");
+  write("apps/nsh-client/tests/responses.rs", "old"); // staged reversal
+  write("apps/nsh-client/android/app/Host.kt", "unstaged");
+  write("apps/nsh-client/tests/scale-mixed.test.ts", "changed");
+  write("crates/navi-finance/tests/with spaces.rs", "untracked");
+  write("ignored/extensions/test.ts", "ignored");
+  const result = plan();
+  assert.match(result, /cd crates\/navi-health && cargo test --locked/);
+  assert.match(result, /cd crates\/navi-finance && cargo test --locked/);
+  assert.match(result, /cargo test --locked responses::/);
+  assert.match(result, /NW_PREVIEW=afu-wl-scale nsh test tests\/scale-mixed.test.ts/);
+  assert.match(result, /gradlew -p apps\/nsh-client\/android testReleaseUnitTest lintRelease/);
+  assert.doesNotMatch(result, /cargo test --locked --no-fail-fast/);
+  assert.doesNotMatch(result, /nsh test tests\/extension-store-native.test.ts/);
+  assert.doesNotMatch(result, /npm run check/);
+});
+
+test("clean main checks last commit; explicit base and rename boundaries are honored", (t) => {
+  const { git, write, plan } = repository(t);
+  write("crates/navi-health/tests/body.rs", "changed");
+  git("add", ".");
+  git("commit", "-qm", "health");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  assert.match(plan(), /cd crates\/navi-health && cargo test --locked/);
+  assert.doesNotMatch(plan("--base", "HEAD"), /cargo test/);
+  git("mv", "crates/navi-health/tests/body.rs", "apps/nsh-client/android/body.kt");
+  const renamed = plan();
+  assert.match(renamed, /cd crates\/navi-health && cargo test --locked/);
+  assert.match(renamed, /testReleaseUnitTest lintRelease/);
+});
+
+test("focused and CI modes do not depend on changed paths", (t) => {
+  const { plan } = repository(t);
+  assert.match(plan("--rust", "navi-finance", "trade"), /cd crates\/navi-finance && cargo test --locked trade/);
+  const core = plan("--ci", "rust-core");
+  assert.match(core, /--lib --test backup_file --test extension_export --test extension_store/);
+  assert.match(core, /cargo test --locked --doc/);
+  assert.doesNotMatch(core, /--test headless|--test extension_flows/);
+  const extensions = plan("--ci", "extensions");
+  assert.match(extensions, /npm run check/);
+  assert.match(extensions, /node tool\/build-native-test-app.mjs --check/);
+  assert.match(plan("--ci", "rust-headless"), /cargo test --locked --test headless/);
+  assert.match(plan("--ci", "rust-extensions"), /cargo test --locked --test extension_flows/);
+  assert.match(plan("--ci", "store"), /NW_EXTENSION_STORE_PUBLIC_KEY=.* cargo test --locked --test extension_store -- --ignored/);
+  assert.match(plan("--ci", "android-host"), /runtime[\s\S]*testReleaseUnitTest lintRelease/);
+});
+
+test("source edits keep feedback bounded while native declarations check TSX freshness", (t) => {
+  const { write, plan } = repository(t);
+  write("apps/nsh-client/src/pages/settings_model.rs", "new source");
+  let result = plan();
+  assert.match(result, /cargo test --locked --lib/);
+  assert.doesNotMatch(result, /cargo test --locked --no-fail-fast|nsh test |build-native-test-app/);
+  write("apps/nsh-client/src/lib.rs", "changed native exports");
+  write("apps/nsh-client/tests/responses.rs", "changed flow");
+  result = plan();
+  assert.match(result, /nsh check/);
+  assert.match(result, /node tool\/build-native-test-app.mjs --check/);
+  assert.match(result, /cargo test --locked --lib/);
+  assert.match(result, /cargo test --locked responses::/);
+  assert.doesNotMatch(result, /nsh test |--test extension_flows/);
+});
+
+test("documentation and workflow tooling changes avoid application builds", (t) => {
+  const { write, plan } = repository(t);
+  write("docs/architecture/example.md", "guide");
+  let result = plan();
+  assert.match(result, /node tool\/check-docs.mjs/);
+  assert.doesNotMatch(result, /cargo |nsh |npm |unittest discover/);
+  write("tool/ci-plan.py", "changed workflow planner");
+  write("tool/release.sh", "changed release entry");
+  result = plan();
+  assert.match(result, /node --test tool\/tests\/check-script.test.mjs/);
+  assert.match(result, /python3 -m unittest discover/);
+  assert.doesNotMatch(result, /cargo |nsh |npm /);
+});
