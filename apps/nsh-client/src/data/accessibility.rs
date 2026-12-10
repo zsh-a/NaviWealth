@@ -1,8 +1,9 @@
-//! Android Accessibility auto-capture adapter for WeChat Pay and Alipay.
+//! Android payment evidence handoff (Accessibility and opt-in bank SMS).
 //!
 //! The Android `PaymentAccessibilityService` extracts payment evidence strictly
 //! on-device from allowlisted payment apps and spools normalized receipt files
-//! into `<filesDir>/naviwealth-auto-receipts/`. This module validates those
+//! into `<filesDir>/naviwealth-auto-receipts/`. The bank SMS host uses the
+//! same spool for normalized transactions, never raw messages. This module validates those
 //! paths, reads and deletes each spooled copy, and feeds it into the existing
 //! signed `statement-importers` receipt parser and `finance_receipt_queue`.
 //! No ledger entry is written without explicit owner confirmation.

@@ -73,11 +73,15 @@ impl Search {
         }
     }
     fn input(self) -> impl IntoElement {
-        crate::data::tasks::spawn_app(async { catalog::refresh().await });
-        set_interval(Duration::from_secs(300), || {
-            if lifecycle() == nsh_core::platform::Lifecycle::Active {
-                crate::data::tasks::spawn_app(catalog::refresh());
+        effect(|| {
+            if lifecycle() != nsh_core::platform::Lifecycle::Active || !network().online() {
+                return;
             }
+            crate::data::tasks::spawn_app(catalog::refresh());
+            let interval = set_interval(Duration::from_secs(300), || {
+                crate::data::tasks::spawn_app(catalog::refresh());
+            });
+            cleanup(move || interval.cancel());
         });
         let focus = initial_focus();
         text_input(self.query)

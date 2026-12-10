@@ -1,5 +1,7 @@
 package com.naviwealth.app
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -30,5 +32,25 @@ class AccessibilityReceiptSpoolTest {
         assertNull(spool.write("wechat", "ref-empty", ""))
         assertNull(spool.write("wechat", "ref-big", "a".repeat(AccessibilityReceiptSpool.MAX_BYTES + 1)))
         assertEquals(0, spool.pendingFiles().size)
+    }
+
+    @Test
+    fun independentSpoolWritersShareTheSameIdempotenceBoundary() {
+        val folder = tempFolder.newFolder("shared-spool")
+        val worker = Executors.newFixedThreadPool(2)
+        val start = CountDownLatch(1)
+        try {
+            val results = List(2) {
+                worker.submit<java.io.File?> {
+                    start.await()
+                    AccessibilityReceiptSpool(folder).write("bank-sms", "synthetic", "canonical receipt")
+                }
+            }
+            start.countDown()
+            assertEquals(1, results.count { it.get() != null })
+            assertEquals(1, AccessibilityReceiptSpool(folder).pendingFiles().size)
+        } finally {
+            worker.shutdownNow()
+        }
     }
 }

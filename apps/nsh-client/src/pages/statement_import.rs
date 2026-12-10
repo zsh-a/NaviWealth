@@ -527,6 +527,7 @@ fn provider_title(provider: &Provider) -> String {
         "alipay" => tr::copy("Alipay statement", "支付宝账单"),
         "wechat" => tr::copy("WeChat Pay statement", "微信支付账单"),
         "cmb-credit" => tr::copy("CMB credit card statement", "招行信用卡账单"),
+        "bank-sms" => tr::copy("Bank SMS receipts", "银行短信凭证"),
         "generic" => tr::title(),
         _ => match provider {
             Provider::Extension(parser) => return parser.name.clone(),
@@ -986,7 +987,13 @@ fn review_row(
                 .as_ref()
                 .and_then(|t| matching_kept(t, &draft.journal).next())
                 .map(|t| format!("{} {} · {}", tr::copy("Matches", "已有"), t.payee, t.at))
-                .unwrap_or_default()
+                .unwrap_or_else(|| {
+                    tr::copy(
+                        "Same account, amount and date in this batch",
+                        "本批次含同账户、同金额、同日期的凭证",
+                    )
+                    .into()
+                })
         } else {
             format!("{} · {}{mapping} · {category}", row_date(&c), c.method)
         };
@@ -1412,8 +1419,12 @@ fn edit_panel(
                             })),
                     );
                 }
-                body = body.child(detail_kit::group(tr::copy("Existing records", "已有的记录"), list))
-                    .child(text(tr::copy("Same own account, amount and day or neighbouring day. Select Import anyway only if these are different transactions.", "同一自有账户、相同金额、相隔一天以内。确认不是同一笔后再选择仍然导入。")).typo(Type::Subhead).text_color(color::MUTED));
+                if !matches.is_empty() {
+                    body = body.child(detail_kit::group(tr::copy("Existing records", "已有的记录"), list))
+                        .child(text(tr::copy("Same own account, amount and day or neighbouring day. Select Import anyway only if these are different transactions.", "同一自有账户、相同金额、相隔一天以内。确认不是同一笔后再选择仍然导入。")).typo(Type::Subhead).text_color(color::MUTED));
+                } else if provider.key() == "bank-sms" {
+                    body = body.child(text(tr::copy("Another SMS receipt in this batch has the same account, amount and date. Confirm that these are different purchases before selecting both.", "本批次另有同账户、同金额、同日期的短信凭证。确认是不同消费后再同时选择导入。")).typo(Type::Subhead).text_color(color::MUTED));
+                }
             }
             let mut types = view().flex_row().flex_wrap().gap_2();
             for (kind, label) in [

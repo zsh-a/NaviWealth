@@ -1,5 +1,4 @@
-//! Settings page for local Android Accessibility auto-capture of WeChat Pay
-//! and Alipay payment receipts.
+//! Settings for Android payment-screen and bank-transaction SMS capture.
 
 use nsh_core::{element::NavPage, prelude::*};
 
@@ -9,7 +8,7 @@ use super::{
     settings_connections::{connection_page, status as status_badge},
 };
 use crate::{
-    data::{accessibility, statement_import},
+    data::{accessibility, sms_capture, statement_import},
     i18n::catalog::copy,
     nav::{self, Route},
     ui::{
@@ -22,10 +21,19 @@ use crate::{
 
 fn summary() -> String {
     let state = accessibility::status();
-    if !state.available {
+    let sms = sms_capture::status();
+    if !state.available && !sms.available {
         return copy("Android only", "仅支持 Android").into();
     }
-    if state.active() {
+    if state.active() && sms.active() {
+        copy(
+            "Active · Payments & bank SMS",
+            "运行中 · 支付页面与银行短信",
+        )
+        .into()
+    } else if sms.active() {
+        copy("Active · Bank SMS", "运行中 · 银行短信").into()
+    } else if state.active() {
         copy("Active · WeChat & Alipay", "运行中 · 微信与支付宝").into()
     } else if state.enabled && !state.service_enabled {
         copy("Enable system service", "待系统开启无障碍服务").into()
@@ -36,7 +44,7 @@ fn summary() -> String {
 
 fn tint() -> AdaptiveColor {
     let state = accessibility::status();
-    if state.active() {
+    if state.active() || sms_capture::status().active() {
         color::POSITIVE
     } else if state.enabled && !state.service_enabled {
         color::CAUTION
@@ -63,6 +71,7 @@ fn diagnostic_summary(state: &accessibility::Status) -> String {
         "duplicate" | "already_spooled" => copy("already captured", "已去重跳过"),
         "disabled" => copy("toggle off", "应用内开关未开启"),
         "no_window" => copy("window unavailable", "未获取到应用窗口"),
+        "tree_limit" => copy("window too complex", "窗口内容过多"),
         "too_few_nodes" => copy("too few text nodes", "文本节点不足"),
         "rejected_screen" | "non_success_status" => copy("non-expense screen", "非消费完成页"),
         "no_status" => copy("no payment status", "未匹配支付状态"),
@@ -81,7 +90,7 @@ fn diagnostic_summary(state: &accessibility::Status) -> String {
 pub(super) fn auto_capture_row() -> impl IntoElement {
     entry_list_row(
         Icon::Bolt,
-        || copy("Auto-capture receipts", "无障碍自动记账"),
+        || copy("Auto-capture receipts", "自动记账"),
         summary,
         tint,
         || nav::push(Route::AutoCaptureSettings),
@@ -90,16 +99,17 @@ pub(super) fn auto_capture_row() -> impl IntoElement {
 
 pub fn auto_capture_page() -> NavPage {
     accessibility::refresh_status();
+    sms_capture::refresh_status();
     connection_page(
-        || copy("Auto-capture receipts", "无障碍自动记账"),
+        || copy("Auto-capture receipts", "自动记账"),
         view()
             .gap_4()
             .child(detail_kit::identity(
                 Icon::Bolt,
-                copy("Automatic payment capture", "无障碍自动记账").into(),
+                copy("Automatic payment capture", "自动记账").into(),
                 copy(
-                    "WeChat Pay & Alipay · local pending queue",
-                    "微信支付与支付宝 · 本地待确认队列",
+                    "Payment screens & bank SMS · local review queue",
+                    "支付页面与银行短信 · 本地待确认队列",
                 )
                 .into(),
             ))
@@ -113,8 +123,8 @@ pub fn auto_capture_page() -> NavPage {
                     .child(
                         text(|| {
                             copy(
-                                "Runs strictly on-device and observes only WeChat and Alipay payment screens. Raw screen text is never uploaded or saved. Captured payments wait in your local review queue until you confirm.",
-                                "仅在本地运行，且只监听微信支付与支付宝的支付成功和账单详情页面。不会上传或保存原始屏幕内容，采集到的交易会进入本地待确认队列，经你确认后才写入账本。",
+                                "Capture runs on-device. Only validated payment evidence waits in your review queue; nothing enters your ledger before you confirm.",
+                                "采集在本地完成。符合条件的支付凭证进入待确认队列，经你确认后才写入账本。",
                             )
                         })
                         .typo(Type::Subhead)
@@ -122,10 +132,14 @@ pub fn auto_capture_page() -> NavPage {
                         .flex_1(),
                     ),
             )
+            .child(when(|| sms_capture::status().available, bank_sms_group))
             .child(
                 card()
                     .p(px(space::CARD))
                     .gap_3()
+                    .child(text(|| copy("WeChat Pay & Alipay", "微信支付与支付宝")).typo(Type::Headline))
+                    .child(text(|| copy("Observes payment-success and bill-detail screens only. Raw screen text is never saved or uploaded.", "仅采集支付成功与账单详情页面，不保存或上传原始屏幕内容。"))
+                        .typo(Type::Subhead).text_color(color::MUTED))
                     .child(bound_switch(
                         || accessibility::status().enabled,
                         |next| {
@@ -146,7 +160,6 @@ pub fn auto_capture_page() -> NavPage {
             )
             .child(dynamic(|| {
                 let state = accessibility::status();
-                let pending = statement_import::receipt_count();
                 untracked(move || {
                     let mut actions = view().gap_3();
                     if state.available {
@@ -206,21 +219,43 @@ pub fn auto_capture_page() -> NavPage {
                             ),
                         );
                     }
-                    if pending > 0 {
-                        actions = actions.child(
-                            Btn::secondary()
-                                .label(move || {
-                                    format!(
-                                        "{} ({pending})",
-                                        copy("Review captured receipts", "审核待确认交易")
-                                    )
-                                    .into()
-                                })
-                                .on_press(|| nav::push(Route::ReceiptReview)),
-                        );
-                    }
                     actions
                 })
+            }))
+            .child(when(|| statement_import::receipt_count() > 0, || {
+                Btn::secondary()
+                    .label(|| {
+                        format!(
+                            "{} ({})",
+                            copy("Review captured receipts", "审核待确认交易"),
+                            statement_import::receipt_count(),
+                        ).into()
+                    })
+                    .on_press(|| nav::push(Route::ReceiptReview))
             })),
     )
+}
+
+fn bank_sms_group() -> impl IntoElement {
+    card()
+        .p(px(space::CARD))
+        .gap_2()
+        .child(text(|| copy("Bank transaction SMS", "银行消费短信")).typo(Type::Headline))
+        .child(text(|| copy(
+            "Supported RMB purchase formats from CMB, CCB, ICBC, BOC and ABC. No inbox history is read; original messages and verification codes are not retained.",
+            "支持招行、建行、工行、中行、农行的部分人民币消费提醒。不读取历史短信，不保存原文或验证码。",
+        )).typo(Type::Subhead).text_color(color::MUTED))
+        .child(bound_switch(
+            || sms_capture::status().active(),
+            sms_capture::set_enabled,
+            || copy("Capture bank purchase SMS", "开启短信自动记账").into(),
+        ))
+        .child(text(|| {
+            let state = sms_capture::status();
+            if state.permission_granted {
+                copy("SMS access granted. Turning off stops automatic capture.", "短信权限已授权，关闭后停止自动采集。")
+            } else {
+                copy("Android SMS access is required for incoming messages. If permission is unavailable, share a supported message to NaviWealth manually.", "自动采集需要系统接收新短信的权限；若无法授权，可手动分享支持格式的短信到 NaviWealth。")
+            }
+        }).typo(Type::Caption).text_color(color::MUTED))
 }

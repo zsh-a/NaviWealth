@@ -13,6 +13,7 @@ class MainActivity : Activity() {
     private lateinit var ble: BleBridge
     private lateinit var shares: IncomingShare
     private lateinit var accessibility: AccessibilityBridge
+    private lateinit var bankSms: BankSmsBridge
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -24,6 +25,7 @@ class MainActivity : Activity() {
         ble = BleBridge(this, nsh)
         shares = IncomingShare(this, nsh)
         accessibility = AccessibilityBridge(this, nsh)
+        bankSms = BankSmsBridge(this, nsh) { accessibility.drainPending() }
         setContentView(nsh)
         nsh.handleNotificationIntent(intent)
         if (state == null) nsh.handleUrlSchemeIntent(intent)
@@ -40,11 +42,17 @@ class MainActivity : Activity() {
         super.onStart()
         if (::ble.isInitialized) ble.onForeground()
         if (::accessibility.isInitialized) accessibility.onForeground()
+        if (::bankSms.isInitialized) bankSms.onForeground()
     }
-    override fun onStop() { if (::ble.isInitialized) ble.onBackground(); super.onStop() }
+    override fun onStop() {
+        if (::ble.isInitialized) ble.onBackground()
+        if (::bankSms.isInitialized) bankSms.onBackground()
+        super.onStop()
+    }
     override fun onDestroy() {
         if (::ble.isInitialized) ble.destroy()
         if (::shares.isInitialized) shares.destroy()
+        if (::bankSms.isInitialized) bankSms.destroy()
         if (::accessibility.isInitialized) accessibility.destroy()
         if (::nsh.isInitialized) nsh.destroy()
         super.onDestroy()
@@ -66,5 +74,6 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         if (::ble.isInitialized) ble.onPermissionResult(code)
+        if (::bankSms.isInitialized) bankSms.onPermissionResult(code)
     }
 }

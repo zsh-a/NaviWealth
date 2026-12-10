@@ -9,6 +9,7 @@ use jiff::{
 };
 use navi_finance::{currency::Currency, market};
 use nsh_core::prelude::*;
+use std::time::Duration;
 
 use crate::domain::meal::Day;
 
@@ -153,12 +154,57 @@ pub(super) fn market_days() -> MarketDays {
     global::<MarketDays>().get()
 }
 
-/// Refresh the device and market dates periodically and on resume.
-pub fn tick() {
+/// Refresh the device and market dates on resume and at day boundaries.
+fn tick() {
     let now = now_ms();
     batch(|| {
         global::<CurrentDay>().set(CurrentDay(day_of(now)));
         global::<MarketDays>().set(MarketDays::at(now));
+    });
+}
+
+// NSH reports timezone changes, but a manual clock adjustment within the
+// same zone may not change LocaleSettings. Bound that case's refresh delay.
+const CLOCK_RECHECK: Duration = Duration::from_secs(15 * 60);
+
+fn next_check(now: Timestamp, device_zone: &TimeZone) -> Duration {
+    let zones = [
+        device_zone.clone(),
+        parse_zone("America/New_York"),
+        TimeZone::fixed(Offset::from_hours(8).expect("fixed offset")),
+    ];
+    zones
+        .into_iter()
+        .filter_map(|zone| {
+            let next = now
+                .to_zoned_datetime(zone)
+                .tomorrow()
+                .ok()?
+                .start_of_day()
+                .ok()?;
+            let ms = next.timestamp().as_millisecond() - now.as_millisecond();
+            (ms > 0).then(|| Duration::from_millis(ms as u64))
+        })
+        .fold(CLOCK_RECHECK, Duration::min)
+}
+
+/// No date polling in the background. Resuming or changing the device zone
+/// reanchors the timer, including across daylight-saving transitions.
+pub fn start() {
+    effect(|| {
+        if lifecycle() != nsh_core::platform::Lifecycle::Active {
+            return;
+        }
+        let device_zone = zone();
+        untracked(tick);
+        let task = spawn(async move {
+            loop {
+                let now = Timestamp::from_millisecond(now_ms()).unwrap_or(Timestamp::UNIX_EPOCH);
+                timer(next_check(now, &device_zone)).await;
+                untracked(tick);
+            }
+        });
+        cleanup(move || task.cancel());
     });
 }
 
@@ -193,5 +239,51 @@ mod tests {
         assert_eq!(format_time(9, 5, false), "09:05");
         assert_eq!(format_time(0, 30, true), "12:30 AM");
         assert_eq!(format_time(13, 0, true), "1:00 PM");
+    }
+
+    #[test]
+    fn date_timer_stops_at_device_or_market_midnight() {
+        let utc = TimeZone::UTC;
+        let before_east_asia: Timestamp = "2026-12-10T15:59:59Z".parse().unwrap();
+        assert_eq!(next_check(before_east_asia, &utc), Duration::from_secs(1));
+        let before_new_york: Timestamp = "2026-07-10T03:59:58Z".parse().unwrap();
+        assert_eq!(next_check(before_new_york, &utc), Duration::from_secs(2));
+        let before_device: Timestamp = "2026-12-10T23:59:57Z".parse().unwrap();
+        assert_eq!(next_check(before_device, &utc), Duration::from_secs(3));
+        let midday: Timestamp = "2026-12-10T12:00:00Z".parse().unwrap();
+        assert_eq!(next_check(midday, &utc), CLOCK_RECHECK);
+    }
+
+    #[component]
+    fn DateProbe() -> impl IntoElement {
+        start();
+        text(|| today().to_string())
+    }
+
+    #[test]
+    fn foreground_date_rolls_over_and_background_waits_for_resume() -> Result<(), String> {
+        use nsh_core::{platform::Lifecycle, time::Clock};
+        use nsh_engine::{EngineConfig, Root};
+        use nsh_testing::Headless;
+
+        let at: Timestamp = "2026-12-10T15:58:00Z".parse().unwrap();
+        let mut config = EngineConfig::new(Root::of::<DateProbe>());
+        config.clock = Clock::manual(
+            std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(at.as_second() as u64),
+        );
+        let mut app = Headless::start(config).unwrap();
+        app.set_environment("Shanghai", |e| {
+            e.locale_settings.time_zone =
+                nsh_core::platform::TimeZone::parse("Asia/Shanghai").unwrap();
+        })?;
+        app.wait_for("2026-12-10")?;
+        app.fast_forward(Duration::from_secs(120))?;
+        app.wait_for("2026-12-11")?;
+        app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
+        app.fast_forward(Duration::from_secs(24 * 3600))?;
+        assert!(app.shows("2026-12-11"));
+        app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
+        app.wait_for("2026-12-12")?;
+        Ok(())
     }
 }

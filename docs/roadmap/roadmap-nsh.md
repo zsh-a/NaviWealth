@@ -34,6 +34,7 @@ Verify on the owner's physical Android phone with a signed release APK (`com.nav
 - **Clean-install restore:** Export an encrypted `NWBK` backup (with photos), restore onto a clean install via both WebDAV and the Android share sheet / Files picker, and verify balances, holdings, prices, recorded snapshots, conversations, memories and extensions match exactly.
 - **Real networking & TLS:** Exercise live HTTPS/TLS on-device for LLM streaming (Anthropic / OpenAI Chat / Responses), Tencent quotes, Frankfurter FX, catalog download, Garmin Personal API, WebDAV backup, GitHub update check and signed Extension Store download.
 - **Android system lifecycle:** Verify real IME/keyboard placement across sheets and composer, system Back across retained extension/native stacks, incoming Android shares (Alipay, WeChat, Gallery, Files) on both cold start and warm `singleTask` resume, opt-in Accessibility auto-capture on real WeChat Pay / Alipay payment-success and bill-detail screens (including background spool drain and notification tap), and process-death recovery (interrupted tasks never auto-replay).
+- **Bank SMS capture:** Verify ordinary receive-SMS eligibility for the actual signed APK install path and phone, explicit denial/revocation and off/on behavior, delivery while the activity is closed, and supported real bank purchase formats (synthetic fixtures do not establish coverage). Verify manual sharing without permission and matching/possible duplicate review with existing payment receipts and later statements.
 
 ### Gate 2 — Physical AFU-WL Scale & Generic BLE Lifecycle
 Prior physical evidence (2026-11-18/19, pre-extension bridge) confirmed `AFU-WL-TZ-A1` discovery in 49 ms with precise location granted and a complete `DF/08` + `D0` profile → stable `D5` → `D6` impedance sequence (7.652 s). That bridge has since been replaced by the generic BLE host and optional `afu-wl-scale` TypeScript extension (schema 62). Remaining physical gates:
@@ -45,6 +46,7 @@ Prior physical evidence (2026-11-18/19, pre-extension bridge) confirmed `AFU-WL-
 Measure on physical hardware (emulator timing is comparative only):
 - App binary size, cold startup & signed module-load latency with the 6 bundled packages and active Store packages.
 - Rendering smoothness, Glass & Iris blur/backdrop cost, and memory under simultaneous scoped mounts and tab/Back transitions.
+- Battery use under foreground idle, screen-off background, active market refresh and normal WeChat/Alipay use with auto-capture on/off. Compare CPU activity, network requests and wakeups on the same device; verify real payment receipt coverage after the bounded window traversal change.
 - Large statement parsing latency in JavaScript (`statement-importers` on multi-megabyte real Alipay/WeChat exports) and real Android file picker reliability.
 - Both light and dark themes, small-phone viewports, Android font scales **1.15×** and **1.3×**, and reduced-motion behavior across all 4 default extension tabs and Personal Agent.
 

@@ -39,6 +39,7 @@ struct Kept {
 struct State {
     kept: Kept,
     status: Check,
+    retry: tasks::RetryBackoff,
 }
 
 #[derive(Clone, Default)]
@@ -78,6 +79,7 @@ pub fn load() {
     state().set(State {
         kept: kept.unwrap_or_default(),
         status: Check::Idle,
+        retry: tasks::RetryBackoff::default(),
     });
 }
 
@@ -99,7 +101,10 @@ pub fn check(force: bool) {
     let Some(checker) = global::<Checker>().with(|checker| checker.0.clone()) else {
         return;
     };
-    if untracked(|| status() == Check::Running || (!force && fresh())) {
+    if untracked(|| {
+        status() == Check::Running
+            || (!force && (fresh() || !state().with_untracked(|s| s.retry.ready(clock::now_ms()))))
+    }) {
         return;
     }
     state().update(|s| s.status = Check::Running);
@@ -108,7 +113,10 @@ pub fn check(force: bool) {
             None
         } else {
             let permit = tasks::automatic(tasks::AutomaticTask::Updates).await;
-            if permit.is_none() || lifecycle() != nsh_core::platform::Lifecycle::Active {
+            if permit.is_none()
+                || lifecycle() != nsh_core::platform::Lifecycle::Active
+                || !network().online()
+            {
                 state().update(|s| s.status = Check::Idle);
                 return;
             }
@@ -131,17 +139,20 @@ pub fn check(force: bool) {
                     let _ = Storage::set_item(KEY, json);
                 }
                 s.status = Check::Idle;
+                s.retry = tasks::RetryBackoff::default();
             }
             Err(error) => {
                 log::warn!("updates: {error}");
                 s.status = Check::Failed;
+                s.retry.failed(clock::now_ms());
             }
         });
     });
 }
 
 fn fresh() -> bool {
-    checked_at_ms().is_some_and(|checked| clock::now_ms() - checked < FRESH_MS)
+    checked_at_ms()
+        .is_some_and(|checked| (0..FRESH_MS).contains(&clock::now_ms().saturating_sub(checked)))
 }
 
 fn app_metadata() -> &'static Value {

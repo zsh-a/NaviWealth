@@ -30,6 +30,7 @@ pub mod notes;
 pub mod photos;
 pub mod review_reading;
 pub mod settings;
+pub mod sms_capture;
 pub mod statement_import;
 pub mod tasks;
 mod tls;

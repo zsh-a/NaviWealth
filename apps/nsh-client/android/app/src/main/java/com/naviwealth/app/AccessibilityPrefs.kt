@@ -1,6 +1,7 @@
 package com.naviwealth.app
 
 import android.content.Context
+import android.content.SharedPreferences
 
 /**
  * App-private preferences shared between `MainActivity` (NSH bridge) and
@@ -9,22 +10,23 @@ import android.content.Context
  */
 internal object AccessibilityPrefs {
     private const val PREFS_NAME = "naviwealth_auto_capture"
-    private const val KEY_ENABLED = "enabled"
+    const val KEY_ENABLED = "enabled"
     private const val KEY_NOTIFY = "notify"
 
-    fun isEnabled(context: Context): Boolean =
+    fun preferences(context: Context): SharedPreferences =
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun isEnabled(context: Context): Boolean =
+        preferences(context)
             .getBoolean(KEY_ENABLED, false)
 
     fun isNotifyEnabled(context: Context): Boolean =
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        preferences(context)
             .getBoolean(KEY_NOTIFY, true)
 
     fun setConfig(context: Context, enabled: Boolean, notify: Boolean) {
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        preferences(context)
             .edit()
             .putBoolean(KEY_ENABLED, enabled)
             .putBoolean(KEY_NOTIFY, notify)

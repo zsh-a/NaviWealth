@@ -42,7 +42,9 @@
       "accessibility.status",
       "accessibility.setConfig",
       "accessibility.openSettings",
-      "accessibility.drain"
+      "accessibility.drain",
+      "sms.status",
+      "sms.setEnabled"
     ],
     "fs": {
       "read": [

@@ -588,3 +588,134 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
     app.wait_for("text:/^Pending receipts · /")?;
     Ok(())
 }
+
+fn bank_sms_receipt(reference: &str, amount: &str) -> String {
+    format!(
+        "银行短信\n银行：招商银行\n卡种：信用卡\n尾号：1234\n交易类型：消费\n交易时间：{} 12:34:00\n实付金额：¥{amount}\n凭证编号：{reference}",
+        today()
+    )
+}
+
+#[test]
+fn bank_sms_manual_and_automatic_evidence_share_the_queue_and_require_confirmation()
+-> Result<(), String> {
+    use navi_finance::{account::Account, import::receipts, repository};
+    let source = tempfile::tempdir().unwrap();
+    let spool = source.path().join("naviwealth-auto-receipts");
+    std::fs::create_dir_all(&spool).unwrap();
+    let automatic = spool.join("a1b2c3d4.txt");
+    let invalid = spool.join("invalid.txt");
+    let manual_id = "sms-00000000000000000000000000000001";
+    let automatic_id = "sms-00000000000000000000000000000002";
+    let manual = bank_sms_receipt(manual_id, "88.00");
+    std::fs::write(&automatic, bank_sms_receipt(automatic_id, "12.50")).unwrap();
+    std::fs::write(&invalid, bank_sms_receipt("invalid", "99.00")).unwrap();
+    let (dir, mut app) = share(&manual, vec![]);
+    app.wait_for("id:extension-action-review-receipts")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(receipts::count(&db).unwrap(), 1);
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[{"path":automatic},{"path":invalid}]}),
+    )?;
+    app.wait_until("two bank receipts", GONE, |_| {
+        receipts::count(&db).unwrap() == 2 && !invalid.exists()
+    })?;
+    eventually_gone(&automatic);
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.wait_for("text:/^Pending receipts · /")?;
+    let draft = navi_finance::import::store::active(&db).unwrap().unwrap();
+    let report = draft.report();
+    assert_eq!(report.provider.key(), "bank-sms");
+    assert_eq!(report.rows.len(), 2);
+    assert_eq!(report.rows[0].amount, -8800);
+    assert_eq!(report.rows[1].amount, -1250);
+    assert_eq!(report.rows[0].reference.as_deref(), Some(manual_id));
+    assert_eq!(report.rows[1].reference.as_deref(), Some(automatic_id));
+    assert_eq!(
+        report.rows[0].payment_method.as_deref(),
+        Some("招商银行信用卡(1234)")
+    );
+    app.press_ready("label:Map 招商银行信用卡(1234)")?;
+    app.wait_for("task-sheet >> label:Account name")?;
+    app.type_ready("task-sheet >> label:Account name", "SMS card")?;
+    app.press_ready("Use account")?;
+    app.wait_for("id:import-summary >> text:Import 2")?;
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    app.press_ready("id:import-summary >> text:Import 2")?;
+    app.wait_for("2 records saved")?;
+    let entries = repository::transactions(&db).unwrap();
+    let card = Account::parse("负债:SMS card").unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.amount_in(&card))
+            .sum::<i64>(),
+        -10050
+    );
+    assert_eq!(receipts::count(&db).unwrap(), 0);
+    app.press_ready("Undo import")?;
+    app.wait_until("bank receipt undo", GONE, |_| {
+        repository::transactions(&db).unwrap().is_empty() && receipts::count(&db).unwrap() == 2
+    })?;
+    Ok(())
+}
+
+#[test]
+fn sms_capture_permission_status_follows_host_and_requires_explicit_toggle() -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let granted = Arc::new(AtomicBool::new(false));
+    let enabled = Arc::new(AtomicBool::new(false));
+    let calls = Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
+    let status = {
+        let granted = granted.clone();
+        let enabled = enabled.clone();
+        move || json!({"available":true,"enabled":enabled.load(Ordering::Relaxed),"permission_granted":granted.load(Ordering::Relaxed)})
+    };
+    let config = mixed_config();
+    naviwealth_app::disable_live_market_data();
+    let read_status = status.clone();
+    config
+        .host
+        .handle("sms.status", move |call| call.resolve(read_status()));
+    let permission = granted.clone();
+    let setting = enabled.clone();
+    let requests = calls.clone();
+    config.host.handle("sms.setEnabled", move |call| {
+        let requested = call.data()["enabled"].as_bool().unwrap();
+        requests.lock().unwrap().push(requested);
+        setting.store(
+            requested && permission.load(Ordering::Relaxed),
+            Ordering::Relaxed,
+        );
+        call.resolve(status());
+    });
+    let mut app = Headless::start(config).unwrap();
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Auto-capture receipts, Off/")?;
+    app.wait_for("Bank transaction SMS")?;
+    assert!(calls.lock().unwrap().is_empty());
+    app.press_ready("text:Capture bank purchase SMS")?;
+    app.wait_until("SMS permission request", GONE, |_| {
+        calls.lock().unwrap().len() == 1
+    })?;
+    app.wait_for("text:/^Android SMS access is required/")?;
+    assert_eq!(*calls.lock().unwrap(), [true]);
+    assert!(!enabled.load(Ordering::Relaxed));
+    granted.store(true, Ordering::Relaxed);
+    app.send_host_event(
+        "sms.statusChanged",
+        json!({"available":true,"enabled":false,"permission_granted":true}),
+    )?;
+    app.wait_for("text:/^SMS access granted/")?;
+    assert!(!enabled.load(Ordering::Relaxed));
+    app.press_ready("text:Capture bank purchase SMS")?;
+    app.wait_for("Active · Bank SMS")?;
+    app.press_ready("text:Capture bank purchase SMS")?;
+    app.wait_for("text:Off")?;
+    assert_eq!(*calls.lock().unwrap(), [true, true, false]);
+    Ok(())
+}

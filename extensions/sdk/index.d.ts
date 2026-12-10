@@ -1423,7 +1423,7 @@ export declare namespace NaviExtension {
     subtitle: string;
   }
   // Statement imports, enrichments, hooks, and assistant tools.
-  type ImportSource = "alipay" | "wechat" | "cmb-credit" | "generic";
+  type ImportSource = "alipay" | "wechat" | "cmb-credit" | "bank-sms" | "generic";
   interface ImportFile {
     name: string;
     text: string;

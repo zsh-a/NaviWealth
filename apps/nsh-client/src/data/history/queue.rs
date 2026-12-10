@@ -203,17 +203,54 @@ fn submit(from: Date, to: Date, interactive: bool, plan: impl FnOnce(Period, u64
     });
 }
 
-pub(in crate::data) fn resume() {
+/// A failed queued download has its own deadline; it no longer needs a
+/// periodic quote poll to notice that its retry window has expired.
+pub(in crate::data) fn observe_retries() {
+    effect(|| {
+        if !market::live_enabled() || lifecycle() != Lifecycle::Active || !network().online() {
+            return;
+        }
+        let pending = global::<Queue>()
+            .with(|q| (!q.running && !q.pending.is_empty()).then(|| q.pending.clone()));
+        let Some(pending) = pending else {
+            return;
+        };
+        let recent = untracked(attempts);
+        let now = Timestamp::now().as_second();
+        let due = pending
+            .iter()
+            .map(|job| {
+                let key = job.instrument.key();
+                recent
+                    .iter()
+                    .filter(|a| a.key == key && a.failed && a.fresh(now))
+                    .map(|a| a.at.saturating_add(RETRY_SECS))
+                    .max()
+                    .unwrap_or(now)
+            })
+            .min()
+            .unwrap_or(now);
+        if due <= now {
+            untracked(resume);
+        } else {
+            let timeout = set_timeout(Duration::from_secs((due - now) as u64), resume);
+            cleanup(move || timeout.cancel());
+        }
+    });
+}
+
+fn resume() {
     let queue = global::<Queue>();
     if !market::live_enabled()
         || lifecycle() != Lifecycle::Active
+        || !network().online()
         || queue.with_untracked(|q| q.running || q.pending.is_empty())
     {
         return;
     }
     queue.update(|q| q.running = true);
     tasks::spawn_app(async move {
-        while lifecycle() == Lifecycle::Active && market::live_enabled() {
+        while lifecycle() == Lifecycle::Active && market::live_enabled() && network().online() {
             let epoch = market::generation();
             let recent = attempts();
             let mut next = None;

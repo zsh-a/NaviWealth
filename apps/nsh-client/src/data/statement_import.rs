@@ -468,6 +468,7 @@ fn external_report(
                 ImportSource::Alipay => CanonicalSource::Alipay,
                 ImportSource::Wechat => CanonicalSource::Wechat,
                 ImportSource::CmbCredit => CanonicalSource::CmbCredit,
+                ImportSource::BankSms => CanonicalSource::BankSms,
                 ImportSource::Generic => CanonicalSource::Generic,
             },
         ),

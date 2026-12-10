@@ -52,6 +52,31 @@ impl AutomaticTask {
 
 const AUTOMATIC_LIMIT: usize = 2;
 
+/// Failed automatic maintenance waits before the next foreground trigger.
+/// Manual actions bypass this gate; successful work or changed configuration
+/// clears it. A wall-clock correction must not block maintenance indefinitely.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RetryBackoff {
+    failures: u32,
+    failed_at_ms: i64,
+}
+
+impl RetryBackoff {
+    pub(crate) fn ready(self, now_ms: i64) -> bool {
+        let elapsed = now_ms.saturating_sub(self.failed_at_ms);
+        self.failures == 0 || elapsed < 0 || elapsed >= self.delay_ms()
+    }
+
+    fn delay_ms(self) -> i64 {
+        15 * 60 * 1000 * (1 << self.failures.saturating_sub(1).min(3))
+    }
+
+    pub(crate) fn failed(&mut self, now_ms: i64) {
+        self.failures = self.failures.saturating_add(1);
+        self.failed_at_ms = now_ms;
+    }
+}
+
 #[derive(Default)]
 struct AutomaticQueue {
     running: Vec<AutomaticTask>,
@@ -139,6 +164,21 @@ pub(crate) async fn automatic(task: AutomaticTask) -> Option<AutomaticPermit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_maintenance_failures_back_off_until_success_or_clock_change() {
+        let minute = 60_000;
+        let mut retry = RetryBackoff::default();
+        let now = 100 * minute;
+        assert!(retry.ready(now));
+        for delay in [15, 30, 60, 120, 120] {
+            retry.failed(now);
+            assert!(!retry.ready(now + delay * minute - 1));
+            assert!(retry.ready(now + delay * minute));
+        }
+        assert!(retry.ready(now - 1));
+        assert!(RetryBackoff::default().ready(now));
+    }
 
     #[test]
     fn automatic_services_deduplicate_and_reserve_refresh_capacity() {

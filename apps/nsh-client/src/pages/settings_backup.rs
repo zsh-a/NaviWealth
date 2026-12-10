@@ -343,14 +343,7 @@ fn form() -> (
                 .gap_1()
                 .child(crate::ui::toggle::bound_switch(
                     backup::automatic_enabled,
-                    |enabled| {
-                        backup::set_automatic(enabled);
-                        if enabled {
-                            tasks::spawn_app(async {
-                                let _ = backup::backup_now(false).await;
-                            });
-                        }
-                    },
+                    backup::set_automatic,
                     || copy("Automatic backup", "自动备份").into(),
                 ))
                 .child(

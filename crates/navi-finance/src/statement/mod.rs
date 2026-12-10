@@ -28,7 +28,7 @@ pub enum Provider {
     Extension(ExtensionProvider),
 }
 
-/// Stable source identity for the four sources recognized by the bundled
+/// Stable source identity for the sources recognized by the bundled
 /// statement parser. It is independent of the parser package's provenance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -36,6 +36,7 @@ pub enum CanonicalSource {
     Alipay,
     Wechat,
     CmbCredit,
+    BankSms,
     Generic,
 }
 
@@ -45,6 +46,7 @@ impl CanonicalSource {
             Self::Alipay => "alipay",
             Self::Wechat => "wechat",
             Self::CmbCredit => "cmb-credit",
+            Self::BankSms => "bank-sms",
             Self::Generic => "generic",
         }
     }
@@ -199,8 +201,69 @@ pub struct Row {
     pub kind: Kind,
     /// A category the statement makes unambiguous (`dining`, `salary`).
     pub category_hint: Option<String>,
-    /// The provider's transaction id, or `merchant:<order id>`.
+    /// The provider's transaction id, or `merchant:<order id>`. For `bank-sms`
+    /// this is a local notification evidence ID, not a bank transaction ID.
     pub reference: Option<String>,
+}
+
+/// Banks recognized by the normalized SMS receipt format. This list is about
+/// local transaction evidence, not a claim of authenticated bank provenance.
+pub(crate) const SMS_BANKS: [&str; 5] =
+    ["招商银行", "建设银行", "工商银行", "中国银行", "农业银行"];
+
+fn bank_sms_method(method: &str) -> Option<&str> {
+    let card = method.strip_suffix(')')?;
+    let (label, last4) = card.rsplit_once('(')?;
+    if last4.len() == 4
+        && last4.bytes().all(|b| b.is_ascii_digit())
+        && SMS_BANKS.iter().any(|&bank| {
+            label
+                .strip_prefix(bank)
+                .is_some_and(|kind| matches!(kind, "信用卡" | "储蓄卡"))
+        })
+    {
+        Some(label)
+    } else {
+        None
+    }
+}
+
+impl Row {
+    fn check_bank_sms(&self) -> Result<(), &'static str> {
+        let method = self
+            .payment_method
+            .as_deref()
+            .and_then(bank_sms_method)
+            .ok_or("invalid bank SMS card")?;
+        let reference = self
+            .reference
+            .as_deref()
+            .and_then(|r| r.strip_prefix("sms-"));
+        if self.kind != Kind::Expense
+            || self.amount >= 0
+            || self.currency != "CNY"
+            || !self.has_time
+            || self.provider_type.as_deref() != Some("消费")
+            || self.item.is_some()
+            || self.category_hint.is_some()
+            || reference.is_none_or(|id| {
+                id.len() != 32
+                    || !id
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+            || self.payee.as_deref().is_some_and(|p| {
+                p.trim() != p || p.chars().count() > 128 || p.chars().any(char::is_control)
+            })
+            || match &self.payee {
+                Some(p) => self.description != *p,
+                None => self.description != format!("{method}消费"),
+            }
+        {
+            return Err("invalid bank SMS receipt");
+        }
+        Ok(())
+    }
 }
 
 /// What a statement came to.
@@ -234,6 +297,9 @@ impl Report {
             || serde_json::to_vec(self).map_or(true, |encoded| encoded.len() > max_report)
         {
             return Err("invalid external statement size or candidate count");
+        }
+        if parser.source == Some(CanonicalSource::BankSms) && !self.issues.is_empty() {
+            return Err("invalid bank SMS receipt batch");
         }
         let mut lines = std::collections::BTreeSet::new();
         for line in self
@@ -307,6 +373,9 @@ impl Report {
                     )
             }) {
                 return Err("invalid external statement category");
+            }
+            if parser.source == Some(CanonicalSource::BankSms) {
+                row.check_bank_sms()?;
             }
         }
         Ok(())

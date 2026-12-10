@@ -4,7 +4,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Bounded, app-private durable spool for accessibility-captured payment receipts.
+ * Bounded, app-private durable spool for automatically captured payment receipts.
  *
  * Files are written atomically inside `<filesDir>/naviwealth-auto-receipts/`
  * using an idempotent SHA-256 filename derived from `(source, reference)` so
@@ -18,9 +18,9 @@ internal class AccessibilityReceiptSpool(private val folder: File) {
         const val DIR = "naviwealth-auto-receipts"
         const val MAX_FILES = 200
         const val MAX_BYTES = 4096
+        // Accessibility and SMS can write concurrently in the same process.
+        private val lock = Any()
     }
-
-    private val lock = Any()
 
     /**
      * Persists one canonical receipt text. Returns the saved file when newly

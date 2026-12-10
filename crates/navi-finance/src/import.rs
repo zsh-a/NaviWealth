@@ -91,6 +91,16 @@ impl Rules {
                 let Some(candidate) = card_signature(other_method) else {
                     continue;
                 };
+                // A bank SMS names a specific institution. Suffix and card kind
+                // alone are not enough to infer a mapping from another bank or
+                // an unnamed card. Preserve the old statement-only matching.
+                if (provider.key() == "bank-sms" || other_provider == "bank-sms")
+                    && (sms_bank(method).is_none()
+                        || sms_bank(method) != sms_bank(other_method)
+                        || candidate.kind != target.kind)
+                {
+                    continue;
+                }
                 if candidate.matches(target) {
                     if let Some(prev) = matched {
                         if prev != account {
@@ -108,6 +118,18 @@ impl Rules {
     fn own(&self, provider: &Provider, method: &str) -> Option<Account> {
         self.resolve_method(provider, method)
     }
+}
+
+fn sms_bank(method: &str) -> Option<usize> {
+    let short = ["招行", "建行", "工行", "中行", "农行"];
+    let mut matches = crate::statement::SMS_BANKS
+        .iter()
+        .zip(short)
+        .enumerate()
+        .filter(|(_, (full, short))| method.contains(*full) || method.contains(short))
+        .map(|(index, _)| index);
+    let bank = matches.next()?;
+    matches.next().is_none().then_some(bank)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -322,7 +344,7 @@ fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -
     let provider = &report.provider;
     let mut in_file = HashSet::new();
     let mut seen = HashMap::new();
-    report
+    let mut candidates: Vec<_> = report
         .rows
         .iter()
         .map(|row| {
@@ -365,7 +387,38 @@ fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -
                 transaction,
             }
         })
-        .collect()
+        .collect();
+    mark_possible_sms_batch_duplicates(provider, &mut candidates);
+    candidates
+}
+
+/// A bank SMS local identity distinguishes notifications, not transactions.
+/// Separate notifications on the same card/date/amount remain distinct rows
+/// but require explicit confirmation when their mapped postings overlap.
+pub(super) fn mark_possible_sms_batch_duplicates(provider: &Provider, rows: &mut [Candidate]) {
+    if provider.key() != "bank-sms" {
+        return;
+    }
+    let mut seen = HashMap::new();
+    let mut ambiguous = HashSet::new();
+    for (i, c) in rows.iter().enumerate() {
+        if !matches!(c.status, Status::New | Status::PossibleDuplicate) {
+            continue;
+        }
+        if let Some(t) = &c.transaction {
+            for p in t.own_postings() {
+                if let Some(previous) = seen.insert((p.account.clone(), p.amount, t.at.date()), i)
+                    && previous != i
+                {
+                    ambiguous.insert(previous);
+                    ambiguous.insert(i);
+                }
+            }
+        }
+    }
+    for i in ambiguous {
+        rows[i].status = Status::PossibleDuplicate;
+    }
 }
 
 /// The balanced transaction of `row` paid through `own`.
@@ -383,7 +436,13 @@ pub fn transaction(
         id: format!("{}:{id}", provider.key()),
         at: row.at,
         payee: row.payee.clone().unwrap_or_default(),
-        note: row.item.clone().unwrap_or_default(),
+        note: row.item.clone().unwrap_or_else(|| {
+            if provider.key() == "bank-sms" && row.payee.is_none() {
+                row.description.clone()
+            } else {
+                String::new()
+            }
+        }),
         source: Source::Statement {
             provider: provider.key().to_owned(),
             id: id.to_owned(),
@@ -734,5 +793,48 @@ mod tests {
         assert!(rules.forget_method("alipay", "招商银行信用卡(8803)"));
         assert!(rules.methods_for_account(&card).is_empty());
         assert!(!rules.forget_method("alipay", "招商银行信用卡(8803)"));
+    }
+
+    #[test]
+    fn sms_mapping_requires_a_matching_bank_when_crossing_provider_namespaces() {
+        let sms = Provider::Extension(
+            statement::ExtensionProvider::canonical(
+                "statement-importers",
+                "Statements".into(),
+                "1.2.0".into(),
+                statement::CanonicalSource::BankSms,
+            )
+            .unwrap(),
+        );
+        let card = acct("负债:招行信用卡");
+        let other = acct("负债:工行信用卡");
+        let mut rules = Rules::default();
+        rules.remember_method(Provider::WechatPay, "工行信用卡(1234)", other);
+        rules.remember_method(Provider::Alipay, "信用卡(1234)", card.clone());
+        assert_eq!(rules.resolve_method(&sms, "招商银行信用卡(1234)"), None);
+        rules.remember_method(Provider::Alipay, "招行信用卡(1234)", card.clone());
+        assert_eq!(
+            rules.resolve_method(&sms, "招商银行信用卡(1234)"),
+            Some(card.clone())
+        );
+
+        let mut sms_only = Rules::default();
+        sms_only.remember_method(sms, "招商银行信用卡(1234)", card.clone());
+        assert_eq!(
+            sms_only.resolve_method(&Provider::WechatPay, "工行信用卡(1234)"),
+            None
+        );
+        assert_eq!(
+            sms_only.resolve_method(&Provider::WechatPay, "信用卡(1234)"),
+            None
+        );
+        assert_eq!(
+            sms_only.resolve_method(&Provider::WechatPay, "招商银行(1234)"),
+            None
+        );
+        assert_eq!(
+            sms_only.resolve_method(&Provider::WechatPay, "招行信用卡(1234)"),
+            Some(card)
+        );
     }
 }

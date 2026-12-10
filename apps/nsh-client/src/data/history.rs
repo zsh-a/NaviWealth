@@ -10,7 +10,7 @@ use nsh_core::{prelude::*, storage::Storage};
 use std::{rc::Rc, time::Duration};
 mod queue;
 mod range;
-pub(super) use queue::{binding_changed, request_default, resume};
+pub(super) use queue::{binding_changed, observe_retries, request_default};
 pub(crate) use queue::{gap_status, request_gap, request_range};
 pub(crate) use range::HistoryScope;
 #[derive(Clone, Default, PartialEq)]
@@ -73,6 +73,7 @@ struct Attempt {
     failed: bool,
 }
 const ATTEMPTS: &str = "history.attempts.v1";
+const RETRY_SECS: i64 = 300;
 #[derive(Clone, Default, PartialEq)]
 struct Recent(Option<Rc<Vec<Attempt>>>);
 
@@ -98,7 +99,7 @@ fn attempts() -> Rc<Vec<Attempt>> {
 impl Attempt {
     fn fresh(&self, now: i64) -> bool {
         (0..if self.failed || self.rows == 0 {
-            300
+            RETRY_SECS
         } else {
             21_600
         })

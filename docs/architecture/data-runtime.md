@@ -127,6 +127,30 @@ state before execution. Manual operations keep their own path and authority.
 Historical price requests keep their existing interactive priority and pacing.
 The visual query queue is independent of network service admission.
 
+The device and market calendar dates refresh on foreground entry, timezone
+changes and upcoming civil-day boundaries. A 15-minute foreground-only check
+covers manual wall-clock changes not reflected in NSH locale settings; the
+timer is cancelled in the background. Automatic backup and update checks skip
+known-offline periods and retry only on a subsequent eligible foreground or
+network trigger, with an in-session failure backoff of 15, 30, 60 and at most
+120 minutes. A manual backup/update bypasses that backoff. A successful
+attempt clears it; changing backup credentials or enabling automatic backup
+again also clears it.
+
+Market refresh uses a single foreground deadline rather than a repeating
+poll. Regular weekday CN/HK/US sessions refresh visible valuation surfaces
+every five minutes, other surfaces hourly, with slower six-hour off-session
+checks and a post-close refresh. These schedules use the exchange's local
+time, including US daylight saving; exchange holidays are not modeled.
+ECB FX checks have a six-hour session cache and an earlier weekday
+publication deadline (17:00 Central European local time); cold starts and
+newly needed currencies still check immediately. Failed quotes wait at least
+15 minutes, failed FX one hour. The manual refresh paths remain immediate.
+The daily valuation attempt stops after a successful capture for that day;
+the default historical range is submitted when dates or required instruments
+change, and pending failed range requests retain their own five-minute retry
+deadline only while foreground and online.
+
 ## Durable conversation
 
 `assistant_store` uses schema 56 normalized tables: session headers,

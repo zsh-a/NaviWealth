@@ -149,6 +149,17 @@ the owner's actual images remain a physical-device acceptance item.
 Android's system Accessibility service and NaviWealth's in-app toggle under
 **Settings → Data & privacy → Auto-capture receipts**.
 
+The in-app toggle controls Android event subscriptions at runtime: when off,
+the connected service receives no window events or requests for interactive
+windows; turning it on restores only the same two allowlisted applications.
+When on, rapid layout notifications are debounced, at most one snapshot is
+parsed at a time with one pending window check, and identical snapshots in
+the same window are not parsed repeatedly within a short three-second window.
+Only the fingerprint of the last parsed snapshot is retained, not its text.
+Each read is capped at 320 node slots (including unavailable children), 64
+levels below the root and 320 text fields; a screen exceeding a bound is
+skipped rather than interpreted as a complete receipt.
+
 When enabled, `PaymentScreenExtractor` inspects bounded window text in memory
 for completed payment-success or bill-detail screens, rejects refunds, income,
 unpaid states and unrelated screens, and writes normalized receipt text
@@ -159,6 +170,46 @@ drains spooled files into Rust (`src/data/accessibility.rs`), which validates
 paths, removes each copy and enqueues valid receipts into `finance_receipt_queue`
 for explicit owner review and confirmation. An optional quiet local notification
 opens the pending receipt review directly.
+
+## Bank SMS receipts
+
+Bank SMS auto-capture is a separate, default-off owner setting. Enabling it
+requests only Android's standard `RECEIVE_SMS` permission; the manifest
+receiver stays disabled until the owner has opted in and the permission is
+granted. Denial, revocation or an unavailable telephony capability leaves
+capture off. Android also restricts which installers may grant this
+[permission](https://developer.android.com/reference/android/Manifest.permission#RECEIVE_SMS).
+There is no installer/permission workaround, inbox reading, SMS sending,
+continuous service or polling. Turning the switch off disables the receiver.
+
+The first parser recognizes only a bounded, complete CNY purchase-notice
+grammar signed by 招商银行, 建设银行, 工商银行, 中国银行 or 农业银行,
+paired with their national service numbers (95555, 95533, 95588, 95566,
+95599). Alternate ports and bank-specific message formats are intentionally
+not inferred. These are parser-fixture contracts, not claims of real-bank
+coverage; the owner must confirm on the physical phone. Notifications that
+include verification, failures, transfers, repayment, foreign currency or
+unknown material are not accepted as purchases. No raw SMS or unrelated
+information is retained or uploaded. A missing year is inferred only from
+an unambiguous transaction date within the 48 hours before delivery (China
+local time, allowing five minutes of clock skew); a minute-only time has
+seconds `00`. No missing transaction time or amount is invented.
+
+Only normalized bank, card type, last four digits, transaction time, amount
+and a local evidence identifier are passed into the existing private receipt
+spool. The identifier is not a bank transaction reference: it distinguishes
+different observed delivery metadata and is stable for the same delivery.
+Sender and message metadata do not leave the receiver, and neither a sender
+match nor a local receipt is evidence that a bank authorized a transaction.
+SMS capture does not launch the app's activity or NSH engine. The existing receipt bridge
+drains the spool on foreground entry or while the app is already active.
+Ledger changes still require explicit owner confirmation and duplicate review.
+
+If automatic permission is unavailable, a complete, explicitly shared bank
+purchase notice can be normalized through the ordinary text share path.
+Sharing requires a full transaction date including year, because it supplies
+no trusted delivery metadata; it generates a distinct local evidence identity.
+Unknown or incomplete shares remain ordinary unsent composer text.
 
 ## Evidence boundary
 

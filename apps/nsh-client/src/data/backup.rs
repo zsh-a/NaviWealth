@@ -95,6 +95,7 @@ struct State {
     kept: Kept,
     passphrase: String,
     status: Status,
+    retry: tasks::RetryBackoff,
 }
 
 fn state() -> Signal<State> {
@@ -112,6 +113,7 @@ pub fn load() {
         kept,
         passphrase,
         status: Status::Idle,
+        retry: tasks::RetryBackoff::default(),
     });
 }
 
@@ -180,6 +182,7 @@ pub fn save_passphrase(phrase: String, confirmation: &str) -> Result<(), Failure
     state().update(|s| {
         if s.passphrase != phrase {
             s.passphrase = phrase;
+            s.retry = tasks::RetryBackoff::default();
             // The next automatic backup uses the new key; previous files stay unchanged.
             s.kept.last_backup_day = None;
             persist(&s.kept);
@@ -195,6 +198,9 @@ pub fn automatic_enabled() -> bool {
 
 pub fn set_automatic(enabled: bool) {
     state().update(|s| {
+        if enabled && s.kept.automatic_paused {
+            s.retry = tasks::RetryBackoff::default();
+        }
         s.kept.automatic_paused = !enabled;
         persist(&s.kept);
     });
@@ -248,6 +254,7 @@ pub fn configure(folder: Folder) -> Result<(), Failure> {
     let old_password = next.kept.folder.password.clone();
     if next.kept.folder != folder {
         next.kept.last_backup_day = None;
+        next.retry = tasks::RetryBackoff::default();
     }
     next.kept.folder = folder;
     next.status = Status::Idle;
@@ -276,6 +283,7 @@ pub fn clear_folder() {
     state().update(|s| {
         s.kept.folder = Folder::default();
         s.kept.last_backup_day = None;
+        s.retry = tasks::RetryBackoff::default();
         s.status = Status::Idle;
         persist(&s.kept);
     });
@@ -297,8 +305,14 @@ fn begin() -> Result<(Folder, String), Failure> {
 fn finish(result: Result<(), Failure>) -> Result<(), Failure> {
     state().update(|s| {
         s.status = match result {
-            Ok(()) => Status::Idle,
-            Err(failure) => Status::Failed(failure),
+            Ok(()) => {
+                s.retry = tasks::RetryBackoff::default();
+                Status::Idle
+            }
+            Err(failure) => {
+                s.retry.failed(clock::now_ms());
+                Status::Failed(failure)
+            }
         }
     });
     result
@@ -327,7 +341,11 @@ pub(super) async fn export_snapshot(include_photos: bool) -> Result<Bundle, Fail
 
 /// Backs up when configured: always when `force`, else once a day.
 pub async fn backup_now(force: bool) -> Result<(), Failure> {
-    if !force && !untracked(automatic_enabled) {
+    if !force
+        && (!untracked(automatic_enabled)
+            || !network().online()
+            || !state().with_untracked(|s| s.retry.ready(clock::now_ms())))
+    {
         return Ok(());
     }
     let today = clock::today().to_string();
@@ -342,7 +360,11 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
         let Some(permit) = tasks::automatic(tasks::AutomaticTask::Backup).await else {
             return Ok(());
         };
-        if lifecycle() != nsh_core::platform::Lifecycle::Active || !untracked(automatic_enabled) {
+        if lifecycle() != nsh_core::platform::Lifecycle::Active
+            || !untracked(automatic_enabled)
+            || !network().online()
+            || !state().with_untracked(|s| s.retry.ready(clock::now_ms()))
+        {
             return Ok(());
         }
         Some(permit)

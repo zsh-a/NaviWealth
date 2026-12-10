@@ -17,8 +17,6 @@ mod preview;
 mod shell;
 mod ui;
 
-use std::time::Duration;
-
 use nsh_core::prelude::*;
 
 use crate::{
@@ -227,9 +225,13 @@ fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
     #[cfg(feature = "extensions")]
     data::extensions::integrations::observe_lifecycle();
     data::extensions::measurements::watch();
-    let backing_up = computed(backup::configured);
+    clock::start();
+    let backing_up = computed(backup::automatic_enabled);
     effect(move || {
-        if backing_up.get() && lifecycle() == nsh_core::platform::Lifecycle::Active {
+        if backing_up.get()
+            && lifecycle() == nsh_core::platform::Lifecycle::Active
+            && network().online()
+        {
             tasks::spawn_app(async {
                 let _ = backup::backup_now(false).await;
             });
@@ -237,20 +239,14 @@ fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
     });
     data::incoming::listen();
     data::accessibility::listen();
+    data::sms_capture::listen();
     data::keyboard::track();
     photos::sweep_orphans();
     #[cfg(target_os = "android")]
     spawn(data::backup_file::sweep_exports());
     data::market::start();
-    // Midnight, and coming back to the app, move "today" on.
-    set_interval(Duration::from_secs(30), clock::tick);
-    effect(move || {
-        if lifecycle() == nsh_core::platform::Lifecycle::Active {
-            untracked(clock::tick);
-        }
-    });
     effect(|| {
-        if lifecycle() == nsh_core::platform::Lifecycle::Active {
+        if lifecycle() == nsh_core::platform::Lifecycle::Active && network().online() {
             updates::check(false);
         }
     });

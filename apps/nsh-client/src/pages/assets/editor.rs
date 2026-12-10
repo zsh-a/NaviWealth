@@ -98,6 +98,7 @@ fn provider_display_name(provider_key: &str) -> String {
         "alipay" => copy("Alipay", "支付宝").into(),
         "wechat" => copy("WeChat Pay", "微信支付").into(),
         "cmb-credit" => copy("CMB credit card", "招行信用卡").into(),
+        "bank-sms" => copy("Bank SMS", "银行短信").into(),
         "generic" => copy("Statement", "账单").into(),
         other => other.strip_prefix("ext:").unwrap_or(other).to_owned(),
     }

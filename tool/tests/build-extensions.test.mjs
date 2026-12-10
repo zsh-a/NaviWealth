@@ -88,6 +88,45 @@ test("explicit shared payment receipt becomes one exact, source-bound expense", 
   ]) assert.throws(() => parse(bad));
 });
 
+test("normalized bank SMS receipts retain local evidence identity and reject ambiguous data", async () => {
+  const { module } = await nativeHandler("statement-importers");
+  const id = "sms-0123456789abcdef0123456789abcdef";
+  const text = [
+    "银行短信", "银行：招商银行", "卡种：信用卡", "尾号：1234", "交易类型：消费",
+    "交易时间：2026-12-08 12:10:00", "实付金额：¥38.50", `凭证编号：${id}`,
+    "交易对方：示例餐厅",
+  ].join("\n");
+  const parse = (text) => module.parseStatement({ name: "payment-receipt.txt", text });
+  assert.deepEqual(JSON.parse(JSON.stringify(parse(text))), {
+    source: "bank-sms", rows: [{
+      line: 1, date: "2026-12-08T12:10:00", kind: "expense", amount_minor: "-3850",
+      currency: "CNY", description: "示例餐厅", payee: "示例餐厅",
+      payment_method: "招商银行信用卡(1234)", provider_type: "消费", reference: id,
+    }], issues: [], candidate_count: 1,
+  });
+  for (const bank of ["建设银行", "工商银行", "中国银行", "农业银行"]) {
+    const debit = parse(text.replace("招商银行", bank).replace("信用卡", "储蓄卡").replace("\n交易对方：示例餐厅", ""));
+    assert.equal(debit.rows[0].payment_method, `${bank}储蓄卡(1234)`);
+    assert.equal(debit.rows[0].description, `${bank}储蓄卡消费`);
+    assert.equal(debit.rows[0].payee, undefined);
+  }
+  for (const bad of [
+    text.replace("招商银行", "未知银行"),
+    text.replace("信用卡", "银行卡"),
+    text.replace("尾号：1234", "尾号：12345"),
+    text.replace("交易类型：消费", "交易类型：转账"),
+    text.replace("2026-12-08", "2026-02-30"),
+    text.replace("¥38.50", "¥38.501"),
+    text.replace("¥38.50", "¥0"),
+    text.replace("¥38.50", "USD 38.50"),
+    text.replace(id, "merchant-reference"),
+    text + "\n尾号：1234",
+    text + "\n备注：其他内容",
+    text.replace(`凭证编号：${id}\n`, ""),
+    text.replace("示例餐厅", "a".repeat(129)),
+  ]) assert.throws(() => parse(bad));
+});
+
 test("bundled delimited reader preserves civil dates, signed minor units and unresolved rows", async () => {
   const { module } = await nativeHandler("statement-importers");
   const text = [

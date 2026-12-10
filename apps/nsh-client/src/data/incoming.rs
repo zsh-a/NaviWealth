@@ -35,11 +35,13 @@ const STATEMENTS: [&str; 3] = ["csv", "xlsx", "txt"];
 /// A coarse dispatch hint, never evidence of a payment. The bundled
 /// importer validates the entire explicitly shared receipt before review.
 fn receipt_text(text: &str) -> bool {
-    matches!(text.lines().next(), Some("微信支付" | "支付宝"))
-        && text
-            .lines()
-            .skip(1)
-            .any(|line| line.starts_with("实付金额：") || line.starts_with("实付金额:"))
+    matches!(
+        text.lines().next(),
+        Some("微信支付" | "支付宝" | "银行短信")
+    ) && text
+        .lines()
+        .skip(1)
+        .any(|line| line.starts_with("实付金额：") || line.starts_with("实付金额:"))
 }
 
 /// What the host copied from one share.

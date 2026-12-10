@@ -22,7 +22,7 @@ const BATCH_SIZE: usize = 100;
 fn identity(report: &Report) -> Result<(&str, &str), Error> {
     report.check_external().map_err(Error::Invalid)?;
     if !matches!(&report.provider, Provider::Extension(parser)
-        if parser.source == Some(CanonicalSource::Wechat) || parser.source == Some(CanonicalSource::Alipay))
+        if matches!(parser.source, Some(CanonicalSource::Wechat | CanonicalSource::Alipay | CanonicalSource::BankSms)))
         || report.rows.len() != 1
         || !report.issues.is_empty()
     {
@@ -267,6 +267,68 @@ mod tests {
             issues: vec![],
             candidates: 1,
         }
+    }
+
+    fn sms(id: u8, amount: i64) -> Report {
+        let reference = format!("sms-{id:032x}");
+        let mut report = receipt(CanonicalSource::BankSms, &reference, amount);
+        report.rows[0].payment_method = Some("招商银行信用卡(1234)".into());
+        report
+    }
+
+    #[test]
+    fn bank_sms_accepts_only_normalized_local_purchase_evidence() {
+        let db = db();
+        let valid = sms(1, -8800);
+        assert!(enqueue(&db, &valid).unwrap());
+        assert!(!enqueue(&db, &valid).unwrap());
+        assert!(enqueue(&db, &sms(1, -8900)).is_err());
+        let invalid: [fn(&mut statement::Row); 7] = [
+            |row: &mut statement::Row| row.payment_method = Some("未知银行信用卡(1234)".into()),
+            |row| row.payment_method = Some("招商银行信用卡(12345)".into()),
+            |row| row.reference = Some("provider-id".into()),
+            |row| row.provider_type = Some("退款".into()),
+            |row| row.currency = "USD".into(),
+            |row| row.description = "Unrelated text".into(),
+            |row| row.item = Some("raw message".into()),
+        ];
+        for bad in invalid {
+            let mut malformed = sms(2, -8800);
+            bad(&mut malformed.rows[0]);
+            assert!(enqueue(&db, &malformed).is_err());
+        }
+        assert_eq!(count(&db).unwrap(), 1);
+        validate(&db).unwrap();
+    }
+
+    #[test]
+    fn separate_sms_receipts_require_review_and_later_match_kept_card_purchase() {
+        use crate::import::Status;
+        let db = db();
+        let first = sms(1, -8800);
+        let second = sms(2, -8800);
+        enqueue(&db, &first).unwrap();
+        enqueue(&db, &second).unwrap();
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        draft.rules.remember_method(
+            Provider::Alipay,
+            "招行信用卡(1234)",
+            Account::parse("负债:招行信用卡").unwrap(),
+        );
+        let rows = draft.review();
+        assert!(rows.iter().all(|c| c.status == Status::PossibleDuplicate));
+        assert!(rows.iter().all(|c| !c.selected()));
+        assert_ne!(rows[0].id, rows[1].id);
+        draft.selected.insert(0, true);
+        store::save(&db, &draft).unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(count(&db).unwrap(), 1);
+        let later = store::open_receipts(&db).unwrap().unwrap();
+        assert_eq!(later.rows[0].status, Status::PossibleDuplicate);
+        assert!(repository::transactions(&db).unwrap().len() == 1);
+        store::undo(&db, &saved).unwrap();
+        assert_eq!(count(&db).unwrap(), 2);
     }
 
     #[test]

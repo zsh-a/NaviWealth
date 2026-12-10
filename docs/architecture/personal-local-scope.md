@@ -41,6 +41,7 @@ NaviWealth is built primarily for one owner on one Android phone:
      - `use-ble` hardware extensions declare exact reviewed GATT profiles; Android owns permissions and generic foreground BLE transport, while the host owns measurement validation and confirmation (`write-measurement-drafts`).
    - **Backups:** Signed packages, verification roots, grants, audit logs and extension private/event data enter encrypted backups; integration credentials do not.
 7. **Deterministic truth stays native.** Money is exact integer minor units / decimal strings; postings balance per currency. Dated market quotes, FX and observations retain provenance and never overwrite manual entries on the same or newer day.
+8. **Payment evidence is narrow and owner-controlled.** Android bank SMS capture is default-off, requires the ordinary system receive-SMS grant, and accepts only supported completed-purchase formats from supported bank sources. It never reads historical messages, retains raw automatic SMS text, sends messages or calls the network/model. Only normalized transaction evidence enters the same explicitly confirmed receipt queue. A restricted or denied permission leaves automatic capture off; an owner may explicitly share a supported message instead.
 
 ## Consequences
 

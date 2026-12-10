@@ -17,7 +17,8 @@ import java.util.concurrent.Executors
  * Content another app shares to NaviWealth (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`). Shared text and
  * up to four `content:` streams are copied off the main thread into the app's cache [DIR] and announced
  * once as `share.received`; NSH keeps the event until the Rust app subscribes. Rust validates, reads and
- * removes each copy. Nothing here parses, uploads or saves a record.
+ * removes each copy. Only a complete owner-shared bank transaction notice is normalized locally;
+ * nothing here uploads or saves a record.
  */
 internal class IncomingShare(private val activity: Activity, private val nsh: NshView) {
     companion object {
@@ -45,16 +46,21 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
     fun receive(intent: Intent?) {
         val action = intent?.action
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(MAX_TEXT).orEmpty()
-        val uris = streams(intent).filter(::acceptable).take(MAX_FILES)
+        val original = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        val text = original.take(MAX_TEXT)
+        val sharedUris = streams(intent)
+        val uris = sharedUris.filter(::acceptable).take(MAX_FILES)
         worker.execute {
             if (destroyed) return@execute
             val files = uris.mapNotNull(::copy)
+            val sharedText = if (sharedUris.isEmpty() && original.length <= MAX_TEXT) {
+                BankSmsParser.fromShare(text) ?: text
+            } else text
             main.post {
                 if (destroyed) {
                     files.forEach { File(it.getValue("path")).delete() }
-                } else if (files.isNotEmpty() || text.isNotBlank()) {
-                    nsh.send("share.received", mapOf("text" to text, "files" to files))
+                } else if (files.isNotEmpty() || sharedText.isNotBlank()) {
+                    nsh.send("share.received", mapOf("text" to sharedText, "files" to files))
                 }
             }
         }

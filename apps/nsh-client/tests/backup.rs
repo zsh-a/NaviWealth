@@ -439,6 +439,44 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
 }
 
 #[test]
+fn failed_automatic_backup_backs_off_across_resumes_but_manual_retry_stays_available()
+-> Result<(), String> {
+    use nsh_core::{platform::Lifecycle, time::Clock};
+    let dav = Dav::new();
+    dav.status(401);
+    let dir = tempfile::tempdir().unwrap();
+    let now = std::time::SystemTime::now();
+    let mut config = mixed_config();
+    config.clock = Clock::manual(now);
+    config.storage = Some(MemoryStorage::new(backups(
+        &dav,
+        "correct horse battery",
+        None,
+    )));
+    config.data_dir = Some(dir.path().to_path_buf());
+    let mut app = Headless::start(config).unwrap();
+    open_backup(&mut app)?;
+    let failed = "text:/The WebDAV account or password is wrong/";
+    app.wait_for_within(failed, Duration::from_secs(30))?;
+    let first = dav.requests().len();
+    assert!(first > 0);
+
+    app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
+    app.set_system_time(now + Duration::from_secs(60))?;
+    app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
+    app.wait_for(failed)?;
+    assert_eq!(dav.requests().len(), first);
+
+    app.press_ready("Back up now")?;
+    app.wait_for_within(failed, Duration::from_secs(30))?;
+    assert!(
+        dav.requests().len() > first,
+        "manual retry bypasses backoff"
+    );
+    Ok(())
+}
+
+#[test]
 fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Result<(), String> {
     let dav = Dav::new();
     let dir = tempfile::tempdir().unwrap();
