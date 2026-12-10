@@ -524,18 +524,33 @@ fn shared_statement_waits_for_an_open_records_date_picker() -> Result<(), String
     config.network = Some(Arc::new(StubNetwork::new(
         Vec::<(String, StubResponse)>::new(),
     )));
-    let host = config.host.clone();
     let mut app = Headless::start(config).map_err(|error| error.to_string())?;
     app.press_ready("label:Records")?;
     app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("task-sheet")?;
-    host.send(
+    app.send_host_event(
         "share.received",
         json!({"text":"","files":[{"path":statement,"name":"waiting.csv","mime":"text/csv"}]}),
     )?;
-    app.wait_until("shared statement staged", GONE, |_| !statement.exists())?;
+    // While the modal is open, the share is deliberately not rendered.
+    // A screen-based wait only rechecks on mount batches and can time out
+    // despite the file having been consumed and the draft saved. Advance
+    // the app in bounded steps and observe the actual durable import draft.
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let deadline = std::time::Instant::now() + GONE;
+    let draft = loop {
+        if let Some(draft) = navi_finance::import::store::active(&db).unwrap() {
+            break draft;
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("shared statement review was not staged".into());
+        }
+        app.wait(Duration::from_millis(50))?;
+    };
+    assert_eq!(draft.name, "waiting.csv");
+    assert!(!statement.exists(), "the staged share copy was consumed");
     assert!(app.screen().matches("id:task-sheet")?);
-    assert!(!app.shows("text:/^waiting.csv · /"));
+    assert!(!app.screen().matches("text:/^waiting.csv · /")?);
     app.press_ready("task-header >> label:Close")?;
     app.wait_for("text:/^waiting.csv · /")?;
     assert!(!app.screen().matches("id:task-sheet")?);
