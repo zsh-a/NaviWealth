@@ -49,6 +49,7 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
 
     // The meal goes; the favorite stays.
     app.press_sheet_action("label:Delete meal")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:尚未记录饮食")?;
 
     open_favorites(&mut app)?;
