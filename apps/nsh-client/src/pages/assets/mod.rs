@@ -4,6 +4,7 @@ pub(crate) mod account_data;
 pub(crate) mod allocation;
 pub(crate) mod current;
 mod editor;
+pub(crate) use editor::{create_account_host, open_create_account};
 mod lifecycle;
 #[cfg(feature = "extensions")]
 pub(crate) use lifecycle::archived_rows;

@@ -4,14 +4,17 @@ use crate::{
     i18n::{catalog::copy, s},
     ui::{
         Btn, Type, Typo, account_purpose, color,
-        field::{field, note, text_input},
-        sheet::{SheetMode, initial_focus, retained_after_close, step_header, task_sheet},
+        field::{field, note, number_input, text_input},
+        segmented::{Segment, pill_segmented},
+        sheet::{
+            SheetMode, initial_focus, retained_after_close, sheet_header, step_header, task_sheet,
+        },
         surface::row_button,
         toast::show_toast,
     },
 };
 use navi_finance::{
-    account::{Account, AccountKind},
+    account::{Account, AccountKind, AccountPurpose},
     assets,
     currency::Currency,
     journal, money,
@@ -689,4 +692,222 @@ fn pair(label: &'static str, value: i64, currency: Currency) -> impl IntoElement
                 .flex_1(),
         )
         .child(super::amount_in(value, Type::Figure, currency))
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct CreateAccountOpen(bool);
+
+pub(crate) fn open_create_account() {
+    global::<CreateAccountOpen>().set(CreateAccountOpen(true));
+}
+
+fn purpose_placeholder(purpose: AccountPurpose) -> &'static str {
+    match purpose {
+        AccountPurpose::Bank => copy("e.g. CMB Debit Card", "例如：招行储蓄卡"),
+        AccountPurpose::Wallet => copy("e.g. WeChat Wallet", "例如：微信零钱"),
+        AccountPurpose::Cash => copy("e.g. Cash", "例如：日常现金"),
+        AccountPurpose::Brokerage => copy("e.g. Brokerage Cash", "例如：券商资金"),
+        AccountPurpose::Credit => copy("e.g. CMB Credit Card", "例如：招行信用卡"),
+        AccountPurpose::Loan => copy("e.g. Mortgage", "例如：住房贷款"),
+    }
+}
+
+pub(crate) fn create_account_host() -> AnyElement {
+    let open = global::<CreateAccountOpen>();
+    retained_after_close(
+        move || open.get().0.then_some(()),
+        move |_| {
+            crate::ui::toast::clear_notice();
+            untracked(move || {
+                let name = signal(String::new());
+                let purpose = signal(AccountPurpose::Bank);
+                let currency = signal(Currency::CNY);
+                let opening = signal(String::new());
+                let error = signal(None::<String>);
+                let focus = initial_focus();
+                let close_now = move || open.set(CreateAccountOpen(false));
+                let dirty = move || {
+                    !name.get_untracked().trim().is_empty()
+                        || !opening.get_untracked().trim().is_empty()
+                };
+                let close = guarded(dirty, close_now);
+
+                let header = sheet_header(
+                    || copy("New account", "新建账户").into(),
+                    None,
+                    || s().close.into(),
+                    close,
+                );
+
+                let purposes = [
+                    AccountPurpose::Bank,
+                    AccountPurpose::Wallet,
+                    AccountPurpose::Cash,
+                    AccountPurpose::Brokerage,
+                    AccountPurpose::Credit,
+                    AccountPurpose::Loan,
+                ];
+                let purpose_chips =
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(purposes.into_iter().map(move |item| {
+                            let active = move || purpose.get() == item;
+                            nsh_base::button()
+                                .on_press(move || {
+                                    dismiss_keyboard();
+                                    error.set(None);
+                                    purpose.set(item);
+                                })
+                                .px(px(12.0))
+                                .py(px(8.0))
+                                .rounded(px(16.0))
+                                .border_1()
+                                .border_color(move || {
+                                    if active() {
+                                        color::ACCENT_INK
+                                    } else {
+                                        color::LINE
+                                    }
+                                })
+                                .bg(move || {
+                                    if active() {
+                                        color::ACCENT_SOFT
+                                    } else {
+                                        color::SURFACE_2
+                                    }
+                                })
+                                .child(
+                                    text(move || account_purpose::label(item))
+                                        .typo(Type::Subhead)
+                                        .text_color(move || {
+                                            if active() {
+                                                color::ACCENT_INK
+                                            } else {
+                                                color::BODY
+                                            }
+                                        }),
+                                )
+                        }));
+
+                let body = view()
+                    .gap_4()
+                    .child(field(|| s().account_type, purpose_chips))
+                    .child(field(
+                        || s().account_name,
+                        text_input(name)
+                            .label(|| s().account_name)
+                            .placeholder(move || purpose_placeholder(purpose.get()).to_owned())
+                            .element_ref(&focus)
+                            .on_change(move |v: &str| {
+                                name.set(v.to_owned());
+                                error.set(None);
+                            }),
+                    ))
+                    .child(field(
+                        || s().currency_label,
+                        pill_segmented(
+                            vec![
+                                Segment::new(Currency::CNY, || "CNY".into()),
+                                Segment::new(Currency::HKD, || "HKD".into()),
+                                Segment::new(Currency::USD, || "USD".into()),
+                            ],
+                            move || currency.get(),
+                            move |next| {
+                                currency.set(next);
+                                error.set(None);
+                            },
+                        ),
+                    ))
+                    .child(field(
+                        move || {
+                            if purpose.get().kind() == AccountKind::Liabilities {
+                                copy("Current balance owed (optional)", "当前待还金额（选填）")
+                            } else {
+                                copy("Current balance (optional)", "当前余额（选填）")
+                            }
+                        },
+                        number_input(
+                            opening,
+                            move || SharedString::from(currency.get().code()),
+                            || SharedString::from(copy("Current balance", "当前余额")),
+                        ),
+                    ))
+                    .child(note(move || error.get().map(Into::into), || true));
+
+                let actions = view()
+                    .gap_2()
+                    .child(
+                        Btn::primary()
+                            .label(|| copy("Create account", "创建账户").into())
+                            .on_press(move || {
+                                dismiss_keyboard();
+                                let chosen_purpose = purpose.get_untracked();
+                                let chosen_currency = currency.get_untracked();
+                                let raw_name = name.get_untracked();
+                                let Ok(account) = Account::new_in(
+                                    chosen_purpose.kind(),
+                                    &raw_name,
+                                    chosen_currency,
+                                ) else {
+                                    error.set(Some(
+                                        copy(
+                                            "Enter a valid account name without ':'.",
+                                            "请输入有效的账户名称（不能包含冒号）。",
+                                        )
+                                        .to_owned(),
+                                    ));
+                                    return;
+                                };
+                                let raw_opening = opening.get_untracked();
+                                let check = if raw_opening.trim().is_empty() {
+                                    None
+                                } else {
+                                    let Some(actual) = book_amount(&account, raw_opening.trim())
+                                    else {
+                                        error.set(Some(amount_error().to_owned()));
+                                        return;
+                                    };
+                                    Some(balance_check(account.clone(), clock::today(), actual))
+                                };
+                                match finance::create_account_with_purpose(
+                                    account,
+                                    chosen_purpose,
+                                    check,
+                                ) {
+                                    Ok(()) => {
+                                        close_now();
+                                        show_toast(copy("Account created", "账户已创建"), None);
+                                    }
+                                    Err(problem) => error.set(Some(message(&problem).to_owned())),
+                                }
+                            }),
+                    )
+                    .child(
+                        Btn::ghost()
+                            .label(|| {
+                                copy("Add stock or holding via AI", "添加股票或持仓（对话）").into()
+                            })
+                            .on_press(move || {
+                                dismiss_keyboard();
+                                close_now();
+                                super::ask_to_add();
+                            }),
+                    );
+
+                task_sheet(
+                    move || open.get().0,
+                    close,
+                    || SheetMode::Editor,
+                    header,
+                    body,
+                    actions,
+                )
+                .into_element()
+            })
+        },
+        || {},
+    )
+    .into_element()
 }

@@ -92,7 +92,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.press("label:Assets");
     await app.waitFor("id:native-assets-overview");
     await app.waitFor("text:资产");
-    await app.waitFor("id:extension-action-tool-new-entry");
+    await app.waitFor("id:extension-action-tool-create-account");
     await app.waitFor("id:pane-records", { state: "gone" });
     await app.press("label:Review");
     await app.waitFor("id:native-review-overview");

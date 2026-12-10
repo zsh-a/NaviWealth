@@ -700,6 +700,7 @@ pub enum Command {
 #[serde(rename_all = "kebab-case")]
 pub enum AssetTool {
     NewEntry,
+    CreateAccount,
     StatementImport,
     ArchivedAccounts,
     ClosedHoldings,

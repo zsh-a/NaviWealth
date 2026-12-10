@@ -250,7 +250,9 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     assert!(!app.shows("美元储蓄"));
     app.press_ready("label:Back")?;
     app.wait_for("Debt 09")?;
-    press_asset_action(&mut app, "id:extension-action-tool-new-entry")?;
+    press_asset_action(&mut app, "id:extension-action-tool-create-account")?;
+    app.wait_for("text:New account")?;
+    app.press_ready("text:Add stock or holding via AI")?;
     app.wait_for("label:Message")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("Add "));
     app.press_ready("label:Back")?;

@@ -42,7 +42,7 @@ fn first_use_has_a_record_entry_and_local_setup_shortcuts() -> Result<(), String
     app.wait_for("id:extension-action-new-entry")?;
     app.wait_for("id:extension-action-statement-import")?;
     app.press_ready("label:Assets")?;
-    app.wait_for("id:extension-action-tool-new-entry")?;
+    app.wait_for("id:extension-action-tool-create-account")?;
     app.press_ready("label:Review")?;
     app.wait_for("id:review-presented-period")?;
     app.wait_for("text:从记录一周开始。回顾会比较各期支出、摄入、体重与净资产变化。")?;

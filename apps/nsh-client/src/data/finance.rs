@@ -447,6 +447,34 @@ pub fn checks() -> Vec<repository::BalanceCheck> {
     (*checks_snapshot()).clone()
 }
 
+pub fn create_account_with_purpose(
+    own: Account,
+    purpose: AccountPurpose,
+    opening: Option<repository::BalanceCheck>,
+) -> Result<(), repository::Error> {
+    let entry = db::with(|c| -> Result<Option<Transaction>, repository::Error> {
+        let tx = c.unchecked_transaction()?;
+        repository::create_account(&tx, &own)?;
+        repository::set_account_purpose(&tx, &own, Some(purpose))?;
+        let entry = match &opening {
+            Some(check) => repository::opening::confirm(&tx, check)?,
+            None => None,
+        };
+        tx.commit()?;
+        Ok(entry)
+    })
+    .ok_or(repository::Error::Invalid("database unavailable"))??;
+    update(|s| {
+        Arc::make_mut(&mut s.accounts).push(own.clone());
+        Arc::make_mut(&mut s.accounts).sort();
+        Arc::make_mut(&mut s.purposes).insert(own, purpose);
+        if let Some(check) = opening {
+            publish_check(s, check, entry);
+        }
+    });
+    Ok(())
+}
+
 #[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn create_account(own: Account) -> Result<(), repository::Error> {
     db::with(|c| repository::create_account(c, &own))

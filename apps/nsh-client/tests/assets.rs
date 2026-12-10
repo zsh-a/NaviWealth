@@ -303,8 +303,11 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
 fn adding_starts_a_sentence_to_the_ai_or_a_statement_import() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Assets")?;
-    // The extension exposes the two real entry points directly, without a duplicate Add sheet.
-    action(&mut app, "tool-new-entry")?;
+    // Top-right plus opens the native Create Account sheet directly, with a
+    // one-tap shortcut to AI for holdings.
+    action(&mut app, "tool-create-account")?;
+    app.wait_for("text:New account")?;
+    app.press_ready("text:Add stock or holding via AI")?;
     app.wait_for("label:Message")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some("Add "));
     app.press_ready("label:Back")?;

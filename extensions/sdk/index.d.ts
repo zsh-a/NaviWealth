@@ -502,6 +502,7 @@ export declare namespace NaviExtension {
     | { type: "private-transaction"; operations: PrivateOperation[] };
   type AssetTool =
     | "new-entry"
+    | "create-account"
     | "statement-import"
     | "archived-accounts"
     | "closed-holdings"

@@ -824,6 +824,10 @@ pub(super) fn command(
                     crate::pages::assets::ask_to_add();
                     return Ok(CommandOutcome::Native);
                 }
+                AssetTool::CreateAccount => {
+                    crate::pages::assets::open_create_account();
+                    return Ok(CommandOutcome::Native);
+                }
                 AssetTool::StatementImport => Route::StatementImport,
                 AssetTool::ArchivedAccounts => Route::ArchivedAccounts,
                 AssetTool::ClosedHoldings => Route::ClosedHoldings,

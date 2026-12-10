@@ -35,6 +35,7 @@ const EXT = "asset-overview";
 const PAGE_SIZE = 8;
 const ASSET_TOOLS: readonly NaviExtension.AssetTool[] = [
   "new-entry",
+  "create-account",
   "statement-import",
   "archived-accounts",
   "closed-holdings",
@@ -101,10 +102,6 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       dimension.set(id === "overview-allocation-type" ? "type" : "currency");
       return;
     }
-    if (id === "tool-add-account") {
-      native.run({ type: "open-asset-tool", tool: "new-entry" });
-      return;
-    }
     const tool = ASSET_TOOLS.find((item) => item === data.tool && id === `tool-${item}`);
     if (tool) {
       native.run({ type: "open-asset-tool", tool });
@@ -155,9 +152,9 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       title="资产"
       toolbar={[
         {
-          label: "新增记录",
-          action: "tool-new-entry",
-          payload: { tool: "new-entry" },
+          label: "新建账户",
+          action: "tool-create-account",
+          payload: { tool: "create-account" },
           icon: "plus",
         },
         {
