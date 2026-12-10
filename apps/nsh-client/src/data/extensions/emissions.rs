@@ -78,10 +78,16 @@ fn current_page() -> (String, ForegroundPage) {
             Route::Settings
             | Route::BodyProfile
             | Route::ModelSettings
-            | Route::SearchSettings
+            | Route::ModelProfileEdit(_)
+            | Route::AppearanceSettings
+            | Route::UpdateSettings
             | Route::IntegrationCredentials(_)
             | Route::BackupSettings
-            | Route::DataFlow => ForegroundPage::Settings,
+            | Route::BackupEncryption
+            | Route::BackupWebDav
+            | Route::AutoCaptureSettings
+            | Route::Diagnostics(_)
+            | Route::DiagnosticTrace(_) => ForegroundPage::Settings,
             Route::Extensions
             | Route::ExtensionDetail(_)
             | Route::ExtensionPage(_)

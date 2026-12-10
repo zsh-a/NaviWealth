@@ -47,6 +47,16 @@ fn readings() -> Signal<Readings> {
     global::<Readings>()
 }
 
+/// A running Review call has a fixed owner-selected model target.
+pub(super) fn busy() -> bool {
+    readings().with(|readings| {
+        readings
+            .0
+            .values()
+            .any(|status| matches!(status, Status::Running))
+    })
+}
+
 /// Subscribe to committed state changes without copying its rows.
 pub(super) fn observe_changes() {
     readings().with(|_| ());

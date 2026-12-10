@@ -56,11 +56,14 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
             .unwrap()
         );
     }
+    app.open_extension_section("Permissions")?;
     app.press_ready(TODAY_GRANT)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(RECORDS_GRANT)?;
     app.press_ready("Open extension page")?;
     app.wait_for("text:请授权读取今日汇总。可在扩展权限中更改授权。")?;
     app.press_ready("label:Back")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(TODAY_GRANT)?;
     back_to_today(&mut app)?;
     app.wait_for("text:从第一条记录开始")?;
@@ -266,11 +269,13 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         db.query_row("SELECT granted FROM ext_grants WHERE ext='today-fixture-card' AND permission='read-finance'",[],|r|r.get::<_,bool>(0)).unwrap()
     };
     if granted() {
+        app.open_extension_section("Permissions")?;
         app.press_ready("text:/^Read CNY transactions/")?;
     }
     assert!(!granted());
     app.press_ready("label:Back")?;
     today_detail(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(RECORDS_GRANT)?;
     back_to_today(&mut app)?;
     app.wait_for("label:2026-12-05")?;
@@ -314,10 +319,11 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.press_ready("label:Back")?;
     app.wait_for("text:¥74.04")?;
     app.press_ready("label:Settings")?;
-    app.wait_for("text:Connections")?;
-    app.scroll("text:Connections", Points(500.0))?;
+    app.wait_for("text:Personal Agent")?;
+    app.scroll("text:Personal Agent", Points(500.0))?;
     app.press_ready("text:Extensions")?;
     app.press_ready("text:今日总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(RECORDS_GRANT)?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;

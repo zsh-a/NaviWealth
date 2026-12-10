@@ -60,6 +60,7 @@ export function Page(props){
     app.wait_for("Drafts need permission")?;
     assert!(!app.shows("Prepare lunch batch"));
     app.press_ready("label:Back")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Prepare record drafts/")?;
     app.press_ready("Open extension page")?;
     app.wait_for("Prepare lunch batch")?;
@@ -161,6 +162,7 @@ export function Page(props){
 }"#;
     let bytes = json!({"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"3","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script}).to_string();
     install(&mut app, "state-probe", "State probe", bytes.as_bytes())?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     app.press_ready("Open extension page")?;
     app.wait_for("Step 0 / none")?;
@@ -329,6 +331,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.open_extension_manager()?;
     app.press_ready("text:记录总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -339,6 +342,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
     app.press_ready("text:记录总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;

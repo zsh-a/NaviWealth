@@ -146,6 +146,7 @@ fn manage_kinds(app: &mut Headless) -> Result<(), String> {
 fn close_kinds_to_today(app: &mut Headless, kind: &str) -> Result<(), String> {
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
+    app.open_extension_section("Data & activity")?;
     app.wait_for(&format!("text:{kind}"))?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;

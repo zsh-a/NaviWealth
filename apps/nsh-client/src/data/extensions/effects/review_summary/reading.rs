@@ -684,7 +684,7 @@ mod tests {
                 model: "fixture-model".into(),
                 api_key: String::new(),
             };
-            settings::save_account(account).unwrap();
+            settings::save_model_profile(None, "fixture-model", account).unwrap();
             let ready = snapshot();
             assert!(failed != ready);
             assert_eq!(

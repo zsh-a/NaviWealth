@@ -60,6 +60,7 @@ fn foreground_observer_saves_only_reviewed_native_confirmation_metadata() -> Res
     let db = Connection::open(database_in(dir.path())).unwrap();
     assert!(!observed(&db), "the observation grant defaults to off");
     assert!(journal(&db).is_empty());
+    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     assert!(observed(&db));
     for _ in 0..3 {
@@ -105,6 +106,7 @@ fn foreground_observer_saves_only_reviewed_native_confirmation_metadata() -> Res
     // previously reviewed, extension-owned history.
     extensions(&mut app)?;
     app.press_ready("text:Foreground probe")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     assert!(!observed(&db));
     assert_eq!(journal(&db), rows);

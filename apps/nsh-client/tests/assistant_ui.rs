@@ -53,6 +53,9 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
     app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Threads")?;
     app.press_ready("text:Saved memories")?;
+    app.wait_for("text:No saved memories.")?;
+    assert!(!app.shows("label:Memory text"));
+    app.press_ready("text:Add memory")?;
     app.type_ready("label:Memory text", "Prefer walking to short taxi rides.")?;
     app.press_ready("text:Save memory")?;
     app.wait_for("Prefer walking to short taxi rides.")?;
@@ -126,14 +129,26 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Web search, /")?;
     app.type_ready("label:Brave Search API key", "test-brave-secret")?;
-    app.press_ready("label:Back")?;
+    assert!(
+        !storage
+            .entries()
+            .iter()
+            .any(|(_, value)| value == "test-brave-secret")
+    );
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:/^Saved memories, /")?;
+    app.press_ready("text:Add memory")?;
     app.type_ready("label:Memory text", "A local note")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for("text:Resume draft")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Threads")?;
     app.press_ready("text:Saved memories")?;
+    app.press_ready("text:Resume draft")?;
+    app.wait_for("label:Memory text")?;
     assert_eq!(
         app.screen().input_text("label:Memory text")?,
         Some("A local note")
@@ -229,6 +244,8 @@ fn conversation_settings_keep_unsent_input_local_and_hide_typing_previews() -> R
     let (mut app, _) = start(account(true), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^Edit model /")?;
+    app.press_ready("label:/^Conversation context, /")?;
     app.wait_for("Use recent records and favorites")?;
     assert!(!app.shows("Preview as I type"));
     assert!(!app.shows("Preview model (optional)"));

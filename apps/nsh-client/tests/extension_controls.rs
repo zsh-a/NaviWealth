@@ -85,6 +85,7 @@ fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() ->
     app.wait_for("text:Waiting for dependency")?;
     assert!(!app.shows("label:Increase Fixture limit"));
     assert_eq!(private(&db, "shared-event-probe"), json!({}));
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read from 通用事件")?;
     app.wait_for("id:extension-control-limit >> text:250 points")?;
     app.wait_for("id:extension-control-weight >> text:95 points")?;
@@ -123,11 +124,13 @@ fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() ->
     assert_eq!(private(&db, "shared-event-probe")["limit"], 300);
     app.press_ready("label:Back")?;
     app.wait_for("id:extension-control-limit >> text:300 points")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read from 通用事件")?;
     app.wait_for_gone("id:extension-control-limit", GONE)?;
     assert!(app.press("label:Increase Fixture limit").is_err());
     assert_eq!(private(&db, "shared-event-probe")["limit"], 300);
     app.wait_for("text:Waiting for dependency")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read from 通用事件")?;
     app.wait_for("id:extension-control-limit >> text:300 points")?;
     let audit: i64 = db

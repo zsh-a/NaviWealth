@@ -33,8 +33,8 @@ test("the NSH updater drives automatic and manual checks and keeps the last succ
   };
   const app = await start(check);
   await app.press("label:Settings");
-  await app.waitFor("label:/^Update, v.+ · Update available · v99.0.0$/");
-  await app.press("label:/^Update, v.+ · Update available · v99.0.0$/");
+  await app.waitFor("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
+  await app.press("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
   await app.waitFor("text:A newer release, with notes worth reading.");
   await app.waitFor("text:Open the release page");
   expect(requests).toBe(1);
@@ -56,7 +56,7 @@ test("the NSH updater drives automatic and manual checks and keeps the last succ
   app.dispose();
   const reopened = await start(check, { "updates.v3": kept });
   await reopened.press("label:Settings");
-  await reopened.press("label:/^Update, v.+ · Update available · v99.0.0$/");
+  await reopened.press("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
   await reopened.waitFor("text:Open the release page");
   expect(requests).toBe(3);
 
@@ -86,8 +86,8 @@ test("a recent cache from the previous app survives the updater migration", asyn
     { "updates.v2": oldCache },
   );
   await app.press("label:Settings");
-  await app.waitFor("label:/^Update, v.+ · Update available · v99.0.0$/");
-  await app.press("label:/^Update, v.+ · Update available · v99.0.0$/");
+  await app.waitFor("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
+  await app.press("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
   await app.waitFor("text:Open the release page");
   expect(requests).toBe(0);
 });

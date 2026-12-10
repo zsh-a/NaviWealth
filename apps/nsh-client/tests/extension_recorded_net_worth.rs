@@ -203,6 +203,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read recorded net worth/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "hero-full-history")?;
@@ -212,6 +213,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read recorded net worth/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "hero-full-history")?;

@@ -58,12 +58,10 @@ fn absent_or_disabled_garmin_provider_keeps_history_and_never_syncs() -> Result<
         let network = Arc::new(StubNetwork::new([] as [(String, StubResponse); 0]));
         let (mut app, storage) = start_in(Some(dir.path()), prefs.clone(), Some(network.clone()));
         app.press_ready("label:Settings")?;
-        app.wait_for("text:Connections")?;
+        app.wait_for("text:Personal Agent")?;
         assert!(!app.shows("label:Garmin 健康"));
         assert!(!app.shows("label:/^Garmin, /"));
-        app.press_ready("label:/^Data flow/")?;
-        assert!(!app.shows("label:Adjust Garmin"));
-        app.press_ready("label:Back")?;
+        assert!(!app.shows("text:Data flow"));
         app.press_ready("label:Back")?;
         app.press_ready("label:Records")?;
         app.wait_for("text:4321 步")?;
@@ -144,6 +142,7 @@ fn revoking_management_discards_inflight_sync_and_disabling_hides_settings() -> 
     app.press_ready("label:Settings")?;
     app.press_ready("label:Garmin 健康")?;
     app.wait_for("id:extension-action-garmin-settings")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Run external integration/")?;
     app.wait_for_gone("id:extension-action-garmin-settings", GONE)?;
     reply.send(raw(

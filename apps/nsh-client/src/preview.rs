@@ -204,7 +204,9 @@ pub fn apply() {
         }
         account.api_key = "sk-ant-preview-0000".into();
         let goal = has("goal").then_some(2000.0);
-        settings::save_account(account.clone()).expect("preview model account");
+        let current = settings::active_model_id();
+        settings::save_model_profile(current.as_deref(), &account.model, account.clone())
+            .expect("preview model account");
         settings::save_goal(goal);
     }
     if has("meals") && untracked(meals::all).is_empty() {

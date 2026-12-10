@@ -45,8 +45,10 @@ architecture for ownership and recovery rules.
   The task directory lists actual durable runs with pending/completed/failed states
   and links each saved result or approval back to its exact source. Web search
   belongs only to Connections.
-  The leading title shows the logical thread and configured model or actual
-  running state. Owner messages use a tonal bubble, assistant Markdown uses the content width,
+  The leading title shows the logical thread and current default model or actual
+  running state. Tapping the model opens the shared picker: select a saved
+  profile for subsequent requests or open model management. Switching never
+  sends a request or changes the logical thread. Owner messages use a tonal bubble, assistant Markdown uses the content width,
   and sent images remain beside their message. Remote model-supplied images
   never fetch automatically. The thread follows output near its end; scrolling
   upward preserves reading position. Earlier messages loads saved display
@@ -323,24 +325,46 @@ architecture for ownership and recovery rules.
   beneath it with the number of days that have a usable total. A quiet closing note header pairs its
   title with the entry date, accepts up to 280 characters (counter for the final
   20) and retains failed autosaves with a retry action.
-- **Settings:** the status-first index leads with needs-attention and data flow. Model
-  account / 模型账户 has its own page with one continuous form for API protocol,
-  base URL, model and key. The protocol field shows the current choice;
-  its native select opens an anchored desktop list or an Android touch picker
-  containing Anthropic, OpenAI Chat and OpenAI Responses. Endpoint paths appear
-  only in that list. Keep full labels, accessible selection state and field-sized
-  touch targets at narrow widths and larger text. The status hero reports the
-  saved account or the current draft test outcome. Test connection follows the
-  chosen endpoint; changing fields cancels the stale test. It checks text connectivity,
-  not model image capability. Credentials save explicitly only after validation.
-  A changed target clears per-conversation send exemptions; removing the account
-  requires confirmation, revokes its consent and returns to Settings attention. Settings groups related rows under
-  Health profile & goals, Devices & connections, Recognition & consent, Data
-  & backups, and About. Optional Settings-slot providers appear in one compact
-  extension settings group only while enabled and ready; opening a row mounts
-  its own settings rather than an independent native connection page. Body
-  profile opens a dedicated editor and the index
-  shows completion status. The scale opens that editor directly when needed.
+- **Settings:** the status-first index shows only actionable setup issues and
+  a quiet summary when no issue is known. Four groups follow the owner's
+  tasks: Records & goals, Personal Agent, Extensions & devices, and General. Each navigation row identifies the current value instead
+  of repeating its destination's explanatory text. The title of the pushed
+  page matches the entry. `pages/settings_kit.rs` owns the large leading title,
+  shared scroll viewport, grouped sections, compact navigation and disclosure
+  rows, and guarded form layout. Explicit-save forms use the fixed
+  `task_footer`; header and system Back share the same discard guard.
+  Appearance opens its own page, showing both light/dark palette samples and
+  five exclusive theme rows. Appearance and theme changes apply immediately.
+  Version & updates shows the installed version, update status and manual check.
+  Privacy disclosures appear beside relevant controls; extension grants are
+  managed in their package details. Auto-capture shows actual running,
+  requested and missing system permission states separately for payment screens,
+  payment notices and bank SMS; one working channel never hides another
+  channel's failure. Recovery actions appear beside the affected channel.
+  Model account / 模型账户 lists saved model profiles with the active default
+  clearly marked. Add/edit opens the shared connection form for an optional
+  display name, API protocol, base URL, model and key. The first valid profile
+  becomes the default; further additions leave it unchanged until explicitly selected. The native select shows Anthropic, OpenAI Chat and
+  OpenAI Responses with endpoint paths in the picker. A connection test uses
+  the draft endpoint; changing fields cancels stale tests. The test checks
+  text connectivity, not image capability. The saved configuration is
+  distinct from the test result. Model, search and WebDAV credentials save
+  explicitly after validation; the shared masked input never displays the key
+  unless requested. A changed model target clears per-conversation send
+  exemptions; removing it requires confirmation and revokes its consent.
+  Model-specific context preferences expand inside the editor and apply to
+  its saved target, never an unsaved draft. Model switches are explicit and
+  clear per-thread send exemptions. The model selector is unavailable during
+  a running model task. Web search uses a compact guarded credential sheet.
+  Saved memories lead with the list and use a focused add/edit task, with
+  explicit Save and confirmed deletion. Optional Settings-slot providers
+  appear in the extension group only while enabled and ready; opening a row
+  mounts the same extension detail with its feature settings first. Package
+  versions, permissions and data/activity use progressive disclosure.
+  Body profile opens a dedicated editor; independently valid profile changes
+  save immediately. The scale opens that same editor directly. Daily calorie
+  goal and target weight use compact explicit-save sheets; monthly CNY budget
+  is a separate Settings row reusing the same budget sheet as Review.
   Compare methods reveals the scope and calibration notes for all three options.
   The optional scale extension presents three exclusive algorithm rows with
   their scope and limitations. Segal remains the default; Wu 2015 and
@@ -386,8 +410,9 @@ architecture for ownership and recovery rules.
   only valid composition is labelled complete. Late timers cannot overwrite
   completed, cancelled or reopened reviews.
   The shared `size::TOUCH` is 48 pt; icon controls, compact-button hit areas
-  disclosures and segmented choices keep that minimum. All touch actions are at least 48 pt. Backup & restore leads with status,
-  Back up now and the automatic-backup toggle. New or changed passphrases use
+  disclosures and segmented choices keep that minimum. All touch actions are at least 48 pt. Backup & restore leads with status
+  and local file / WebDAV actions. Encryption and WebDAV credentials open
+  dedicated guarded forms. New or changed passphrases use
   two matching masked entries and explicit Save; older backup files still need
   their original key. File export uses only the saved key. Local and WebDAV
   restore share a task sheet: chosen file, restore key, actual verification
@@ -689,8 +714,8 @@ labels hide and the bar drops from 62 to 52 pt while a tab scrolls down past
 their accessible names); the Review reading card (model words with app-filled
 figures, each cited figure a tonal chip that opens its calculation) and ask
 bar; card corrections show the replaced figure as a muted "Was …" line; the
-Settings status card leads with model, Garmin and last backup and lists
-needs-attention rows with a `CAUTION` alert glyph.
+Settings status summary lists actionable model, backup, capture and extension recovery
+issues with a `CAUTION` alert glyph.
 
 `Btn` (primary accent with sheen / tonal / secondary raised / ghost /
 danger / glass / dock; three pill sizes), `IconBtn` (circles of the same
@@ -1015,6 +1040,6 @@ The December 2026 Warm Editorial Instrument and UX pass adds:
 - Bundled Adwaita Sans (`assets/AdwaitaSans-Regular.ttf`) for Display numerals and refined light/dark editorial contrast tokens.
 - Inline editing of meal slots/grams/date, money amount/payee/date, and weight/date directly inside Personal Agent capture cards; single-record receipts jump directly to the saved meal, account, or holding. Permanent Main and explicit topics retain their drafts and approvals across transparent context boundaries; the continuous timeline loads earlier display rows without changing the composer, and local search, pending and task directories reopen exact saved items.
 - One-tap quick weight logging on Today when no weight is logged today (with auto-focused decimal input), recent payee suggestions and instant error clearing in the manual finance editor, fixed-footer `task_sheet` food editing with per-row macro previews, and full calendar meal date picking beyond 28 days.
-- Optional single monthly CNY spending budget (Settings auto-save + Monthly Review calendar-paced progress bar), active-currency-only Review chips, manual FX rate entry and retry on exchange-rate pages, closed-holding realized-return hero headers, anchored Week ↔ Month switching, tappable earlier monthly notes, and single-reading body-fat visibility.
-- Polar hit-testing and single continuous clockwise sweep on the Asset Allocation donut ring, relative within-group member bars, Settings access and immediate auto-save for the Brave Search API key, memory provenance captions, WebDAV configuration removal and backup scope clarity, a Today shortcut and legend on the Records jump calendar, and Scale connecting-state "Find another scale" escape and algorithm lock handling.
+- Optional single monthly CNY spending budget (shared Settings/Review explicit-save sheet + Monthly Review calendar-paced progress bar), active-currency-only Review chips, manual FX rate entry and retry on exchange-rate pages, closed-holding realized-return hero headers, anchored Week ↔ Month switching, tappable earlier monthly notes, and single-reading body-fat visibility.
+- Polar hit-testing and single continuous clockwise sweep on the Asset Allocation donut ring, relative within-group member bars, Settings access and explicit Save for the Brave Search API key, memory provenance captions, WebDAV configuration removal and backup scope clarity, a Today shortcut and legend on the Records jump calendar, and Scale connecting-state "Find another scale" escape and algorithm lock handling.
 - Assets & Review structural modernization: unified retained tap/scrub inspection across all `InspectionPlot` charts without vertical-scroll hijacking, collapsed-state attribution skipping for smooth scrubbing, 7-day padded weekly intake bars with fixed-height readout & Records drill-down, calendar-based manual FX entry and gap recovery on `HistoricalRate`, shared currency/period state across Review Briefing and Chapters, neutral-ink net-worth attribution with bookkeeping separation & Income/Spending/Trend drill-downs, category vs-prior deltas and grouped `spending_page`, 48 pt calendar cells, prior-period Garmin recovery deltas without trailing double hairlines, centered cross-year Review period header with status-bar dissolve, framed Assets totals strip, distinct `Label` group headers, descending CNY value ordering, in-place `"at cost"` disclosure, 6-step `ALLOCATION` palette, `pill_segmented` and ribbon-synced default dimension on Allocation, live-rate FX selector cards, structured tabular snapshot details, and `SheetMode::Detail` trade/balance receipts.

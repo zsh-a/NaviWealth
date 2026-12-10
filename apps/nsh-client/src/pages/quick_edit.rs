@@ -104,6 +104,68 @@ fn goal_form(open: Signal<bool>) -> impl IntoElement {
     )
 }
 
+/// The optional goal weight, from the body profile Settings page.
+pub fn weight_goal_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
+    let open = signal(true);
+    retained_after_close(
+        move || open.get().then_some(()),
+        move |_| weight_goal_form(open).into_element(),
+        closed,
+    )
+}
+
+fn weight_goal_form(open: Signal<bool>) -> impl IntoElement {
+    let text_of = signal(
+        untracked(settings::goal_kg)
+            .map(field_number)
+            .unwrap_or_default(),
+    );
+    let value = move || -> Result<Option<f64>, ()> {
+        text_of.with(|text| {
+            if text.trim().is_empty() {
+                return Ok(None);
+            }
+            parse_number(text)
+                .filter(|v| crate::domain::weight::valid_kg(*v))
+                .map(Some)
+                .ok_or(())
+        })
+    };
+    let focus = initial_focus();
+    form(
+        open,
+        s().goal_weight,
+        view()
+            .gap_2()
+            .child(number_input_focused(
+                text_of,
+                || "kg",
+                || s().goal_weight,
+                Some(focus),
+            ))
+            .child(note(
+                move || {
+                    Some(
+                        if value().is_err() {
+                            s().error_weight
+                        } else {
+                            s().goal_weight_note
+                        }
+                        .into(),
+                    )
+                },
+                move || value().is_err(),
+            )),
+        move || {
+            if let Ok(goal) = untracked(value) {
+                settings::save_goal_kg(goal);
+                show_toast(copy("Goal weight saved", "目标体重已保存"), None);
+            }
+        },
+        move || value().is_ok(),
+    )
+}
+
 /// The monthly spending budget, from Review's budget line.
 pub fn budget_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
     let open = signal(true);

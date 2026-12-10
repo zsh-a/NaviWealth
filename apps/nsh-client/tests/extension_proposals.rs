@@ -147,6 +147,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     // conversation; publishing facts is a newly requested, opt-in grant.
     app.open_extension_manager()?;
     app.press_ready("text:Supplements")?;
+    app.open_extension_section("Package & versions")?;
     app.press_ready("text:Edit with AI")?;
     let input = app
         .screen()

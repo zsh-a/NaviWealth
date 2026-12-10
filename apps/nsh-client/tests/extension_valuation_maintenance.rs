@@ -196,6 +196,7 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     manager(&mut app)?;
     provider(&mut app)?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-prices-and-rates")?;
@@ -203,6 +204,7 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-prices-and-rates")?;
@@ -298,6 +300,7 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-prices-and-rates")?;

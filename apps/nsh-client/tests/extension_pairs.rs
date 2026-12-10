@@ -83,6 +83,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     home(&mut app, 3)?;
     assert!(!app.shows("text:/^Reader count /"));
     detail(&mut app, "Provider package")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Allow Reader package to read")?;
     assert!(granted(&db));
     home(&mut app, 3)?;
@@ -91,6 +92,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     app.press_ready("text:Pair water >> nth=0")?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     detail(&mut app, "Provider package")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Publish figures for the Review reading")?;
     home(&mut app, 3)?;
     assert!(!app.shows("text:/^Reader count /"));
@@ -99,6 +101,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
         "provider state is distinct from owner pair decision"
     );
     detail(&mut app, "Provider package")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Publish figures for the Review reading")?;
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
@@ -112,10 +115,12 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     detail(&mut app, "Reader package")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read from Provider package")?;
     assert!(!granted(&db));
     app.wait_for("text:Waiting for dependency")?;
     pick(&mut app, reader("2", 1));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:Existing shared access")?;
     app.wait_for("text:Keep revoked")?;
@@ -123,12 +128,14 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     app.wait_for("text:v2 · Local package")?;
     assert!(!granted(&db));
     pick(&mut app, reader("3", 2));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:Removed shared access")?;
     app.wait_for("text:New shared access")?;
     app.press_ready("Apply update")?;
     app.wait_for("text:v3 · Local package")?;
     assert!(!granted(&db));
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read from Provider package")?;
     assert!(granted(&db));
     home(&mut app, 3)?;

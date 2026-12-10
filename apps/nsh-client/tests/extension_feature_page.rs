@@ -99,6 +99,7 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
     assert!(!app.shows("Use default page"));
     manager(&mut app, "review-provider-probe", "Alternate Review probe")?;
     app.press_ready("Use as main page · Review")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Prepare record drafts/")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -192,6 +193,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app, "asset-overview", "资产概览")?;
     // Revoking the bundled provider's portfolio grant removes its data.
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -200,8 +202,10 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("text:/^允许读取资产概览/")?;
     assert!(!app.shows("label:CNY 4,200.00"));
     manager(&mut app, "asset-overview", "资产概览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     // Historical read is optional; the current ledger and maintenance still work.
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read estimated portfolio history/")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -439,6 +443,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     // Revoking the current portfolio removes its object rows and all
     // maintenance links; the independent history provider has its own grant.
     manager(&mut app, "asset-overview", "资产概览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;

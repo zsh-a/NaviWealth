@@ -161,6 +161,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     app.press_ready("label:Back")?;
     extensions(&mut app)?;
     app.press_ready("text:建设银行导入")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Parse files you pick into statement drafts")?;
     assert!(
         !db.query_row(
@@ -171,10 +172,6 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
         .unwrap()
     );
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
-    app.scroll(
-        "text:Compatibility and tests",
-        nsh_core::geometry::Points(800.0),
-    )?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("id:extension-ccb", GONE)?;
     drop(app);
@@ -207,7 +204,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     let target = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(target.path()), Vec::new(), Some(network.clone()));
     app.press_ready("label:Settings")?;
-    app.wait_for("text:6/6 extensions running")?;
+    app.wait_for("text:6/6 running")?;
     app.press_ready("label:/^Backup & restore, /")?;
     pick(&mut app, "statement.nwbk", &sealed);
     app.press_ready("Restore from file…")?;

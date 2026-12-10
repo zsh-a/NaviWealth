@@ -51,13 +51,6 @@ fn exports(dir: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-fn scroll_to_data(app: &mut Headless) -> Result<(), String> {
-    app.scroll(
-        "text:Compatibility and tests",
-        nsh_core::geometry::Points(1000.0),
-    )
-}
-
 fn choose(app: &mut Headless, first: &'static str, second: &'static str) {
     app.on_dialog(move |d| match d.title.as_deref() {
         Some("Export extension") => DialogAnswer::Press(first.into()),
@@ -96,9 +89,9 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
         rusqlite::params![r#"{"private_only":"RUNTIME-PRIVATE-STATE"}"#, ID],
     )
     .unwrap();
-    scroll_to_data(&mut app)?;
     app.on_pick_save_path(Some(target.clone()))?;
     choose(&mut app, "Package only (.nshpkg)", "Cancel");
+    app.open_extension_section("Data & activity")?;
     app.press_ready("Export extension & data")?;
     app.wait_for("text:Extension package exported")?;
     let bytes = std::fs::read(&target).unwrap();
@@ -113,6 +106,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     let root_target = dir.path().join("saved.pub");
     app.on_pick_save_path(Some(root_target.clone()))?;
     choose(&mut app, "Public verification key (.pub)", "Cancel");
+    app.open_extension_section("Data & activity")?;
     app.press_ready("Export extension & data")?;
     app.wait_for("text:Verification key exported")?;
     let root = std::fs::read_to_string(root_target).unwrap();
@@ -188,6 +182,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     let (mut app, storage) = start_in(Some(dir.path()), account(false), None);
     install(&mut app)?;
     pick(&mut app, package("2.0.0").to_string().into_bytes());
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:Review update")?;
     app.press_ready("Apply update")?;
@@ -238,8 +233,8 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     )
     .unwrap();
 
-    scroll_to_data(&mut app)?;
     choose(&mut app, "Extension and data", "Cancel");
+    app.open_extension_section("Data & activity")?;
     app.press_ready("Export extension & data")?;
     assert_eq!(shared_paths(&mut app)?, Vec::<PathBuf>::new());
     assert!(exports(dir.path()).is_empty());
@@ -248,6 +243,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
         "answer",
         &[json!({"action":"shared","target":"Files"})],
     )?;
+    app.press_ready("label:/^Data & activity, /")?;
     app.on_dialog(|d| match d.title.as_deref() {
         Some("Uninstall extension?") => DialogAnswer::Press("Export first".into()),
         Some("Export extension") => DialogAnswer::Press("Extension and data".into()),
@@ -342,9 +338,9 @@ fn cancelled_and_failed_handoffs_do_not_claim_success_or_leave_temporary_files()
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     install(&mut app)?;
-    scroll_to_data(&mut app)?;
     choose(&mut app, "Package only (.nshpkg)", "Cancel");
     app.call_fake(SHARE, "answer", &[json!({"action":"dismissed"})])?;
+    app.open_extension_section("Data & activity")?;
     app.press_ready("Export extension & data")?;
     app.wait(Duration::from_millis(200))?;
     assert_eq!(shared_paths(&mut app)?.len(), 1);
@@ -354,6 +350,7 @@ fn cancelled_and_failed_handoffs_do_not_claim_success_or_leave_temporary_files()
     // Force write failure before a share handoff; neither deletion nor success is possible.
     std::fs::remove_dir(dir.path().join("extension-exports")).unwrap();
     std::fs::write(dir.path().join("extension-exports"), "not a directory").unwrap();
+    app.open_extension_section("Data & activity")?;
     app.press_ready("Export extension & data")?;
     app.wait_for("text:Could not write the extension export.")?;
     assert_eq!(shared_paths(&mut app)?.len(), 1);

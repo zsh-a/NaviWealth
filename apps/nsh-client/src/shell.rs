@@ -44,13 +44,19 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             Route::Settings => settings_page(),
                             Route::BodyProfile => body_profile_page(),
                             Route::ModelSettings => model_page(),
-                            Route::SearchSettings => {
-                                crate::pages::settings_connections::search_page()
+                            Route::ModelProfileEdit(id) => {
+                                crate::pages::settings_model::model_editor(id)
                             }
+                            Route::AppearanceSettings => crate::pages::settings::appearance_page(),
+                            Route::UpdateSettings => crate::pages::settings_updates::updates_page(),
                             Route::IntegrationCredentials(owner) => {
                                 crate::pages::integration_credentials::credentials_page(owner)
                             }
                             Route::BackupSettings => crate::pages::settings_backup::backup_page(),
+                            Route::BackupEncryption => {
+                                crate::pages::settings_backup::encryption_page()
+                            }
+                            Route::BackupWebDav => crate::pages::settings_backup::webdav_page(),
                             Route::AutoCaptureSettings => {
                                 crate::pages::settings_auto_capture::auto_capture_page()
                             }
@@ -60,7 +66,6 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             Route::DiagnosticTrace(trace) => {
                                 crate::pages::settings_diagnostics::trace_page(trace)
                             }
-                            Route::DataFlow => crate::pages::settings_status::data_flow_page(),
                             Route::Extensions => crate::pages::extensions_page::extensions_page(),
                             Route::ExtensionDetail(id) => {
                                 crate::pages::extensions_page::extension_detail_page(id)

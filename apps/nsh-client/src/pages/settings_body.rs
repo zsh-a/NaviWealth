@@ -1,9 +1,8 @@
 //! Body profile and weight goals. Valid changes are kept as they are made.
 
-use nsh_base::nav_page;
 use nsh_core::{element::NavPage, prelude::*};
 
-use super::parts::{status_bar, top_bar};
+use super::settings_kit::{page, section};
 
 use crate::{
     data::{clock, settings},
@@ -13,13 +12,14 @@ use crate::{
     },
     i18n::{catalog::copy, s},
     nav::{self, Route},
+    presentation::{self, Task},
     ui::{
         Icon, Type, Typo, color,
         field::{field, note, number_input, text_input},
         icon,
         segmented::{Segment, segmented},
         space,
-        surface::{card, group_label},
+        surface::card,
     },
 };
 use navi_health::bodycomp::Sex;
@@ -27,6 +27,10 @@ use navi_health::bodycomp::Sex;
 /// Open the shared body profile from Settings or a measurement extension.
 pub(crate) fn open_body_profile() {
     nav::push(Route::BodyProfile);
+}
+
+fn title() -> &'static str {
+    copy("Body profile & goals", "身体资料与健康目标")
 }
 
 pub(super) fn profile_row() -> impl IntoElement {
@@ -38,7 +42,7 @@ pub(super) fn profile_row() -> impl IntoElement {
     };
     super::settings::entry_list_row(
         Icon::Profile,
-        || copy("Body profile · Goals · Budget", "身体档案 · 目标 · 预算"),
+        title,
         move || {
             let mut parts = vec![
                 if is_complete() {
@@ -54,12 +58,6 @@ pub(super) fn profile_row() -> impl IntoElement {
             if let Some(kg) = settings::goal_kg() {
                 parts.push(format!("{} kg", field_number(kg)));
             }
-            if let Some(budget) = settings::monthly_budget() {
-                parts.push(crate::ui::currency::format(
-                    budget,
-                    navi_finance::currency::Currency::CNY,
-                ));
-            }
             parts.join(" · ")
         },
         move || {
@@ -73,39 +71,64 @@ pub(super) fn profile_row() -> impl IntoElement {
     )
 }
 
-/// One page for profile, goals and budget; settings remain auto-saved when valid.
+/// Profile fields are independent preferences; numeric goals reuse the
+/// same explicit-save sheets as Today and Review.
 pub(crate) fn body_profile_page() -> NavPage {
-    nav_page()
-        .title(|| SharedString::from(s().body_and_weight))
-        .header_visible(false)
-        .status_bar(status_bar)
-        .child(
-            crate::ui::surface::viewport()
-                .child(top_bar(|| s().body_and_weight.into(), nav::pop, None))
-                .child(
-                    scroll()
-                        .flex_1()
-                        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-                        .child(
-                            view()
-                                .px(px(space::GUTTER))
-                                .pt_2()
-                                .pb(move || px(safe_area().bottom.0 + 32.0))
-                                .gap_3()
-                                .child(group_label(|| s().body_profile))
-                                .child(card().p(px(space::CARD)).child(profile_form()))
-                                .child(group_label(|| copy("Goals", "目标")))
-                                .child(card().overflow_hidden()
-                                    .child(super::settings::goal())
-                                    .child(super::settings::row_divider())
-                                    .child(goal_weight()))
-                                .child(group_label(|| copy("Budget", "预算")))
-                                .child(card().overflow_hidden().child(super::settings::monthly_budget()))
-                                .child(text(|| copy("You can also edit the calorie goal on Today and the monthly budget in Review.", "也可在今日修改热量目标，在回顾修改月度预算。"))
-                                    .typo(Type::Subhead).text_color(color::MUTED)),
-                        ),
-                ),
-        )
+    page(
+        title,
+        view()
+            .gap(px(20.0))
+            .child(section(
+                || s().body_profile,
+                card()
+                    .p(px(space::CARD))
+                    .gap_3()
+                    .child(profile_form())
+                    .child(
+                        text(|| {
+                            copy(
+                                "Valid changes save automatically.",
+                                "有效的修改会自动保存。",
+                            )
+                        })
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED),
+                    ),
+            ))
+            .child(section(
+                || copy("Goals", "目标"),
+                card()
+                    .overflow_hidden()
+                    .child(super::settings::entry_list_row(
+                        Icon::Target,
+                        || s().daily_goal,
+                        || {
+                            settings::goal()
+                                .map(|goal| format!("{} {}", field_number(goal), s().kcal))
+                                .unwrap_or_else(|| s().goal_unset.into())
+                        },
+                        || color::MUTED,
+                        || presentation::present(Task::Goal),
+                    ))
+                    .child(super::settings::row_divider())
+                    .child(super::settings::entry_list_row(
+                        Icon::Scale,
+                        || s().goal_weight,
+                        || {
+                            settings::goal_kg()
+                                .map(|goal| format!("{} kg", field_number(goal)))
+                                .unwrap_or_else(|| s().goal_unset.into())
+                        },
+                        || color::MUTED,
+                        || presentation::present(Task::WeightGoal),
+                    )),
+            ))
+            .child(
+                text(|| copy("Goals are optional.", "健康目标可选。"))
+                    .typo(Type::Subhead)
+                    .text_color(color::MUTED),
+            ),
+    )
 }
 
 fn profile_form() -> impl IntoElement {
@@ -271,64 +294,6 @@ fn birth_date_picker(date: Signal<String>) -> impl IntoElement {
             None,
             move |day| date.set(day.to_string()),
         ))
-}
-
-/// The optional goal weight, kept once it is a weight in range or empty.
-pub(super) fn goal_weight() -> impl IntoElement {
-    let text_of = signal(
-        untracked(settings::goal_kg)
-            .map(field_number)
-            .unwrap_or_default(),
-    );
-    let value = move || -> Result<Option<f64>, ()> {
-        text_of.with(|text| {
-            if text.trim().is_empty() {
-                return Ok(None);
-            }
-            parse_number(text)
-                .filter(|value| crate::domain::weight::valid_kg(*value))
-                .map(Some)
-                .ok_or(())
-        })
-    };
-    effect(move || {
-        if let Ok(goal) = value()
-            && untracked(settings::goal_kg) != goal
-        {
-            untracked(|| settings::save_goal_kg(goal));
-        }
-    });
-    let error = move || {
-        value().is_err()
-            && text_of.with(|t| {
-                t.trim().len() >= 4
-                    || parse_number(t).is_none_or(|v| v > crate::domain::weight::MAX_KG)
-            })
-    };
-    super::settings::setting_details_row(
-        Icon::Scale,
-        || s().goal_weight,
-        || {
-            settings::goal_kg()
-                .map(|goal| format!("{} kg", field_number(goal)))
-                .unwrap_or_else(|| s().goal_unset.into())
-        },
-        || color::MUTED,
-        signal(false),
-        view()
-            .gap_3()
-            .child(number_input(text_of, || "kg", || s().goal_weight))
-            .child(note(
-                move || {
-                    Some(if error() {
-                        s().error_weight.into()
-                    } else {
-                        s().goal_weight_note.into()
-                    })
-                },
-                error,
-            )),
-    )
 }
 
 /// The whole number in `text`, or `None` when empty; `Err` when it is not a

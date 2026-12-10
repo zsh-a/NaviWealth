@@ -313,6 +313,7 @@ export function readFacts(data) {
     app.wait_for("text:Scoped card")?;
     open_extensions(&mut app)?;
     app.press_ready("text:Scoped test")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -392,6 +393,7 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
     app.press_ready("label:Today")?;
     open_extensions(&mut app)?;
     app.press_ready("text:Scoped object probe")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read selected holding position")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -449,24 +451,36 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
     app.press_ready("label:Settings")?;
-    app.wait_for("text:8/8 extensions running")?;
-    app.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
-    app.press_ready("text:Data flow")?;
-    app.wait_for("text:Extensions · local only")?;
-    app.wait_for("text:Recent CNY transactions · Publish Review facts")?;
-    app.press_ready("label:Back")?;
+    let granted = |ext: &str, permission: &str| {
+        let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+        db.query_row(
+            "SELECT granted FROM ext_grants WHERE ext=?1 AND permission=?2",
+            [ext, permission],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    };
+    assert!(granted("subs", "read-finance") && granted("subs", "publish-facts"));
+    app.wait_for("text:8/8 running")?;
+    app.scroll("text:Personal Agent", nsh_core::geometry::Points(500.0))?;
+    assert!(!app.shows("text:Data flow"));
     app.press_ready("text:Extensions")?;
     app.wait_for("id:extension-subs")?;
-    // Off: its card leaves at once.
+    app.press_ready("text:订阅追踪")?;
+    app.open_extension_section("Permissions")?;
+    app.wait_for("text:Read CNY transactions (recent days only)")?;
+    app.wait_for("text:Publish figures for the Review reading")?;
+    app.press_ready("label:Back")?;
+    // Off: its card leaves at once; the unrelated event extension stays granted.
     app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
+    app.press_ready("text:通用事件")?;
+    app.open_extension_section("Permissions")?;
+    app.wait_for("text:Add own event records (only when tapped)")?;
+    app.wait_for("text:Publish figures for the Review reading")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:7/8 extensions running")?;
-    app.press_ready("text:Data flow")?;
-    app.wait_for("text:通用事件")?;
-    app.wait_for("text:Add own event records · Publish Review facts")?;
-    assert!(!app.shows("text:订阅追踪"));
-    assert!(!app.shows("text:Recent CNY transactions · Publish Review facts"));
     app.press_ready("label:Back")?;
+    assert!(granted("events", "write-events") && granted("events", "publish-facts"));
+    app.wait_for("text:7/8 running")?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:¥246.00", GONE)?;
     // On again, but without reading transactions: it has nothing to show.
@@ -474,12 +488,9 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
     app.press_ready("text:订阅追踪")?;
     app.wait_for("text:Permissions")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:Back")?;
-    app.press_ready("text:Data flow")?;
-    app.wait_for("text:Publish Review facts")?;
-    assert!(!app.shows("text:Recent CNY transactions · Publish Review facts"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.wait(std::time::Duration::from_millis(500))?;
@@ -493,9 +504,18 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
         )
         .unwrap();
     assert!(!granted, "the revocation is kept");
+    let facts: bool = db
+        .query_row(
+            "SELECT granted FROM ext_grants WHERE ext='subs' AND permission='publish-facts'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(facts, "unrelated grant remains enabled");
     drop(db);
     open_extensions(&mut app)?;
     app.press_ready("text:订阅追踪")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
@@ -644,12 +664,9 @@ export function Contribution({extension,scope}) {
     app.wait_for("text:Example extension output")?;
     open_extensions(&mut app)?;
     app.press_ready("text:Local example")?;
+    app.open_extension_section("Package & versions")?;
     app.wait_for("text:Compatibility and tests")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
-    app.scroll(
-        "text:Compatibility and tests",
-        nsh_core::geometry::Points(700.0),
-    )?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Local example", GONE)?;
     assert_eq!(
@@ -812,6 +829,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
 
     open_extensions(&mut app)?;
     app.press_ready("text:Water logging")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Add own event records (only when tapped)")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
@@ -823,7 +841,6 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     open_extensions(&mut app)?;
     app.press_ready("text:Water logging")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
-    app.scroll("text:Record kinds", nsh_core::geometry::Points(700.0))?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 1);
@@ -841,7 +858,6 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     app.wait_for("text:Water logging")?;
     app.press_ready("text:Water logging")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
-    app.scroll("text:Record kinds", nsh_core::geometry::Points(700.0))?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 0);

@@ -35,6 +35,7 @@ pub struct Provider {
     base: String,
     responses: bool,
     requests: Arc<Mutex<Vec<Value>>>,
+    authorization: Arc<Mutex<Vec<Option<String>>>>,
     received: Arc<Condvar>,
     stopped: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
@@ -55,6 +56,8 @@ impl Provider {
         let base = format!("http://{}/v1", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
         let seen = requests.clone();
+        let authorization = Arc::new(Mutex::new(Vec::new()));
+        let seen_authorization = authorization.clone();
         let received = Arc::new(Condvar::new());
         let notify = received.clone();
         let stopped = Arc::new(AtomicBool::new(false));
@@ -74,7 +77,8 @@ impl Provider {
                 stream
                     .set_read_timeout(Some(Duration::from_secs(3)))
                     .unwrap();
-                let request = read_request(&mut stream, responses);
+                let (request, authorization) = read_request(&mut stream, responses);
+                seen_authorization.lock().unwrap().push(authorization);
                 seen.lock().unwrap().push(request.clone());
                 notify.notify_all();
                 let reply = replies.pop_front().expect("no unexpected model requests");
@@ -173,6 +177,7 @@ impl Provider {
             base,
             responses,
             requests,
+            authorization,
             received,
             stopped,
             worker: Some(worker),
@@ -201,6 +206,11 @@ impl Provider {
             ("secret.model-key.v1".into(), "synthetic-owner-key".into()),
             ("assistant.consent.v3".into(), json!([fingerprint]).to_string()),
         ]
+    }
+
+    /// The test-only Authorization header received at this loopback endpoint.
+    pub fn authorization_headers(&self) -> Vec<Option<String>> {
+        self.authorization.lock().unwrap().clone()
     }
 
     pub fn requests(&self) -> Vec<Value> {
@@ -249,7 +259,7 @@ impl Drop for Provider {
     }
 }
 
-fn read_request(stream: &mut TcpStream, responses: bool) -> Value {
+fn read_request(stream: &mut TcpStream, responses: bool) -> (Value, Option<String>) {
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     loop {
@@ -273,7 +283,15 @@ fn read_request(stream: &mut TcpStream, responses: bool) -> Value {
                 })
                 .expect("JSON content length");
             if bytes.len() >= end + 4 + length {
-                return serde_json::from_slice(&bytes[end + 4..end + 4 + length]).unwrap();
+                let authorization = headers.lines().find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case("authorization")
+                        .then(|| value.trim().to_owned())
+                });
+                return (
+                    serde_json::from_slice(&bytes[end + 4..end + 4 + length]).unwrap(),
+                    authorization,
+                );
             }
         }
     }

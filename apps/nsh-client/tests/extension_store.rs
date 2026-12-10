@@ -22,7 +22,7 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(network.clone()));
     app.open_extension_manager()?;
-    app.wait_for("text:Installed · 6")?;
+    app.wait_for("text:Built-in features · 6")?;
     assert!(!app.shows("id:extension-events"));
     assert!(!app.shows("id:extension-garmin-health"));
     app.press_ready("text:Store")?;
@@ -69,7 +69,7 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
     }
     assert!(!app.shows("text:Installation plan"));
     app.press_ready("text:Installed")?;
-    app.wait_for("text:Installed · 6")?;
+    app.wait_for("text:Built-in features · 6")?;
     assert!(!app.shows("id:extension-caffeine"));
     Ok(())
 }
@@ -217,6 +217,7 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     );
     app.press_ready("text:Shared event probe")?;
     app.wait_for("text:Waiting for dependency")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read from 通用事件")?;
     assert!(
         db.query_row(

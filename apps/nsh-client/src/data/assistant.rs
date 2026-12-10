@@ -723,9 +723,13 @@ pub fn grant_consent() -> Result<(), String> {
     state().update(|s| s.consent = consent);
     Ok(())
 }
-pub fn forget_model_consent(fingerprint: &str) -> Result<(), String> {
+pub fn forget_model_consents(fingerprints: &[String]) -> Result<(), String> {
     let mut consent = state().with_untracked(|s| s.consent.clone());
-    consent.retain(|target| target != fingerprint);
+    let previous_len = consent.len();
+    consent.retain(|target| !fingerprints.contains(target));
+    if consent.len() == previous_len {
+        return Ok(());
+    }
     Storage::set_item(
         CONSENT,
         serde_json::to_string(&consent).map_err(|_| "consent_storage")?,

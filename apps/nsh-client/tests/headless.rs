@@ -21,6 +21,7 @@ mod incoming;
 mod interaction_review;
 mod keyboard_sheet;
 mod meals;
+mod model_profiles;
 mod multicurrency;
 mod net_worth_review;
 mod personal_agent;

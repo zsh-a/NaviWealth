@@ -143,6 +143,7 @@ fn shared_tool_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> R
     )?;
     assert!(!advertised(&model.requests()[0], TOOL));
     probe_detail(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(grant(&db));
     leave_detail(&mut app)?;
@@ -153,6 +154,7 @@ fn shared_tool_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> R
     )?;
     assert!(!advertised(&model.requests()[1], TOOL));
     probe_detail(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("id:extension-control-weight >> text:95 points")?;
     app.press_ready("label:Increase Fixture weight")?;
@@ -306,6 +308,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
         manager(&mut app)?;
         app.press_ready(&format!("text:{name}"))?;
+        app.open_extension_section("Permissions")?;
         app.press_ready(&format!("text:{GRANT}"))?;
         leave_detail(&mut app)?;
     }
@@ -347,6 +350,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     ] {
         manager(&mut app)?;
         app.press_ready(&format!("text:{name}"))?;
+        app.open_extension_section("Permissions")?;
         app.press_ready(selector)?;
         leave_detail(&mut app)?;
     }
@@ -366,6 +370,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
         manager(&mut app)?;
         app.press_ready(&format!("text:{name}"))?;
+        app.open_extension_section("Permissions")?;
         app.press_ready(&format!("text:{GRANT}"))?;
         leave_detail(&mut app)?;
     }
@@ -406,6 +411,7 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
         "text:Shared event probe",
     )?;
     probe_detail(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("id:extension-control-limit >> text:250 points")?;
@@ -416,6 +422,7 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     assert!(advertised(&model.requests()[0], TOOL));
     app.press_ready("label:Back")?;
     probe_detail(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("text:Waiting for dependency")?;
     // Even when the identical permission is granted again, the registration
@@ -440,6 +447,7 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     );
     app.press_ready("label:Back")?;
     probe_detail(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(!grant(&db));
     leave_detail(&mut app)?;
@@ -491,6 +499,7 @@ export function assistantTool({id,data}) {
     assert!(!advertised(&model.requests()[0], "read_extension_facts"));
     manager(&mut app)?;
     app.press_ready("text:Scope fact fixture")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     leave_detail(&mut app)?;
     app.press_ready("label:Review")?;
@@ -567,6 +576,7 @@ fn ai_authored_native_tool_is_inert_until_install_and_separate_grant() -> Result
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     app.press_ready("text:Fixture tool")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
     ask(
@@ -621,6 +631,7 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
     assert!(!advertised(&model.requests()[0], TASK));
     manager(&mut app)?;
     app.press_ready("text:今日总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
     ask(
@@ -638,6 +649,7 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
     assert!(context["data"].is_object());
     manager(&mut app)?;
     app.press_ready("text:今日总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Run declared AI tasks/")?;
     leave_detail(&mut app)?;
     ask(
@@ -700,6 +712,7 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
     );
     manager(&mut app)?;
     app.press_ready("text:今日总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
     ask(

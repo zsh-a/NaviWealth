@@ -759,7 +759,7 @@ fn sms_capture_permission_status_follows_host_and_requires_explicit_toggle() -> 
     app.press_ready("label:/^Auto-capture receipts, Off/")?;
     app.wait_for("Bank transaction SMS")?;
     assert!(calls.lock().unwrap().is_empty());
-    app.press_ready("text:Capture bank purchase SMS")?;
+    app.press_ready("label:Capture bank purchase SMS")?;
     app.wait_until("SMS permission request", GONE, |_| {
         calls.lock().unwrap().len() == 1
     })?;
@@ -773,9 +773,9 @@ fn sms_capture_permission_status_follows_host_and_requires_explicit_toggle() -> 
     )?;
     app.wait_for("text:/^SMS access granted/")?;
     assert!(!enabled.load(Ordering::Relaxed));
-    app.press_ready("text:Capture bank purchase SMS")?;
-    app.wait_for("Active · Bank SMS")?;
-    app.press_ready("text:Capture bank purchase SMS")?;
+    app.press_ready("label:Capture bank purchase SMS")?;
+    app.wait_for("1/1 running")?;
+    app.press_ready("label:Capture bank purchase SMS")?;
     app.wait_for("text:Off")?;
     assert_eq!(*calls.lock().unwrap(), [true, true, false]);
     Ok(())
@@ -823,20 +823,29 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
     app.wait_for("Payment notifications")?;
     assert!(!enabled.load(Ordering::Relaxed));
     assert_eq!(opens.load(Ordering::Relaxed), 0);
-    app.press_ready("text:Capture payment notifications")?;
-    app.wait_for("Payment notification access pending")?;
+    app.press_ready("label:Capture payment notifications")?;
+    app.wait_for("Permission required")?;
     app.press_ready("text:Notification access settings")?;
     app.wait_until("open system notification access", GONE, |_| {
         opens.load(Ordering::Relaxed) == 1
     })?;
     granted.store(true, Ordering::Relaxed);
     app.send_host_event("paymentNotices.statusChanged", status())?;
-    app.wait_for("Active · Payment notices")?;
+    app.wait_for("1/1 running")?;
     granted.store(false, Ordering::Relaxed);
     app.send_host_event("paymentNotices.statusChanged", status())?;
-    app.wait_for("Payment notification access pending")?;
-    app.press_ready("text:Capture payment notifications")?;
-    app.wait_for("text:Off")?;
+    app.wait_for("Permission required")?;
+    // A working second channel must not mask the revoked permission.
+    app.send_host_event(
+        "sms.statusChanged",
+        json!({"available":true,"enabled":true,"permission_granted":true}),
+    )?;
+    app.wait_for("text:1/2 running · 1 needs attention")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("label:/^Check auto-capture, /")?;
+    app.press_ready("label:/^Check auto-capture, /")?;
+    app.press_ready("label:Capture payment notifications")?;
+    app.wait_for("text:1/2 running")?;
     assert!(!enabled.load(Ordering::Relaxed));
     Ok(())
 }

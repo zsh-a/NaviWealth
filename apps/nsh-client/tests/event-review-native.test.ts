@@ -36,9 +36,11 @@ test("Native event review grants, consent and exact reading", async () => {
     });
     const snap = (name:string) => app.screenshot(`.nsh/v5-event-review-${colorScheme}-${name}.png`);
     await app.press("label:Settings");
-    await reveal(app, "text:Connections", 530);
+    await reveal(app, "text:Personal Agent", 530);
     await app.press("text:Extensions");
     await app.press("text:通用事件");
+    await reveal(app, "text:Permissions", 520);
+    await app.press("label:/^Permissions, /");
     await app.press("text:Read health summary");
     await app.press("text:Review an event with your model (only when tapped)");
     await reveal(app, "text:Permissions", colorScheme === "light" ? 420 : 620);
@@ -54,8 +56,8 @@ test("Native event review grants, consent and exact reading", async () => {
     await app.waitFor("text:Logged · 头疼 3/5");
     await app.waitFor("task-sheet", {state:"gone"});
     await app.press("label:Records");
-    await app.press("text:Events");
-    await app.press("label:头疼, 3/5");
+    await app.press("label:记录类型: 事件");
+    await app.press("text:头疼");
     await app.waitFor("text:AI review");
     await reveal(app, "text:Details", 230);
     await snap("detail");

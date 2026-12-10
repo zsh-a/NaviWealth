@@ -14,6 +14,9 @@ use navi_finance::currency::Currency;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Task {
     Goal,
+    WeightGoal,
+    SearchSettings,
+    ModelPicker,
     Budget,
     Account {
         id: String,
@@ -170,6 +173,13 @@ pub(crate) fn host() -> impl IntoElement {
             let closed = move || finish(serial);
             match frame.task {
                 Task::Goal => quick_edit::goal_sheet(closed).into_element(),
+                Task::ModelPicker => {
+                    crate::pages::model_picker::picker_sheet(closed).into_element()
+                }
+                Task::SearchSettings => {
+                    crate::pages::settings_connections::search_sheet(closed).into_element()
+                }
+                Task::WeightGoal => quick_edit::weight_goal_sheet(closed).into_element(),
                 Task::Budget => quick_edit::budget_sheet(closed).into_element(),
                 Task::Account { id, task } => {
                     assets::account_task(&id, task, move |new| finish_account(serial, new))

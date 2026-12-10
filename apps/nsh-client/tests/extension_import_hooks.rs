@@ -116,6 +116,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     );
     extensions(&mut app)?;
     app.press_ready("text:订阅追踪")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Check committed statement imports")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -186,6 +187,7 @@ fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() ->
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     extensions(&mut app)?;
     app.press_ready("text:订阅追踪")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Check committed statement imports")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -198,8 +200,10 @@ fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() ->
     assert_eq!(pending(&db), 1);
     extensions(&mut app)?;
     app.press_ready("text:订阅追踪")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Check committed statement imports")?;
     assert_eq!(pending(&db), 0);
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Check committed statement imports")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;

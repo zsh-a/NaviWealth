@@ -581,8 +581,8 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
   await chooseAlgorithm(app, "Wu 2015");
   await home(app);
   await app.press("label:Settings");
-  await app.waitFor("text:Body profile · Goals · Budget");
-  await app.press("text:Body profile · Goals · Budget");
+  await app.waitFor("text:Body profile & goals");
+  await app.press("text:Body profile & goals");
   await app.waitFor("label:Height");
   await app.clear("label:Height");
   await app.type("label:Height", "180");

@@ -94,7 +94,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     app.wait_for("text:/^Last exported: /")?;
     // The settings row says when, with automatic backups off.
     app.press_ready("label:Back")?;
-    app.wait_for("label:/^Backup & restore, Not set up · Last exported: /")?;
+    app.wait_for("label:/^Backup & restore, Last exported: /")?;
     drop(app);
 
     // A fresh install: no WebDAV, no kept passphrase.
@@ -121,11 +121,13 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
         !storage.entries().contains_key(KEPT),
         "restore itself is not a preference change"
     );
+    app.press_ready("label:/^Backup passphrase, /")?;
     app.type_ready("label:Backup passphrase", PASSPHRASE)?;
     app.type_ready("label:Confirm backup passphrase", PASSPHRASE)?;
     app.press_ready("text:Save passphrase")?;
     app.wait_for("text:Backup passphrase saved")?;
     assert_eq!(storage.entries()[KEPT], PASSPHRASE);
+    app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.wait_for("Tomato pasta")?;
@@ -139,12 +141,14 @@ fn without_a_saved_passphrase_export_is_blocked_and_restore_requires_a_key() -> 
     app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
     open_backup(&mut app)?;
     app.press_ready("Export backup file")?;
-    app.wait_for("text:Enter a backup passphrase of at least 8 characters above.")?;
+    app.wait_for("label:Backup passphrase")?;
+    assert!(!app.screen().enabled("text:Save passphrase")?);
+    app.press_ready("label:Back")?;
     pick_backup(&mut app, b"plain bytes".to_vec());
     app.press_ready("Restore from file…")?;
     app.type_ready("label:Restore passphrase", "short")?;
     app.press_ready("text:Verify backup")?;
-    app.wait_for("text:Enter a backup passphrase of at least 8 characters above.")?;
+    app.wait_for("text:Enter a backup passphrase of at least 8 characters.")?;
     assert_eq!(app.call_fake(SHARE, "shares", &[])?, json!([]));
     assert!(exports(dir.path()).is_empty());
     assert!(!storage.entries().contains_key(KEPT));
@@ -201,11 +205,14 @@ fn a_new_passphrase_needs_matching_confirmation_and_explicit_save() -> Result<()
     let (mut app, storage) = start_backup(dir.path(), entries);
     open_backup(&mut app)?;
     let new_key = "new backup passphrase";
+    app.press_ready("label:/^Backup passphrase, /")?;
     app.type_ready("label:Backup passphrase", new_key)?;
     app.type_ready("label:Confirm backup passphrase", "different passphrase")?;
     app.wait_for("text:The passphrases do not match.")?;
     assert!(!app.screen().enabled("text:Save passphrase")?);
     assert_eq!(storage.entries()[KEPT], PASSPHRASE);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
+    app.press_ready("label:Back")?;
     app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
     app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
@@ -215,7 +222,8 @@ fn a_new_passphrase_needs_matching_confirmation_and_explicit_save() -> Result<()
         backup::open(&bytes, new_key),
         Err(naviwealth_app::domain::backup::BackupError::WrongPassphrase)
     );
-    app.clear_ready("label:Confirm backup passphrase")?;
+    app.press_ready("label:/^Backup passphrase, /")?;
+    app.type_ready("label:Backup passphrase", new_key)?;
     app.type_ready("label:Confirm backup passphrase", new_key)?;
     app.press_ready("text:Save passphrase")?;
     app.wait_for("text:Backup passphrase saved")?;
@@ -228,8 +236,8 @@ fn backing_out_of_unsaved_backup_credentials_keeps_the_saved_passphrase() -> Res
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_backup(dir.path(), kept(PASSPHRASE));
     open_backup(&mut app)?;
+    app.press_ready("label:/^Backup passphrase, /")?;
     app.type_ready("label:Backup passphrase", "unsaved changed passphrase")?;
-    app.type_ready("label:WebDAV folder", "https://example.test/dav/")?;
     app.on_dialog(|dialog| {
         assert_eq!(dialog.title.as_deref(), Some("Discard unsaved changes?"));
         nsh_testing::DialogAnswer::Press("Keep editing".into())
@@ -239,8 +247,12 @@ fn backing_out_of_unsaved_backup_credentials_keeps_the_saved_passphrase() -> Res
     assert_eq!(storage.entries()[KEPT], PASSPHRASE);
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
     app.press_ready("label:Back")?;
-    app.wait_for("label:/^Backup & restore, /")?;
+    app.wait_for("label:/^Backup passphrase, /")?;
     assert_eq!(storage.entries()[KEPT], PASSPHRASE);
+    app.press_ready("label:/^WebDAV folder, /")?;
+    app.type_ready("label:WebDAV folder", "https://example.test/dav/")?;
+    app.back()?;
+    app.wait_for("label:/^WebDAV folder, /")?;
     assert!(!storage.entries().contains_key("backup.v1"));
     Ok(())
 }

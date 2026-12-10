@@ -127,11 +127,14 @@ export function Contribution(props){
     app.press_ready("Install and enable")?;
     app.wait_for("id:extension-account-contributor")?;
     app.press_ready("text:Account contributor")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected account details/")?;
     app.press_ready("label:Back")?;
     choose_asset(&mut app)?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-account-details'",[],|r|r.get::<_,bool>(0)).unwrap());
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected account details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("label:CNY 1,493.00")?;
@@ -142,6 +145,7 @@ export function Contribution(props){
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected account details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Checking")?;

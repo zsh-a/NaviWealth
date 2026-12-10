@@ -41,8 +41,10 @@ test("Assistant native visual", async () => {
     await app.waitFor("text:Personal Agent");
     await app.press("label:Threads");
     await app.press("text:Saved memories");
+    await app.press("text:Add memory");
     await app.type("label:Memory text", "Prefer walking for trips under 2 km.");
     await app.press("text:Save memory");
+    await app.waitFor("task-sheet", { state: "gone" });
     await app.waitFor("Prefer walking for trips under 2 km.");
     expect(app.shows("Saved memories")).toBe(true);
     await app.screenshot(`.nsh/assistant-${colorScheme}-memory.png`);

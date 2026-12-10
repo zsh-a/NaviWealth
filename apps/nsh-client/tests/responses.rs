@@ -19,6 +19,23 @@ fn responses_account() -> Vec<(String, String)> {
     ]
 }
 
+fn active_profile(settings: &Value) -> &Value {
+    settings["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|profile| profile["id"] == settings["active_model"])
+        .unwrap()
+}
+
+fn credential_slot(profile: &Value) -> String {
+    let id = profile["id"].as_str().unwrap();
+    match profile["credential_revision"].as_str() {
+        Some(revision) if revision != "legacy" => format!("secret.model-key.v2.{id}.{revision}"),
+        _ => "secret.model-key.v1".to_owned(),
+    }
+}
+
 fn output_response(output: Value) -> Value {
     json!({"id":"resp-test", "object":"response", "status":"completed", "model":"responses-test", "output":output})
 }
@@ -50,10 +67,14 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     let (mut app, storage) = start(entries, Some(stub.clone()));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:Edit model custom-image-model")?;
     app.press_ready("label:API protocol")?;
     app.press_key("escape")?;
     let unchanged: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
-    assert_eq!(unchanged["account"]["provider"], "open_ai_compatible");
+    assert_eq!(
+        active_profile(&unchanged)["account"]["provider"],
+        "open_ai_compatible"
+    );
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[Anthropic]")?;
     app.press_ready("label:API protocol")?;
@@ -67,16 +88,26 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     assert!(request.get("messages").is_none());
     app.press_ready("Save")?;
     app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, OpenAI Responses/")?;
     let entries = storage.entries();
     let settings: Value = serde_json::from_str(&entries["settings.v1"]).unwrap();
-    assert_eq!(settings["account"]["provider"], "open_ai_responses");
     assert_eq!(
-        settings["account"]["base_url"],
+        active_profile(&settings)["account"]["provider"],
+        "open_ai_responses"
+    );
+    assert_eq!(
+        active_profile(&settings)["account"]["base_url"],
         "https://models.example.test/custom/v1"
     );
-    assert_eq!(settings["account"]["model"], "custom-image-model");
-    assert_eq!(entries["secret.model-key.v1"], "sk-synthetic");
+    assert_eq!(
+        active_profile(&settings)["account"]["model"],
+        "custom-image-model"
+    );
+    assert_eq!(
+        entries[&credential_slot(active_profile(&settings))],
+        "sk-synthetic"
+    );
     assert!(!entries["settings.v1"].contains("sk-synthetic"));
     app.press_ready("label:Back")?;
     drop(app);
@@ -97,13 +128,14 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     let (mut app, storage) = start(Vec::new(), Some(stub.clone()));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
+    app.press_ready("text:Add model")?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Responses]")?;
     // Nothing is kept until Save: switching the protocol stays a draft.
     assert!(
         !storage.entries().contains_key("settings.v1") || {
             let kept: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
-            kept["account"].is_null()
+            kept["models"].as_array().is_none_or(Vec::is_empty) && kept["account"].is_null()
         }
     );
     app.clear_ready("text:https://api.openai.com/v1")?;
@@ -114,14 +146,23 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     app.wait_for("text:/^Connected/")?;
     app.press_ready("Save")?;
     let entered: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
-    assert_eq!(entered["account"]["base_url"], "http://localhost:8080/v1");
-    assert_eq!(entered["account"]["model"], "local-image-model");
+    assert_eq!(
+        active_profile(&entered)["account"]["base_url"],
+        "http://localhost:8080/v1"
+    );
+    assert_eq!(
+        active_profile(&entered)["account"]["model"],
+        "local-image-model"
+    );
     let request = body(&stub.requests()[0]);
     assert_eq!(request["model"], "local-image-model");
     assert_eq!(request["store"], false);
     let entries = storage.entries();
     let settings: Value = serde_json::from_str(&entries["settings.v1"]).unwrap();
-    assert_eq!(settings["account"]["provider"], "open_ai_responses");
+    assert_eq!(
+        active_profile(&settings)["account"]["provider"],
+        "open_ai_responses"
+    );
     Ok(())
 }
 
@@ -217,6 +258,7 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
     let (mut app, storage) = start(Vec::new(), Some(stub));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
+    app.press_ready("text:Add model")?;
     app.type_ready("text:Paste your key", "sk-ant-wrong")?;
     app.press_ready("Test connection")?;
     app.wait_for("text:/Code HTTP 401$/")?;
@@ -232,10 +274,12 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
     assert!(
         !storage
             .entries()
-            .get("secret.model-key.v1")
-            .is_some_and(|k| k.contains("sk-ant-wrong")),
+            .iter()
+            .any(|(slot, value)| slot.starts_with("secret.model-key.")
+                && value.contains("sk-ant-wrong")),
         "a typed key is not kept without Save"
     );
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, Not set up/")?;
     Ok(())
 }
@@ -256,6 +300,7 @@ fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test(
     let (mut app, storage) = start(entries, Some(stub));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:Edit model responses-test")?;
     app.press_ready("Test connection")?;
     app.clear_ready("label:Model")?;
     app.type_ready("label:Model", "replacement-model")?;
@@ -264,9 +309,15 @@ fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test(
     app.wait_for("text:Unsaved account changes")?;
     app.press_ready("text:Save")?;
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
-    assert_eq!(saved["account"]["model"], "replacement-model");
+    assert_eq!(
+        active_profile(&saved)["account"]["model"],
+        "replacement-model"
+    );
     assert!(saved["send_check_off"].is_null());
-    assert_eq!(storage.entries()["secret.model-key.v1"], "sk-synthetic");
+    assert_eq!(
+        storage.entries()[&credential_slot(active_profile(&saved))],
+        "sk-synthetic"
+    );
     Ok(())
 }
 
@@ -287,15 +338,18 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     let (mut app, storage) = start(entries, None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:Edit model responses-test")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
-    app.press_ready("text:Remove model account")?;
+    app.press_ready("text:Remove model")?;
     assert_eq!(storage.entries()["secret.model-key.v1"], "sk-synthetic");
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
-    app.press_ready("text:Remove model account")?;
+    app.press_ready("text:Remove model")?;
+    app.press_ready("label:Back")?;
     app.wait_for("label:/^Connect a model account, /")?;
     assert!(!storage.entries().contains_key("secret.model-key.v1"));
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
-    assert!(saved["account"].is_null());
+    assert!(saved["models"].as_array().is_none_or(Vec::is_empty));
+    assert!(saved["active_model"].is_null());
     let consent: Value = serde_json::from_str(&storage.entries()["assistant.consent.v3"]).unwrap();
     assert_eq!(consent, json!(["another-target"]));
     Ok(())

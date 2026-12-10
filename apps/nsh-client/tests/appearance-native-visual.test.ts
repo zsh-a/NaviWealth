@@ -36,8 +36,9 @@ test("Today device appearance and readable figures", async () => {
   await app.waitFor("text:1,720 kcal");
   await app.screenshot(".nsh/appearance-light.png");
   await app.press("label:Settings");
-  await app.waitFor("text:Appearance");
+  await app.press("label:/^Appearance, /");
   await app.press("text:Dark");
+  await app.back();
   await app.back();
   await app.waitFor("text:1,720 kcal");
   await app.screenshot(".nsh/appearance-dark.png");

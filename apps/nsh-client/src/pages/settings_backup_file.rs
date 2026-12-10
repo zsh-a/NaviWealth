@@ -16,8 +16,9 @@ use crate::{
         clock, tasks,
     },
     domain::backup::EXTENSION,
-    i18n::s,
-    ui::{Btn, Size, Type, Typo, color, space, surface::card, toggle::switch_row},
+    i18n::{catalog::copy, s},
+    nav::{self, Route},
+    ui::{Btn, Type, Typo, color, space, surface::card, toggle::switch_row},
 };
 
 fn last_export() -> String {
@@ -48,7 +49,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
             return;
         }
         if !backup::has_passphrase() {
-            say(message, &failure_copy(backup::Failure::NoPassphrase), false);
+            nav::push(Route::BackupEncryption);
             return;
         }
         busy.set(true);
@@ -88,33 +89,35 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
     card()
         .p(px(space::CARD))
         .gap_3()
+        .child(text(last_export).typo(Type::Subhead).text_color(color::MUTED))
         .child(switch_row(photos, || s().backup_include_photos().into()))
         .child(
             view()
                 .flex_row()
-                .flex_wrap()
                 .gap_2()
+                .style_when(|| font_scale() > 1.15 || window().width.0 < 400.0, |s| s.flex_col())
                 .child(
-                    Btn::primary()
-                        .size(Size::Small)
-                        .label(|| s().backup_export().into())
-                        .busy(move || busy.get())
-                        .disabled(blocked)
-                        .on_press(export),
+                    dynamic(move || {
+                        let action = if backup::configured() { Btn::secondary() } else { Btn::primary() };
+                        action.label(|| s().backup_export().into())
+                            .busy(move || busy.get())
+                            .disabled(blocked)
+                            .on_press(export)
+                            .flex_1()
+                    }),
                 )
                 .child(
                     Btn::secondary()
-                        .size(Size::Small)
                         .label(|| s().backup_restore_file().into())
                         .disabled(blocked)
-                        .on_press(restore),
+                        .on_press(restore)
+                        .flex_1(),
                 ),
         )
-        .child(
-            text(last_export)
-                .typo(Type::Subhead)
-                .text_color(color::MUTED),
-        )
+        .child(when(|| !backup::has_passphrase(), || {
+            text(|| copy("Export requires an encryption passphrase. You can still restore an existing file with its original passphrase.", "导出需设置加密口令。仍可使用原口令恢复已有文件。"))
+                .typo(Type::Subhead).text_color(color::MUTED)
+        }))
         .child(when(
             move || message.with(Option::is_some),
             move || {
@@ -126,9 +129,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
                     })
             },
         ))
-        .child(
-            text(|| s().backup_file_note())
-                .typo(Type::Caption)
-                .text_color(color::MUTED),
-        )
+        .child(when(backup::has_passphrase, || {
+            text(|| s().backup_file_note()).typo(Type::Caption).text_color(color::MUTED)
+        }))
 }

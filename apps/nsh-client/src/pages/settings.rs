@@ -1,318 +1,280 @@
 //! Settings index: related rows share a surface and show their current state.
 
-use nsh_base::{button, collapsible, nav_page};
 use nsh_core::{element::NavPage, prelude::*};
 
-use super::parts::{status_bar, top_bar};
+pub(super) use super::settings_kit::{entry_list_row, row_divider, setting_details_row};
+use super::settings_kit::{page, section};
 use crate::{
     data::settings,
-    domain::{
-        account::Provider,
-        format::{field_number, parse_number},
-    },
-    i18n::s,
+    domain::account::Provider,
+    i18n::{catalog::copy, s},
     nav::{self, Route},
+    presentation::{self, Task},
     ui::{
-        Icon, Type, Typo, color, compact,
-        field::{note, number_input},
-        icon,
-        segmented::{Segment, pill_segmented},
+        Icon, Type, Typo, color, compact, icon,
+        segmented::{Segment, segmented},
         space,
-        surface::{card, group_label, hairline, inset_hairline},
-        theme::motion,
+        surface::card,
         toggle::bound_switch,
     },
 };
 
-/// The settings page.
+/// Settings is an index of user tasks, not a configuration form.
 pub fn settings_page() -> NavPage {
-    nav_page()
-        .title(|| SharedString::from(s().settings))
-        .header_visible(false)
-        .status_bar(status_bar)
+    page(
+        || s().settings,
+        view()
+            .gap(px(20.0))
+            .child(super::settings_status::status_card())
+            .child(section(
+                || copy("Records & goals", "记录与目标"),
+                card()
+                    .overflow_hidden()
+                    .child(super::settings_auto_capture::auto_capture_row())
+                    .child(row_divider())
+                    .child(super::settings_body::profile_row())
+                    .child(row_divider())
+                    .child(budget_row()),
+            ))
+            .child(section(
+                || copy("Personal Agent", "个人助理"),
+                card()
+                    .overflow_hidden()
+                    .child(model_row())
+                    .child(row_divider())
+                    .child(super::settings_connections::search_row())
+                    .child(row_divider())
+                    .child(entry_list_row(
+                        Icon::Conversation,
+                        || copy("Saved memories", "已保存的记忆"),
+                        || {
+                            format!(
+                                "{} {}",
+                                crate::data::assistant::memory_count(),
+                                copy("memories", "条")
+                            )
+                        },
+                        || color::MUTED,
+                        || nav::push(Route::SavedMemories),
+                    ))
+                    .child(row_divider())
+                    .child(consent_controls()),
+            ))
+            .child(extension_settings_group())
+            .child(section(
+                || copy("General", "通用"),
+                card()
+                    .overflow_hidden()
+                    .child(entry_list_row(
+                        Icon::Moon,
+                        || s().appearance,
+                        appearance_summary,
+                        || color::MUTED,
+                        || nav::push(Route::AppearanceSettings),
+                    ))
+                    .child(row_divider())
+                    .child(super::settings_backup::backup_row())
+                    .child(row_divider())
+                    .child(super::settings_diagnostics::row())
+                    .child(row_divider())
+                    .child(super::settings_updates::updates_row()),
+            ))
+            .child(text(|| copy("Local storage · no NaviWealth account or sync. Market refreshes send holding symbols and currency pairs.", "本地存储，无应用账号或同步；行情刷新发送持仓代码与货币对。"))
+                .typo(Type::Subhead).text_color(color::MUTED).px_1()),
+    )
+}
+
+fn appearance_summary() -> String {
+    let mode = match settings::appearance() {
+        settings::Appearance::System => s().appearance_system,
+        settings::Appearance::Light => s().appearance_light,
+        settings::Appearance::Dark => s().appearance_dark,
+    };
+    format!("{mode} · {}", settings::theme().label())
+}
+
+fn budget_row() -> impl IntoElement {
+    entry_list_row(
+        Icon::Wallet,
+        || copy("Monthly budget", "月度总预算"),
+        || {
+            settings::monthly_budget()
+                .map(|v| crate::ui::currency::format(v, navi_finance::currency::Currency::CNY))
+                .unwrap_or_else(|| s().goal_unset.into())
+        },
+        || color::MUTED,
+        || presentation::present(Task::Budget),
+    )
+}
+
+/// Both appearances and every theme are live, independent choices.
+pub(crate) fn appearance_page() -> NavPage {
+    page(
+        || s().appearance,
+        view()
+            .gap(px(24.0))
+            .child(section(
+                || copy("Mode", "显示模式"),
+                card()
+                    .p(px(space::CARD))
+                    .gap_3()
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_3()
+                            .child(appearance_sample(false))
+                            .child(appearance_sample(true)),
+                    )
+                    .child(segmented(
+                        vec![
+                            Segment::new(settings::Appearance::System, || {
+                                s().appearance_system.into()
+                            }),
+                            Segment::new(settings::Appearance::Light, || {
+                                s().appearance_light.into()
+                            }),
+                            Segment::new(settings::Appearance::Dark, || s().appearance_dark.into()),
+                        ],
+                        settings::appearance,
+                        settings::save_appearance,
+                    )),
+            ))
+            .child(section(
+                || copy("Color theme", "主题配色"),
+                card().overflow_hidden().children(
+                    settings::Theme::ALL
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, theme)| {
+                            view()
+                                .children((i > 0).then(row_divider))
+                                .child(theme_row(theme))
+                        }),
+                ),
+            )),
+    )
+}
+
+fn fixed_color(token: AdaptiveColor, dark: bool) -> AdaptiveColor {
+    let chosen = if dark { token.dark } else { token.light };
+    AdaptiveColor {
+        light: chosen,
+        dark: chosen,
+    }
+}
+
+fn appearance_sample(dark: bool) -> impl IntoElement {
+    let tone = move |role: fn(&crate::ui::theme::ThemePalette) -> AdaptiveColor| {
+        fixed_color(role(crate::ui::theme::active()), dark)
+    };
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .rounded(px(12.0))
+        .p_3()
+        .gap_2()
+        .bg(move || tone(|p| p.canvas))
+        .border(px(0.5))
+        .border_color(move || tone(|p| p.line))
         .child(
-            crate::ui::surface::viewport()
-                .child(top_bar(|| s().settings.into(), nav::pop, None))
+            view()
+                .w(relative(0.65))
+                .h(px(7.0))
+                .rounded_full()
+                .bg(move || tone(|p| p.ink)),
+        )
+        .child(
+            view()
+                .rounded(px(8.0))
+                .p_2()
+                .gap_2()
+                .bg(move || tone(|p| p.surface))
                 .child(
-                    scroll()
-                        .flex_1()
-                        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
                         .child(
                             view()
-                                .px(px(space::GUTTER))
-                                .pt_2()
-                                .pb(move || px(safe_area().bottom.0 + 32.0))
-                                .gap(px(20.0))
-                                .child(super::settings_status::status_card())
-                                .child(settings_group(
-                                    || s().body_and_weight,
-                                    card()
-                                        .overflow_hidden()
-                                        .child(super::settings_body::profile_row()),
-                                ))
-                                .child(settings_group(
-                                    || s().settings_connections,
-                                    card()
-                                        .overflow_hidden()
-                                        .child(model_row())
-                                        .child(row_divider())
-                                        .child(super::settings_connections::search_row()),
-                                ))
-                                .child(settings_group(
-                                    || crate::i18n::catalog::copy("Data & privacy", "数据与隐私"),
-                                    card()
-                                        .overflow_hidden()
-                                        .child(super::settings_backup::backup_row())
-                                        .child(row_divider())
-                                        .child(super::settings_auto_capture::auto_capture_row())
-                                        .child(row_divider())
-                                        .child(super::settings_diagnostics::row())
-                                        .child(row_divider())
-                                        .child(super::settings_status::data_flow_row()),
-                                ))
-                                .child(settings_group(
-                                    || crate::i18n::catalog::copy("AI & extensions", "AI 与扩展"),
-                                    card()
-                                        .overflow_hidden()
-                                        .child(entry_list_row(
-                                            Icon::Conversation,
-                                            || {
-                                                crate::i18n::catalog::copy(
-                                                    "Saved memories",
-                                                    "已保存的记忆",
-                                                )
-                                            },
-                                            || {
-                                                let count =
-                                                    crate::data::assistant::memory_count();
-                                                format!(
-                                                    "{count} {}",
-                                                    crate::i18n::catalog::copy("memories", "条")
-                                                )
-                                            },
-                                            || color::MUTED,
-                                            || nav::push(Route::SavedMemories),
-                                        ))
-                                        .child(extensions_row())
-                                        .child(row_divider())
-                                        .child(consent_controls()),
-                                ))
-                                .children(extension_settings_group())
-                                .child(settings_group(
-                                    || s().appearance,
-                                    appearance_group(),
-                                ))
-                                .child(settings_group(
-                                    || s().settings_about,
-                                    view()
-                                        .gap_3()
-                                        .child(super::settings_updates::updates_section())
-                                        .child(view().px_1().gap_2()
-                                            .child(text("NaviWealth").typo(Type::Headline).text_color(color::INK))
-                                            .child(text(|| crate::i18n::catalog::copy("Personal and local-first. No NaviWealth account, server or sync.", "个人、本地优先 · 无 NaviWealth 账号、服务器或同步。"))
-                                                .typo(Type::Subhead).text_color(color::MUTED))),
-                                )),
+                                .size(px(12.0))
+                                .rounded_full()
+                                .bg(move || tone(|p| p.accent)),
+                        )
+                        .child(
+                            view()
+                                .flex_1()
+                                .h(px(5.0))
+                                .rounded_full()
+                                .bg(move || tone(|p| p.muted)),
                         ),
+                )
+                .child(
+                    view()
+                        .h(px(4.0))
+                        .w(relative(0.7))
+                        .rounded_full()
+                        .bg(move || tone(|p| p.line)),
                 ),
         )
+        .accessibility_elements_hidden(true)
 }
 
-fn settings_group(
-    title: impl Fn() -> &'static str + 'static,
-    content: impl IntoElement,
-) -> impl IntoElement {
-    view().gap_2().child(group_label(title)).child(content)
-}
-
-/// Row separators align with the title, after the shared glyph slot.
-const ROW_DIVIDER_INSET: f32 = compact::INSET + compact::GLYPH_SLOT + compact::GAP;
-
-pub(super) fn row_divider() -> impl IntoElement {
-    inset_hairline(ROW_DIVIDER_INSET, compact::INSET)
-}
-
-/// Light, dark, or the device's choice, paired with curated built-in color themes.
-/// Each press applies immediately across both the native shell and extensions.
-fn appearance_group() -> impl IntoElement {
-    card()
-        .p(px(space::CARD))
-        .gap_4()
-        .child(pill_segmented(
-            vec![
-                Segment::new(settings::Appearance::System, || {
-                    s().appearance_system.into()
-                }),
-                Segment::new(settings::Appearance::Light, || s().appearance_light.into()),
-                Segment::new(settings::Appearance::Dark, || s().appearance_dark.into()),
-            ],
-            settings::appearance,
-            settings::save_appearance,
-        ))
-        .child(hairline(0.0))
-        .child(theme_picker())
-}
-
-fn theme_picker() -> impl IntoElement {
-    view()
-        .gap_3()
-        .child(
-            text(|| crate::i18n::catalog::copy("Color theme", "主题配色"))
-                .typo(Type::Label)
-                .text_color(|| crate::ui::theme::active().muted),
-        )
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap(px(8.0))
-                .children(settings::Theme::ALL.into_iter().map(theme_swatch)),
-        )
-}
-
-fn theme_swatch(choice: settings::Theme) -> impl IntoElement {
+fn theme_row(choice: settings::Theme) -> impl IntoElement {
     let preview = crate::ui::theme::palette_for(choice);
-    let is_selected = move || settings::theme() == choice;
-    nsh_base::button()
-        .test_id(choice.test_id())
-        .accessibility_label(move || Some(choice.label().into()))
-        .on_press(move || {
-            if settings::theme() != choice {
-                haptic(nsh_core::Haptic::Selection);
-                settings::save_theme(choice);
-            }
-        })
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .min_h(px(crate::ui::theme::size::TOUCH))
-        .px(px(12.0))
-        .py(px(8.0))
-        .rounded_full()
-        .transition_colors()
-        .duration(motion::FAST)
-        .bg(move || {
-            let p = crate::ui::theme::active();
-            if is_selected() {
-                p.accent_soft
-            } else {
-                p.surface_2
-            }
-        })
-        .border(move || px(if is_selected() { 1.5 } else { 0.5 }))
-        .border_color(move || {
-            let p = crate::ui::theme::active();
-            if is_selected() { p.accent } else { p.line }
-        })
-        .child(
-            view()
-                .size(px(18.0))
-                .rounded_full()
-                .bg(preview.canvas)
-                .border(px(1.5))
-                .border_color(preview.line_strong)
-                .items_center()
-                .justify_center()
-                .child(view().size(px(10.0)).rounded_full().bg(preview.accent)),
+    let selected = move || settings::theme() == choice;
+    compact::row(move || {
+        if !selected() {
+            haptic(nsh_core::Haptic::Selection);
+            settings::save_theme(choice);
+        }
+    })
+    .test_id(choice.test_id())
+    .accessibility_label(move || {
+        Some(
+            format!(
+                "{}{}",
+                choice.label(),
+                if selected() {
+                    copy(", selected", "，已选中")
+                } else {
+                    ""
+                }
+            )
+            .into(),
         )
-        .child(
-            text(move || choice.label())
-                .typo(Type::Subhead)
-                .font_weight(FontWeight::MEDIUM)
-                .style_when(is_selected, |s| s.font_weight(FontWeight::SEMIBOLD))
-                .text_color(move || {
-                    let p = crate::ui::theme::active();
-                    if is_selected() { p.accent_ink } else { p.body }
-                }),
-        )
-}
-
-/// Settings navigate through a single row with a trailing, adaptive state.
-pub(super) fn entry_list_row(
-    glyph: Icon,
-    title: impl Fn() -> &'static str + Copy + 'static,
-    summary: impl Fn() -> String + Copy + 'static,
-    tint: impl Fn() -> AdaptiveColor + Copy + 'static,
-    press: impl Fn() + 'static,
-) -> impl IntoElement {
-    let summary = computed(summary);
-    let tint = computed(tint);
-    compact::row(press)
-        .accessibility_label(move || Some(format!("{}, {}", title(), summary.get()).into()))
-        .child(compact::glyph(glyph))
-        .child(compact::title_status(
-            move || title().to_owned(),
-            move || summary.get(),
-            move || tint.get(),
-        ))
-        .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
-}
-
-/// Low-frequency configuration opens in place, retaining entered values.
-/// The reveal springs the content's own height; the trigger carries the
-/// expanded state for screen readers.
-pub(super) fn setting_details(
-    glyph: Icon,
-    label: impl Fn() -> &'static str + Copy + 'static,
-    summary: impl Fn() -> String + Copy + 'static,
-    tint: impl Fn() -> AdaptiveColor + Copy + 'static,
-    content: impl IntoElement,
-) -> impl IntoElement {
-    card().overflow_hidden().child(setting_details_row(
-        glyph,
-        label,
-        summary,
-        tint,
-        signal(false),
-        content,
-    ))
-}
-
-/// A disclosure inside a shared settings surface.
-pub(super) fn setting_details_row(
-    glyph: Icon,
-    label: impl Fn() -> &'static str + Copy + 'static,
-    summary: impl Fn() -> String + Copy + 'static,
-    tint: impl Fn() -> AdaptiveColor + Copy + 'static,
-    open: Signal<bool>,
-    content: impl IntoElement,
-) -> impl IntoElement {
-    let summary = computed(summary);
-    let tint = computed(tint);
-    collapsible()
-        .open(move || open.get())
-        .reveal(true)
-        .content(
-            view()
-                .child(hairline(space::CARD))
-                .child(view().px(px(space::CARD)).py_4().child(content)),
-        )
-        .child(
-            button()
-                .on_press(move || {
-                    dismiss_keyboard();
-                    open.update(|v| *v = !*v);
-                })
-                .accessibility_label(move || Some(format!("{}, {}", label(), summary.get()).into()))
-                .expanded(move || Some(open.get()))
-                .flex_row()
-                .items_center()
-                .gap(px(compact::GAP))
-                .min_h(px(compact::ROW))
-                .px(px(compact::INSET))
-                .py(px(8.0))
-                .transition_colors()
-                .duration(motion::INSTANT)
-                .hover(|s| s.bg(color::SURFACE_2))
-                .active(|s| s.bg(color::SUNKEN))
-                .focus_visible(|s| s.bg(color::SURFACE_2))
-                .child(compact::glyph(glyph))
-                .child(compact::title_status(
-                    move || label().to_owned(),
-                    move || summary.get(),
-                    move || tint.get(),
-                ))
-                .child(crate::ui::surface::disclosure_chevron(open)),
-        )
+    })
+    .child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .flex_shrink_0()
+            .children([false, true].into_iter().map(move |dark| {
+                view()
+                    .size(px(21.0))
+                    .rounded_full()
+                    .items_center()
+                    .justify_center()
+                    .bg(fixed_color(preview.canvas, dark))
+                    .border(px(0.5))
+                    .border_color(fixed_color(preview.line_strong, dark))
+                    .child(
+                        view()
+                            .size(px(12.0))
+                            .rounded_full()
+                            .bg(fixed_color(preview.accent, dark)),
+                    )
+            })),
+    )
+    .child(
+        text(move || choice.label())
+            .typo(Type::Body)
+            .text_color(color::INK)
+            .flex_1(),
+    )
+    .child(when(selected, || {
+        icon(Icon::Check, 20.0, color::ACCENT_INK)
+    }))
 }
 
 /// The model account has its own explicit-save page.
@@ -324,7 +286,7 @@ fn model_row() -> impl IntoElement {
                 Provider::OpenAiCompatible => s().openai_compatible,
                 Provider::OpenAiResponses => s().openai_responses,
             };
-            format!("{provider} · {}", a.model)
+            format!("{provider} · {}", super::model_picker::active_name())
         }
         None => s().not_set_up.to_owned(),
     };
@@ -344,32 +306,27 @@ fn model_row() -> impl IntoElement {
     )
 }
 
-fn extensions_row() -> Option<AnyElement> {
-    use crate::i18n::catalog::copy;
-    Some(
-        view()
-            .child(row_divider())
-            .child(entry_list_row(
-                Icon::Bolt,
-                || copy("Extensions", "扩展"),
-                || {
-                    let running = crate::data::extensions::installed()
-                        .iter()
-                        .filter(|e| e.enabled)
-                        .count();
-                    format!("{running} {}", copy("running", "个运行中"))
-                },
-                || color::MUTED,
-                || nav::push(Route::Extensions),
-            ))
-            .into_element(),
+fn extensions_row() -> impl IntoElement {
+    entry_list_row(
+        Icon::Bolt,
+        || copy("Extensions", "扩展"),
+        || {
+            let status = crate::data::extensions::management_status();
+            format!(
+                "{}/{} {}",
+                status.running.len(),
+                status.installed,
+                copy("running", "个运行中")
+            )
+        },
+        || color::MUTED,
+        || nav::push(Route::Extensions),
     )
 }
 
-/// Extensions declare a Settings slot. The index only lists the available
-/// contributions; their native module mounts on the extension detail page.
-fn extension_settings_group() -> Option<AnyElement> {
-    use crate::{data::extensions, i18n::catalog::copy};
+/// The index links to running Settings-slot providers without duplicating their content.
+fn extension_settings_group() -> impl IntoElement {
+    use crate::data::extensions;
     use navi_extensions::Slot;
     let owners = computed(|| {
         let status = extensions::management_status();
@@ -385,181 +342,36 @@ fn extension_settings_group() -> Option<AnyElement> {
         rows.sort();
         rows
     });
-    Some(
-        when(
-            move || !owners.with(|rows| rows.is_empty()),
-            move || {
-                dynamic(move || {
-                    let mut list = card().overflow_hidden();
-                    for (index, (name, id)) in owners.get().into_iter().enumerate() {
-                        if index > 0 {
-                            list = list.child(row_divider());
-                        }
-                        let label = name.clone();
-                        list =
-                            list.child(
-                                compact::row(move || nav::push(Route::ExtensionDetail(id.clone())))
-                                    .accessibility_label(move || Some(label.clone().into()))
-                                    .child(compact::glyph(Icon::Bolt))
-                                    .child(view().flex_1().min_w(px(0.0)).child(
-                                        text(name).typo(Type::Headline).text_color(color::INK),
-                                    ))
-                                    .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
-                            );
-                    }
-                    settings_group(|| copy("Extension settings", "扩展设置"), list).into_element()
-                })
-            },
-        )
-        .into_element(),
+    section(
+        || copy("Extensions & devices", "扩展与设备"),
+        dynamic(move || {
+            let mut list = card().overflow_hidden().child(extensions_row());
+            for (name, id) in owners.get() {
+                let label = name.clone();
+                list = list.child(row_divider()).child(
+                    compact::row(move || nav::push(Route::ExtensionDetail(id.clone())))
+                        .accessibility_label(move || Some(label.clone().into()))
+                        .child(compact::glyph(Icon::Bolt))
+                        .child(
+                            text(name)
+                                .typo(Type::Headline)
+                                .text_color(color::INK)
+                                .flex_1()
+                                .min_w(px(0.0)),
+                        )
+                        .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+                );
+            }
+            list
+        }),
     )
 }
 
 fn consent_controls() -> impl IntoElement {
-    view()
-                .px(px(space::CARD))
-                .pt_2()
-                .pb_3()
-                .gap_1()
-                .child(bound_switch(settings::ask_before_send, settings::save_ask_before_send, || {
-                    crate::i18n::catalog::copy("Ask before sending messages", "发送消息前询问").into()
-                }))
-                .child(note(
-                    || {
-                        Some(
-                            crate::i18n::catalog::copy(
-                                "Before each conversation message, show its text, photos, local context and destination. You can stop asking within a conversation.",
-                                "每条对话消息发送前，列出文字、照片、本地上下文与发送目标。可以在单个对话中停止询问。",
-                            )
-                            .into(),
-                        )
-                    },
-                    || false,
-                ))
-}
-
-/// The optional daily goal, kept once it is a goal in range or empty.
-pub(super) fn goal() -> impl IntoElement {
-    let text_of = signal(
-        untracked(settings::goal)
-            .map(field_number)
-            .unwrap_or_default(),
-    );
-    let value = move || -> Result<Option<f64>, ()> {
-        text_of.with(|text| {
-            if text.trim().is_empty() {
-                return Ok(None);
-            }
-            parse_number(text)
-                .filter(|value| settings::GOAL_RANGE.contains(value))
-                .map(Some)
-                .ok_or(())
-        })
-    };
-    effect(move || {
-        if let Ok(goal) = value()
-            && untracked(settings::goal) != goal
-        {
-            untracked(|| settings::save_goal(goal));
-        }
-    });
-    // Mid-typing ("2" on the way to "2000") is not an error yet.
-    let error = move || {
-        value().is_err()
-            && text_of.with(|t| {
-                t.trim().len() >= 4
-                    || parse_number(t).is_none_or(|v| v > *settings::GOAL_RANGE.end())
-            })
-    };
-    setting_details_row(
-        Icon::Target,
-        || s().daily_goal,
-        || {
-            settings::goal()
-                .map(|goal| format!("{} {}", field_number(goal), s().kcal))
-                .unwrap_or_else(|| s().goal_unset.into())
-        },
-        || color::MUTED,
-        signal(false),
-        view()
-            .gap_3()
-            .child(number_input(text_of, || s().kcal, || s().daily_goal))
-            .child(note(
-                move || {
-                    Some(
-                        if error() {
-                            s().error_goal
-                        } else {
-                            s().goal_note
-                        }
-                        .into(),
-                    )
-                },
-                error,
-            )),
-    )
-}
-
-/// Optional single monthly CNY spending budget (Product Scope).
-pub(super) fn monthly_budget() -> impl IntoElement {
-    use crate::i18n::statement_import::copy;
-    let text_of = signal(
-        untracked(settings::monthly_budget)
-            .map(navi_finance::money::format)
-            .unwrap_or_default(),
-    );
-    let value = move || -> Result<Option<i64>, ()> {
-        text_of.with(|raw| {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return Ok(None);
-            }
-            navi_finance::money::parse(trimmed, false)
-                .filter(|v| *v > 0 && *v <= 10_000_000_000)
-                .map(Some)
-                .ok_or(())
-        })
-    };
-    effect(move || {
-        if let Ok(budget) = value()
-            && untracked(settings::monthly_budget) != budget
-        {
-            untracked(|| settings::save_monthly_budget(budget));
-        }
-    });
-    let error = move || value().is_err();
-    setting_details_row(
-        Icon::Wallet,
-        || copy("Monthly budget", "月度总预算"),
-        || {
-            settings::monthly_budget()
-                .map(|v| crate::ui::currency::format(v, navi_finance::currency::Currency::CNY))
-                .unwrap_or_else(|| s().goal_unset.into())
-        },
-        || color::MUTED,
-        signal(false),
-        view()
-            .gap_3()
-            .child(number_input(
-                text_of,
-                || "CNY",
-                || copy("Monthly budget", "月度总预算"),
-            ))
-            .child(note(
-                move || {
-                    Some(
-                        if error() {
-                            copy("Enter a positive amount.", "请输入正数金额。")
-                        } else {
-                            copy(
-                                "Shown as a pacing bar under monthly spending in Review. Clear to turn off.",
-                                "在回顾的月度支出下展示预算进度，清空即关闭。",
-                            )
-                        }
-                        .into(),
-                    )
-                },
-                error,
-            )),
-    )
+    view().px(px(space::CARD)).py_2().gap_1()
+        .child(bound_switch(settings::ask_before_send, settings::save_ask_before_send, || {
+            copy("Ask before sending messages", "发送消息前询问").into()
+        }))
+        .child(text(|| copy("Review text, photos, context and destination before sending. You can stop asking in a conversation.", "发送前确认文字、照片、上下文及去向；可在单个对话中停止询问。"))
+            .typo(Type::Subhead).text_color(color::MUTED))
 }

@@ -76,6 +76,7 @@ export function Page(props){{
     app.press_ready("Install and enable")?;
     app.wait_for("id:extension-native-record-fixture")?;
     app.press_ready("text:Record actions fixture")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     app.press_ready("Open extension page")?;
     app.wait_for("Open saved weight")?;

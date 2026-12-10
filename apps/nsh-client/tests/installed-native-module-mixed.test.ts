@@ -31,8 +31,8 @@ test("installed native TSX module loads in NSH and retains local component state
   pickSigned(app, fixture, "native-page.nshpkg");
   await app.waitFor("id:native-today-overview");
   await app.press("label:Settings");
-  await app.waitFor("text:Connections");
-  await app.scroll("text:Connections", 500);
+  await app.waitFor("text:Personal Agent");
+  await app.scroll("text:Personal Agent", 500);
   await app.press("text:Extensions");
   await app.press("Import from file");
   await app.waitFor("text:Review extension");
@@ -72,8 +72,8 @@ test("installed native TSX module loads in NSH and retains local component state
   // provider selection and use the previous grant, not stale local state.
   pickSigned(app, update, "native-page-update.nshpkg");
   await app.press("label:Settings");
-  await app.waitFor("text:Connections");
-  await app.scroll("text:Connections", 500);
+  await app.waitFor("text:Personal Agent");
+  await app.scroll("text:Personal Agent", 500);
   await app.press("text:Extensions");
   await app.press("Import from file");
   await app.waitFor("Apply update");

@@ -26,23 +26,24 @@ pub enum Route {
     Settings,
     /// Height, age and sex used for health calculations.
     BodyProfile,
-    /// The vision model account, from Settings.
+    /// Stored model profiles and their global default.
     ModelSettings,
-    /// Public web search configuration.
-    SearchSettings,
+    ModelProfileEdit(Option<String>),
+    AppearanceSettings,
+    UpdateSettings,
     /// Confirmed local assistant memories.
     SavedMemories,
     /// Credentials for a current authorized external integration.
     IntegrationCredentials(crate::data::extensions::integrations::Owner),
     /// Backup and restore, from Settings.
     BackupSettings,
+    BackupEncryption,
+    BackupWebDav,
     /// Local Android Accessibility auto-capture, from Settings.
     AutoCaptureSettings,
     /// Local, payload-free operational diagnostics and individual traces.
     Diagnostics(Option<String>),
     DiagnosticTrace(String),
-    /// What each connection sends and receives, from Settings.
-    DataFlow,
     /// Installed extensions and their permissions, from Settings.
     Extensions,
     ExtensionDetail(String),

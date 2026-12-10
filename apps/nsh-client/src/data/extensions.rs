@@ -47,6 +47,7 @@ pub(super) mod registry_snapshot;
 mod services;
 pub mod store;
 mod versions;
+pub(crate) use event_review::busy as event_review_busy;
 pub use event_review::{event_review_snapshot, review_event};
 pub use events::{
     EventRecord, MountedKind, add_owner_kind, can_manage_kinds, event_facts, events, events_on,

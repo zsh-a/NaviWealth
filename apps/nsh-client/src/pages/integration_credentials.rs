@@ -3,7 +3,8 @@
 use super::{
     detail_kit,
     parts::{guarded_back, task_footer},
-    settings_connections::{connection_task_page, status},
+    settings_connections::{connection_task_page, secure_field, status},
+    settings_kit,
 };
 use crate::{
     data::{
@@ -15,17 +16,9 @@ use crate::{
     },
     i18n::catalog::copy,
     nav,
-    ui::{
-        Btn, Icon, IconBtn, Type, Typo, color,
-        field::{field, note, text_input},
-        surface::card,
-        theme::space,
-    },
+    ui::{Btn, Icon, Type, Typo, color, field::note, surface::card, theme::space},
 };
-use nsh_core::{
-    element::{AutoCapitalize, NavPage},
-    prelude::*,
-};
+use nsh_core::{element::NavPage, prelude::*};
 
 fn failure(message: &str) -> String {
     if let Some(status) = message
@@ -165,31 +158,18 @@ pub fn credentials_page(owner: Owner) -> NavPage {
     connection_task_page(title,back,when(move||current.get(),move||{
         view().gap_3()
             .child(detail_kit::identity(Icon::Bolt,name.clone(),copy("Authorized extension service","已授权扩展服务").into()))
-            .child(status(move||{let value=state.get();if connecting.get(){copy("Connecting","正在连接").into()}else if value.connected{copy("Connected","已连接").into()}else{copy("Not connected","未连接").into()}},move||if state.get().error.is_some(){color::DANGER}else if state.get().connected{color::POSITIVE}else{color::MUTED}))
+            .child(status(move||{let value=state.get();if connecting.get(){copy("Connecting","正在连接").into()}else if value.error.is_some(){copy("Connection issue","连接异常").into()}else if value.connected{copy("Connected","已连接").into()}else{copy("Not connected","未连接").into()}},move||if state.get().error.is_some(){color::DANGER}else if state.get().connected{color::POSITIVE}else{color::MUTED}))
             .child(dynamic(move||{
                 let value=state.get();
                 view().gap_2().children(value.last_success_ms.map(|ms|detail_kit::facts(copy("Data","数据"),vec![(copy("Last synced","上次同步").into(),format!("{} {}",clock::day_of(ms),clock::time_label(ms)))])))
             }))
             .child(note(move||local_error.get().or_else(||state.get().error.as_deref().map(failure)).map(Into::into),||true))
             .child(when(needs_key, move || {
-                let control = view().flex_row().items_center().gap_2()
-                    .child(text_input(key)
-                        .label(move || SharedString::from(credential.with(|c| c.label.clone())))
-                        .masked(move || !show.get())
-                        .auto_capitalize(AutoCapitalize::None)
-                        .auto_correct(false)
-                        .placeholder(move || credential.with(|c| c.placeholder.clone()))
-                        .flex_1().min_w(px(0.0)))
-                    .child(dynamic(move || {
-                        let shown = show.get();
-                        untracked(|| IconBtn::new(
-                            if shown { Icon::EyeOff } else { Icon::Eye },
-                            move || if shown { copy("Hide key", "隐藏密钥") } else { copy("Show key", "显示密钥") }.into(),
-                        ).on_press(move || show.set(!shown)))
-                    }));
-                card().p(px(space::CARD)).gap_3()
-                    .child(field(move || SharedString::from(credential.with(|c| c.label.clone())), control))
-                    .child(note(move || Some(credential.with(|c| c.hint.clone()).into()), || false))
+                settings_kit::section(|| copy("Connection", "连接配置"), card().p(px(space::CARD)).gap_2()
+                    .child(secure_field(move || SharedString::from(credential.with(|c| c.label.clone())), key, show,
+                        move || credential.with(|c| c.placeholder.clone()),
+                        move || state.get().error.as_deref() == Some("key-rejected")))
+                    .child(note(move || Some(credential.with(|c| c.hint.clone()).into()), || false)))
             }))
             .child(when(move||state.get().connected&&!needs_key(),move||Btn::ghost().label(||copy("Replace key","更换密钥").into()).disabled(move||connecting.get()).on_press(move||replacing.set(true))))
             .child(when(move||state.get().connected,move||Btn::ghost().label(||copy("Disconnect","断开连接").into()).disabled(move||connecting.get()).on_press(move||{

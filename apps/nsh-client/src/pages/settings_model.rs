@@ -1,28 +1,33 @@
-//! The owner's own model account: provider, address, model and key. A credential becomes active
-//! only through an explicit, validated Save (V5), so a partly typed address or key never does.
+//! Manage saved model profiles and their shared default. Credentials change only
+//! through explicit, validated Save, and activation is a separate choice.
 //! A field shows its problem once it has text; Test connection checks the typed account and
 //! reports a diagnostic code. Photos go to a changed account only after asking again.
 
-use nsh_base::{SelectEntry, SelectItem, nav_page};
+use nsh_base::{SelectEntry, SelectItem};
 use nsh_core::{
     element::{AutoCapitalize, KeyboardType, NavPage},
     prelude::*,
 };
 
-use super::parts::{guarded_back, status_bar, task_footer, top_bar};
+use super::{
+    parts::{guarded_back, task_footer},
+    settings::{row_divider, setting_details_row},
+    settings_connections::{secure_field, status},
+    settings_kit,
+};
 use crate::{
     data::{settings, vision},
     domain::{
         account::{AccountError, ModelAccount, Provider},
         recognition::Lang,
     },
-    i18n::s,
-    nav,
+    i18n::{catalog::copy, s},
+    nav::{self, Route},
     pages::review_failure_copy,
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, color,
+        Btn, Icon, Size, Type, Typo, color, compact,
         field::{field, note, select_input, text_input},
-        space,
+        icon, space,
         surface::card,
     },
 };
@@ -35,11 +40,186 @@ enum Test {
     Failed(String),
 }
 
-/// The model account page.
+/// The model manager: one saved default serves the Agent and the other owner
+/// initiated model tasks, regardless of where that default is selected.
 pub fn model_page() -> NavPage {
-    let account = untracked(settings::current)
-        .account
+    let error = signal(None::<String>);
+    settings_kit::page(
+        || s().vision_model,
+        view()
+            .gap_4()
+            .child(dynamic(move || {
+                let profiles = settings::model_profiles();
+                let active = settings::active_model_id();
+                let has_profiles = !profiles.is_empty();
+                let mut rows = card().overflow_hidden();
+                for (index, profile) in profiles.into_iter().enumerate() {
+                    let selected = active.as_ref() == Some(&profile.id);
+                    if index > 0 {
+                        rows = rows.child(row_divider());
+                    }
+                    rows = rows.child(profile_row(profile, selected, error));
+                }
+                view().gap_4()
+                    .child(text(move || {
+                        if has_profiles {
+                            copy("Choose the default model for conversations, Review readings and extensions.", "选择对话、回顾解读与扩展共用的默认模型。")
+                        } else {
+                            copy("Add a model to start personal assistance and Review readings.", "添加模型后即可使用个人助理与回顾解读。")
+                        }
+                    }).typo(Type::Subhead).text_color(color::MUTED))
+                    .child(has_profiles.then_some(rows))
+                    .child(if has_profiles { Btn::secondary() } else { Btn::primary() }
+                        .icon(Icon::Plus)
+                        .label(|| copy("Add model", "添加模型").into())
+                        .on_press(move || {
+                            error.set(None);
+                            nav::push(Route::ModelProfileEdit(None));
+                        }))
+            }))
+            .child(when(settings::model_switch_blocked, || {
+                text(|| copy("Wait for the current AI task to finish before switching models.", "当前 AI 任务结束后即可切换模型。"))
+                    .typo(Type::Subhead).text_color(color::MUTED)
+            }))
+            .child(note(move || error.get().map(Into::into), || true)),
+    )
+}
+
+fn profile_row(
+    profile: settings::ModelProfile,
+    selected: bool,
+    error: Signal<Option<String>>,
+) -> impl IntoElement {
+    let ready = profile.is_ready();
+    let id = profile.id.clone();
+    let use_id = profile.id.clone();
+    let name = profile.name.clone();
+    let use_name = profile.name.clone();
+    let detail = if profile.name == profile.account.model {
+        format!(
+            "{} · {}",
+            provider_label(profile.account.provider),
+            profile.account.host()
+        )
+    } else {
+        format!(
+            "{} · {} · {}",
+            provider_label(profile.account.provider),
+            profile.account.model,
+            profile.account.host()
+        )
+    };
+    view()
+        .test_id(&format!("model-profile-{}", profile.id))
+        .flex_row()
+        .items_center()
+        .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_stretch())
+        .child(
+            compact::row(move || {
+                error.set(None);
+                nav::push(Route::ModelProfileEdit(Some(id.clone())));
+            })
+            .accessibility_label(move || {
+                Some(format!("{} {name}", copy("Edit model", "编辑模型")).into())
+            })
+            .flex_1()
+            .min_w(px(0.0))
+            .child(compact::glyph(Icon::Server))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap_1()
+                    .child(
+                        text(profile.name)
+                            .typo(Type::Headline)
+                            .text_color(color::INK),
+                    )
+                    .child(text(detail).typo(Type::Subhead).text_color(color::MUTED))
+                    .child(selected.then(|| {
+                        view()
+                            .flex_row()
+                            .gap_1()
+                            .items_center()
+                            .child(icon(Icon::Check, 14.0, color::POSITIVE))
+                            .child(
+                                text(|| copy("Current default", "当前默认"))
+                                    .typo(Type::Caption)
+                                    .text_color(color::POSITIVE),
+                            )
+                    }))
+                    .child((!ready).then(|| {
+                        text(|| copy("Needs setup", "需完善"))
+                            .typo(Type::Caption)
+                            .text_color(color::CAUTION)
+                    })),
+            )
+            .child(icon(Icon::ChevronRight, 15.0, color::FAINT)),
+        )
+        .child((!selected).then(|| {
+            view()
+                .pr_3()
+                .py_1()
+                .style_when(|| font_scale() > 1.2, |s| s.self_end())
+                .child(
+                    Btn::tonal()
+                        .size(Size::Small)
+                        .label(|| copy("Use", "使用").into())
+                        .disabled(move || !ready || settings::model_switch_blocked())
+                        .on_press(move || {
+                            error.set(settings::select_model(&use_id).err());
+                            if error.get_untracked().is_none() {
+                                haptic(nsh_core::Haptic::Selection);
+                            }
+                        })
+                        .accessibility_label(move || {
+                            Some(format!("{} {use_name}", copy("Use", "使用")).into())
+                        }),
+                )
+        }))
+}
+
+/// Add or edit one profile. Saving a new profile selects it only when it is
+/// the first; editing or testing an inactive profile does not switch models.
+pub fn model_editor(id: Option<String>) -> NavPage {
+    let profile = id
+        .as_deref()
+        .and_then(|id| untracked(|| settings::model_profile(id)));
+    if id.is_some() && profile.is_none() {
+        return settings_kit::page(
+            || copy("Edit model", "编辑模型"),
+            text(|| copy("This model was removed.", "此模型已移除。"))
+                .typo(Type::Body)
+                .text_color(color::MUTED),
+        );
+    }
+    let account = profile
+        .as_ref()
+        .map(|p| p.account.clone())
         .unwrap_or_else(|| ModelAccount::new(Provider::Anthropic));
+    let name = signal(
+        profile
+            .as_ref()
+            .map(|p| {
+                if p.name == account.model {
+                    String::new()
+                } else {
+                    p.name.clone()
+                }
+            })
+            .unwrap_or_default(),
+    );
+    let editing = signal(id);
+    let saved = move || editing.with(|id| id.as_deref().and_then(settings::model_profile));
+    let active = move || {
+        editing
+            .get()
+            .is_some_and(|id| settings::active_model_id().as_ref() == Some(&id))
+    };
+    let blocked = move || {
+        settings::model_switch_blocked()
+            && (active() || (editing.get().is_none() && settings::active_model_id().is_none()))
+    };
     let provider = signal(account.provider);
     let base_url = signal(account.base_url.clone());
     let model = signal(account.model.clone());
@@ -64,13 +244,29 @@ pub fn model_page() -> NavPage {
             ..typed
         }
     };
-    let changed = move || settings::current().account.as_ref() != Some(&normalized());
-    let initial = stored(untracked(normalized));
+    let normalized_name = move || {
+        name.with(|name| {
+            if name.trim().is_empty() {
+                normalized().model
+            } else {
+                name.trim().to_owned()
+            }
+        })
+    };
+    let changed = move || {
+        saved().is_none_or(|p| {
+            !p.is_ready() || p.account != normalized() || p.name != normalized_name()
+        })
+    };
+    let initial = stored(untracked(|| (normalized(), normalized_name())));
     let dirty = move || {
-        let value = normalized();
-        settings::current().account.as_ref().map_or_else(
-            || initial.with(|initial| initial != &value),
-            |saved| saved != &value,
+        saved().map_or_else(
+            || {
+                initial.with(|(account, label)| {
+                    *account != normalized() || *label != normalized_name()
+                })
+            },
+            |p| p.account != normalized() || p.name != normalized_name(),
         )
     };
     let back = guarded_back(
@@ -86,6 +282,7 @@ pub fn model_page() -> NavPage {
     // A typed change invalidates an earlier test result.
     effect(move || {
         draft();
+        name.get();
         untracked(|| {
             if let Some(task) = running.replace(None) {
                 task.cancel();
@@ -179,43 +376,25 @@ pub fn model_page() -> NavPage {
         "Photo recording requires image support. Test connection checks the text endpoint, not image capability.",
         "照片记录需要模型支持图片输入。连接测试只校验文字接口，不验证图片能力。"
     )).typo(Type::Caption).text_color(color::MUTED));
-    let key = field(
-        || s().api_key,
-        view()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .child(
-                text_input(api_key)
-                    .label(|| s().api_key)
-                    .masked(move || !show_key.get())
-                    .auto_capitalize(AutoCapitalize::None)
-                    .auto_correct(false)
-                    .placeholder(move || {
-                        if provider.get().requires_key() {
-                            s().key_placeholder.to_owned()
-                        } else {
-                            s().key_optional.to_owned()
-                        }
-                    })
-                    .style_when(key_error, |s| s.border_color(color::DANGER))
-                    .flex_1()
-                    .min_w(px(0.0)),
-            )
-            .child(dynamic(move || {
-                let shown = show_key.get();
-                untracked(|| {
-                    IconBtn::new(if shown { Icon::EyeOff } else { Icon::Eye }, move || {
-                        if shown { s().hide_key } else { s().show_key }.into()
-                    })
-                    .on_press(move || show_key.set(!shown))
-                })
-            })),
-    )
-    .child(note(
-        move || key_error().then(|| s().error_key.into()),
-        key_error,
-    ));
+    let key = view()
+        .gap_1()
+        .child(secure_field(
+            || s().api_key,
+            api_key,
+            show_key,
+            move || {
+                if provider.get().requires_key() {
+                    s().key_placeholder.to_owned()
+                } else {
+                    s().key_optional.to_owned()
+                }
+            },
+            key_error,
+        ))
+        .child(note(
+            move || key_error().then(|| s().error_key.into()),
+            key_error,
+        ));
 
     let protocol = field(
         || s().provider,
@@ -263,6 +442,19 @@ pub fn model_page() -> NavPage {
     let form = card()
         .p(px(space::CARD))
         .gap_3()
+        .child(field(
+            || copy("Profile name", "配置名称"),
+            text_input(name)
+                .label(|| copy("Profile name", "配置名称"))
+                .placeholder(move || {
+                    let model = model.get();
+                    if model.trim().is_empty() {
+                        copy("Use model name", "默认使用模型名").into()
+                    } else {
+                        model
+                    }
+                }),
+        ))
         .child(protocol)
         .child(url)
         .child(model_field)
@@ -280,20 +472,35 @@ pub fn model_page() -> NavPage {
                 move || {
                     changed().then(|| {
                         if settings::ready_account().is_some() {
-                            crate::i18n::catalog::copy(
-                                "Not saved yet: the app keeps using the saved account until you press Save.",
-                                "尚未保存：按下保存之前，应用仍使用已保存的账户。",
-                            )
+                            if active() {
+                                copy("Changes take effect after Save.", "修改在保存后生效。")
+                            } else {
+                                copy(
+                                    "Saving does not switch the current default.",
+                                    "保存不会切换当前默认模型。",
+                                )
+                            }
                         } else {
                             crate::i18n::catalog::copy(
                                 "Save a valid account to use AI features.",
                                 "保存有效账户后即可使用 AI 功能。",
                             )
-                        }.into()
+                        }
+                        .into()
                     })
                 },
                 || false,
             ))
+            .child(when(blocked, || {
+                text(|| {
+                    copy(
+                        "Wait for the current AI task to finish before changing the default model.",
+                        "当前 AI 任务结束后即可修改默认模型。",
+                    )
+                })
+                .typo(Type::Subhead)
+                .text_color(color::MUTED)
+            }))
             .child(when(
                 move || save_error.get().is_some(),
                 move || {
@@ -305,13 +512,18 @@ pub fn model_page() -> NavPage {
             .child(
                 Btn::primary()
                     .label(|| crate::i18n::catalog::copy("Save", "保存").into())
-                    .disabled(move || !changed() || !draft().is_ready())
+                    .disabled(move || !changed() || !draft().is_ready() || blocked())
                     .on_press(move || {
                         tested.set(true);
                         let account = untracked(normalized);
                         if account.is_ready() {
-                            match settings::save_account(account) {
-                                Ok(()) => {
+                            match settings::save_model_profile(
+                                editing.get_untracked().as_deref(),
+                                &name.get_untracked(),
+                                account,
+                            ) {
+                                Ok(id) => {
+                                    editing.set(Some(id));
                                     dismiss_keyboard();
                                     save_error.set(None);
                                     crate::ui::toast::show_toast(
@@ -329,104 +541,136 @@ pub fn model_page() -> NavPage {
             ),
     );
     let remove = when(
-        || settings::current().account.is_some(),
+        move || saved().is_some(),
         move || {
-            card().p(px(space::CARD)).gap_2()
-            .child(Btn::new(crate::ui::Variant::Danger)
-                .label(|| crate::i18n::catalog::copy("Remove model account", "移除模型账户").into())
-                .disabled(crate::data::assistant::busy)
-                .on_press(move || {
+            super::detail_kit::delete_action(
+                || copy("Remove model", "移除模型").into(),
+                blocked,
+                move || {
+                    let Some(profile) = untracked(saved) else {
+                        return;
+                    };
+                    let message = if untracked(active) {
+                        if !untracked(settings::model_profiles)
+                            .iter()
+                            .any(|other| other.id != profile.id && other.is_ready())
+                        {
+                            copy(
+                                "AI features will be unavailable until you add another model. Saved records and conversations are kept.",
+                                "添加新模型前 AI 功能暂不可用；已保存的记录与对话不受影响。",
+                            )
+                        } else {
+                            copy(
+                                "Another ready model will become the default. Saved records and conversations are kept.",
+                                "将使用另一个可用模型作为默认模型；已保存的记录与对话不受影响。",
+                            )
+                        }
+                    } else {
+                        copy(
+                            "This profile and its credential will be removed. Saved records and conversations are kept.",
+                            "此配置及其密钥将被移除；已保存的记录与对话不受影响。",
+                        )
+                    };
                     spawn(async move {
                         if crate::ui::confirm::destructive(
-                            crate::i18n::catalog::copy("Remove model account?", "移除模型账户？"),
-                            crate::i18n::catalog::copy("Conversation and AI readings become unavailable until a model is configured again. Saved records and statement import remain available.", "重新配置模型之前，对话与 AI 解读暂不可用。已保存的记录和账单导入不受影响。"),
-                            s().cancel, crate::i18n::catalog::copy("Remove", "移除"),
-                        ).await {
-                            if let Some(task) = running.replace(None) { task.cancel(); }
-                            match settings::remove_account() {
+                            format!("{} {}?", copy("Remove", "移除"), profile.name),
+                            message,
+                            s().cancel,
+                            copy("Remove", "移除"),
+                        )
+                        .await
+                        {
+                            if let Some(task) = running.replace(None) {
+                                task.cancel();
+                            }
+                            match settings::remove_model(&profile.id) {
                                 Ok(()) => nav::pop(),
                                 Err(problem) => save_error.set(Some(problem)),
                             }
                         }
                     });
-                }))
+                },
+            )
         },
     );
-    let hero = dynamic(move || {
-        let state = test.get();
-        let draft = draft();
-        let saved = settings::ready_account();
-        let (status, tint) = match state {
-            Test::Testing => (
-                crate::i18n::catalog::copy("Testing connection…", "正在测试连接…"),
-                color::MUTED,
-            ),
-            Test::Passed(_) => (
-                crate::i18n::catalog::copy("Connection passed", "连接测试通过"),
-                color::POSITIVE,
-            ),
-            Test::Failed(_) => (
-                crate::i18n::catalog::copy("Connection failed", "连接失败"),
-                color::DANGER,
-            ),
-            Test::Idle if saved.is_none() => (
-                crate::i18n::catalog::copy("Not set up", "未设置"),
-                color::MUTED,
-            ),
-            Test::Idle if changed() => (
-                crate::i18n::catalog::copy("Unsaved account changes", "账户修改尚未保存"),
-                color::CAUTION,
-            ),
-            Test::Idle => (
-                crate::i18n::catalog::copy("Model configured", "模型已配置"),
-                color::POSITIVE,
-            ),
-        };
-        untracked(move || {
-            view()
-                .gap_2()
-                .child(super::detail_kit::identity(
-                    Icon::Server,
-                    provider_label(draft.provider).into(),
-                    draft.model,
-                ))
-                .child(super::settings_connections::status(
-                    move || status.into(),
-                    move || tint,
-                ))
-        })
-    });
-    nav_page()
-        .title(|| SharedString::from(s().vision_model))
-        .header_visible(false)
-        .status_bar(status_bar)
-        .pop_on_back(false)
-        .on_back_press(back)
-        .child(
-            crate::ui::surface::viewport()
-                .child(top_bar(|| s().vision_model.into(), back, None))
-                .child(
-                    scroll()
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-                        .child(
-                            view()
-                                .px(px(space::GUTTER))
-                                .pt_2()
-                                .pb_3()
-                                .gap_3()
-                                .child(hero)
-                                .child(form)
-                                .child(dynamic(|| {
-                                    settings::ready_account()
-                                        .map(|account| untracked(|| capture_preferences(account)))
-                                }))
-                                .child(remove),
-                        ),
-                )
-                .child(footer),
-        )
+    settings_kit::form_page(
+        move || {
+            if editing.get().is_some() {
+                copy("Edit model", "编辑模型")
+            } else {
+                copy("Add model", "添加模型")
+            }
+        },
+        back,
+        view()
+            .gap_4()
+            .child(status(
+                move || {
+                    if saved().is_some_and(|p| !p.is_ready()) {
+                        copy("Needs setup", "需完善").into()
+                    } else if active() {
+                        copy("Current default", "当前默认").into()
+                    } else if saved().is_some() {
+                        copy("Saved model", "已保存模型").into()
+                    } else {
+                        copy("Not saved", "尚未保存").into()
+                    }
+                },
+                move || {
+                    if saved().is_some_and(|p| !p.is_ready()) {
+                        color::CAUTION
+                    } else if active() {
+                        color::POSITIVE
+                    } else {
+                        color::MUTED
+                    }
+                },
+            ))
+            .child(when(
+                move || dirty() && saved().is_some(),
+                || {
+                    text(|| copy("Unsaved account changes", "账户修改尚未保存"))
+                        .typo(Type::Subhead)
+                        .text_color(color::CAUTION)
+                },
+            ))
+            .child(settings_kit::section(
+                || copy("Connection", "连接配置"),
+                form,
+            ))
+            .child(when(
+                move || saved().is_some(),
+                move || {
+                    settings_kit::section(
+                        || copy("Conversation", "对话"),
+                        card().overflow_hidden().child(setting_details_row(
+                            Icon::Lock,
+                            || copy("Conversation context", "对话上下文"),
+                            move || {
+                                if saved().is_some_and(|p| {
+                                    settings::capture_options(&p.account).recent_context
+                                }) {
+                                    copy("Enabled", "已启用").into()
+                                } else {
+                                    copy("Off", "未启用").into()
+                                }
+                            },
+                            || color::MUTED,
+                            signal(false),
+                            dynamic(move || {
+                                saved().map(|profile| {
+                                    untracked(|| {
+                                        capture_preferences(profile.account).into_element()
+                                    })
+                                })
+                            }),
+                        )),
+                    )
+                },
+            ))
+            .child(remove),
+        footer,
+    )
 }
 
 fn provider_index(provider: Provider) -> usize {
@@ -479,44 +723,26 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
 }
 
 fn capture_preferences(account: ModelAccount) -> impl IntoElement {
-    use crate::i18n::capture_options::copy;
-    use crate::ui::toggle::bound_switch;
     let account = stored(account);
     let options = move || account.with(|a| settings::capture_options(a));
-    card()
-        .p(px(space::CARD))
-        .gap_2()
-        .child(
-            text(|| crate::i18n::catalog::copy("Conversation", "对话"))
-                .typo(Type::Headline)
-                .text_color(color::INK),
-        )
-        .child(
-            text(|| crate::i18n::catalog::copy(
-                "Unsent messages and photos stay on this device. They are sent only when you press Send.",
-                "未发送的消息和照片保留在本机，只有点击发送才会发送给模型。",
+    view().gap_4()
+        .child(view().gap_1()
+            .child(text(move || account.with(|a| format!("{} · {}", provider_label(a.provider), a.model)))
+                .typo(Type::Headline).text_color(color::INK))
+            .child(text(move || account.with(|a| a.normalized_base_url())).typo(Type::Subhead).text_color(color::MUTED)))
+        .child(text(|| copy(
+            "Unsent messages and photos stay on this device. They are sent only when you press Send.",
+            "未发送的消息和照片保留在本机，只有点击发送才会发送给模型。",
+        )).typo(Type::Body).text_color(color::BODY))
+        .child(text(|| copy(
+            "Submitted text and photos, account context, records read by tools and approved memories may be sent to this saved model. Generating a Review reading sends the selected period’s summary figures.",
+            "已发送的文字、图片、账户上下文、按需读取的记录及已批准的记忆可发送至此已保存的模型；生成回顾解读会发送该期汇总数字。",
+        )).typo(Type::Subhead).text_color(color::MUTED))
+        .child(view().gap_2()
+            .child(crate::ui::toggle::bound_switch(
+                move || options().recent_context,
+                move |on| account.with(|a| settings::save_capture_options(a, |o| o.recent_context = on)),
+                || crate::i18n::capture_options::copy().context.into(),
             ))
-            .typo(Type::Caption)
-            .text_color(color::MUTED),
-        )
-        .child(
-            text(|| crate::i18n::catalog::copy(
-                "Submitted text and photos, account context, records read by tools and approved memories may be sent to this exact provider, address and model.",
-                "已发送的文字与图片、账户上下文、按需读取的记录和已批准的记忆可发送至这一服务协议、地址和模型。",
-            ))
-            .typo(Type::Caption)
-            .text_color(color::MUTED),
-        )
-        .child(bound_switch(
-            move || options().recent_context,
-            move |on| {
-                account.with(|a| settings::save_capture_options(a, |o| o.recent_context = on))
-            },
-            || copy().context.into(),
-        ))
-        .child(
-            text(|| copy().context_note)
-                .typo(Type::Caption)
-                .text_color(color::MUTED),
-        )
+            .child(text(|| crate::i18n::capture_options::copy().context_note).typo(Type::Subhead).text_color(color::MUTED)))
 }

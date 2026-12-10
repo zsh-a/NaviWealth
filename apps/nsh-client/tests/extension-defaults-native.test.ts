@@ -97,12 +97,12 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.back();
     await app.waitFor("id:pane-today");
     await app.press("label:Settings");
-    await app.waitFor("text:6/6 extensions running");
+    await app.waitFor("text:6/6 running");
     expect(app.shows("label:/^Garmin, /")).toBe(false);
     expect(app.shows("label:Garmin 健康")).toBe(false);
     await app.waitUntil(() => app.layout("text:Extensions") !== null);
     const extensions = app.layout("text:Extensions")!;
-    if (extensions.clipped) await app.scroll("text:Connections", 500);
+    if (extensions.clipped) await app.scroll("text:Personal Agent", 500);
     await app.press("text:Extensions");
     for (const id of [
       "today-overview",

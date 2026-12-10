@@ -267,12 +267,16 @@ mod tests {
             draft.input = input.into();
             capture::put(draft).unwrap();
         }
-        settings::save_account(ModelAccount {
-            provider: Provider::OpenAiCompatible,
-            base_url: "https://example.test/v1".into(),
-            model: "fixture-model".into(),
-            api_key: String::new(),
-        })
+        settings::save_model_profile(
+            None,
+            "fixture-model",
+            ModelAccount {
+                provider: Provider::OpenAiCompatible,
+                base_url: "https://example.test/v1".into(),
+                model: "fixture-model".into(),
+                api_key: String::new(),
+            },
+        )
         .unwrap();
         settings::save_goal(Some(1800.0));
         let pending = checked();

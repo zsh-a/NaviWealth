@@ -17,6 +17,36 @@ use crate::{
     i18n::catalog::copy,
 };
 
+#[derive(Clone, Copy, Default, PartialEq)]
+struct ActiveReview(bool);
+
+/// Keep the active model selection stable while an owner-approved event call
+/// is outstanding. A scoped future may be cancelled when its detail closes.
+pub(crate) fn busy() -> bool {
+    global::<ActiveReview>().with(|state| state.0)
+}
+
+struct RequestLease(Signal<ActiveReview>);
+impl RequestLease {
+    fn start() -> Result<Self, String> {
+        let state = global::<ActiveReview>();
+        if state.get_untracked().0 {
+            return Err(copy(
+                "An event review is already running.",
+                "已有事件复盘正在运行。",
+            )
+            .into());
+        }
+        state.set(ActiveReview(true));
+        Ok(Self(state))
+    }
+}
+impl Drop for RequestLease {
+    fn drop(&mut self) {
+        self.0.try_set(ActiveReview(false));
+    }
+}
+
 fn minutes_label(minutes: u64) -> String {
     if crate::i18n::catalog::is_zh() {
         format!("{} 小时 {:02} 分", minutes / 60, minutes % 60)
@@ -205,6 +235,7 @@ pub async fn review_event(
     if !network().online() {
         return Err(copy("No network connection", "网络未连接").into());
     }
+    let _lease = RequestLease::start()?;
     let target = account.fingerprint();
     with_db(|c| {
         let tx = c.unchecked_transaction()?;

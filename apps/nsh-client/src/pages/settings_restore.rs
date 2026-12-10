@@ -4,7 +4,10 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 
-use super::settings_backup::{Note, failure_copy, secure_field};
+use super::{
+    settings_backup::{Note, failure_copy},
+    settings_connections::secure_field,
+};
 use crate::{
     data::{
         backup::{self, Preview},

@@ -77,6 +77,8 @@ fn model_settings_keep_recent_context_and_strip_retired_preview_fields() -> Resu
     let (mut app, storage) = start(preferences(true, true, "claude-opus-5-5"), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^Edit model /")?;
+    app.press_ready("label:/^Conversation context, /")?;
     app.wait_for("Use recent records and favorites")?;
     assert!(!app.shows("Preview as I type"));
     assert!(!app.shows("Preview model (optional)"));

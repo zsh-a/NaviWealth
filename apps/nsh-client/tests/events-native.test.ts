@@ -1,6 +1,5 @@
 import { expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
-import fixture from "./fixtures/events-package.json";
 
 async function reveal(app: App, selector: string, distance: number) {
   try {
@@ -10,8 +9,19 @@ async function reveal(app: App, selector: string, distance: number) {
   }
 }
 
-// NW_PREVIEW=extension-upgrade nsh test --target linux tests/events-native.test.ts
-// Exercise the installed events extension in the native development host.
+// Native controls inside a newly expanded disclosure can be below the fold.
+async function revealControl(app: App, selector: string, height: number) {
+  await app.waitFor(selector);
+  const target = app.layout(selector);
+  if (target && (target.clipped || target.y < 60 || target.y + target.height > height - 40)) {
+    await reveal(app, selector, target.y + target.height / 2 - height / 2);
+  }
+}
+
+// NW_PREVIEW=events nsh test --target linux tests/events-native.test.ts
+// Sample the installed signed events extension in the real renderer. NSH's
+// scripted file picker is headless-only: signed file update, rollback and
+// export/consent are exercised in extension_versions.rs and extension_export.rs.
 test("V5 native event and extension management surfaces", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("..", {
@@ -23,45 +33,26 @@ test("V5 native event and extension management surfaces", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
+    const height = colorScheme === "light" ? 844 : 640;
     const snap = (name: string) => app.screenshot(`.nsh/v5-events-${colorScheme}-${name}.png`);
     await app.waitFor("text:咖啡 +1 杯");
     await app.press("label:Settings");
-    await reveal(app, "text:Connections", 530);
+    await reveal(app, "text:Personal Agent", 530);
     await app.press("text:Extensions");
     await app.press("text:通用事件");
-    app.onPick(request => request.filters.some(filter => filter.extensions.includes("pub"))
-      ? [{ name: "publisher.pub", data: new TextEncoder().encode(fixture.root) }]
-      : [{ name: "events.nshpkg", type: "application/octet-stream", data: Uint8Array.from(atob(fixture.package), char => char.charCodeAt(0)) }]);
-    await app.press("text:Update from file");
-    await app.waitFor("text:v1.0.0 → v2.0.2");
-    await snap("update");
-    await reveal(app, "text:Mounts", 560);
-    await app.waitFor("text:New permissions");
-    await snap("update-grants");
-    await app.press("text:Apply update");
     await app.waitFor("text:Manage event kinds");
-    await app.waitFor("text:Export extension & data");
-    await reveal(app, "text:Data", colorScheme === "light" ? 850 : 1150);
+    expect(app.shows("text:Update from file")).toBe(false);
+    await snap("extension-detail");
+    await revealControl(app, "label:/^Package & versions, /", height);
+    await app.press("label:/^Package & versions, /");
+    await revealControl(app, "text:Update from file", height);
+    await snap("package-actions");
+    await revealControl(app, "label:/^Package & versions, /", height);
+    await app.press("label:/^Package & versions, /");
+    await revealControl(app, "label:/^Data & activity, /", height);
+    await app.press("label:/^Data & activity, /");
+    await revealControl(app, "text:Export extension & data", height);
     await snap("export-action");
-    app.onDialog((dialog) => {
-      if (dialog.title === "Export extension") return "Extension and data";
-      if (dialog.title === "Export readable data?") {
-        expect(dialog.message).toContain("unencrypted JSON");
-        return "Cancel";
-      }
-      return null;
-    });
-    await app.press("text:Export extension & data");
-    expect(app.shows("text:Extension data exported")).toBe(false);
-    app.onDialog(() => null);
-    await reveal(app, "text:Permissions", 620);
-    await app.waitFor("text:Rollback to v1.0.0");
-    await snap("versions");
-    await app.press("text:Rollback to v1.0.0");
-    await app.waitFor("text:v2.0.2 → v1.0.0");
-    await snap("rollback");
-    await app.press("label:Back"); // Inspection does not change the current version.
-    await app.waitFor("text:Manage event kinds");
     await app.press("label:Back");
     await app.press("label:Back");
     await app.press("label:Back");
@@ -72,7 +63,7 @@ test("V5 native event and extension management surfaces", async () => {
     await app.waitFor("text:Logged · 咖啡 +1 杯");
     await snap("toast");
     await app.press("label:Records");
-    await app.press("text:事件");
+    await app.press("label:记录类型: 事件");
     await app.waitFor("text:咖啡");
     await app.press("text:咖啡");
     await app.waitFor("task-sheet >> text:Details");
@@ -86,7 +77,7 @@ test("V5 native event and extension management surfaces", async () => {
     await snap("review");
     await app.press("label:Today");
     await app.press("label:Settings");
-    await reveal(app, "text:Connections", 530);
+    await reveal(app, "text:Personal Agent", 530);
     await app.press("text:Extensions");
     await app.waitFor("id:extension-events");
     await snap("extensions");

@@ -49,6 +49,7 @@ fn explicit_pick_rejects_invalid_files_and_waits_for_current_foreground() -> Res
     app.press_ready("Install and enable")?;
     app.wait_for("id:extension-file-task-probe")?;
     app.press_ready("text:File task probe")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     app.answer_picks_myself();

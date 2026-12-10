@@ -35,7 +35,7 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:今天");
     await app.press("label:设置");
-    await app.press("label:/^身体档案 · 目标 · 预算/");
+    await app.press("label:/^身体资料与健康目标/");
     await app.press("label:选择出生日期");
     await app.waitFor("label:上一年");
     await app.press("label:上一年");

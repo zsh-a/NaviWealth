@@ -23,8 +23,8 @@ export async function exerciseStore(capture: boolean, fixedViewport = true) {
     };
     await app.waitFor("label:Settings");
     await app.press("label:Settings");
-    await app.waitFor("text:Connections");
-    await app.scroll("text:Connections", 500);
+    await app.waitFor("text:Personal Agent");
+    await app.scroll("text:Personal Agent", 500);
     await app.press("text:Extensions");
     await app.waitFor("id:extension-asset-overview");
     expect(app.shows("id:extension-subs")).toBe(false);

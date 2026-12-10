@@ -29,10 +29,54 @@ fn open_backup(app: &mut Headless) -> Result<(), String> {
 fn incomplete_settings_explain_what_is_missing_without_saving_them() -> Result<(), String> {
     let (mut app, storage) = start(vec![], None);
     open_backup(&mut app)?;
+    app.press_ready("label:/^WebDAV folder, /")?;
     app.wait_for(
         "text:Fill in the folder, account, password and a passphrase of at least 8 characters.",
     )?;
     assert!(!storage.entries().contains_key("backup.v1"));
+    Ok(())
+}
+
+#[test]
+fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key()
+-> Result<(), String> {
+    let dav = Dav::new();
+    let dir = tempfile::tempdir().unwrap();
+    let key = "correct horse battery";
+    let (mut app, storage) = start_in(
+        Some(dir.path()),
+        vec![("secret.backup-passphrase.v1".into(), key.into())],
+        None,
+    );
+    open_backup(&mut app)?;
+    app.press_ready("label:/^WebDAV folder, /")?;
+    app.type_ready("label:WebDAV folder", &dav.url)?;
+    app.type_ready("label:Account", "tester")?;
+    app.type_ready("label:App password", "secret-pass")?;
+    assert!(!storage.entries().contains_key("secret.webdav-password.v1"));
+    assert!(!storage.entries().contains_key("backup.v1"));
+    assert!(dav.requests().is_empty());
+    app.press_ready("text:Save and back up")?;
+    app.wait_for("label:/^WebDAV folder, Configured/")?;
+    app.wait_until("manual backup", Duration::from_secs(30), |_| {
+        !dav.files().is_empty()
+    })?;
+    app.wait_for_within(
+        "text:/^Automatic backup on · Last backup:/",
+        Duration::from_secs(30),
+    )?;
+    assert_eq!(
+        storage.entries()["secret.webdav-password.v1"],
+        "secret-pass"
+    );
+    assert!(!storage.entries()["backup.v1"].contains("secret-pass"));
+    app.press_ready("label:/^WebDAV folder, /")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
+    app.press_ready("text:Remove WebDAV configuration")?;
+    app.wait_for("text:Not set up")?;
+    assert!(!storage.entries().contains_key("secret.webdav-password.v1"));
+    assert_eq!(storage.entries()["secret.backup-passphrase.v1"], key);
+    assert!(!dav.files().is_empty(), "removal keeps existing backups");
     Ok(())
 }
 

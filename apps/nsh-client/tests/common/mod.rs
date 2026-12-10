@@ -104,6 +104,7 @@ pub trait FlowActions {
     fn type_ready(&mut self, selector: &str, value: &str) -> Result<(), String>;
     fn clear_ready(&mut self, selector: &str) -> Result<(), String>;
     fn open_extension_manager(&mut self) -> Result<(), String>;
+    fn open_extension_section(&mut self, section: &str) -> Result<(), String>;
     fn press_records_utility(&mut self, id: &str) -> Result<(), String>;
     fn press_sheet_action(&mut self, selector: &str) -> Result<(), String>;
 }
@@ -141,9 +142,23 @@ impl FlowActions for Headless {
             self.press_ready("label:Today")?;
         }
         self.press_ready("label:Settings")?;
-        self.wait_for("text:Connections")?;
-        self.scroll("text:Connections", nsh_core::geometry::Points(500.0))?;
+        self.wait_for("text:Personal Agent")?;
+        self.scroll("text:Personal Agent", nsh_core::geometry::Points(500.0))?;
         self.press_ready("text:Extensions")
+    }
+
+    fn open_extension_section(&mut self, section: &str) -> Result<(), String> {
+        let selector = format!("label:/^{section}, /");
+        self.wait_for(&selector)?;
+        match self
+            .screen()
+            .accessibility(Some(&selector))?
+            .and_then(|node| node.expanded)
+        {
+            Some(false) => self.press_ready(&selector),
+            Some(true) => Ok(()),
+            None => Err(format!("{section} is not a disclosure")),
+        }
     }
 
     /// Scroll a low-frequency sheet action into its body viewport when it
@@ -702,7 +717,7 @@ pub fn close_garmin_credentials(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.wait_for("id:extension-action-garmin-settings")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:Connections")?;
+    app.wait_for("text:Personal Agent")?;
     app.press_ready("label:Back")
 }
 

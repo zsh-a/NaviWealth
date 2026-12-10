@@ -114,6 +114,7 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
     // Removing the parent grant prevents any of its period mounts.
     open_extensions(&mut app)?;
     app.press_ready("text:回顾总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected period summaries/")?;
     app.press_ready("Open extension page")?;
     app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;

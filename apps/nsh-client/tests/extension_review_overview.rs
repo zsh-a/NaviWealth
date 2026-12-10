@@ -311,6 +311,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     // Revoking the Records capability must not open the old native view.
     manager(&mut app)?;
     app.press_ready("text:记录总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -353,6 +354,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("text:回顾总览")?;
     app.wait_for("Open extension page")?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_, bool>(0)).unwrap());
+    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
@@ -364,6 +366,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:/dated weight and body-fat estimates by algorithm/")?;
     app.wait_for("text:/dated individual records .*selected-period sleep averages/")?;
     app.wait_for("text:/Saved AI period readings, exact cited figures and follow-up questions/")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -635,7 +638,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:身体详情")?;
     ready(&mut app, "id:extension-action-open-body-profile")?;
-    app.wait_for("text:You")?;
+    app.wait_for("text:Body profile & goals")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:身体详情")?;
     assert!(!app.shows("id:extension-action-open-garmin-settings"));
@@ -1078,6 +1081,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     app.press_ready("text:回顾总览")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_,bool>(0)).unwrap());
     app.press_ready("Open extension page")?;
@@ -1207,6 +1211,7 @@ fn install_event_package(
     app.press_ready("Install and enable")?;
     app.wait_for(&format!("id:extension-{owner}"))?;
     app.press_ready(&format!("text:{name}"))?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Add own event records/")?;
     app.press_ready("label:Back")
 }
@@ -1274,6 +1279,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
         grants.query_row("SELECT granted FROM ext_grants WHERE ext='event-provider-b' AND permission='read-finance'",[],|row|row.get(0)).unwrap()
     };
     if read_finance() {
+        app.open_extension_section("Permissions")?;
         app.press_ready("text:/^Read CNY transactions/")?;
     }
     assert!(!read_finance());

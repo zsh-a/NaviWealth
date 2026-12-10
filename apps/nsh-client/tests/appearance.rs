@@ -26,7 +26,7 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
     );
 
     app.press_ready("label:Settings")?;
-    app.wait_for("text:Appearance")?;
+    app.press_ready("label:/^Appearance, /")?;
     app.clear_commands();
     app.press_ready("text:Dark")?;
     app.wait_for("text:Dark")?;
@@ -79,6 +79,7 @@ fn color_theme_selection_persists_across_restart() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Appearance, /")?;
     app.wait_for("text:Color theme")?;
     for id in [
         "theme-option-iris",
@@ -100,6 +101,7 @@ fn color_theme_selection_persists_across_restart() -> Result<(), String> {
     );
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Appearance, /")?;
     app.wait_for("id:theme-option-parchment")?;
     Ok(())
 }
@@ -115,32 +117,83 @@ fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.press_ready("label:/^Back up your data, /")?;
     app.press_ready("label:Back")?;
-    for group in ["text:You", "text:Connections", "text:General"] {
+    for group in [
+        "text:Records & goals",
+        "text:Personal Agent",
+        "text:General",
+    ] {
         app.wait_for(group)?;
     }
-    app.scroll("text:Connections", nsh_core::geometry::Points(400.0))?;
-    app.press_ready("label:/^Data flow/")?;
-    app.wait_for("text:This phone")?;
-    app.wait_for(r"text:/There is no NaviWealth account, server or sync\.$/")?;
-    app.wait_for("text:Web search (Brave)")?;
-    app.press_ready("label:Adjust Web search (Brave)")?;
-    app.wait_for("label:Brave Search API key")?;
+    assert!(!app.shows("text:Data flow"));
+    app.press_ready("label:/^Web search, /")?;
+    app.wait_for("task-sheet >> label:Brave Search API key")?;
     app.type_ready("label:Brave Search API key", "sample-local-key")?;
-    app.wait_for("text:Configured · Brave")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("text:Web search (Brave)")?;
-    app.press_ready("label:Adjust Web search (Brave)")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("label:/^Web search, Configured · Brave/")?;
+    app.press_ready("label:/^Web search, /")?;
     assert_eq!(
         app.screen().input_text("label:Brave Search API key")?,
         Some("sample-local-key")
     );
     app.press_ready("Clear key")?;
-    app.wait_for("text:Not set up")?;
-    app.press_ready("label:Back")?;
-    app.scroll("text:Web search (Brave)", nsh_core::geometry::Points(400.0))?;
-    assert!(!app.shows("label:Adjust Garmin"));
-    assert!(!app.shows("label:Adjust Smart scale"));
-    assert!(!app.shows("text:Smart scale"));
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Keep editing".into()));
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for("task-sheet >> label:Brave Search API key")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("label:/^Web search, /")?;
+    assert_eq!(
+        app.screen().input_text("label:Brave Search API key")?,
+        Some("sample-local-key")
+    );
+    app.press_ready("Clear key")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("label:/^Web search, Not set up/")?;
+    assert!(!app.shows("label:Garmin 健康"));
+    assert!(!app.shows("label:AFU-WL 体脂秤"));
+    Ok(())
+}
+
+#[test]
+fn independent_settings_pages_reflow_and_return_to_index_with_large_text() -> Result<(), String> {
+    use nsh_core::geometry::{Points, Size};
+    let (mut app, _) = start(Vec::new(), None);
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
+    app.set_environment("large text", |e| e.font_scale = 1.3)?;
+    app.press_ready("label:Settings")?;
+    for (row, expected_title, control) in [
+        (
+            "label:/^Appearance, /",
+            "Appearance",
+            "id:theme-option-iris",
+        ),
+        (
+            "label:/^Body profile & goals, /",
+            "Body profile & goals",
+            "label:Height",
+        ),
+        (
+            "label:/^Version & updates, /",
+            "Version & updates",
+            "text:Update",
+        ),
+    ] {
+        app.press_ready(row)?;
+        app.wait_for(&format!("text:{expected_title}"))?;
+        let header = app
+            .screen()
+            .layout("id:page-title")?
+            .expect("settings title");
+        assert!(!header.clipped && header.bounds.size.width.0 <= 360.0);
+        app.wait_for(control)?;
+        app.back()?;
+        app.wait_for("id:settings-status")?;
+    }
+    app.back()?;
+    app.wait_for("label:Personal Agent")?;
     Ok(())
 }
 
@@ -185,6 +238,7 @@ fn saved_memories_are_available_directly_from_settings_without_a_model() -> Resu
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Saved memories, 0 /")?;
     app.wait_for("text:No saved memories.")?;
+    app.press_ready("text:Add memory")?;
     app.type_ready("label:Memory text", "Tea without sugar")?;
     app.press_ready("Save memory")?;
     app.wait_for("text:Tea without sugar")?;

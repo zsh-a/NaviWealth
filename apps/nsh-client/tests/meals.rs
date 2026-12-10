@@ -282,20 +282,34 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
+    app.press_ready("text:Add model")?;
     app.type_ready("text:Paste your key", "sk-ant-secret")?;
     // A credential becomes active only through Save.
     app.press_ready("Save")?;
+    app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, Anthropic · /")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:Personal Agent")?;
     app.wait_for_gone("Connect a model account", GONE)?;
     let entries = storage.entries();
+    let settings = entries.get("settings.v1").cloned().unwrap_or_default();
+    let value: Value = serde_json::from_str(&settings).unwrap();
+    let profile = value["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|profile| profile["id"] == value["active_model"])
+        .unwrap();
+    let slot = format!(
+        "secret.model-key.v2.{}.{}",
+        profile["id"].as_str().unwrap(),
+        profile["credential_revision"].as_str().unwrap()
+    );
     assert_eq!(
-        entries.get("secret.model-key.v1").map(String::as_str),
+        entries.get(&slot).map(String::as_str),
         Some("sk-ant-secret")
     );
-    let settings = entries.get("settings.v1").cloned().unwrap_or_default();
     assert!(settings.contains("claude-opus-5-5"));
     assert!(
         !settings.contains("sk-ant-secret"),
@@ -434,18 +448,25 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
 }
 
 #[test]
-fn settings_keep_the_goal_as_typed_without_save() -> Result<(), String> {
+fn settings_goals_share_the_explicit_save_sheets() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Body profile · Goals · Budget, /")?;
+    app.press_ready("label:/^Body profile & goals, /")?;
     app.press_ready("label:/^Daily calorie goal, /")?;
     app.type_ready("label:Daily calorie goal", "1800")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:/^Goal weight, /")?;
     app.type_ready("label:Goal weight", "66")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("label:Back")?;
+    app.wait_for("label:/^Body profile & goals, .*1800 kcal.*66 kg/")?;
     app.press_ready("label:/^Monthly budget, /")?;
     app.type_ready("label:Monthly budget", "4500")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("label:/^Body profile · Goals · Budget, .*1800 kcal.*66 kg.*4,500.00/")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("label:/^Monthly budget, .*4,500.00/")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:Personal Agent")?;
     let settings = storage
@@ -463,15 +484,15 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
 {
     let (mut app, storage) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Body profile · Goals · Budget, Incomplete/")?;
+    app.press_ready("label:/^Body profile & goals, Incomplete/")?;
     app.wait_for("label:Height")?;
     app.type_ready("label:Height", "170")?;
     app.type_ready("label:Birth date", "1991-11-19")?;
     app.press_ready("Male")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.wait_for("label:/^Body profile & goals, Complete/")?;
     assert!(!app.shows("text:170 cm"));
-    app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.press_ready("label:/^Body profile & goals, Complete/")?;
     app.wait_for("label:Height")?;
     assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
     assert_eq!(
@@ -486,7 +507,7 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
     drop(app);
     let (mut app, _) = start(entries, None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.press_ready("label:/^Body profile & goals, Complete/")?;
     assert_eq!(
         app.screen().input_text("label:Birth date")?,
         Some("1991-11-19")
@@ -504,7 +525,7 @@ fn body_profile_requests_birth_date_without_inventing_one_from_legacy_age() -> R
         None,
     );
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Body profile · Goals · Budget, Incomplete/")?;
+    app.press_ready("label:/^Body profile & goals, Incomplete/")?;
     app.wait_for("text:/^Legacy age: 35/")?;
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
     let original = storage.entries()["settings.v1"].clone();
@@ -554,7 +575,7 @@ fn body_profile_malformed_birth_date_does_not_discard_other_settings() -> Result
         None,
     );
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Body profile · Goals · Budget, Incomplete/")?;
+    app.press_ready("label:/^Body profile & goals, Incomplete/")?;
     assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
     app.wait_for("text:/^Legacy age: 35/")?;
@@ -580,7 +601,7 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Body profile · Goals · Budget, Complete/")?;
+    app.press_ready("label:/^Body profile & goals, Complete/")?;
     app.wait_for("text:Age · 34")?;
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_system_time(now + Duration::from_secs(60))?;
@@ -604,7 +625,7 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
         e.locale_settings = LocaleSettings::of(locale);
     })?;
     app.press_ready("label:设置")?;
-    app.press_ready("label:/^身体档案 · 目标 · 预算, 资料待补全/")?;
+    app.press_ready("label:/^身体资料与健康目标, 资料待补全/")?;
     app.wait_for("label:出生日期")?;
     app.press_ready("label:选择出生日期")?;
     app.press_ready("task-sheet >> label:关闭")?;

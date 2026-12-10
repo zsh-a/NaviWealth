@@ -9,7 +9,7 @@ async function reveal(app: App, selector: string, distance: number) {
   }
 }
 
-test("V5 native Settings and connection details", async () => {
+test("Unified native settings and connection details", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("..", {
       locale: "en-US",
@@ -26,31 +26,41 @@ test("V5 native Settings and connection details", async () => {
     expect(app.shows("label:Garmin 健康")).toBe(false);
     expect(app.shows("label:/^Garmin, /")).toBe(false);
     await snap("root");
-    await app.press("label:/^Body profile · Goals · Budget, /");
+    await app.press("label:/^Body profile & goals, /");
     await app.waitFor("label:Height");
     await snap("you");
     await reveal(app, "text:Goals", 650);
     await app.waitFor("text:Daily calorie goal");
     await snap("goals");
     await app.press("label:Back");
-    await reveal(app, "text:Connections", 460);
-    await app.waitFor("text:Data & privacy");
-    await app.press("label:/^Data flow, /");
-    await app.waitFor("text:This phone");
-    await snap("data-flow");
-    await reveal(app, "text:Web search (Brave)", 260);
-    await app.press("label:Adjust Web search (Brave)");
-    await app.waitFor("label:Brave Search API key");
+    await reveal(app, "text:Personal Agent", 460);
+    expect(app.shows("text:Data flow")).toBe(false);
+    await reveal(app, "id:settings-scroll", -400);
+    await app.press("label:/^Web search, /");
+    await app.waitFor("task-sheet >> label:Brave Search API key");
     await snap("search");
-    await app.press("label:Back");
-    expect(app.shows("label:Adjust Garmin")).toBe(false);
-    expect(app.shows("label:Adjust Smart scale")).toBe(false);
-    expect(app.shows("text:Smart scale")).toBe(false);
-    await app.press("label:Back");
-    await reveal(app, "text:AI & extensions", 480);
+    await app.press("task-sheet >> label:Close");
+    await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:/^Saved memories, /");
+    await app.press("text:Add memory");
     await app.waitFor("label:Memory text");
     expect(app.shows("Save memory")).toBe(true);
+    await snap("memories-editor");
+    await app.press("task-sheet >> label:Close");
+    await app.waitFor("task-sheet", { state: "gone" });
     await snap("memories");
+    await app.press("label:Back");
+    await reveal(app, "id:settings-scroll", 900);
+    await app.press("label:/^Appearance, /");
+    await app.waitFor("id:theme-option-iris");
+    await snap("appearance");
+    await app.press("id:theme-option-jade");
+    await app.press("id:theme-option-iris");
+    await app.press("label:Back");
+    await reveal(app, "id:settings-scroll", 600);
+    await app.press("label:/^Version & updates, /");
+    await app.waitFor("text:NaviWealth");
+    await snap("updates");
+    await app.press("label:Back");
   }
 }, 120000);

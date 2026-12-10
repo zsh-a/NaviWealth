@@ -203,6 +203,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     app.press_ready("text:估值维护")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read valuation records/")?;
     back_to_home(&mut app)?;
     app.press_ready("label:Review")?;
@@ -221,6 +222,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows("text:缺少汇率 · 2026-10-31 — 2026-11-04"));
     app.press_ready("Manage extension")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read valuation records/")?;
     app.press_ready("label:Back")?;
     app.press_ready("Try again")?;

@@ -94,6 +94,7 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
         send(input, error);
         return;
     }
+    let destination = crate::data::settings::ready_account();
     let typed = input.get_untracked();
     let excerpt: String = typed.trim().chars().take(140).collect();
     let more = if typed.trim().chars().count() > 140 {
@@ -126,6 +127,19 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
     spawn(async move {
         let choice = answer.await.ok().and_then(|a| a.action);
         asking.set(false);
+        if matches!(choice.as_deref(), Some("quiet" | "send"))
+            && (crate::data::settings::ready_account() != destination
+                || assistant::selected_thread().as_ref() != Some(&id))
+        {
+            error.set(Some(
+                copy(
+                    "Model or conversation changed. Review and send again.",
+                    "模型或对话已切换，请重新确认发送。",
+                )
+                .into(),
+            ));
+            return;
+        }
         match choice.as_deref() {
             Some("quiet") => {
                 crate::data::settings::stop_asking_in(&id);
@@ -193,14 +207,37 @@ fn chat_toolbar(
                         .number_of_lines(1),
                 )
                 .child(
-                    view()
+                    button()
+                        .on_press(|| {
+                            dismiss_keyboard();
+                            crate::presentation::present(crate::presentation::Task::ModelPicker)
+                        })
+                        .disabled(crate::data::settings::model_switch_blocked)
+                        .accessibility_label(|| {
+                            Some(
+                                format!(
+                                    "{}, {}",
+                                    copy("Switch model", "切换模型"),
+                                    super::model_picker::active_name()
+                                )
+                                .into(),
+                            )
+                        })
                         .flex_row()
                         .items_center()
                         .gap_1()
+                        .min_h(px(26.0))
+                        .hit_slop(EdgeInsets {
+                            top: px(10.0),
+                            bottom: px(10.0),
+                            left: px(0.0),
+                            right: px(0.0),
+                        })
                         .child(
                             view()
                                 .size(px(6.0))
                                 .rounded_full()
+                                .flex_shrink_0()
                                 .bg(|| {
                                     if assistant::busy() {
                                         color::ACCENT
@@ -215,11 +252,7 @@ fn chat_toolbar(
                                 if assistant::busy() {
                                     copy("Working", "处理中").into()
                                 } else {
-                                    crate::data::settings::ready_account()
-                                        .map(|account| account.model)
-                                        .unwrap_or_else(|| {
-                                            copy("No model configured", "未配置模型").into()
-                                        })
+                                    super::model_picker::active_name()
                                 }
                             })
                             .flex_1()
@@ -227,7 +260,11 @@ fn chat_toolbar(
                             .typo(Type::Caption)
                             .text_color(color::MUTED)
                             .number_of_lines(1),
-                        ),
+                        )
+                        .child(when(
+                            || !crate::data::settings::model_switch_blocked(),
+                            || icon(Icon::ChevronDown, 13.0, color::MUTED),
+                        )),
                 ),
         )
         .child(
@@ -1274,6 +1311,8 @@ fn composer(
             check_then_send(input, error, asking);
             return;
         }
+        let destination = crate::data::settings::ready_account();
+        let thread = assistant::selected_thread();
         asking.set(true);
         let target = assistant::target();
         let answer = alert_dialog()
@@ -1291,6 +1330,18 @@ fn composer(
                 .is_ok_and(|a| a.action.as_deref() == Some("send"));
             asking.set(false);
             if accepted {
+                if crate::data::settings::ready_account() != destination
+                    || assistant::selected_thread() != thread
+                {
+                    error.set(Some(
+                        copy(
+                            "Model or conversation changed. Review and send again.",
+                            "模型或对话已切换，请重新确认发送。",
+                        )
+                        .into(),
+                    ));
+                    return;
+                }
                 match assistant::grant_consent() {
                     Ok(()) => check_then_send(input, error, asking),
                     Err(problem) => error.set(Some(problem)),
@@ -2088,140 +2139,154 @@ struct MemoryForm {
 }
 
 pub(crate) fn memories_page() -> NavPage {
-    // Leaving the page keeps unsaved text locally for this app lifetime.
-    // Only Save memory changes the durable memory store.
+    use crate::ui::sheet::{SheetMode, initial_focus, retained, sheet_header, task_sheet};
+
+    // Only an explicit Save changes durable memory. Closing the editor or
+    // leaving this page preserves the draft for this app lifetime.
     let form = global::<MemoryForm>();
     let previous = form.get_untracked();
     let input = signal(previous.input);
     let editing = signal(previous.editing);
     let error = signal(None::<String>);
+    let editor_error = signal(None::<String>);
+    let open = signal(false);
+    let has_draft = move || editing.get().is_some() || input.with(|s| !s.is_empty());
     effect(move || {
         form.set(MemoryForm {
             input: input.get(),
             editing: editing.get(),
-        })
+        });
     });
-    nav_page()
-        .title(|| SharedString::from(copy("Saved memories", "已保存的记忆")))
-        .header_visible(false)
-        .status_bar(status_bar)
-        .child(
-            crate::ui::surface::viewport()
-                .child(top_bar(
-                    || copy("Saved memories", "已保存的记忆").into(),
-                    nav::pop,
-                    None,
-                ))
-                .child(when(
-                    move || error.get().is_some(),
-                    move || {
-                        text(move || error.get().unwrap_or_default())
-                            .typo(Type::Subhead)
-                            .text_color(color::DANGER)
-                            .px(px(space::GUTTER))
-                    },
-                ))
-                .child(memory(error, input, editing)),
-        )
+    let close = move || {
+        dismiss_keyboard();
+        open.set(false);
+        editor_error.set(None);
+    };
+    let discard = move || {
+        input.set(String::new());
+        editing.set(None);
+        close();
+    };
+    let back = move || {
+        if open.get_untracked() {
+            close();
+        } else {
+            nav::pop();
+        }
+    };
+    let title = move || {
+        if editing.get().is_some() {
+            copy("Edit memory", "编辑记忆")
+        } else {
+            copy("Add memory", "添加记忆")
+        }
+    };
+    super::settings_kit::page_with_overlay(
+        || copy("Saved memories", "已保存的记忆"),
+        back,
+        view()
+            .gap_3()
+            .child(when(
+                move || error.get().is_some(),
+                move || {
+                    text(move || error.get().unwrap_or_default())
+                        .typo(Type::Subhead)
+                        .text_color(color::DANGER)
+                },
+            ))
+            .child(memory_list(error, input, editing, open)),
+        retained(
+            move || open.get().then_some(()),
+            move |_| {
+                let focus = initial_focus();
+                task_sheet(
+                    move || open.get(),
+                    close,
+                    || SheetMode::Compact,
+                    sheet_header(move || title().into(), None, || s().close.into(), close),
+                    view()
+                        .gap_3()
+                        .child(field(
+                            || copy("Memory text", "记忆内容"),
+                            text_input(input)
+                                .label(|| copy("Memory text", "记忆内容"))
+                                .placeholder(|| {
+                                    copy("A preference or useful fact", "偏好或有用的信息")
+                                })
+                                .multiline(true)
+                                .min_h(px(112.0))
+                                .element_ref(&focus),
+                        ))
+                        .child(when(
+                            move || editor_error.get().is_some(),
+                            move || {
+                                text(move || editor_error.get().unwrap_or_default())
+                                    .typo(Type::Subhead)
+                                    .text_color(color::DANGER)
+                            },
+                        )),
+                    view()
+                        .gap_2()
+                        .child(
+                            Btn::primary()
+                                .label(|| copy("Save memory", "保存记忆").into())
+                                .disabled(move || {
+                                    input.with(|s| s.trim().is_empty()) || assistant::busy()
+                                })
+                                .on_press(move || {
+                                    let result = if let Some(id) = editing.get_untracked() {
+                                        assistant::update_memory(&id, input.get_untracked())
+                                    } else {
+                                        assistant::save_memory(input.get_untracked())
+                                    };
+                                    match result {
+                                        Ok(()) => discard(),
+                                        Err(problem) => editor_error.set(Some(problem)),
+                                    }
+                                }),
+                        )
+                        .child(when(has_draft, move || {
+                            Btn::ghost()
+                                .label(|| copy("Discard draft", "放弃草稿").into())
+                                .on_press(discard)
+                        })),
+                )
+                .into_element()
+            },
+        ),
+    )
 }
 
-fn memory(
+fn memory_list(
     error: Signal<Option<String>>,
     input: Signal<String>,
     editing: Signal<Option<String>>,
+    open: Signal<bool>,
 ) -> impl IntoElement {
-    let list = element_ref();
     let saved = computed(assistant::memories);
     let shown = signal(50usize);
-    scroll()
-        .flex_1()
-        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-        .element_ref(&list)
-        .child(
-            view()
-                .px(px(space::GUTTER))
-                .py_4()
-                .pb_safe_area_plus(px(24.0))
-                .gap_5()
-                .child(
-                    text(|| {
-                        copy(
-                            "These notes can be recalled in any conversation. Save only what you want the assistant to remember.",
-                            "这些内容可在不同对话中被检索。只保存你希望助手记住的信息。",
-                        )
-                    })
-                    .typo(Type::Subhead)
-                    .text_color(color::MUTED),
-                )
-                .child(
-                    card()
-                        .p_4()
-                        .gap_3()
-                        .child(field(
-                            move || {
-                                if editing.get().is_some() {
-                                    copy("Edit memory", "编辑记忆")
-                                } else {
-                                    copy("Add a memory", "添加记忆")
-                                }
-                            },
-                            text_input(input)
-                                .label(|| copy("Memory text", "记忆内容"))
-                                .placeholder(|| copy("A preference or useful fact", "偏好或有用的信息"))
-                                .multiline(true)
-                                .min_h(px(80.0)),
-                        ))
-                        .child(
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    Btn::tonal()
-                                        .size(Size::Small)
-                                        .label(|| copy("Save memory", "保存记忆").into())
-                                        .disabled(move || {
-                                            input.with(|s| s.trim().is_empty()) || assistant::busy()
-                                        })
-                                        .on_press(move || {
-                                            match if let Some(id) = editing.get_untracked() {
-                                                assistant::update_memory(&id, input.get_untracked())
-                                            } else {
-                                                assistant::save_memory(input.get_untracked())
-                                            } {
-                                                Ok(()) => {
-                                                    input.set(String::new());
-                                                    editing.set(None);
-                                                    error.set(None);
-                                                    dismiss_keyboard();
-                                                }
-                                                Err(problem) => error.set(Some(problem)),
-                                            }
-                                        }),
-                                )
-                                .child(when(
-                                    move || editing.get().is_some() || !input.get().is_empty(),
-                                    move || {
-                                        Btn::ghost()
-                                            .size(Size::Small)
-                                            .label(|| copy("Cancel editing", "取消编辑").into())
-                                            .on_press(move || {
-                                                input.set(String::new());
-                                                editing.set(None);
-                                            })
-                                    },
-                                )),
-                        ),
-                )
-                .child(when(
-                    move || saved.with(Vec::is_empty),
-                    || {
-                        text(|| copy("No saved memories.", "还没有保存的记忆。"))
-                            .typo(Type::Subhead)
-                            .text_color(color::MUTED)
-                    },
-                ))
+    let has_draft = move || editing.get().is_some() || input.with(|text| !text.is_empty());
+    view()
+        .gap_4()
+                .child(text(|| copy(
+                    "These notes can be recalled in any conversation. Save only what you want the assistant to remember.",
+                    "这些内容可在不同对话中被检索。只保存你希望助手记住的信息。",
+                )).typo(Type::Subhead).text_color(color::MUTED))
+                .child(view()
+                    .gap_2().items_start()
+                    .style_when(move || !saved.with(Vec::is_empty) && window().width.0 >= 340.0 && font_scale() <= 1.2,
+                        |v| v.flex_row().items_center().justify_between())
+                    .child(text(move || if saved.with(Vec::is_empty) { copy("No saved memories.", "还没有保存的记忆。").to_owned() } else { format!("{} {}", saved.with(Vec::len), copy("saved", "条已保存")) })
+                        .typo(Type::Headline).text_color(move || if saved.with(Vec::is_empty) { color::MUTED } else { color::INK }))
+                    .child(Btn::tonal()
+                        .icon(Icon::Plus)
+                        .label(move || if has_draft() { copy("Resume draft", "继续草稿") } else { copy("Add memory", "添加记忆") }.into())
+                        .disabled(assistant::busy)
+                        .on_press(move || open.set(true))))
+                .child(when(move || has_draft() && !open.get(), || text(|| copy(
+                    "Resume or discard your draft before editing another memory.",
+                    "继续或放弃草稿后即可编辑其他记忆。",
+                )).typo(Type::Caption).text_color(color::MUTED)))
                 .child(when(
                     move || saved.with(|items| !items.is_empty()),
                     move || {
@@ -2289,15 +2354,9 @@ fn memory(
                                                     let memory = memory.get_untracked();
                                                     input.set(memory.text);
                                                     editing.set(Some(memory.id));
-                                                    list.scroll_to(
-                                                        Point {
-                                                            x: px(0.0),
-                                                            y: px(0.0),
-                                                        },
-                                                        false,
-                                                    );
+                                                    open.set(true);
                                                 })
-                                                .disabled(assistant::busy),
+                                                .disabled(move || assistant::busy() || has_draft()),
                                             )
                                             .child(
                                                 IconBtn::new(Icon::Trash, || {
@@ -2312,7 +2371,7 @@ fn memory(
                                                         error,
                                                     );
                                                 })
-                                                .disabled(assistant::busy),
+                                                .disabled(move || assistant::busy() || editing.with(|id| id.as_deref() == Some(memory.get().id.as_str()))),
                                             ),
                                     )
                             },
@@ -2324,7 +2383,6 @@ fn memory(
                         ))
                     },
                 ))
-        )
 }
 
 fn delete_confirmation(

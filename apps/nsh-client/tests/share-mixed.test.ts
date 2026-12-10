@@ -38,9 +38,9 @@ test("share mixed: an empty or malformed share opens nothing", async () => {
 test("share mixed: a share waits while a page covers the home, then opens", async () => {
   const app = await start();
   await app.press("label:Settings");
-  await app.waitFor("Connections");
+  await app.waitFor("Personal Agent");
   await app.host.send("share.received", { text: "Parking 6 yuan", files: [] });
-  await app.waitFor("Connections");
+  await app.waitFor("Personal Agent");
   expect(app.shows("label:Message")).toBe(false);
   await app.press("label:Back");
   await app.waitFor("label:Message");

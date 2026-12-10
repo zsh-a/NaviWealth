@@ -1,54 +1,20 @@
 //! Low-frequency connection details with a single navigation destination per service.
-use nsh_base::nav_page;
 use nsh_core::{
     element::{AutoCapitalize, NavPage},
     prelude::*,
 };
 
-use super::{
-    detail_kit,
-    parts::{status_bar, top_bar},
-    settings::entry_list_row,
-};
+use super::{parts::guarded_back, settings::entry_list_row, settings_kit};
 use crate::{
     data::assistant,
     i18n::{catalog::copy, s},
-    nav::{self, Route},
+    presentation::{self, Task},
     ui::{
         Btn, Icon, IconBtn, Type, Typo, color,
         field::{field, note, text_input},
-        icon,
-        surface::card,
-        theme::space,
+        sheet::{SheetMode, retained_after_close, sheet_header, task_sheet},
     },
 };
-
-pub(super) fn connection_page(
-    title: impl Fn() -> &'static str + Copy + 'static,
-    body: impl IntoElement,
-) -> NavPage {
-    nav_page()
-        .title(move || SharedString::from(title()))
-        .header_visible(false)
-        .status_bar(status_bar)
-        .child(
-            crate::ui::surface::viewport()
-                .child(top_bar(move || title().into(), nav::pop, None))
-                .child(
-                    scroll()
-                        .flex_1()
-                        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-                        .child(
-                            view()
-                                .px(px(space::GUTTER))
-                                .pt_3()
-                                .pb(move || px(safe_area().bottom.0 + 32.0))
-                                .gap_4()
-                                .child(body),
-                        ),
-                ),
-        )
-}
 
 pub(super) fn connection_task_page(
     title: impl Fn() -> &'static str + Copy + 'static,
@@ -56,31 +22,7 @@ pub(super) fn connection_task_page(
     body: impl IntoElement,
     footer: impl IntoElement,
 ) -> NavPage {
-    nav_page()
-        .title(move || SharedString::from(title()))
-        .header_visible(false)
-        .status_bar(status_bar)
-        .pop_on_back(false)
-        .on_back_press(back)
-        .child(
-            crate::ui::surface::viewport()
-                .child(top_bar(move || title().into(), back, None))
-                .child(
-                    scroll()
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-                        .child(
-                            view()
-                                .px(px(space::GUTTER))
-                                .pt_2()
-                                .pb_3()
-                                .gap_3()
-                                .child(body),
-                        ),
-                )
-                .child(footer),
-        )
+    settings_kit::form_page(title, back, body, footer)
 }
 
 pub(super) fn status(
@@ -122,46 +64,96 @@ pub(super) fn search_row() -> impl IntoElement {
         || copy("Web search", "网页搜索"),
         search_summary,
         search_tint,
-        || nav::push(Route::SearchSettings),
+        || presentation::present(Task::SearchSettings),
     )
 }
 
-pub fn search_page() -> NavPage {
+/// Shared masked field: no secret is displayed unless the owner reveals it.
+pub(super) fn secure_field<L: Into<SharedString> + 'static>(
+    label: impl Fn() -> L + Copy + 'static,
+    value: Signal<String>,
+    shown: Signal<bool>,
+    placeholder: impl Fn() -> String + 'static,
+    invalid: impl Fn() -> bool + 'static,
+) -> impl IntoElement {
+    let label = move || -> SharedString { label().into() };
+    field(
+        label,
+        view()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(
+                text_input(value)
+                    .label(label)
+                    .masked(move || !shown.get())
+                    .auto_capitalize(AutoCapitalize::None)
+                    .auto_correct(false)
+                    .placeholder(placeholder)
+                    .style_when(invalid, |style| style.border_color(color::DANGER))
+                    .flex_1()
+                    .min_w(px(0.0)),
+            )
+            .child(dynamic(move || {
+                let visible = shown.get();
+                untracked(|| {
+                    IconBtn::new(if visible { Icon::EyeOff } else { Icon::Eye }, move || {
+                        if visible { s().hide_key } else { s().show_key }.into()
+                    })
+                    .on_press(move || shown.set(!visible))
+                })
+            })),
+    )
+}
+
+/// A single credential edit uses the same retained task host as other settings.
+pub(crate) fn search_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
+    let open = signal(true);
+    retained_after_close(
+        move || open.get().then_some(()),
+        move |_| search_form(open).into_element(),
+        closed,
+    )
+}
+
+fn search_form(open: Signal<bool>) -> impl IntoElement {
     let key = signal(untracked(assistant::search_key));
     let show = signal(false);
     let error = signal(None::<String>);
-    let save = move |raw: &str| {
-        key.set(raw.to_owned());
-        error.set(assistant::set_search_key(raw).err());
+    let dirty = move || key.with(|value| value.trim() != assistant::search_key());
+    let close = move || {
+        dismiss_keyboard();
+        open.set(false);
     };
-    connection_page(|| copy("Web search", "网页搜索"),
-        view().gap_4()
-            .child(detail_kit::identity(Icon::Search, "Brave Search".into(), copy("Public web search", "公开网页搜索").into()))
+    let back = guarded_back(dirty, || false, close);
+    effect(move || {
+        key.get();
+        untracked(|| error.set(None));
+    });
+    let save = move || {
+        if let Err(problem) = assistant::set_search_key(&key.get_untracked()) {
+            error.set(Some(problem));
+        } else {
+            close();
+            crate::ui::toast::show_toast(copy("Search settings saved", "搜索设置已保存"), None);
+        }
+    };
+    task_sheet(move || open.get(), back, || SheetMode::Compact,
+        sheet_header(|| copy("Web search", "网页搜索").into(), None, || s().close.into(), back),
+        view().gap_3()
             .child(status(search_summary, search_tint))
-            .child(view().flex_row().items_start().gap_2()
-                .child(icon(Icon::Lock, 18.0, color::MUTED))
-                .child(text(|| copy("Search terms go to Brave. Public pages are treated as untrusted content. Opening a web link does not require a search key.", "搜索词会发送给 Brave；公开网页按不可信内容处理。打开网页链接无需搜索密钥。"))
-                    .typo(Type::Subhead).text_color(color::BODY).flex_1()))
-            .child(card().p(px(space::CARD)).gap_3()
-                .child(field(|| copy("Brave Search API key", "Brave Search API key"),
-                    view().flex_row().items_center().gap_2()
-                        .child(text_input(key).label(|| copy("Brave Search API key", "Brave Search API key"))
-                            .placeholder(|| copy("Optional API key", "可选 API 密钥").to_owned())
-                            .masked(move || !show.get()).auto_capitalize(AutoCapitalize::None).auto_correct(false)
-                            .on_change(save).flex_1().min_w(px(0.0)))
-                        .child(dynamic(move || {
-                            let shown = show.get();
-                            untracked(|| IconBtn::new(if shown { Icon::EyeOff } else { Icon::Eye },
-                                move || if shown { s().hide_key } else { s().show_key }.into())
-                                .on_press(move || show.set(!shown)))
-                        }))))
-                .child(note(move || Some(match error.get().as_deref() {
-                    Some("invalid_search_key") => copy("The key contains unsupported characters or is too long.", "密钥包含不支持的字符或过长。"),
-                    Some(_) => copy("Could not save the key. Check device storage and try again.", "未能保存密钥，请检查设备存储后重试。"),
-                    None => copy("Changes save automatically. The key stays on this device and is excluded from backups.", "修改后自动保存。密钥仅保存在本机，不进入备份。"),
-                }.into()), move || error.get().is_some()))
-                .child(Btn::ghost().label(|| copy("Clear key", "清除密钥").into())
-                    .disabled(move || key.get().is_empty() && !assistant::search_configured())
-                    .on_press(move || { dismiss_keyboard(); save(""); })))
-    )
+            .child(secure_field(|| copy("Brave Search API key", "Brave Search API key"), key, show,
+                || copy("Optional API key", "可选 API 密钥").to_owned(), move || error.get().is_some()))
+            .child(note(move || Some(match error.get().as_deref() {
+                Some("invalid_search_key") => copy("The key contains unsupported characters or is too long.", "密钥包含不支持的字符或过长。"),
+                Some(_) => copy("Could not save the key. Check device storage and try again.", "未能保存密钥，请检查设备存储后重试。"),
+                None => copy("The key stays on this device and is excluded from backups.", "密钥仅保存在本机，不进入备份。"),
+            }.into()), move || error.get().is_some()))
+            .child(when(move || !key.with(String::is_empty), move || {
+                Btn::ghost().label(|| copy("Clear key", "清除密钥").into())
+                    .on_press(move || { key.set(String::new()); show.set(false); }).self_start()
+            }))
+            .child(text(|| copy("Search terms go to Brave; the assistant is instructed to exclude private records. Opening links needs no key.", "搜索时关键词会发送至 Brave，助手被要求排除私人记录。打开网页链接无需密钥。"))
+                .typo(Type::Subhead).text_color(color::MUTED)),
+        Btn::primary().label(|| copy("Save", "保存").into()).disabled(move || !dirty()).on_press(save))
 }

@@ -26,9 +26,9 @@ impl Strings {
     }
     pub fn backup_include_photos(&self) -> &'static str {
         if self.zh() {
-            "包含餐食照片"
+            "包含记录及对话照片"
         } else {
-            "Include meal photos"
+            "Include record and conversation photos"
         }
     }
     pub fn backup_exported(&self) -> &'static str {
@@ -55,16 +55,16 @@ impl Strings {
     }
     pub fn backup_file_note(&self) -> &'static str {
         if self.zh() {
-            "文件用上方的备份密码加密，可存到「文件」、网盘或发给自己。恢复时选择该文件，并使用同一密码。"
+            "文件使用已保存的备份口令加密，可存到「文件」、网盘或发给自己。恢复时选择该文件，并使用同一密码。"
         } else {
-            "The file is encrypted with the backup passphrase above. Keep it in Files, a drive or a chat with yourself; to restore, pick it and use the same passphrase."
+            "The file is encrypted with the saved backup passphrase. Keep it in Files, a drive or a chat with yourself; to restore, pick it and use the same passphrase."
         }
     }
     pub fn backup_no_passphrase(&self) -> &'static str {
         if self.zh() {
-            "请先在上方填写至少 8 位的备份密码。"
+            "请输入至少 8 位的备份口令。"
         } else {
-            "Enter a backup passphrase of at least 8 characters above."
+            "Enter a backup passphrase of at least 8 characters."
         }
     }
     pub fn backup_unavailable(&self) -> &'static str {

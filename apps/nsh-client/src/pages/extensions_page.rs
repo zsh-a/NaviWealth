@@ -16,31 +16,16 @@ fn page(
     body: impl IntoElement,
     footer: impl IntoElement,
 ) -> NavPage {
-    nav_page()
-        .title(title.clone())
-        .header_visible(false)
-        .status_bar(status_bar)
-        .pop_on_back(false)
-        .on_back_press(back)
-        .child(
-            crate::ui::surface::viewport()
-                .child(top_bar(title, back, None))
-                .child(
-                    scroll().flex_1().min_h(px(0.0)).child(
-                        view()
-                            .px(px(space::GUTTER))
-                            .pt_3()
-                            .pb_safe_area_plus(px(12.0))
-                            .gap_3()
-                            .child(body),
-                    ),
-                )
-                .child(footer)
-                .child(when(
-                    || !crate::pages::record_actions::overlay_open(),
-                    || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
-                )),
-        )
+    super::settings_kit::managed_page(
+        title,
+        back,
+        body,
+        footer,
+        when(
+            || !crate::pages::record_actions::overlay_open(),
+            || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
+        ),
+    )
 }
 
 fn page_with_action(
@@ -87,7 +72,7 @@ mod enabled {
         nav::Route,
         pages::detail_kit,
         ui::{
-            Btn, Icon, Size, Variant, compact,
+            Btn, Icon, Size, compact,
             field::text_input,
             icon,
             segmented::{Segment, segmented},
@@ -1133,118 +1118,164 @@ mod enabled {
 
     fn management(busy: Signal<bool>, error: Signal<Option<String>>) -> AnyElement {
         view()
-            .gap_2()
+            .gap_4()
             .child(when(
                 || extensions::installed().is_empty(),
                 || {
                     text(copy("No extensions installed", "未安装扩展"))
                         .typo(Type::Body)
                         .text_color(color::MUTED)
+                        .py_2()
                 },
             ))
-            .child(when(
-                || !extensions::installed().is_empty(),
-                move || {
-                    view()
-                        .gap_2()
-                        .child(
-                            text(|| {
-                                format!(
-                                    "{} · {}",
-                                    copy("Installed", "已安装"),
-                                    extensions::installed().len()
-                                )
-                            })
-                            .typo(Type::Headline)
-                            .text_color(color::INK)
-                            .role(AccessibilityRole::Header),
-                        )
-                        .child(card().px(px(space::CARD)).child(each(
-                            extensions::installed,
-                            |ext| ext.manifest().id.clone(),
-                            move |ext, index| {
-                                let id = ext.get_untracked().manifest().id.clone();
-                                let detail_id = id.clone();
-                                let glyph = extension_icon(&id, "");
-                                view()
-                                    .child(when(
-                                        move || index.get() > 0,
-                                        || crate::ui::surface::inset_hairline(
+            .child(installed_group(false, busy, error))
+            .child(installed_group(true, busy, error))
+            .into_element()
+    }
+
+    fn installed_group(
+        core: bool,
+        busy: Signal<bool>,
+        error: Signal<Option<String>>,
+    ) -> impl IntoElement {
+        let count = move || {
+            extensions::installed()
+                .iter()
+                .filter(|ext| is_core_extension(&ext.manifest().id) == core)
+                .count()
+        };
+        when(
+            move || count() > 0,
+            move || {
+                view()
+                    .gap_2()
+                    .child(
+                        text(move || {
+                            format!(
+                                "{} · {}",
+                                if core {
+                                    copy("Built-in features", "内置功能")
+                                } else {
+                                    copy("Installed add-ons", "已安装扩展")
+                                },
+                                count()
+                            )
+                        })
+                        .typo(Type::Label)
+                        .text_color(color::MUTED)
+                        .role(AccessibilityRole::Header)
+                        .px(px(space::CARD)),
+                    )
+                    .child(card().px(px(space::CARD)).child(each(
+                        move || {
+                            extensions::installed()
+                                .into_iter()
+                                .filter(|ext| is_core_extension(&ext.manifest().id) == core)
+                                .collect::<Vec<_>>()
+                        },
+                        |ext| ext.manifest().id.clone(),
+                        move |ext, index| {
+                            let id = ext.get_untracked().manifest().id.clone();
+                            let detail_id = id.clone();
+                            let glyph = extension_icon(&id, "");
+                            view()
+                                .child(when(
+                                    move || index.get() > 0,
+                                    || {
+                                        crate::ui::surface::inset_hairline(
                                             compact::GLYPH_SLOT + compact::GAP,
                                             0.0,
-                                        ),
-                                    ))
-                                    .child(
-                                        view()
-                                            .test_id(&format!("extension-{id}"))
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_2()
-                                            .min_h(px(compact::ROW))
-                                            .child(
-                                                nsh_base::button()
-                                                    .on_press(move || {
-                                                        nav::push(Route::ExtensionDetail(
-                                                            detail_id.clone(),
-                                                        ))
-                                                    })
-                                                    .flex_1()
-                                                    .min_w(px(0.0))
-                                                    .min_h(px(compact::ROW))
-                                                    .flex_row()
-                                                    .items_center()
-                                                    .gap(px(compact::GAP))
-                                                    .py_2()
-                                                    .rounded(px(crate::ui::radius::FIELD))
-                                                    .active(|s| s.bg(color::SUNKEN))
-                                                    .child(compact::glyph(glyph))
-                                                    .child(
-                                                        view()
-                                                            .flex_1()
-                                                            .min_w(px(0.0))
-                                                            .gap(px(2.0))
-                                                            .child(
-                                                                text(move || {
-                                                                    ext.with(|e| {
-                                                                        e.manifest().name.clone()
-                                                                    })
+                                        )
+                                    },
+                                ))
+                                .child(
+                                    view()
+                                        .test_id(&format!("extension-{id}"))
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .min_h(px(compact::ROW))
+                                        .child(
+                                            nsh_base::button()
+                                                .on_press(move || {
+                                                    nav::push(Route::ExtensionDetail(
+                                                        detail_id.clone(),
+                                                    ))
+                                                })
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .min_h(px(compact::ROW))
+                                                .flex_row()
+                                                .items_center()
+                                                .gap(px(compact::GAP))
+                                                .py_2()
+                                                .rounded(px(crate::ui::radius::FIELD))
+                                                .active(|s| s.bg(color::SUNKEN))
+                                                .child(compact::glyph(glyph))
+                                                .child(
+                                                    view()
+                                                        .flex_1()
+                                                        .min_w(px(0.0))
+                                                        .gap(px(2.0))
+                                                        .child(
+                                                            text(move || {
+                                                                ext.with(|e| {
+                                                                    e.manifest().name.clone()
                                                                 })
-                                                                .typo(Type::Headline)
-                                                                .text_color(color::INK),
-                                                            )
-                                                            .child(
-                                                                view().flex_row().flex_wrap().items_center().gap_2()
-                                                                    .child(text(move || ext.with(|e| {
-                                                                        format!("v{}{}", e.manifest().version,
-                                                                            if is_core_extension(&e.manifest().id) {
-                                                                                copy(" · Core", " · 基础")
-                                                                            } else { "" })
-                                                                    })).typo(Type::Caption).text_color(color::MUTED))
-                                                                    .child(status_label(move || ext.with(status), move || ext.with(status_tint))),
-                                                            ),
-                                                    )
-                                                    .child(icon(Icon::ChevronRight, 14.0, color::FAINT)),
-                                            )
-                                            .child(compact_switch(
-                                                move || ext.with(|e| e.enabled),
-                                                move |on| set_enabled(id.clone(), on, busy, error),
-                                                move || {
-                                                    ext.with(|e| {
-                                                        format!(
-                                                            "{} {}",
-                                                            copy("Enable", "启用"),
-                                                            e.manifest().name
+                                                            })
+                                                            .typo(Type::Headline)
+                                                            .text_color(color::INK),
                                                         )
-                                                        .into()
-                                                    })
-                                                },
-                                            )),
-                                    )
-                            },
-                        )))
-                },
-            ))
-            .into_element()
+                                                        .child(
+                                                            view()
+                                                                .flex_row()
+                                                                .flex_wrap()
+                                                                .items_center()
+                                                                .gap_2()
+                                                                .child(
+                                                                    text(move || {
+                                                                        ext.with(|e| {
+                                                                            format!(
+                                                                                "v{}",
+                                                                                e.manifest()
+                                                                                    .version
+                                                                            )
+                                                                        })
+                                                                    })
+                                                                    .typo(Type::Caption)
+                                                                    .text_color(color::MUTED),
+                                                                )
+                                                                .child(status_label(
+                                                                    move || ext.with(status),
+                                                                    move || ext.with(status_tint),
+                                                                )),
+                                                        ),
+                                                )
+                                                .child(icon(
+                                                    Icon::ChevronRight,
+                                                    14.0,
+                                                    color::FAINT,
+                                                )),
+                                        )
+                                        .child(compact_switch(
+                                            move || ext.with(|e| e.enabled),
+                                            move |on| set_enabled(id.clone(), on, busy, error),
+                                            move || {
+                                                ext.with(|e| {
+                                                    format!(
+                                                        "{} {}",
+                                                        copy("Enable", "启用"),
+                                                        e.manifest().name
+                                                    )
+                                                    .into()
+                                                })
+                                            },
+                                        )),
+                                )
+                        },
+                    )))
+            },
+        )
     }
 
     #[derive(Clone, PartialEq)]
@@ -1761,6 +1792,7 @@ mod enabled {
                             .min_h(px(48.0)),
                     ),
             )
+            .child(text(|| copy("Refresh, install and update requests fetch the public signed catalog and selected package; no personal records are sent.", "刷新、安装及更新仅请求公开签名目录和所选扩展包，不发送个人记录。")).typo(Type::Subhead).text_color(color::MUTED))
             .child(dynamic(move || {
                 let search = query.get().trim().to_lowercase();
                 let entries: Vec<_> = store::entries()
@@ -1878,9 +1910,9 @@ mod enabled {
 
     fn installed_body(ui: ReviewUi) -> AnyElement {
         view().gap_4()
-                    .child(note(copy("Native extensions share the application's runtime; install only code you trust. Review each package's declared access before enabling it.", "原生扩展与应用共用运行时，请只安装你信任的代码。启用前请检查扩展声明的权限。")))
-                    .child(management(ui.busy, ui.error))
-                    .child(view().gap_2().child(each(
+                    .child(when(|| !extensions::recoverable_packages().is_empty(), move || view().gap_2()
+                        .child(text(copy("Needs attention", "需要处理")).typo(Type::Headline).text_color(color::INK))
+                        .child(each(
                         extensions::recoverable_packages,
                         |(id, _)| id.clone(),
                         move |entry, _| {
@@ -1899,11 +1931,13 @@ mod enabled {
                                     .disabled(move || ui.busy.get())
                                     .on_press(move || ui.start_store(id.clone(), None))))
                         },
-                    )))
-                    .child(view().flex_row().gap_2()
-                        .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col())
+                    ))))
+                    .child(management(ui.busy, ui.error))
+                    .child(view().flex_row().flex_wrap().gap_2()
+                        .style_when(|| font_scale() > 1.2 || window().width.0 < 420.0, |s| s.flex_col())
                         .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))).flex_grow(1.0))
-                        .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None)).flex_grow(1.0))).into_element()
+                        .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None)).flex_grow(1.0)))
+                    .child(note(copy("Native extensions share the application's runtime; install only code you trust. Review each package's declared access before enabling it.", "原生扩展与应用共用运行时，请只安装你信任的代码。启用前请检查扩展声明的权限。"))).into_element()
     }
 
     /// The shell can recover a disabled, revoked or removed provider without
@@ -2423,11 +2457,30 @@ mod enabled {
         })
     }
 
+    #[derive(Clone, Copy)]
+    struct DetailDisclosures {
+        permissions: Signal<bool>,
+        package: Signal<bool>,
+        data: Signal<bool>,
+    }
+
+    impl DetailDisclosures {
+        fn new() -> Self {
+            Self {
+                permissions: signal(false),
+                package: signal(false),
+                data: signal(false),
+            }
+        }
+    }
+
     fn detail_body(
         ext: Extension,
         ui: ReviewUi,
         export_status: Signal<Option<crate::pages::extension_export::ExportStatus>>,
+        disclosures: DetailDisclosures,
     ) -> AnyElement {
+        use crate::pages::settings::{row_divider, setting_details_row};
         let busy = ui.busy;
         let error = ui.error;
         let manifest = ext.manifest();
@@ -2466,7 +2519,11 @@ mod enabled {
                 let read_id = id.clone();
                 let write_id = id.clone();
                 let description = permission_description(manifest, p);
+                let detail = description
+                    .split_once('\n')
+                    .map(|(_, detail)| detail.to_owned());
                 view()
+                    .gap_1()
                     .child(hairline(0.0))
                     .child(bound_switch(
                         move || extensions::get(&read_id).is_some_and(|e| e.granted.contains(&p)),
@@ -2475,8 +2532,14 @@ mod enabled {
                                 error.set(Some(e));
                             }
                         },
-                        move || description.clone().into(),
+                        move || permission_label(p).into(),
                     ))
+                    .children(detail.map(|detail| {
+                        text(detail)
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED)
+                            .pb_2()
+                    }))
                     .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
             })
             .collect::<Vec<_>>();
@@ -2491,6 +2554,202 @@ mod enabled {
         let audits_id = id.clone();
         let data_id = id.clone();
         let has_kinds = !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds;
+        let summary_id = stored(id.clone());
+        let version = stored(manifest.version.clone());
+        let permission_body = view()
+            .gap_3()
+            .child(
+                view()
+                    .child(
+                        view()
+                            .min_h(px(48.0))
+                            .flex_row()
+                            .justify_between()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                text(copy("Private storage", "自有数据空间"))
+                                    .typo(Type::Body)
+                                    .text_color(color::INK)
+                                    .flex_1()
+                                    .min_w(px(0.0)),
+                            )
+                            .child(
+                                text(copy("Always on", "始终开启"))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::MUTED),
+                            ),
+                    )
+                    .children(permissions),
+            )
+            .child(dynamic(move || {
+                view().children(pair_section(pairs.get(), error))
+            }));
+        let package_body = view()
+            .gap_3()
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_2()
+                    .style_when(
+                        || font_scale() > 1.2 || window().width.0 < 350.0,
+                        |s| s.flex_col(),
+                    )
+                    .child(
+                        Btn::secondary()
+                            .icon(Icon::Archive)
+                            .label(|| copy("Update from file", "从文件更新").into())
+                            .disabled(move || busy.get())
+                            .on_press(move || ui.pick(Some(update_id.clone())))
+                            .flex_grow(1.0),
+                    )
+                    .child(
+                        Btn::ghost()
+                            .icon(Icon::Conversation)
+                            .label(|| copy("Edit with AI", "用 AI 修改").into())
+                            .on_press(move || {
+                                crate::pages::assistant::ask(&format!(
+                                    "{} {ai_id} v{ai_version}. ",
+                                    copy("Revise extension", "修改扩展")
+                                ))
+                            })
+                            .flex_grow(1.0),
+                    ),
+            )
+            .child(dynamic(move || {
+                view().children(extensions::bundled_update(&bundled_id).map(|version| {
+                    let bundled_id = bundled_id.clone();
+                    view()
+                        .gap_2()
+                        .child(
+                            text(format!(
+                                "{} · v{version}",
+                                copy("Built-in update available", "有内置更新")
+                            ))
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED),
+                        )
+                        .child(
+                            Btn::tonal()
+                                .label(|| copy("Review built-in update", "审查内置更新").into())
+                                .busy(move || busy.get())
+                                .on_press(move || ui.bundled(bundled_id.clone())),
+                        )
+                }))
+            }))
+            .child(dynamic(move || {
+                let Some(entry) = store::entry(&store_id) else {
+                    return view().into_element();
+                };
+                let id = store_id.clone();
+                if store::update_available(&id) {
+                    view()
+                        .gap_2()
+                        .child(
+                            text(format!(
+                                "{} · v{}",
+                                copy("Store update available", "有商店更新"),
+                                entry.version
+                            ))
+                            .typo(Type::Subhead)
+                            .text_color(color::MUTED),
+                        )
+                        .child(
+                            Btn::tonal()
+                                .label(|| copy("Review Store update", "审查商店更新").into())
+                                .busy(move || ui.busy.get())
+                                .on_press(move || ui.start_store(id.clone(), None)),
+                        )
+                        .into_element()
+                } else {
+                    Btn::ghost()
+                        .label(|| copy("Check Store updates", "检查商店更新").into())
+                        .busy(move || ui.busy.get())
+                        .on_press(move || ui.refresh_store())
+                        .into_element()
+                }
+            }))
+            .child(dynamic(move || version_history(version_id.clone(), ui)))
+            .child(detail_kit::facts(
+                copy("Mounts", "挂载位置"),
+                mounts(manifest, Some(pinned)),
+            ))
+            .child(detail_kit::facts(
+                copy("Compatibility and tests", "兼容与测试"),
+                vec![
+                    (
+                        copy("Host API", "宿主 API").into(),
+                        format!("v{}", manifest.api),
+                    ),
+                    (
+                        copy("Package manifest", "扩展清单").into(),
+                        copy("Passed", "通过").into(),
+                    ),
+                ],
+            ));
+        let data_body =
+            view()
+                .gap_3()
+                .child(dynamic(move || {
+                    let count = extensions::record_count(&data_id);
+                    let mut rows = vec![(
+                        copy("Private storage", "自有数据空间").into(),
+                        format!("{} B", extensions::storage_bytes(&data_id)),
+                    )];
+                    if count > 0 || has_kinds {
+                        rows.push((copy("Event records", "事件记录").into(), count.to_string()));
+                    }
+                    rows.extend(extensions::private_table_counts(&data_id).into_iter().map(
+                        |(name, count)| (name, format!("{} {}", count, copy("rows", "条记录"))),
+                    ));
+                    rows.push((
+                        copy("Encrypted backup", "加密备份").into(),
+                        copy("Included", "已包含").into(),
+                    ));
+                    detail_kit::facts(copy("Data", "数据"), rows)
+                }))
+                .child(crate::pages::extension_export::action(
+                    id.clone(),
+                    busy,
+                    error,
+                    export_status,
+                ))
+                .children((!current_kind_rows.is_empty()).then(|| {
+                    detail_kit::facts(copy("Record kinds", "记录类型"), current_kind_rows)
+                }))
+                .child(dynamic(move || {
+                    let today = clock::today();
+                    let rows = extensions::facts()
+                        .into_iter()
+                        .chain(extensions::event_facts(today.plus_days(-6), today, true))
+                        .filter(|(x, _, _)| x == &facts_id)
+                        .map(|(_, _, fact)| {
+                            (fact.label, copy("Review may cite", "回顾解读可引用").into())
+                        })
+                        .collect::<Vec<_>>();
+                    view().children(
+                        (!rows.is_empty()).then(|| {
+                            detail_kit::facts(copy("Published facts", "公开的事实"), rows)
+                        }),
+                    )
+                }))
+                .child(dynamic(move || {
+                    let audits = extensions::recent(&audits_id)
+                        .into_iter()
+                        .map(|(ms, event)| {
+                            (
+                                audit_label(&event).into(),
+                                format!("{} {}", clock::day_of(ms), clock::time_label(ms)),
+                            )
+                        })
+                        .collect::<Vec<_>>();
+                    view().children(
+                        (!audits.is_empty()).then(|| {
+                            detail_kit::facts(copy("Recent activity", "最近调用"), audits)
+                        }),
+                    )
+                }));
         view().gap_4()
             .child(view().gap_2()
                 .child(view().flex_row().items_center().gap_2()
@@ -2516,64 +2775,46 @@ mod enabled {
                     .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
                     .children(manifest.entry_points.iter().filter_map(|entry| extensions::providers::selectable_entry(entry.kind)).map(|key| entry_choice(key, id.clone(), error))))
             }))
-            .child(detail_kit::group(copy("Package", "扩展包"), view().flex_row().flex_wrap().gap_2()
-                .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col())
-                .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Update from file", "从文件更新").into()).disabled(move || busy.get()).on_press(move || ui.pick(Some(update_id.clone()))).flex_grow(1.0))
-                .child(Btn::ghost().icon(Icon::Conversation).label(||copy("Edit with AI","用 AI 修改").into()).on_press(move||crate::pages::assistant::ask(&format!("{} {ai_id} v{ai_version}. ",copy("Revise extension", "修改扩展")))).flex_grow(1.0))))
-            .child(dynamic(move || view().children(extensions::bundled_update(&bundled_id).map(|version| {
-                let bundled_id = bundled_id.clone();
-                view().gap_2()
-                    .child(text(format!("{} · v{version}", copy("Built-in update available", "有内置更新"))).typo(Type::Subhead).text_color(color::MUTED))
-                    .child(Btn::tonal().label(|| copy("Review built-in update", "审查内置更新").into()).busy(move || busy.get()).on_press(move || ui.bundled(bundled_id.clone())))
-            }))))
-            .child(dynamic(move || {
-                let Some(entry) = store::entry(&store_id) else { return view().into_element(); };
-                let id = store_id.clone();
-                if store::update_available(&id) {
-                    view().gap_2()
-                        .child(text(format!("{} · v{}", copy("Store update available", "有商店更新"), entry.version)).typo(Type::Subhead).text_color(color::MUTED))
-                        .child(Btn::tonal().label(|| copy("Review Store update", "审查商店更新").into()).busy(move || ui.busy.get()).on_press(move || ui.start_store(id.clone(), None))).into_element()
-                } else {
-                    Btn::ghost().label(|| copy("Check Store updates", "检查商店更新").into()).busy(move || ui.busy.get()).on_press(move || ui.refresh_store()).into_element()
-                }
-            }))
-            .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, Some(pinned))))
-            .children((!current_kind_rows.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), current_kind_rows)))
             .children(manifest.owner_defined_kinds.then(|| Btn::secondary()
                 .label(|| copy("Manage event kinds", "管理事件类型").into())
                 .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
                 .on_press({ let id = id.clone(); move || crate::ui::extension_surfaces::manage_event_kinds(id.clone()) })))
-            .child(detail_kit::group(copy("Permissions", "权限"), view().child(view().min_h(px(52.0)).flex_row().justify_between().items_center().child(text(copy("Private storage", "自有数据空间")).typo(Type::Body).text_color(color::INK)).child(text(copy("Always on", "始终开启")).typo(Type::Subhead).text_color(color::MUTED))).children(permissions)))
-            .child(dynamic(move || view().children(pair_section(pairs.get(), error))))
-            .child(dynamic(move || {
-                let today = clock::today();
-                let rows = extensions::facts().into_iter()
-                    .chain(extensions::event_facts(today.plus_days(-6), today, true))
-                    .filter(|(x, _, _)| x == &facts_id)
-                    .map(|(_, _, fact)| (fact.label, copy("Review may cite", "回顾解读可引用").into()))
-                    .collect::<Vec<_>>();
-                view().children((!rows.is_empty()).then(|| detail_kit::facts(copy("Published facts", "公开的事实"), rows)))
-            }))
-            .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into())]))
-            .child(dynamic(move || version_history(version_id.clone(), ui)))
-            .child(dynamic(move || {
-                let audits = extensions::recent(&audits_id).into_iter().map(|(ms,event)| (
-                    audit_label(&event).into(), format!("{} {}", clock::day_of(ms), clock::time_label(ms)),
-                )).collect::<Vec<_>>();
-                view().children((!audits.is_empty()).then(|| detail_kit::facts(copy("Recent activity", "最近调用"), audits)))
-            }))
-            .child(dynamic(move || {
-                let count = extensions::record_count(&data_id);
-                let mut rows = vec![(copy("Private storage", "自有数据空间").into(), format!("{} B", extensions::storage_bytes(&data_id)))];
-                if count > 0 || has_kinds {
-                    rows.push((copy("Event records", "事件记录").into(), count.to_string()));
-                }
-                rows.extend(extensions::private_table_counts(&data_id).into_iter().map(|(name,count)| (name,format!("{} {}",count,copy("rows","条记录")))));
-                rows.push((copy("Encrypted backup", "加密备份").into(), copy("Included", "已包含").into()));
-                detail_kit::facts(copy("Data", "数据"), rows)
-            }))
-            .child(crate::pages::extension_export::action(id.clone(), busy, error, export_status))
-            .child(Btn::new(Variant::Danger).label(|| copy("Uninstall extension", "卸载扩展").into()).disabled(move || busy.get()).on_press(move || {
+            .child(card().overflow_hidden()
+                .child(setting_details_row(
+                    Icon::Lock,
+                    || copy("Permissions", "权限"),
+                    move || summary_id.with(|id| extensions::get(id).map_or_else(String::new, |ext| {
+                        let (shared, shared_granted) = pairs.with(|rows| (rows.len(), rows.iter().filter(|(_, pair)| pair.granted).count()));
+                        let total = ext.manifest().permissions.len() + shared;
+                        let granted = ext.manifest().permissions.iter().filter(|p| ext.granted.contains(p)).count() + shared_granted;
+                        if total == 0 { copy("No requested access", "无需授权").into() } else { format!("{granted}/{total} {}", copy("granted", "已授权")) }
+                    })),
+                    || color::MUTED,
+                    disclosures.permissions,
+                    permission_body,
+                ))
+                .child(row_divider())
+                .child(setting_details_row(
+                    Icon::Archive,
+                    || copy("Package & versions", "扩展包与版本"),
+                    move || summary_id.with(|id| {
+                        let update = extensions::bundled_update(id).is_some() || store::update_available(id);
+                        if update { copy("Update available", "有可用更新").into() } else { version.with(|v| format!("v{v}")) }
+                    }),
+                    move || summary_id.with(|id| if extensions::bundled_update(id).is_some() || store::update_available(id) { color::CAUTION } else { color::MUTED }),
+                    disclosures.package,
+                    package_body,
+                ))
+                .child(row_divider())
+                .child(setting_details_row(
+                    Icon::List,
+                    || copy("Data & activity", "数据与活动"),
+                    || copy("Storage, export & logs", "存储、导出与日志").into(),
+                    || color::MUTED,
+                    disclosures.data,
+                    data_body,
+                )))
+            .child(detail_kit::delete_action(|| copy("Uninstall extension", "卸载扩展").into(), move || busy.get(), move || {
                 let id = uninstall_id.clone();
                 let dialog = nsh_base::alert_dialog().title(copy("Uninstall extension?", "卸载扩展？"))
                     .description(copy("Its contributions will disappear. You can keep its private data and reviewed versions for a future installation.", "卸载后挂载的内容会消失；可以保留数据和已审查版本供重新安装时使用。"))
@@ -2584,7 +2825,11 @@ mod enabled {
                 spawn(async move {
                     let Ok(answer) = dialog.await else { return; };
                     let keep = match answer.action.as_deref() {
-                        Some("export") => { crate::pages::extension_export::choose(id, busy, error, export_status); return; }
+                        Some("export") => {
+                            disclosures.data.try_set(true);
+                            crate::pages::extension_export::choose(id, busy, error, export_status);
+                            return;
+                        }
                         Some("keep") => true, Some("delete") => false, _ => return
                     };
                     match extensions::uninstall(&id, keep) { Ok(()) => nav::pop(), Err(e) => { error.try_set(Some(e)); } };
@@ -2982,6 +3227,7 @@ mod enabled {
     pub fn detail_page(id: String) -> NavPage {
         let ui = ReviewUi::new();
         let export_status = signal(None);
+        let disclosures = DetailDisclosures::new();
         let title_id = id.clone();
         page(
             move || {
@@ -3009,7 +3255,7 @@ mod enabled {
                         return store_plan_body(plan);
                     }
                     extensions::get(&id)
-                        .map(|e| detail_body(e, ui, export_status))
+                        .map(|e| detail_body(e, ui, export_status, disclosures))
                         .unwrap_or_else(|| {
                             text(copy(
                                 "This extension is no longer installed.",

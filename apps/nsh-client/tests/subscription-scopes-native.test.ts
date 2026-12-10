@@ -44,7 +44,7 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.press("label:Back");
     await app.press("label:Today");
     await app.press("label:Settings");
-    await reveal(app,"text:Connections",530);
+    await reveal(app,"text:Personal Agent",530);
     await app.press("text:Extensions");
     await app.press("text:订阅追踪");
     await app.waitFor("text:订阅设置");

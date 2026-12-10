@@ -31,6 +31,7 @@ fn setup(app: &mut Headless) -> Result<(), String> {
     app.press_ready("Install and enable")?;
     app.wait_for("id:extension-source-task-probe")?;
     app.press_ready("text:Source task probe")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Search public sources/")?;
     app.press_ready("Open extension page")?;
     app.wait_for("label:Test query")?;

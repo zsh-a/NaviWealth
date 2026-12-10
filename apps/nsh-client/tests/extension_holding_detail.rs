@@ -136,11 +136,14 @@ export function Contribution(props){
     app.press_ready("Install and enable")?;
     app.wait_for("id:extension-holding-contributor")?;
     app.press_ready("text:Holding contributor")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected holding details/")?;
     app.press_ready("label:Back")?;
     choose_asset(&mut app)?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-holding-details'",[],|r|r.get::<_,bool>(0)).unwrap());
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected holding details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Index fund")?;
@@ -150,6 +153,7 @@ export function Contribution(props){
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;
+    app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected holding details/")?;
     back_to_assets(&mut app)?;
     app.wait_for("Index fund")?;

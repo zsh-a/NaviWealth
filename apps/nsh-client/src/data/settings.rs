@@ -1,6 +1,5 @@
-//! The user's settings: the model account, the optional daily goal and the
-//! models photos may go to without asking. The API key is kept under its
-//! own storage key on the device, never with the rest, never logged.
+//! Local preferences and the selected owner-model profile. Credentials live
+//! in separate device-local secret slots (see `model_profiles`).
 
 use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
@@ -9,7 +8,11 @@ use crate::domain::{account::ModelAccount, meal::Day, weight};
 use navi_health::bodycomp::{Algorithm, Sex};
 
 const KEY: &str = "settings.v1";
-const KEY_SECRET: &str = "secret.model-key.v1";
+mod model_profiles;
+pub use model_profiles::{
+    ModelProfile, active_model_id, model_profile, model_profiles, model_switch_blocked,
+    ready_account, remove_model, save_model_profile, select_model,
+};
 
 /// The lowest and highest daily goal accepted, in kcal.
 pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 500.0..=10_000.0;
@@ -104,7 +107,13 @@ pub use navi_health::profile::AGE_RANGE;
 /// Everything the user set.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Settings {
-    pub account: Option<ModelAccount>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    models: Vec<ModelProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    active_model: Option<String>,
+    // Read-only migration input for the original single-account format.
+    #[serde(default, rename = "account", skip_serializing)]
+    legacy_account: Option<ModelAccount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_kcal: Option<f64>,
     #[serde(default)]
@@ -166,12 +175,12 @@ pub fn theme_snapshot() -> Theme {
 
 /// Reads the kept settings; the root calls it once.
 pub fn load() {
-    let mut loaded: Settings = Storage::get_item(KEY)
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-    if let Some(account) = loaded.account.as_mut() {
-        account.api_key = Storage::get_item(KEY_SECRET).unwrap_or_default();
-    }
+    let raw = Storage::get_item(KEY);
+    let parsed = raw
+        .as_ref()
+        .and_then(|raw| serde_json::from_str::<Settings>(raw).ok());
+    let readable = raw.is_none() || parsed.is_some();
+    let mut loaded = parsed.unwrap_or_default();
     loaded.goal_kcal = loaded.goal_kcal.filter(|goal| GOAL_RANGE.contains(goal));
     loaded.height_cm = loaded
         .height_cm
@@ -184,27 +193,16 @@ pub fn load() {
     loaded.monthly_budget_minor = loaded
         .monthly_budget_minor
         .filter(|budget| *budget > 0 && *budget <= 10_000_000_000);
+    model_profiles::load(&mut loaded, readable);
     ACTIVE_THEME.with(|cell| cell.set(loaded.theme));
     settings().set(loaded);
 }
 
 fn persist(value: &Settings) {
-    let key = value
-        .account
-        .as_ref()
-        .map(|account| account.api_key.trim().to_owned())
-        .unwrap_or_default();
-    let stored = match serde_json::to_string(value) {
-        Ok(json) => Storage::set_item(KEY, json),
-        Err(_) => Ok(()),
-    };
-    let secret = if key.is_empty() {
-        Storage::remove_item(KEY_SECRET);
-        Ok(())
-    } else {
-        Storage::set_item(KEY_SECRET, key)
-    };
-    if stored.is_err() || secret.is_err() {
+    if serde_json::to_string(value)
+        .ok()
+        .is_none_or(|json| Storage::set_item(KEY, json).is_err())
+    {
         log::error!("settings: device storage is full; the change was not kept");
     }
 }
@@ -212,11 +210,6 @@ fn persist(value: &Settings) {
 /// The settings (tracked).
 pub fn current() -> Settings {
     settings().get()
-}
-
-/// The account, when it can send photos (tracked).
-pub fn ready_account() -> Option<ModelAccount> {
-    settings().with(|s| s.account.clone().filter(ModelAccount::is_ready))
 }
 
 /// The daily goal in kcal, when set (tracked).
@@ -235,71 +228,6 @@ pub fn save_monthly_budget(budget: Option<i64>) {
         s.monthly_budget_minor = budget.filter(|v| *v > 0 && *v <= 10_000_000_000);
         persist(s);
     });
-}
-
-/// Saves a validated model account only after both the public settings and
-/// separate secret entry have been kept. Other settings are unchanged.
-pub fn save_account(account: ModelAccount) -> Result<(), String> {
-    if !account.is_ready() {
-        return Err(crate::i18n::catalog::copy(
-            "Complete the model account first",
-            "请先完善模型账户",
-        )
-        .into());
-    }
-    let mut next = settings().get_untracked();
-    if next
-        .account
-        .as_ref()
-        .map(ModelAccount::fingerprint)
-        .as_ref()
-        != Some(&account.fingerprint())
-    {
-        next.send_check_off.clear();
-    }
-    next.account = Some(account);
-    persist_account(next)
-}
-
-pub fn remove_account() -> Result<(), String> {
-    let mut next = settings().get_untracked();
-    if let Some(account) = next.account.take() {
-        super::assistant::forget_model_consent(&account.fingerprint())?;
-        next.send_check_off.clear();
-        persist_account(next)?;
-    }
-    Ok(())
-}
-
-fn persist_account(next: Settings) -> Result<(), String> {
-    let failure = || {
-        crate::i18n::catalog::copy(
-            "Could not save model settings on this device",
-            "无法在本机保存模型设置",
-        )
-        .to_owned()
-    };
-    let json = serde_json::to_string(&next).map_err(|_| failure())?;
-    let key = next
-        .account
-        .as_ref()
-        .map(|a| a.api_key.trim())
-        .unwrap_or_default();
-    let previous = Storage::get_item(KEY_SECRET);
-    Storage::set_item(KEY_SECRET, key.to_owned()).map_err(|_| failure())?;
-    if Storage::set_item(KEY, json).is_err() {
-        if let Some(previous) = previous {
-            let _ = Storage::set_item(KEY_SECRET, previous);
-        } else {
-            Storage::remove_item(KEY_SECRET);
-        }
-        return Err(failure());
-    }
-    if key.is_empty() {
-        Storage::remove_item(KEY_SECRET);
-    }
-    settings().set(next);
-    Ok(())
 }
 
 /// Keeps the daily goal (`None` clears it; out of range is not kept).
@@ -519,10 +447,10 @@ pub fn capture_options(account: &ModelAccount) -> CaptureOptions {
 
 pub fn save_capture_options(account: &ModelAccount, update: impl FnOnce(&mut CaptureOptions)) {
     let mut next = settings().get_untracked();
-    if next
-        .account
-        .as_ref()
-        .is_none_or(|a| a.fingerprint() != account.fingerprint())
+    if !next
+        .models
+        .iter()
+        .any(|profile| profile.account.fingerprint() == account.fingerprint())
     {
         return;
     }
