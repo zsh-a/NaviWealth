@@ -23,18 +23,27 @@ internal object PaymentNotificationParser {
 
     data class Evidence(val source: String, val reference: String, val text: String)
 
-    fun extract(packageName: String, title: String, body: String, deliveryKey: String, postedAt: Instant): Evidence? {
+    sealed class Outcome {
+        data class Captured(val evidence: Evidence) : Outcome()
+        data class Skipped(val reason: String) : Outcome()
+    }
+
+    fun extract(packageName: String, title: String, body: String, deliveryKey: String, postedAt: Instant): Evidence? =
+        (extractOutcome(packageName, title, body, deliveryKey, postedAt) as? Outcome.Captured)?.evidence
+
+    /** Explain rejection using only fixed codes, never source text or matched words. */
+    fun extractOutcome(packageName: String, title: String, body: String, deliveryKey: String, postedAt: Instant): Outcome {
         val (source, heading, referenceField) = when (packageName) {
             PaymentScreenExtractor.PACKAGE_ALIPAY -> Triple("alipay", "支付宝", "交易订单号")
             PaymentScreenExtractor.PACKAGE_WECHAT -> Triple("wechat", "微信支付", "交易单号")
-            else -> return null
+            else -> return Outcome.Skipped("not_allowlisted")
         }
-        if (title.length !in 1..80 || body.length !in 1..512 || deliveryKey.length !in 1..1024) return null
-        if (title.any { it.isISOControl() } || body.any { it.isISOControl() && it != '\n' && it != '\r' }) return null
-        if (blocked.any { title.contains(it, ignoreCase = true) || body.contains(it, ignoreCase = true) }) return null
+        if (title.length !in 1..80 || body.length !in 1..512 || deliveryKey.length !in 1..1024) return Outcome.Skipped("invalid_fields")
+        if (title.any { it.isISOControl() } || body.any { it.isISOControl() && it != '\n' && it != '\r' }) return Outcome.Skipped("invalid_fields")
+        if (blocked.any { title.contains(it, ignoreCase = true) || body.contains(it, ignoreCase = true) }) return Outcome.Skipped("blocked_pattern")
         val headingText = title.trim().removeSuffix("通知").removePrefix("$heading：")
         val completedTitle = headingText in completed
-        if (!completedTitle && headingText != heading) return null
+        if (!completedTitle && headingText != heading) return Outcome.Skipped("unsupported_title")
 
         var complete = completedTitle
         var merchant: String? = null
@@ -48,23 +57,25 @@ internal object PaymentNotificationParser {
             val merchantPayment = merchantSentence.matchEntire(line)
             val field = amountField.matchEntire(line) ?: bareMoney.matchEntire(line)
             if (success != null || field != null || merchantPayment != null) {
-                val match = success ?: merchantPayment ?: field ?: return null
+                val match = success ?: merchantPayment ?: field ?: return Outcome.Skipped("no_amount")
                 if (success != null || merchantPayment != null) complete = true
                 if (merchantPayment != null) {
-                    if (merchant != null) return null
-                    merchant = merchantPayment.groupValues[1].trim().takeIf(String::isNotEmpty) ?: return null
+                    if (merchant != null) return Outcome.Skipped("ambiguous_merchant")
+                    merchant = merchantPayment.groupValues[1].trim().takeIf(String::isNotEmpty) ?: return Outcome.Skipped("invalid_merchant")
                 }
-                val value = match.groupValues.drop(if (merchantPayment != null) 2 else 1).firstOrNull(String::isNotEmpty)?.toBigDecimalOrNull() ?: return null
-                if (value <= BigDecimal.ZERO || value > BigDecimal("1000000")) return null
+                val value = match.groupValues.drop(if (merchantPayment != null) 2 else 1).firstOrNull(String::isNotEmpty)?.toBigDecimalOrNull() ?: return Outcome.Skipped("invalid_amount")
+                if (value <= BigDecimal.ZERO || value > BigDecimal("1000000")) return Outcome.Skipped("invalid_amount")
                 amounts.add(value.setScale(2))
                 continue
             }
-            val payee = merchantField.matchEntire(line)?.groupValues?.get(1)?.trim() ?: return null
-            if (payee.isEmpty() || merchant != null) return null
+            val payee = merchantField.matchEntire(line)?.groupValues?.get(1)?.trim() ?: return Outcome.Skipped("unsupported_line")
+            if (payee.isEmpty()) return Outcome.Skipped("invalid_merchant")
+            if (merchant != null) return Outcome.Skipped("ambiguous_merchant")
             merchant = payee
         }
-        val total = amounts.distinct().singleOrNull() ?: return null
-        if (!complete) return null
+        if (amounts.isEmpty()) return Outcome.Skipped("no_amount")
+        val total = amounts.distinct().singleOrNull() ?: return Outcome.Skipped("ambiguous_amount")
+        if (!complete) return Outcome.Skipped("no_completion")
         val reference = "notice-" + UUID.nameUUIDFromBytes(
             "$packageName\n$deliveryKey\n${postedAt.toEpochMilli()}".toByteArray(Charsets.UTF_8),
         ).toString().replace("-", "")
@@ -74,6 +85,6 @@ internal object PaymentNotificationParser {
             "实付金额：¥${total.toPlainString()}", "$referenceField：$reference",
         )
         merchant?.let { lines.add("交易对方：$it") }
-        return Evidence(source, reference, lines.joinToString("\n"))
+        return Outcome.Captured(Evidence(source, reference, lines.joinToString("\n")))
     }
 }

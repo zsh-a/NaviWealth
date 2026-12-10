@@ -10,6 +10,7 @@ mod backup;
 mod body_summary;
 mod capture;
 mod capture_preferences;
+mod diagnostics;
 mod drafts;
 mod favorites;
 mod finance;

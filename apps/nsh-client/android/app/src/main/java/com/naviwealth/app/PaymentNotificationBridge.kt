@@ -15,6 +15,7 @@ internal class PaymentNotificationBridge(
     private val main = Handler(Looper.getMainLooper())
     private var foreground = false
     private var destroyed = false
+    private var lastPermissionState: String? = null
 
     init {
         nsh.handle("paymentNotices.status") { _, reply -> reply.resolve(status()) }
@@ -66,11 +67,22 @@ internal class PaymentNotificationBridge(
         "enabled" to PaymentNotificationIntake.enabled(activity),
         "permission_granted" to PaymentNotificationIntake.granted(activity),
         "connected" to PaymentNotificationService.connected,
-        "last_source" to PaymentNotificationService.lastSource,
-        "last_reason" to PaymentNotificationService.lastReason,
     )
 
     private fun emitStatus() {
-        if (!destroyed) nsh.send("paymentNotices.statusChanged", status())
+        if (destroyed) return
+        val state = status()
+        val reason = when {
+            state["enabled"] != true -> "disabled"
+            state["permission_granted"] != true -> "permission_denied"
+            state["connected"] != true -> "service_disconnected"
+            else -> "enabled"
+        }
+        if (reason != lastPermissionState) {
+            lastPermissionState = reason
+            Diagnostics.record(activity, "payment.notification", "permission.checked",
+                if (reason == "enabled") "success" else "skipped", reason)
+        }
+        nsh.send("paymentNotices.statusChanged", state)
     }
 }

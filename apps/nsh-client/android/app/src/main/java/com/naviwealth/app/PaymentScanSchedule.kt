@@ -1,14 +1,19 @@
 package com.naviwealth.app
 
+import java.util.UUID
+
 /** Main-thread schedule: one pending check, fixed deadlines and one settling retry. */
-internal class PaymentScanSchedule {
+internal class PaymentScanSchedule(private val newTrace: () -> String = {
+    UUID.randomUUID().toString().replace("-", "")
+}) {
     companion object {
         private const val FIRST_DELAY_MS = 120L
         private const val MIN_SCAN_INTERVAL_MS = 350L
         private const val RETRY_DELAY_MS = 350L
     }
 
-    data class Request(val packageName: String, val generation: Long, val mayRetry: Boolean)
+    data class Request(val packageName: String, val generation: Long, val mayRetry: Boolean, val traceId: String)
+    data class Offered(val request: Request, val superseded: Request?)
 
     private var pending: Request? = null
     private var generation = 0L
@@ -17,15 +22,18 @@ internal class PaymentScanSchedule {
     var dueAt: Long? = null
         private set
 
-    fun offer(packageName: String, windowChanged: Boolean, now: Long) {
+    fun offer(packageName: String, windowChanged: Boolean, now: Long): Offered? {
         val newWindow = windowChanged || packageName != observedPackage
         if (newWindow) generation++
         observedPackage = packageName
         val previous = pending
-        pending = Request(packageName, generation, newWindow ||
-            (previous?.generation == generation && previous.mayRetry))
+        val coalesced = previous?.takeIf { it.generation == generation }
+        val request = Request(packageName, generation, newWindow || coalesced?.mayRetry == true,
+            coalesced?.traceId ?: newTrace())
+        pending = request
         // Subsequent content events replace the request, not its deadline.
         if (dueAt == null) dueAt = maxOf(now + FIRST_DELAY_MS, nextAllowedAt)
+        return if (coalesced == null) Offered(request, previous) else null
     }
 
     fun take(now: Long): Request? {
@@ -37,16 +45,19 @@ internal class PaymentScanSchedule {
         return request
     }
 
-    fun retry(request: Request, now: Long) {
-        if (!request.mayRetry || request.generation != generation || pending != null) return
+    fun retry(request: Request, now: Long): Boolean {
+        if (!request.mayRetry || request.generation != generation || pending != null) return false
         pending = request.copy(mayRetry = false)
         dueAt = maxOf(now + RETRY_DELAY_MS, nextAllowedAt)
+        return true
     }
 
-    fun clear() {
+    fun clear(): Request? {
+        val previous = pending
         generation++
         pending = null
         dueAt = null
         observedPackage = null
+        return previous
     }
 }

@@ -40,6 +40,8 @@ android {
 dependencies {
     implementation(files("generated/nsh/classes.jar"))
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json stubs do not execute in JVM unit tests.
+    testImplementation("org.json:json:20240303")
 }
 tasks.named("preBuild") {
     doFirst {

@@ -1,5 +1,5 @@
 //! Foreground-only public multi-market refresh. Network work stays off the UI thread.
-use super::{clock, db, finance};
+use super::{clock, db, diagnostics::Operation, finance};
 use market_data_rs::{
     FetchOptions, MarketData, Symbol, Tencent, cache::NoCache, transport::HttpClient,
 };
@@ -388,23 +388,22 @@ async fn update(
     }
     let mut changed = false;
     let mut quote_result = None;
+    let mut diagnostic = None;
     if !quotes.is_empty() && live_enabled() {
+        diagnostic = Some(Operation::start("market", "market.quotes"));
         set_quote_refresh(QuoteRefresh::Loading);
         let requested = quotes.len();
         match blocking(move || fetch(quotes)).await {
             Ok(Ok(rows)) if generation() == epoch => {
                 let mut failed = rows.len() != requested;
-                for (binding, result) in rows {
+                for (_, result) in rows {
                     match result.and_then(|q| {
                         db::with(|c| market::save(c, &q, jiff::Timestamp::now()))
                             .ok_or("database unavailable")?
                             .map_err(|e| e.to_string())
                     }) {
                         Ok(saved) => changed |= saved,
-                        Err(e) => {
-                            failed = true;
-                            log::warn!("quote {}: {e}", binding.symbol);
-                        }
+                        Err(_) => failed = true,
                     }
                 }
                 quote_result = Some(if failed {
@@ -414,7 +413,6 @@ async fn update(
                 });
             }
             _ => {
-                log::debug!("quote update unavailable or superseded");
                 quote_result = Some(QuoteRefresh::Failed);
             }
         }
@@ -426,17 +424,22 @@ async fn update(
     }
     if !currencies.is_empty() && generation() == epoch {
         fx::refresh(fetch_rates, currencies, day, epoch, changed).await;
-    } else if changed
-        && generation() == epoch
-        && let Err(e) = reload_prices()
-    {
-        log::warn!("market: cannot publish prices: {e}");
+    } else if changed && generation() == epoch && reload_prices().is_err() {
         quote_result = Some(QuoteRefresh::Failed);
     }
     if generation() == epoch
         && let Some(state) = quote_result
     {
         set_quote_refresh(state);
+    }
+    if let Some(diagnostic) = diagnostic {
+        if generation() != epoch {
+            diagnostic.finish_as("cancelled", "market.superseded");
+        } else if quote_result == Some(QuoteRefresh::Ready) {
+            diagnostic.finish("success");
+        } else {
+            diagnostic.finish_as("failed", "market.quotes_failed");
+        }
     }
 }
 

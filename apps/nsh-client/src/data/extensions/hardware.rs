@@ -6,6 +6,7 @@ use nsh_core::{platform::Lifecycle, prelude::*};
 use serde_json::{Value, json};
 
 use super::native_pages;
+use crate::data::diagnostics::Operation;
 
 #[module]
 pub struct Hardware;
@@ -21,6 +22,7 @@ struct TransportState(Option<Transport>);
 #[derive(Clone)]
 struct Session {
     id: String,
+    diagnostic: Operation,
     owner: String,
     revision: (u64, u64),
     scope: Scope,
@@ -82,16 +84,30 @@ fn close(session: &Session, reason: &str) {
         return;
     }
     active.set(Active(None));
+    if reason == "session_closed" {
+        session
+            .diagnostic
+            .clone()
+            .finish_as("success", "ble.session_closed");
+    } else {
+        session
+            .diagnostic
+            .clone()
+            .finish_as("cancelled", "ble.session_invalidated");
+    }
     session.listener.post(json!({
         "type":"error", "sessionId":session.id, "code":reason, "message":reason
     }));
     if let Ok(transport) = transport() {
-        let id = session.id.clone();
+        let mut input = json!({"sessionId": session.id});
+        if let Some(trace) = session.diagnostic.trace_id() {
+            input["diagnosticTraceId"] = json!(trace);
+        }
         crate::data::tasks::spawn_app(async move {
             let _ = transport
                 .callback
                 .call_async(json!({
-                    "operation":"disconnect", "input":{"sessionId":id}
+                    "operation":"disconnect", "input":input
                 }))
                 .await;
         });
@@ -299,6 +315,7 @@ impl Hardware {
         let id = random_id()?;
         global::<Active>().set(Active(Some(Session {
             id: id.clone(),
+            diagnostic: Operation::start("ble", "ble.session"),
             revision: super::revision(&extension),
             owner: extension,
             scope,
@@ -314,12 +331,40 @@ impl Hardware {
         request: Value,
     ) -> Result<Value, String> {
         let session = checked(&extension, &session_id)?;
-        let input = operation_input(&session_id, &session.profile, &operation, request)?;
-        let value = transport()?
+        let mut input = operation_input(&session_id, &session.profile, &operation, request)?;
+        // Only the trusted host can attach the independent diagnostic ID;
+        // operation_input rejects extension-supplied extra fields.
+        if let Some(trace) = session.diagnostic.trace_id() {
+            input["diagnosticTraceId"] = json!(trace);
+        }
+        let transport = transport()?;
+        let reason = match operation.as_str() {
+            "scan.start" => Some("ble.scan_start"),
+            "scan.stop" => Some("ble.scan_stop"),
+            "connect" => Some("ble.connect"),
+            "disconnect" => Some("ble.disconnect"),
+            _ => None,
+        };
+        if let Some(reason) = reason {
+            session.diagnostic.stage("started", reason);
+        }
+        let value = transport
             .callback
             .call_async(json!({"operation":operation,"input":input}))
             .await;
-        checked(&extension, &session_id)?;
+        if let Err(error) = checked(&extension, &session_id) {
+            if let Some(reason) = reason {
+                session.diagnostic.stage("cancelled", reason);
+            }
+            return Err(error);
+        }
+        if let Some(reason) = reason {
+            session
+                .diagnostic
+                .stage(if value.is_ok() { "success" } else { "failed" }, reason);
+        } else if operation == "write" && value.is_err() {
+            session.diagnostic.stage("failed", "ble.write");
+        }
         value
     }
     pub fn end(extension: String, session_id: String, _cx: &mut ModuleCx) {
@@ -346,6 +391,26 @@ impl Hardware {
             return;
         }
         if let Some(value) = validated_event(&session.profile, event) {
+            match (value["type"].as_str(), value["state"].as_str()) {
+                (Some("connection"), Some("ready")) => {
+                    session.diagnostic.stage("success", "ble.connection_ready")
+                }
+                (Some("connection"), Some("disconnected")) => {
+                    if matches!(
+                        value["reason"].as_str(),
+                        Some("cancelled" | "replaced" | "app_background")
+                    ) {
+                        session.diagnostic.stage("cancelled", "ble.disconnect");
+                    } else {
+                        session.diagnostic.stage("failed", "ble.connection_lost");
+                    }
+                }
+                (Some("connection"), Some("scan_stopped")) => {
+                    session.diagnostic.stage("success", "ble.scan_stop")
+                }
+                (Some("error"), _) => session.diagnostic.stage("failed", "ble.transport_error"),
+                _ => {}
+            }
             // Dispatch after the module call returns so listeners can safely
             // close the lease or enqueue another hardware operation.
             session.listener.post(value);
@@ -389,6 +454,7 @@ mod tests {
             )
             .is_err()
         );
+        assert!(operation_input("lease", &profile, "connect", json!({"address":"01:23:AB:CD:EF:45", "diagnosticTraceId":"00000000000000000000000000000000"})).is_err());
         assert!(
             operation_input("lease", &profile, "scan.start", json!({"timeoutMs":30001})).is_err()
         );

@@ -5,11 +5,6 @@ name: nsh client
 
 on:
   workflow_dispatch:
-    inputs:
-      diagnostics:
-        description: Build a diagnostic APK (NW_DIAG=1 shows keyboard and frame diagnostics in Settings)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -55,7 +50,6 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
       - name: Package the mixed app in the Android BLE host
         env:
-          DIAGNOSTICS: ${{ inputs.diagnostics }}
           NW_EXTENSION_STORE_PUBLIC_KEY: ${{ vars.EXTENSION_STORE_PUBLIC_KEY }}
         run: |
           # A signed release must pin the official Store's independently managed
@@ -69,8 +63,6 @@ jobs:
           except (KeyError, ValueError) as exc:
               raise SystemExit("Configure EXTENSION_STORE_PUBLIC_KEY (base64 raw Ed25519 public key) before release") from exc
           PYTHON
-          # option_env! sees any value, even an empty one: set it only when asked.
-          if [ "$DIAGNOSTICS" = "true" ]; then export NW_DIAG=1; fi
           bash ../../tool/build-nsh-android-host.sh release
       - uses: actions/upload-artifact@v4
         with:
@@ -128,7 +120,7 @@ jobs:
           grep -F 'android.permission.BLUETOOTH_CONNECT' <<< "$permissions"
       - uses: actions/upload-artifact@v4
         with:
-          name: naviwealth-${{ inputs.diagnostics && 'diagnostic' || 'release' }}-arm64-v8a
+          name: naviwealth-release-arm64-v8a
           path: ${{ runner.temp }}/release-apk/NaviWealth.apk
           if-no-files-found: error
           overwrite: true
@@ -138,7 +130,7 @@ jobs:
     name: Publish the tagged release
     runs-on: ubuntu-24.04
     needs: sign
-    if: startsWith(github.ref, 'refs/tags/nsh-v') && !inputs.diagnostics
+    if: startsWith(github.ref, 'refs/tags/nsh-v')
     permissions:
       contents: write
     steps:

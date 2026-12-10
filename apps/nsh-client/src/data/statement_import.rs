@@ -294,21 +294,63 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
 /// Explicitly supplied receipt text uses the same signed parser, but may be
 /// staged while an ordinary import is open. No records are written here.
 pub async fn enqueue_receipt(text: &str) -> Result<bool, OpenFailure> {
-    let (report, lease) = parse_reader(
+    enqueue_receipt_traced(text, None).await
+}
+
+pub(crate) async fn enqueue_receipt_traced(
+    text: &str,
+    trace: Option<&str>,
+) -> Result<bool, OpenFailure> {
+    let parsed = parse_reader(
         Reader::Automatic,
         "payment-receipt.txt".into(),
         text.as_bytes().to_vec(),
     )
-    .await?;
-    if !lease.current() {
-        return Err(OpenFailure::ExtensionFailed);
+    .await
+    .and_then(|(report, lease)| {
+        if lease.current() {
+            Ok((report, lease))
+        } else {
+            Err(OpenFailure::ExtensionFailed)
+        }
+    });
+    if trace.is_some() {
+        super::diagnostics::emit(
+            "payment.ingest",
+            "parse.finished",
+            if parsed.is_ok() { "success" } else { "failed" },
+            parsed.is_err().then_some("parser_failed"),
+            trace,
+            None,
+            None,
+            None,
+        );
     }
-    let (added, count) = db::with(|c| -> Result<_, repository::Error> {
+    let (report, _lease) = parsed?;
+    let inserted = db::with(|c| -> Result<_, repository::Error> {
         let added = receipts::enqueue(c, &report)?;
         Ok((added, receipts::count(c)?))
     })
-    .ok_or(OpenFailure::Storage)?
-    .map_err(|_| OpenFailure::Storage)?;
+    .ok_or(OpenFailure::Storage)
+    .and_then(|result| result.map_err(|_| OpenFailure::Storage));
+    if trace.is_some() {
+        let (outcome, reason) = match &inserted {
+            Ok((true, _)) => ("success", None),
+            Ok((false, _)) => ("duplicate", None),
+            Err(_) => ("failed", Some("enqueue_failed")),
+        };
+        super::diagnostics::emit(
+            "payment.ingest",
+            "queue.inserted",
+            outcome,
+            reason,
+            trace,
+            None,
+            None,
+            None,
+        );
+    }
+    let (added, count) = inserted?;
     publish_receipt_count(count);
     Ok(added)
 }

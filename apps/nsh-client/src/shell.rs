@@ -56,6 +56,12 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             Route::AutoCaptureSettings => {
                                 crate::pages::settings_auto_capture::auto_capture_page()
                             }
+                            Route::Diagnostics(module) => {
+                                crate::pages::settings_diagnostics::page(module.as_deref())
+                            }
+                            Route::DiagnosticTrace(trace) => {
+                                crate::pages::settings_diagnostics::trace_page(trace)
+                            }
                             Route::DataFlow => crate::pages::settings_status::data_flow_page(),
                             #[cfg(feature = "extensions")]
                             Route::Extensions => crate::pages::extensions_page::extensions_page(),

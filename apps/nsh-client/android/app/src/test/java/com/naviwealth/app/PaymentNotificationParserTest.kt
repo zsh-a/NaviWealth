@@ -17,6 +17,22 @@ class PaymentNotificationParserTest {
         PaymentNotificationParser.extract(pkg, title, body, key, time)
 
     @Test
+    fun rejectionCodesNameOnlyTheFailedGateWithoutContent() {
+        fun reject(title: String, body: String, expected: String) {
+            val outcome = PaymentNotificationParser.extractOutcome(wechat, title, body, "synthetic-delivery", time)
+            assertEquals(PaymentNotificationParser.Outcome.Skipped(expected), outcome)
+            assertNull(parse(title, body, wechat))
+        }
+        reject("示例联系人", "支付成功：¥24.00", "unsupported_title")
+        reject("微信支付", "¥24.00", "no_completion")
+        reject("支付成功", "商户名称：示例商户", "no_amount")
+        reject("支付成功", "¥24.00\n¥25.00", "ambiguous_amount")
+        reject("支付成功", "¥24.00\n示例额外说明", "unsupported_line")
+        reject("支付成功", "¥24.00\n可享优惠", "blocked_pattern")
+        reject("支付成功", "¥0.00", "invalid_amount")
+    }
+
+    @Test
     fun completedAutomaticDeductionsAndRenewalsProduceCanonicalNoticeEvidence() {
         for (title in listOf("自动扣款成功", "协议代扣成功通知", "免密支付成功", "扣费成功", "自动续费成功")) {
             val receipt = parse(title, "扣款金额：¥18.50\n商户名称：示例订阅")

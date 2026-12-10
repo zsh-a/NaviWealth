@@ -6,7 +6,7 @@ use super::{
     Extension, activity_changed, append_audit, clear, events, forget_inputs, get, pairs, registry,
     revise, revision, with_db,
 };
-use crate::data::clock;
+use crate::data::{clock, diagnostics::Operation};
 use navi_extensions::{Dependency, Manifest, Package, Permission, examples};
 use nsh_core::prelude::*;
 use rusqlite::{OptionalExtension, params};
@@ -528,6 +528,19 @@ pub async fn commit_with<T>(
     commit_with_pairs(prepared, added_grants, Vec::new(), finish, publish).await
 }
 pub async fn commit_with_pairs<T>(
+    prepared: Prepared,
+    added_grants: Vec<Permission>,
+    added_pairs: Vec<String>,
+    finish: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
+    publish: impl FnOnce(T),
+) -> Result<(), String> {
+    let diagnostic = Operation::start("extensions", "extensions.package_commit");
+    let result = commit_reviewed(prepared, added_grants, added_pairs, finish, publish).await;
+    diagnostic.finish(if result.is_ok() { "success" } else { "failed" });
+    result
+}
+
+async fn commit_reviewed<T>(
     prepared: Prepared,
     added_grants: Vec<Permission>,
     added_pairs: Vec<String>,

@@ -8,7 +8,7 @@ internal object PaymentWindowScan {
     private const val MAX_TREE_DEPTH = 64
     private const val MAX_TEXTS = 320
 
-    data class Result(val texts: List<String>, val complete: Boolean, val sensitive: Boolean)
+    data class Result(val texts: List<String>, val complete: Boolean, val sensitive: Boolean, val visited: Int)
 
     fun <Node> collect(
         root: Node,
@@ -57,7 +57,7 @@ internal object PaymentWindowScan {
         }
 
         visit(root, 0)
-        return Result(texts, complete, sensitive)
+        return Result(texts, complete, sensitive, visited)
     }
 }
 

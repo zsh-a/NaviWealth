@@ -44,9 +44,9 @@ internal class CaptureIslandOverlay(private val service: AccessibilityService) {
     private var currentView: View? = null
     private var dismissTask: Runnable? = null
 
-    fun show(receipt: PaymentScreenExtractor.ExtractedReceipt) {
+    fun show(receipt: PaymentScreenExtractor.ExtractedReceipt, result: (String?) -> Unit) {
         main.post {
-            showOnMain(receipt)
+            result(showOnMain(receipt))
         }
     }
 
@@ -56,8 +56,8 @@ internal class CaptureIslandOverlay(private val service: AccessibilityService) {
         }
     }
 
-    private fun showOnMain(receipt: PaymentScreenExtractor.ExtractedReceipt) {
-        val wm = windowManager ?: return
+    private fun showOnMain(receipt: PaymentScreenExtractor.ExtractedReceipt): String? {
+        val wm = windowManager ?: return "manager_unavailable"
         removeCurrentView()
 
         val banner = buildBannerView(receipt)
@@ -79,7 +79,7 @@ internal class CaptureIslandOverlay(private val service: AccessibilityService) {
             wm.addView(banner, params)
             currentView = banner
         } catch (_: Exception) {
-            return
+            return "overlay_failed"
         }
 
         banner.alpha = 0f
@@ -98,6 +98,7 @@ internal class CaptureIslandOverlay(private val service: AccessibilityService) {
         val task = Runnable { animateOutAndRemove(banner) }
         dismissTask = task
         main.postDelayed(task, AUTO_DISMISS_MS)
+        return null
     }
 
     private fun buildBannerView(receipt: PaymentScreenExtractor.ExtractedReceipt): View {

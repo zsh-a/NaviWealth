@@ -42,6 +42,8 @@ fn summary() -> String {
         copy("Payment notification access pending", "待开启支付通知读取").into()
     } else if state.enabled && !state.service_enabled {
         copy("Enable system service", "待系统开启无障碍服务").into()
+    } else if state.enabled && !state.connected {
+        copy("Waiting for Accessibility service", "等待无障碍服务连接").into()
     } else {
         copy("Off", "未开启").into()
     }
@@ -52,50 +54,11 @@ fn tint() -> AdaptiveColor {
     let notices = payment_notices::status();
     if state.active() || sms_capture::status().active() || notices.active() {
         color::POSITIVE
-    } else if (state.enabled && !state.service_enabled) || (notices.enabled && !notices.active()) {
+    } else if (state.enabled && !state.active()) || (notices.enabled && !notices.active()) {
         color::CAUTION
     } else {
         color::MUTED
     }
-}
-
-fn diagnostic_summary(state: &accessibility::Status) -> String {
-    if state.last_reason.is_empty() || state.last_reason == "idle" {
-        return copy(
-            "No WeChat or Alipay screen observed yet.",
-            "尚未检测到微信或支付宝页面事件。",
-        )
-        .into();
-    }
-    let app = match state.last_source.as_str() {
-        "wechat" => copy("WeChat", "微信"),
-        "alipay" => copy("Alipay", "支付宝"),
-        _ => copy("Payment app", "支付应用"),
-    };
-    let reason = match state.last_reason.as_str() {
-        "captured" => copy("captured", "已采集"),
-        "duplicate" | "already_spooled" => copy("already captured", "已去重跳过"),
-        "disabled" => copy("toggle off", "应用内开关未开启"),
-        "no_window" => copy("active window unavailable", "未获取到当前支付应用窗口"),
-        "tree_limit" => copy("window too complex", "窗口内容过多"),
-        "too_few_nodes" => copy("too few text nodes", "文本节点不足"),
-        "rejected_screen" | "non_success_status" => copy("non-expense screen", "非消费完成页"),
-        "sensitive_screen" => copy("password or input screen", "密码、验证或输入页面已跳过"),
-        "no_status" => copy("no payment status", "未匹配支付状态"),
-        "no_success_marker" => copy("no payment success marker", "未匹配即时支付成功状态"),
-        "no_time" | "invalid_time" => copy("no payment time", "未匹配支付时间"),
-        "no_amount" => copy("no payment amount", "未匹配金额"),
-        "invalid_amount" => copy("invalid payment amount", "支付金额无效"),
-        "ambiguous_amount" => copy("conflicting payment amounts", "存在多个不同的支付金额"),
-        "invalid_receipt" => copy("invalid receipt", "收据校验失败"),
-        other => other,
-    };
-    format!(
-        "{}: {app} · {} {} · {reason}",
-        copy("Last check", "最近检测"),
-        state.last_nodes,
-        copy("text fields", "个文本字段"),
-    )
 }
 
 pub(super) fn auto_capture_row() -> impl IntoElement {
@@ -126,6 +89,10 @@ pub fn auto_capture_page() -> NavPage {
                 .into(),
             ))
             .child(status_badge(summary, tint))
+            .child(Btn::secondary()
+                .icon(Icon::Pulse)
+                .label(|| copy("View capture diagnostics", "查看记账诊断").into())
+                .on_press(|| nav::push(Route::Diagnostics(Some("payment".into())))))
             .child(
                 view()
                     .flex_row()
@@ -176,9 +143,10 @@ pub fn auto_capture_page() -> NavPage {
                 untracked(move || {
                     let mut actions = view().gap_3();
                     if state.available {
-                        let diag = diagnostic_summary(&state);
                         let service_enabled = state.service_enabled;
-                        let service_label = if service_enabled {
+                        let service_label = if service_enabled && !state.connected {
+                            copy("Android Accessibility is enabled; waiting for the service to connect.", "系统无障碍已开启，等待服务连接。")
+                        } else if service_enabled {
                             copy(
                                 "Android Accessibility service is enabled.",
                                 "系统无障碍服务已开启。",
@@ -198,7 +166,6 @@ pub fn auto_capture_page() -> NavPage {
                                         .typo(Type::Subhead)
                                         .text_color(color::BODY),
                                 )
-                                .child(text(diag).typo(Type::Subhead).text_color(color::MUTED))
                                 .child(
                                     Btn::primary()
                                         .label(move || {
@@ -278,23 +245,6 @@ fn payment_notice_group() -> impl IntoElement {
         .child(when(|| payment_notices::status().enabled || payment_notices::status().permission_granted, || {
             Btn::secondary().label(|| copy("Notification access settings", "系统通知使用权设置").into())
                 .on_press(payment_notices::open_settings)
-        }))
-        .child(when(|| payment_notices::status().active(), || {
-            text(|| {
-                let state = payment_notices::status();
-                let reason = match state.last_reason.as_str() {
-                    "captured" => copy("Captured", "已采集"),
-                    "unsupported" => copy("Unsupported notice", "不符合支付通知格式"),
-                    "already_spooled_or_unavailable" => copy("Already pending or unavailable", "已在队列中或暂无法采集"),
-                    _ => copy("No payment notice checked yet", "尚无支付通知检测记录"),
-                };
-                let source = match state.last_source.as_str() {
-                    "alipay" => copy("Alipay", "支付宝"),
-                    "wechat" => copy("WeChat", "微信"),
-                    _ => return reason.to_owned(),
-                };
-                format!("{}: {source} · {reason}", copy("Last check", "最近检测"))
-            }).typo(Type::Caption).text_color(color::MUTED)
         }))
 }
 

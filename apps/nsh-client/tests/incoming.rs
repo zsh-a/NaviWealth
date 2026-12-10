@@ -568,7 +568,13 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
         "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:56\n实付金额：¥42.50\n交易单号：auto-wx-202612091234-4250-1234abcd\n交易对方：麦当劳\n支付方式：零钱",
         today()
     );
-    std::fs::write(&receipt_file, &receipt_text).unwrap();
+    // The Android host carries an opaque diagnostic trace separately from
+    // canonical receipt content; it must not change business parsing.
+    std::fs::write(
+        &receipt_file,
+        format!("NAVI-TRACE/1 1234567890abcdef1234567890abcdef\n{receipt_text}"),
+    )
+    .unwrap();
     let outside = source.path().join("outside.txt");
     std::fs::write(&outside, &receipt_text).unwrap();
 

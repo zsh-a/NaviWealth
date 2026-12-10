@@ -16,10 +16,6 @@ pub struct Status {
     pub permission_granted: bool,
     #[serde(default)]
     pub connected: bool,
-    #[serde(default)]
-    pub last_source: String,
-    #[serde(default)]
-    pub last_reason: String,
 }
 
 impl Status {

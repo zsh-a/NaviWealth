@@ -20,7 +20,7 @@ use std::{
 use nsh_core::prelude::*;
 use serde::Deserialize;
 
-use super::{capture, photos, statement_import, tasks};
+use super::{capture, diagnostics::Operation, photos, statement_import, tasks};
 use crate::domain::capture::MAX_ATTACHMENTS;
 
 /// The host's folder for shared copies; nothing outside it is read.
@@ -207,15 +207,24 @@ async fn open(shared: Shared) -> Opened {
         // so even a failed worker can return the image to the usual composer.
         let scratch = path.parent().expect("verified share folder").to_owned();
         let input = bytes.clone();
-        let candidate = blocking(move || navi_ocr::recognize(&input, &scratch))
-            .await
-            .ok()
-            .flatten();
-        if let Some(ocr) = candidate.as_deref()
-            && receipt_text(ocr)
-            && statement_import::enqueue_receipt(ocr).await.is_ok()
-        {
-            return Opened::ReceiptQueued;
+        let operation = Operation::start("ocr", "ocr.recognize");
+        match blocking(move || navi_ocr::recognize(&input, &scratch)).await {
+            Ok(Some(ocr)) if receipt_text(&ocr) => {
+                match statement_import::enqueue_receipt_traced(&ocr, operation.trace_id()).await {
+                    Ok(added) => {
+                        if added {
+                            operation.finish_as("success", "ocr.receipt_queued");
+                        } else {
+                            operation.finish_as("skipped", "ocr.receipt_duplicate");
+                        }
+                        return Opened::ReceiptQueued;
+                    }
+                    Err(_) => operation.finish_as("failed", "ocr.receipt_rejected"),
+                }
+            }
+            Ok(Some(_)) => operation.finish_as("skipped", "ocr.non_receipt"),
+            Ok(None) => operation.finish_as("skipped", "ocr.no_text"),
+            Err(_) => operation.finish_as("failed", "ocr.worker_failed"),
         }
         return open_capture(text, [bytes]).await;
     }

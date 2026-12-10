@@ -140,9 +140,16 @@ async function connect(app: App, waitForAcknowledgement = true): Promise<string>
   }
   const connected = data(calls(app, "ble.connect")[previousConnections]);
   expect(connected.address).toBe(DEVICE.address);
+  const traceId = connected.diagnosticTraceId as string;
+  expect(/^[0-9a-f]{32}$/.test(traceId)).toBe(true);
+  expect(traceId === connected.sessionId).toBe(false);
+  if (!direct) {
+    expect(data(calls(app, "ble.scan.start")[previousScans]).diagnosticTraceId).toBe(traceId);
+  }
   expect(calls(app, "ble.scan.start").length).toBe(previousScans + (direct ? 0 : 1));
   const write = data(calls(app, "ble.write")[previousWrites]);
   expect(write.sessionId).toBe(connected.sessionId);
+  expect(write.diagnosticTraceId).toBe(traceId);
   const command = decodeBase64(write.dataBase64 as string);
   expect(command.length).toBe(20);
   expect(command[0]).toBe(0xac);
@@ -156,6 +163,7 @@ async function connect(app: App, waitForAcknowledgement = true): Promise<string>
   expect(command[19]).toBe(command.slice(2, 19).reduce((sum, byte) => (sum + byte) & 255, 0));
   const profile = data(calls(app, "ble.write")[previousWrites + 1]);
   expect(profile.sessionId).toBe(connected.sessionId);
+  expect(profile.diagnosticTraceId).toBe(traceId);
   const profileCommand = decodeBase64(profile.dataBase64 as string);
   expect(profileCommand.length).toBe(20);
   expect(profileCommand[6]).toBe(command[7]);

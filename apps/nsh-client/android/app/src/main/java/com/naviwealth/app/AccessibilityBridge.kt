@@ -16,7 +16,7 @@ import java.io.File
  * Host bridge between the NSH/Rust app and Android's `PaymentAccessibilityService`.
  *
  * Exposes explicit host calls:
- * - `accessibility.status` -> `{ available, service_enabled, enabled, notify, spooled }`
+ * - `accessibility.status` -> `{ available, service_enabled, connected, enabled, notify }`
  * - `accessibility.setConfig` -> updates in-app `enabled` and `notify` flags
  * - `accessibility.openSettings` -> opens Android Accessibility Settings
  * - `accessibility.drain` -> emits `accessibility.receipts` for any spooled files
@@ -29,6 +29,7 @@ internal class AccessibilityBridge(private val activity: Activity, private val n
     private val main = Handler(Looper.getMainLooper())
     private val spool = AccessibilityReceiptSpool(File(activity.filesDir, AccessibilityReceiptSpool.DIR))
     @Volatile private var destroyed = false
+    private var lastPermissionState: String? = null
 
     init {
         nsh.handle("accessibility.status") { _, reply ->
@@ -95,6 +96,8 @@ internal class AccessibilityBridge(private val activity: Activity, private val n
         if (files.isEmpty()) return 0
         val payload = files.map { mapOf("path" to it.absolutePath) }
         nsh.send("accessibility.receipts", mapOf("files" to payload))
+        // Individual trace IDs are read from the durable envelope in Rust.
+        Diagnostics.record(activity, "payment.spool", "host.delivered", "success", count = files.size)
         return files.size
     }
 
@@ -106,18 +109,27 @@ internal class AccessibilityBridge(private val activity: Activity, private val n
 
     private fun emitStatus() {
         if (destroyed) return
-        nsh.send("accessibility.statusChanged", statusPayload())
+        val state = statusPayload()
+        val reason = when {
+            state["enabled"] != true -> "disabled"
+            state["service_enabled"] != true -> "permission_denied"
+            !PaymentAccessibilityService.isConnected -> "service_disconnected"
+            else -> "enabled"
+        }
+        if (reason != lastPermissionState) {
+            lastPermissionState = reason
+            Diagnostics.record(activity, "payment.accessibility", "permission.checked",
+                if (reason == "enabled") "success" else "skipped", reason)
+        }
+        nsh.send("accessibility.statusChanged", state)
     }
 
     private fun statusPayload(): Map<String, Any> = mapOf(
         "available" to true,
         "service_enabled" to isSystemServiceEnabled(),
+        "connected" to PaymentAccessibilityService.isConnected,
         "enabled" to AccessibilityPrefs.isEnabled(activity),
         "notify" to AccessibilityPrefs.isNotifyEnabled(activity),
-        "spooled" to spool.pendingFiles().size,
-        "last_source" to PaymentAccessibilityService.lastSource,
-        "last_nodes" to PaymentAccessibilityService.lastNodeCount,
-        "last_reason" to PaymentAccessibilityService.lastReason,
     )
 
     private fun isSystemServiceEnabled(): Boolean {

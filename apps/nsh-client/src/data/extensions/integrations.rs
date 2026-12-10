@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use super::{Extension, native_pages};
 
 mod migration;
-use crate::data::{clock, tasks, wearable};
+use crate::data::{clock, diagnostics::Operation, tasks, wearable};
 
 const MAX_REQUESTS: usize = 96;
 const MAX_RESPONSE: usize = navi_extensions::MAX_INTEGRATION_RESPONSE_BYTES;
@@ -69,6 +69,7 @@ struct Entry {
 struct Entries(BTreeMap<String, Entry>);
 struct Job {
     owner: Owner,
+    diagnostic: Operation,
     package: Extension,
     credential: Credential,
     connecting: bool,
@@ -259,6 +260,7 @@ pub(crate) fn observe_lifecycle() {
 fn cancel_ticket(ticket: &str) {
     let job = jobs().borrow_mut().remove(ticket);
     if let Some(job) = job {
+        job.diagnostic.finish("cancelled");
         update(&job.owner.id, |e| {
             e.running = false;
             e.connecting = false;
@@ -383,10 +385,19 @@ fn launch(
         state: meta.state.clone(),
         connected: !connecting,
     };
+    let diagnostic = Operation::start(
+        "extensions",
+        if connecting {
+            "extensions.integration_connect"
+        } else {
+            "extensions.integration"
+        },
+    );
     jobs().borrow_mut().insert(
         ticket.clone(),
         Job {
             owner: lease.clone(),
+            diagnostic,
             package: package.clone(),
             credential,
             connecting,
@@ -423,27 +434,33 @@ fn launch(
             "integrationTask",
             serde_json::to_value(input).expect("task input"),
         );
-        let result = match select(Box::pin(call), Box::pin(timer(TASK_TIMEOUT))).await {
-            Either::Left((result, _)) => result
-                .and_then(|v| {
-                    serde_json::from_value::<IntegrationTaskResult>(v).map_err(|e| e.to_string())
-                })
-                .and_then(|r| {
-                    r.check()?;
-                    Ok(r)
-                }),
-            Either::Right(_) => Err("integration task timed out".into()),
+        let (result, timed_out) = match select(Box::pin(call), Box::pin(timer(TASK_TIMEOUT))).await
+        {
+            Either::Left((result, _)) => (
+                result
+                    .and_then(|v| {
+                        serde_json::from_value::<IntegrationTaskResult>(v)
+                            .map_err(|e| e.to_string())
+                    })
+                    .and_then(|r| {
+                        r.check()?;
+                        Ok(r)
+                    }),
+                false,
+            ),
+            Either::Right(_) => (Err("integration task timed out".into()), true),
         };
-        finish(&ticket, result);
+        finish(&ticket, result, timed_out);
     });
     Ok(())
 }
-fn finish(ticket: &str, result: Result<IntegrationTaskResult, String>) {
+fn finish(ticket: &str, result: Result<IntegrationTaskResult, String>, timed_out: bool) {
     let job = jobs().borrow_mut().remove(ticket);
     let Some(job) = job else {
         return;
     };
     if !current(&job.owner) || lifecycle() != Lifecycle::Active {
+        job.diagnostic.finish("cancelled");
         update(&job.owner.id, |e| {
             e.running = false;
             e.connecting = false;
@@ -478,6 +495,15 @@ fn finish(ticket: &str, result: Result<IntegrationTaskResult, String>) {
         Ok(())
     });
     let connected = job.connecting && success.is_ok();
+    if success.is_ok() {
+        job.diagnostic.finish("success");
+    } else if timed_out {
+        job.diagnostic
+            .finish_as("failed", "extensions.integration_timeout");
+    } else {
+        job.diagnostic
+            .finish_as("failed", "extensions.integration_failed");
+    }
     update(id, |e| {
         e.running = false;
         e.connecting = false;

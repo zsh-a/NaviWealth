@@ -39,6 +39,9 @@ pub enum Route {
     BackupSettings,
     /// Local Android Accessibility auto-capture, from Settings.
     AutoCaptureSettings,
+    /// Local, payload-free operational diagnostics and individual traces.
+    Diagnostics(Option<String>),
+    DiagnosticTrace(String),
     /// What each connection sends and receives, from Settings.
     DataFlow,
     /// Installed extensions and their permissions, from Settings.

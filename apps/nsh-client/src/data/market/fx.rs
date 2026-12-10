@@ -1,5 +1,6 @@
 //! Only publish a fetch result for the generation and currency that requested it.
 use super::{client, clock, finance, generation, reload_prices};
+use crate::data::diagnostics::Operation;
 use jiff::civil::Date;
 use navi_finance::{
     currency::{Currency, FxRate},
@@ -148,12 +149,14 @@ pub(super) async fn refresh(
     epoch: u64,
     mut changed: bool,
 ) {
+    let diagnostic = Operation::start("market", "market.fx");
     for &currency in &currencies {
         set_rate_status(currency, None, RateStatus::Loading);
     }
     let requested = currencies.clone();
     let results = blocking(move || fetch(requested, day)).await;
     if generation() != epoch {
+        diagnostic.finish_as("cancelled", "market.superseded");
         return;
     }
     let failed = RateStatus::Failed(clock::now_ms());
@@ -169,14 +172,14 @@ pub(super) async fn refresh(
                     *status = RateStatus::Ready;
                 }
                 Ok(None) => *status = RateStatus::Empty,
-                Err(e) => log::warn!("FX {currency}: {e}"),
+                Err(_) => {}
             }
         }
     }
-    let published = !changed
-        || reload_prices()
-            .inspect_err(|e| log::warn!("market: cannot publish prices: {e}"))
-            .is_ok();
+    let published = !changed || reload_prices().is_ok();
+    let any_failed = statuses
+        .values()
+        .any(|status| matches!(status, RateStatus::Failed(_)));
     for (currency, status) in statuses {
         let status = if !published && status == RateStatus::Ready {
             failed
@@ -184,6 +187,11 @@ pub(super) async fn refresh(
             status
         };
         set_rate_status(currency, None, status);
+    }
+    if any_failed || !published {
+        diagnostic.finish_as("failed", "market.fx_failed");
+    } else {
+        diagnostic.finish("success");
     }
 }
 

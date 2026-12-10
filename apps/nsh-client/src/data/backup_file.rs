@@ -24,6 +24,7 @@ use nsh_extra::share::{self, ShareAction, ShareRequest};
 use super::{
     backup::{self, Failure},
     clock, db,
+    diagnostics::Operation,
 };
 use crate::domain::{backup as sealed, backup_bundle::Bundle};
 
@@ -55,10 +56,7 @@ async fn export_dir() -> Result<PathBuf, Failure> {
     {
         let answer = host_call("storage.exportCache", serde_json::Value::Null)
             .await
-            .map_err(|error| {
-                log::warn!("backup file: Android cache unavailable: {error}");
-                Failure::Storage
-            })?;
+            .map_err(|_| Failure::Storage)?;
         answer
             .as_str()
             .map(PathBuf::from)
@@ -75,6 +73,7 @@ async fn export_dir() -> Result<PathBuf, Failure> {
 pub async fn export(with_photos: bool) -> Result<Export, Failure> {
     let passphrase = backup::kept_passphrase().ok_or(Failure::NoPassphrase)?;
     let previous = backup::claim().ok_or(Failure::Busy)?;
+    let diagnostic = Operation::start("backup", "backup.export");
     let result = async {
         let folder = export_dir().await?;
         let bundle = backup::export_snapshot(with_photos).await?;
@@ -86,10 +85,7 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
             #[cfg(target_os = "android")]
             expire_exports(&folder, SystemTime::now());
             let bytes = sealed::seal(&bundle, &passphrase, db::SCHEMA, now)?;
-            write_export(&folder, &target, &bytes).map_err(|error| {
-                log::error!("backup file: could not write the export: {error}");
-                Failure::Storage
-            })?;
+            write_export(&folder, &target, &bytes).map_err(|_| Failure::Storage)?;
             #[cfg(not(target_os = "android"))]
             remove_exports(&folder, |path, _| path != target);
             Ok::<_, Failure>(())
@@ -100,6 +96,7 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
     }
     .await;
     backup::release(previous);
+    backup::record_result(diagnostic, &result);
     result
 }
 
@@ -161,7 +158,10 @@ fn expire_exports(folder: &Path, now: SystemTime) {
 #[cfg(target_os = "android")]
 pub async fn sweep_exports() {
     let legacy = data_dir().map(|path| path.join(DIR));
-    let cache = export_dir().await.ok();
+    let cache = export_dir()
+        .await
+        .inspect_err(|_| log::warn!("backup file: cache sweep unavailable"))
+        .ok();
     let _ = background(async move {
         for folder in [legacy, cache].into_iter().flatten() {
             expire_exports(&folder, SystemTime::now());
@@ -229,10 +229,7 @@ pub async fn deliver(export: Export) -> Result<Delivered, Failure> {
 /// Seals the current database (no photos) into the app's private safety folder, keeping only
 /// this latest copy, before a restore replaces the data.
 pub(super) async fn safety_copy(passphrase: String) -> Result<String, Failure> {
-    let database = db::snapshot().await.map_err(|error| {
-        log::error!("backup file: no snapshot for the safety copy: {error}");
-        Failure::Storage
-    })?;
+    let database = db::snapshot().await.map_err(|_| Failure::Storage)?;
     let now = clock::now_ms();
     let name = sealed::file_name(&clock::today().to_string(), now, false);
     let folder = db::safety_dir();
@@ -243,10 +240,7 @@ pub(super) async fn safety_copy(passphrase: String) -> Result<String, Failure> {
             photos: Vec::new(),
         };
         let bytes = sealed::seal(&bundle, &passphrase, db::SCHEMA, now)?;
-        write_export(&folder, &target, &bytes).map_err(|error| {
-            log::error!("backup file: could not write the safety copy: {error}");
-            Failure::Storage
-        })?;
+        write_export(&folder, &target, &bytes).map_err(|_| Failure::Storage)?;
         remove_exports(&folder, |path, _| path != target);
         Ok::<_, Failure>(())
     })

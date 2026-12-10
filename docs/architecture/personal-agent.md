@@ -82,6 +82,11 @@ Review readings (`data::vision::read_review`) and model connection tests use `na
 
 Only fixed allowlisted diagnostic codes cross the provider boundary (authentication, permissions, quota/rate limit, HTTP status, network/TLS, image support, incomplete/empty stream, output truncation, JSON/schema/protocol errors, timeout, cancellation) alongside localized recovery hints and app version. Upstream response bodies, thinking text, owner input, images and API keys are never written to diagnostics or logs.
 
+The local operational recorder correlates admitted agent runs, tool and
+summary stages and bounded model calls using random diagnostic trace IDs.
+It records only fixed outcome codes and elapsed time; no model request or
+reply content enters [operational diagnostics](data-runtime.md#operational-diagnostics).
+
 ## Backup, Restore & Legacy Migration
 
 - **Normalized backup scope (schema 56+):** Encrypted backups include logical threads, context segments, normalized messages/replay/tasks/attempts/artifacts/receipts, unapproved proposals, approved memories, **conversation-linked** `capture_drafts` and their referenced photos. Unlinked legacy capture drafts and all API keys are excluded.

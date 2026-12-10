@@ -28,6 +28,7 @@ use navi_assistant::{
 use nsh_core::{prelude::*, storage::Storage};
 use serde_json::{Value, json};
 
+use super::diagnostics::Operation;
 use super::{assistant_store as store, assistant_tools, assistant_web, clock, db, settings, tasks};
 pub use assistant_tools::label as tool_label;
 #[cfg(feature = "extensions")]
@@ -1750,7 +1751,8 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         started_at_ms: session.updated_at_ms,
         parent_task,
     };
-    local(|c| {
+    let diagnostics = Operation::start("assistant", "assistant.run");
+    let stored = local(|c| {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
         store::save_session(&tx, &session)?;
         store::start_run(&tx, &run)?;
@@ -1767,7 +1769,11 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
             store::finish_run(&tx, &run_id, RunStatus::Failed, session.updated_at_ms)?;
         }
         tx.commit().map_err(|_| "assistant_storage".into())
-    })?;
+    });
+    if let Err(error) = stored {
+        diagnostics.finish_as("failed", "assistant.storage");
+        return Err(error);
+    }
     let Some(runtime) = runtime else {
         // Known offline: preserve the submitted owner turn and its failed attempt.
         publish(session);
@@ -1775,16 +1781,13 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
             s.answering = None;
             s.error = Some(assistant_tools::error_text("NET-OFFLINE"));
         });
+        diagnostics.finish_as("failed", "assistant.offline");
         return Ok(());
     };
     let history = session.history.clone();
     let context_summary = session.context_summary.clone();
     publish(session);
     let generation = IDS.fetch_add(1, Ordering::Relaxed);
-    log::debug!(
-        "assistant: starting run {generation}, {} saved messages",
-        history.len()
-    );
     state().update(|s| {
         s.running = Some(session_id.clone());
         s.run_id = Some(run_id.clone());
@@ -1898,7 +1901,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
     tasks::spawn_app(drive(
         session_id,
         activity_message,
-        generation,
+        (generation, diagnostics),
         cancel,
         rx,
         #[cfg(feature = "extensions")]
@@ -1912,7 +1915,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
 async fn drive(
     session_id: String,
     activity_message: String,
-    generation: u64,
+    (generation, diagnostics): (u64, Operation),
     cancel: CancellationToken,
     mut rx: mpsc::UnboundedReceiver<WorkerEvent>,
     #[cfg(feature = "extensions")] extension_tools: super::extensions::RegisteredTools,
@@ -1922,6 +1925,7 @@ async fn drive(
     let mut settled_steps = 0;
     let mut settled_rounds = 0;
     let mut new_reply = true;
+    let mut storage_failure = false;
     while let Some(event) = rx.next().await {
         if !state().with_untracked(|s| {
             s.generation == generation && s.running.as_deref() == Some(&session_id)
@@ -1943,6 +1947,7 @@ async fn drive(
         match event {
             WorkerEvent::Model(Event::SummaryStarted) => {
                 if !cancel.is_cancelled() {
+                    diagnostics.stage("started", "assistant.summary");
                     state().update(|s| {
                         s.activity = copy("Summarizing earlier conversation…", "正在整理早期对话…")
                     });
@@ -1969,11 +1974,14 @@ async fn drive(
                     });
                 });
                 if save(&session_id).is_err() {
+                    storage_failure = true;
+                    diagnostics.stage("failed", "assistant.summary");
                     cancel.cancel();
                     state().update(|s| {
                         s.error = Some(copy("Could not save the conversation", "对话保存失败"))
                     });
                 } else {
+                    diagnostics.stage("success", "assistant.summary");
                     state()
                         .update(|s| s.activity = copy("Waiting for the model…", "等待模型响应…"));
                 }
@@ -2139,6 +2147,7 @@ async fn drive(
                     tool_name,
                     ..
                 } => {
+                    diagnostics.stage("started", "assistant.tool");
                     new_reply = true;
                     let label = assistant_tools::label(&tool_name);
                     state().update(|s| {
@@ -2167,6 +2176,10 @@ async fn drive(
                     is_error,
                     ..
                 } => {
+                    diagnostics.stage(
+                        if is_error { "failed" } else { "success" },
+                        "assistant.tool",
+                    );
                     state().update(|s| {
                         if let Some(session) = s.sessions.iter_mut().find(|v| v.id == session_id)
                             && let Some(attempt) = session
@@ -2205,6 +2218,7 @@ async fn drive(
                     (settled_steps, settled_rounds) = s.checkpoint(history, &activity_message)
                 });
                 if save(&session_id).is_err() {
+                    storage_failure = true;
                     cancel.cancel();
                     state().update(|s| {
                         s.error = Some(copy("Could not save the conversation", "对话保存失败"))
@@ -2213,10 +2227,6 @@ async fn drive(
             }
             WorkerEvent::Finished(result) => {
                 let was_cancelled = cancel.is_cancelled();
-                log::debug!(
-                    "assistant: run {generation} finished, success={}, cancelled={was_cancelled}",
-                    result.is_ok()
-                );
                 let failure = result.as_ref().err().cloned();
                 mutate_session(&session_id, |s| {
                     s.status = if was_cancelled {
@@ -2258,6 +2268,15 @@ async fn drive(
                     RunStatus::Succeeded
                 };
                 let saved = finish_active_run(&session_id, &activity_message, terminal);
+                if saved.is_err() || storage_failure {
+                    diagnostics.finish_as("failed", "assistant.storage");
+                } else if was_cancelled {
+                    diagnostics.finish("cancelled");
+                } else if let Some(code) = &failure {
+                    diagnostics.finish_as("failed", diagnostic_failure(code));
+                } else {
+                    diagnostics.finish("success");
+                }
                 state().update(|s| {
                     s.running = None;
                     s.run_id = None;
@@ -2280,6 +2299,11 @@ async fn drive(
     {
         mutate_session(&session_id, |s| s.status = Status::Interrupted);
         let saved = finish_active_run(&session_id, &activity_message, RunStatus::Interrupted);
+        if saved.is_err() || storage_failure {
+            diagnostics.finish_as("failed", "assistant.storage");
+        } else {
+            diagnostics.finish_as("cancelled", "assistant.interrupted");
+        }
         state().update(|s| {
             s.running = None;
             s.run_id = None;
@@ -2296,6 +2320,34 @@ async fn drive(
             });
         });
         CANCEL.with(|c| *c.borrow_mut() = None);
+    } else {
+        diagnostics.finish_as("cancelled", "assistant.interrupted");
+    }
+}
+
+/// Classify the adapter's already bounded codes without echoing provider text.
+fn diagnostic_failure(code: &str) -> &'static str {
+    match code {
+        "assistant_authentication" => "assistant.authentication",
+        "assistant_permission" => "assistant.permission",
+        "assistant_quota" => "assistant.quota",
+        "assistant_rate_limit" => "assistant.rate_limit",
+        "assistant_http_client" => "assistant.http_client",
+        "assistant_http_server" => "assistant.http_server",
+        "assistant_network" => "assistant.network",
+        "assistant_tls" => "assistant.tls",
+        "assistant_empty_response" => "assistant.empty_response",
+        "assistant_refusal" => "assistant.refused",
+        "assistant_configuration" => "assistant.configuration",
+        "assistant_protocol" | "assistant_image_unsupported" | "assistant_stream_incomplete" => {
+            "assistant.protocol"
+        }
+        "assistant_timeout" => "assistant.timeout",
+        "assistant_output_truncated" | "assistant_output_limit" => "assistant.output_limit",
+        "assistant_step_limit" | "assistant_context_limit" | "assistant_history_limit" => {
+            "assistant.context_limit"
+        }
+        _ => "assistant.provider",
     }
 }
 pub fn cancel() {

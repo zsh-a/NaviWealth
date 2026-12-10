@@ -7,9 +7,13 @@ use navi_finance::{
     repository,
 };
 use nsh_core::prelude::*;
-use std::{collections::BTreeMap, sync::Arc, time::Instant};
+use std::{
+    collections::BTreeMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use super::db;
+use super::{db, diagnostics};
 
 // Each slice has its own dependency. Shared snapshots make repeated derived
 // reads cheap; the Vec-returning API remains available to existing callers.
@@ -80,14 +84,18 @@ fn update(f: impl FnOnce(&mut Ledger)) {
     publish(next);
 }
 
+fn observe_slow(reason: &'static str, started: Instant) {
+    let elapsed = started.elapsed();
+    if elapsed > Duration::from_millis(100) {
+        diagnostics::observe("database", "success", reason, Some(elapsed));
+    }
+}
+
 pub fn load() -> Result<(), String> {
     let started = Instant::now();
     let loaded = db::with(read_ledger).ok_or("the database is not open")??;
     publish_loaded(loaded);
-    log::debug!(
-        "finance load and publish: {:.2}ms",
-        started.elapsed().as_secs_f64() * 1000.0
-    );
+    observe_slow("database.finance_load_slow", started);
     Ok(())
 }
 
@@ -204,10 +212,7 @@ fn reflect(saved: navi_finance::holdings::store::Saved) {
         });
         super::market::provenance_changed();
     });
-    log::debug!(
-        "finance reflect: {:.2}ms",
-        started.elapsed().as_secs_f64() * 1000.0
-    );
+    observe_slow("database.finance_reflect_slow", started);
 }
 
 /// The committed receipt identifies exactly which finance slices changed.
@@ -762,10 +767,7 @@ pub fn save(entry: Transaction) -> Result<(), String> {
         navi_extensions::ConfirmedRecordKind::Transaction,
         move || transactions_snapshot().contains(&expected),
     );
-    log::debug!(
-        "finance save and publish: {:.2}ms",
-        started.elapsed().as_secs_f64() * 1000.0
-    );
+    observe_slow("database.finance_save_slow", started);
     Ok(())
 }
 

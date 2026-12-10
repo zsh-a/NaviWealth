@@ -6,6 +6,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use navi_extensions::{Command, Inputs, Permission, Query, ReviewSelection, Scope, Slot};
@@ -14,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::{Extension, effects, providers, query_runtime, query_sources};
 use crate::{
-    data::{clock, ext_inputs},
+    data::{clock, diagnostics, ext_inputs},
     nav::{self, Route},
 };
 
@@ -323,28 +324,58 @@ pub(crate) fn active(id: &str, scope: &Scope) -> bool {
 /// Execute a native page action from either its rendered component or the
 /// shell's scoped semantic header. Both enter the same validation boundary.
 pub(crate) fn run_command(extension: String, scope: Scope, command: Command) -> Result<(), String> {
-    let owner = visual_extension(&extension, &scope)?;
-    if !active(&extension, &scope) || crate::pages::record_actions::overlay_open() {
-        return Err("extension page is no longer the active page".into());
+    let started = Instant::now();
+    let private_change = matches!(command, Command::PrivateTransaction { .. });
+    let mut failure = "extensions.command_unavailable";
+    let result = (|| {
+        let owner = visual_extension(&extension, &scope)?;
+        failure = "extensions.command_inactive";
+        if !active(&extension, &scope) || crate::pages::record_actions::overlay_open() {
+            return Err("extension page is no longer the active page".into());
+        }
+        failure = "extensions.command_denied";
+        let inputs = request_inputs(scope.clone());
+        command.check_context(owner.manifest(), &owner.granted, &inputs)?;
+        failure = "extensions.command_failed";
+        let private = if private_change {
+            private_database(&owner)?
+        } else {
+            None
+        };
+        let revision = super::revision(&extension);
+        let guard_id = extension.clone();
+        let guard_scope = scope.clone();
+        let outcome =
+            effects::command(&extension, &command, private.as_ref(), &scope, move || {
+                super::revision(&guard_id) == revision && active(&guard_id, &guard_scope)
+            })?;
+        match outcome {
+            effects::CommandOutcome::Native => super::audit(&extension, "action-ran"),
+            effects::CommandOutcome::PrivateChanged => {
+                super::publications::storage_changed(&extension)
+            }
+        }
+        Ok(())
+    })();
+    let elapsed = started.elapsed();
+    if result.is_err() {
+        diagnostics::observe("extensions", "failed", failure, Some(elapsed));
+    } else if elapsed >= Duration::from_millis(100) {
+        diagnostics::observe(
+            "extensions",
+            "success",
+            "extensions.command_slow",
+            Some(elapsed),
+        );
+    } else if private_change {
+        diagnostics::observe(
+            "extensions",
+            "success",
+            "extensions.command_private",
+            Some(elapsed),
+        );
     }
-    let inputs = request_inputs(scope.clone());
-    command.check_context(owner.manifest(), &owner.granted, &inputs)?;
-    let private = if matches!(command, Command::PrivateTransaction { .. }) {
-        private_database(&owner)?
-    } else {
-        None
-    };
-    let revision = super::revision(&extension);
-    let guard_id = extension.clone();
-    let guard_scope = scope.clone();
-    let outcome = effects::command(&extension, &command, private.as_ref(), &scope, move || {
-        super::revision(&guard_id) == revision && active(&guard_id, &guard_scope)
-    })?;
-    match outcome {
-        effects::CommandOutcome::Native => super::audit(&extension, "action-ran"),
-        effects::CommandOutcome::PrivateChanged => super::publications::storage_changed(&extension),
-    }
-    Ok(())
+    result
 }
 
 fn request_inputs(scope: Scope) -> Inputs {
@@ -842,9 +873,14 @@ impl NativePages {
         command: Value,
         _cx: &mut ModuleCx,
     ) -> Result<(), String> {
-        let scope: Scope = parse(scope)?;
-        let command: Command = parse(command)?;
-        run_command(extension, scope, command)
+        let parsed: Result<(Scope, Command), String> = (|| Ok((parse(scope)?, parse(command)?)))();
+        match parsed {
+            Ok((scope, command)) => run_command(extension, scope, command),
+            Err(error) => {
+                diagnostics::observe("extensions", "failed", "extensions.command_invalid", None);
+                Err(error)
+            }
+        }
     }
 
     /// Tracked committed-data generation for a custom package-wide observation.

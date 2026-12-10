@@ -328,10 +328,7 @@ fn prepare(dir: Option<&Path>) -> Result<Connection, String> {
         }
         None => navi_storage::memory(MIGRATIONS),
     }
-    .map_err(|error| {
-        log::error!("db: cannot open {FILE}: {error}");
-        error.to_string()
-    })?;
+    .map_err(|error| error.to_string())?;
     bundled_defaults::upgrade(&connection).map_err(|error| error.to_string())?;
     super::assistant_store::discard_incompatible_extension_proposals(&connection)?;
     Ok(connection)
@@ -350,16 +347,28 @@ pub(crate) async fn initialize<T: Send + 'static>(
     if db().with_untracked(|db| db.0.is_some()) {
         return with(load).ok_or("database unavailable")?;
     }
+    let diagnostic = super::diagnostics::Operation::start("database", "database.initialize");
     let dir = data_dir();
     let worker_dir = dir.clone();
-    let (connection, snapshot) = blocking(move || {
+    let prepared = blocking(move || {
         let connection = prepare(worker_dir.as_deref())?;
         let snapshot = load(&connection)?;
         Ok::<_, String>((connection, snapshot))
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await;
+    let (connection, snapshot) = match prepared {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => {
+            diagnostic.finish_as("failed", "database.init_failed");
+            return Err(error);
+        }
+        Err(error) => {
+            diagnostic.finish_as("failed", "database.worker_failed");
+            return Err(error.to_string());
+        }
+    };
     publish_connection(connection, dir.as_deref());
+    diagnostic.finish("success");
     Ok(snapshot)
 }
 
@@ -570,7 +579,7 @@ pub async fn snapshot() -> Result<Vec<u8>, String> {
 /// pre-restore safety copy deliberately keeps even incompatible package bytes.
 #[derive(Debug)]
 pub(super) enum SnapshotError {
-    Storage(String),
+    Storage,
     IncompatibleExtensions,
 }
 
@@ -579,26 +588,22 @@ pub(super) async fn export_snapshot(
 ) -> Result<(Vec<u8>, HashSet<String>), SnapshotError> {
     let dir = scratch_dir();
     read_task(move |c| {
-        let temp = Scratch::new(&dir, "snapshot")
-            .map_err(|error| SnapshotError::Storage(error.to_string()))?;
-        let copy = snapshot_copy(c, &temp.path).map_err(SnapshotError::Storage)?;
-        if !valid_package_bodies(&copy)
-            .map_err(|error| SnapshotError::Storage(error.to_string()))?
-        {
+        let temp = Scratch::new(&dir, "snapshot").map_err(|_| SnapshotError::Storage)?;
+        let copy = snapshot_copy(c, &temp.path).map_err(|_| SnapshotError::Storage)?;
+        if !valid_package_bodies(&copy).map_err(|_| SnapshotError::Storage)? {
             return Err(SnapshotError::IncompatibleExtensions);
         }
         let names = if include_photos {
-            snapshot_photo_names(&copy).map_err(SnapshotError::Storage)?
+            snapshot_photo_names(&copy).map_err(|_| SnapshotError::Storage)?
         } else {
             HashSet::new()
         };
         drop(copy);
-        let bytes =
-            std::fs::read(&temp.path).map_err(|error| SnapshotError::Storage(error.to_string()))?;
+        let bytes = std::fs::read(&temp.path).map_err(|_| SnapshotError::Storage)?;
         Ok((bytes, names))
     })
     .await
-    .map_err(SnapshotError::Storage)?
+    .map_err(|_| SnapshotError::Storage)?
 }
 
 fn snapshot_photo_names(copy: &Connection) -> Result<HashSet<String>, String> {
@@ -898,15 +903,18 @@ fn replace_tables(
     tables: &[(&str, &str)],
 ) -> Result<(), RestoreError> {
     navi_storage::replace_tables(connection, path, tables).map_err(|error| {
-        log::error!("db: restore failed: {error}");
-        match error {
+        let failure = match error {
             navi_storage::Error::Sql(rusqlite::Error::SqliteFailure(error, _))
                 if error.code == rusqlite::ErrorCode::ConstraintViolation =>
             {
                 RestoreError::Unreadable
             }
             _ => RestoreError::Storage,
-        }
+        };
+        // The preview's isolated dry-run also uses this path, before a
+        // confirmed restore operation exists. Retain its typed dev signal.
+        log::error!("db: restore replacement failed ({failure:?})");
+        failure
     })
 }
 

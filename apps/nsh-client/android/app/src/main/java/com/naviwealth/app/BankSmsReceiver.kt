@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Telephony
 import android.telephony.SubscriptionManager
 import java.io.File
@@ -34,6 +35,8 @@ internal object BankSmsIntake {
         }
         if (context.packageManager.getComponentEnabledSetting(component(context)) != next) {
             context.packageManager.setComponentEnabledSetting(component(context), next, PackageManager.DONT_KILL_APP)
+            Diagnostics.record(context, "payment.sms", "config.changed", "success",
+                if (next == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) "enabled" else "disabled")
         }
     }
 }
@@ -41,6 +44,7 @@ internal object BankSmsIntake {
 /** Processes only opted-in bank purchase notifications; no inbox access or raw message retention. */
 class BankSmsReceiver : BroadcastReceiver() {
     companion object {
+        private const val DIAGNOSTICS_MODULE = "payment.sms"
         @Volatile var onReceiptSpooled: (() -> Unit)? = null
             internal set
     }
@@ -50,13 +54,21 @@ class BankSmsReceiver : BroadcastReceiver() {
         // Android sends this protected broadcast. Do not inspect any message
         // body unless its originating number is one of the supported banks.
         val messages = runCatching { Telephony.Sms.Intents.getMessagesFromIntent(intent) }.getOrNull() ?: return
-        if (messages.size !in 1..4) return
-        val sender = messages.first().originatingAddress ?: return
-        if (!BankSmsParser.isSupportedSender(sender) || messages.any { it.originatingAddress != sender }) return
+        val sender = messages.firstOrNull()?.originatingAddress ?: return
+        if (!BankSmsParser.isSupportedSender(sender)) return
+        val traceId = Diagnostics.newTrace()
+        fun filtered(reason: String) {
+            Diagnostics.record(context, DIAGNOSTICS_MODULE, "sms.filtered", "skipped", reason,
+                traceId = traceId, source = "bank-sms")
+        }
+        Diagnostics.record(context, DIAGNOSTICS_MODULE, "event.received", "received",
+            traceId = traceId, source = "bank-sms")
+        if (messages.size !in 1..4) return filtered("invalid_parts")
+        if (messages.any { it.originatingAddress != sender }) return filtered("sender_mismatch")
         val text = buildString {
             for (message in messages) {
-                val part = message.messageBody ?: return
-                if (length + part.length > 512) return
+                val part = message.messageBody ?: return filtered("missing_body")
+                if (length + part.length > 512) return filtered("body_too_long")
                 append(part)
             }
         }
@@ -69,10 +81,22 @@ class BankSmsReceiver : BroadcastReceiver() {
         val identity = if (timestamps.all { it > 0 }) {
             "$sender:$subscription:${timestamps.joinToString(":")}"
         } else UUID.randomUUID().toString()
-        val receipt = BankSmsParser.fromDelivery(sender, text, identity, Instant.now()) ?: return
-        if (!BankSmsIntake.isEnabled(context)) return
+        val start = SystemClock.elapsedRealtime()
+        val result = BankSmsParser.fromDeliveryOutcome(sender, text, identity, Instant.now())
+        if (result is BankSmsParser.Outcome.Skipped) {
+            Diagnostics.record(context, DIAGNOSTICS_MODULE, "parse.finished", "skipped", result.reason,
+                traceId = traceId, durationMs = SystemClock.elapsedRealtime() - start, source = "bank-sms")
+            return
+        }
+        val receipt = (result as BankSmsParser.Outcome.Captured).evidence
+        Diagnostics.record(context, DIAGNOSTICS_MODULE, "parse.finished", "success",
+            traceId = traceId, durationMs = SystemClock.elapsedRealtime() - start, source = "bank-sms")
+        if (!BankSmsIntake.isEnabled(context)) return filtered("disabled")
         val spool = AccessibilityReceiptSpool(File(context.filesDir, AccessibilityReceiptSpool.DIR))
-        if (spool.write("bank-sms", receipt.reference, receipt.text) != null) {
+        if (PaymentDiagnostics.persist(context, spool, "bank-sms", receipt.reference,
+                receipt.text, traceId) is AccessibilityReceiptSpool.WriteResult.Written) {
+            Diagnostics.record(context, DIAGNOSTICS_MODULE, "reminder.posted", "skipped", "not_sent",
+                traceId = traceId, source = "bank-sms")
             onReceiptSpooled?.invoke()
         }
     }

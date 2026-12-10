@@ -40,6 +40,7 @@ class PaymentWindowScanTest {
         assertEquals(listOf("账单详情", "当前状态", "支付成功", "交易单号", "420123"), result.texts)
         assertEquals(3, scan.childReads)
         assertEquals(4, scan.released)
+        assertEquals(4, result.visited)
     }
 
     @Test
@@ -49,6 +50,7 @@ class PaymentWindowScanTest {
         assertFalse(result.complete)
         assertEquals(319, scan.childReads)
         assertEquals(1, scan.released)
+        assertEquals(320, result.visited)
         assertTrue(result.texts.isEmpty())
         val emptyNodes = Scan()
         assertFalse(emptyNodes.collect(Node(children = List(1000) { Node() })).complete)
@@ -78,6 +80,7 @@ class PaymentWindowScanTest {
         assertEquals(listOf("支付成功"), result.texts)
         assertEquals(2, scan.childReads)
         assertEquals(3, scan.released)
+        assertEquals(3, result.visited)
     }
 }
 

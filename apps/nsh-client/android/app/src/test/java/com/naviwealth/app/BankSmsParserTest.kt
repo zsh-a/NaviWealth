@@ -72,6 +72,20 @@ class BankSmsParserTest {
     }
 
     @Test
+    fun rejectedBankSmsProducesFixedReasonWithoutOriginalContents() {
+        fun reason(text: String, expected: String) {
+            assertEquals(BankSmsParser.Outcome.Skipped(expected),
+                BankSmsParser.fromDeliveryOutcome("95555", text, "synthetic-3", delivery))
+            assertNull(BankSmsParser.fromDelivery("95555", text, "synthetic-3", delivery))
+        }
+        reason(notice.replace("招商银行", "建设银行"), "bank_signature_missing")
+        reason("【招商银行】动态验证码123456，请勿泄露。", "unsupported_line")
+        reason(notice.replace("10:30", "25:30"), "invalid_time")
+        reason(notice.replace("88.00", "0.00"), "invalid_amount")
+        reason("$notice\n一条不同的交易提醒", "invalid_fields")
+    }
+
+    @Test
     fun resolvesOnlyRecentUnambiguousYearForDelivery() {
         val aroundNewYear = Instant.parse("2026-12-31T16:02:00Z")
         val lastYearNotice = notice.replace("12月10日10:30", "12月31日23:59")

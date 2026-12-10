@@ -10,14 +10,14 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use futures::{channel::oneshot, future::LocalBoxFuture};
 use nsh_core::prelude::*;
 use serde_json::Value;
 
-use crate::data::tasks;
+use crate::data::{diagnostics, tasks};
 
 const MAX_RUNNING: usize = 3;
 // Leave capacity for an immediate interaction even while several large
@@ -197,6 +197,7 @@ impl Hub {
         } else if let Some(job) = self.pending.iter_mut().find(|job| job.key == key) {
             job.waiters.push(waiter);
         } else if self.pending.len() >= MAX_PENDING {
+            diagnostics::observe("extensions", "failed", "extensions.query_queue_full", None);
             let _ = waiter.reply.send(Err("query queue is full".into()));
         } else {
             self.next_id = self.next_id.wrapping_add(1);
@@ -269,12 +270,15 @@ impl Hub {
         let job = self.pending.remove(index)?;
         let cancellation = Cancellation::default();
         let started = Instant::now();
-        log::debug!(
-            "query start: lane={priority:?} queue_ms={} running={} pending={}",
-            started.duration_since(job.queued).as_millis(),
-            self.running.len() + 1,
-            self.pending.len()
-        );
+        let waited = started.duration_since(job.queued);
+        if waited >= Duration::from_millis(250) {
+            diagnostics::observe(
+                "extensions",
+                "success",
+                "extensions.query_wait_slow",
+                Some(waited),
+            );
+        }
         self.running.push(Running {
             id: job.id,
             key: job.key,
@@ -291,15 +295,35 @@ impl Hub {
             return;
         };
         let job = self.running.swap_remove(index);
-        log::debug!(
-            "query finish: lane={:?} work_ms={} cancelled={} consumers={}",
-            job.priority,
-            job.started.elapsed().as_millis(),
-            job.cancellation.is_cancelled(),
-            job.waiters.len()
-        );
         if job.cancellation.is_cancelled() {
             return;
+        }
+        let elapsed = job.started.elapsed();
+        match &result {
+            Ok(_) if elapsed >= Duration::from_millis(500) => {
+                diagnostics::observe(
+                    "extensions",
+                    "success",
+                    "extensions.query_work_slow",
+                    Some(elapsed),
+                );
+            }
+            Err(error)
+                if !matches!(
+                    error.as_str(),
+                    "query cancelled"
+                        | "query data changed"
+                        | "extension changed while the query was queued"
+                ) =>
+            {
+                diagnostics::observe(
+                    "extensions",
+                    "failed",
+                    "extensions.query_failed",
+                    Some(elapsed),
+                );
+            }
+            _ => {}
         }
         let result = result.map(Rc::new);
         if let Ok(value) = &result {

@@ -14,12 +14,14 @@ use nsh_core::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{statement_import, tasks};
+use super::{diagnostics, statement_import, tasks};
 
 /// App-private spool folder shared with `AccessibilityReceiptSpool.DIR`.
 pub const AUTO_FOLDER: &str = "naviwealth-auto-receipts";
 /// Maximum size of one spooled canonical receipt file.
 const MAX_BYTES: u64 = 4096;
+const TRACE_PREFIX: &str = "NAVI-TRACE/1 ";
+const TRACE_HEADER_BYTES: u64 = (TRACE_PREFIX.len() + 32 + 1) as u64;
 /// Maximum text length accepted for a single receipt.
 const MAX_TEXT: usize = 4000;
 /// Upper bound on files drained in a single host event.
@@ -33,24 +35,18 @@ pub struct Status {
     #[serde(default)]
     pub service_enabled: bool,
     #[serde(default)]
+    pub connected: bool,
+    #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
     pub notify: bool,
-    #[serde(default)]
-    pub spooled: usize,
-    #[serde(default)]
-    pub last_source: String,
-    #[serde(default)]
-    pub last_nodes: usize,
-    #[serde(default)]
-    pub last_reason: String,
 }
 
 impl Status {
     /// Active only when both the system Accessibility service and the in-app
     /// toggle are turned on.
     pub fn active(&self) -> bool {
-        self.available && self.service_enabled && self.enabled
+        self.available && self.service_enabled && self.enabled && self.connected
     }
 }
 
@@ -110,17 +106,44 @@ pub(crate) fn inside_auto_folder(path: &Path) -> bool {
 
 /// Reads and deletes one spooled file. Refuses links, oversized files, and any
 /// path outside [`AUTO_FOLDER`].
-fn take_text(path: &Path) -> Option<String> {
+fn take_text(path: &Path) -> Result<String, &'static str> {
     if !inside_auto_folder(path) {
-        log::warn!("accessibility: refused a path outside the spool folder");
-        return None;
+        return Err("invalid_path");
     }
     let meta = std::fs::symlink_metadata(path)
         .ok()
-        .filter(|m| m.is_file() && m.len() > 0 && m.len() <= MAX_BYTES);
-    let text = meta.and_then(|_| std::fs::read_to_string(path).ok());
+        .filter(|m| m.is_file() && m.len() > 0 && m.len() <= MAX_BYTES + TRACE_HEADER_BYTES);
+    let text = match meta {
+        Some(_) => std::fs::read_to_string(path).map_err(|_| "read_failed"),
+        None => Err("invalid_file"),
+    };
     let _ = std::fs::remove_file(path);
     text
+}
+
+/// Canonical receipts from older releases have no trace header. The header
+/// belongs to the local handoff, not to the signed statement parser's input.
+fn receipt_envelope(raw: &str) -> Result<(Option<&str>, &str), &'static str> {
+    let (trace, body) = if raw.starts_with("NAVI-TRACE/") {
+        let (header, body) = raw.split_once('\n').ok_or("invalid_envelope")?;
+        let trace = header
+            .strip_prefix(TRACE_PREFIX)
+            .ok_or("invalid_envelope")?;
+        if !diagnostics::valid_trace(trace) {
+            return Err("invalid_envelope");
+        }
+        (Some(trace), body)
+    } else {
+        (None, raw)
+    };
+    if body.len() as u64 > MAX_BYTES {
+        return Err("invalid_file");
+    }
+    let body = body.trim();
+    if body.is_empty() || body.chars().count() >= MAX_TEXT {
+        return Err("empty_receipt");
+    }
+    Ok((trace, body))
 }
 
 /// Subscribes to Android accessibility host events and syncs initial status.
@@ -150,17 +173,53 @@ pub fn listen() {
 async fn ingest_batch(batch: ReceiptBatch) -> usize {
     let mut added = 0usize;
     for file in batch.files.into_iter().take(MAX_FILES_PER_BATCH) {
-        let Some(raw) = take_text(&file.path) else {
-            continue;
+        let raw = take_text(&file.path);
+        let envelope = raw
+            .as_ref()
+            .map_err(|reason| *reason)
+            .and_then(|raw| receipt_envelope(raw));
+        let (trace, text) = match envelope {
+            Ok(envelope) => envelope,
+            Err(reason) => {
+                diagnostics::emit(
+                    "payment.ingest",
+                    "spool.read",
+                    "failed",
+                    Some(reason),
+                    None,
+                    None,
+                    None,
+                    None,
+                );
+                continue;
+            }
         };
-        let text = raw.trim();
-        if text.is_empty() || text.chars().count() >= MAX_TEXT {
-            continue;
-        }
-        match statement_import::enqueue_receipt(text).await {
+        let legacy_trace = trace.is_none().then(diagnostics::new_trace);
+        let trace = trace.or(legacy_trace.as_deref());
+        diagnostics::emit(
+            "payment.ingest",
+            "host.delivered",
+            "success",
+            None,
+            trace,
+            None,
+            None,
+            None,
+        );
+        diagnostics::emit(
+            "payment.ingest",
+            "spool.read",
+            "success",
+            None,
+            trace,
+            None,
+            None,
+            None,
+        );
+        match statement_import::enqueue_receipt_traced(text, trace).await {
             Ok(true) => added += 1,
             Ok(false) => {}
-            Err(error) => log::warn!("accessibility: ignored spooled receipt: {error}"),
+            Err(_) => {}
         }
     }
     added
@@ -207,6 +266,23 @@ pub fn drain() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trace_envelope_keeps_only_canonical_receipt_for_parser() {
+        let trace = "1234567890abcdef1234567890abcdef";
+        let text = "微信支付\n实付金额：¥24.00";
+        let raw = format!("{TRACE_PREFIX}{trace}\n{text}");
+        assert_eq!(receipt_envelope(&raw), Ok((Some(trace), text)));
+        assert_eq!(receipt_envelope(text), Ok((None, text)));
+        assert_eq!(
+            receipt_envelope("NAVI-TRACE/1 invalid\n微信支付"),
+            Err("invalid_envelope")
+        );
+        assert_eq!(
+            receipt_envelope("NAVI-TRACE/2 unknown\n微信支付"),
+            Err("invalid_envelope")
+        );
+    }
 
     #[test]
     fn only_plain_txt_files_directly_inside_auto_folder_are_accepted() {

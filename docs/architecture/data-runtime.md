@@ -77,8 +77,33 @@ When no consumer remains, cancellation is signaled to the running job. A
 running worker retains its permit until completion; a canceled job neither
 accepts new waiters nor warms the result cache. Record index construction,
 range projection and serialization check cancellation cooperatively; historical
-portfolio valuation stops at observation and date checkpoints. Queue
-wait and execution durations are available in debug logs without payloads.
+portfolio valuation stops at observation and date checkpoints. Slow queue
+waits, slow work and unexpected failures enter the local diagnostic recorder
+without payloads. Repeated observations aggregate by fixed reason at most
+once every ten seconds, reporting occurrences and maximum observed duration.
+
+## Operational diagnostics
+
+The native client's `data/diagnostics.rs` defines the Rust adapter for the
+Android-owned local structured event recorder. Android services emit to the
+same recorder even while the mixed runtime is absent; Rust emits through
+`diagnostics.record` and uses explicit random trace IDs for asynchronous
+operations. The host validates a closed event vocabulary before writing it.
+The diagnostics reader, level filtering, temporary detailed recording and
+user-initiated JSONL export are described in the
+[Android host guide](../../apps/nsh-client/android/README.md#local-diagnostics-and-trace-history).
+
+The recorder is distinct from SQLite business data and extension permission
+audit history. Main runtime operations (assistant/model calls, OCR and
+receipt ingestion, BLE, market/FX updates, extension integrations/commands,
+database initialization and backup/restore) record fixed stage/outcome codes
+and elapsed durations rather than arguments or error bodies. High-frequency
+query diagnostics and slow ledger load/refresh/save measurements are bounded.
+The keyboard's prior build-only performance report is replaced by a finite
+sample in the same owner-controlled detailed runtime mode. Existing NSH development logs remain available
+for engine debugging; arbitrary log text is not collected into the owner's
+export. Neither diagnosis nor its failure may affect business authorization,
+transactions or network scheduling.
 
 Record browsing indexes each authorized record kind by immutable source
 identity, date/time and stable ID. A merged index supports normalized search,

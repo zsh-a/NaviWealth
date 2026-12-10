@@ -169,6 +169,42 @@ pub fn App(props: AppProps) -> impl IntoElement {
                     .typo(Type::Body)
                     .text_color(color::BODY),
             )
+            .children(cfg!(target_os = "android").then(|| {
+                let busy = signal(false);
+                let error = signal(false);
+                view()
+                    .gap_2()
+                    .child(
+                        crate::ui::Btn::secondary()
+                            .icon(crate::ui::Icon::Send)
+                            .label(|| {
+                                crate::i18n::catalog::copy("Export diagnostics", "导出诊断报告")
+                                    .into()
+                            })
+                            .busy(move || busy.get())
+                            .on_press(move || {
+                                busy.set(true);
+                                error.set(false);
+                                spawn(async move {
+                                    error.set(data::diagnostics::export().await.is_err());
+                                    busy.set(false);
+                                });
+                            }),
+                    )
+                    .child(when(
+                        move || error.get(),
+                        || {
+                            text(|| {
+                                crate::i18n::catalog::copy(
+                                    "Could not export report",
+                                    "导出诊断报告失败",
+                                )
+                            })
+                            .typo(Type::Subhead)
+                            .text_color(color::DANGER)
+                        },
+                    ))
+            }))
             .into_element(),
         Some(Ok(())) => untracked(|| ready_content(native_slots)),
     })
@@ -241,6 +277,7 @@ fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
     data::accessibility::listen();
     data::sms_capture::listen();
     data::payment_notices::listen();
+    data::diagnostics::watch_mode();
     data::keyboard::track();
     photos::sweep_orphans();
     #[cfg(target_os = "android")]

@@ -18,8 +18,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Diagnostics.record(this, "app", "app.started", "success")
         NaviStandalone.configure(this)
         nsh = NaviStandalone(this)
+        DiagnosticsBridge(this, nsh)
         nsh.handle("storage.exportCache") { _, reply ->
             reply.resolve(File(cacheDir, "naviwealth-exports").absolutePath)
         }
@@ -42,12 +44,14 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        Diagnostics.record(this, "app", "app.foreground", "success")
         if (::ble.isInitialized) ble.onForeground()
         if (::accessibility.isInitialized) accessibility.onForeground()
         if (::bankSms.isInitialized) bankSms.onForeground()
         if (::paymentNotices.isInitialized) paymentNotices.onForeground()
     }
     override fun onStop() {
+        Diagnostics.record(this, "app", "app.background", "success")
         if (::ble.isInitialized) ble.onBackground()
         if (::bankSms.isInitialized) bankSms.onBackground()
         if (::paymentNotices.isInitialized) paymentNotices.onBackground()

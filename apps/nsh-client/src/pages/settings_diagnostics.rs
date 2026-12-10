@@ -1,0 +1,695 @@
+//! On-device diagnostic activity and trace inspection. No business payloads.
+
+use nsh_base::SelectItem;
+use nsh_core::{element::NavPage, prelude::*};
+
+use super::{settings::entry_list_row, settings_connections::connection_page};
+use crate::{
+    data::{
+        clock,
+        diagnostics::{self, Event, Status},
+    },
+    i18n::catalog::copy,
+    nav::{self, Route},
+    ui::{
+        Btn, Icon, Size, Type, Typo, color, compact, confirm,
+        field::{select_input, text_input},
+        icon,
+        surface::{card, group_label, hairline},
+        theme::space,
+    },
+};
+
+const MODULES: &[(&str, &str, &str)] = &[
+    ("", "All modules", "全部模块"),
+    ("payment", "Automatic payment", "自动记账"),
+    ("payment.accessibility", "Payment screens", "支付页面"),
+    ("payment.notification", "Payment notifications", "支付通知"),
+    ("payment.sms", "Bank SMS", "银行短信"),
+    ("payment.spool", "Receipt handoff", "凭证暂存"),
+    ("payment.ingest", "Receipt queue", "凭证入队"),
+    ("assistant", "Personal Agent", "个人助手"),
+    ("ocr", "OCR", "OCR"),
+    ("ble", "Bluetooth", "蓝牙"),
+    ("keyboard", "Keyboard & layout", "键盘与布局"),
+    ("market", "Market data", "行情"),
+    ("extensions", "Extensions", "扩展"),
+    ("backup", "Backup", "备份"),
+    ("database", "Database", "数据库"),
+    ("app", "App", "应用"),
+];
+const LEVELS: &[(&str, &str, &str)] = &[
+    ("", "All levels", "所有级别"),
+    ("DEBUG", "Debug", "调试"),
+    ("INFO", "Info", "信息"),
+    ("WARN", "Warning", "警告"),
+    ("ERROR", "Error", "错误"),
+];
+const TIMES: &[(&str, &str, &str)] = &[
+    ("", "Last 7 days", "最近 7 天"),
+    ("day", "Last 24 hours", "最近 24 小时"),
+    ("hour", "Last hour", "最近 1 小时"),
+];
+const LIMIT: u32 = 200;
+
+fn label(choices: &[(&str, &'static str, &'static str)], key: &str) -> String {
+    choices
+        .iter()
+        .find(|(id, _, _)| *id == key)
+        .map_or_else(|| key.to_owned(), |(_, en, zh)| copy(en, zh).to_owned())
+}
+
+fn filter(
+    choices: &'static [(&'static str, &'static str, &'static str)],
+    selected: Signal<&'static str>,
+    changed: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
+    select_input(move || label(choices, selected.get()))
+        .items(move || {
+            choices
+                .iter()
+                .map(|(id, en, zh)| SelectItem::new(*id, copy(en, zh)))
+                .collect::<Vec<_>>()
+        })
+        .value(move || Some(SharedString::from(selected.get())))
+        .on_change(move |choice: &Option<SharedString>| {
+            if let Some((id, _, _)) = choices
+                .iter()
+                .find(|(id, _, _)| Some(*id) == choice.as_deref())
+            {
+                selected.set(*id);
+                changed();
+            }
+        })
+}
+
+fn nonempty(key: &str) -> Option<&str> {
+    (!key.is_empty()).then_some(key)
+}
+
+fn supports_detail(module: &str) -> bool {
+    matches!(
+        module,
+        "" | "payment" | "payment.accessibility" | "assistant" | "ble" | "keyboard"
+    )
+}
+
+fn when_label(ms: i64) -> String {
+    let time = clock::zoned(ms);
+    format!(
+        "{} {:02}:{:02}:{:02}",
+        time.date(),
+        time.hour(),
+        time.minute(),
+        time.second()
+    )
+}
+
+fn event_label(event: &str) -> String {
+    let names = [
+        ("event.received", "Event received", "收到事件"),
+        ("service.connected", "Service connected", "服务已连接"),
+        ("service.disconnected", "Service disconnected", "服务已断开"),
+        ("scan.scheduled", "Scan scheduled", "安排扫描"),
+        ("scan.started", "Scan started", "开始扫描"),
+        ("scan.finished", "Scan result", "扫描结果"),
+        ("window.resolved", "Window lookup", "获取窗口"),
+        ("tree.collected", "Window tree", "读取窗口节点"),
+        ("parse.finished", "Parser result", "解析结果"),
+        ("dedup.checked", "Deduplication", "重复检查"),
+        ("spool.written", "Receipt staged", "暂存凭证"),
+        ("spool.read", "Receipt read", "读取凭证"),
+        ("host.delivered", "Host handoff", "主机交接"),
+        ("queue.inserted", "Review queue", "待确认队列"),
+        ("notification.filtered", "Notice filtering", "通知过滤"),
+        ("reminder.posted", "Local reminder", "本地提醒"),
+        ("operation.started", "Operation started", "操作开始"),
+        ("operation.finished", "Operation finished", "操作结束"),
+        ("keyboard.sample", "Keyboard frame sample", "键盘弹出采样"),
+        ("permission.requested", "Permission request", "申请权限"),
+        ("scan.first_result", "First advertisement", "首次广播"),
+        ("scan.first_match", "First matching device", "首次匹配"),
+        ("scan.received", "Advertisement count", "扫描广播数"),
+        ("connection.gatt", "GATT connection", "GATT 连接"),
+        ("connection.services", "Service discovery", "服务发现"),
+        (
+            "connection.subscribed",
+            "Notification subscription",
+            "订阅就绪",
+        ),
+        (
+            "connection.first_notification",
+            "First notification",
+            "首次接收数据",
+        ),
+        ("connection.closed", "Connection closed", "连接结束"),
+        ("host.rejected", "Host request rejected", "设备宿主拒绝请求"),
+    ];
+    label(&names, event)
+}
+
+fn outcome_label(outcome: &str) -> String {
+    label(
+        &[
+            ("success", "Success", "成功"),
+            ("failed", "Failed", "失败"),
+            ("skipped", "Skipped", "跳过"),
+            ("duplicate", "Duplicate", "重复"),
+            ("started", "Started", "开始"),
+            ("received", "Received", "已接收"),
+            ("pending", "Pending", "等待"),
+            ("cancelled", "Cancelled", "已取消"),
+        ],
+        outcome,
+    )
+}
+
+fn reason_label(reason: &str) -> String {
+    label(
+        &[
+            ("tree_limit", "Window too complex", "窗口内容过多"),
+            ("ble.scan_timeout", "Scan window elapsed", "扫描时间到"),
+            ("ble.bluetooth_off", "Bluetooth disabled", "蓝牙已关闭"),
+            (
+                "ble.permission_denied",
+                "Bluetooth permission denied",
+                "蓝牙权限未授予",
+            ),
+            (
+                "ble.app_background",
+                "App moved to background",
+                "应用进入后台",
+            ),
+            ("ble.connect_timeout", "Connection timed out", "连接超时"),
+            (
+                "ble.service_discovery_failed",
+                "Service discovery failed",
+                "服务发现失败",
+            ),
+            ("ble.notify_failed", "Subscription failed", "订阅失败"),
+            (
+                "ble.unsupported_profile",
+                "Unsupported profile",
+                "设备协议不匹配",
+            ),
+            ("ble.gatt_failed", "GATT failure", "GATT 连接失败"),
+            ("ble.write_timeout", "Write timed out", "写入超时"),
+            ("ble.write_failed", "Write failed", "写入失败"),
+            ("ble.write_queue_full", "Write queue full", "写入队列已满"),
+            (
+                "database.finance_load_slow",
+                "Slow ledger load",
+                "账本加载较慢",
+            ),
+            (
+                "database.finance_reflect_slow",
+                "Slow ledger refresh",
+                "账本刷新较慢",
+            ),
+            (
+                "database.finance_save_slow",
+                "Slow ledger save",
+                "账本保存较慢",
+            ),
+            ("keyboard.frames", "Sampled frames", "采样帧数"),
+            ("keyboard.late_frames", "Late frames", "迟到帧数"),
+            (
+                "keyboard.worst_frame",
+                "Longest frame interval",
+                "最长帧间隔",
+            ),
+            (
+                "keyboard.refresh_interval",
+                "Estimated refresh interval",
+                "估计刷新间隔",
+            ),
+            (
+                "keyboard.height_changes",
+                "Keyboard height changes",
+                "键盘高度变化次数",
+            ),
+            (
+                "keyboard.window_changes",
+                "Window size changes",
+                "窗口尺寸变化次数",
+            ),
+            (
+                "keyboard.inset_changes",
+                "Safe-area changes",
+                "安全区变化次数",
+            ),
+            ("too_few_nodes", "Too few text nodes", "文本节点不足"),
+            ("no_window", "Payment window unavailable", "未获取支付窗口"),
+            (
+                "no_success_marker",
+                "No success marker",
+                "未匹配支付成功标记",
+            ),
+            ("no_amount", "Amount unavailable", "未匹配金额"),
+            ("no_status", "No payment status", "未匹配支付状态"),
+            ("invalid_amount", "Invalid amount", "支付金额无效"),
+            (
+                "non_success_status",
+                "Payment not completed",
+                "非支付完成状态",
+            ),
+            ("rejected_screen", "Not an expense screen", "非消费页面"),
+            (
+                "group_summary",
+                "Notification group summary",
+                "通知分组摘要",
+            ),
+            ("ongoing", "Ongoing notification", "持续通知"),
+            ("missing_title", "No notification title", "通知缺少标题"),
+            ("missing_body", "No notification body", "通知缺少正文"),
+            (
+                "missing_extras",
+                "No notification fields",
+                "通知缺少内容字段",
+            ),
+            (
+                "stale",
+                "Notification outside live window",
+                "通知已超出实时采集范围",
+            ),
+            (
+                "permission_denied",
+                "Permission not granted",
+                "系统权限未授予",
+            ),
+            (
+                "bank_signature_missing",
+                "Bank signature not recognized",
+                "银行签名未匹配",
+            ),
+            ("invalid_fields", "Invalid fields", "字段无效"),
+            ("duplicate", "Already captured", "已去重"),
+            ("already_spooled", "Already staged", "已暂存"),
+            (
+                "sensitive_screen",
+                "Input or verification screen",
+                "输入或验证页面",
+            ),
+            ("unsupported", "Unsupported format", "格式不支持"),
+            ("parser_failed", "Receipt parsing failed", "凭证解析失败"),
+            ("enqueue_failed", "Queue write failed", "入队失败"),
+            ("storage_failed", "Storage write failed", "存储写入失败"),
+            (
+                "invalid_envelope",
+                "Invalid handoff metadata",
+                "交接元数据无效",
+            ),
+            ("disabled", "Capture disabled", "采集未开启"),
+            (
+                "unsupported_title",
+                "Unsupported notice title",
+                "通知标题不支持",
+            ),
+            (
+                "unsupported_line",
+                "Unsupported notice text structure",
+                "通知正文结构不支持",
+            ),
+            (
+                "blocked_pattern",
+                "Disallowed notification category",
+                "通知包含不支持的类别",
+            ),
+            (
+                "no_completion",
+                "No completed payment marker",
+                "未匹配扣款完成状态",
+            ),
+            ("ambiguous_amount", "Conflicting amounts", "支付金额冲突"),
+            (
+                "messaging_style",
+                "Conversational notification",
+                "消息式通知已跳过",
+            ),
+            (
+                "service_disconnected",
+                "Service disconnected",
+                "采集服务已断开",
+            ),
+            (
+                "not_sent",
+                "No reminder for this capture source",
+                "该采集来源未发送本地提醒",
+            ),
+        ],
+        reason,
+    )
+}
+
+fn service_status(
+    name: &'static str,
+    state: impl Fn() -> (bool, bool, bool) + 'static,
+) -> impl IntoElement {
+    let state = computed(state);
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .child(
+            text(name)
+                .typo(Type::Subhead)
+                .text_color(color::BODY)
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(
+            text(move || match state.get() {
+                (true, true, true) => copy("Running", "运行中"),
+                (true, true, false) => copy("Needs attention", "待连接或授权"),
+                (true, false, _) => copy("Off", "未开启"),
+                _ => copy("Unavailable", "不可用"),
+            })
+            .typo(Type::Caption)
+            .text_color(move || match state.get() {
+                (true, true, true) => color::POSITIVE,
+                (true, true, false) => color::CAUTION,
+                _ => color::MUTED,
+            }),
+        )
+}
+
+fn payment_services() -> impl IntoElement {
+    use crate::data::{accessibility, payment_notices, sms_capture};
+    card()
+        .p(px(space::CARD))
+        .gap_2()
+        .child(group_label(|| copy("Capture services", "采集服务")))
+        .child(service_status(
+            copy("Payment screens", "支付页面"),
+            || {
+                let s = accessibility::status();
+                (s.available, s.enabled, s.active())
+            },
+        ))
+        .child(service_status(
+            copy("Payment notifications", "支付通知"),
+            || {
+                let s = payment_notices::status();
+                (s.available, s.enabled, s.active())
+            },
+        ))
+        .child(service_status(copy("Bank SMS", "银行短信"), || {
+            let s = sms_capture::status();
+            (s.available, s.enabled, s.active())
+        }))
+        .child(
+            Btn::ghost()
+                .label(|| copy("Capture settings", "自动记账设置").into())
+                .on_press(|| nav::push(Route::AutoCaptureSettings)),
+        )
+}
+
+fn event_content(event: &Event) -> impl IntoElement {
+    let title = event_label(&event.event);
+    let module = label(MODULES, &event.module);
+    let outcome = outcome_label(&event.outcome);
+    let tint = match event.outcome.as_str() {
+        "failed" => color::DANGER,
+        "skipped" => color::CAUTION,
+        "success" => color::POSITIVE,
+        _ => color::MUTED,
+    };
+    let mut meta = vec![event.runtime.clone()];
+    if let Some(source) = &event.source {
+        meta.push(source.clone());
+    }
+    if let Some(ms) = event.duration_ms {
+        meta.push(format!("{ms} ms"));
+    }
+    if let Some(count) = event.count {
+        meta.push(format!("{count} ×"));
+    }
+    view()
+        .gap_1()
+        .flex_1()
+        .min_w(px(0.0))
+        .child(
+            view()
+                .flex_row()
+                .items_start()
+                .gap_2()
+                .child(
+                    text(title)
+                        .typo(Type::Subhead)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(color::INK)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
+                .child(text(outcome).typo(Type::Caption).text_color(tint)),
+        )
+        .child(
+            text(format!("{} · {module}", when_label(event.ts_ms)))
+                .typo(Type::Caption)
+                .text_color(color::MUTED),
+        )
+        .children(event.reason.as_ref().map(|reason| {
+            text(reason_label(reason))
+                .typo(Type::Subhead)
+                .text_color(color::BODY)
+        }))
+        .child(
+            text(meta.join(" · "))
+                .typo(Type::Caption)
+                .text_color(color::MUTED),
+        )
+}
+
+fn event_row(event: Event, linked: bool) -> AnyElement {
+    if linked && let Some(trace) = event.trace_id.clone() {
+        return compact::row(move || nav::push(Route::DiagnosticTrace(trace.clone())))
+            .child(event_content(&event))
+            .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
+            .into_element();
+    }
+    view()
+        .p(px(space::CARD))
+        .child(event_content(&event))
+        .into_element()
+}
+
+pub(super) fn row() -> impl IntoElement {
+    entry_list_row(
+        Icon::Pulse,
+        || copy("Diagnostics & logs", "诊断与日志"),
+        || copy("On-device", "本地记录").into(),
+        || color::MUTED,
+        || nav::push(Route::Diagnostics(None)),
+    )
+}
+
+pub fn page(initial: Option<&str>) -> NavPage {
+    let initial = MODULES
+        .iter()
+        .find(|(id, _, _)| Some(*id) == initial)
+        .map(|(id, _, _)| *id)
+        .unwrap_or("");
+    let module = signal(initial);
+    let level = signal("");
+    let time_range = signal("");
+    let trace_search = signal(String::new());
+    let status = signal(None::<Status>);
+    let events = signal(Vec::<Event>::new());
+    let busy = signal(false);
+    let generation = signal(0u64);
+    let message = signal(None::<String>);
+    let refresh = move || {
+        crate::data::accessibility::refresh_status();
+        crate::data::payment_notices::refresh_status();
+        crate::data::sms_capture::refresh_status();
+        let request = generation.get_untracked().wrapping_add(1);
+        generation.set(request);
+        busy.set(true);
+        let module = module.get_untracked();
+        let level = level.get_untracked();
+        let cutoff = match time_range.get_untracked() {
+            "hour" => clock::now_ms() - 3_600_000,
+            "day" => clock::now_ms() - 86_400_000,
+            _ => i64::MIN,
+        };
+        spawn(async move {
+            let result = diagnostics::status().await;
+            let query = diagnostics::query(nonempty(module), None, nonempty(level), LIMIT).await;
+            if generation.get_untracked() != request {
+                return;
+            }
+            let available = result.as_ref().is_ok_and(|s| s.available);
+            status.set(result.ok());
+            match query {
+                Ok(query) => {
+                    events.set(
+                        query
+                            .events
+                            .into_iter()
+                            .filter(|event| event.ts_ms >= cutoff)
+                            .collect(),
+                    );
+                    message.set(None);
+                }
+                Err(()) => {
+                    events.set(Vec::new());
+                    message.set(available.then(|| {
+                        copy("Could not read diagnostic history", "无法读取诊断历史").into()
+                    }));
+                }
+            }
+            busy.set(false);
+        });
+    };
+    refresh();
+    let action = move |enabled: bool| {
+        busy.set(true);
+        let target = module.get_untracked();
+        spawn(async move {
+            if diagnostics::detail(enabled, nonempty(target))
+                .await
+                .is_err()
+            {
+                message.set(Some(
+                    copy("Could not change recording mode", "无法修改诊断模式").into(),
+                ));
+                busy.set(false);
+            } else {
+                refresh();
+            }
+        });
+    };
+    connection_page(|| copy("Diagnostics & logs", "诊断与日志"),
+        view().gap_4()
+            .child(when(move || module.get() == "payment" || module.get().starts_with("payment."), payment_services))
+            .child(card().p(px(space::CARD)).gap_3()
+                .child(text(move || match status.get() {
+                    Some(s) if s.detailed_until_ms > 0 => format!("{} · {}", copy("Detailed until", "详细记录截止"), when_label(s.detailed_until_ms)),
+                    Some(s) if s.available => copy("Standard · always on", "标准模式 · 持续记录").into(),
+                    Some(_) => copy("Diagnostics unavailable", "诊断服务暂不可用").into(),
+                    None if busy.get() => copy("Reading diagnostics…", "正在读取诊断…").into(),
+                    None => copy("Diagnostics unavailable", "诊断服务暂不可用").into(),
+                }).typo(Type::Headline).text_color(color::INK))
+                .child(text(move || match status.get() {
+                    Some(s) if s.detailed_until_ms > 0 => label(MODULES, s.detailed_module.as_deref().unwrap_or("")),
+                    _ => copy("No payment text, amounts, credentials, or conversations are recorded.", "不记录支付原文、金额、账号凭据或对话内容。").into(),
+                }).typo(Type::Subhead).text_color(color::MUTED))
+                .child(filter(MODULES, module, refresh))
+                .child(Btn::secondary().icon(Icon::Pulse)
+                    .label(move || if status.get().is_some_and(|s| s.detailed_until_ms > 0) { copy("Stop detailed recording", "停止详细诊断").into() } else if supports_detail(module.get()) { copy("Detailed recording · 15 min", "详细诊断 · 15 分钟").into() } else { copy("Standard captures this module", "该模块已记录关键事件").into() })
+                    .disabled(move || busy.get() || !status.get().is_some_and(|s| s.available) || !supports_detail(module.get()) && !status.get().is_some_and(|s| s.detailed_until_ms > 0))
+                    .on_press(move || action(!status.get_untracked().is_some_and(|s| s.detailed_until_ms > 0)))))
+            .child(view().gap_1()
+                .child(view().flex_row().items_center().gap_2()
+                .child(Btn::secondary().size(Size::Small).icon(Icon::Send).label(|| copy("Export report", "导出报告").into())
+                    .disabled(move || busy.get() || !status.get().is_some_and(|s| s.available)).on_press(move || {
+                        busy.set(true);
+                        spawn(async move {
+                            let result = diagnostics::export().await;
+                            message.set(match result { Ok(true) => Some(copy("Report shared", "诊断报告已分享").into()), Ok(false) => None, Err(()) => Some(copy("Could not export report", "导出诊断报告失败").into()) });
+                            busy.set(false);
+                        });
+                    }).flex_1())
+                .child(Btn::ghost().size(Size::Small).icon(Icon::Trash).label(|| copy("Clear logs", "清除日志").into())
+                    .disabled(move || busy.get() || !status.get().is_some_and(|s| s.available)).on_press(move || {
+                        spawn(async move {
+                            if !confirm::destructive(copy("Clear diagnosis history?", "清除诊断历史？"), copy("Only diagnostic logs will be removed. Your records are unchanged.", "仅删除诊断日志，业务记录不受影响。"), copy("Cancel", "取消"), copy("Clear", "清除")).await { return; }
+                            busy.set(true);
+                            if diagnostics::clear().await.is_ok() { refresh(); } else {
+                                busy.set(false);
+                                message.set(Some(copy("Could not clear logs", "清除日志失败").into()));
+                            }
+                        });
+                    }).flex_1()))
+                .child(text(|| copy("7 days · 10 MiB · Manual export only", "保留最多 7 天 · 10 MiB · 仅主动导出")).typo(Type::Caption).text_color(color::MUTED)))
+            .child(when(move || message.get().is_some(), move || text(move || message.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::MUTED)))
+            .child(view().gap_2()
+                .child(view().flex_row().items_center().gap_2()
+                    .child(text(|| copy("Recent activity", "最近活动")).typo(Type::Headline).flex_1())
+                    .child(Btn::ghost().icon(Icon::Refresh).label(|| copy("Refresh", "刷新").into()).busy(move || busy.get()).on_press(refresh)))
+                .child(view().flex_row().gap_2()
+                    .child(view().flex_1().min_w(px(0.0)).child(filter(LEVELS, level, refresh)))
+                    .child(view().flex_1().min_w(px(0.0)).child(filter(TIMES, time_range, refresh))))
+                .child(view().flex_row().items_center().gap_2()
+                    .child(text_input(trace_search).placeholder(|| copy("Trace ID", "链路标识").to_owned()).flex_1().min_w(px(0.0)))
+                    .child(Btn::secondary().icon(Icon::Search).label(|| copy("Find trace", "查找").into())
+                        .disabled(move || !diagnostics::valid_trace(trace_search.get().trim()))
+                        .on_press(move || nav::push(Route::DiagnosticTrace(trace_search.get_untracked().trim().to_owned())))))
+                .child(dynamic(move || {
+                    let items = events.get();
+                    let total = items.len();
+                    if total == 0 {
+                        return card().p(px(space::CARD)).child(text(move || if busy.get() { copy("Loading…", "正在读取…") } else { copy("No events in this filter", "该条件下暂无记录") }).typo(Type::Subhead).text_color(color::MUTED)).into_element();
+                    }
+                    card().overflow_hidden().children(items.into_iter().enumerate().map(move |(index, item)| {
+                        view().child(event_row(item, true)).children((index + 1 < total).then(|| hairline(0.0)))
+                    })).into_element()
+                }))
+                .child(text(move || format!("{} {} · {}", events.get().len(), copy("events shown", "条记录"), copy("Newest first · export for full history", "最新优先 · 导出查看完整历史"))).typo(Type::Caption).text_color(color::MUTED))
+                .child(when(move || status.get().is_some_and(|s| s.dropped > 0 || s.suppressed > 0), move || text(move || {
+                    let s = status.get().unwrap_or_default();
+                    format!("{} {} · {} {}", copy("Dropped", "拥塞丢弃"), s.dropped, copy("Repeated", "重复合并"), s.suppressed)
+                }).typo(Type::Caption).text_color(color::MUTED))))
+
+    )
+}
+
+pub fn trace_page(trace: String) -> NavPage {
+    let activity = signal(None::<Result<Vec<Event>, ()>>);
+    let query_id = trace.clone();
+    spawn(async move {
+        activity.set(Some(
+            diagnostics::query(None, Some(&query_id), None, LIMIT)
+                .await
+                .map(|mut q| {
+                    q.events.reverse();
+                    q.events
+                }),
+        ));
+    });
+    let copy_id = trace.clone();
+    connection_page(
+        || copy("Activity trace", "执行链路"),
+        view()
+            .gap_4()
+            .child(
+                card()
+                    .p(px(space::CARD))
+                    .gap_2()
+                    .child(group_label(|| copy("Trace ID", "链路标识")))
+                    .child(text(trace).typo(Type::Subhead).text_color(color::INK))
+                    .child(
+                        Btn::secondary()
+                            .label(|| copy("Copy ID", "复制标识").into())
+                            .on_press(move || {
+                                drop(set_clipboard(copy_id.clone()));
+                            }),
+                    ),
+            )
+            .child(dynamic(move || match activity.get() {
+                Some(Ok(items)) if !items.is_empty() => {
+                    let total = items.len();
+                    card()
+                        .overflow_hidden()
+                        .children(items.into_iter().enumerate().map(move |(index, item)| {
+                            view()
+                                .child(event_row(item, false))
+                                .children((index + 1 < total).then(|| hairline(0.0)))
+                        }))
+                        .into_element()
+                }
+                other => card()
+                    .p(px(space::CARD))
+                    .child(
+                        text(match other {
+                            None => copy("Loading…", "正在读取…"),
+                            Some(Ok(_)) => copy("Trace no longer retained", "链路已过保留期限"),
+                            Some(Err(())) => copy("Could not read trace", "无法读取链路"),
+                        })
+                        .typo(Type::Subhead)
+                        .text_color(color::MUTED),
+                    )
+                    .into_element(),
+            })),
+    )
+}

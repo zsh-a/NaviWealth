@@ -66,7 +66,7 @@ bash tool/build-nsh-android-host.sh release   # unsigned production arm64 APK
 
 - WSL2 + Windows emulator debugging setup: see [Local Development](../../docs/development/local-development.md#nsh-android-debugging-from-wsl2-emulator-on-windows).
 - Native flow registration and build-cache cleanup: see [NSH test and build cache](../../docs/development/local-development.md#nsh-test-and-build-cache).
-- Release signing (`tool/sign-nsh-apk.sh`), `latest.json` updater manifest and diagnostic APK builds (`NW_DIAG=1`, keyboard diagnostics in Settings): see [Branch Protection & Releases](../../docs/operations/branch-protection.md#nsh-android-releases).
+- Release signing (`tool/sign-nsh-apk.sh`) and `latest.json` updater manifest: see [Branch Protection & Releases](../../docs/operations/branch-protection.md#nsh-android-releases). Runtime diagnostics are available in the regular APK.
 
 ## Desktop Previews
 

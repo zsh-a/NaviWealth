@@ -6,14 +6,12 @@ import android.app.Activity
 import android.bluetooth.*
 import android.bluetooth.le.*
 import android.content.*
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
-import android.util.Log
 import com.longbridge.nsh.NshHostReply
 import com.longbridge.nsh.NshView
 import java.util.ArrayDeque
@@ -28,9 +26,13 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
     }
     private val main = Handler(Looper.getMainLooper())
     private val gate = BleSessionGate()
-    private val debug = activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     private var scanStarted = 0L
+    private var scanTrace: String? = null
+    private var scanReceived = 0
+    private var scanMatches = 0
     private var connectStarted = 0L
+    private var connectTrace: String? = null
+    private var writeStarted = 0L
     private var notificationCount = 0
     private var transportToken: String? = null
     private var foreground = true
@@ -45,7 +47,7 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
     private var writeCharacteristic: BluetoothGattCharacteristic? = null
     private var ready = false
     private var connectReply: NshHostReply? = null
-    private data class PendingPermission(val session: String, val reply: NshHostReply, val action: () -> Unit)
+    private data class PendingPermission(val session: String, val trace: String, val reply: NshHostReply, val action: () -> Unit)
     private var permission: PendingPermission? = null
     private var permissionInFlight = false
     private data class Write(val bytes: ByteArray, val reply: NshHostReply)
@@ -55,7 +57,7 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
             if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED &&
                 intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) != BluetoothAdapter.STATE_ON) {
                 val scanning = scanSession
-                stopScan()
+                stopScan("bluetooth_off")
                 if (scanning != null) error(scanning, "bluetooth_off")
                 closeConnection("bluetooth_off")
                 cancelPermission("bluetooth_off")
@@ -82,11 +84,12 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
         handle("ble.scan.start") { data, reply ->
             val id = session(data)
             val profile = BleProfile.parse(data)
-            withPermission(id, reply) { startScan(id, profile, timeout(data, 10000, 30000), reply) }
+            val trace = hostTrace(data)
+            withPermission(id, trace, reply) { startScan(id, trace, profile, timeout(data, 10000, 30000), reply) }
         }
         handle("ble.scan.stop") { data, reply ->
             val id = session(data)
-            if (scanSession == id) stopScan()
+            if (scanSession == id) stopScan("cancelled")
             if (permission?.session == id) cancelPermission("cancelled")
             reply.resolve(mapOf("stopped" to true))
         }
@@ -95,11 +98,12 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
             val address = data["address"] as? String ?: throw IllegalArgumentException()
             require(BluetoothAdapter.checkBluetoothAddress(address))
             val profile = BleProfile.parse(data)
-            withPermission(id, reply) { connect(id, profile, address, reply) }
+            val trace = hostTrace(data)
+            withPermission(id, trace, reply) { connect(id, trace, profile, address, reply) }
         }
         handle("ble.disconnect") { data, reply ->
             val id = session(data)
-            if (scanSession == id) stopScan()
+            if (scanSession == id) stopScan("cancelled")
             if (permission?.session == id) cancelPermission("cancelled")
             if (gate.sessionId == id) closeConnection("cancelled")
             reply.resolve(mapOf("disconnected" to true))
@@ -112,7 +116,10 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
             val bytes = Base64.decode(encoded, Base64.NO_WRAP)
             // The feature owns framing; the GATT write is not automatically fragmented.
             require(bytes.size in 1..512)
-            if (writes.size >= 16) { reply.reject("write_queue_full"); return@handle }
+            if (writes.size >= 16) {
+                record("operation.finished", "failed", "ble.write_queue_full", connectTrace)
+                reply.reject("write_queue_full"); return@handle
+            }
             writes.addLast(Write(bytes, reply))
             if (writes.size == 1) writeNext()
         }
@@ -121,15 +128,24 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
     private fun handle(name: String, operation: (Map<*, *>, NshHostReply) -> Unit) {
         nsh.handle(name) { raw, reply ->
             if (destroyed) { reply.reject("host_destroyed"); return@handle }
+            var trace: String? = null
             try {
                 val data = (raw as? Map<*, *>) ?: emptyMap<String, Any>()
                 if (name != "ble.bind" && (transportToken == null || data["transportToken"] != transportToken)) {
                     reply.reject("invalid_transport"); return@handle
                 }
+                trace = (data["diagnosticTraceId"] as? String)?.takeIf(DiagnosticVocabulary::validTrace)
                 operation(data, reply)
-            } catch (_: SecurityException) { reply.reject("permission_denied"); closeConnection("permission_denied") }
-            catch (_: IllegalArgumentException) { reply.reject("invalid_request") }
-            catch (_: Exception) { reply.reject("bluetooth_unavailable"); closeConnection("bluetooth_unavailable") }
+            } catch (_: SecurityException) {
+                record("host.rejected", "failed", "permission_denied", trace)
+                reply.reject("permission_denied"); closeConnection("permission_denied")
+            } catch (_: IllegalArgumentException) {
+                record("host.rejected", "failed", "ble.invalid_request", trace)
+                reply.reject("invalid_request")
+            } catch (_: Exception) {
+                record("host.rejected", "failed", "ble.bluetooth_unavailable", trace)
+                reply.reject("bluetooth_unavailable"); closeConnection("bluetooth_unavailable")
+            }
         }
     }
     private fun session(data: Map<*, *>): String {
@@ -146,17 +162,27 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
         return bluetooth + arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
     }
     private fun permissionsGranted(): Boolean = requiredPermissions().all { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-    private fun withPermission(id: String, reply: NshHostReply, action: () -> Unit) {
-        if (!foreground) { reply.reject("app_background"); return }
-        if (permissionsGranted()) { action(); return }
-        if (permissionInFlight) { reply.reject("permission_pending"); return }
-        permission = PendingPermission(id, reply, action)
+    private fun withPermission(id: String, trace: String, reply: NshHostReply, action: () -> Unit) {
+        if (!foreground) {
+            record("permission.checked", "cancelled", "ble.app_background", trace)
+            reply.reject("app_background"); return
+        }
+        if (permissionsGranted()) {
+            record("permission.checked", "success", null, trace)
+            action(); return
+        }
+        if (permissionInFlight) {
+            record("permission.checked", "skipped", "ble.permission_pending", trace)
+            reply.reject("permission_pending"); return
+        }
+        permission = PendingPermission(id, trace, reply, action)
         permissionInFlight = true
-        trace("permission_requested")
+        record("permission.requested", "started", null, trace)
         try { activity.requestPermissions(requiredPermissions(), PERMISSION_REQUEST) }
         catch (_: Exception) {
             permissionInFlight = false
             permission = null
+            record("permission.checked", "failed", "permission_denied", trace)
             reply.reject("permission_denied")
         }
     }
@@ -165,16 +191,31 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
         permissionInFlight = false
         val pending = permission ?: return
         permission = null
-        trace("permission_result granted=${permissionsGranted()}")
-        if (!foreground || destroyed) pending.reply.reject("app_background")
-        else if (!permissionsGranted()) pending.reply.reject("permission_denied")
-        else try { pending.action() } catch (_: Exception) { pending.reply.reject("bluetooth_unavailable") }
+        if (!foreground || destroyed) {
+            record("permission.checked", "cancelled", "ble.app_background", pending.trace)
+            pending.reply.reject("app_background")
+        } else if (!permissionsGranted()) {
+            record("permission.checked", "failed", "permission_denied", pending.trace)
+            pending.reply.reject("permission_denied")
+        } else {
+            record("permission.checked", "success", null, pending.trace)
+            try { pending.action() } catch (_: Exception) {
+                record("operation.finished", "failed", "ble.bluetooth_unavailable", pending.trace)
+                pending.reply.reject("bluetooth_unavailable")
+            }
+        }
     }
-    private fun cancelPermission(reason: String) { permission?.reply?.reject(reason); permission = null }
+    private fun cancelPermission(reason: String) {
+        permission?.let {
+            record("permission.checked", terminalOutcome(reason), "ble.$reason", it.trace)
+            it.reply.reject(reason)
+        }
+        permission = null
+    }
     fun onForeground() { foreground = true }
     fun onBackground() {
         foreground = false
-        stopScan()
+        stopScan("app_background")
         cancelPermission("app_background")
         closeConnection("app_background")
     }
@@ -190,34 +231,52 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
     private fun send(name: String, id: String, data: Map<String, Any>) {
         if (!destroyed) nsh.send(name, data + ("sessionId" to id))
     }
-    private fun trace(stage: String) {
-        if (debug) Log.i("NaviBle", stage)
+    /** Rust supplies this random trace only after validating the leased operation. */
+    private fun hostTrace(data: Map<*, *>): String =
+        (data["diagnosticTraceId"] as? String)?.takeIf(DiagnosticVocabulary::validTrace) ?: Diagnostics.newTrace()
+
+    private fun elapsed(start: Long): Long = (SystemClock.elapsedRealtime() - start).coerceIn(0L, 86_400_000L)
+
+    private fun record(event: String, outcome: String, reason: String?, traceId: String?, duration: Long? = null, count: Int? = null) {
+        Diagnostics.record(activity, "ble", event, outcome, reason, traceId, duration, count)
     }
-    private fun traceConnection(stage: String) {
-        if (debug) trace("$stage elapsed_ms=${SystemClock.elapsedRealtime() - connectStarted}")
+
+    private fun recordConnection(event: String, outcome: String, reason: String? = null, count: Int? = null) {
+        record(event, outcome, reason, connectTrace, elapsed(connectStarted), count)
+    }
+
+    private fun terminalOutcome(reason: String): String = when (reason) {
+        "scan_timeout" -> "success"
+        "cancelled", "replaced", "app_background" -> "cancelled"
+        else -> "failed"
     }
     private fun error(id: String, code: String) { send("ble.error", id, mapOf("code" to code, "message" to code)) }
-    private fun startScan(id: String, profile: BleProfile, duration: Long, reply: NshHostReply) {
-        stopScan()
+    private fun startScan(id: String, trace: String, profile: BleProfile, duration: Long, reply: NshHostReply) {
+        stopScan("replaced")
         closeConnection("replaced")
         val adapter = adapter()
-        if (adapter == null || !adapter.isEnabled) { reply.reject("bluetooth_off"); return }
-        val current = adapter.bluetoothLeScanner ?: run { reply.reject("bluetooth_unavailable"); return }
+        if (adapter == null || !adapter.isEnabled) {
+            record("scan.finished", "failed", "ble.bluetooth_off", trace)
+            reply.reject("bluetooth_off"); return
+        }
+        val current = adapter.bluetoothLeScanner ?: run {
+            record("scan.finished", "failed", "ble.bluetooth_unavailable", trace)
+            reply.reject("bluetooth_unavailable"); return
+        }
         val seen = mutableSetOf<String>()
-        var received = 0
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 main.post {
                     if (destroyed || scanCallback !== this || scanSession != id || !foreground) return@post
                     try {
-                        if (!permissionsGranted()) { stopScan(); error(id, "permission_denied"); return@post }
-                        received++
+                        if (!permissionsGranted()) { stopScan("permission_denied"); error(id, "permission_denied"); return@post }
+                        if (scanReceived < 1_000_000) scanReceived++
                         val name = result.scanRecord?.deviceName?.takeIf { it.isNotBlank() }
                             ?: result.device.name.orEmpty()
                         // Some devices omit service UUIDs; reviewed name prefixes are alternative discovery evidence.
                         val record = result.scanRecord
                         val services = record?.serviceUuids?.map { it.uuid.toString() } ?: emptyList()
-                        if (received == 1) trace("scan_first_result")
+                        if (scanReceived == 1) record("scan.first_result", "received", null, trace, elapsed(scanStarted))
                         if (!profile.matches(name, services)) return@post
                         val manufacturerData = mutableMapOf<String, String>()
                         record?.manufacturerSpecificData?.let { data ->
@@ -231,44 +290,55 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
                         } ?: emptyMap()
                         val address = result.device.address
                         if (seen.size >= 64 || !seen.add(address)) return@post
-                        if (seen.size == 1) trace("scan_first_match named=${name.isNotBlank()} elapsed_ms=${SystemClock.elapsedRealtime() - scanStarted}")
+                        scanMatches = seen.size
+                        if (seen.size == 1) record("scan.first_match", "success", null, trace, elapsed(scanStarted))
                         send("ble.device", id, mapOf("address" to address, "name" to name.take(80), "rssi" to result.rssi,
                             "manufacturerData" to manufacturerData, "serviceUuids" to services.take(32), "serviceData" to serviceData))
-                    } catch (_: SecurityException) { stopScan(); error(id, "permission_denied") }
+                    } catch (_: SecurityException) { stopScan("permission_denied"); error(id, "permission_denied") }
                 }
             }
             override fun onScanFailed(errorCode: Int) { main.post {
-                if (scanCallback === this && scanSession == id) { stopScan(); error(id, "scan_failed") }
+                if (scanCallback === this && scanSession == id) { stopScan("scan_failed"); error(id, "scan_failed") }
             } }
         }
         scanSession = id; scanner = current; scanCallback = callback
         scanStarted = SystemClock.elapsedRealtime()
-        trace("scan_started")
+        scanTrace = trace; scanReceived = 0; scanMatches = 0
+        record("scan.started", "started", null, trace)
         try { current.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback) }
-        catch (_: Exception) { stopScan(); reply.reject("scan_failed"); return }
+        catch (_: Exception) { stopScan("scan_failed"); reply.reject("scan_failed"); return }
         scanDeadline = Runnable {
             if (scanSession == id && scanCallback === callback) {
-                stopScan()
-                trace("scan_timeout received=$received matches=${seen.size}")
+                stopScan("scan_timeout")
                 send("ble.connection", id, mapOf("state" to "scan_stopped", "reason" to "scan_timeout"))
             }
         }.also { main.postDelayed(it, duration) }
         reply.resolve(mapOf("started" to true))
     }
-    private fun stopScan() {
+    private fun stopScan(reason: String) {
         scanDeadline?.let { main.removeCallbacks(it) }; scanDeadline = null
         val current = scanner; val callback = scanCallback
+        scanTrace?.let { trace ->
+            val duration = elapsed(scanStarted)
+            record("scan.received", "success", null, trace, duration, scanReceived)
+            record("scan.finished", terminalOutcome(reason), "ble.$reason", trace, duration, scanMatches)
+        }
+        scanTrace = null
         scanner = null; scanCallback = null; scanSession = null
         if (current != null && callback != null) try { current.stopScan(callback) } catch (_: Exception) { /* permission may have been revoked */ }
     }
-    private fun connect(id: String, profile: BleProfile, address: String, reply: NshHostReply) {
-        stopScan(); closeConnection("replaced")
+    private fun connect(id: String, trace: String, profile: BleProfile, address: String, reply: NshHostReply) {
+        stopScan("replaced"); closeConnection("replaced")
         val adapter = adapter()
-        if (adapter == null || !adapter.isEnabled) { reply.reject("bluetooth_off"); return }
+        if (adapter == null || !adapter.isEnabled) {
+            record("connection.closed", "failed", "ble.bluetooth_off", trace)
+            reply.reject("bluetooth_off"); return
+        }
         val token = gate.begin(id)
         connectStarted = SystemClock.elapsedRealtime()
+        connectTrace = trace
         notificationCount = 0
-        traceConnection("connect_started")
+        recordConnection("operation.started", "started", "ble.connect")
         connectReply = reply
         send("ble.connection", id, mapOf("state" to "connecting"))
         val callback = object : BluetoothGattCallback() {
@@ -282,13 +352,19 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
                 }
             } }
             override fun onConnectionStateChange(current: BluetoothGatt, status: Int, state: Int) = post(current) {
-                traceConnection("gatt_state status=$status state=$state")
-                if (status != BluetoothGatt.GATT_SUCCESS || state == BluetoothProfile.STATE_DISCONNECTED) closeConnection("disconnected")
-                else if (state == BluetoothProfile.STATE_CONNECTED && !current.discoverServices()) closeConnection("service_discovery_failed")
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    recordConnection("connection.gatt", "failed", "ble.gatt_failed")
+                    closeConnection("disconnected")
+                } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+                    closeConnection("disconnected")
+                } else if (state == BluetoothProfile.STATE_CONNECTED) {
+                    recordConnection("connection.gatt", "success")
+                    if (!current.discoverServices()) closeConnection("service_discovery_failed")
+                }
             }
             override fun onServicesDiscovered(current: BluetoothGatt, status: Int) = post(current) {
-                traceConnection("services_discovered status=$status")
                 if (status != BluetoothGatt.GATT_SUCCESS) { closeConnection("service_discovery_failed"); return@post }
+                recordConnection("connection.services", "success")
                 val service = current.getService(profile.service)
                 val write = service?.getCharacteristic(profile.write)
                 val notify = service?.getCharacteristic(profile.notify)
@@ -306,8 +382,8 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
             }
             override fun onDescriptorWrite(current: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) = post(current) {
                 if (descriptor.uuid != CCCD || descriptor.characteristic.uuid != profile.notify || descriptor.characteristic.service.uuid != profile.service || ready) return@post
-                traceConnection("subscription_ack status=$status")
                 if (status != BluetoothGatt.GATT_SUCCESS) { closeConnection("notify_failed"); return@post }
+                recordConnection("connection.subscribed", "success")
                 ready = true
                 connectDeadline?.let { main.removeCallbacks(it) }; connectDeadline = null
                 connectReply?.resolve(mapOf("connected" to true)); connectReply = null
@@ -321,15 +397,17 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
             override fun onCharacteristicChanged(current: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) = notification(current, characteristic, value.clone())
             private fun notification(current: BluetoothGatt, characteristic: BluetoothGattCharacteristic, bytes: ByteArray) = post(current) {
                 if (ready && characteristic.uuid == profile.notify && characteristic.service.uuid == profile.service && bytes.size in 1..512) {
-                    notificationCount++
-                    if (notificationCount == 1) traceConnection("first_notification len=${bytes.size}")
+                    if (notificationCount < 1_000_000) notificationCount++
+                    if (notificationCount == 1) recordConnection("connection.first_notification", "received", count = 1)
                     send("ble.notification", id, mapOf("dataBase64" to Base64.encodeToString(bytes, Base64.NO_WRAP),
                         "serviceUuid" to profile.service.toString(), "characteristicUuid" to profile.notify.toString()))
                 }
             }
             override fun onCharacteristicWrite(current: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) = post(current) {
                 if (characteristic.uuid != profile.write || characteristic.service.uuid != profile.service || writes.isEmpty()) return@post
-                traceConnection("write_ack status=$status")
+                record("operation.finished", if (status == BluetoothGatt.GATT_SUCCESS) "success" else "failed",
+                    if (status == BluetoothGatt.GATT_SUCCESS) "ble.write" else "ble.write_failed", connectTrace,
+                    elapsed(writeStarted))
                 writeDeadline?.let { main.removeCallbacks(it) }; writeDeadline = null
                 if (status != BluetoothGatt.GATT_SUCCESS) { closeConnection("write_failed"); return@post }
                 writes.removeFirst().reply.resolve(mapOf("written" to true))
@@ -349,13 +427,16 @@ internal class BleBridge(private val activity: Activity, private val nsh: NshVie
         val item = writes.first
         val type = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE else BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        traceConnection("write_started type=$type len=${item.bytes.size}")
+        writeStarted = SystemClock.elapsedRealtime()
+        record("operation.started", "started", if (type == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+            "ble.write_no_response" else "ble.write_default", connectTrace)
         if (!writeCharacteristic(current, characteristic, item.bytes, type)) { closeConnection("write_failed"); return }
         writeDeadline = Runnable { closeConnection("write_timeout") }.also { main.postDelayed(it, 8000) }
     }
     private fun closeConnection(reason: String) {
         val id = gate.sessionId
-        if (id != null && debug) traceConnection("connection_closed reason=$reason notifications=$notificationCount")
+        if (id != null) recordConnection("connection.closed", terminalOutcome(reason), "ble.$reason", notificationCount)
+        connectTrace = null
         gate.invalidate()
         ready = false
         connectDeadline?.let { main.removeCallbacks(it) }; connectDeadline = null

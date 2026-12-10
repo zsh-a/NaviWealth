@@ -15,6 +15,7 @@ pub mod body_metrics;
 pub mod catalog;
 pub mod clock;
 pub mod db;
+pub mod diagnostics;
 mod ext_hook_contract;
 #[cfg(feature = "extensions")]
 mod ext_inputs;

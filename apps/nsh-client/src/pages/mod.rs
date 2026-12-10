@@ -43,6 +43,7 @@ pub(crate) mod settings_backup;
 mod settings_backup_file;
 mod settings_body;
 pub(crate) mod settings_connections;
+pub(crate) mod settings_diagnostics;
 mod settings_model;
 mod settings_restore;
 pub(crate) mod settings_status;

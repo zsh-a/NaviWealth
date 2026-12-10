@@ -171,15 +171,58 @@ and rejects conflicting totals. The extractor rejects refunds, income,
 unpaid states and unrelated screens, and writes normalized receipt text
 atomically to app-private `files/naviwealth-auto-receipts/` via
 `AccessibilityReceiptSpool` (idempotent SHA-256 filenames, capped at 200 files
-/ 4 KiB each). Raw screen text is never persisted or uploaded. `AccessibilityBridge`
+/ 4 KiB of receipt text each, plus an opaque trace header). Raw screen text is never persisted or uploaded. `AccessibilityBridge`
 drains spooled files into Rust (`src/data/accessibility.rs`), which validates
 paths, removes each copy and enqueues valid receipts into `finance_receipt_queue`
 for explicit owner review and confirmation. An optional quiet local notification
 opens the pending receipt review directly.
-Settings reports the most recent check's source, text-field count and reason
-(including missing success status, missing/ambiguous amount and unreadable window),
-without retaining raw screen content. Payments without a readable result page
+Auto-capture settings reports the actual service connection; use **View capture
+diagnostics** for the unified trace history of scan and receipt results, including
+source, text-field count and rejection reason without raw screen content.
+Payments without a readable result page
 still require another authorized source or manual receipt sharing.
+
+## Local diagnostics and trace history
+
+Open **Settings → Data & privacy → Diagnostics & logs**, or **View capture
+diagnostics** from Auto-capture receipts, to inspect retained event history.
+Module, level and time filters narrow the recent list; tap an event with a trace
+to inspect its timeline or paste its copied trace ID. The native list shows up
+to 200 events per query; export includes all retained events. The
+standard recorder keeps terminal decisions and service lifecycle events;
+select payments, Assistant, Bluetooth, Keyboard & layout or all modules and
+start detailed diagnostics to retain finer payment scan, tool and transport
+stages or keyboard-show performance samples for 15 minutes. The keyboard
+sampler records frame intervals and change counts for one bounded 700 ms
+window, without recording text or layout values. Other modules retain their
+key operations in standard mode.
+Refresh after reproducing the issue. **Export report** shares
+a local JSONL report through the Android share sheet; clearing logs does not
+change the ledger or pending receipts.
+
+Android owns one bounded asynchronous writer independent of the Activity and
+Rust runtime (`DiagnosticEvent.kt`, `DiagnosticStore.kt`, `Diagnostics.kt`).
+The private log directory stores up to five 2 MiB segments, with a seven-day
+retention window; cleanup happens on use. The temporary export is separately
+limited and pruned. There is no background polling, network exporter, or
+business backup of diagnostics. Repeated routine scan outcomes are coalesced
+in standard mode, and overload drops lower-priority events with an explicit
+count. Diagnostic records accept only fixed vocabulary and bounded numeric
+measurements, including application version, system API level and observed
+durations. Raw screen, notification, SMS, OCR, AI, credential and business
+data never enter this store, including in detailed mode. Android 11+ also
+records a fixed prior process-exit reason when the OS provides it; no stack
+trace or exit description is retained.
+
+Each admitted capture has a random trace ID. The atomically saved receipt
+envelope carries `NAVI-TRACE/1 <32 lowercase hex>\n` ahead of canonical text;
+Rust accepts legacy plain receipts and strips/validates this metadata before
+calling the signed importer. Logs distinguish receipt collection, parser
+decision, duplicate versus write failure, host handoff, Rust parsing and
+review queue insertion. Page-capture reminder delivery is separate from
+receipt insertion; notification and SMS sources currently queue without a
+local reminder and record that outcome. Correlation uses the random diagnostic
+ID, not an order number or business hash.
 
 ## Payment notification receipts
 
@@ -279,16 +322,19 @@ still require physical-device evidence, as do sharing from Alipay, WeChat,
 Gallery and Files (cold start and running) and `singleTask` behavior with
 notifications and the system Back.
 
-For the historical AFU-WL host evidence below, the side-by-side debug APK used
-`adb -s <phone-serial> logcat -T 1 -v threadtime NaviScale:I '*:S'`
-and measure once. This tag is emitted only by debuggable builds. It records
-scan/connection timings, GATT status, and counts of notification frame types.
-Scan diagnostics also include candidate manufacturer IDs, service UUIDs and
-field lengths, without their payloads, to diagnose advertisement rejection.
+For the historical AFU-WL host evidence below, the side-by-side debug APK
+used its then-current `NaviScale` Logcat tag to record scan/connection timings,
+GATT status, notification-frame counts and advertisement identifiers.
 The D5 high bit is an unverified wire marker, not proof of a stable reading.
 No addresses, profile values, measurements or packet payloads were logged.
-The generic bridge uses the `NaviBle` tag and records only timings, status,
-lengths and aggregate counts.
+The temporary Logcat tags have since been retired. For current Bluetooth
+diagnostics, use **Settings → Data & privacy → Diagnostics & logs → Bluetooth**.
+The generic bridge records permission decisions, aggregate scan counts,
+notification counts and fixed connection/write outcomes in the local history;
+detailed mode adds first-result/match and intermediate transport timings.
+The Rust lease and Android events share a random diagnostic trace, independent
+of device and session identifiers. No advertisement identifiers, addresses,
+names, service UUIDs, manufacturer data or packet payloads enter the log.
 
 2026-11-18 scan comparison: with `neverForLocation`, multiple scans received
 hundreds of unrelated advertisements but no AFU-WL-TZ-A1. Removing that flag

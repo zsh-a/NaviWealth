@@ -39,29 +39,42 @@ internal object BankSmsParser {
     }
 
     data class Evidence(val reference: String, val text: String)
+    sealed class Outcome {
+        data class Captured(val evidence: Evidence) : Outcome()
+        data class Skipped(val reason: String) : Outcome()
+    }
+    private sealed class Parsed {
+        data class Complete(val receipt: Receipt) : Parsed()
+        data class Skipped(val reason: String) : Parsed()
+    }
 
     fun isSupportedSender(sender: String): Boolean = banks.any { it.sender == sender }
 
     /** A received SMS may omit the year when its local date unambiguously falls near delivery. */
-    fun fromDelivery(sender: String, text: String, messageIdentity: String, receivedAt: Instant): Evidence? {
-        val receipt = parse(text, sender, receivedAt) ?: return null
+    fun fromDelivery(sender: String, text: String, messageIdentity: String, receivedAt: Instant): Evidence? =
+        (fromDeliveryOutcome(sender, text, messageIdentity, receivedAt) as? Outcome.Captured)?.evidence
+
+    fun fromDeliveryOutcome(sender: String, text: String, messageIdentity: String, receivedAt: Instant): Outcome {
+        val parsed = parse(text, sender, receivedAt)
+        if (parsed is Parsed.Skipped) return Outcome.Skipped(parsed.reason)
+        val receipt = (parsed as Parsed.Complete).receipt
         // The provider has not supplied a transaction reference. Keep a local
         // receipt identity for a repeated delivery, separate from bank records.
         val reference = "sms-" + UUID.nameUUIDFromBytes(
             (messageIdentity + "\n" + receipt.canonical("")).toByteArray(Charsets.UTF_8),
         ).toString().replace("-", "")
-        return Evidence(reference, receipt.canonical(reference))
+        return Outcome.Captured(Evidence(reference, receipt.canonical(reference)))
     }
 
     /** A chosen share has no trusted delivery date or identity: require a full date. */
     fun fromShare(text: String): String? {
-        val receipt = parse(text, null, null) ?: return null
+        val receipt = (parse(text, null, null) as? Parsed.Complete)?.receipt ?: return null
         val reference = "sms-" + UUID.randomUUID().toString().replace("-", "")
         return receipt.canonical(reference)
     }
 
-    private fun parse(text: String, sender: String?, receivedAt: Instant?): Receipt? {
-        if (text.length !in 1..512 || text.any { it.isISOControl() }) return null
+    private fun parse(text: String, sender: String?, receivedAt: Instant?): Parsed {
+        if (text.length !in 1..512 || text.any { it.isISOControl() }) return Parsed.Skipped("invalid_fields")
         val notice = text.trim()
         var bankName: String? = null
         var body: String? = null
@@ -80,24 +93,24 @@ internal object BankSmsParser {
                 }
             }
         }
-        val content = body ?: return null
+        val content = body ?: return Parsed.Skipped("bank_signature_missing")
         val match = tailFirst.matchEntire(content)
         val fields = if (match != null) {
             listOf(match.groupValues[1], match.groupValues[2], match.groupValues[3], match.groupValues[4])
         } else {
-            val other = cardFirst.matchEntire(content) ?: return null
+            val other = cardFirst.matchEntire(content) ?: return Parsed.Skipped("unsupported_line")
             listOf(other.groupValues[2], other.groupValues[1], other.groupValues[3], other.groupValues[4])
         }
         val (tail, card, timestamp, price) = fields
-        val at = parseDate(timestamp, receivedAt) ?: return null
-        val value = price.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO } ?: return null
-        return Receipt(
-            bank = bankName ?: return null,
+        val at = parseDate(timestamp, receivedAt) ?: return Parsed.Skipped("invalid_time")
+        val value = price.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO } ?: return Parsed.Skipped("invalid_amount")
+        return Parsed.Complete(Receipt(
+            bank = bankName ?: return Parsed.Skipped("bank_signature_missing"),
             card = if (card == "信用卡") "信用卡" else "储蓄卡",
             tail = tail,
             at = at,
             amount = value.setScale(2).toPlainString(),
-        )
+        ))
     }
 
     private fun parseDate(value: String, receivedAt: Instant?): LocalDateTime? {

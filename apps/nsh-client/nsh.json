@@ -1,8 +1,8 @@
 {
   "name": "NaviWealth",
   "id": "com.naviwealth.app",
-  "version": "0.31.46",
-  "build": 99,
+  "version": "0.31.47",
+  "build": 100,
   "appearance": "system",
   "theme": "theme.json",
   "rust": ".",
@@ -47,7 +47,13 @@
       "sms.setEnabled",
       "paymentNotices.status",
       "paymentNotices.setEnabled",
-      "paymentNotices.openSettings"
+      "paymentNotices.openSettings",
+      "diagnostics.record",
+      "diagnostics.status",
+      "diagnostics.query",
+      "diagnostics.setDetailed",
+      "diagnostics.export",
+      "diagnostics.clear"
     ],
     "fs": {
       "read": [

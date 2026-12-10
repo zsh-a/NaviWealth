@@ -73,7 +73,10 @@ internal class BankSmsBridge(
     fun onPermissionResult(code: Int) {
         if (code != PERMISSION_REQUEST || destroyed) return
         permissionInFlight = false
-        if (!pendingEnable || !BankSmsIntake.permissionGranted(activity)) {
+        val granted = BankSmsIntake.permissionGranted(activity)
+        Diagnostics.record(activity, "payment.sms", "permission.checked", if (granted) "success" else "skipped",
+            if (granted) null else "permission_denied")
+        if (!pendingEnable || !granted) {
             pendingEnable = false
             runCatching { BankSmsIntake.setEnabled(activity, false) }
         }

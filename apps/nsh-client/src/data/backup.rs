@@ -14,7 +14,9 @@ use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    body_metrics, clock, db, favorites, finance, meals, notes, photos, tasks, wearable,
+    body_metrics, clock, db,
+    diagnostics::Operation,
+    favorites, finance, meals, notes, photos, tasks, wearable,
     webdav::{DavError, Folder},
     weights,
 };
@@ -46,6 +48,28 @@ pub enum Failure {
     ChangedSinceCheck,
     /// The device offers neither a share sheet nor a save dialog.
     Unavailable,
+}
+
+pub(super) fn record_result<T>(diagnostic: Operation, result: &Result<T, Failure>) {
+    let Err(failure) = result else {
+        diagnostic.finish("success");
+        return;
+    };
+    let reason = match failure {
+        Failure::Network => "backup.network",
+        Failure::Unauthorized => "backup.authentication",
+        Failure::Server(_) => "backup.server",
+        Failure::Storage => "backup.storage",
+        Failure::NotABackup | Failure::Newer => "backup.invalid_backup",
+        Failure::WrongPassphrase | Failure::NoPassphrase | Failure::PassphraseMismatch => {
+            "backup.password"
+        }
+        Failure::ChangedSinceCheck => "backup.changed",
+        Failure::NotConfigured | Failure::Unavailable => "backup.unavailable",
+        Failure::IncompatibleExtensions => "backup.incompatible",
+        Failure::Busy => "backup.busy",
+    };
+    diagnostic.finish_as("failed", reason);
 }
 
 impl From<DavError> for Failure {
@@ -326,10 +350,7 @@ pub(super) async fn export_snapshot(include_photos: bool) -> Result<Bundle, Fail
             .await
             .map_err(|error| match error {
                 db::SnapshotError::IncompatibleExtensions => Failure::IncompatibleExtensions,
-                db::SnapshotError::Storage(error) => {
-                    log::error!("backup: no snapshot: {error}");
-                    Failure::Storage
-                }
+                db::SnapshotError::Storage => Failure::Storage,
             })?;
     let photos = if include_photos {
         photos::read_for_backup(names).await
@@ -376,6 +397,7 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
         return Ok(());
     }
     let (folder, passphrase) = begin()?;
+    let diagnostic = Operation::start("backup", "backup.webdav");
     state().update(|s| s.status = Status::Running);
     let result = async {
         let bundle = export_snapshot(force).await?;
@@ -395,6 +417,7 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
         Ok(())
     }
     .await;
+    record_result(diagnostic, &result);
     finish(result)
 }
 
@@ -498,6 +521,7 @@ fn check_revision(expected: (u64, i64)) -> Result<(), Failure> {
 /// safety copy's file name.
 pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
     let previous = claim().ok_or(Failure::Busy)?;
+    let diagnostic = Operation::start("backup", "backup.restore");
     let result = async {
         check_revision(preview.revision)?;
         let key = kept_passphrase().unwrap_or_else(|| preview.passphrase.clone());
@@ -509,6 +533,7 @@ pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
     }
     .await;
     release(previous);
+    record_result(diagnostic, &result);
     result
 }
 
@@ -518,10 +543,7 @@ pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
 async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
     let photos = photos::prepare_restore(bundle.photos)
         .await
-        .map_err(|error| {
-            log::error!("backup: could not prepare restored photos: {error}");
-            Failure::Storage
-        })?;
+        .map_err(|_| Failure::Storage)?;
     check_revision(expected)?;
     let prepared = db::prepare_replace(bundle.database, photos.restored().clone())
         .await

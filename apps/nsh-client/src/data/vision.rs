@@ -9,6 +9,8 @@ use serde_json::json;
 
 use crate::domain::{ProviderError, ResponseFailure, VisionFailure, account::ModelAccount};
 
+use super::diagnostics::Operation;
+
 pub const RECOGNIZE_TIMEOUT: Duration = Duration::from_secs(150);
 pub const PING_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -37,7 +39,8 @@ pub async fn read_review(
         max_output_tokens: 2000,
         response_schema: Some(crate::domain::review_reading::schema()),
     };
-    let response = streaming::complete(account, request, RECOGNIZE_TIMEOUT).await?;
+    let response =
+        diagnosed_complete(account, request, RECOGNIZE_TIMEOUT, "assistant.review").await?;
     Ok((response.content, response.model.chars().take(200).collect()))
 }
 
@@ -48,7 +51,7 @@ pub(super) async fn run_model_task(
     account: ModelAccount,
     request: LlmRequest,
 ) -> Result<runtime::LlmResponse, VisionFailure> {
-    streaming::complete(account, request, RECOGNIZE_TIMEOUT).await
+    diagnosed_complete(account, request, RECOGNIZE_TIMEOUT, "assistant.model_task").await
 }
 
 pub async fn ping(account: ModelAccount) -> Result<(String, f64), VisionFailure> {
@@ -59,8 +62,50 @@ pub async fn ping(account: ModelAccount) -> Result<(String, f64), VisionFailure>
         max_output_tokens: 32,
         response_schema: None,
     };
-    let response = streaming::complete(account, request, PING_TIMEOUT).await?;
+    let response =
+        diagnosed_complete(account, request, PING_TIMEOUT, "assistant.connection_test").await?;
     Ok((response.model, started.elapsed().as_secs_f64()))
+}
+
+/// Record only typed transport/validation outcomes, never model identity,
+/// input, provider response or account details.
+async fn diagnosed_complete(
+    account: ModelAccount,
+    request: LlmRequest,
+    timeout: Duration,
+    reason: &'static str,
+) -> Result<runtime::LlmResponse, VisionFailure> {
+    let diagnostic = Operation::start("assistant", reason);
+    let result = streaming::complete(account, request, timeout).await;
+    match &result {
+        Ok(_) => diagnostic.finish("success"),
+        Err(VisionFailure::Response(ResponseFailure::Cancelled)) => diagnostic.finish("cancelled"),
+        Err(failure) => diagnostic.finish_as("failed", diagnostic_reason(failure)),
+    }
+    result
+}
+
+fn diagnostic_reason(failure: &VisionFailure) -> &'static str {
+    match failure {
+        VisionFailure::Offline => "assistant.network",
+        VisionFailure::Timeout => "assistant.timeout",
+        VisionFailure::Provider(problem) => match problem {
+            ProviderError::Unauthorized => "assistant.authentication",
+            ProviderError::Forbidden => "assistant.permission",
+            ProviderError::NotFound | ProviderError::Rejected(_) => "assistant.http_client",
+            ProviderError::RateLimited => "assistant.rate_limit",
+            ProviderError::Server(_) => "assistant.http_server",
+        },
+        VisionFailure::Truncated => "assistant.output_limit",
+        VisionFailure::Refused => "assistant.refused",
+        VisionFailure::Response(problem) => match problem {
+            ResponseFailure::OutputLimit => "assistant.output_limit",
+            ResponseFailure::Configuration | ResponseFailure::Request => "assistant.configuration",
+            ResponseFailure::Worker | ResponseFailure::Cancelled => "assistant.interrupted",
+            ResponseFailure::Provider => "assistant.provider",
+            _ => "assistant.protocol",
+        },
+    }
 }
 
 fn llm_failure(error: LlmError) -> VisionFailure {
@@ -90,7 +135,6 @@ fn llm_failure(error: LlmError) -> VisionFailure {
         _ => None,
     };
     if let Some(detail) = detail {
-        log::warn!("vision: model request failed (code={})", detail.code());
         return VisionFailure::Response(detail);
     }
     if code.contains("timeout") {
