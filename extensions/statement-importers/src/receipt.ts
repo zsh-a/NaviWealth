@@ -88,6 +88,7 @@ export function parseReceipt(text: string): NaviExtension.ImportReport | undefin
     "交易类型",
     "交易状态",
     "支付时间",
+    "通知时间",
     "实付金额",
     "交易单号",
     "交易订单号",
@@ -111,7 +112,8 @@ export function parseReceipt(text: string): NaviExtension.ImportReport | undefin
 
   const kind = fields.get("交易类型");
   const status = fields.get("交易状态");
-  const timestamp = fields.get("支付时间") ?? "";
+  const isNotice = fields.has("通知时间");
+  const timestamp = fields.get(isNotice ? "通知时间" : "支付时间") ?? "";
   const money = /^[¥￥]\s*(\d+(?:\.\d{1,2})?)$/u.exec(fields.get("实付金额") ?? "");
   const total = money ? parseMinor(money[1]) : undefined;
   const date = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(timestamp)
@@ -126,6 +128,8 @@ export function parseReceipt(text: string): NaviExtension.ImportReport | undefin
     total <= 0n ||
     !ref ||
     !/^[0-9A-Za-z][0-9A-Za-z_-]{2,127}$/.test(ref) ||
+    (isNotice && (fields.has("支付时间") || !/^notice-[0-9a-f]{32}$/.test(ref))) ||
+    (!isNotice && /^notice-[0-9a-f]{32}$/.test(ref)) ||
     fields.has(source === "wechat" ? "交易订单号" : "交易单号")
   ) {
     throw new Error("Incomplete or unsupported payment receipt");
@@ -141,7 +145,8 @@ export function parseReceipt(text: string): NaviExtension.ImportReport | undefin
         kind: "expense",
         amount_minor: (-total).toString(),
         currency: "CNY",
-        description: payee ?? "消费",
+        description: payee ?? (isNotice ? "支付通知" : "消费"),
+        ...(isNotice ? { item: "通知时间（实际付款时间待核对）" } : {}),
         payee,
         payment_method: method,
         provider_type: kind,

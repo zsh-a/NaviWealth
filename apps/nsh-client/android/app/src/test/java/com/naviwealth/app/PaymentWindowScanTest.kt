@@ -11,6 +11,7 @@ class PaymentWindowScanTest {
         val text: String? = null,
         val description: String? = null,
         val children: List<Node?> = emptyList(),
+        val sensitive: Boolean = false,
     )
 
     private class Scan {
@@ -24,6 +25,7 @@ class PaymentWindowScanTest {
             childCount = { it.children.size },
             childAt = { node, i -> childReads++; node.children[i] },
             release = { released++ },
+            isSensitive = { it.sensitive },
         )
     }
 
@@ -65,6 +67,17 @@ class PaymentWindowScanTest {
         assertFalse(deep.collect(nested).complete)
         assertEquals(64, deep.childReads)
         assertEquals(65, deep.released)
+    }
+
+    @Test
+    fun sensitiveNodeStopsTheScanWithoutReadingItsText() {
+        val scan = Scan()
+        val result = scan.collect(Node(children = listOf(Node("支付成功"), Node(sensitive = true), Node("¥20"))))
+        assertFalse(result.complete)
+        assertTrue(result.sensitive)
+        assertEquals(listOf("支付成功"), result.texts)
+        assertEquals(2, scan.childReads)
+        assertEquals(3, scan.released)
     }
 }
 

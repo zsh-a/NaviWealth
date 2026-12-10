@@ -27,6 +27,7 @@ pub mod market;
 pub mod meals;
 pub mod measurements;
 pub mod notes;
+pub mod payment_notices;
 pub mod photos;
 pub mod review_reading;
 pub mod settings;

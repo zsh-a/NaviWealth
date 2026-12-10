@@ -14,6 +14,7 @@ class MainActivity : Activity() {
     private lateinit var shares: IncomingShare
     private lateinit var accessibility: AccessibilityBridge
     private lateinit var bankSms: BankSmsBridge
+    private lateinit var paymentNotices: PaymentNotificationBridge
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -26,6 +27,7 @@ class MainActivity : Activity() {
         shares = IncomingShare(this, nsh)
         accessibility = AccessibilityBridge(this, nsh)
         bankSms = BankSmsBridge(this, nsh) { accessibility.drainPending() }
+        paymentNotices = PaymentNotificationBridge(this, nsh) { accessibility.drainPending() }
         setContentView(nsh)
         nsh.handleNotificationIntent(intent)
         if (state == null) nsh.handleUrlSchemeIntent(intent)
@@ -43,16 +45,19 @@ class MainActivity : Activity() {
         if (::ble.isInitialized) ble.onForeground()
         if (::accessibility.isInitialized) accessibility.onForeground()
         if (::bankSms.isInitialized) bankSms.onForeground()
+        if (::paymentNotices.isInitialized) paymentNotices.onForeground()
     }
     override fun onStop() {
         if (::ble.isInitialized) ble.onBackground()
         if (::bankSms.isInitialized) bankSms.onBackground()
+        if (::paymentNotices.isInitialized) paymentNotices.onBackground()
         super.onStop()
     }
     override fun onDestroy() {
         if (::ble.isInitialized) ble.destroy()
         if (::shares.isInitialized) shares.destroy()
         if (::bankSms.isInitialized) bankSms.destroy()
+        if (::paymentNotices.isInitialized) paymentNotices.destroy()
         if (::accessibility.isInitialized) accessibility.destroy()
         if (::nsh.isInitialized) nsh.destroy()
         super.onDestroy()

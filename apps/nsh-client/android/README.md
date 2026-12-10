@@ -152,16 +152,22 @@ Android's system Accessibility service and NaviWealth's in-app toggle under
 The in-app toggle controls Android event subscriptions at runtime: when off,
 the connected service receives no window events or requests for interactive
 windows; turning it on restores only the same two allowlisted applications.
-When on, rapid layout notifications are debounced, at most one snapshot is
-parsed at a time with one pending window check, and identical snapshots in
+When on, rapid layout notifications are coalesced without postponing the first
+check indefinitely: the initial window check waits 120 ms after event delivery,
+with at least 350 ms between scans. A newly observed window may receive one
+bounded settling retry if the active window, text or payment amount is not ready.
+At most one snapshot is parsed at a time with one pending window check, and identical snapshots in
 the same window are not parsed repeatedly within a short three-second window.
 Only the fingerprint of the last parsed snapshot is retained, not its text.
 Each read is capped at 320 node slots (including unavailable children), 64
 levels below the root and 320 text fields; a screen exceeding a bound is
-skipped rather than interpreted as a complete receipt.
+skipped rather than interpreted as a complete receipt. Password and editable
+nodes are also rejected; only active application windows are eligible.
 
 When enabled, `PaymentScreenExtractor` inspects bounded window text in memory
-for completed payment-success or bill-detail screens, rejects refunds, income,
+for completed payment-success or bill-detail screens. For immediate payment
+results it prioritizes explicit paid amounts over promotional or original prices
+and rejects conflicting totals. The extractor rejects refunds, income,
 unpaid states and unrelated screens, and writes normalized receipt text
 atomically to app-private `files/naviwealth-auto-receipts/` via
 `AccessibilityReceiptSpool` (idempotent SHA-256 filenames, capped at 200 files
@@ -170,6 +176,36 @@ drains spooled files into Rust (`src/data/accessibility.rs`), which validates
 paths, removes each copy and enqueues valid receipts into `finance_receipt_queue`
 for explicit owner review and confirmation. An optional quiet local notification
 opens the pending receipt review directly.
+Settings reports the most recent check's source, text-field count and reason
+(including missing success status, missing/ambiguous amount and unreadable window),
+without retaining raw screen content. Payments without a readable result page
+still require another authorized source or manual receipt sharing.
+
+## Payment notification receipts
+
+The separate **Payment notifications** switch under **Settings → Data & privacy →
+Auto-capture receipts** defaults off. Android 8.1+ requires the owner to grant
+NaviWealth notification access in system settings. This grant covers all app
+notifications at the operating-system level; the service checks the in-app
+switch, grant and package allowlist before inspecting notification content.
+Only new, freshly posted WeChat Pay and Alipay notifications are eligible;
+there is no history query, polling, notification dismissal or network call.
+
+The first parser accepts bounded, explicit completed CNY payment, automatic
+deduction, agreement deduction and renewal templates with a unique positive
+amount. A labeled merchant is optional. Pending renewals, failures, refunds,
+income, verification codes, message-style notifications, grouping summaries
+and unknown or conflicting formats are ignored. The fixture templates do not
+establish coverage of actual Alipay or WeChat notification versions.
+
+Normalized evidence goes through the same private receipt spool and explicit
+review as screen and SMS captures. The delivery ID distinguishes repeated
+notification callbacks, not transactions; the date is the observed notification
+time, labeled for review, and the actual payment account/time must be checked.
+Possible duplicates with screen or bank evidence are retained for review, not
+silently merged. Turning the switch off stops content processing immediately;
+the system grant can also be revoked independently. No original notification
+content is persisted or uploaded.
 
 ## Bank SMS receipts
 

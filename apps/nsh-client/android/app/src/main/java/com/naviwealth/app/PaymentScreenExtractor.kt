@@ -24,7 +24,7 @@ internal object PaymentScreenExtractor {
     const val PACKAGE_WECHAT = "com.tencent.mm"
     const val PACKAGE_ALIPAY = "com.eg.android.AlipayGphone"
 
-    private const val MAX_NODES = 300
+    private const val MAX_NODES = 320
     private const val MAX_FIELD_LEN = 256
     private const val MAX_AMOUNT_MINOR = 100_000_000L // 1,000,000.00 CNY
     private const val DEDUP_WINDOW_SECONDS = 120L
@@ -46,7 +46,10 @@ internal object PaymentScreenExtractor {
     private val POSITIVE_AMOUNT = Regex("^(?:\\+[¥￥]?|(?:收入|收款|退款)\\s*[¥￥]?)\\s*\\d[\\d,]*(?:\\.\\d{1,2})?元?$")
 
     private val SUCCESS_STATUSES = setOf("支付成功", "交易成功", "付款成功", "已支付", "已扣款", "对方已收钱")
-    private val SUCCESS_MARKERS = setOf("支付成功", "付款成功", "微信支付成功", "支付宝付款成功")
+    private val SUCCESS_MARKERS = setOf("支付成功", "付款成功", "微信支付成功", "支付宝付款成功", "支付宝支付成功")
+    private val RESULT_ACTIONS = setOf("完成", "返回商家", "返回商户")
+    private val MERGED_SUCCESS = Regex("^(${(SUCCESS_MARKERS + "交易成功").joinToString("|")})\\s*[:：]?\\s*(.+)$")
+    private val SENSITIVE_TEXT = setOf("支付密码", "请输入支付密码", "指纹验证", "身份验证", "请输入密码", "请验证身份")
 
     private val REJECT_EXACT = setOf(
         "已退款", "已全额退款", "退款成功", "部分退款", "退款中", "已退还",
@@ -57,7 +60,10 @@ internal object PaymentScreenExtractor {
 
     private val STATUS_KEYS = setOf("当前状态", "交易状态")
     private val TIME_KEYS = setOf("支付时间", "创建时间", "付款时间", "交易时间", "转账时间")
-    private val AMOUNT_KEYS = setOf("实付金额", "支付金额", "付款金额", "金额")
+    private val PAID_AMOUNT_KEYS = setOf("实付金额", "实付款", "实付", "支付金额", "付款金额")
+    private val AMOUNT_KEYS = PAID_AMOUNT_KEYS + "金额"
+    private val AMOUNT_FIELD = Regex("^(${AMOUNT_KEYS.joinToString("|")})\\s*[:：]?\\s*(.*)$")
+    private val NON_PAID_AMOUNT_KEYS = setOf("订单金额", "商品金额", "商品价格", "原价", "优惠金额", "优惠券", "立减", "积分", "红包", "奖励", "抵扣", "折扣")
     private val METHOD_KEYS = setOf("支付方式", "付款方式")
     private val PAYEE_KEYS = setOf("交易对方", "商户全称", "收款方", "收款方全称", "商户名称")
     private val GOODS_KEYS = setOf("商品", "商品说明")
@@ -66,16 +72,16 @@ internal object PaymentScreenExtractor {
 
     private val ALL_KNOWN_KEYS = STATUS_KEYS + TIME_KEYS + AMOUNT_KEYS + METHOD_KEYS +
         PAYEE_KEYS + GOODS_KEYS + WECHAT_REF_KEYS + ALIPAY_REF_KEYS +
-        setOf("交易类型", "商户单号", "商家订单号", "账单分类", "标签和备注", "账单管理", "账单详情", "全部账单", "消费记录", "收支明细")
+        NON_PAID_AMOUNT_KEYS + setOf("交易类型", "商户单号", "商家订单号", "账单分类", "标签和备注", "账单管理", "账单详情", "全部账单", "消费记录", "收支明细")
 
     private val PROMO_KEYWORDS = listOf("立减", "优惠", "满减", "抵扣", "积分", "红包", "奖励", "抽奖", "返现", "折扣")
 
     private val CHROME_TEXTS = setOf(
-        "支付成功", "付款成功", "交易成功", "微信支付成功", "支付宝付款成功", "微信支付", "支付宝",
+        "支付成功", "付款成功", "交易成功", "微信支付成功", "支付宝付款成功", "支付宝支付成功", "微信支付", "支付宝",
         "完成", "返回", "关闭", "确定", "复制", "账单详情", "全部账单", "查看账单", "查看详情",
         "支付有礼", "摇优惠", "领积分", "去看看", "继续支付", "更多", "常见问题", "对此订单有疑惑",
         "¥", "￥", "-", "元",
-    )
+    ) + RESULT_ACTIONS
 
     data class ExtractedReceipt(
         val source: String,
@@ -114,14 +120,15 @@ internal object PaymentScreenExtractor {
         val heading = if (source == "wechat") "微信支付" else "支付宝"
         val refKey = if (source == "wechat") "交易单号" else "交易订单号"
 
+        if (rawNodes.size > MAX_NODES) return Outcome.Skipped("tree_limit")
         val nodes = rawNodes
             .asSequence()
             .map(::cleanNode)
             .filter { it.isNotEmpty() }
-            .take(MAX_NODES)
             .toList()
         if (nodes.size < 3) return Outcome.Skipped("too_few_nodes")
         if (nodes.any { it in REJECT_EXACT }) return Outcome.Skipped("rejected_screen")
+        if (nodes.any { it in SENSITIVE_TEXT }) return Outcome.Skipped("sensitive_screen")
 
         val fields = parseFields(nodes)
 
@@ -135,11 +142,13 @@ internal object PaymentScreenExtractor {
         val billOutcome = extractBillDetail(source, heading, refKey, nodes, fields, explicitStatus)
         if (billOutcome is Outcome.Captured) return billOutcome
 
-        // Strategy 2: Immediate Payment Success screen (seamless capture on pay).
-        val successOutcome = extractPaymentSuccess(source, heading, refKey, nodes, fields, now)
-        if (successOutcome is Outcome.Captured) return successOutcome
+        // A historical detail must retain its real payment time, never fall back to now.
+        val billDetail = "账单详情" in nodes &&
+            (nodes.first() == "账单详情" || nodes.none { it in RESULT_ACTIONS })
+        if (billDetail || TIME_KEYS.any { it in fields }) return billOutcome
 
-        return billOutcome
+        // Strategy 2: Immediate Payment Success screen (seamless capture on pay).
+        return extractPaymentSuccess(source, heading, refKey, nodes, fields, now)
     }
 
     private fun extractBillDetail(
@@ -205,12 +214,21 @@ internal object PaymentScreenExtractor {
         fields: Map<String, String>,
         now: ZonedDateTime,
     ): Outcome {
-        val markerIndex = nodes.indexOfFirst { it in SUCCESS_MARKERS }
-        if (markerIndex < 0) return Outcome.Skipped("no_success_marker")
+        val hasResultAction = nodes.any { it in RESULT_ACTIONS }
+        val markerIndex = nodes.indices.firstOrNull { index ->
+            val node = nodes[index]
+            node in SUCCESS_MARKERS || (hasResultAction && node == "交易成功") ||
+                mergedSuccessAmount(index, node, hasResultAction) != null
+        } ?: return Outcome.Skipped("no_success_marker")
 
-        // Search around the payment success marker for a currency-marked amount.
-        val amountResult = findSuccessAmount(nodes, markerIndex) ?: return Outcome.Skipped("no_amount")
-        val (amountMinor, amountIndex) = amountResult
+        if (nodes.any { POSITIVE_AMOUNT.matches(it) }) return Outcome.Skipped("rejected_screen")
+        val amounts = findSuccessAmounts(nodes, markerIndex, hasResultAction)
+        if (amounts.isEmpty()) return Outcome.Skipped("no_amount")
+        if (amounts.any { it.minor == null }) return Outcome.Skipped("invalid_amount")
+        val distinct = amounts.mapNotNull { it.minor }.distinct()
+        if (distinct.size != 1) return Outcome.Skipped("ambiguous_amount")
+        val amountMinor = distinct.single()
+        val amountIndex = amounts.first().index
 
         val payee = sanitizeOptionalField(
             firstField(fields, PAYEE_KEYS) ?: findSuccessPayee(nodes, markerIndex, amountIndex),
@@ -351,29 +369,54 @@ internal object PaymentScreenExtractor {
         return null
     }
 
-    private fun findSuccessAmount(nodes: List<String>, markerIndex: Int): Pair<Long, Int>? {
+    private data class AmountCandidate(val index: Int, val minor: Long?)
+
+    private fun mergedSuccessAmount(index: Int, node: String, hasResultAction: Boolean): AmountCandidate? {
+        val match = MERGED_SUCCESS.matchEntire(node) ?: return null
+        if (match.groupValues[1] == "交易成功" && !hasResultAction) return null
+        val amount = match.groupValues[2]
+        if (!CURRENCY_AMOUNT.matches(amount) && !YUAN_AMOUNT.matches(amount)) return null
+        return AmountCandidate(index, parseCurrencyOrPlainMinor(amount))
+    }
+
+    private fun findSuccessAmounts(nodes: List<String>, markerIndex: Int, hasResultAction: Boolean): List<AmountCandidate> {
+        val merged = nodes.mapIndexedNotNull { index, node ->
+            mergedSuccessAmount(index, node, hasResultAction)
+        }
+        val paid = mutableListOf<AmountCandidate>()
+        val generic = mutableListOf<AmountCandidate>()
+        for ((index, node) in nodes.withIndex()) {
+            val field = AMOUNT_FIELD.matchEntire(node) ?: continue
+            val key = field.groupValues[1]
+            val inline = field.groupValues[2].trim()
+            val valueIndex = if (inline.isEmpty()) index + 1 else index
+            val value = inline.ifEmpty { nodes.getOrNull(valueIndex).orEmpty() }
+            val split = value == "¥" || value == "￥"
+            val raw = if (split) value + nodes.getOrNull(valueIndex + 1).orEmpty() else value
+            val amount = AmountCandidate(if (split) valueIndex + 1 else valueIndex, parseCurrencyOrPlainMinor(raw))
+            if (key in PAID_AMOUNT_KEYS) paid.add(amount) else generic.add(amount)
+        }
+        if (paid.isNotEmpty()) return paid + merged
+        if (generic.isNotEmpty()) return generic + merged
+
+        val amounts = merged.toMutableList()
         val start = maxOf(0, markerIndex - 4)
         val end = minOf(nodes.size, markerIndex + 12)
         for (i in start until end) {
             val node = nodes[i]
-            if (POSITIVE_AMOUNT.matches(node)) return null
             if (isPromo(node)) continue
-            CURRENCY_AMOUNT.matchEntire(node)?.let {
-                val minor = parseDecimalToMinor(it.groupValues[1])
-                if (minor != null) return minor to i
-            }
-            YUAN_AMOUNT.matchEntire(node)?.let {
-                val minor = parseDecimalToMinor(it.groupValues[1])
-                if (minor != null) return minor to i
+            val previous = nodes.getOrNull(i - 1)
+            if (previous in NON_PAID_AMOUNT_KEYS || (previous in setOf("¥", "￥") && nodes.getOrNull(i - 2) in NON_PAID_AMOUNT_KEYS)) continue
+            if (CURRENCY_AMOUNT.matches(node) || YUAN_AMOUNT.matches(node)) {
+                amounts.add(AmountCandidate(i, parseCurrencyOrPlainMinor(node)))
             }
             if ((node == "¥" || node == "￥") && i + 1 < end && !isPromo(nodes[i + 1])) {
                 PLAIN_AMOUNT.matchEntire(nodes[i + 1])?.let {
-                    val minor = parseDecimalToMinor(it.groupValues[1])
-                    if (minor != null) return minor to (i + 1)
+                    amounts.add(AmountCandidate(i + 1, parseDecimalToMinor(it.groupValues[1])))
                 }
             }
         }
-        return null
+        return amounts
     }
 
     private fun findSuccessPayee(nodes: List<String>, markerIndex: Int, amountIndex: Int): String? {
@@ -389,7 +432,7 @@ internal object PaymentScreenExtractor {
 
     private fun isCandidatePayee(node: String): Boolean {
         if (node.length !in 2..60) return false
-        if (node in CHROME_TEXTS || node in ALL_KNOWN_KEYS || node in REJECT_EXACT) return false
+        if (node in CHROME_TEXTS || node in ALL_KNOWN_KEYS || node in REJECT_EXACT || AMOUNT_FIELD.matches(node) || MERGED_SUCCESS.matches(node)) return false
         if (isPromo(node)) return false
         if (INLINE_KV.matches(node)) return false
         if (CURRENCY_AMOUNT.matches(node) || YUAN_AMOUNT.matches(node) ||

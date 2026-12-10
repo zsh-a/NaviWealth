@@ -1,8 +1,8 @@
-//! Android payment evidence handoff (Accessibility and opt-in bank SMS).
+//! Android payment evidence handoff (Accessibility, opt-in notifications and bank SMS).
 //!
 //! The Android `PaymentAccessibilityService` extracts payment evidence strictly
 //! on-device from allowlisted payment apps and spools normalized receipt files
-//! into `<filesDir>/naviwealth-auto-receipts/`. The bank SMS host uses the
+//! into `<filesDir>/naviwealth-auto-receipts/`. Notification and bank SMS hosts use the
 //! same spool for normalized transactions, never raw messages. This module validates those
 //! paths, reads and deletes each spooled copy, and feeds it into the existing
 //! signed `statement-importers` receipt parser and `finance_receipt_queue`.

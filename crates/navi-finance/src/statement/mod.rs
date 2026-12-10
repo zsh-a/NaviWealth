@@ -229,6 +229,20 @@ fn bank_sms_method(method: &str) -> Option<&str> {
 }
 
 impl Row {
+    /// A live payment notification has a local evidence ID, not a provider
+    /// transaction reference. Its date is the notification delivery time.
+    pub fn is_payment_notice(&self) -> bool {
+        self.reference
+            .as_deref()
+            .and_then(|reference| reference.strip_prefix("notice-"))
+            .is_some_and(|id| {
+                id.len() == 32
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+    }
+
     fn check_bank_sms(&self) -> Result<(), &'static str> {
         let method = self
             .payment_method

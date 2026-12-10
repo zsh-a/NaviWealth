@@ -388,18 +388,23 @@ fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -
             }
         })
         .collect();
-    mark_possible_sms_batch_duplicates(provider, &mut candidates);
+    mark_possible_observation_batch_duplicates(provider, &mut candidates);
     candidates
 }
 
-/// A bank SMS local identity distinguishes notifications, not transactions.
-/// Separate notifications on the same card/date/amount remain distinct rows
-/// but require explicit confirmation when their mapped postings overlap.
-pub(super) fn mark_possible_sms_batch_duplicates(provider: &Provider, rows: &mut [Candidate]) {
-    if provider.key() != "bank-sms" {
+/// Local SMS/payment notification identities distinguish observations, not
+/// transactions. Preserve separate rows while requiring explicit selection
+/// when their mapped postings overlap in the same review batch.
+pub(super) fn mark_possible_observation_batch_duplicates(
+    provider: &Provider,
+    rows: &mut [Candidate],
+) {
+    let bank_sms = provider.key() == "bank-sms";
+    let is_notice = |row: &Candidate| row.row.is_payment_notice();
+    if !bank_sms && !rows.iter().any(is_notice) {
         return;
     }
-    let mut seen = HashMap::new();
+    let mut seen: HashMap<_, Vec<usize>> = HashMap::new();
     let mut ambiguous = HashSet::new();
     for (i, c) in rows.iter().enumerate() {
         if !matches!(c.status, Status::New | Status::PossibleDuplicate) {
@@ -407,12 +412,36 @@ pub(super) fn mark_possible_sms_batch_duplicates(provider: &Provider, rows: &mut
         }
         if let Some(t) = &c.transaction {
             for p in t.own_postings() {
-                if let Some(previous) = seen.insert((p.account.clone(), p.amount, t.at.date()), i)
-                    && previous != i
-                {
-                    ambiguous.insert(previous);
-                    ambiguous.insert(i);
+                let members = seen
+                    .entry((p.account.clone(), p.amount, t.at.date()))
+                    .or_default();
+                if members.last() != Some(&i) {
+                    members.push(i);
                 }
+            }
+        }
+    }
+    for ((account, amount, day), members) in &seen {
+        if bank_sms {
+            if members.len() > 1 {
+                ambiguous.extend(members.iter().copied());
+            }
+            continue;
+        }
+        // Notification delivery can happen across midnight from the payment.
+        // Use the same adjacent-day window as committed duplicate review.
+        if !members.iter().any(|&i| is_notice(&rows[i])) {
+            continue;
+        }
+        for match_day in [day.yesterday().ok(), Some(*day), day.tomorrow().ok()]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(other) = seen.get(&(account.clone(), *amount, match_day))
+                && (match_day != *day || members.len() > 1)
+            {
+                ambiguous.extend(members.iter().copied());
+                ambiguous.extend(other.iter().copied());
             }
         }
     }

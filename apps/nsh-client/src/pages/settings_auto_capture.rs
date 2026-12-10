@@ -1,4 +1,4 @@
-//! Settings for Android payment-screen and bank-transaction SMS capture.
+//! Settings for Android payment screens, payment notifications and bank SMS.
 
 use nsh_core::{element::NavPage, prelude::*};
 
@@ -8,7 +8,7 @@ use super::{
     settings_connections::{connection_page, status as status_badge},
 };
 use crate::{
-    data::{accessibility, sms_capture, statement_import},
+    data::{accessibility, payment_notices, sms_capture, statement_import},
     i18n::catalog::copy,
     nav::{self, Route},
     ui::{
@@ -22,19 +22,24 @@ use crate::{
 fn summary() -> String {
     let state = accessibility::status();
     let sms = sms_capture::status();
-    if !state.available && !sms.available {
+    let notices = payment_notices::status();
+    if !state.available && !sms.available && !notices.available {
         return copy("Android only", "仅支持 Android").into();
     }
-    if state.active() && sms.active() {
-        copy(
-            "Active · Payments & bank SMS",
-            "运行中 · 支付页面与银行短信",
-        )
-        .into()
-    } else if sms.active() {
-        copy("Active · Bank SMS", "运行中 · 银行短信").into()
-    } else if state.active() {
-        copy("Active · WeChat & Alipay", "运行中 · 微信与支付宝").into()
+    let mut active = Vec::new();
+    if state.active() {
+        active.push(copy("Payment screens", "支付页面"));
+    }
+    if notices.active() {
+        active.push(copy("Payment notices", "支付通知"));
+    }
+    if sms.active() {
+        active.push(copy("Bank SMS", "银行短信"));
+    }
+    if !active.is_empty() {
+        format!("{} · {}", copy("Active", "运行中"), active.join(" · "))
+    } else if notices.enabled && !notices.active() {
+        copy("Payment notification access pending", "待开启支付通知读取").into()
     } else if state.enabled && !state.service_enabled {
         copy("Enable system service", "待系统开启无障碍服务").into()
     } else {
@@ -44,9 +49,10 @@ fn summary() -> String {
 
 fn tint() -> AdaptiveColor {
     let state = accessibility::status();
-    if state.active() || sms_capture::status().active() {
+    let notices = payment_notices::status();
+    if state.active() || sms_capture::status().active() || notices.active() {
         color::POSITIVE
-    } else if state.enabled && !state.service_enabled {
+    } else if (state.enabled && !state.service_enabled) || (notices.enabled && !notices.active()) {
         color::CAUTION
     } else {
         color::MUTED
@@ -70,20 +76,25 @@ fn diagnostic_summary(state: &accessibility::Status) -> String {
         "captured" => copy("captured", "已采集"),
         "duplicate" | "already_spooled" => copy("already captured", "已去重跳过"),
         "disabled" => copy("toggle off", "应用内开关未开启"),
-        "no_window" => copy("window unavailable", "未获取到应用窗口"),
+        "no_window" => copy("active window unavailable", "未获取到当前支付应用窗口"),
         "tree_limit" => copy("window too complex", "窗口内容过多"),
         "too_few_nodes" => copy("too few text nodes", "文本节点不足"),
         "rejected_screen" | "non_success_status" => copy("non-expense screen", "非消费完成页"),
+        "sensitive_screen" => copy("password or input screen", "密码、验证或输入页面已跳过"),
         "no_status" => copy("no payment status", "未匹配支付状态"),
+        "no_success_marker" => copy("no payment success marker", "未匹配即时支付成功状态"),
         "no_time" | "invalid_time" => copy("no payment time", "未匹配支付时间"),
         "no_amount" => copy("no payment amount", "未匹配金额"),
+        "invalid_amount" => copy("invalid payment amount", "支付金额无效"),
+        "ambiguous_amount" => copy("conflicting payment amounts", "存在多个不同的支付金额"),
+        "invalid_receipt" => copy("invalid receipt", "收据校验失败"),
         other => other,
     };
     format!(
         "{}: {app} · {} {} · {reason}",
         copy("Last check", "最近检测"),
         state.last_nodes,
-        copy("nodes", "个节点"),
+        copy("text fields", "个文本字段"),
     )
 }
 
@@ -100,6 +111,7 @@ pub(super) fn auto_capture_row() -> impl IntoElement {
 pub fn auto_capture_page() -> NavPage {
     accessibility::refresh_status();
     sms_capture::refresh_status();
+    payment_notices::refresh_status();
     connection_page(
         || copy("Auto-capture receipts", "自动记账"),
         view()
@@ -108,8 +120,8 @@ pub fn auto_capture_page() -> NavPage {
                 Icon::Bolt,
                 copy("Automatic payment capture", "自动记账").into(),
                 copy(
-                    "Payment screens & bank SMS · local review queue",
-                    "支付页面与银行短信 · 本地待确认队列",
+                    "Payment screens, notices & bank SMS · local review queue",
+                    "支付页面、通知与银行短信 · 本地待确认队列",
                 )
                 .into(),
             ))
@@ -133,6 +145,7 @@ pub fn auto_capture_page() -> NavPage {
                     ),
             )
             .child(when(|| sms_capture::status().available, bank_sms_group))
+            .child(when(|| payment_notices::status().available, payment_notice_group))
             .child(
                 card()
                     .p(px(space::CARD))
@@ -234,6 +247,55 @@ pub fn auto_capture_page() -> NavPage {
                     .on_press(|| nav::push(Route::ReceiptReview))
             })),
     )
+}
+
+fn payment_notice_group() -> impl IntoElement {
+    card()
+        .p(px(space::CARD))
+        .gap_2()
+        .child(text(|| copy("Payment notifications", "支付通知")).typo(Type::Headline))
+        .child(text(|| copy(
+            "Recognizes supported completed WeChat Pay and Alipay deduction notices, including automatic renewals. Android grants broad notification access; NaviWealth only processes supported payment notices, never reads history or saves original content.",
+            "识别微信支付与支付宝支持格式的已完成扣款通知，包括自动续费。系统通知使用权范围较广，NaviWealth 仅处理指定支付通知，不读取历史、不保存原文。",
+        )).typo(Type::Subhead).text_color(color::MUTED))
+        .child(bound_switch(
+            || payment_notices::status().enabled,
+            payment_notices::set_enabled,
+            || copy("Capture payment notifications", "开启支付通知记账").into(),
+        ))
+        .child(text(|| {
+            let state = payment_notices::status();
+            if !state.permission_granted {
+                copy("Grant notification access in Android settings.", "请在系统设置中授权通知使用权。")
+            } else if !state.enabled {
+                copy("Access granted; capture is off.", "系统已授权，采集已关闭。")
+            } else if !state.connected {
+                copy("Access granted; waiting for Android to connect.", "系统已授权，等待通知服务连接。")
+            } else {
+                copy("Listening for new payment notices only. Review the observed time and account before saving.", "只接收新支付通知；入账前请核对通知时间和付款账户。")
+            }
+        }).typo(Type::Caption).text_color(color::MUTED))
+        .child(when(|| payment_notices::status().enabled || payment_notices::status().permission_granted, || {
+            Btn::secondary().label(|| copy("Notification access settings", "系统通知使用权设置").into())
+                .on_press(payment_notices::open_settings)
+        }))
+        .child(when(|| payment_notices::status().active(), || {
+            text(|| {
+                let state = payment_notices::status();
+                let reason = match state.last_reason.as_str() {
+                    "captured" => copy("Captured", "已采集"),
+                    "unsupported" => copy("Unsupported notice", "不符合支付通知格式"),
+                    "already_spooled_or_unavailable" => copy("Already pending or unavailable", "已在队列中或暂无法采集"),
+                    _ => copy("No payment notice checked yet", "尚无支付通知检测记录"),
+                };
+                let source = match state.last_source.as_str() {
+                    "alipay" => copy("Alipay", "支付宝"),
+                    "wechat" => copy("WeChat", "微信"),
+                    _ => return reason.to_owned(),
+                };
+                format!("{}: {source} · {reason}", copy("Last check", "最近检测"))
+            }).typo(Type::Caption).text_color(color::MUTED)
+        }))
 }
 
 fn bank_sms_group() -> impl IntoElement {

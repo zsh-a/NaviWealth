@@ -193,7 +193,7 @@ impl Draft {
                 };
             }
         }
-        super::mark_possible_sms_batch_duplicates(&report.provider, &mut rows);
+        super::mark_possible_observation_batch_duplicates(&report.provider, &mut rows);
         rows
     }
     pub fn is_selected(&self, index: usize, row: &Candidate) -> bool {

@@ -597,6 +597,41 @@ fn bank_sms_receipt(reference: &str, amount: &str) -> String {
 }
 
 #[test]
+fn payment_notice_spool_reaches_review_with_observed_time_and_local_identity() -> Result<(), String>
+{
+    use navi_finance::{import::receipts, repository};
+    let source = tempfile::tempdir().unwrap();
+    let spool = source.path().join("naviwealth-auto-receipts");
+    std::fs::create_dir_all(&spool).unwrap();
+    let notice = spool.join("notice.txt");
+    let reference = "notice-0123456789abcdef0123456789abcdef";
+    std::fs::write(&notice, format!(
+        "支付宝\n交易类型：商户消费\n交易状态：支付成功\n通知时间：{} 12:34:56\n实付金额：¥18.50\n交易订单号：{reference}\n交易对方：示例订阅",
+        today()
+    )).unwrap();
+    let (dir, mut app) = share("", vec![]);
+    app.send_host_event("accessibility.receipts", json!({"files":[{"path":notice}]}))?;
+    app.wait_for("id:extension-action-review-receipts")?;
+    eventually_gone(&notice);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(receipts::count(&db).unwrap(), 1);
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.wait_for("text:/^Pending receipts · /")?;
+    let draft = navi_finance::import::store::active(&db).unwrap().unwrap();
+    let report = draft.report();
+    assert_eq!(report.provider.key(), "alipay");
+    assert_eq!(report.rows[0].amount, -1850);
+    assert_eq!(report.rows[0].reference.as_deref(), Some(reference));
+    assert!(report.rows[0].is_payment_notice());
+    assert_eq!(
+        report.rows[0].item.as_deref(),
+        Some("通知时间（实际付款时间待核对）")
+    );
+    Ok(())
+}
+
+#[test]
 fn bank_sms_manual_and_automatic_evidence_share_the_queue_and_require_confirmation()
 -> Result<(), String> {
     use navi_finance::{account::Account, import::receipts, repository};
@@ -717,5 +752,65 @@ fn sms_capture_permission_status_follows_host_and_requires_explicit_toggle() -> 
     app.press_ready("text:Capture bank purchase SMS")?;
     app.wait_for("text:Off")?;
     assert_eq!(*calls.lock().unwrap(), [true, true, false]);
+    Ok(())
+}
+
+#[test]
+fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let enabled = Arc::new(AtomicBool::new(false));
+    let granted = Arc::new(AtomicBool::new(false));
+    let opens = Arc::new(AtomicUsize::new(0));
+    let status = {
+        let enabled = enabled.clone();
+        let granted = granted.clone();
+        move || {
+            json!({"available":true,"enabled":enabled.load(Ordering::Relaxed),
+            "permission_granted":granted.load(Ordering::Relaxed),"connected":granted.load(Ordering::Relaxed)})
+        }
+    };
+    let config = mixed_config();
+    naviwealth_app::disable_live_market_data();
+    let read_status = status.clone();
+    config.host.handle("paymentNotices.status", move |call| {
+        call.resolve(read_status())
+    });
+    let setting = enabled.clone();
+    let update_status = status.clone();
+    config
+        .host
+        .handle("paymentNotices.setEnabled", move |call| {
+            setting.store(call.data()["enabled"].as_bool().unwrap(), Ordering::Relaxed);
+            call.resolve(update_status());
+        });
+    let settings_opens = opens.clone();
+    config
+        .host
+        .handle("paymentNotices.openSettings", move |call| {
+            settings_opens.fetch_add(1, Ordering::Relaxed);
+            call.resolve(json!({"opened":true}));
+        });
+    let mut app = Headless::start(config).unwrap();
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Auto-capture receipts, Off/")?;
+    app.wait_for("Payment notifications")?;
+    assert!(!enabled.load(Ordering::Relaxed));
+    assert_eq!(opens.load(Ordering::Relaxed), 0);
+    app.press_ready("text:Capture payment notifications")?;
+    app.wait_for("Payment notification access pending")?;
+    app.press_ready("text:Notification access settings")?;
+    app.wait_until("open system notification access", GONE, |_| {
+        opens.load(Ordering::Relaxed) == 1
+    })?;
+    granted.store(true, Ordering::Relaxed);
+    app.send_host_event("paymentNotices.statusChanged", status())?;
+    app.wait_for("Active · Payment notices")?;
+    granted.store(false, Ordering::Relaxed);
+    app.send_host_event("paymentNotices.statusChanged", status())?;
+    app.wait_for("Payment notification access pending")?;
+    app.press_ready("text:Capture payment notifications")?;
+    app.wait_for("text:Off")?;
+    assert!(!enabled.load(Ordering::Relaxed));
     Ok(())
 }

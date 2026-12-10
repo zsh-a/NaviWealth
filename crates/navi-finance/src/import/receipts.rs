@@ -332,6 +332,51 @@ mod tests {
     }
 
     #[test]
+    fn payment_notice_and_screen_receipt_are_possible_duplicates_not_collapsed() {
+        use crate::import::Status;
+        let db = db();
+        let mut screen = receipt(CanonicalSource::Alipay, "screen-001", -1850);
+        screen.rows[0].payment_method = Some("招商银行信用卡(1234)".into());
+        let mut notice = receipt(
+            CanonicalSource::Alipay,
+            "notice-0123456789abcdef0123456789abcdef",
+            -1850,
+        );
+        notice.rows[0].payment_method = None;
+        notice.rows[0].item = Some("通知时间（实际付款时间待核对）".into());
+        notice.rows[0].at = "2026-12-09T00:00:01".parse().unwrap();
+        assert!(notice.rows[0].is_payment_notice());
+        assert!(enqueue(&db, &screen).unwrap());
+        assert!(enqueue(&db, &notice).unwrap());
+        assert!(!enqueue(&db, &notice).unwrap());
+        assert!(enqueue(&db, &sms(3, -1850)).unwrap());
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        let account = Account::parse("负债:招商信用卡").unwrap();
+        draft
+            .rules
+            .remember_method(Provider::Alipay, "招商银行信用卡(1234)", account.clone());
+        draft
+            .rules
+            .remember_method(Provider::Alipay, "alipay", account);
+        let rows = draft.review();
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows.iter()
+                .all(|row| row.status == Status::PossibleDuplicate && !row.selected())
+        );
+        draft.selected.insert(0, true);
+        store::save(&db, &draft).unwrap();
+        store::confirm(&db, &draft).unwrap().unwrap();
+        let next = store::open_receipts(&db).unwrap().unwrap();
+        assert_eq!(next.rows[0].status, Status::PossibleDuplicate);
+        assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+        store::discard(&db).unwrap();
+        let bank = store::open_receipts(&db).unwrap().unwrap();
+        assert_eq!(bank.report.provider.key(), "bank-sms");
+        assert_eq!(bank.rows[0].status, Status::PossibleDuplicate);
+    }
+
+    #[test]
     fn pending_receipts_are_idempotent_and_review_is_a_frozen_snapshot() {
         let db = db();
         let first = receipt(CanonicalSource::Wechat, "one", -3850);

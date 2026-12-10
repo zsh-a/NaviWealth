@@ -127,6 +127,31 @@ test("normalized bank SMS receipts retain local evidence identity and reject amb
   ]) assert.throws(() => parse(bad));
 });
 
+test("payment notifications retain observed time and local evidence identity", async () => {
+  const { module } = await nativeHandler("statement-importers");
+  const reference = "notice-0123456789abcdef0123456789abcdef";
+  const text = [
+    "支付宝", "交易类型：商户消费", "交易状态：支付成功",
+    "通知时间：2026-12-10 09:00:00", "实付金额：¥18.50",
+    `交易订单号：${reference}`, "交易对方：示例订阅",
+  ].join("\n");
+  const parse = (text) => module.parseStatement({ name: "payment-receipt.txt", text });
+  const report = parse(text);
+  assert.equal(report.source, "alipay");
+  assert.equal(report.rows[0].amount_minor, "-1850");
+  assert.equal(report.rows[0].date, "2026-12-10T09:00:00");
+  assert.equal(report.rows[0].reference, reference);
+  assert.equal(report.rows[0].item, "通知时间（实际付款时间待核对）");
+  assert.equal(parse(text.replace("支付宝", "微信支付").replace("交易订单号", "交易单号")).source, "wechat");
+  for (const bad of [
+    text + "\n支付时间：2026-12-10 09:00:00",
+    text.replace("通知时间", "支付时间"),
+    text.replace(reference, "ordinary-reference"),
+    text.replace("¥18.50", "¥0"),
+    text.replace("支付成功", "待支付"),
+  ]) assert.throws(() => parse(bad));
+});
+
 test("bundled delimited reader preserves civil dates, signed minor units and unresolved rows", async () => {
   const { module } = await nativeHandler("statement-importers");
   const text = [

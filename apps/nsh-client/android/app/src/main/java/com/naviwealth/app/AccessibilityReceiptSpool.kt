@@ -18,7 +18,7 @@ internal class AccessibilityReceiptSpool(private val folder: File) {
         const val DIR = "naviwealth-auto-receipts"
         const val MAX_FILES = 200
         const val MAX_BYTES = 4096
-        // Accessibility and SMS can write concurrently in the same process.
+        // Accessibility, notification and SMS capture can write concurrently in the same process.
         private val lock = Any()
     }
 

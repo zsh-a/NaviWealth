@@ -105,6 +105,41 @@ class PaymentScreenExtractorTest {
     }
 
     @Test
+    fun extractsCombinedSuccessTextAndLabelledPaidTotals() {
+        val cases = listOf(
+            listOf("支付宝支付成功 0.04元", "示例商家", "完成"),
+            listOf("支付宝支付成功", "实付金额：0.04", "示例商家", "完成"),
+            listOf("交易成功", "付款金额", "¥", "0.04", "示例商家", "完成"),
+            listOf("支付成功", "实付款0.04元", "订单金额", "¥20.00", "优惠金额", "¥19.96", "完成"),
+            listOf("支付成功", "¥0.04", "示例商家", "账单详情", "完成"),
+        )
+        for (nodes in cases) {
+            val receipt = PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_ALIPAY, nodes, fixedNow)
+            assertNotNull(nodes.toString(), receipt)
+            assertEquals(nodes.toString(), 4L, receipt!!.amountMinor)
+        }
+    }
+
+    @Test
+    fun immediatePaymentDiagnosticsDistinguishMissingAndConflictingEvidence() {
+        val cases = listOf(
+            "no_success_marker" to listOf("支付宝", "示例商家", "¥12.34"),
+            "no_amount" to listOf("支付成功", "示例商家", "完成"),
+            "ambiguous_amount" to listOf("支付成功", "¥12.34", "¥20.00", "完成"),
+            "ambiguous_amount" to listOf("支付成功", "实付金额：12.34", "实付金额：20.00", "完成"),
+            "invalid_amount" to listOf("支付成功", "实付金额：0.00", "订单金额", "¥20.00", "完成"),
+            "no_amount" to listOf("支付成功", "优惠券", "¥20.00", "完成"),
+            "no_time" to listOf("账单详情", "支付成功", "¥20.00", "完成"),
+            "sensitive_screen" to listOf("支付成功", "¥20.00", "请输入支付密码"),
+            "no_success_marker" to listOf("交易成功", "¥20.00", "更多"),
+        )
+        for ((reason, nodes) in cases) {
+            assertEquals(nodes.toString(), PaymentScreenExtractor.Outcome.Skipped(reason),
+                PaymentScreenExtractor.extractOutcome(PaymentScreenExtractor.PACKAGE_ALIPAY, nodes, fixedNow))
+        }
+    }
+
+    @Test
     fun rejectsNonAllowlistedPackagesRefundsIncomeAndOrdinaryScreens() {
         val validNodes = listOf("支付成功", "星巴克", "¥38.50", "完成")
         assertNull(PaymentScreenExtractor.extract("com.example.other", validNodes, fixedNow))

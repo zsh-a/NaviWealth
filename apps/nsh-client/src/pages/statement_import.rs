@@ -989,14 +989,19 @@ fn review_row(
                 .map(|t| format!("{} {} · {}", tr::copy("Matches", "已有"), t.payee, t.at))
                 .unwrap_or_else(|| {
                     tr::copy(
-                        "Same account, amount and date in this batch",
-                        "本批次含同账户、同金额、同日期的凭证",
+                        "Same account and amount on nearby dates in this batch",
+                        "本批次含同账户、同金额、相近日期的凭证",
                     )
                     .into()
                 })
         } else {
             format!("{} · {}{mapping} · {category}", row_date(&c), c.method)
         };
+    let meta = if c.row.is_payment_notice() {
+        format!("{} · {meta}", tr::copy("Payment notice", "支付通知"))
+    } else {
+        meta
+    };
     let select_name = name.clone();
     let detail_name = name.clone();
     view()
@@ -1304,7 +1309,15 @@ fn edit_panel(
             };
             let mapping = mapped_account(&d, &provider, &c.method);
             let mut facts = vec![
-                (tr::copy("Date", "日期").into(), row_date(&c)),
+                (
+                    if c.row.is_payment_notice() {
+                        tr::copy("Notification time", "通知时间")
+                    } else {
+                        tr::copy("Date", "日期")
+                    }
+                    .into(),
+                    row_date(&c),
+                ),
                 (tr::copy("Amount", "金额").into(), row_amount(&c)),
                 (
                     tr::copy("Payment method", "付款方式").into(),
@@ -1325,7 +1338,12 @@ fn edit_panel(
                 && let Some(reference) = &c.row.reference
             {
                 facts.push((
-                    tr::copy("Transaction reference", "交易单号").into(),
+                    if c.row.is_payment_notice() {
+                        tr::copy("Local notice ID", "本地通知编号")
+                    } else {
+                        tr::copy("Transaction reference", "交易单号")
+                    }
+                    .into(),
                     reference.clone(),
                 ));
             }

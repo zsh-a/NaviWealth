@@ -35,7 +35,6 @@ class PaymentAccessibilityService : AccessibilityService() {
         const val EXTRA_OPEN_RECEIPTS = "com.naviwealth.app.OPEN_RECEIPTS"
         private const val CHANNEL_ID = "naviwealth_auto_receipts_v2"
         private const val CHANNEL_NAME = "自动记账采集"
-        private const val DEBOUNCE_MS = 350L
         private const val RECENT_TTL_MS = 5L * 60L * 1000L
         private const val EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -72,8 +71,7 @@ class PaymentAccessibilityService : AccessibilityService() {
     private val recentCaptured = LinkedHashMap<String, Long>()
     private var captureEnabled = false
     @Volatile private var captureGeneration = 0L
-    private var stateGeneration = 0L
-    private var pendingPackage: String? = null
+    private val scanSchedule = PaymentScanSchedule()
     private var pendingScan: Runnable? = null
     private var parsing = false
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -95,7 +93,7 @@ class PaymentAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-        val pkg = event.packageName?.toString()
+        val pkg = event.packageName?.toString() ?: return
         if (!PaymentScreenExtractor.isAllowlistedPackage(pkg)) return
         if (!captureEnabled) return
 
@@ -106,28 +104,19 @@ class PaymentAccessibilityService : AccessibilityService() {
             return
         }
 
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) stateGeneration++
-        // Debounce rapid layout passes on the same payment screen.
-        // While one snapshot is being parsed, retain only the latest pending
-        // window check, rather than accumulating work in the executor.
-        pendingPackage = pkg
-        pendingScan?.let { main.removeCallbacks(it) }
-        val task = Runnable {
-            pendingScan = null
-            dispatchPending()
-        }
-        pendingScan = task
-        main.postDelayed(task, DEBOUNCE_MS)
+        scanSchedule.offer(pkg, type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, SystemClock.uptimeMillis())
+        dispatchPending()
     }
 
     override fun onInterrupt() {
+        captureGeneration++
         clearPending()
     }
 
     private fun clearPending() {
         pendingScan?.let { main.removeCallbacks(it) }
         pendingScan = null
-        pendingPackage = null
+        scanSchedule.clear()
     }
 
     private fun applyCaptureConfig() {
@@ -168,12 +157,29 @@ class PaymentAccessibilityService : AccessibilityService() {
 
     private fun dispatchPending() {
         if (parsing || pendingScan != null || !captureEnabled) return
-        val pkg = pendingPackage ?: return
-        pendingPackage = null
-        inspectActiveWindow(pkg)
+        val dueAt = scanSchedule.dueAt ?: return
+        val now = SystemClock.uptimeMillis()
+        if (dueAt > now) {
+            val task = Runnable {
+                pendingScan = null
+                dispatchPending()
+            }
+            pendingScan = task
+            main.postAtTime(task, dueAt)
+            return
+        }
+        scanSchedule.take(now)?.let(::inspectActiveWindow)
     }
 
-    private fun inspectActiveWindow(expectedPackage: String) {
+    private fun finishScan(request: PaymentScanSchedule.Request, reason: String) {
+        if (reason in setOf("no_window", "too_few_nodes", "no_amount")) {
+            scanSchedule.retry(request, SystemClock.uptimeMillis())
+        }
+        dispatchPending()
+    }
+
+    private fun inspectActiveWindow(request: PaymentScanSchedule.Request) {
+        val expectedPackage = request.packageName
         if (!AccessibilityPrefs.isEnabled(this)) {
             recordDiagnostic(expectedPackage, 0, "disabled")
             return
@@ -181,10 +187,11 @@ class PaymentAccessibilityService : AccessibilityService() {
         val root = resolvePackageRoot(expectedPackage)
         if (root == null) {
             recordDiagnostic(expectedPackage, 0, "no_window")
+            finishScan(request, "no_window")
             return
         }
 
-        val window = RecentPaymentScreen.Window(expectedPackage, root.windowId, stateGeneration, captureGeneration)
+        val window = RecentPaymentScreen.Window(expectedPackage, root.windowId, request.generation, captureGeneration)
         val snapshot = PaymentWindowScan.collect(
             root,
             text = { it.text },
@@ -198,30 +205,41 @@ class PaymentAccessibilityService : AccessibilityService() {
                 }
             },
             release = ::releaseNode,
+            isSensitive = { it.isPassword || it.isEditable },
         )
         val texts = snapshot.texts
+        if (snapshot.sensitive) {
+            recordDiagnostic(expectedPackage, texts.size, "sensitive_screen")
+            dispatchPending()
+            return
+        }
         if (!snapshot.complete) {
             recordDiagnostic(expectedPackage, texts.size, "tree_limit")
+            dispatchPending()
             return
         }
         if (texts.size < 3) {
             recordDiagnostic(expectedPackage, texts.size, "too_few_nodes")
+            finishScan(request, "too_few_nodes")
             return
         }
 
         parsing = true
         worker.execute {
+            var reason: String? = null
             try {
                 if (canCapture(window)) {
-                    val reason = recentScreen.inspect(window, texts, SystemClock.elapsedRealtime()) {
+                    reason = recentScreen.inspect(window, texts, SystemClock.elapsedRealtime()) {
                         extractAndSpool(window, texts)
                     }
-                    if (reason != null && canCapture(window)) recordDiagnostic(expectedPackage, texts.size, reason)
+                    reason?.let { if (canCapture(window)) recordDiagnostic(expectedPackage, texts.size, it) }
                 }
             } finally {
                 main.post {
                     parsing = false
-                    dispatchPending()
+                    val result = reason
+                    if (result != null && canCapture(window)) finishScan(request, result)
+                    else dispatchPending()
                 }
             }
         }
@@ -267,7 +285,7 @@ class PaymentAccessibilityService : AccessibilityService() {
         }
         try {
             for (window in allWindows) {
-                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION || !window.isActive) continue
                 val root = try {
                     window.root
                 } catch (_: Exception) {

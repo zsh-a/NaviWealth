@@ -1,0 +1,79 @@
+package com.naviwealth.app
+
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+
+/** Narrow recognition of completed RMB payment notices, not conversational text. */
+internal object PaymentNotificationParser {
+    private val completed = setOf("支付成功", "付款成功", "扣款成功", "自动扣款成功", "免密支付成功", "免密扣款成功", "协议扣款成功", "代扣成功", "协议代扣成功", "自动续费成功", "续费成功", "扣费成功", "自动扣费成功")
+    private val blocked = listOf("验证码", "校验码", "密码", "验证身份", "待支付", "待扣款", "即将", "将于", "扣款失败", "支付失败", "付款失败", "续费失败", "退款", "收款", "转账", "充值", "提现", "优惠", "立减", "余额不足", "美元", "港币", "USD", "HKD")
+    private const val amount = "[0-9]{1,7}(?:\\.[0-9]{1,2})?"
+    private const val money = "(?:[¥￥]\\s*($amount)|(?:人民币\\s*)?($amount)\\s*元)"
+    private val amountField = Regex("^(?:实付金额|支付金额|付款金额|扣款金额|扣费金额|续费金额)\\s*[:：]\\s*$money$")
+    private val bareMoney = Regex("^$money$")
+    private val successMoney = Regex("^(?:${completed.joinToString("|")})[：:，, ]*$money[。.]?$")
+    private val paidSentence = Regex("^(?:您|你)?已(?:成功|自动)?(?:支付|付款|扣款|扣费)\\s*$money[。.]?$")
+    private val merchantSentence = Regex("^(?:您|你)?已(?:成功)?向(.{1,80}?)(?:支付|付款)\\s*$money[。.]?$")
+    private val merchantField = Regex("^(?:商户名称|商户|交易对方|付款商户|扣款商户|扣款项目|商品名称)\\s*[:：]\\s*(.{1,80})$")
+    private val dateFormat = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss", Locale.ROOT)
+
+    data class Evidence(val source: String, val reference: String, val text: String)
+
+    fun extract(packageName: String, title: String, body: String, deliveryKey: String, postedAt: Instant): Evidence? {
+        val (source, heading, referenceField) = when (packageName) {
+            PaymentScreenExtractor.PACKAGE_ALIPAY -> Triple("alipay", "支付宝", "交易订单号")
+            PaymentScreenExtractor.PACKAGE_WECHAT -> Triple("wechat", "微信支付", "交易单号")
+            else -> return null
+        }
+        if (title.length !in 1..80 || body.length !in 1..512 || deliveryKey.length !in 1..1024) return null
+        if (title.any { it.isISOControl() } || body.any { it.isISOControl() && it != '\n' && it != '\r' }) return null
+        if (blocked.any { title.contains(it, ignoreCase = true) || body.contains(it, ignoreCase = true) }) return null
+        val headingText = title.trim().removeSuffix("通知").removePrefix("$heading：")
+        val completedTitle = headingText in completed
+        if (!completedTitle && headingText != heading) return null
+
+        var complete = completedTitle
+        var merchant: String? = null
+        val amounts = mutableListOf<BigDecimal>()
+        for (line in body.lineSequence().map(String::trim).filter(String::isNotEmpty)) {
+            if (line.removeSuffix("通知") in completed) {
+                complete = true
+                continue
+            }
+            val success = successMoney.matchEntire(line) ?: paidSentence.matchEntire(line)
+            val merchantPayment = merchantSentence.matchEntire(line)
+            val field = amountField.matchEntire(line) ?: bareMoney.matchEntire(line)
+            if (success != null || field != null || merchantPayment != null) {
+                val match = success ?: merchantPayment ?: field ?: return null
+                if (success != null || merchantPayment != null) complete = true
+                if (merchantPayment != null) {
+                    if (merchant != null) return null
+                    merchant = merchantPayment.groupValues[1].trim().takeIf(String::isNotEmpty) ?: return null
+                }
+                val value = match.groupValues.drop(if (merchantPayment != null) 2 else 1).firstOrNull(String::isNotEmpty)?.toBigDecimalOrNull() ?: return null
+                if (value <= BigDecimal.ZERO || value > BigDecimal("1000000")) return null
+                amounts.add(value.setScale(2))
+                continue
+            }
+            val payee = merchantField.matchEntire(line)?.groupValues?.get(1)?.trim() ?: return null
+            if (payee.isEmpty() || merchant != null) return null
+            merchant = payee
+        }
+        val total = amounts.distinct().singleOrNull() ?: return null
+        if (!complete) return null
+        val reference = "notice-" + UUID.nameUUIDFromBytes(
+            "$packageName\n$deliveryKey\n${postedAt.toEpochMilli()}".toByteArray(Charsets.UTF_8),
+        ).toString().replace("-", "")
+        val lines = mutableListOf(
+            heading, "交易类型：商户消费", "交易状态：支付成功",
+            "通知时间：${postedAt.atZone(ZoneId.systemDefault()).format(dateFormat)}",
+            "实付金额：¥${total.toPlainString()}", "$referenceField：$reference",
+        )
+        merchant?.let { lines.add("交易对方：$it") }
+        return Evidence(source, reference, lines.joinToString("\n"))
+    }
+}

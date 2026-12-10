@@ -8,7 +8,7 @@ internal object PaymentWindowScan {
     private const val MAX_TREE_DEPTH = 64
     private const val MAX_TEXTS = 320
 
-    data class Result(val texts: List<String>, val complete: Boolean)
+    data class Result(val texts: List<String>, val complete: Boolean, val sensitive: Boolean)
 
     fun <Node> collect(
         root: Node,
@@ -17,13 +17,20 @@ internal object PaymentWindowScan {
         childCount: (Node) -> Int,
         childAt: (Node, Int) -> Node?,
         release: (Node) -> Unit,
+        isSensitive: (Node) -> Boolean = { false },
     ): Result {
         val texts = ArrayList<String>(64)
         var visited = 1
         var complete = true
+        var sensitive = false
 
         fun visit(node: Node, depth: Int) {
             try {
+                if (isSensitive(node)) {
+                    sensitive = true
+                    complete = false
+                    return
+                }
                 val label = text(node)?.toString()?.trim()
                 if (!label.isNullOrEmpty()) texts.add(label)
                 val desc = description(node)?.toString()?.trim()
@@ -50,7 +57,7 @@ internal object PaymentWindowScan {
         }
 
         visit(root, 0)
-        return Result(texts, complete)
+        return Result(texts, complete, sensitive)
     }
 }
 
