@@ -2859,7 +2859,7 @@ dependencies = [
 
 [[package]]
 name = "naviwealth-app"
-version = "0.31.41"
+version = "0.31.42"
 dependencies = [
  "argon2",
  "base64 0.23.1",
