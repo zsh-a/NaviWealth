@@ -504,6 +504,12 @@ async fn generated_summary_is_reused_after_restart_without_losing_original_histo
     .await
     .unwrap();
     assert_eq!(provider.state().call_count.load(Ordering::SeqCst), 2);
+    assert_eq!(result.requests, 2);
+    let reply_usage: Usage =
+        serde_json::from_value(result.history.last().unwrap()["usage"].clone()).unwrap();
+    assert!(result.usage.input > reply_usage.input);
+    assert!(result.usage.output > reply_usage.output);
+    assert!(result.usage.total_tokens > reply_usage.total_tokens);
     assert_eq!(&result.history[..original.len()], &original);
     assert_eq!(result.history.len(), original.len() + 2);
     let summary = result.context_summary.clone().unwrap();
@@ -554,6 +560,7 @@ async fn generated_summary_is_reused_after_restart_without_losing_original_histo
     .await
     .unwrap();
     assert_eq!(provider.state().call_count.load(Ordering::SeqCst), 1);
+    assert_eq!(resumed.requests, 1);
     assert_eq!(resumed.context_summary, Some(summary));
     assert_eq!(resumed.history.len(), original.len() + 4);
 }

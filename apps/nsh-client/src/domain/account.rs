@@ -4,51 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The API a model account speaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Provider {
-    /// Anthropic's Messages API.
-    #[default]
-    Anthropic,
-    /// The OpenAI Chat Completions API, as many providers and local
-    /// servers offer it.
-    OpenAiCompatible,
-    /// The OpenAI Responses API.
-    OpenAiResponses,
-}
-
-impl Provider {
-    /// Providers, in the order the settings show them.
-    pub const ALL: [Provider; 3] = [
-        Provider::Anthropic,
-        Provider::OpenAiCompatible,
-        Provider::OpenAiResponses,
-    ];
-
-    /// The base URL a new account starts with.
-    pub fn default_base_url(self) -> &'static str {
-        match self {
-            Provider::Anthropic => "https://api.anthropic.com/v1",
-            Provider::OpenAiCompatible | Provider::OpenAiResponses => "https://api.openai.com/v1",
-        }
-    }
-
-    /// The model a new account starts with; OpenAI-compatible servers name
-    /// their own, so the user types it.
-    pub fn default_model(self) -> &'static str {
-        match self {
-            Provider::Anthropic => "claude-opus-5-5",
-            Provider::OpenAiCompatible | Provider::OpenAiResponses => "",
-        }
-    }
-
-    /// Whether requests need an API key (local OpenAI-compatible servers
-    /// often take none).
-    pub fn requires_key(self) -> bool {
-        self == Provider::Anthropic
-    }
-}
+pub use navi_assistant::Provider;
 
 /// A configured account. The key is kept apart from the rest (it is never
 /// serialized with it).
@@ -84,6 +40,23 @@ pub enum AccountError {
 }
 
 impl ModelAccount {
+    /// A single owner profile feeds both conversational and one-shot calls.
+    pub fn assistant_config(
+        &self,
+        system_prompt: String,
+        limits: navi_assistant::Limits,
+        context_summary: Option<navi_assistant::ContextSummary>,
+    ) -> navi_assistant::Config {
+        navi_assistant::Config {
+            provider: self.provider,
+            base_url: self.normalized_base_url(),
+            api_key: self.api_key.clone(),
+            model: self.model.trim().to_owned(),
+            system_prompt,
+            limits,
+            context_summary,
+        }
+    }
     /// A new account of `provider` with its defaults and no key.
     pub fn new(provider: Provider) -> Self {
         Self {

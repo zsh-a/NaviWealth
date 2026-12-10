@@ -1,4 +1,4 @@
-NaviWealth embeds rpi-agent and rpi-ai from pi-rust v0.29.0
+NaviWealth embeds rpi-runtime, rpi-agent and rpi-ai from pi-rust v0.29.0
 https://github.com/bigfish1913/pi-rust
 Revision: 6d697126b4149fd1fd69d4c741c6103b37ddc615
 

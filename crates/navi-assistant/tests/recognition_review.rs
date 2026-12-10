@@ -190,6 +190,8 @@ async fn text_and_structured_result_reach_all_three_provider_wires() {
             "{provider:?}"
         );
         assert_eq!(result.model, expected_model(provider), "{provider:?}");
+        assert_eq!(result.usage.input, 12, "{provider:?}");
+        assert_eq!(result.usage.output, 5, "{provider:?}");
         let wire = wire.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(wire.to_string().contains("Estimate"));
         assert!(wire.to_string().contains("Review trusted period facts."));

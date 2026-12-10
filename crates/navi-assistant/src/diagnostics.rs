@@ -22,17 +22,27 @@ pub(crate) const CODES: &[&str] = &[
     "assistant_cancelled",
 ];
 
-pub(crate) fn index(code: &str) -> usize {
-    CODES.iter().position(|known| *known == code).unwrap_or(0) + 10
-}
-pub(crate) fn from_index(index: usize) -> Option<&'static str> {
-    index
-        .checked_sub(10)
-        .and_then(|index| CODES.get(index).copied())
-}
 pub(crate) fn sanitize(code: Option<&str>) -> &'static str {
     code.and_then(|code| CODES.iter().find(|known| **known == code).copied())
         .unwrap_or("assistant_provider")
+}
+
+fn parse_http_error(raw: &str) -> Option<(u16, &str)> {
+    raw.strip_prefix("http error ")
+        .and_then(|rest| rest.split_once(':'))
+        .and_then(|(status, body)| status.parse::<u16>().ok().map(|status| (status, body)))
+        .filter(|(status, _)| (300..600).contains(status))
+}
+
+pub(crate) fn http_status(message: &AssistantMessage) -> Option<u16> {
+    parse_http_error(
+        message
+            .error_message
+            .as_deref()?
+            .to_ascii_lowercase()
+            .as_str(),
+    )
+    .map(|(status, _)| status)
 }
 
 pub(crate) fn classify(message: &AssistantMessage) -> &'static str {
@@ -50,11 +60,7 @@ pub(crate) fn classify(message: &AssistantMessage) -> &'static str {
     if CODES.contains(&raw.as_str()) {
         return sanitize(Some(&raw));
     }
-    let http = raw
-        .strip_prefix("http error ")
-        .and_then(|rest| rest.split_once(':'))
-        .and_then(|(status, body)| status.parse::<u16>().ok().map(|status| (status, body)))
-        .filter(|(status, _)| (300..600).contains(status));
+    let http = parse_http_error(&raw);
     if let Some((status, _)) = http {
         match status {
             401 => return "assistant_authentication",
@@ -122,7 +128,11 @@ pub(crate) fn classify(message: &AssistantMessage) -> &'static str {
     if raw.starts_with("auth error:") {
         return "assistant_authentication";
     }
-    if message.raw_stop_reason.as_deref() == Some("refusal") {
+    if matches!(
+        message.raw_stop_reason.as_deref(),
+        Some("refusal" | "content_filter")
+    ) || raw.contains("content_filter")
+    {
         return "assistant_refusal";
     }
     if raw.contains("timed out") || raw.contains("timeout") {
@@ -211,7 +221,6 @@ mod tests {
                 0,
             );
             assert_eq!(classify(&message), expected, "{raw}");
-            assert_eq!(from_index(index(expected)), Some(expected));
             assert_eq!(sanitize(Some(expected)), expected);
         }
         assert_eq!(sanitize(Some("secret-key")), "assistant_provider");

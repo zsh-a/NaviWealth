@@ -70,7 +70,8 @@ apps/nsh-client/
   Flutter features (KnowledgeOS, ExecutionOS, seven named agents, legacy Memory
   Runtime, FIRE, options, rebalance, Runway, broker statement import).
 - AI is device-only against user-owned LLM profiles (`docs/architecture/personal-agent.md`).
-  Provider protocols live in pinned pi-rust (`rpi-ai` / `rpi-agent`) through
+  Model resolution and provider protocols live in pinned pi-rust
+  (`rpi-runtime` / `rpi-ai` / `rpi-agent`) through
   `navi-assistant`; Review readings and connection tests use a single bounded
   text call, while Personal Agent uses the bounded multi-step loop. Runs are
   bounded and cancellable; restart/restore never replays tools. Record proposals

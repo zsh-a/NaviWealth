@@ -14,11 +14,15 @@ This document is the single architectural SSOT for NaviWealth's Personal Agent a
 
 ## Pinned Runtime & Layer Ownership
 
-NaviWealth embeds `rpi-agent` and `rpi-ai` from [pi-rust v0.29.0](https://github.com/bigfish1913/pi-rust/tree/v0.29.0) (pinned commit `6d697126b4149fd1fd69d4c741c6103b37ddc615`) inside `crates/navi-assistant/`. It deliberately excludes `rpi-harness`, pi-rust's CLI/TUI, native `cdylib` plugins, shell/file tools and any remote server or background scheduler.
+NaviWealth embeds `rpi-runtime`, `rpi-agent` and `rpi-ai` from [pi-rust v0.29.0](https://github.com/bigfish1913/pi-rust/tree/v0.29.0) (pinned commit `6d697126b4149fd1fd69d4c741c6103b37ddc615`) inside `crates/navi-assistant/`. `RuntimeConfig::resolve` selects the explicitly configured model and binds its credentials using an in-memory owner declaration and empty environment source. The app registers its no-redirect HTTP transport; no ambient proxy or credentials are inherited, and a mismatched resolved destination is rejected. The same model-account adapter configures conversation, Review, extension model tasks and connection tests.
+
+`rpi-agent::run_agent_loop` owns the native tool/message lifecycle. The host installs `AgentLoopConfig` hooks for bounded context conversion, deadline checks before tools, stopping at the request budget and native usage aggregation. A direct `AgentEmitter` checkpoints ordered message-end events without a second stateful Agent or broadcast queue. All model calls, including compaction summaries, use one bounded provider-request driver for terminal events, cancellation, timeout, error classification and response limits. The runtime exposes native `Usage`; costs remain unconfigured for arbitrary owner models.
+
+The pinned `rpi-harness` always pulls `rpi-tools` (including shell/file and broad image dependencies). Its `durable-sqlite` option uses `rusqlite 0.31`/`libsqlite3-sys 0.28`, which Cargo rejects alongside NaviWealth's `rusqlite 0.43`/`libsqlite3-sys 0.40` due to the shared native `sqlite3` link name. The non-SQLite harness can resolve but adds a second session contract and coding-oriented compaction. Keep the existing source-bound context summary and transactional SQLite conversation store until upstream can provide a lightweight compatible boundary that replaces both rather than layering another store. Pi's CLI/TUI, native plugins, shell/file tools, remote server and background scheduler are out of scope.
 
 | Layer | Code Authority |
 |---|---|
-| Provider adaptation, Agent loop & bounded single-turn calls | `crates/navi-assistant/` |
+| Model resolution, native Agent loop & shared bounded provider request | `crates/navi-assistant/src/provider.rs`, `runner.rs`, `request.rs` |
 | Source-bound context compaction & projection | `crates/navi-assistant/src/compaction.rs` |
 | Reactive orchestration, consent, cancellation & proposals | `apps/nsh-client/src/data/assistant.rs` |
 | Read-only local tools & memory/record proposals | `apps/nsh-client/src/data/assistant_tools.rs` |
@@ -48,7 +52,7 @@ One Personal Agent entry beside the dock handles general questions, record captu
 2. **Authoritative inline drafts:** A structured record proposal (`propose_record`, bounded to 10 cards / 80,000 bytes) creates or revises a `capture_drafts` row and links it via `Message.capture_id` in one transaction. Model-supplied approval or account evidence is rejected; account matches stay host-marked inferred. `revise_record` binds to the exact draft snapshot offered to that run and rejects stale concurrent edits. Retrying a relative correction returns the idempotent existing outcome rather than applying edits twice.
 3. **Explicit questions:** `ask_user` stages 1–3 questions (stable IDs, optional reason, required flag, up to 4 options, nothing preselected) as durable UI proposals distinct from provider-native tool-call IDs. Staged choices persist across navigation and restart; stale question/option IDs are rejected.
 4. **Atomic confirmation, receipts & Undo:** Confirming writes all domain records, consumes the draft and records a durable `RecordAction` receipt (`saved` / `discarded` / `undone`, with reviewed snapshot) in one SQLite transaction. Any failure rolls back everything. Guarded Undo checks for intervening edits and remains process-local (never resurrected from restored history). Saved receipts cannot be silently mutated by the model.
-5. **Bounded execution & recovery:** Runs cap at **8 model requests** and **150 seconds**, with direct stream cancellation and coalesced UI streaming (including bounded in-memory Run details: 32 steps, 2 KiB per thinking block, excluding raw tool args/signatures/error bodies). Process startup and backup restore mark `Running` attempts `Interrupted` and never auto-replay requests or tools. Deleting a thread removes only unshared pending drafts, leaving confirmed records and approved memories intact.
+5. **Bounded execution & recovery:** Runs cap at **8 model requests**, **150 seconds** and **8,192 output tokens per ordinary request**, with direct stream cancellation and coalesced UI streaming (including bounded in-memory Run details: 32 steps, 2 KiB per thinking block, excluding raw tool args/signatures/error bodies). Native provider usage includes summary calls in the run result. Process startup and backup restore mark `Running` attempts `Interrupted` and never auto-replay requests or tools. Deleting a thread removes only unshared pending drafts, leaving confirmed records and approved memories intact.
 
 ## Image Evidence
 
@@ -69,7 +73,7 @@ Only host-registered tools are exposed to a run—no arbitrary SQL, filesystem o
 
 ## Review Reading & Single-Turn Calls
 
-Review readings (`data::vision::read_review`) and model connection tests use `navi-assistant`'s text-only single-turn API (`recognition::complete`: 1 request, no retries, no tools/images/history, 32 MB input / 100 KB decoded output bounds).
+Review readings (`data::vision::read_review`) and model connection tests use `navi-assistant`'s text-only single-turn API (`recognition::complete`: 1 request, no retries, no tool execution/images/history, 32 MB input / 100 KB decoded output bounds). Structured `emit_result` is an output envelope, not an executed tool. The terminal result includes the native model identity and provider-reported usage.
 
 - Review readings send only app-computed period summary facts (`pages/review_facts.rs`, never raw records, notes or photos) after explicit destination consent.
 - `domain::review_reading` rejects any reply containing digits or uncited fact IDs (`READING-NUMBER`, `READING-FACT`, `READING-SHAPE`); every displayed figure is filled in by the host.

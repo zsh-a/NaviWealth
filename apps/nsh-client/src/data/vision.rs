@@ -7,32 +7,21 @@ use std::{sync::OnceLock, time::Duration};
 use navi_assistant::recognition::{self as runtime, LlmError, LlmRequest};
 use serde_json::json;
 
-use crate::domain::{
-    ProviderError, ResponseFailure, VisionFailure,
-    account::{ModelAccount, Provider},
-};
+use crate::domain::{ProviderError, ResponseFailure, VisionFailure, account::ModelAccount};
 
 pub const RECOGNIZE_TIMEOUT: Duration = Duration::from_secs(150);
 pub const PING_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn configuration(account: &ModelAccount, timeout: Duration) -> navi_assistant::Config {
-    navi_assistant::Config {
-        provider: match account.provider {
-            Provider::Anthropic => navi_assistant::Provider::Anthropic,
-            Provider::OpenAiCompatible => navi_assistant::Provider::OpenAiCompatible,
-            Provider::OpenAiResponses => navi_assistant::Provider::OpenAiResponses,
-        },
-        base_url: account.normalized_base_url(),
-        api_key: account.api_key.clone(),
-        model: account.model.trim().to_owned(),
-        system_prompt: String::new(),
-        limits: navi_assistant::Limits {
+    account.assistant_config(
+        String::new(),
+        navi_assistant::Limits {
             timeout,
             output_tokens: 8000,
             ..Default::default()
         },
-        context_summary: None,
-    }
+        None,
+    )
 }
 
 /// One bounded Review call; the terminal result is schema-checked by the

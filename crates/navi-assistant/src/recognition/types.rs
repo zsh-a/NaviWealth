@@ -18,6 +18,8 @@ pub struct LlmResponse {
     pub model: String,
     /// Terminal text or the validated structured result encoded as JSON.
     pub content: String,
+    /// Native provider-reported token usage (including cache and reasoning).
+    pub usage: crate::Usage,
 }
 
 #[derive(Debug, Clone)]

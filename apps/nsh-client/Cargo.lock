@@ -2164,6 +2164,8 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.1",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -2786,6 +2788,7 @@ dependencies = [
  "reqwest",
  "rpi-agent",
  "rpi-ai",
+ "rpi-runtime",
  "serde",
  "serde_json",
  "sha2",
@@ -4465,6 +4468,21 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rpi-runtime"
+version = "0.29.0"
+source = "git+https://github.com/bigfish1913/pi-rust?rev=6d697126b4149fd1fd69d4c741c6103b37ddc615#6d697126b4149fd1fd69d4c741c6103b37ddc615"
+dependencies = [
+ "async-trait",
+ "indexmap 2.14.2",
+ "reqwest",
+ "rpi-ai",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
 ]
 
 [[package]]

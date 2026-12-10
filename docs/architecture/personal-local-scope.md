@@ -23,7 +23,7 @@ NaviWealth is built primarily for one owner on one Android phone:
    | `crates/navi-storage` | Neutral SQLite opening, versioned migrations, snapshots and atomic table replacement |
    | `crates/navi-finance` | Accounts, double-entry journal, categories, budget, securities catalog, trades, quotes, FX, derived positions and net worth |
    | `crates/navi-health` | Meal/favorite models and repositories, nutrition, weight/review calculations, measurement evidence and source-tagged wearable observation models |
-   | `crates/navi-assistant` | Embedded pinned pi-rust (`rpi-agent` / `rpi-ai`) loop, provider adaptation, bounded execution, compaction and single-turn calls |
+   | `crates/navi-assistant` | Embedded pinned pi-rust (`rpi-runtime` / `rpi-agent` / `rpi-ai`) model resolution, native loop, bounded provider requests, compaction and single-turn calls |
    | `crates/navi-extensions` | Extension manifests, signed NSH package verification, typed capability contracts and schema validation |
    | `crates/navi-ocr` | Bounded local PP-OCRv6 Tiny inference and receipt candidate validation for owner-shared images |
    | `apps/nsh-client` | Native NSH shell, four semantic tabs, Personal Agent, Settings, reactive data/query runtime, device adapters (clock, photos, network, generic BLE), encrypted backup orchestration and cross-domain confirmation transactions |

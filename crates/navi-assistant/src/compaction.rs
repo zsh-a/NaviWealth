@@ -5,13 +5,16 @@ use std::{sync::Arc, time::Duration};
 use rpi_agent::{AgentMessage, hooks::default_convert_to_llm};
 use rpi_ai::{
     Model, Provider, SimpleStreamOptions,
-    types::{AssistantMessageEvent, Content, Context, Message, StopReason, Tool, UserMessage},
+    types::{Content, Context, Message, StopReason, Tool, Usage, UserMessage},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{CancellationToken, Event, EventHandler, Limits, history};
+use crate::{
+    CancellationToken, Event, EventHandler, Limits, history,
+    request::{self, RequestError, ResponseLimits},
+};
 
 const MAX_TEXT_BYTES: usize = 12_000;
 const MAX_INPUT_BYTES: usize = 64_000;
@@ -172,7 +175,7 @@ pub(crate) async fn prepare(
     mut summary: Option<ContextSummary>,
     events: &EventHandler,
     cancel: &CancellationToken,
-) -> Result<(Option<ContextSummary>, usize), String> {
+) -> Result<(Option<ContextSummary>, usize, Usage), String> {
     let native = history::encode(messages);
     if let Some(summary) = &summary {
         validate_context_summary(summary, &native)?;
@@ -194,6 +197,7 @@ pub(crate) async fn prepare(
         .unwrap_or(0);
     let input_limit = MAX_INPUT_BYTES.min(limits.context_chars);
     let mut calls = 0;
+    let mut usage = Usage::zero();
     while calls < 2.min(limits.max_turns.saturating_sub(1))
         && projected_size(&context, summary.as_ref())? > limits.context_chars
     {
@@ -224,7 +228,7 @@ pub(crate) async fn prepare(
         }
         events(Event::SummaryStarted);
         calls += 1;
-        let result = summarize(model, provider.clone(), context, limits, cancel).await;
+        let result = summarize(model, provider.clone(), context, limits, cancel, &mut usage).await;
         let text = match result {
             Ok(text) => text,
             Err(_) if cancel.is_cancelled() => return Err("assistant_cancelled".into()),
@@ -244,7 +248,7 @@ pub(crate) async fn prepare(
         });
         summary = Some(next);
     }
-    Ok((summary, calls))
+    Ok((summary, calls, usage))
 }
 
 async fn summarize(
@@ -253,60 +257,47 @@ async fn summarize(
     context: Context,
     limits: &Limits,
     cancel: &CancellationToken,
+    usage: &mut Usage,
 ) -> Result<String, String> {
-    struct CancelRequest(CancellationToken);
-    impl Drop for CancelRequest {
-        fn drop(&mut self) {
-            self.0.cancel();
-        }
-    }
-    let request_cancel = CancelRequest(cancel.child_token());
     let options = SimpleStreamOptions {
-        signal: request_cancel.0.clone(),
+        signal: cancel.clone(),
         timeout: Some(limits.timeout.min(Duration::from_secs(40))),
         stream_idle_timeout: Some(Duration::from_secs(20)),
         max_retries: Some(0),
         max_tokens: Some(limits.output_tokens.clamp(256, 2048)),
         ..Default::default()
     };
-    let operation = async {
-        let mut stream = provider.stream_simple(model, &context, &options).await;
-        let mut bytes = 0;
-        while let Some(event) = stream.next().await {
-            match event {
-                AssistantMessageEvent::TextDelta { delta, .. } => {
-                    bytes += delta.len();
-                    if bytes > MAX_TEXT_BYTES {
-                        return Err(INVALID.into());
-                    }
-                }
-                AssistantMessageEvent::Done { message, .. } => {
-                    if message.stop_reason != StopReason::Stop
-                        || message
-                            .content
-                            .iter()
-                            .any(|item| matches!(item, Content::ToolCall(_)))
-                    {
-                        return Err(INVALID.into());
-                    }
-                    let text = Content::text_only(&message.content, "\n");
-                    valid_text(&text)?;
-                    return Ok(text);
-                }
-                AssistantMessageEvent::ToolCallStart { .. }
-                | AssistantMessageEvent::ToolCallDelta { .. }
-                | AssistantMessageEvent::ToolCallEnd { .. }
-                | AssistantMessageEvent::Error { .. } => return Err(INVALID.into()),
-                _ => {}
-            }
-        }
-        Err(INVALID.into())
-    };
-    tokio::select! {
-        biased;
-        _ = cancel.cancelled() => Err("assistant_cancelled".into()),
-        result = tokio::time::timeout(Duration::from_secs(40), operation) => result.map_err(|_| "assistant_summary_timeout".to_owned())?,
+    let result = request::execute(
+        provider.as_ref(),
+        model,
+        &context,
+        options,
+        ResponseLimits {
+            text_bytes: Some(MAX_TEXT_BYTES),
+            message_bytes: None,
+            allow_tools: false,
+        },
+        None,
+    )
+    .await;
+    if let Err(RequestError::Provider(_, error)) = &result {
+        usage.add(&error.usage);
     }
+    let (_, message) = result.map_err(|error| {
+        match error {
+            RequestError::Cancelled => "assistant_cancelled",
+            RequestError::Timeout => "assistant_summary_timeout",
+            _ => INVALID,
+        }
+        .to_owned()
+    })?;
+    usage.add(&message.usage);
+    if message.stop_reason != StopReason::Stop {
+        return Err(INVALID.into());
+    }
+    let text = Content::text_only(&message.content, "\n");
+    valid_text(&text)?;
+    Ok(text)
 }
 
 #[cfg(test)]

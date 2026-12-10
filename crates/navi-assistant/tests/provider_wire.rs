@@ -123,6 +123,9 @@ async fn all_protocols_use_owner_endpoint_and_stream_a_reply() {
         .await
         .unwrap();
         assert_eq!(result.text, "Hello", "{provider:?}");
+        assert_eq!(result.requests, 1, "{provider:?}");
+        assert_eq!(result.usage.input, 1, "{provider:?}");
+        assert_eq!(result.usage.output, 1, "{provider:?}");
         let request = request.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(
             request.starts_with(&format!("POST /gateway/v1/{suffix} HTTP/1.1")),

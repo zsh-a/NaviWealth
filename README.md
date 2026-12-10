@@ -45,7 +45,7 @@ apps/nsh-client/            NSH 原生宿主：四主 Tab 框架、Personal Agen
 crates/navi-finance/        复式账本、持仓、估值归因与证券目录业务真相
 crates/navi-health/         餐食/收藏、营养、体重与回顾计算、体成分估算与按来源保存的穿戴观测模型
 crates/navi-storage/        中性 SQLite 连接、版本迁移、快照与原子表替换
-crates/navi-assistant/      嵌入固定版本 pi-rust 的模型适配、Agent 循环、上下文摘要与单轮调用
+crates/navi-assistant/      固定版本 pi-rust 模型解析、原生 Agent 循环、统一模型请求与上下文摘要
 crates/navi-extensions/     扩展清单、签名 .nshpkg 校验与类型化业务能力契约
 crates/navi-ocr/            RustO! 本地收据识别与候选文本校验
 extensions/                 11 个第一方 TypeScript/TSX 扩展源码（6 核心 + 5 商店）与共享 naviwealth-sdk

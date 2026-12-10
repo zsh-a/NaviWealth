@@ -1,7 +1,7 @@
 # Navi Assistant
 
 Host-independent, bounded agent execution for NaviWealth. The crate embeds
-`rpi-agent` and `rpi-ai` from pi-rust v0.29.0, pinned to commit
+`rpi-runtime`, `rpi-agent` and `rpi-ai` from pi-rust v0.29.0, pinned to commit
 `6d697126b4149fd1fd69d4c741c6103b37ddc615`. It installs no coding tools, plugins,
 CLI, server or SQLite backend.
 
@@ -11,6 +11,13 @@ only the operations the application registers. The application owns consent,
 draft confirmation, business transactions and persistence. Tool failures use
 safe machine-readable codes; raw upstream diagnostics are not exposed.
 
+Model resolution and credential binding use `rpi-runtime` with one explicit
+owner declaration and an empty environment source. The host supplies a
+no-redirect HTTP transport. Agent runs use Pi's native `run_agent_loop`, direct
+ordered `AgentEmitter` checkpoints and `AgentLoopConfig` hooks for context,
+request limits and usage. Agent, one-shot and summary requests all share one
+bounded provider stream driver.
+
 `Event::Checkpoint` contains the complete transcript, retaining native message,
 tool-call and reasoning identities. Persist it on the host. Restoring history
 does not execute anything; a new submitted turn is required. Interrupted calls
@@ -18,14 +25,16 @@ receive error results indicating an unknown outcome, rather than being replayed.
 The host must still make proposed mutations idempotent and confirm them before
 writing business data; persisted conversation is not an exactly-once transaction.
 
-Defaults are eight provider requests, 150 seconds total, 4096 output tokens and
+Defaults are eight provider requests, 150 seconds total, 8192 output tokens and
 a 120,000-byte serialized context window. When a submitted turn would exceed
 that window, the same configured model may summarize earlier complete turns.
 At most two summary requests, each with a bounded input, share the run's request
 budget, deadline and cancellation; no tools are supplied to these requests.
 Recent turns and their tool-call/result groups remain intact. A failed or
 impossible summary falls back to complete-turn trimming with `ContextTrimmed`;
-the original history remains available to the host in either case.
+the original history remains available to the host in either case. `RunResult`
+includes the request count and native provider-reported `Usage`, including
+reported summary usage; arbitrary owner model prices are not assumed.
 
 Pass a saved `ContextSummary` in `Config.context_summary` to reuse it. Its
 message boundary and SHA-256 digest bind it to a complete native history prefix.
@@ -52,7 +61,8 @@ with a text-only `LlmRequest`: one user prompt, optional system instructions,
 output limit and optional result schema. It uses the same configured provider
 but cannot execute tools, replay history or accept images. The constrained
 `emit_result` envelope or bare JSON must pass the same local schema check.
-Only terminal output is returned, with the available model identity. One
+Only terminal output is returned, with the available model identity and native
+usage. One
 request, no retry; dropping or cancelling the call closes the provider stream.
 
 Validation:

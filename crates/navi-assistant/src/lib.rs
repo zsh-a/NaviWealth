@@ -6,6 +6,7 @@ mod diagnostics;
 mod history;
 mod provider;
 pub mod recognition;
+mod request;
 mod runner;
 
 use std::{sync::Arc, time::Duration};
@@ -17,7 +18,7 @@ use serde_json::Value;
 pub use compaction::{ContextSummary, validate_context_summary};
 pub use history::INTERRUPTED_TOOL_RESULT;
 pub use rpi_agent::{AgentEvent, AgentMessage};
-pub use rpi_ai::types::{AssistantMessageEvent, Content, StopReason};
+pub use rpi_ai::types::{AssistantMessageEvent, Content, StopReason, Usage};
 pub use runner::{run, run_multimodal};
 pub use tokio_util::sync::CancellationToken;
 
@@ -28,11 +29,48 @@ pub fn validate_history(values: &[Value]) -> Result<(), String> {
     history::decode(values.to_vec()).map(|_| ())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The three wire protocols available to an owner-configured model account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Provider {
+    #[default]
     Anthropic,
     OpenAiCompatible,
     OpenAiResponses,
+}
+
+impl Provider {
+    pub const ALL: [Self; 3] = [
+        Self::Anthropic,
+        Self::OpenAiCompatible,
+        Self::OpenAiResponses,
+    ];
+
+    pub fn api(self) -> rpi_ai::Api {
+        match self {
+            Self::Anthropic => rpi_ai::Api::AnthropicMessages,
+            Self::OpenAiCompatible => rpi_ai::Api::OpenaiCompletions,
+            Self::OpenAiResponses => rpi_ai::Api::OpenaiResponses,
+        }
+    }
+
+    pub fn default_base_url(self) -> &'static str {
+        match self {
+            Self::Anthropic => "https://api.anthropic.com/v1",
+            Self::OpenAiCompatible | Self::OpenAiResponses => "https://api.openai.com/v1",
+        }
+    }
+
+    pub fn default_model(self) -> &'static str {
+        match self {
+            Self::Anthropic => "claude-opus-5-5",
+            Self::OpenAiCompatible | Self::OpenAiResponses => "",
+        }
+    }
+
+    pub fn requires_key(self) -> bool {
+        self == Self::Anthropic
+    }
 }
 
 /// Intentionally has no Debug implementation: credentials never enter logs.
@@ -114,4 +152,8 @@ pub struct RunResult {
     pub history: Vec<Value>,
     pub text: String,
     pub context_summary: Option<ContextSummary>,
+    /// Provider requests in this turn, including context summaries.
+    pub requests: usize,
+    /// Native provider usage reported during the turn.
+    pub usage: Usage,
 }

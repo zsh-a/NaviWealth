@@ -3,10 +3,13 @@
 //! image input, continuation or tool execution.
 mod bridge;
 mod types;
-use crate::{CancellationToken, Config};
+use crate::{
+    CancellationToken, Config, diagnostics,
+    request::{self, RequestError, ResponseLimits},
+};
 use rpi_ai::provider::SimpleStreamOptions;
 use rpi_ai::types::StopReason;
-use rpi_ai::{AssistantMessage, AssistantMessageEvent, Content, InputModality};
+use rpi_ai::{AssistantMessage, Content};
 use serde_json::{Value, json};
 pub use types::*;
 
@@ -43,13 +46,6 @@ fn validate_output(schema: &Option<Value>, text: &str) -> Result<(), LlmError> {
     Ok(())
 }
 
-struct CancelOnDrop(CancellationToken);
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.cancel();
-    }
-}
-
 /// Requires a Tokio runtime. Dropping this future cancels the provider's
 /// internally spawned network task. There are no retries or follow-up calls.
 pub async fn complete(
@@ -67,72 +63,41 @@ pub async fn complete(
     {
         return Err(LlmError::new("recognition_invalid_request"));
     }
-    let (mut model, provider) =
-        crate::provider::build(config).map_err(|_| LlmError::new("recognition_configuration"))?;
-    model.input = vec![InputModality::Text];
-    if matches!(config.provider, crate::Provider::Anthropic) {
-        model.compat = Some(rpi_ai::model::StreamingProtocolCompat::AnthropicMessages(
-            rpi_ai::model::AnthropicMessagesCompat {
-                supports_strict_tools: Some(true),
-                ..Default::default()
-            },
-        ));
-    }
+    let (model, provider) = crate::provider::build(config, crate::provider::Purpose::Single)
+        .map_err(|_| LlmError::new("recognition_configuration"))?;
     let context = bridge::context(&request);
-    let signal = cancel.child_token();
-    let _guard = CancelOnDrop(signal.clone());
     let options = SimpleStreamOptions {
-        signal: signal.clone(),
+        signal: cancel,
         timeout: Some(config.limits.timeout),
         stream_idle_timeout: Some(config.limits.timeout),
         max_retries: Some(0),
         max_tokens: Some(u64::from(request.max_output_tokens).clamp(1, 16_384)),
         ..Default::default()
     };
-    let operation = async {
-        let mut stream = provider.stream_simple(&model, &context, &options).await;
-        while let Some(event) = stream.next().await {
-            match event {
-                AssistantMessageEvent::Done { reason, message } => {
-                    if StopReason::from(reason) != message.stop_reason {
-                        return Err(LlmError::new("recognition_invalid_response"));
-                    }
-                    return response(&request, message);
-                }
-                AssistantMessageEvent::Error { error, .. } => return Err(classify_error(&error)),
-                AssistantMessageEvent::Start { partial }
-                | AssistantMessageEvent::TextStart { partial, .. }
-                | AssistantMessageEvent::TextDelta { partial, .. }
-                | AssistantMessageEvent::TextEnd { partial, .. }
-                | AssistantMessageEvent::ThinkingStart { partial, .. }
-                | AssistantMessageEvent::ThinkingDelta { partial, .. }
-                | AssistantMessageEvent::ThinkingEnd { partial, .. }
-                | AssistantMessageEvent::ToolCallStart { partial, .. }
-                | AssistantMessageEvent::ToolCallDelta { partial, .. }
-                | AssistantMessageEvent::ToolCallEnd { partial, .. } => check_size(&partial)?,
-            }
-        }
-        Err(LlmError::new("provider_stream_incomplete"))
-    };
-    tokio::select! {
-        biased;
-        _=cancel.cancelled()=>Err(LlmError::new("recognition_cancelled")),
-        result=tokio::time::timeout(config.limits.timeout,operation)=>result.unwrap_or_else(|_|Err(LlmError::new("recognition_timeout"))),
-    }
-}
-fn check_size(message: &AssistantMessage) -> Result<(), LlmError> {
-    if serde_json::to_vec(message)
-        .map_err(|_| LlmError::new("recognition_invalid_response"))?
-        .len()
-        > MAX_RESPONSE_BYTES
-    {
-        Err(LlmError::new("recognition_output_limit"))
-    } else {
-        Ok(())
-    }
+    let (_, message) = request::execute(
+        provider.as_ref(),
+        &model,
+        &context,
+        options,
+        ResponseLimits {
+            text_bytes: None,
+            message_bytes: Some(MAX_RESPONSE_BYTES),
+            allow_tools: true,
+        },
+        None,
+    )
+    .await
+    .map_err(|error| match error {
+        RequestError::Cancelled => LlmError::new("recognition_cancelled"),
+        RequestError::Timeout => LlmError::new("recognition_timeout"),
+        RequestError::Incomplete => LlmError::new("provider_stream_incomplete"),
+        RequestError::OutputLimit => LlmError::new("recognition_output_limit"),
+        RequestError::Protocol => LlmError::new("recognition_invalid_response"),
+        RequestError::Provider(_, error) => classify_error(&error),
+    })?;
+    response(&request, message)
 }
 fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmResponse, LlmError> {
-    check_size(&message)?;
     if matches!(
         message.raw_stop_reason.as_deref(),
         Some("refusal" | "content_filter")
@@ -188,41 +153,22 @@ fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmRespon
     Ok(LlmResponse {
         model: message.response_model.unwrap_or(message.model),
         content,
+        usage: message.usage,
     })
 }
 fn classify_error(message: &AssistantMessage) -> LlmError {
-    let raw = message
-        .error_message
-        .as_deref()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let code = if message.stop_reason == StopReason::Aborted {
-        "recognition_cancelled"
-    } else if message.raw_stop_reason.as_deref() == Some("refusal")
-        || raw.contains("content_filter")
-    {
-        "provider_refusal"
-    } else if raw.contains("timeout") || raw.contains("timed out") {
-        "recognition_timeout"
-    } else if raw.contains("without finish")
-        || raw.contains("without message_stop")
-        || raw.contains("incomplete")
-        || raw.contains("unexpected eof")
-        || raw.contains("before terminal")
-        || raw.contains("before a terminal")
-    {
-        "provider_stream_incomplete"
-    } else if raw.contains("connect") || raw.contains("request") || raw.contains("network") {
-        "provider_request_failed"
-    } else {
-        "provider_error"
+    let code = match diagnostics::classify(message) {
+        "assistant_cancelled" => "recognition_cancelled",
+        "assistant_refusal" => "provider_refusal",
+        "assistant_timeout" => "recognition_timeout",
+        "assistant_stream_incomplete" => "provider_stream_incomplete",
+        "assistant_network" | "assistant_tls" => "provider_request_failed",
+        "assistant_output_truncated" => "provider_output_truncated",
+        _ => "provider_error",
     };
     let mut error = LlmError::new(code);
-    if let Some(status) = raw
-        .strip_prefix("http error ")
-        .and_then(|text| text.split_once(':'))
-        .and_then(|(status, _)| status.parse::<u16>().ok())
-        .filter(|status| (400..600).contains(status))
+    if let Some(status) =
+        diagnostics::http_status(message).filter(|status| (400..600).contains(status))
     {
         error.record.details = json!({"status":status});
         error.record.code = "provider_http_error".into();

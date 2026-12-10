@@ -23,13 +23,12 @@ use futures::{
     channel::{mpsc, oneshot},
 };
 use navi_assistant::{
-    AgentEvent, AssistantMessageEvent, CancellationToken, Config, Content, Event, Limits, RunResult,
+    AgentEvent, AssistantMessageEvent, CancellationToken, Content, Event, Limits, RunResult,
 };
 use nsh_core::{prelude::*, storage::Storage};
 use serde_json::{Value, json};
 
 use super::{assistant_store as store, assistant_tools, assistant_web, clock, db, settings, tasks};
-use crate::domain::account::Provider;
 pub use assistant_tools::label as tool_label;
 #[cfg(feature = "extensions")]
 pub(crate) use assistant_web::BRAVE_SEARCH_URL as PUBLIC_SEARCH_DESTINATION;
@@ -1875,19 +1874,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
     }
     #[cfg(feature = "extensions")]
     let model_identity = (account.model.clone(), account.fingerprint());
-    let config = Config {
-        provider: match account.provider {
-            Provider::Anthropic => navi_assistant::Provider::Anthropic,
-            Provider::OpenAiCompatible => navi_assistant::Provider::OpenAiCompatible,
-            Provider::OpenAiResponses => navi_assistant::Provider::OpenAiResponses,
-        },
-        base_url: account.normalized_base_url(),
-        api_key: account.api_key,
-        model: account.model,
-        system_prompt,
-        limits: Limits::default(),
-        context_summary,
-    };
+    let config = account.assistant_config(system_prompt, Limits::default(), context_summary);
     #[cfg(feature = "extensions")]
     let extension_tools = super::extensions::RegisteredTools::capture();
     let tools = assistant_tools::specs_for(allow_revise);
