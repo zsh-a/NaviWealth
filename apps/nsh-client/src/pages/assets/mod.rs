@@ -1,28 +1,19 @@
 //! Assets answers what the recorded ledger says the owner owns. Account
 //! details and balance observations use the same journal as Today/Records.
-pub(crate) mod account_data;
-pub(crate) mod allocation;
-pub(crate) mod current;
 mod editor;
 pub(crate) use editor::{
     create_account_host, open_create_account, open_repay_account, repay_account_host,
 };
 mod lifecycle;
-#[cfg(feature = "extensions")]
-pub(crate) use lifecycle::archived_rows;
 
 use crate::{
-    data::{clock, finance},
+    data::{clock, finance, portfolio::account as account_data},
     domain::meal::Day,
     i18n::s,
     nav::Route,
     ui::{Btn, Type, Typo, color},
 };
-use navi_finance::{
-    account::{Account, AccountKind, defaults},
-    assets,
-    journal::{self, Transaction},
-};
+use navi_finance::{account::Account, assets, journal::Transaction};
 use nsh_core::prelude::*;
 
 pub(super) fn amount_in(
@@ -43,7 +34,6 @@ pub(super) fn amount_in(
 /// A task-only native route from an extension detail. The existing guarded
 /// editor owns all forms, previews, writes and dismissal; the feature page
 /// remains below it and receives the exact committed account identity on Back.
-#[cfg(feature = "extensions")]
 pub(crate) fn account_task(
     id: &str,
     task: crate::nav::AccountTask,
@@ -73,27 +63,7 @@ pub(crate) fn account_task(
 }
 
 pub(super) fn balance_title(t: &Transaction) -> Option<&'static str> {
-    balance_title_for(t, s())
-}
-
-pub(super) fn balance_title_for(
-    t: &Transaction,
-    strings: &crate::i18n::Strings,
-) -> Option<&'static str> {
-    if t.postings
-        .iter()
-        .any(|p| p.account == defaults::opening().in_currency(p.account.currency()))
-    {
-        Some(strings.opening_balance)
-    } else if t
-        .postings
-        .iter()
-        .any(|p| p.account == defaults::adjustment().in_currency(p.account.currency()))
-    {
-        Some(strings.balance_adjustment)
-    } else {
-        None
-    }
+    crate::data::record_labels::balance_title_for(t, s())
 }
 
 /// Balance entries remain readable from Today/Records as well as an account.
@@ -175,7 +145,6 @@ pub(super) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
 }
 
 /// Open the assistant with an unsent addition request. The ordinary draft review owns writes.
-#[cfg(feature = "extensions")]
 pub(crate) fn ask_to_add() {
     crate::pages::assistant::ask(crate::i18n::catalog::copy("Add ", "加一个"));
 }

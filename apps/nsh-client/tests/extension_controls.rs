@@ -1,6 +1,5 @@
 //! Native extension settings write only the accepted owner's private key,
 //! and shared event summaries remain scoped to the current day/pair grant.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};

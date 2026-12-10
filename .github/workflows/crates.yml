@@ -5,14 +5,14 @@ on:
     branches: [main]
     paths:
       - 'crates/**'
-      - 'third_party/paddleocr-android/src/main/assets/models/**'
+      - 'third_party/ppocr-v6-tiny/**'
       - 'rust-toolchain.toml'
       - '.cargo/config.toml'
       - '.github/workflows/crates.yml'
   pull_request:
     paths:
       - 'crates/**'
-      - 'third_party/paddleocr-android/src/main/assets/models/**'
+      - 'third_party/ppocr-v6-tiny/**'
       - 'rust-toolchain.toml'
       - '.cargo/config.toml'
       - '.github/workflows/crates.yml'

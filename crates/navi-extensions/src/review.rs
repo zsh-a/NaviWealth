@@ -43,16 +43,6 @@ pub enum ReviewSection {
     Notes,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ReviewArea {
-    Finance,
-    Body,
-    Events,
-    Notes,
-    Reading,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewSpec {
@@ -95,6 +85,8 @@ pub enum ReviewFinanceDetailKind {
     Adjustments,
     IncomeRecords,
     SpendingRecords,
+    /// All expense postings in the selected currency, optionally one exact category.
+    SelectedSpendingRecords,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +107,18 @@ pub struct ReviewFinanceDetail {
     pub previous_full: ReviewSpan,
     pub kind: ReviewFinanceDetailKind,
     pub status: ReviewFinanceDetailStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_spending: Option<ReviewSelectedSpending>,
     pub page: Page<ReviewFinanceRow>,
+}
+
+/// The full filtered list's total, not merely the returned page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewSelectedSpending {
+    pub category: Option<String>,
+    pub name: Option<String>,
+    pub total_minor: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,7 +151,6 @@ pub enum ReviewFinanceRow {
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ReviewFinanceTarget {
     Budget,
-    Spending,
     Trend,
     ExchangeRate {
         currency: ReviewCurrency,
@@ -753,14 +755,7 @@ impl ReviewSpec {
         Ok(())
     }
 
-    pub fn check_area(&self, area: ReviewArea) -> Result<(), String> {
-        let section = match area {
-            ReviewArea::Finance => ReviewSection::Finance,
-            ReviewArea::Body => ReviewSection::Health,
-            ReviewArea::Events => ReviewSection::Events,
-            ReviewArea::Notes => ReviewSection::Notes,
-            ReviewArea::Reading => return Ok(()),
-        };
+    pub fn check_section(&self, section: ReviewSection) -> Result<(), String> {
         if !self.sections.contains(&section) {
             return Err("review area is outside declared sections".into());
         }
@@ -938,7 +933,19 @@ impl ReviewFinanceDetailKind {
     }
 
     fn is_native_flow_records(self) -> bool {
-        matches!(self, Self::IncomeRecords | Self::SpendingRecords)
+        matches!(
+            self,
+            Self::IncomeRecords | Self::SpendingRecords | Self::SelectedSpendingRecords
+        )
+    }
+
+    pub(crate) fn check_category(self, category: Option<&str>) -> Result<(), String> {
+        if category.is_some_and(|value| {
+            self != Self::SelectedSpendingRecords || !valid_review_category(value)
+        }) {
+            return Err("invalid selected spending category".into());
+        }
+        Ok(())
     }
 
     fn is_transaction(self) -> bool {
@@ -979,6 +986,22 @@ impl ReviewFinanceDetail {
             civil(today).ok_or("invalid Review origin day")?,
         )?;
         self.page.check()?;
+        match &self.selected_spending {
+            Some(spending) if self.kind == ReviewFinanceDetailKind::SelectedSpendingRecords => {
+                self.kind.check_category(spending.category.as_deref())?;
+                if spending.name.is_some() != spending.category.is_some()
+                    || spending
+                        .name
+                        .as_ref()
+                        .is_some_and(|name| !bounded_text(name, 160, false))
+                {
+                    return Err("invalid selected spending name".into());
+                }
+                flow_amount(&spending.total_minor)?;
+            }
+            None if self.kind != ReviewFinanceDetailKind::SelectedSpendingRecords => {}
+            _ => return Err("selected spending metadata disagrees with detail kind".into()),
+        }
         if self.status != ReviewFinanceDetailStatus::Complete {
             if self.kind.is_category() || self.kind.is_native_flow_records() || self.page.total != 0
             {
@@ -989,6 +1012,7 @@ impl ReviewFinanceDetail {
         let mut category_ids = BTreeSet::new();
         let mut holding_ids = BTreeSet::new();
         let mut transaction_ids = Vec::new();
+        let mut selected_total: i128 = 0;
         for row in &self.page.items {
             match row {
                 ReviewFinanceRow::Category {
@@ -1045,12 +1069,27 @@ impl ReviewFinanceDetail {
                     } else {
                         amount(minor)?
                     };
-                    if minor == 0 {
+                    if self.kind == ReviewFinanceDetailKind::SelectedSpendingRecords {
+                        if *currency != self.selection.currency {
+                            return Err("selected spending must use the selected currency".into());
+                        }
+                        selected_total = selected_total
+                            .checked_add(minor)
+                            .ok_or("selected spending total overflow")?;
+                    } else if minor == 0 {
                         return Err("Review finance transaction amount must be nonzero".into());
                     }
                 }
                 _ => return Err("Review finance row does not match its declared kind".into()),
             }
+        }
+        // A complete page must agree exactly with the declared list total.
+        if let Some(spending) = &self.selected_spending
+            && self.page.offset == 0
+            && self.page.items.len() == self.page.total as usize
+            && flow_amount(&spending.total_minor)? != selected_total
+        {
+            return Err("selected spending total disagrees with its rows".into());
         }
         Ok(())
     }
@@ -1076,7 +1115,15 @@ impl ReviewFinanceTarget {
                 id,
                 day,
                 currency,
-            } => kind.check_transaction(id, day, *currency),
+            } => {
+                kind.check_transaction(id, day, *currency)?;
+                if *kind == ReviewFinanceDetailKind::SelectedSpendingRecords
+                    && *currency != selection.currency
+                {
+                    return Err("selected spending transaction currency mismatch".into());
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -1875,7 +1922,7 @@ impl ReviewReadingTarget {
                     return Err("Review question must be trimmed nonempty bounded text".into());
                 }
                 if review_note_text(question).is_some() {
-                    spec.check_area(ReviewArea::Notes)?;
+                    spec.check_section(ReviewSection::Notes)?;
                 }
                 Ok(())
             }
@@ -3113,6 +3160,7 @@ pub(crate) mod tests {
             previous_full: summary.previous_full,
             kind,
             status: ReviewFinanceDetailStatus::Complete,
+            selected_spending: None,
             page: Page {
                 offset: 0,
                 limit: 16,
@@ -3141,6 +3189,57 @@ pub(crate) mod tests {
             minor: "9007199254740993".into(),
             currency,
         }
+    }
+
+    #[test]
+    fn selected_spending_preserves_currency_and_full_total_contract() {
+        let manifest = detail_manifest();
+        let mut value = finance_detail(
+            ReviewFinanceDetailKind::SelectedSpendingRecords,
+            transaction_row("food", ReviewCurrency::Cny),
+        );
+        assert!(value.check(&manifest, "2026-12-05").is_err());
+        value.selected_spending = Some(ReviewSelectedSpending {
+            category: Some("支出:餐饮".into()),
+            name: Some("Dining".into()),
+            total_minor: "9007199254740993".into(),
+        });
+        assert!(value.check(&manifest, "2026-12-05").is_ok());
+        if let ReviewFinanceRow::Transaction { currency, .. } = &mut value.page.items[0] {
+            *currency = ReviewCurrency::Usd;
+        }
+        assert!(value.check(&manifest, "2026-12-05").is_err());
+        let mut value = serde_json::to_value(value).unwrap();
+        value["page"]["items"][0]["currency"] = json!("CNY");
+        value["selected_spending"]["total_minor"] = json!("0");
+        assert!(
+            serde_json::from_value::<ReviewFinanceDetail>(value.clone())
+                .unwrap()
+                .check(&manifest, "2026-12-05")
+                .is_err()
+        );
+        value["selected_spending"]["total_minor"] = json!("01");
+        assert!(
+            serde_json::from_value::<ReviewFinanceDetail>(value)
+                .unwrap()
+                .check(&manifest, "2026-12-05")
+                .is_err()
+        );
+        assert!(
+            ReviewFinanceDetailKind::SelectedSpendingRecords
+                .check_category(Some("支出:餐饮"))
+                .is_ok()
+        );
+        assert!(
+            ReviewFinanceDetailKind::SelectedSpendingRecords
+                .check_category(Some(""))
+                .is_err()
+        );
+        assert!(
+            ReviewFinanceDetailKind::SpendingRecords
+                .check_category(Some("支出:餐饮"))
+                .is_err()
+        );
     }
 
     #[test]
@@ -3376,6 +3475,7 @@ pub(crate) mod tests {
             query: Query::ReviewFinanceDetail {
                 selection,
                 kind: ReviewFinanceDetailKind::IncomeCategories,
+                category: None,
                 page: crate::PageRequest {
                     offset: 0,
                     limit: 16,
@@ -3463,7 +3563,6 @@ pub(crate) mod tests {
         };
         for target in [
             ReviewFinanceTarget::Budget,
-            ReviewFinanceTarget::Spending,
             ReviewFinanceTarget::Trend,
             ReviewFinanceTarget::ExchangeRate {
                 currency: ReviewCurrency::Usd,
@@ -3646,7 +3745,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn category_and_day_commands_use_declared_sections_and_exact_period() {
+    fn day_commands_use_declared_sections_and_exact_period() {
         let manifest = manifest();
         let grants = [Permission::ReadReview];
         let inputs = Inputs {
@@ -3665,17 +3764,6 @@ pub(crate) mod tests {
             back: 0,
             currency: ReviewCurrency::Cny,
         };
-        let category = Effect::Command {
-            command: Command::OpenReviewCategory {
-                selection,
-                category: "支出:餐饮".into(),
-            },
-        };
-        assert!(
-            category
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_ok()
-        );
         for day in ["2026-11-30", "2026-12-06"] {
             // Either Monday- or Sunday-start convention.
             let effect = Effect::Command {
@@ -3720,11 +3808,16 @@ pub(crate) mod tests {
         };
         assert!(check_review_day(previous, "2026-11-30", "2026-12-06").is_ok());
         assert!(check_review_day(previous, "2026-12-01", "2026-12-06").is_err());
+        let day = Effect::Command {
+            command: Command::OpenReviewDay {
+                selection,
+                day: "2026-12-06".into(),
+            },
+        };
         let mut notes = manifest.clone();
         notes.inputs.review.as_mut().unwrap().sections = vec![ReviewSection::Notes];
         assert!(
-            category
-                .check_context(&notes, &grants, &inputs, Some(&action))
+            day.check_context(&notes, &grants, &inputs, Some(&action))
                 .is_err()
         );
         let badscope = Inputs {
@@ -3734,8 +3827,7 @@ pub(crate) mod tests {
             ..inputs
         };
         assert!(
-            category
-                .check_context(&manifest, &grants, &badscope, Some(&action))
+            day.check_context(&manifest, &grants, &badscope, Some(&action))
                 .is_err()
         );
     }
@@ -3877,9 +3969,9 @@ pub(crate) mod tests {
             query: Query::ReviewSummary { selection },
         };
         let command = Effect::Command {
-            command: Command::OpenReview {
+            command: Command::OpenReviewDay {
                 selection,
-                area: ReviewArea::Body,
+                day: "2026-12-03".into(),
             },
         };
         let action = Interaction::Action {
@@ -3975,17 +4067,6 @@ pub(crate) mod tests {
             command
                 .check_context(&limited, &grant, &inputs, Some(&action))
                 .is_err()
-        );
-        let reading = Effect::Command {
-            command: Command::OpenReview {
-                selection,
-                area: ReviewArea::Reading,
-            },
-        };
-        assert!(
-            reading
-                .check_context(&limited, &grant, &inputs, Some(&action))
-                .is_ok()
         );
         let query = Effect::Query {
             id: "review".into(),

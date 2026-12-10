@@ -1,6 +1,5 @@
 //! Native contribution mounts compose independently installed modules and
 //! only execute package code after installation.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 

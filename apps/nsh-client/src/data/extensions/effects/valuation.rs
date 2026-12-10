@@ -6,9 +6,9 @@ use crate::{
     data::{
         clock, finance, history,
         market::{self, RateStatus},
+        portfolio::{current, window::rate_backfill_start},
     },
     domain::meal::Day,
-    pages::{assets::current, prices_and_rates::rate_backfill_start},
 };
 use jiff::{Timestamp, civil::Date};
 use navi_extensions::{

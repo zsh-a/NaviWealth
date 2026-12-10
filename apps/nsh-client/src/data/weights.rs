@@ -223,7 +223,6 @@ pub fn set(day: Day, kg: f64) -> bool {
         return false;
     }
     reflect_day(day);
-    #[cfg(feature = "extensions")]
     super::extensions::emissions::record(navi_extensions::ConfirmedRecordKind::Weight, move || {
         on(day) == Some(entry)
     });
@@ -251,7 +250,6 @@ pub fn remove(day: Day) -> Option<Weight> {
     Some(publish_removal(removed))
 }
 
-#[cfg(feature = "extensions")]
 pub fn expected_removal(weight: Weight) -> Option<impl FnOnce() -> Option<Weight>> {
     let expected = db::with(|c| snapshot_on(c, weight.day))?.ok()??;
     if expected.weight != weight {

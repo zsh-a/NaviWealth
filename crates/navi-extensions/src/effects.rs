@@ -10,9 +10,9 @@ use serde_json::{Map, Value};
 use crate::{
     AccountAction, AssetArchiveKind, AssetHistoryAction, AssetHistoryPeriod, DraftKind,
     HoldingAction, HoldingPeriod, Inputs, Manifest, PageRequest, Permission, PortfolioDimension,
-    PrivateOperation, RecordAction, RecordRef, RecordType, RecordUtility, ReviewArea,
-    ReviewBodyTarget, ReviewEventQuery, ReviewEventRef, ReviewFinanceDetailKind,
-    ReviewFinanceTarget, ReviewReadingTarget, ReviewSelection, Scope, ServiceCall, TodayAction,
+    PrivateOperation, RecordAction, RecordRef, RecordType, RecordUtility, ReviewBodyTarget,
+    ReviewEventQuery, ReviewEventRef, ReviewFinanceDetailKind, ReviewFinanceTarget,
+    ReviewReadingTarget, ReviewSection, ReviewSelection, Scope, ServiceCall, TodayAction,
     ValuationAction, ValuationCloseKey,
     asset_history::asset_history_scope,
     io::{civil, recent_range},
@@ -492,6 +492,8 @@ pub enum Query {
     ReviewFinanceDetail {
         selection: ReviewSelection,
         kind: ReviewFinanceDetailKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<String>,
         page: PageRequest,
     },
     /// Today's portfolio, not the balance at a historical Review date.
@@ -658,14 +660,6 @@ pub enum Command {
     },
     PrivateTransaction {
         operations: Vec<PrivateOperation>,
-    },
-    OpenReview {
-        selection: ReviewSelection,
-        area: ReviewArea,
-    },
-    OpenReviewCategory {
-        selection: ReviewSelection,
-        category: String,
     },
     OpenReviewDay {
         selection: ReviewSelection,
@@ -1071,7 +1065,10 @@ impl Query {
                 crate::review::check_body_days(*days)?;
             }
             Self::ReviewFinanceDetail {
-                selection, page, ..
+                selection,
+                kind,
+                category,
+                page,
             } => {
                 let spec = manifest
                     .inputs
@@ -1080,6 +1077,7 @@ impl Query {
                     .ok_or("review detail needs declared sections")?;
                 spec.check_finance_details()?;
                 spec.check_selection(selection)?;
+                kind.check_category(category.as_deref())?;
                 page.check()?;
             }
             Self::ReviewSummary { selection } => {
@@ -1620,7 +1618,7 @@ impl Command {
                     .as_ref()
                     .ok_or("missing Review input spec")?;
                 spec.check_selection(selection)?;
-                spec.check_area(ReviewArea::Notes)?;
+                spec.check_section(ReviewSection::Notes)?;
                 if civil(day).is_none() {
                     return Err("invalid Review note day".into());
                 }
@@ -1677,32 +1675,6 @@ impl Command {
                 spec.check_selection(selection)?;
                 target.check(*selection)?;
             }
-            Self::OpenReview { selection, area } => {
-                QueryKind::ReviewSummary.check_permission(manifest, granted)?;
-                let spec = manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("review areas need declared sections")?;
-                spec.check_selection(selection)?;
-                spec.check_area(*area)?;
-            }
-            Self::OpenReviewCategory {
-                selection,
-                category,
-            } => {
-                QueryKind::ReviewSummary.check_permission(manifest, granted)?;
-                let spec = manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("review categories need declared sections")?;
-                spec.check_selection(selection)?;
-                spec.check_area(ReviewArea::Finance)?;
-                if !crate::review::valid_review_category(category) {
-                    return Err("invalid Review category identity".into());
-                }
-            }
             Self::OpenReviewDay { selection, day } => {
                 QueryKind::ReviewSummary.check_permission(manifest, granted)?;
                 let spec = manifest
@@ -1711,7 +1683,7 @@ impl Command {
                     .as_ref()
                     .ok_or("review days need declared sections")?;
                 spec.check_selection(selection)?;
-                spec.check_area(ReviewArea::Body)?;
+                spec.check_section(ReviewSection::Health)?;
                 if civil(day).is_none() {
                     return Err("invalid Review day".into());
                 }
@@ -1970,13 +1942,9 @@ impl Command {
                     crate::review::check_review_day(*selection, day, &inputs.today)?;
                 }
             }
-            Command::OpenReview { .. }
-            | Command::OpenReviewCategory { .. }
-            | Command::OpenReviewDay { .. } => {
+            Command::OpenReviewDay { selection, day } => {
                 QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
-                if let Command::OpenReviewDay { selection, day } = self {
-                    crate::review::check_review_day(*selection, day, &inputs.today)?;
-                }
+                crate::review::check_review_day(*selection, day, &inputs.today)?;
             }
             Command::RecordUtility { target } => {
                 let (first, last) = record_range(manifest, inputs)?;

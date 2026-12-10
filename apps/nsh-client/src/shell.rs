@@ -26,7 +26,6 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                         // an account after rename must keep the same mounted slot; the
                         // TSX page observes the new scope and remounts its content.
                         let key = match route {
-                            #[cfg(feature = "extensions")]
                             Route::ExtensionFeature {
                                 extension, route, ..
                             } => {
@@ -48,7 +47,6 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             Route::SearchSettings => {
                                 crate::pages::settings_connections::search_page()
                             }
-                            #[cfg(feature = "extensions")]
                             Route::IntegrationCredentials(owner) => {
                                 crate::pages::integration_credentials::credentials_page(owner)
                             }
@@ -63,18 +61,14 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                                 crate::pages::settings_diagnostics::trace_page(trace)
                             }
                             Route::DataFlow => crate::pages::settings_status::data_flow_page(),
-                            #[cfg(feature = "extensions")]
                             Route::Extensions => crate::pages::extensions_page::extensions_page(),
-                            #[cfg(feature = "extensions")]
                             Route::ExtensionDetail(id) => {
                                 crate::pages::extensions_page::extension_detail_page(id)
                             }
-                            #[cfg(feature = "extensions")]
                             Route::ExtensionPage(id) => {
                                 let slot = native_slots.for_feature(&id, index);
                                 crate::pages::extensions_page::extension_content_page(id, slot)
                             }
-                            #[cfg(feature = "extensions")]
                             Route::ExtensionFeature {
                                 extension,
                                 route,
@@ -85,11 +79,9 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                                     extension, route, params, index, slot,
                                 )
                             }
-                            #[cfg(feature = "extensions")]
                             Route::ProviderUnavailable { kind, params } => {
                                 crate::pages::extensions_page::provider_recovery_page(kind, params)
                             }
-                            #[cfg(feature = "extensions")]
                             Route::ExtensionProposal {
                                 session_id,
                                 proposal_id,
@@ -97,15 +89,9 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                                 session_id,
                                 proposal_id,
                             ),
-                            #[cfg(feature = "extensions")]
-                            Route::ExtensionReview { selection, area } => {
-                                crate::pages::review_v5::extension_review_page(selection, area)
-                            }
-                            #[cfg(feature = "extensions")]
                             Route::RecordsDay { day, filter } => {
                                 crate::pages::records::records_day_page(day, filter)
                             }
-                            #[cfg(feature = "extensions")]
                             Route::ReviewNoteDay(day) => {
                                 crate::pages::review_note::note_day_page(day)
                             }
@@ -115,14 +101,6 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                             Route::SavedObservation { record, .. } => {
                                 crate::pages::receipt::observation_page(record)
                             }
-                            Route::Spending {
-                                from,
-                                to,
-                                category,
-                                currency,
-                            } => crate::pages::finance_review::spending_page(
-                                from, to, category, currency,
-                            ),
                             Route::StatementImport => {
                                 crate::pages::statement_import::statement_import_page(false)
                             }
@@ -154,11 +132,8 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
         .child(crate::pages::holdings::add_trade_host())
         .child(crate::presentation::host())
         .child(crate::pages::records_jump::host());
-    #[cfg(feature = "extensions")]
-    let root = root
-        .child(crate::ui::extension_surfaces::event_host())
+    root.child(crate::ui::extension_surfaces::event_host())
         .child(crate::pages::model_task_review::host())
         .child(crate::pages::file_task_review::host())
-        .child(crate::pages::source_task_review::host());
-    root
+        .child(crate::pages::source_task_review::host())
 }

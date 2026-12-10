@@ -51,15 +51,17 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     app.wait_for("text:CNY 33.50")?;
     action(&mut app, "open-spending-categories")?;
     action(&mut app, "category-spend-0")?;
-    app.wait_for("label:/^Lunch shop, −¥31.50/")?;
-    assert!(!app.shows("label:/^Bus, /"));
-    app.press_ready("label:/^Lunch shop, −¥31.50/")?;
+    app.wait_for("id:native-review-finance-breakdown")?;
+    app.wait_for("text:CNY −31.50")?;
+    assert!(!app.shows("text:Bus"));
+    app.press_ready("label:查看记录 · Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "42.00")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("label:/^Lunch shop, −¥42.00/")?;
+    app.wait_for("text:CNY −42.00")?;
+    app.wait_for("label:查看记录 · Lunch shop")?;
     Ok(())
 }
 #[test]

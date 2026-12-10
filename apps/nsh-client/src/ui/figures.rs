@@ -44,60 +44,6 @@ pub fn counted(value: impl Fn() -> f64 + 'static) -> Signal<f64> {
     shown
 }
 
-/// The fraction a figure has grown to, 0 rising to 1 on its entrance
-/// (`delay_ms` after it is made, a few points apart between siblings). It
-/// starts at 1 with reduced motion.
-pub fn grown(delay_ms: u32) -> Signal<f32> {
-    let rise = signal(if reduce_motion() { 1.0 } else { 0.0 });
-    if !reduce_motion() {
-        spawn(async move {
-            if delay_ms > 0 {
-                timer(Duration::from_millis(u64::from(delay_ms))).await;
-            }
-            let started = nsh_core::time::now();
-            loop {
-                timer(Duration::from_millis(16)).await;
-                let t =
-                    (started.elapsed().as_secs_f64() * 1000.0 / f64::from(motion::SLOW)).min(1.0);
-                let eased = 1.0 - (1.0 - t).powi(3);
-                rise.set(eased as f32);
-                if t >= 1.0 {
-                    break;
-                }
-            }
-        });
-    }
-    rise
-}
-
-/// How large a [`stat`] is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scale {
-    /// The one headline number of a page.
-    Hero,
-    /// A card's lead figure, one step under the page's hero.
-    Section,
-    /// A number among others in a row or grid.
-    Tile,
-}
-
-impl Scale {
-    fn number(self) -> Type {
-        match self {
-            Scale::Hero => Type::Display,
-            Scale::Section => Type::Lead,
-            Scale::Tile => Type::Figure,
-        }
-    }
-
-    fn unit(self) -> Type {
-        match self {
-            Scale::Hero | Scale::Section => Type::Callout,
-            Scale::Tile => Type::Caption,
-        }
-    }
-}
-
 /// Splits a written number into its whole part and its decimals
 /// (`72.9` → `72`, `.9`); grouping commas stay with the whole part.
 pub fn split_decimals(written: &str) -> (&str, &str) {
@@ -117,7 +63,6 @@ pub fn split_decimals(written: &str) -> (&str, &str) {
 pub fn stat(
     value: impl Fn() -> Option<String> + Copy + 'static,
     unit: impl Fn() -> String + Copy + 'static,
-    scale: Scale,
 ) -> View {
     let part = move |decimals: bool| {
         move || match value() {
@@ -139,7 +84,7 @@ pub fn stat(
         .min_w(px(0.0))
         .child(
             text(part(false))
-                .typo(scale.number())
+                .typo(Type::Display)
                 .tabular_nums()
                 .number_of_lines(1)
                 .text_color(move || {
@@ -152,7 +97,7 @@ pub fn stat(
         )
         .child(
             text(part(true))
-                .typo(scale.number())
+                .typo(Type::Display)
                 .tabular_nums()
                 .number_of_lines(1)
                 .text_color(color::MUTED),
@@ -162,7 +107,7 @@ pub fn stat(
                 Some(_) => unit(),
                 None => String::new(),
             })
-            .typo(scale.unit())
+            .typo(Type::Callout)
             .text_color(color::MUTED)
             .number_of_lines(1)
             .ml(px(4.0)),

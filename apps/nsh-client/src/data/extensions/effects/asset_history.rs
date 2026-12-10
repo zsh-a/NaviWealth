@@ -332,7 +332,7 @@ fn detail_rows(model: &Projection, a: &Attribution) -> Vec<AssetHistoryDetail> {
             .get(correction.transaction.as_str())
             .map(|entry| {
                 let title =
-                    crate::pages::finance::rows::transaction_title_for(entry, &model.book, strings);
+                    crate::data::record_labels::transaction_title_for(entry, &model.book, strings);
                 title
                     .trim()
                     .chars()

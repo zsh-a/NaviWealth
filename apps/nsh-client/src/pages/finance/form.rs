@@ -4,30 +4,15 @@
 
 use jiff::civil::{Date, Time};
 use navi_finance::{
-    account::{Account, AccountKind},
+    account::Account,
     journal::{self, Entry, Source, Transaction},
     money,
 };
 use nsh_core::prelude::*;
 
-use crate::i18n::{Strings, s};
+use crate::i18n::s;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
-    Expense,
-    Income,
-    Transfer,
-}
-
-impl Kind {
-    pub(super) fn label(self, strings: &Strings) -> &'static str {
-        match self {
-            Self::Expense => strings.spending,
-            Self::Income => strings.income,
-            Self::Transfer => strings.transfer,
-        }
-    }
-}
+pub(super) use crate::data::record_labels::{Kind, parts};
 
 #[derive(Clone, Copy)]
 pub(super) struct Own {
@@ -162,75 +147,9 @@ impl Form {
     }
 }
 
-/// The supported two-posting forms. Split postings and equity entries are never
-/// flattened into a two-posting transaction by merely opening the editor.
-pub(super) fn parts(t: &Transaction) -> Option<(Kind, Account, Account, i64)> {
-    if t.validate().is_ok() && t.postings.len() == 4 {
-        let from = t.own_postings().find(|p| p.amount < 0)?;
-        let to = t.own_postings().find(|p| p.amount > 0)?;
-        let amount = from.amount.checked_neg()?;
-        let expected = journal::exchange(
-            Entry {
-                id: t.id.clone(),
-                at: t.at,
-                payee: t.payee.clone(),
-                note: t.note.clone(),
-                source: t.source.clone(),
-            },
-            &from.account,
-            &to.account,
-            amount,
-            to.amount,
-        )
-        .ok()?;
-        let sorted = |postings: &[journal::Posting]| {
-            let mut values: Vec<_> = postings
-                .iter()
-                .map(|p| (p.account.clone(), p.amount))
-                .collect();
-            values.sort();
-            values
-        };
-        if sorted(&expected.postings) == sorted(&t.postings) {
-            return Some((
-                Kind::Transfer,
-                from.account.clone(),
-                to.account.clone(),
-                amount,
-            ));
-        }
-    }
-    if t.postings.len() != 2 || t.validate().is_err() {
-        return None;
-    }
-    let positive = t.postings.iter().find(|p| p.amount > 0)?;
-    let negative = t.postings.iter().find(|p| p.amount < 0)?;
-    match (positive.account.kind(), negative.account.kind()) {
-        (AccountKind::Expenses, own) if own.is_own() => Some((
-            Kind::Expense,
-            negative.account.clone(),
-            positive.account.clone(),
-            positive.amount,
-        )),
-        (own, AccountKind::Income) if own.is_own() => Some((
-            Kind::Income,
-            positive.account.clone(),
-            negative.account.clone(),
-            positive.amount,
-        )),
-        (a, b) if a.is_own() && b.is_own() => Some((
-            Kind::Transfer,
-            negative.account.clone(),
-            positive.account.clone(),
-            positive.amount,
-        )),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use navi_finance::account::defaults;
+    use navi_finance::account::{AccountKind, defaults};
 
     use super::*;
 

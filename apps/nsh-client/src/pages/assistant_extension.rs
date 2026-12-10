@@ -1,7 +1,6 @@
 //! The assistant's extension card is a local, inert package proposal. Its
 //! separate review page owns the actual permission and installation action.
 
-#[cfg(feature = "extensions")]
 use crate::ui::Size;
 use crate::{
     data::assistant,
@@ -16,12 +15,10 @@ use crate::{
 };
 use nsh_core::prelude::*;
 
-#[cfg(feature = "extensions")]
 fn section_title(title: &'static str) -> impl IntoElement {
     text(title).typo(Type::Subhead).text_color(color::MUTED)
 }
 
-#[cfg(feature = "extensions")]
 fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
     use crate::pages::extensions_page::slot_label;
     let mut labels: Vec<_> = manifest
@@ -80,7 +77,6 @@ fn mount_labels(manifest: &navi_extensions::Manifest) -> Vec<&'static str> {
     labels
 }
 
-#[cfg(feature = "extensions")]
 fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
     let manifest = &draft.package.manifest;
     let uses = std::iter::once(copy("Its own private storage", "扩展自有数据空间").to_owned())
@@ -342,7 +338,6 @@ pub(super) fn proposal_card(
     let name = manifest.name.clone();
     let version = manifest.version.clone();
     let dismiss_id = proposal_id.clone();
-    #[cfg(feature = "extensions")]
     let edit_id = proposal_id.clone();
     let body = card()
         .p_4()
@@ -391,19 +386,8 @@ pub(super) fn proposal_card(
                 .typo(Type::Body)
                 .text_color(color::BODY),
         );
-    #[cfg(feature = "extensions")]
     let body = body.child(proposal_details(&draft));
-    #[cfg(not(feature = "extensions"))]
-    let body = body.child(
-        text(copy(
-            "Extension execution is not available on this build. This proposal stays local.",
-            "此版本尚未开启扩展执行；提案留在本机。",
-        ))
-        .typo(Type::Subhead)
-        .text_color(color::MUTED),
-    );
     let actions = view().flex_row().flex_wrap().gap_2().items_center();
-    #[cfg(feature = "extensions")]
     let actions = actions
         .child(
             Btn::ghost()
@@ -466,7 +450,6 @@ pub(super) fn receipt(receipt: ExtensionReceipt) -> AnyElement {
                 .typo(Type::Body)
                 .text_color(color::BODY),
         );
-    #[cfg(feature = "extensions")]
     let body = body.child(dynamic(move || {
         let Some(installed) = crate::data::extensions::get(&receipt.id) else {
             return text(copy("No longer installed", "已卸载"))

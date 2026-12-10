@@ -1,7 +1,5 @@
 //! Native holding edits and receipts; the selected extension owns its detail page.
-pub(crate) mod detail_data;
 mod editor;
-mod list;
 mod lookup;
 mod receipt;
 use crate::{
@@ -11,24 +9,15 @@ use crate::{
 };
 pub(in crate::pages) use editor::trade_edit_editor;
 pub(crate) use editor::{add_trade_host, open_add_trade};
-pub(crate) use list::closed_holdings;
 use navi_finance::holdings::{self, Kind, Security};
 use nsh_base::alert_dialog;
 use nsh_core::prelude::*;
 pub(super) use receipt::trade_receipt;
 
 pub(super) fn kind_label(kind: Kind) -> &'static str {
-    kind_label_for(kind, s())
+    crate::data::record_labels::holding_kind_label(kind, s())
 }
 
-pub(super) fn kind_label_for(kind: Kind, strings: &crate::i18n::Strings) -> &'static str {
-    match kind {
-        Kind::Opening => strings.opening_holding,
-        Kind::Buy => strings.buy,
-        Kind::Sell => strings.sell,
-        Kind::Dividend => strings.dividend,
-    }
-}
 pub(super) fn failure(error: &holdings::Error) -> &'static str {
     match error {
         holdings::Error::Oversell => s().holding_oversell,
@@ -94,7 +83,6 @@ fn confirm_listing(
 
 /// Standalone native tasks preserve the invoking feature page. No duplicate
 /// holding page or chart/network watcher is mounted behind the editor.
-#[cfg(feature = "extensions")]
 pub(crate) fn holding_task(
     id: &str,
     task: &crate::nav::HoldingTask,
@@ -177,7 +165,6 @@ pub(crate) fn holding_task(
     }
 }
 
-#[cfg(feature = "extensions")]
 fn binding_task(
     security: impl Fn() -> Option<Security> + Copy + 'static,
     serial: u64,

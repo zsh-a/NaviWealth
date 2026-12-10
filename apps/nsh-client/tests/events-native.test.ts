@@ -11,7 +11,7 @@ async function reveal(app: App, selector: string, distance: number) {
 }
 
 // NW_PREVIEW=extension-upgrade nsh test --target linux tests/events-native.test.ts
-// Requires a development build with the extensions feature enabled.
+// Exercise the installed events extension in the native development host.
 test("V5 native event and extension management surfaces", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("..", {

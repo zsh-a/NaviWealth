@@ -98,7 +98,6 @@ pub fn set(day: Day, text: &str) -> bool {
             return false;
         }
     }
-    #[cfg(feature = "extensions")]
     let expected = text.clone();
     notes().update(|n| {
         n.0.retain(|(kept, _)| *kept != day);
@@ -107,7 +106,6 @@ pub fn set(day: Day, text: &str) -> bool {
             n.0.insert(at, (day, text));
         }
     });
-    #[cfg(feature = "extensions")]
     if !expected.is_empty() {
         super::extensions::emissions::record(
             navi_extensions::ConfirmedRecordKind::Note,

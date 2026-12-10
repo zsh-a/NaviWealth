@@ -98,7 +98,6 @@ pub async fn search(query: &str, key: &str) -> Result<Value, String> {
         "note":"Search snippets are leads. Fetch the source before citing factual claims."}))
 }
 
-#[cfg(feature = "extensions")]
 mod source {
     use super::*;
     use navi_extensions::{
@@ -233,7 +232,6 @@ mod source {
     }
 }
 
-#[cfg(feature = "extensions")]
 pub(super) use source::{
     host_transport as source_host_transport, search as search_source,
     search_host as search_source_host, use_host_transport as use_host_source_transport,

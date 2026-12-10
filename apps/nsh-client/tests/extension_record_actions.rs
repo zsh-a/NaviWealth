@@ -1,5 +1,4 @@
 //! Native record sheets and destructive confirmation above a pushed extension page.
-#![cfg(feature = "extensions")]
 
 use crate::common;
 use common::*;

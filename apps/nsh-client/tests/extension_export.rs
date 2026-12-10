@@ -1,5 +1,4 @@
 //! Export is a real handoff of only the selected extension's data.
-#![cfg(feature = "extensions")]
 mod common;
 use common::*;
 use navi_extensions::Package;

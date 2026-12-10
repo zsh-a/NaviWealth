@@ -1,6 +1,5 @@
 //! The General events package contributes to the existing four tabs. No
 //! extension-only timeline or alternate source of record truth is involved.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 

@@ -29,7 +29,6 @@ pub(super) fn reset() {
     global::<RateRequests>().set(RateRequests::default());
 }
 
-#[cfg(feature = "extensions")]
 pub(crate) fn rate_requests_snapshot() -> RateRequests {
     global::<RateRequests>().get()
 }

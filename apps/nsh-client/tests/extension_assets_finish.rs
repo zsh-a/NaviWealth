@@ -1,5 +1,4 @@
 //! Acceptance of the bundled Assets semantic pages and their native editors.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 use jiff::{civil::date, tz::TimeZone};

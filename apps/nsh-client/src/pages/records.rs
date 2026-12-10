@@ -1,15 +1,12 @@
 //! Native recovery for an exact Records date outside the extension
 //! provider’s authorized window. The main timeline lives in its provider.
 
-#[path = "records_data.rs"]
-mod data;
+#[cfg(test)]
+#[path = "records_tests.rs"]
+mod tests;
 #[path = "records_timeline.rs"]
 mod timeline;
-use data::group;
-use std::{collections::BTreeMap, rc::Rc};
 
-use navi_finance::{journal::Transaction, money};
-use navi_health::wearable::WearableDay;
 use nsh_core::prelude::*;
 
 use super::{
@@ -17,146 +14,18 @@ use super::{
     rows::{divider, leading_width, meal_row, text_inset, weight_row},
 };
 use crate::{
-    data::{clock, finance, meals, wearable, weights},
-    domain::{
-        format,
-        meal::{Day, Meal},
-        weight::Weight,
+    data::{
+        clock,
+        record_projection::{DayHeader, DayRecords, Entry, Filter, day_index},
     },
+    domain::{format, meal::Day, weight::Weight},
     i18n::s,
     ui::{Btn, Icon, IconBtn, Size, Type, Typo, color, feedback::empty_state, space},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Filter {
-    All,
-    Transactions,
-    Meal,
-    Body,
-    Weight,
-    Garmin,
-    Event,
-}
-
-/// One row of a day.
-#[derive(Clone, PartialEq)]
-enum Entry {
-    Meal(Rc<Meal>),
-    Transaction(Rc<Transaction>),
-    #[cfg(feature = "extensions")]
-    Event(Rc<crate::data::extensions::EventRecord>),
-}
-
-impl Filter {
-    fn accepts(self, entry: &Entry) -> bool {
-        match (self, entry) {
-            (Self::All, _)
-            | (Self::Transactions, Entry::Transaction(_))
-            | (Self::Meal, Entry::Meal(_)) => true,
-            #[cfg(feature = "extensions")]
-            (Self::Event, Entry::Event(_)) => true,
-            _ => false,
-        }
-    }
-    fn includes_weight(self) -> bool {
-        matches!(self, Self::All | Self::Body | Self::Weight)
-    }
-    fn includes_garmin(self) -> bool {
-        matches!(self, Self::All | Self::Body | Self::Garmin)
-    }
-}
-
-/// A day with entries, newest entry first.
-#[derive(Clone, PartialEq)]
-struct DayRecords {
-    day: Day,
-    kcal: f64,
-    meals: usize,
-    weight: Option<Weight>,
-    garmin: Option<WearableDay>,
-    spending: Option<money::Minor>,
-    foreign_spending: Vec<(navi_finance::currency::Currency, i64)>,
-    entries: Vec<Entry>,
-}
-
-/// Only the totals and actions visible in this filter.
-#[derive(Clone, PartialEq)]
-struct DayHeader {
-    day: Day,
-    kcal: Option<f64>,
-    spending: Option<money::Minor>,
-    foreign_spending: Vec<(navi_finance::currency::Currency, i64)>,
-}
-
-impl DayRecords {
-    fn empty(day: Day) -> Self {
-        Self {
-            day,
-            kcal: 0.0,
-            meals: 0,
-            weight: None,
-            garmin: None,
-            spending: None,
-            foreign_spending: Vec::new(),
-            entries: Vec::new(),
-        }
-    }
-
-    fn matches(&self, filter: Filter) -> bool {
-        self.entries.iter().any(|e| filter.accepts(e))
-            || filter.includes_weight() && self.weight.is_some()
-            || filter.includes_garmin() && self.garmin.is_some()
-    }
-
-    fn header(&self, filter: Filter) -> DayHeader {
-        DayHeader {
-            day: self.day,
-            kcal: (matches!(filter, Filter::All | Filter::Meal) && self.meals > 0)
-                .then_some(self.kcal),
-            spending: matches!(filter, Filter::All | Filter::Transactions)
-                .then_some(self.spending)
-                .flatten(),
-            foreign_spending: if matches!(filter, Filter::All | Filter::Transactions) {
-                self.foreign_spending.clone()
-            } else {
-                Vec::new()
-            },
-        }
-    }
-}
-
-/// Whether the timeline has any confirmed data, across enabled record kinds.
-pub(super) fn has_records() -> bool {
-    if meals::has_any_data()
-        || weights::has_any_data()
-        || !finance::transactions_snapshot().is_empty()
-        || wearable::has_any_data()
-    {
-        return true;
-    }
-    #[cfg(feature = "extensions")]
-    return crate::data::extensions::has_visible_events();
-    #[cfg(not(feature = "extensions"))]
-    false
-}
-
-fn day_index() -> Vec<DayRecords> {
-    let grouped = group(
-        meals::all(),
-        weights::all(),
-        wearable::all(),
-        finance::transactions(),
-        &clock::zone(),
-    );
-    #[cfg(feature = "extensions")]
-    let grouped = data::merge_events(grouped, crate::data::extensions::events(), &clock::zone());
-    grouped
-}
-
 /// The same native timeline, explicitly focused on a semantic Records day.
 /// Keep the selected Records extension intact; Back returns to the invoking
 /// detail page, and All days returns to the user's chosen Records tab.
-#[cfg(feature = "extensions")]
 pub fn records_day_page(day: Day, kind: crate::nav::RecordsFocus) -> nsh_core::element::NavPage {
     use super::parts::{status_bar, top_bar};
     let focus = signal(Some(day));
@@ -208,14 +77,6 @@ pub fn records_day_page(day: Day, kind: crate::nav::RecordsFocus) -> nsh_core::e
                     ),
                 ),
         )
-}
-
-/// Focus the selected Records provider at an exact date, or its narrow native recovery page.
-pub(super) fn jump_to_day(day: Day, filter: crate::nav::RecordsFocus) {
-    use crate::nav::{self, Tab};
-    nav::truncate(0);
-    nav::select(Tab::Records);
-    nav::open_records_day(day, filter);
 }
 
 /// Over a focused day: its short date, steps to the days matching `filter`

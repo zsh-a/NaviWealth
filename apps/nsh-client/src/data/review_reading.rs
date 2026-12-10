@@ -90,7 +90,6 @@ fn decoded(body: &str, facts: &str, by: String) -> Option<Status> {
 
 /// Tracked in-memory status source. A selected-period query can use
 /// `stored` for its one read-only fallback, never warming this cache.
-#[cfg(feature = "extensions")]
 pub(super) fn snapshot() -> HashMap<String, Status> {
     readings().with(|cached| cached.0.clone())
 }

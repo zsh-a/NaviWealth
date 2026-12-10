@@ -22,11 +22,17 @@ pub struct Correction {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Draft {
     pub name: String,
-    pub text: String,
-    /// New imports persist validated typed rows, not the picked file or script.
-    /// Only drafts created by the retired native readers retain raw text.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parsed: Option<statement::Report>,
+    /// Imports persist validated typed rows, never the picked file or script.
+    pub parsed: statement::Report,
+    // Previously validated reports serialized a redundant empty `text` field.
+    // A nonempty raw field is never accepted on a confirmable draft.
+    #[serde(
+        default,
+        rename = "text",
+        deserialize_with = "empty_old_text",
+        skip_serializing
+    )]
+    old_text: Option<()>,
     /// Stable snapshot of the pending receipt queue, rather than a picked file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub receipt_batch: bool,
@@ -43,6 +49,18 @@ pub struct Draft {
     /// Exact state reviewed, for optimistic confirmation against fresh truth.
     pub journal: Vec<Transaction>,
     pub baseline_rules: Rules,
+}
+
+fn empty_old_text<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<()>, D::Error> {
+    if String::deserialize(deserializer)?.is_empty() {
+        Ok(None)
+    } else {
+        Err(serde::de::Error::custom(
+            "parsed import cannot retain raw text",
+        ))
+    }
 }
 
 impl Draft {
@@ -62,14 +80,7 @@ impl Draft {
     }
 
     fn check_purposes(&self) -> Result<(), Error> {
-        if self
-            .pending_purposes
-            .iter()
-            .any(|(account, purpose)| !account.is_cash() || account.kind() != purpose.kind())
-        {
-            return Err(Error::Invalid("import account purpose"));
-        }
-        Ok(())
+        check_pending_purposes(&self.pending_purposes)
     }
 
     /// Forget future destinations only. The comparison journal retains its
@@ -118,9 +129,7 @@ impl Draft {
     }
 
     pub fn report(&self) -> statement::Report {
-        self.parsed
-            .clone()
-            .unwrap_or_else(|| statement::review(&self.text, "CNY"))
+        self.parsed.clone()
     }
     pub fn review(&self) -> Vec<Candidate> {
         self.review_report(&self.report())
@@ -246,44 +255,6 @@ pub struct Prepared {
     pub report: statement::Report,
     pub rows: Vec<Candidate>,
 }
-/// Retired native reader, retained to exercise and recover legacy raw drafts.
-/// App imports use `read_parsed` with the approved extension report instead.
-pub fn read_file(
-    name: &str,
-    bytes: &[u8],
-    rules: Rules,
-    journal: Vec<Transaction>,
-) -> Result<Prepared, Error> {
-    if bytes.starts_with(b"%PDF") || name.to_ascii_lowercase().ends_with(".pdf") {
-        return Err(Error::Invalid(
-            "PDF unsupported; export CSV, XLSX or statement text",
-        ));
-    }
-    let text = statement::decode(bytes).map_err(|_| Error::Invalid("unreadable statement file"))?;
-    let report = statement::review(&text, "CNY");
-    if report.candidates == 0 || !report.accounts_for_every_candidate() {
-        return Err(Error::Invalid("no statement rows found"));
-    }
-    let draft = Draft {
-        name: name.into(),
-        text,
-        parsed: None,
-        receipt_batch: false,
-        rules: rules.clone(),
-        selected: BTreeMap::new(),
-        corrections: BTreeMap::new(),
-        payee_overrides: BTreeMap::new(),
-        pending_purposes: BTreeMap::new(),
-        journal,
-        baseline_rules: rules,
-    };
-    let rows = draft.review_report(&report);
-    Ok(Prepared {
-        draft,
-        report,
-        rows,
-    })
-}
 /// The approved extension parser has already run. Store the exact report,
 /// with stable source key and version provenance, not its script or file.
 pub fn read_parsed(
@@ -295,8 +266,8 @@ pub fn read_parsed(
     report.check_external().map_err(Error::Invalid)?;
     let draft = Draft {
         name: name.into(),
-        text: String::new(),
-        parsed: Some(report.clone()),
+        parsed: report.clone(),
+        old_text: None,
         receipt_batch: false,
         rules: rules.clone(),
         selected: BTreeMap::new(),
@@ -362,37 +333,70 @@ fn keep_prepared_with_expected(
     expected: Option<&Draft>,
 ) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
-    if active(&tx)?.as_ref() != expected {
+    let ready = match (load(&tx)?, expected) {
+        (None, None) => true,
+        (Some(StoredDraft::Ready(current)), Some(expected)) => current.as_ref() == expected,
+        _ => false,
+    };
+    if !ready {
         return Err(Error::Invalid("resume or discard the current import first"));
     }
+    write_prepared(&tx, prepared)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn write_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<(), Error> {
     if prepared.draft.receipt_batch {
-        super::receipts::validate_batch(&tx, &prepared.report)?;
+        super::receipts::validate_batch(connection, &prepared.report)?;
     }
     // The owner can disable an account while the file is parsed off-thread.
     if prepared
         .draft
-        .forget_archived(&repository::archived_accounts(&tx)?)
+        .forget_archived(&repository::archived_accounts(connection)?)
     {
         prepared.rows = prepared.draft.review_report(&prepared.report);
     }
-    tx.execute(
+    connection.execute(
         "INSERT INTO finance_import_drafts VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET body=excluded.body",
         [serde_json::to_string(&prepared.draft)?],
     )?;
-    tx.commit()?;
     Ok(())
 }
-pub fn create(connection: &Connection, name: &str, bytes: &[u8]) -> Result<Draft, Error> {
-    let mut prepared = read_file(
+
+/// A raw draft from the retired native statement parser. Its exact serialized
+/// body is retained until the owner explicitly reparses or discards it. It
+/// has no review rows and cannot be confirmed against the new parser's indexes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyDraft {
+    pub name: String,
+    pub text: String,
+    body: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum StoredDraft {
+    Ready(Box<Draft>),
+    Legacy(LegacyDraft),
+}
+
+#[cfg(test)]
+pub(super) fn create_parsed(
+    connection: &Connection,
+    name: &str,
+    report: statement::Report,
+) -> Result<Draft, Error> {
+    let mut prepared = read_parsed(
         name,
-        bytes,
+        report,
         repository::rules(connection)?,
         repository::transactions(connection)?,
     )?;
     keep_prepared(connection, &mut prepared)?;
     Ok(prepared.draft)
 }
-pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
+
+pub fn load(connection: &Connection) -> Result<Option<StoredDraft>, Error> {
     let mut query = connection.prepare("SELECT singleton,body FROM finance_import_drafts")?;
     let mut rows = query.query([])?;
     let Some(row) = rows.next()? else {
@@ -401,28 +405,141 @@ pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
     if row.get::<_, i64>(0)? != 1 {
         return Err(Error::Invalid("import draft key"));
     }
-    let draft: Draft = serde_json::from_str(&row.get::<_, String>(1)?)?;
+    let body: String = row.get(1)?;
     if rows.next()?.is_some() {
         return Err(Error::Invalid("multiple import drafts"));
     }
-    check(&draft)?;
-    Ok(Some(draft))
+    if let Ok(draft) = serde_json::from_str::<Draft>(&body) {
+        check(&draft)?;
+        return Ok(Some(StoredDraft::Ready(Box::new(draft))));
+    }
+    #[derive(Deserialize)]
+    struct RetiredDraft {
+        name: String,
+        text: String,
+        #[serde(default)]
+        parsed: Option<serde::de::IgnoredAny>,
+        #[serde(default)]
+        receipt_batch: bool,
+        rules: Rules,
+        baseline_rules: Rules,
+        selected: BTreeMap<usize, bool>,
+        corrections: BTreeMap<usize, Correction>,
+        #[serde(default)]
+        payee_overrides: BTreeMap<usize, String>,
+        #[serde(default)]
+        pending_purposes: BTreeMap<Account, AccountPurpose>,
+        journal: Vec<Transaction>,
+    }
+    let retired: RetiredDraft = serde_json::from_str(&body)?;
+    if retired.parsed.is_some()
+        || retired.receipt_batch
+        || retired.name.len() > 4096
+        || retired.text.trim().is_empty()
+        || retired.text.len() > statement::MAX_FILE_BYTES * 4
+    {
+        return Err(Error::Invalid("legacy import draft"));
+    }
+    // A legacy parser emitted at most one row per physical line. This is a
+    // conservative envelope bound, not an attempt to recreate its row indexes.
+    let lines = retired.text.lines().count();
+    if retired
+        .selected
+        .keys()
+        .chain(retired.corrections.keys())
+        .chain(retired.payee_overrides.keys())
+        .any(|index| *index >= lines)
+        || retired.corrections.values().any(|edit| {
+            !matches!(
+                edit.category.kind(),
+                crate::account::AccountKind::Income | crate::account::AccountKind::Expenses
+            ) || edit
+                .other
+                .as_ref()
+                .is_some_and(|account| !account.is_cash())
+        })
+        || [&retired.rules, &retired.baseline_rules]
+            .into_iter()
+            .any(|rules| {
+                rules.methods.iter().any(|(provider, methods)| {
+                    methods
+                        .values()
+                        .any(|account| provider.is_empty() || !account.is_cash())
+                }) || rules.payees.values().any(|account| {
+                    !matches!(
+                        account.kind(),
+                        crate::account::AccountKind::Income | crate::account::AccountKind::Expenses
+                    )
+                })
+            })
+    {
+        return Err(Error::Invalid("legacy import draft rows or rules"));
+    }
+    check_pending_purposes(&retired.pending_purposes)?;
+    check_payee_overrides(&retired.payee_overrides)?;
+    for transaction in &retired.journal {
+        transaction.validate()?;
+    }
+    Ok(Some(StoredDraft::Legacy(LegacyDraft {
+        name: retired.name,
+        text: retired.text,
+        body,
+    })))
 }
+
+pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
+    Ok(match load(connection)? {
+        Some(StoredDraft::Ready(draft)) => Some(*draft),
+        _ => None,
+    })
+}
+
+/// Only an explicitly requested, freshly validated signed parse may replace
+/// a retired draft. A failed parse or concurrent change preserves its source.
+pub fn replace_legacy(
+    connection: &Connection,
+    legacy: &LegacyDraft,
+    prepared: &mut Prepared,
+) -> Result<(), Error> {
+    let tx = connection.unchecked_transaction()?;
+    if !matches!(load(&tx)?, Some(StoredDraft::Legacy(current)) if &current == legacy)
+        || prepared.draft.receipt_batch
+        || prepared.draft.name != legacy.name
+    {
+        return Err(Error::Invalid("legacy import changed"));
+    }
+    write_prepared(&tx, prepared)?;
+    tx.commit()?;
+    Ok(())
+}
+fn check_pending_purposes(purposes: &BTreeMap<Account, AccountPurpose>) -> Result<(), Error> {
+    if purposes
+        .iter()
+        .any(|(account, purpose)| !account.is_cash() || account.kind() != purpose.kind())
+    {
+        return Err(Error::Invalid("import account purpose"));
+    }
+    Ok(())
+}
+
+fn check_payee_overrides(overrides: &BTreeMap<usize, String>) -> Result<(), Error> {
+    if overrides.values().any(|payee| {
+        payee.trim().is_empty() || payee.len() > 1024 || payee.chars().any(char::is_control)
+    }) {
+        return Err(Error::Invalid("import merchant override"));
+    }
+    Ok(())
+}
+
 fn check(draft: &Draft) -> Result<(), Error> {
     draft.check_purposes()?;
-    if draft.text.len() > statement::MAX_FILE_BYTES * 4 || draft.name.len() > 4096 {
+    if draft.name.len() > 4096 {
         return Err(Error::Invalid("import draft size"));
     }
     let report = draft.report();
-    if draft.parsed.is_some() {
-        if !draft.text.is_empty() {
-            return Err(Error::Invalid("parsed import cannot retain raw text"));
-        }
-        report.check_external().map_err(Error::Invalid)?;
-    }
+    report.check_external().map_err(Error::Invalid)?;
     if draft.receipt_batch
-        && (draft.parsed.is_none()
-            || report.rows.is_empty()
+        && (report.rows.is_empty()
             || report.rows.iter().any(|row| row.reference.is_none())
             || !report.issues.is_empty())
     {
@@ -439,11 +556,7 @@ fn check(draft: &Draft) -> Result<(), Error> {
     {
         return Err(Error::Invalid("import draft rows"));
     }
-    if draft.payee_overrides.values().any(|payee| {
-        payee.trim().is_empty() || payee.len() > 1024 || payee.chars().any(char::is_control)
-    }) {
-        return Err(Error::Invalid("import merchant override"));
-    }
+    check_payee_overrides(&draft.payee_overrides)?;
     for t in &draft.journal {
         t.validate()?;
     }
@@ -459,16 +572,16 @@ pub fn save(connection: &Connection, draft: &Draft) -> Result<(), Error> {
             |r| r.get(0),
         )
         .optional()?;
-    let unchanged = source
+    let old = source
         .as_deref()
-        .and_then(|s| serde_json::from_str::<Draft>(s).ok())
-        .is_some_and(|old| {
-            old.text == draft.text
-                && old.parsed == draft.parsed
-                && old.name == draft.name
-                && old.receipt_batch == draft.receipt_batch
-                && old.payee_overrides == draft.payee_overrides
-        });
+        .map(serde_json::from_str::<Draft>)
+        .transpose()?;
+    let unchanged = old.is_some_and(|old| {
+        old.parsed == draft.parsed
+            && old.name == draft.name
+            && old.receipt_batch == draft.receipt_batch
+            && old.payee_overrides == draft.payee_overrides
+    });
     if !unchanged {
         check(draft)?;
     }
@@ -716,16 +829,46 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::statement::{CanonicalSource, fixtures};
     use crate::{
         account::{AccountKind, defaults},
         statement::Provider,
     };
-    const TEXT: &str = "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n2026-07-02 19:30:00,餐饮美食,餐厅,晚餐,支出,68.00,银行卡,交易成功,trade-9,order-9\n2026-07-03 19:30:00,餐饮美食,超市,纸巾,支出,10.00,银行卡,交易成功,trade-10,order-10\n";
+    fn pair() -> statement::Report {
+        let mut dinner = fixtures::row(
+            3,
+            "2026-07-02T19:30:00",
+            "餐厅",
+            -6800,
+            Kind::Expense,
+            "银行卡",
+        );
+        dinner.category_hint = Some("dining".into());
+        dinner.reference = Some("trade-9".into());
+        let mut shop = fixtures::row(
+            4,
+            "2026-07-03T19:30:00",
+            "超市",
+            -1000,
+            Kind::Expense,
+            "银行卡",
+        );
+        shop.category_hint = Some("groceries".into());
+        shop.reference = Some("trade-10".into());
+        fixtures::report(CanonicalSource::Alipay, vec![dinner, shop])
+    }
+    fn create(
+        connection: &Connection,
+        name: &str,
+        report: statement::Report,
+    ) -> Result<Draft, Error> {
+        create_parsed(connection, name, report)
+    }
     fn db() -> Connection {
         navi_storage::memory(&[repository::SCHEMA, SCHEMA]).unwrap()
     }
     fn mapped(db: &Connection) -> Draft {
-        let mut d = create(db, "a.csv", TEXT.as_bytes()).unwrap();
+        let mut d = create(db, "a.csv", pair()).unwrap();
         d.rules.remember_method(
             Provider::Alipay,
             "银行卡",
@@ -775,7 +918,12 @@ mod tests {
             .remember_method(report.provider.clone(), "CCB card", bank.clone());
         keep_prepared(&db, &mut prepared).unwrap();
         let resumed = active(&db).unwrap().unwrap();
-        assert!(resumed.text.is_empty());
+        assert!(
+            serde_json::to_value(&resumed)
+                .unwrap()
+                .get("text")
+                .is_none()
+        );
         assert_eq!(resumed.report(), report);
         assert_eq!(resumed.review()[0].status, Status::New);
         let receipt = confirm(&db, &resumed).unwrap().unwrap();
@@ -819,7 +967,7 @@ mod tests {
         .unwrap();
         keep_prepared(&db, &mut prepared).unwrap();
         let mut stored = active(&db).unwrap().unwrap();
-        stored.parsed.as_mut().unwrap().rows[0].amount = i64::MIN;
+        stored.parsed.rows[0].amount = i64::MIN;
         assert!(save(&db, &stored).is_err());
         db.execute(
             "UPDATE finance_import_drafts SET body=?1",
@@ -832,8 +980,9 @@ mod tests {
     #[test]
     fn accepted_merchant_keeps_original_fingerprint_amount_and_category() {
         let db = db();
-        let original = TEXT.replace(",trade-9,order-9", ",,");
-        let mut draft = create(&db, "no-id.csv", original.as_bytes()).unwrap();
+        let mut original = pair();
+        original.rows[0].reference = None;
+        let mut draft = create(&db, "no-id.csv", original.clone()).unwrap();
         let bank = Account::parse("资产:银行").unwrap();
         draft
             .rules
@@ -855,7 +1004,7 @@ mod tests {
         assert_eq!(after.transaction.as_ref().unwrap().amount_in(&bank), -6800);
         let receipt = confirm(&db, &resumed).unwrap().unwrap();
         assert_eq!(receipt.entries()[0].payee, "Standard merchant");
-        let again = create(&db, "no-id.csv", original.as_bytes()).unwrap();
+        let again = create(&db, "no-id.csv", original.clone()).unwrap();
         assert_eq!(again.review()[0].status, Status::Duplicate);
         let mut invalid = again.clone();
         invalid.payee_overrides.insert(99, "wrong row".into());
@@ -866,14 +1015,39 @@ mod tests {
     }
 
     #[test]
-    fn old_text_draft_deserializes_without_parsed_report() {
+    fn retired_raw_draft_stays_inert_until_explicit_reparse_or_discard() {
         let db = db();
-        let d = mapped(&db);
-        let body = serde_json::to_value(&d).unwrap();
-        assert!(body.get("parsed").is_none());
-        let resumed: Draft = serde_json::from_value(body).unwrap();
-        assert_eq!(resumed.report().provider, Provider::Alipay);
-        assert_eq!(resumed.review(), d.review());
+        let original = serde_json::json!({"name":"legacy.csv", "text":"bank statement", "rules": Rules::default(), "journal": [], "baseline_rules": Rules::default(), "selected": {"0": true}, "corrections": {}}).to_string();
+        db.execute(
+            "INSERT INTO finance_import_drafts VALUES(1,?1)",
+            [&original],
+        )
+        .unwrap();
+        let Some(StoredDraft::Legacy(legacy)) = load(&db).unwrap() else {
+            panic!("legacy draft")
+        };
+        let mut prepared = read_parsed("legacy.csv", pair(), Rules::default(), Vec::new()).unwrap();
+        assert!(active(&db).unwrap().is_none());
+        assert!(keep_prepared(&db, &mut prepared).is_err());
+        assert!(save(&db, &prepared.draft).is_err());
+        assert!(confirm(&db, &prepared.draft).is_err());
+        assert_eq!(
+            load(&db).unwrap(),
+            Some(StoredDraft::Legacy(legacy.clone()))
+        );
+        validate(&db).unwrap();
+        replace_legacy(&db, &legacy, &mut prepared).unwrap();
+        assert_eq!(active(&db).unwrap(), Some(prepared.draft));
+        assert!(repository::transactions(&db).unwrap().is_empty());
+        assert_eq!(repository::rules(&db).unwrap(), Rules::default());
+        discard(&db).unwrap();
+        db.execute(
+            "INSERT INTO finance_import_drafts VALUES(1,?1)",
+            [&original],
+        )
+        .unwrap();
+        discard(&db).unwrap();
+        assert!(load(&db).unwrap().is_none());
     }
 
     #[test]
@@ -924,8 +1098,8 @@ mod tests {
         let mut rules = Rules::default();
         rules.remember_method(Provider::Alipay, "银行卡", bank.clone());
         repository::save_rules(&db, &rules).unwrap();
-        let mut pending = read_file("pending.csv", TEXT.as_bytes(), rules, Vec::new()).unwrap();
-        let mut live = create(&db, "live.csv", TEXT.as_bytes()).unwrap();
+        let mut pending = read_parsed("pending.csv", pair(), rules, Vec::new()).unwrap();
+        let mut live = create(&db, "live.csv", pair()).unwrap();
         live.selected.insert(0, true);
         live.corrections.insert(
             1,
@@ -971,7 +1145,7 @@ mod tests {
         assert_eq!(confirm(&db, &resumed).unwrap().unwrap().summary().count, 2);
         assert!(active(&db).unwrap().is_none());
         assert_eq!(repository::transactions(&db).unwrap().len(), 2);
-        let mut again = create(&db, "a.csv", TEXT.as_bytes()).unwrap();
+        let mut again = create(&db, "a.csv", pair()).unwrap();
         assert!(again.review().iter().all(|c| c.status == Status::Duplicate));
         again.selected.insert(0, true);
         save(&db, &again).unwrap();
@@ -1012,7 +1186,7 @@ mod tests {
             Some(&AccountPurpose::Bank)
         );
         assert!(undo(&db, &receipt).is_err());
-        let again = create(&db, "same.csv", TEXT.as_bytes()).unwrap();
+        let again = create(&db, "same.csv", pair()).unwrap();
         assert_eq!(again.review()[0].status, Status::PossibleDuplicate);
         assert_eq!(again.review()[1].status, Status::New);
     }
@@ -1062,8 +1236,38 @@ mod tests {
     #[test]
     fn explicit_refund_reverses_expense_and_repayment_needs_counteraccount() {
         let db = db();
-        let text = "招商银行信用卡对账单 2026年07月\n交易明细\n07/02 07/03 商户退款 -68.00 1234 -68.00\n07/03 07/04 自动还款 -100.00 1234 -100.00\n07/04 07/05 不明贷记 -10.00 1234 -10.00\n";
-        let mut d = create(&db, "card.txt", text.as_bytes()).unwrap();
+        let rows = vec![
+            fixtures::row(
+                3,
+                "2026-07-02",
+                "商户退款",
+                6800,
+                Kind::Refund,
+                "招商银行信用卡(1234)",
+            ),
+            fixtures::row(
+                4,
+                "2026-07-03",
+                "自动还款",
+                10000,
+                Kind::TransferIn,
+                "招商银行信用卡(1234)",
+            ),
+            fixtures::row(
+                5,
+                "2026-07-04",
+                "不明贷记",
+                1000,
+                Kind::NeedsDirection,
+                "招商银行信用卡(1234)",
+            ),
+        ];
+        let mut d = create(
+            &db,
+            "card.txt",
+            fixtures::report(CanonicalSource::CmbCredit, rows),
+        )
+        .unwrap();
         let card = Account::parse("负债:信用卡").unwrap();
         d.rules.remember_method(
             Provider::CmbCreditCard,
@@ -1098,8 +1302,24 @@ mod tests {
     #[test]
     fn refunded_purchase_and_refund_pair_require_explicit_review_before_netting_zero() {
         let db = db();
-        let text = "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n2026-07-02 19:30:00,餐饮美食,餐厅,晚餐,支出,68.00,余额,已退款,buy,order\n2026-07-03 19:30:00,退款,餐厅,晚餐退款,收入,68.00,余额,退款成功,refund,order\n";
-        let mut d = create(&db, "pair.csv", text.as_bytes()).unwrap();
+        let mut buy = fixtures::row(
+            3,
+            "2026-07-02T19:30:00",
+            "餐厅",
+            -6800,
+            Kind::NeedsDirection,
+            "余额",
+        );
+        buy.reference = Some("buy".into());
+        let mut refund =
+            fixtures::row(4, "2026-07-03T19:30:00", "餐厅", 6800, Kind::Refund, "余额");
+        refund.reference = Some("refund".into());
+        let mut d = create(
+            &db,
+            "pair.csv",
+            fixtures::report(CanonicalSource::Alipay, vec![buy, refund]),
+        )
+        .unwrap();
         let own = Account::parse("资产:支付宝").unwrap();
         d.rules
             .remember_method(Provider::Alipay, "余额", own.clone());
@@ -1139,10 +1359,16 @@ mod tests {
         assert!(rules.methods["alipay"].contains_key("银行卡"));
     }
     #[test]
-    fn pdf_and_empty_files_are_explicitly_rejected() {
+    fn empty_parser_report_is_explicitly_rejected() {
         let db = db();
-        assert!(create(&db, "a.pdf", b"%PDF-1.7").is_err());
-        assert!(create(&db, "a.csv", b" ").is_err());
+        assert!(
+            create(
+                &db,
+                "a.csv",
+                fixtures::report(CanonicalSource::Generic, vec![])
+            )
+            .is_err()
+        );
         assert!(active(&db).unwrap().is_none());
     }
 }

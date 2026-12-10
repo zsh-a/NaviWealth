@@ -1,6 +1,5 @@
 //! Owner-picked extension file parsing, ordinary exact review and durable
 //! report recovery without the parsing package or its permission.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 use navi_finance::{
@@ -152,10 +151,9 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     assert_eq!(report.provider.key(), "ext:ccb");
     assert!(matches!(report.provider, Provider::Extension(_)));
     assert!(
-        draft.text.is_empty(),
+        serde_json::to_value(&draft).unwrap().get("text").is_none(),
         "the raw file is not retained by extension imports"
     );
-    assert!(draft.parsed.is_some());
     assert_eq!(report.candidates, 6);
     let account = Account::parse("资产:CCB checking").unwrap();
     assert!(!repository::accounts(&db).unwrap().contains(&account));

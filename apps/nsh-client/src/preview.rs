@@ -135,7 +135,6 @@ pub fn apply() {
         return;
     }
     let has = |flag: &str| flags.split(',').any(|f| f.trim() == flag);
-    #[cfg(feature = "extensions")]
     {
         use navi_extensions::{Permission::*, examples};
         if has("event-review") || has("extension-upgrade") || has("events") {
@@ -158,15 +157,12 @@ pub fn apply() {
             seed_garmin_health();
         }
     }
-    #[cfg(feature = "extensions")]
     if has("extension-upgrade") {
         seed_extension_upgrade();
     }
-    #[cfg(feature = "extensions")]
     if has("subscription-scopes") {
         seed_subscription_scopes();
     }
-    #[cfg(feature = "extensions")]
     if has("event-review") && !untracked(wearable::has_any_data) {
         let today = clock::today();
         let saved = crate::data::db::with(|c| -> rusqlite::Result<()> {
@@ -647,7 +643,6 @@ pub fn apply() {
             }
         }
         Some("assistant") => nav::push(Route::Assistant),
-        #[cfg(feature = "extensions")]
         Some("assistant-extension") => crate::data::assistant::preview_extension_proposal(),
         Some("assistant-ready" | "assistant-missing" | "assistant-ask") => {
             if let Some(id) = preview_capture_id {
@@ -655,9 +650,7 @@ pub fn apply() {
             }
         }
         Some("settings") => nav::push(Route::Settings),
-        #[cfg(feature = "extensions")]
         Some("extensions") => nav::push(Route::Extensions),
-        #[cfg(feature = "extensions")]
         Some("extension-detail") => nav::push(Route::ExtensionDetail("subs".into())),
         Some("model") => {
             nav::push(Route::Settings);
@@ -667,14 +660,12 @@ pub fn apply() {
         Some("records") => nav::select(nav::Tab::Records),
         Some("prices-and-rates") => nav::push(Route::PricesAndRates(None)),
         Some("statement-import") => {
-            #[cfg(feature = "extensions")]
             if has("subscription-hook") {
                 seed_subscription_statement();
                 nav::select(nav::Tab::Records);
                 nav::push(Route::StatementImport);
                 return;
             }
-            #[cfg(feature = "extensions")]
             if has("ccb-import") {
                 // Desktop-only visual fixture: install/check the real sample
                 // package and parse the separate representative CSV through
@@ -800,7 +791,6 @@ pub fn apply() {
 }
 
 /// An explicitly requested desktop-only fixture for an already-approved Store extension.
-#[cfg(feature = "extensions")]
 fn seed_garmin_health() {
     if untracked(wearable::has_any_data) {
         return;
@@ -825,7 +815,6 @@ fn seed_garmin_health() {
     }
 }
 
-#[cfg(feature = "extensions")]
 fn seed_optional_extension(bytes: &[u8], grants: &[navi_extensions::Permission]) {
     use crate::data::{db, extensions};
     let package = navi_extensions::Package::parse(bytes).expect("preview package");
@@ -860,7 +849,6 @@ fn seed_optional_extension(bytes: &[u8], grants: &[navi_extensions::Permission])
 /// Visual fixture for the real optional version review. Only a fresh preview
 /// event namespace is eligible; retained records, owner definitions or version
 /// history are never overwritten by the fixture.
-#[cfg(feature = "extensions")]
 fn seed_extension_upgrade() {
     use crate::data::{db, extensions};
     use navi_extensions::{Package, Permission, examples};
@@ -896,7 +884,6 @@ fn seed_extension_upgrade() {
     }
 }
 
-#[cfg(feature = "extensions")]
 fn seed_subscription_statement() {
     use crate::data::{db, extensions, statement_import, tasks};
     use navi_finance::{
@@ -952,7 +939,6 @@ fn seed_subscription_statement() {
     });
 }
 
-#[cfg(feature = "extensions")]
 fn seed_subscription_scopes() {
     use navi_finance::{
         account::{Account, defaults},

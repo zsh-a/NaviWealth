@@ -561,10 +561,54 @@ fn within_a_day(a: DateTime, b: DateTime) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::statement;
+    use crate::statement::{self, CanonicalSource, fixtures};
 
-    const ALIPAY: &str = include_str!("../tests/fixtures/alipay_representative.csv");
-    const CMB: &str = include_str!("../tests/fixtures/cmb_credit_card_representative.txt");
+    fn alipay_report() -> Report {
+        let mut lunch = fixtures::row(
+            4,
+            "2026-07-10T12:30:01",
+            "示例餐厅",
+            -3150,
+            Kind::Expense,
+            "余额",
+        );
+        lunch.category_hint = Some("dining".into());
+        lunch.reference = Some("trade-1".into());
+        let mut shop = fixtures::row(
+            7,
+            "2026-07-07T19:00:00",
+            "示例超市",
+            -2880,
+            Kind::Expense,
+            "银行卡",
+        );
+        shop.category_hint = Some("groceries".into());
+        shop.reference = Some("trade-4".into());
+        fixtures::report(CanonicalSource::Alipay, vec![lunch, shop])
+    }
+
+    fn cmb_report() -> Report {
+        let rows = [
+            (4, "2026-06-20", "示例便利店", -2580),
+            (5, "2026-06-25", "EXAMPLE STORE", -9120),
+            (6, "2026-07-02", "示例餐厅", -6800),
+            (8, "2026-07-08", "示例书店", -4560),
+            (9, "2026-07-10", "SAMPLE MARKET", -14550),
+        ]
+        .into_iter()
+        .map(|(line, date, name, amount)| {
+            fixtures::row(
+                line,
+                date,
+                name,
+                amount,
+                Kind::Expense,
+                "招商银行信用卡(1234)",
+            )
+        })
+        .collect();
+        fixtures::report(CanonicalSource::CmbCredit, rows)
+    }
 
     fn acct(full: &str) -> Account {
         Account::parse(full).unwrap()
@@ -572,7 +616,7 @@ mod tests {
 
     #[test]
     fn indexed_review_matches_duplicate_evidence_across_a_large_journal() {
-        let report = statement::parse(ALIPAY, "CNY");
+        let report = alipay_report();
         let mut rules = Rules::default();
         rules.remember_method(Provider::Alipay, "余额", acct("资产:钱包"));
         let template = prepare(&report, &rules, &[])
@@ -624,7 +668,7 @@ mod tests {
 
     #[test]
     fn foreign_rows_require_matching_accounts_and_categories() {
-        let mut report = statement::parse(ALIPAY, "CNY");
+        let mut report = alipay_report();
         report.rows[0].currency = "USD".into();
         let mut rules = Rules::default();
         rules.remember_method(Provider::Alipay, "余额", acct("资产:人民币"));
@@ -640,7 +684,7 @@ mod tests {
 
     #[test]
     fn methods_are_asked_once_and_categories_follow_rules_then_hints() {
-        let report = statement::parse(ALIPAY, "CNY");
+        let report = alipay_report();
         let mut rules = Rules::default();
         let first = prepare(&report, &rules, &[]);
         assert!(
@@ -723,7 +767,7 @@ mod tests {
             "招商银行信用卡(1234)",
             acct("负债:招行信用卡"),
         );
-        let report = statement::parse(CMB, "CNY");
+        let report = cmb_report();
         let first = prepare(&report, &rules, &[]);
         assert_eq!(first.len(), 5);
         assert!(first.iter().all(|c| c.status == Status::New));
@@ -740,17 +784,27 @@ mod tests {
     fn a_card_purchase_on_two_statements_is_a_possible_duplicate() {
         // Alipay paid 68.00 by the CMB card on 07-02; the card's statement
         // has the same purchase dated the same day.
-        let alipay = "支付宝交易记录明细\n交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号\n2026-07-02 19:30:00,餐饮美食,示例餐厅,晚餐,支出,68.00,招商银行信用卡(1234),交易成功,trade-9,order-9\n";
+        let alipay = fixtures::report(
+            CanonicalSource::Alipay,
+            vec![fixtures::row(
+                3,
+                "2026-07-02T19:30:00",
+                "示例餐厅",
+                -6800,
+                Kind::Expense,
+                "招商银行信用卡(1234)",
+            )],
+        );
         let card = acct("负债:招行信用卡");
         let mut rules = Rules::default();
         rules.remember_method(Provider::Alipay, "招商银行信用卡(1234)", card.clone());
         rules.remember_method(Provider::CmbCreditCard, "招商银行信用卡(1234)", card);
-        let kept: Vec<Transaction> = prepare(&statement::parse(alipay, "CNY"), &rules, &[])
+        let kept: Vec<Transaction> = prepare(&alipay, &rules, &[])
             .into_iter()
             .filter_map(|c| c.transaction)
             .collect();
         assert_eq!(kept.len(), 1);
-        let from_card = prepare(&statement::parse(CMB, "CNY"), &rules, &kept);
+        let from_card = prepare(&cmb_report(), &rules, &kept);
         let dinner = from_card
             .iter()
             .find(|c| c.row.description == "示例餐厅")
@@ -765,14 +819,28 @@ mod tests {
 
     #[test]
     fn repeated_lines_without_ids_stay_distinct_and_dates_compare_by_day() {
-        let text = "招商银行信用卡对账单 2026年07月\n交易明细\n07/02 07/03 示例餐厅 68.00 1234 68.00\n07/02 07/03 示例餐厅 68.00 1234 68.00\n";
+        let repeated = fixtures::report(
+            CanonicalSource::CmbCredit,
+            (3..=4)
+                .map(|line| {
+                    fixtures::row(
+                        line,
+                        "2026-07-02",
+                        "示例餐厅",
+                        -6800,
+                        Kind::Expense,
+                        "招商银行信用卡(1234)",
+                    )
+                })
+                .collect(),
+        );
         let mut rules = Rules::default();
         rules.remember_method(
             Provider::CmbCreditCard,
             "招商银行信用卡(1234)",
             acct("负债:招行信用卡"),
         );
-        let candidates = prepare(&statement::parse(text, "CNY"), &rules, &[]);
+        let candidates = prepare(&repeated, &rules, &[]);
         assert_eq!(candidates.len(), 2);
         assert_ne!(candidates[0].id, candidates[1].id);
         assert!(candidates.iter().all(|c| c.status == Status::New));

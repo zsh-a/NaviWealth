@@ -32,7 +32,6 @@ pub(crate) fn open(id: String) {
     global::<Active>().set(Active(Some(id)));
 }
 
-#[cfg(feature = "extensions")]
 pub(crate) fn overlay_open() -> bool {
     global::<Active>().with(|active| active.0.is_some())
 }
@@ -170,7 +169,7 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                 })
                 .collect(),
         ))
-        .children(record_extensions(meal.id.clone(), active))
+        .child(record_extensions(meal.id.clone(), active))
         .child((!related.is_empty()).then(|| {
             detail_kit::group(
                 copy("Around the same time", "同一时间"),
@@ -215,19 +214,13 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
         }))
 }
 
-fn record_extensions(id: String, active: Signal<Active>) -> Option<AnyElement> {
-    #[cfg(feature = "extensions")]
-    return Some(crate::ui::extension_surfaces::record_slot(
+fn record_extensions(id: String, active: Signal<Active>) -> AnyElement {
+    crate::ui::extension_surfaces::record_slot(
         navi_extensions::Scope::Meal { id: id.clone() },
         move || {
             active.try_get().is_some_and(|a| a.0.as_ref() == Some(&id)) && meals::get(&id).is_some()
         },
-    ));
-    #[cfg(not(feature = "extensions"))]
-    {
-        let _ = (id, active);
-        None
-    }
+    )
 }
 
 fn receipt_actions(id: String, close: impl Fn() + Copy + 'static) -> impl IntoElement {
@@ -326,7 +319,6 @@ fn offer_undo(removed: Meal) {
     );
 }
 
-#[cfg(feature = "extensions")]
 pub(crate) fn request_delete(meal: Meal) {
     crate::pages::record_actions::confirm_delete(async move {
         let summary = format!(

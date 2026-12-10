@@ -48,6 +48,60 @@ pub(in crate::data) fn decode(body: &str, id: &str) -> Result<Package, String> {
     Package::parse_revision(body.as_bytes(), id, None)
 }
 
+// The native category command was retired in Review 2.1.21. Only the
+// signed roots from prior shipped Review bundles identify those revisions;
+// a custom same-id package need not use the retired command at all.
+const REVIEW_ID: &str = "review-overview";
+const RETIRED_REVIEW_ROOTS: &[&str] = &[
+    "0u1TUaMaA2Nll6R23YmIPRvf6V9FqSp43gmgwYV33O0=",
+    "cMwafpG4AV00B99qqY99oGHqbjmkTmfI4MBNd8CMXvc=",
+    "TT8Tlw9Rztu7r4VK0ioNr45U6HKQ3mtiH8smUUSA9NU=",
+    "wMU+5zgLUb2/ML5kKfO2mc1Aykiy6Tp3+L1L/0xeQro=",
+    "opMDNNL8/R6q9RgsU9WUGMNpXrNRkrunvVZzl7dx3qw=",
+    "6iSRQB4NIZe8bQspLytPzHycbr95fvj/bDwLmgjsCfc=",
+    "fK1HAzqxt6zWMpgaUis5sX2BuCIW9N1zaQG9+QuuYqU=",
+    "laDvm3pMYqPrWzvmH9QjF9zl32c+0HT9M7R4dYljVAc=",
+    "OvFyKOpG8wpSPHW11jUREZyexzbgMiLhgUjE8DN0Mdk=",
+    "zrP3ZwOYaihYNnitKT1usWUJaiBY8zpseQ9UoKVP8/Y=",
+];
+
+pub(in crate::data) fn retired_review(package: &Package) -> bool {
+    package.manifest.id == REVIEW_ID && RETIRED_REVIEW_ROOTS.contains(&package.root())
+}
+
+pub(super) fn check_runnable(package: &Package) -> Result<(), String> {
+    if retired_review(package) {
+        return Err("This Review revision requires the retired native renderer; install the current version".into());
+    }
+    Ok(())
+}
+
+pub(super) fn decode_active(
+    body: &str,
+    id: &str,
+    bundled_root: Option<&str>,
+) -> Result<Package, String> {
+    let package = decode(body, id)?;
+    check_runnable(&package)?;
+    // A development bundle may not have a published root. An older revision
+    // carrying bundled provenance still cannot activate on this host.
+    if id == REVIEW_ID
+        && bundled_root == Some(package.root())
+        && semver::Version::parse(&package.manifest.version)
+            .is_ok_and(|version| version < semver::Version::new(2, 1, 21))
+    {
+        return Err("Review requires the current built-in revision".into());
+    }
+    Ok(package)
+}
+
+fn retired_archive(id: &str, version: &str, body: Option<String>) -> bool {
+    body.is_some_and(|body| {
+        Package::parse_revision(body.as_bytes(), id, Some(version))
+            .is_ok_and(|package| retired_review(&package))
+    })
+}
+
 pub(super) struct Installed {
     pub package: Package,
     pub enabled: bool,
@@ -125,8 +179,9 @@ fn read_loaded(connection: &Connection) -> rusqlite::Result<Loaded> {
     let mut index = Index::default();
     let mut installed = Vec::new();
     let mut q = connection.prepare(
-        "SELECT p.ext,p.body,COALESCE(s.enabled,0)
-         FROM ext_packages p LEFT JOIN ext_state s ON s.ext=p.ext ORDER BY p.rowid",
+        "SELECT p.ext,p.body,COALESCE(s.enabled,0),b.root
+         FROM ext_packages p LEFT JOIN ext_state s ON s.ext=p.ext
+         LEFT JOIN ext_bundled b ON b.ext=p.ext ORDER BY p.rowid",
     )?;
     let mut rows = q.query([])?;
     while let Some(row) = rows.next()? {
@@ -137,7 +192,8 @@ fn read_loaded(connection: &Connection) -> rusqlite::Result<Loaded> {
             entry.recoverable = providers::is_core_package(&id);
             continue;
         };
-        let package = match decode(&body, &id) {
+        let bundled_root: Option<String> = row.get(3)?;
+        let package = match decode_active(&body, &id, bundled_root.as_deref()) {
             Ok(p) => p,
             Err(_) => {
                 entry.recoverable = true;
@@ -161,14 +217,18 @@ fn read_loaded(connection: &Connection) -> rusqlite::Result<Loaded> {
     }
 
     let mut q = connection.prepare(
-        "SELECT ext,version,archived_at_ms FROM ext_versions ORDER BY ext,archived_at_ms DESC,version",
+        "SELECT ext,version,archived_at_ms,CASE WHEN ext='review-overview' THEN body END FROM ext_versions ORDER BY ext,archived_at_ms DESC,version",
     )?;
     let rows = q.query_map([], |r| {
+        let id: String = r.get(0)?;
+        let version: String = r.get(1)?;
+        let retired = retired_archive(&id, &version, r.get(3)?);
         Ok((
-            r.get::<_, String>(0)?,
+            id,
             VersionInfo {
-                version: r.get(1)?,
+                version,
                 archived_at_ms: Some(r.get(2)?),
+                retired,
             },
         ))
     })?;
@@ -220,13 +280,16 @@ pub(super) fn after_change(
     active: bool,
 ) -> rusqlite::Result<RevisionIndex> {
     let mut q = connection.prepare(
-        "SELECT version,archived_at_ms FROM ext_versions WHERE ext=?1 ORDER BY archived_at_ms DESC,version",
+        "SELECT version,archived_at_ms,CASE WHEN ext='review-overview' THEN body END FROM ext_versions WHERE ext=?1 ORDER BY archived_at_ms DESC,version",
     )?;
     let history = q
         .query_map([id], |r| {
+            let version: String = r.get(0)?;
+            let retired = retired_archive(id, &version, r.get(2)?);
             Ok(VersionInfo {
-                version: r.get(0)?,
+                version,
                 archived_at_ms: Some(r.get(1)?),
+                retired,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -255,6 +318,15 @@ pub(super) fn after_change(
 }
 
 #[cfg(test)]
+pub(in crate::data) fn previous_review_fixture() -> Package {
+    Package::parse_with_root(
+        include_bytes!("../../../tests/fixtures/extensions/retired-review-v2.1.19.nshpkg"),
+        RETIRED_REVIEW_ROOTS[0],
+    )
+    .unwrap()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use navi_extensions::examples;
@@ -266,6 +338,7 @@ mod tests {
             "CREATE TABLE ext_packages(ext TEXT PRIMARY KEY, body TEXT);
              CREATE TABLE ext_grants(ext TEXT, permission TEXT, granted INTEGER);
              CREATE TABLE ext_state(ext TEXT PRIMARY KEY, enabled INTEGER);
+             CREATE TABLE ext_bundled(ext TEXT PRIMARY KEY, root TEXT NOT NULL);
              CREATE TABLE ext_versions(ext TEXT, version TEXT, body TEXT, archived_at_ms INTEGER);",
         )
         .unwrap();
@@ -325,6 +398,51 @@ mod tests {
         c.execute("DELETE FROM ext_versions WHERE ext=?1", [id])
             .unwrap();
         assert!(!after_change(&c, id, false).unwrap().recoverable);
+    }
+
+    #[test]
+    fn retired_review_is_valid_history_but_never_runnable() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE ext_packages(ext TEXT PRIMARY KEY, body TEXT);
+             CREATE TABLE ext_grants(ext TEXT, permission TEXT, granted INTEGER);
+             CREATE TABLE ext_state(ext TEXT PRIMARY KEY, enabled INTEGER);
+             CREATE TABLE ext_bundled(ext TEXT PRIMARY KEY, root TEXT NOT NULL);
+             CREATE TABLE ext_versions(ext TEXT, version TEXT, body TEXT, archived_at_ms INTEGER);",
+        )
+        .unwrap();
+        let old = previous_review_fixture();
+        let id = &old.manifest.id;
+        let body = old.encode().unwrap();
+        assert_eq!(decode(&body, id).unwrap(), old);
+        assert!(check_runnable(&old).is_err());
+        c.execute("INSERT INTO ext_packages VALUES(?1,?2)", params![id, body])
+            .unwrap();
+        c.execute("INSERT INTO ext_state VALUES(?1,1)", [id])
+            .unwrap();
+        c.execute(
+            "INSERT INTO ext_versions VALUES(?1,?2,?3,1)",
+            params![id, old.manifest.version, body],
+        )
+        .unwrap();
+        let loaded = read_loaded(&c).unwrap();
+        assert!(loaded.installed.is_empty());
+        assert!(loaded.index.0[id].recoverable);
+        assert!(loaded.index.0[id].history[0].retired);
+        assert!(after_change(&c, id, true).unwrap().history[0].retired);
+        let current = Package::parse(examples::REVIEW_OVERVIEW).unwrap();
+        let mut custom_manifest = current.manifest.clone();
+        custom_manifest.version = "2.1.19".into();
+        let custom = Package::from_source(custom_manifest, current.script).unwrap();
+        assert!(check_runnable(&custom).is_ok());
+        c.execute(
+            "UPDATE ext_packages SET body=?2 WHERE ext=?1",
+            params![id, custom.encode().unwrap()],
+        )
+        .unwrap();
+        let loaded = read_loaded(&c).unwrap();
+        assert_eq!(loaded.installed[0].package, custom);
+        assert!(!loaded.index.0[id].recoverable);
     }
 
     #[test]

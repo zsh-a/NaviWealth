@@ -113,16 +113,6 @@ pub fn card() -> View {
     )
 }
 
-/// A flat section of a page: a hairline above, then its title and figures
-/// at the page gutter. Groups of figures take one instead of a card.
-pub fn section() -> View {
-    view()
-        .pt(px(20.0))
-        .pb(px(4.0))
-        .border_t(px(HAIRLINE))
-        .border_color(|| super::theme::active().line)
-}
-
 /// A hairline between rows, with the same inset at both edges.
 pub fn hairline(inset: f32) -> View {
     // Subpixel layout can round every other separator down to zero at 1×.

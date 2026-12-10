@@ -46,7 +46,6 @@ pub fn status_card() -> impl IntoElement {
         let model = settings::ready_account();
         let last = backup::last_backup_ms().max(backup::last_export_ms());
         let today = clock::today();
-        #[cfg(feature = "extensions")]
         let extensions = crate::data::extensions::management_status();
         untracked(move || {
             let stale = last.is_none_or(|ms| {
@@ -92,7 +91,6 @@ pub fn status_card() -> impl IntoElement {
                     s().short_date(clock::day_of(ms))
                 ));
             }
-            #[cfg(feature = "extensions")]
             {
                 let running = extensions.running.len();
                 if extensions.recoverable > 0 {
@@ -356,7 +354,6 @@ fn kv(label: &'static str, value: &'static str) -> impl IntoElement {
         )
 }
 
-#[cfg(feature = "extensions")]
 fn extension_flow() -> Option<AnyElement> {
     use navi_extensions::Permission;
     Some(
@@ -534,9 +531,4 @@ fn extension_flow() -> Option<AnyElement> {
         })
         .into_element(),
     )
-}
-
-#[cfg(not(feature = "extensions"))]
-fn extension_flow() -> Option<AnyElement> {
-    None
 }

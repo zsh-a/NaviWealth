@@ -1,5 +1,4 @@
 //! Native app lifecycle and semantic navigation feed metadata-only observers.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 

@@ -226,7 +226,7 @@ function CategoryFlow(props: {
         items.push({
           title: "查看本期支出记录",
           id: "open-spending",
-          onPress: () => props.utility({ type: "spending" }),
+          onPress: () => props.breakdown("selected-spending-records"),
         });
       }
     } else {
@@ -547,7 +547,7 @@ export function FinancePage(props: PageProps) {
   const breakdown = (kind: FinanceKind) => {
     const result = query.display();
     if (result) {
-      openPage(props.run, "finance-breakdown", result.selection, { kind });
+      openPage(props.run, "finance-breakdown", result.selection, { kind, category: "" });
     }
   };
   const utility = (target: FinanceTarget) => {
@@ -627,6 +627,7 @@ const LABELS: Record<FinanceKind, string> = {
   adjustments: "余额调整明细",
   "income-records": "收入记录",
   "spending-records": "支出记录",
+  "selected-spending-records": "已记录支出",
 };
 const STATUS = {
   "no-records": "所选期间没有相应记录。",
@@ -649,7 +650,10 @@ function BreakdownRows(
     const currentKind = kind();
     if (row.type === "category" && currentKind === "spending-categories" && row.current_present) {
       return () =>
-        props.run({ type: "open-review-category", selection: selection(), category: row.account });
+        openPage(props.run, "finance-breakdown", selection(), {
+          kind: "selected-spending-records",
+          category: row.account,
+        });
     }
     if (row.type === "holding" && row.id !== null) {
       const id = row.id;
@@ -664,6 +668,7 @@ function BreakdownRows(
       row.type === "transaction" &&
       (currentKind === "income-records" ||
         currentKind === "spending-records" ||
+        currentKind === "selected-spending-records" ||
         currentKind === "openings" ||
         currentKind === "adjustments")
     ) {
@@ -703,7 +708,12 @@ function BreakdownRows(
             }
           : {
               title: row.title,
-              value: signedMoney(row.minor, row.currency),
+              value: signedMoney(
+                kind() === "selected-spending-records"
+                  ? (-BigInt(row.minor)).toString()
+                  : row.minor,
+                row.currency,
+              ),
               sub: row.day,
               id: `open-transaction-${i}`,
               actionLabel: `查看记录 · ${short(row.title, 46)}`,
@@ -724,11 +734,13 @@ function BreakdownRows(
         ? "各原币种普通收入记录（不含投资）；不是折算为 CNY 的净资产贡献。"
         : kind() === "spending-records"
           ? "各原币种普通支出记录（不含投资）；不是折算为 CNY 的净资产贡献。"
-          : "净资产贡献 · CNY 折算金额。";
+          : kind() === "selected-spending-records"
+            ? `金额币种 ${selection().currency}`
+            : "净资产贡献 · CNY 折算金额。";
   return (
     <PageStack>
       <ContextHeader
-        title={LABELS[kind()]}
+        title={result().selected_spending?.name ?? LABELS[kind()]}
         meta={`${periodLabel(selection())} · ${span(result().current)}`}
         note={note()}
       />
@@ -736,7 +748,17 @@ function BreakdownRows(
         <Label muted>{STATUS[result().status]}</Label>
       ) : (
         <Stack gap={8}>
-          <Footnote>共 {result().page.total} 项</Footnote>
+          {() => {
+            const spending = result().selected_spending;
+            return spending ? (
+              <Figure
+                value={money(spending.total_minor, selection().currency)}
+                caption={`共 ${result().page.total} 笔`}
+              />
+            ) : (
+              <Footnote>共 {result().page.total} 项</Footnote>
+            );
+          }}
           <ContinuousList
             items={rows()}
             keyExtractor={(row) =>
@@ -768,6 +790,7 @@ export function FinanceBreakdownPage(
       type: "review-finance-detail",
       selection: props.feature.selection,
       kind: props.feature.kind,
+      ...(props.feature.category ? { category: props.feature.category } : {}),
       page,
     }),
     () => props.active !== false,

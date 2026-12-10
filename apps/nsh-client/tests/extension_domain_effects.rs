@@ -1,6 +1,5 @@
 //! A single extension action prepares the ordinary cross-domain review batch,
 //! and the health query uses the same bounded native series as its snapshot.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 use navi_finance::{account::AccountPurpose, journal::Source, repository};

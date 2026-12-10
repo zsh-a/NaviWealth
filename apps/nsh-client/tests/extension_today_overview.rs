@@ -1,5 +1,4 @@
 //! The bundled Today provider retains native data and owner workflows.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 use jiff::{civil::date, tz::TimeZone};

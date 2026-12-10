@@ -477,7 +477,6 @@ impl CaptureUndo {
 
     /// Read-only validity of the exact confirmed batch. Reactive mirrors cause
     /// pending event cards to expire when any confirmed row is changed/undone.
-    #[cfg(feature = "extensions")]
     pub(super) fn still_saved(&self) -> bool {
         let entries = finance::transactions_snapshot();
         let checks = finance::checks_snapshot();

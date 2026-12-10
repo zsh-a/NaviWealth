@@ -189,10 +189,8 @@ pub fn save(meal: Meal) -> Result<(), String> {
     db::with(|connection| store::save_meal(connection, &meal))
         .ok_or("the database is not open")?
         .map_err(|error| error.to_string())?;
-    #[cfg(feature = "extensions")]
     let expected = meal.clone();
     reflect(meal);
-    #[cfg(feature = "extensions")]
     super::extensions::emissions::record(navi_extensions::ConfirmedRecordKind::Meal, move || {
         get(&expected.id).as_ref() == Some(&expected)
     });
@@ -210,7 +208,6 @@ pub fn remove(id: &str) -> Result<Option<Meal>, String> {
     Ok(removed)
 }
 
-#[cfg(feature = "extensions")]
 pub fn remove_expected(expected: &Meal) -> Result<Option<Meal>, String> {
     let removed = db::with(|c| store::remove_meal_expected(c, expected))
         .ok_or("the database is not open")?

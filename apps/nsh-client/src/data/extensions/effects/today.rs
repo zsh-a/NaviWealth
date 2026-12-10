@@ -1,9 +1,8 @@
 //! The fixed local Today projection. Native pages share the same reading,
 //! pending-draft labels, spending and exact-date body evidence helpers.
 use crate::{
-    data::{clock, ext_inputs, finance, meals, settings, wearable},
+    data::{clock, ext_inputs, finance, meals, settings, today_projection as today, wearable},
     domain::meal::Day,
-    pages::today,
 };
 use navi_extensions::{
     RecordDaySpending, TodayNutrition, TodaySummary, TodayWearable, WearableDayInput,
@@ -46,7 +45,8 @@ impl TodaySnapshot {
                     summary.sanitize();
                     summary
                 });
-        let reading_key = (!first_use && account_ready).then(|| today::review_key(day));
+        let reading_key =
+            (!first_use && account_ready).then(|| crate::data::review_context::review_key(day));
         let reading_cached = reading_key
             .as_deref()
             .and_then(crate::data::review_reading::cached);
@@ -388,7 +388,7 @@ mod tests {
             1,
             crate::i18n::s().week_start(),
         );
-        let key = crate::pages::review_reading::key(crate::domain::review::Period::Week, &days);
+        let key = crate::data::review_context::key(crate::domain::review::Period::Week, &days);
         db::with(|connection|{
             connection.execute("CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY,body TEXT NOT NULL,facts TEXT NOT NULL,by TEXT NOT NULL,created_at_ms INTEGER NOT NULL)",[]).unwrap();
             connection.execute("INSERT INTO review_readings(period,body,facts,by,created_at_ms) VALUES(?1,?2,?3,?4,?5)",

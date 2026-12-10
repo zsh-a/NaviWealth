@@ -25,7 +25,6 @@ impl Row {
             Self::Entry { entry, .. } => match entry {
                 Entry::Meal(m) => format!("meal:{}", m.id),
                 Entry::Transaction(t) => format!("transaction:{}", t.id),
-                #[cfg(feature = "extensions")]
                 Entry::Event(e) => format!("event:{}:{}", e.extension_id, e.id),
             },
             Self::Weight(w) => format!("weight:{}", w.day),
@@ -50,7 +49,6 @@ impl Row {
                         })
                         .into_element()
                     }
-                    #[cfg(feature = "extensions")]
                     Entry::Event(e) => crate::ui::extension_surfaces::event_row(e.as_ref().clone()),
                 };
                 view()

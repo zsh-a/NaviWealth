@@ -1,9 +1,5 @@
 //! Read-only archive projections share the recovery lists' native state.
-use crate::{
-    data::finance,
-    pages::{assets, holdings},
-    ui::account_purpose,
-};
+use crate::data::{finance, portfolio::archive, record_labels::account_description};
 use navi_extensions::{AssetArchiveKind, AssetArchiveResult, AssetArchiveRow, PageRequest};
 use navi_finance::account::{Account, AccountKind};
 
@@ -12,7 +8,7 @@ pub(super) fn account_available(account: &Account) -> bool {
 }
 
 pub(super) fn holding_available(id: &str) -> bool {
-    holdings::closed_holdings()
+    archive::closed_holdings()
         .iter()
         .any(|(_, security)| security.id == id)
 }
@@ -23,7 +19,7 @@ pub(super) fn query(
 ) -> Result<AssetArchiveResult, String> {
     let page = match kind {
         AssetArchiveKind::ArchivedAccounts => {
-            super::portfolio::page(request, assets::archived_rows()?, |(account, balance)| {
+            super::portfolio::page(request, archive::archived_rows()?, |(account, balance)| {
                 AssetArchiveRow::Account {
                     id: account.as_str().to_owned(),
                     name: account.name().to_owned(),
@@ -35,16 +31,13 @@ pub(super) fn query(
                         "asset"
                     }
                     .into(),
-                    purpose: account_purpose::description(
-                        &account,
-                        finance::account_purpose(&account),
-                    )
-                    .into(),
+                    purpose: account_description(&account, finance::account_purpose(&account))
+                        .into(),
                 }
             })?
         }
         AssetArchiveKind::ClosedHoldings => {
-            super::portfolio::page(request, holdings::closed_holdings(), |(at, security)| {
+            super::portfolio::page(request, archive::closed_holdings(), |(at, security)| {
                 AssetArchiveRow::Holding {
                     id: security.id.clone(),
                     name: security.name.clone(),

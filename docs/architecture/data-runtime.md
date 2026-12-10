@@ -43,6 +43,11 @@ days; measured weight/body evidence is validated in bulk when loading and
 refreshed by committed date on mutation. Read-only health projections take
 immutable source snapshots instead of reading evidence from SQLite per point.
 
+Shared account, holding, allocation, archive, valuation-window, Today,
+Records and Review projections live in the data layer rather than native
+pages. Both signed TSX queries and the remaining native editors/recovery
+surfaces consume the same calculations, identities and record labels.
+
 ## Query runtime
 
 `data/extensions/query_sources.rs` maps typed queries to their committed

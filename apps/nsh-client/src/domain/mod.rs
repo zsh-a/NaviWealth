@@ -12,6 +12,7 @@ pub mod favorite;
 pub mod format;
 pub mod legacy_meal;
 pub mod meal;
+pub mod money_format;
 pub mod record_proposal;
 pub mod review;
 pub mod review_reading;

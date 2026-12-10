@@ -1,7 +1,6 @@
 //! Native extensions on NSH: the installed 订阅追踪 runs over a grant-filtered
 //! ledger projection and contributes a Today card; a revoked grant
 //! (persisted) keeps it away.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 use navi_finance::{

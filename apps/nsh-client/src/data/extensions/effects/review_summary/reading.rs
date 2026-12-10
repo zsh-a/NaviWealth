@@ -8,16 +8,17 @@ use crate::{
         review_reading::{self, Fact, Status},
         settings,
     },
+    data::{review_context, review_facts},
     domain::review_reading::Reading,
     i18n::{catalog::copy, s},
     nav::{self, Route},
-    pages::{review_facts, review_reading as reading_ui},
+    ui::review_reading as reading_ui,
     ui::toast::show_toast,
 };
 use navi_extensions::{
-    Manifest, Page, PageRequest, ReviewArea, ReviewPeriod, ReviewReadingDetail,
-    ReviewReadingFollowUp, ReviewReadingRow, ReviewReadingStatus, ReviewReadingTarget,
-    ReviewReadingTextRole, ReviewSelection,
+    Manifest, Page, PageRequest, ReviewPeriod, ReviewReadingDetail, ReviewReadingFollowUp,
+    ReviewReadingRow, ReviewReadingStatus, ReviewReadingTarget, ReviewReadingTextRole,
+    ReviewSection, ReviewSelection,
 };
 use nsh_core::{platform::Lifecycle, prelude::*};
 use std::collections::HashMap;
@@ -42,7 +43,7 @@ struct SelectedReading {
 impl ReadingSnapshot {
     pub(super) fn current(selection: Option<(ReviewSelection, &Periods)>) -> Self {
         let selected = selection.map(|(selection, periods)| {
-            let key = reading_ui::key(selection_period(selection), &periods.days);
+            let key = review_context::key(selection_period(selection), &periods.days);
             SelectedReading {
                 status: review_reading::cached(&key),
                 pending: review_facts::pending(&periods.days),
@@ -55,7 +56,7 @@ impl ReadingSnapshot {
             } else {
                 review_reading::snapshot()
             },
-            has_data: reading_ui::has_review_data(),
+            has_data: review_context::has_review_data(),
             model_ready: settings::ready_account().is_some(),
             fact_state: extensions::reading_fact_state(),
             selected,
@@ -123,7 +124,7 @@ fn done_rows(reading: &Reading, facts: &[Fact]) -> Result<Vec<ReviewReadingRow>,
     text_rows(
         &mut rows,
         ReviewReadingTextRole::Body,
-        &reading_ui::joined(&reading.text, facts),
+        &review_context::joined(&reading.text, facts),
     );
     for id in reading.cited() {
         let fact = facts
@@ -143,7 +144,7 @@ fn done_rows(reading: &Reading, facts: &[Fact]) -> Result<Vec<ReviewReadingRow>,
         text_rows(
             &mut rows,
             ReviewReadingTextRole::Highlight,
-            &reading_ui::joined(&highlight.claim, facts),
+            &review_context::joined(&highlight.claim, facts),
         );
         text_rows(&mut rows, ReviewReadingTextRole::Note, &highlight.note);
         if let Some(question) = follow_up(reading, ReviewReadingFollowUp::Highlight, index as u8) {
@@ -223,7 +224,7 @@ impl ReviewSnapshot {
         } else if selection.period == ReviewPeriod::Week && selection.back == 0 {
             ReviewReadingStatus::InProgress
         } else {
-            let key = reading_ui::key(selection_period(selection), &periods.days);
+            let key = review_context::key(selection_period(selection), &periods.days);
             if let Some(selected) = reading
                 .selected
                 .as_ref()
@@ -274,8 +275,8 @@ pub(in crate::data::extensions::effects) fn reading_target(
     }
     let periods = Periods::new(selection, clock::today(), s().week_start());
     let period = selection_period(selection);
-    let key = reading_ui::key(period, &periods.days);
-    let context = reading_ui::Context::selected(
+    let key = review_context::key(period, &periods.days);
+    let context = review_context::Context::selected(
         period,
         &periods.days,
         &periods.previous_days,
@@ -293,7 +294,7 @@ pub(in crate::data::extensions::effects) fn reading_target(
                 return Err("invalid review question".into());
             }
             if let Some(note) = navi_extensions::review_note_text(question) {
-                spec.check_area(ReviewArea::Notes)?;
+                spec.check_section(ReviewSection::Notes)?;
                 let note = note.replace(['\n', '\r'], " ");
                 if !notes::valid(&note) {
                     return Err("invalid review note".into());
@@ -361,7 +362,7 @@ pub(in crate::data::extensions::effects) fn reading_target(
         }
         _ => {}
     }
-    if !reading_ui::has_review_data()
+    if !review_context::has_review_data()
         || (selection.period == ReviewPeriod::Week && selection.back == 0)
     {
         return Err("review reading is not available for this period".into());
@@ -382,20 +383,23 @@ pub(in crate::data::extensions::effects) fn reading_target(
                 currency(selection.currency),
             );
             let expected = facts.clone();
-            let label = reading_ui::name(period, &periods.days);
+            let label = review_context::name(period, &periods.days);
             let expected_label = label.clone();
             let expected_key = key.clone();
             // Consent covers this exact native data. Recheck provider
             // readiness/facts independently of the originating page lease.
-            reading_ui::start_guarded(key, label, facts, true, move || {
-                if !active() || !reading_ui::has_review_data() || lifecycle() != Lifecycle::Active {
+            reading_ui::start_guarded(key, label, facts, move || {
+                if !active()
+                    || !review_context::has_review_data()
+                    || lifecycle() != Lifecycle::Active
+                {
                     return false;
                 }
                 let current = Periods::new(selection, clock::today(), s().week_start());
                 if current.current != periods.current
                     || current.previous != periods.previous
                     || current.previous_full != periods.previous_full
-                    || reading_ui::name(period, &current.days) != expected_label
+                    || review_context::name(period, &current.days) != expected_label
                     || review_reading::status(&expected_key) != status
                     || review_facts::pending(&current.days)
                 {
@@ -511,7 +515,7 @@ mod tests {
             .collect::<String>();
         assert_eq!(
             body,
-            reading_ui::joined(&reading.text, &facts).replace('\0', "")
+            review_context::joined(&reading.text, &facts).replace('\0', "")
         );
         let cited = rows
             .iter()
@@ -606,7 +610,7 @@ mod tests {
             assert!(review_reading::snapshot().is_empty());
             let (reading, facts) = reading_fixture();
             let periods = Periods::new(selection, clock::today(), s().week_start());
-            let key = reading_ui::key(selection_period(selection), &periods.days);
+            let key = review_context::key(selection_period(selection), &periods.days);
             let body = serde_json::to_string(&reading).unwrap();
             let facts = serde_json::to_string(&facts).unwrap();
             crate::data::db::with(|connection| {

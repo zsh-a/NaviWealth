@@ -366,6 +366,7 @@ export declare namespace NaviExtension {
         type: "review-finance-detail";
         selection: ReviewSelection;
         kind: ReviewFinanceDetailKind;
+        category?: string | null;
         page: PageRequest;
       }
     | {
@@ -483,8 +484,6 @@ export declare namespace NaviExtension {
     | { type: "open-asset-tool"; tool: AssetTool }
     | { type: "retry-portfolio-quotes" }
     | { type: "open-missing-portfolio-rate"; currency: "USD" | "HKD" }
-    | { type: "open-review"; selection: ReviewSelection; area: ReviewArea }
-    | { type: "open-review-category"; selection: ReviewSelection; category: string }
     | { type: "open-review-day"; selection: ReviewSelection; day: string }
     | { type: "open-review-note"; selection: ReviewSelection; day: string }
     | { type: "review-reading"; selection: ReviewSelection; target: ReviewReadingTarget }
@@ -514,7 +513,6 @@ export declare namespace NaviExtension {
    * A record draft requires a declared kind, a direct owner action and ordinary confirmation.
    */
   type ReviewSelection = { period: "week" | "month"; back: number; currency: CurrencyCode };
-  type ReviewArea = "finance" | "body" | "events" | "notes" | "reading";
   type ReviewSection = "finance" | "health" | "events" | "notes";
   type ReviewReadSpec = {
     max_back: number;
@@ -579,10 +577,12 @@ export declare namespace NaviExtension {
     | "openings"
     | "adjustments"
     | "income-records"
-    | "spending-records";
+    | "spending-records"
+    | "selected-spending-records";
   type ReviewFinanceTransactionKind =
     | "income-records"
     | "spending-records"
+    | "selected-spending-records"
     | "openings"
     | "adjustments";
   type ReviewFinanceDetailStatus = "complete" | "no-records" | "missing-rates" | "unavailable";
@@ -604,10 +604,11 @@ export declare namespace NaviExtension {
     previous_full: ReviewSpan;
     kind: ReviewFinanceDetailKind;
     status: ReviewFinanceDetailStatus;
+    selected_spending?: { category: string | null; name: string | null; total_minor: string };
     page: Page<ReviewFinanceDetailRow>;
   };
   type ReviewFinanceTarget =
-    | { type: "budget" | "spending" | "trend" }
+    | { type: "budget" | "trend" }
     | { type: "exchange-rate"; currency: "HKD" | "USD" }
     | { type: "holding"; id: string }
     | {

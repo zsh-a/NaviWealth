@@ -153,7 +153,7 @@ pub(super) fn body(
                 .text_color(color::MUTED),
         )
         .child(detail_kit::group(copy("Details", "详情"), divided(facts)))
-        .children(record_extensions(entry.id.clone(), open, panel))
+        .child(record_extensions(entry.id.clone(), open, panel))
         .child((!related.is_empty()).then(|| {
             detail_kit::group(
                 copy("Around the same time", "同一时间"),
@@ -248,13 +248,8 @@ fn divided(rows: Vec<AnyElement>) -> impl IntoElement {
     )
 }
 
-fn record_extensions(
-    id: String,
-    open: Signal<Option<String>>,
-    panel: Signal<Panel>,
-) -> Option<AnyElement> {
-    #[cfg(feature = "extensions")]
-    return Some(crate::ui::extension_surfaces::record_slot(
+fn record_extensions(id: String, open: Signal<Option<String>>, panel: Signal<Panel>) -> AnyElement {
+    crate::ui::extension_surfaces::record_slot(
         navi_extensions::Scope::Record { id: id.clone() },
         move || {
             open.try_get()
@@ -264,10 +259,5 @@ fn record_extensions(
                     .iter()
                     .any(|t| t.id == id)
         },
-    ));
-    #[cfg(not(feature = "extensions"))]
-    {
-        let _ = (id, open, panel);
-        None
-    }
+    )
 }

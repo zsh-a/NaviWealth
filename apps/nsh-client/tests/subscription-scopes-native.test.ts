@@ -10,7 +10,7 @@ async function reveal(app: App, selector: string, distance: number) {
 }
 
 // NW_PREVIEW=subscription-scopes nsh test --target linux tests/subscription-scopes-native.test.ts
-// Subscription contributions, actual synthetic ledger values; extensions feature required.
+// Subscription contributions against actual synthetic ledger values.
 test("Subscription contributions and owner dismissal", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("..", {

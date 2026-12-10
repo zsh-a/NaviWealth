@@ -25,6 +25,10 @@ target/
 # Baked catalog output; the committed source of truth is tool/asset_catalog/sources
 assets/catalog/
 
+# Retired OCR prototype/SDK: local historical results and build caches
+/tool/ocr-probe/
+/third_party/paddleocr-android/
+
 # Agent / platform
 .agent_context/
 .serena/

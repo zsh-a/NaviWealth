@@ -2631,6 +2631,11 @@ mod enabled {
                                     .typo(Type::Subhead)
                                     .text_color(color::POSITIVE)
                                     .into_element()
+                            } else if version.retired {
+                                text(copy("Requires retired host", "需要旧版宿主"))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::MUTED)
+                                    .into_element()
                             } else {
                                 let label =
                                     format!("{} v{revision}", copy("Rollback to", "回滚到"));

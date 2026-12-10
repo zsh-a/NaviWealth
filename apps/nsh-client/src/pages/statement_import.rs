@@ -189,9 +189,12 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         if let Some(draft) = data::current() {
                             return review_body(draft, filter, shown, shown_issues, open_panel, error).into_element();
                         }
+                        if let Some(legacy) = data::legacy_draft() {
+                            return legacy_body(&legacy.name, busy, error).into_element();
+                        }
                         entry_body(pick, busy, review_receipts).into_element()
                     }))))
-            .child(when(move || data::has_draft() && receipt.get().is_none(), move || {
+            .child(when(move || data::current().is_some() && receipt.get().is_none(), move || {
                 dynamic(move || {
                     let summary = data::selected_summary();
                     let pending = data::rows().iter().filter(|c| ReviewFilter::Attention.matches(c.status)).count();
@@ -335,7 +338,6 @@ fn open_error(failure: data::OpenFailure) -> &'static str {
             "This file does not match the chosen statement reader. Choose the correct reader or use automatic detection.",
             "文件与所选账单解析器不匹配。请选择正确解析器或自动识别。",
         ),
-        #[cfg(feature = "extensions")]
         data::OpenFailure::ExtensionFailed => tr::copy(
             "The selected extension could not parse this file or is no longer allowed. Check its status and choose the file again.",
             "所选扩展无法解析此文件或授权已失效。请检查扩展状态后重新选择文件。",
@@ -345,6 +347,55 @@ fn open_error(failure: data::OpenFailure) -> &'static str {
             "无法保留导入草稿，请重试。",
         ),
     }
+}
+
+fn legacy_body(name: &str, busy: Signal<bool>, error: Signal<Option<String>>) -> impl IntoElement {
+    let recover = if data::canonical_available() {
+        Btn::primary()
+            .label(|| tr::copy("Reparse draft", "重新解析草稿").into())
+            .busy(move || busy.get())
+            .on_press(move || {
+                if busy.get_untracked() { return; }
+                busy.set(true);
+                error.set(None);
+                tasks::spawn_app(async move {
+                    if destructive(
+                        tr::copy("Reparse draft?", "重新解析草稿？"),
+                        tr::copy("Unconfirmed mappings, row edits and selections will be reset only if parsing succeeds. Saved records and mappings are unchanged.", "仅在重新解析成功后重置未确认的映射、逐行修改和选择。已保存的记录和映射不受影响。"),
+                        s().cancel,
+                        tr::copy("Reparse", "重新解析"),
+                    ).await && let Err(failure) = data::reparse_legacy().await {
+                        error.try_set(Some(open_error(failure).into()));
+                    }
+                    busy.try_set(false);
+                });
+            }).into_element()
+    } else {
+        Btn::primary()
+            .label(|| tr::copy("Manage extensions", "管理扩展").into())
+            .on_press(|| nav::push(nav::Route::Extensions))
+            .into_element()
+    };
+    view().gap_4()
+        .child(empty_state(Icon::Receipt, || tr::copy("Retained statement draft", "保留的账单草稿").into())
+            .body(|| tr::copy("This draft uses the retired statement reader. Review it again with the current importer before confirming any transactions.", "此草稿使用旧账单解析器。请用当前导入器重新核对后再确认交易。").into()))
+        .child(text(name.to_owned()).typo(Type::Subhead).text_color(color::BODY))
+        .child(recover)
+        .child(Btn::ghost()
+            .label(|| tr::copy("Discard draft", "放弃草稿").into())
+            .disabled(move || busy.get())
+            .on_press(move || {
+                tasks::spawn_app(async move {
+                    if destructive(
+                        tr::copy("Discard import?", "放弃导入？"),
+                        tr::copy("The retained file and its unconfirmed edits will be removed. Saved records are unchanged.", "保留的文件及未确认的修改将被删除，已保存的记录不受影响。"),
+                        s().cancel,
+                        tr::copy("Discard", "放弃"),
+                    ).await {
+                        fail(error, data::discard());
+                    }
+                });
+            }))
 }
 
 fn entry_body(
@@ -381,7 +432,6 @@ fn entry_body(
                 formats,
                 Icon::CreditCard,
             ),
-            #[cfg(feature = "extensions")]
             data::Reader::Extension { name, version, .. } => (
                 name.clone(),
                 format!(
@@ -1371,7 +1421,6 @@ fn edit_panel(
                 tr::copy("Statement row", "账单记录"),
                 facts,
             ));
-            #[cfg(feature = "extensions")]
             if crate::data::extensions::enrich_available() {
                 body = body.child(enrichment_panel(i, error));
             }
@@ -1613,7 +1662,6 @@ fn edit_panel(
     body
 }
 
-#[cfg(feature = "extensions")]
 fn enrichment_panel(index: usize, error: Signal<Option<String>>) -> impl IntoElement {
     use crate::data::extensions::{self, EnrichmentCard};
     let busy = signal(false);

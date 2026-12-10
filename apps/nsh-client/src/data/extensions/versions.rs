@@ -58,13 +58,12 @@ fn incompatible_revisions(
     c: &rusqlite::Connection,
     id: &str,
 ) -> rusqlite::Result<Option<IncompatibleRevisions>> {
-    let active: Option<String> = c
-        .query_row("SELECT body FROM ext_packages WHERE ext=?1", [id], |r| {
-            r.get(0)
-        })
-        .optional()?
-        .flatten();
-    let active = active.filter(|body| Package::parse_revision(body.as_bytes(), id, None).is_err());
+    let active: Option<(Option<String>, Option<String>)> = c
+        .query_row("SELECT p.body,b.root FROM ext_packages p LEFT JOIN ext_bundled b ON p.ext=b.ext WHERE p.ext=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let active = active.and_then(|(body, root)| {
+        body.filter(|body| registry_snapshot::decode_active(body, id, root.as_deref()).is_err())
+    });
     let mut q = c.prepare("SELECT version,body FROM ext_versions WHERE ext=?1 ORDER BY version")?;
     let archived = q
         .query_map([id], |r| {
@@ -286,6 +285,7 @@ impl Prepared {
 pub struct VersionInfo {
     pub version: String,
     pub archived_at_ms: Option<i64>,
+    pub retired: bool,
 }
 pub(super) fn publish_index(index: Index) {
     global::<Index>().set(index);
@@ -303,6 +303,7 @@ pub fn history(id: &str) -> Vec<VersionInfo> {
             vec![VersionInfo {
                 version: ext.manifest().version.clone(),
                 archived_at_ms: None,
+                retired: false,
             }]
         })
         .unwrap_or_default();
@@ -332,6 +333,7 @@ fn candidate_allowed(
     previous: Option<&Baseline>,
     recovery: Option<&IncompatibleRevisions>,
 ) -> Result<(), String> {
+    registry_snapshot::check_runnable(package)?;
     let version = &package.manifest.version;
     if previous.is_some_and(|old| old.package.manifest.version == *version) {
         return Err("This version is already active".into());
@@ -673,6 +675,12 @@ async fn commit_reviewed<T>(
         crate::data::measurements::discard_source_drafts(&tx, &id)?;
         if let Some(old) = &prepared.previous {
             archive(&tx, &old.package)?;
+        } else if let Some(body) = prepared.recovery.as_ref().and_then(|old| old.active.as_ref())
+            && let Ok(old) = Package::parse_revision(body.as_bytes(), &id, None)
+            && registry_snapshot::retired_review(&old)
+        {
+            tx.execute("INSERT OR IGNORE INTO ext_versions(ext,version,body,archived_at_ms) VALUES(?1,?2,?3,?4)",
+                params![id, old.manifest.version, body, clock::now_ms()])?;
         }
         if target.is_some() {
             tx.execute(

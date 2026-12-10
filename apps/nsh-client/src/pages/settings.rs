@@ -344,7 +344,6 @@ fn model_row() -> impl IntoElement {
     )
 }
 
-#[cfg(feature = "extensions")]
 fn extensions_row() -> Option<AnyElement> {
     use crate::i18n::catalog::copy;
     Some(
@@ -367,14 +366,8 @@ fn extensions_row() -> Option<AnyElement> {
     )
 }
 
-#[cfg(not(feature = "extensions"))]
-fn extensions_row() -> Option<AnyElement> {
-    None
-}
-
 /// Extensions declare a Settings slot. The index only lists the available
 /// contributions; their native module mounts on the extension detail page.
-#[cfg(feature = "extensions")]
 fn extension_settings_group() -> Option<AnyElement> {
     use crate::{data::extensions, i18n::catalog::copy};
     use navi_extensions::Slot;
@@ -420,11 +413,6 @@ fn extension_settings_group() -> Option<AnyElement> {
         )
         .into_element(),
     )
-}
-
-#[cfg(not(feature = "extensions"))]
-fn extension_settings_group() -> Option<AnyElement> {
-    None
 }
 
 fn consent_controls() -> impl IntoElement {

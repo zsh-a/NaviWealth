@@ -1,6 +1,5 @@
 //! Native controls execute only after installation in the owner settings.
 //! Package review does not mount extension code.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 

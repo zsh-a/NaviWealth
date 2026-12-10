@@ -551,7 +551,6 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
     check_revision(expected)?;
     super::assistant::stop_for_restore();
     db::replace_prepared(prepared).map_err(restore_failure)?;
-    #[cfg(feature = "extensions")]
     super::extensions::suspend_for_restore();
     photos.commit();
     super::capture::load().map_err(|_| Failure::Storage)?;
@@ -562,14 +561,12 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
     weights::load();
     body_metrics::load();
     wearable::load();
-    #[cfg(feature = "extensions")]
     super::extensions::integrations::clear_after_restore();
     super::measurements::clear_live();
     finance::load().map_err(|_| Failure::Storage)?;
     super::statement_import::load().map_err(|_| Failure::Storage)?;
     super::catalog::load().map_err(|_| Failure::Storage)?;
     super::market::load().map_err(|_| Failure::Storage)?;
-    #[cfg(feature = "extensions")]
     super::extensions::reload();
     super::history::clear_attempts();
     super::valuation::invalidate();

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.96"
 publish = false
-description = "Host-independent double-entry ledger and statement parsing for NaviWealth."
+description = "Host-independent double-entry ledger and statement report contracts for NaviWealth."
 
 [workspace]
 
@@ -15,7 +15,6 @@ serde_json = { version = "1", features = ["arbitrary_precision"] }
 jiff = { version = "1.0", default-features = false, features = ["std", "serde", "tzdb-bundle-always"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
-regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
 # Alipay exports CSV in GB18030 when it is not UTF-8.
 encoding_rs = "0.8"
 # WeChat Pay exports XLSX: a ZIP of XML parts.

@@ -46,7 +46,6 @@ pub async fn read_review(
 
 /// A separately owner-reviewed extension task. Uses the same bounded,
 /// cancellable text completion and provider schema validation as Review.
-#[cfg(feature = "extensions")]
 pub(super) async fn run_model_task(
     account: ModelAccount,
     request: LlmRequest,

@@ -9,6 +9,7 @@ use navi_finance::{
 use nsh_core::prelude::*;
 
 use super::form::*;
+pub(crate) use crate::data::record_labels::{category_label, transaction_title};
 use crate::{
     data::{clock, finance},
     i18n::s,
@@ -71,73 +72,6 @@ pub(crate) fn account_option_with_purpose(
                 .child(text(detail).typo(Type::Subhead).text_color(color::MUTED)),
         )
         .child(selected.then(|| crate::ui::icon(crate::ui::Icon::Check, 18.0, color::INK)))
-}
-
-pub(crate) fn category_label(account: &Account) -> String {
-    category_label_for(account, s().lang)
-}
-
-pub(crate) fn category_label_for(
-    account: &Account,
-    lang: crate::domain::recognition::Lang,
-) -> String {
-    if lang == crate::domain::recognition::Lang::Zh {
-        return account.name().to_owned();
-    }
-    match account.name() {
-        "餐饮" => "Dining",
-        "买菜日用" => "Groceries",
-        "交通" => "Transport",
-        "居住" => "Housing",
-        "购物" => "Shopping",
-        "娱乐" => "Entertainment",
-        "医疗" => "Health",
-        "人情" => "Gifts",
-        "其他" => "Other",
-        "工资" => "Salary",
-        other => other,
-    }
-    .to_owned()
-}
-
-pub(crate) fn transaction_title(t: &Transaction) -> String {
-    transaction_title_for(t, &finance::holdings_snapshot(), s())
-}
-
-/// Same title projection for immutable background queries and native rows.
-pub(crate) fn transaction_title_for(
-    t: &Transaction,
-    book: &navi_finance::holdings::Book,
-    strings: &crate::i18n::Strings,
-) -> String {
-    if let Source::Investment { trade_id } = &t.source {
-        let label = book
-            .trades
-            .iter()
-            .find(|t| t.id == *trade_id)
-            .map(|t| crate::pages::holdings::kind_label_for(t.kind, strings))
-            .unwrap_or(strings.record_trade);
-        return format!("{label} · {}", t.payee);
-    }
-    let parsed = parts(t);
-    if t.payee.trim().is_empty() {
-        parsed
-            .as_ref()
-            .map(|p| {
-                if p.0 == Kind::Transfer {
-                    strings.transfer.to_owned()
-                } else {
-                    category_label_for(&p.2, strings.lang)
-                }
-            })
-            .unwrap_or_else(|| {
-                crate::pages::assets::balance_title_for(t, strings)
-                    .unwrap_or(strings.transactions)
-                    .to_owned()
-            })
-    } else {
-        t.payee.clone()
-    }
 }
 
 /// A ledger row for Today and Records. Transfers explicitly say Transfer and

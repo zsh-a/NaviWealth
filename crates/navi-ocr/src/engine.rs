@@ -11,11 +11,11 @@ use crate::{Line, candidate_from_lines};
 
 const DET_MODEL: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../third_party/paddleocr-android/src/main/assets/models/det/inference.onnx"
+    "/../../third_party/ppocr-v6-tiny/det/inference.onnx"
 ));
 const REC_MODEL: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../third_party/paddleocr-android/src/main/assets/models/rec/inference.onnx"
+    "/../../third_party/ppocr-v6-tiny/rec/inference.onnx"
 ));
 const DICTIONARY: &str = include_str!(concat!(env!("OUT_DIR"), "/dict.txt"));
 const MAX_INPUT_BYTES: usize = 25 * 1024 * 1024;
@@ -83,8 +83,8 @@ fn recognize_inner(bytes: &[u8], scratch: &Path) -> Result<Vec<Line>, OcrError> 
     let (limit, mode) =
         detector_limit(scaled.cols() as u32, scaled.rows() as u32).ok_or(OcrError::Size)?;
 
-    // Same ONNX models and dictionary used by the legacy Android SDK and
-    // the RustO prototype. rusto-core accepts local model files only here.
+    // Embedded ONNX models and dictionary pinned in the model snapshot.
+    // rusto-core accepts local model files only here.
     let dir = tempfile::Builder::new()
         .prefix("ocr-models-")
         .tempdir_in(scratch)?;

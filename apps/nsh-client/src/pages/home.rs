@@ -219,7 +219,6 @@ pub fn home_page() -> NavPage {
                         .pointer_events(PointerEvents::BoxNone)
                         .style_when(
                             move || {
-                                #[cfg(feature = "extensions")]
                                 if crate::ui::extension_surfaces::event_sheet_open() {
                                     return true;
                                 }

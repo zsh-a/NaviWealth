@@ -1,5 +1,5 @@
 {
-  "crates/navi-finance/tests/fixtures/alipay_representative.csv": {
+  "extensions/statement-importers/tests/fixtures/alipay_representative.csv": {
     "source": "alipay",
     "candidate_count": 5,
     "rows": [
@@ -75,7 +75,7 @@
     ],
     "issues": []
   },
-  "crates/navi-finance/tests/fixtures/cmb_credit_card_representative.txt": {
+  "extensions/statement-importers/tests/fixtures/cmb_credit_card_representative.txt": {
     "source": "cmb-credit",
     "candidate_count": 6,
     "rows": [
@@ -142,7 +142,7 @@
     ],
     "issues": []
   },
-  "crates/navi-finance/tests/fixtures/wechat_pay_representative.csv": {
+  "extensions/statement-importers/tests/fixtures/wechat_pay_representative.csv": {
     "source": "wechat",
     "candidate_count": 22,
     "rows": [

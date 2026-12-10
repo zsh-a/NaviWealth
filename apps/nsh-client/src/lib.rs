@@ -2,9 +2,6 @@
 //! own record models, calculations and validated repositories; this app owns
 //! device adapters, reactive UI and explicitly confirmed cross-domain writes.
 
-#[cfg(not(feature = "extensions"))]
-compile_error!("NaviWealth requires the extension runtime");
-
 mod data;
 pub mod domain;
 mod i18n;
@@ -61,7 +58,6 @@ pub fn use_host_model_transport() {
 }
 
 /// Route fixed public-search requests through the supplied NSH test network.
-#[cfg(feature = "extensions")]
 #[doc(hidden)]
 pub fn use_host_public_search_transport() {
     data::assistant::use_host_public_search_transport();
@@ -130,7 +126,6 @@ pub fn App(props: AppProps) -> impl IntoElement {
     if test_mode {
         disable_live_market_data();
         use_host_model_transport();
-        #[cfg(feature = "extensions")]
         use_host_public_search_transport();
     }
     tasks::mark_root();
@@ -246,7 +241,6 @@ async fn start_data(_test_mode: bool) -> Result<(), String> {
     wearable::load_async().await?;
     updates::load();
     backup::load();
-    #[cfg(feature = "extensions")]
     data::extensions::load_startup(extensions);
     #[cfg(all(debug_assertions, target_os = "linux"))]
     if _test_mode {
@@ -258,7 +252,6 @@ async fn start_data(_test_mode: bool) -> Result<(), String> {
 fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
     // One foreground trigger per service. Linking a device or configuring
     // backup no longer competes with a duplicate initial lifecycle request.
-    #[cfg(feature = "extensions")]
     data::extensions::integrations::observe_lifecycle();
     data::extensions::measurements::watch();
     clock::start();

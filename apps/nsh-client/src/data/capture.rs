@@ -288,7 +288,6 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
         }
         undo.reflect(true);
     });
-    #[cfg(feature = "extensions")]
     {
         use navi_extensions::{ConfirmedRecordKind as Kind, HoldingChange};
         let kinds = draft

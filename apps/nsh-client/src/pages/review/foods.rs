@@ -13,7 +13,7 @@ use crate::{
     ui::{
         Btn, Icon, Size, Type, Typo, color,
         feedback::{Tone, appear, badge},
-        figures::{Scale, counted, macro_ribbon, stat},
+        figures::{counted, macro_ribbon, stat},
         icon, radius,
         surface::{hairline, row_button, section_header},
     },
@@ -54,7 +54,6 @@ fn summary(draft: Draft) -> impl IntoElement {
                         stat(
                             move || Some(format::kcal(shown.get())),
                             || s().kcal.to_owned(),
-                            Scale::Hero,
                         )
                     }),
             )

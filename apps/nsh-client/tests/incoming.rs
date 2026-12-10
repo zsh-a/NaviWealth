@@ -141,20 +141,17 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
     );
     // The official file uses the same provider/reference identity. A receipt
     // confirmed first must not become a second purchase on later import.
-    use navi_finance::{account::Account, import, statement};
+    use navi_finance::{account::Account, import};
     draft.rules.remember_method(
         report.provider,
         "零钱",
         Account::parse("资产:零钱").unwrap(),
     );
     let entry = draft.review()[0].transaction.clone().unwrap();
-    let official = statement::review(
-        &format!(
-            "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n{} 12:10:03,商户消费,示例餐厅,午餐,支出,38.50,零钱,支付成功,receipt-001\n",
-            today()
-        ),
-        "CNY",
-    );
+    let mut official = draft.report();
+    official.rows[0].line = Some(3);
+    official.rows[0].description = "示例餐厅 · 午餐 · 商户消费 · 零钱".into();
+    official.rows[0].item = Some("午餐".into());
     assert_eq!(
         import::prepare(&official, &draft.rules, &[entry])[0].status,
         import::Status::Duplicate
@@ -464,7 +461,7 @@ fn credit_statement_uses_settled_values_and_reviews_repayment_as_transfer() -> R
         source.path(),
         "s1",
         include_bytes!(
-            "../../../crates/navi-finance/tests/fixtures/cmb_credit_card_representative.txt"
+            "../../../extensions/statement-importers/tests/fixtures/cmb_credit_card_representative.txt"
         ),
     );
     let mut app = share_in(data.path(), "", vec![(&file, "card.txt", "text/plain")]);

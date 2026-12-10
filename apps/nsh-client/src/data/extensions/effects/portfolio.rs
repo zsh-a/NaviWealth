@@ -3,15 +3,15 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use super::super::query_runtime::Cancellation;
-use crate::{
-    data::{
-        clock, finance,
-        market::{self, PriceSource, PriceSources, QuoteRefresh},
-    },
-    nav::Route,
-    pages::assets::{
-        allocation::{Allocation, AllocationItem, AllocationSlice, SliceKey, TypeBucket},
-        current,
+use crate::data::{
+    clock, finance,
+    market::{self, PriceSource, PriceSources, QuoteRefresh},
+    portfolio::{
+        allocation::{
+            Allocation, AllocationItem, AllocationSlice, AssetIdentity, SliceKey, TypeBucket,
+        },
+        current, holding,
+        window::Window,
     },
 };
 use jiff::civil::Date;
@@ -160,8 +160,7 @@ pub(super) fn holding_row(
         } else {
             None
         },
-        unrealized_tenths: crate::pages::holdings::detail_data::unrealized_tenths(position)
-            .map(|value| value.to_string()),
+        unrealized_tenths: holding::unrealized_tenths(position).map(|value| value.to_string()),
         binding: binding.map(|binding| HoldingBinding {
             market: binding.market.clone(),
             symbol: binding.symbol.clone(),
@@ -176,14 +175,14 @@ pub(super) fn holding_row(
     }
 }
 
-pub(super) fn period_window(period: navi_extensions::HoldingPeriod) -> crate::ui::trend::Window {
+pub(super) fn period_window(period: navi_extensions::HoldingPeriod) -> Window {
     match period {
-        navi_extensions::HoldingPeriod::Week => crate::ui::trend::Window::Week,
-        navi_extensions::HoldingPeriod::Month => crate::ui::trend::Window::Month,
-        navi_extensions::HoldingPeriod::Quarter => crate::ui::trend::Window::Quarter,
-        navi_extensions::HoldingPeriod::YearToDate => crate::ui::trend::Window::YearToDate,
-        navi_extensions::HoldingPeriod::Year => crate::ui::trend::Window::Year,
-        navi_extensions::HoldingPeriod::All => crate::ui::trend::Window::All,
+        navi_extensions::HoldingPeriod::Week => Window::Week,
+        navi_extensions::HoldingPeriod::Month => Window::Month,
+        navi_extensions::HoldingPeriod::Quarter => Window::Quarter,
+        navi_extensions::HoldingPeriod::YearToDate => Window::YearToDate,
+        navi_extensions::HoldingPeriod::Year => Window::Year,
+        navi_extensions::HoldingPeriod::All => Window::All,
     }
 }
 
@@ -547,20 +546,12 @@ fn project_allocation(allocation: &Allocation) -> Result<PortfolioAllocationSumm
 }
 
 fn project_member(item: &AllocationItem) -> Result<PortfolioAllocationMember, String> {
-    let (id, kind, name) = match &item.route {
-        Route::Account(id) => (
-            id,
-            "account",
-            Account::parse(id)
-                .map_err(|e| e.to_string())?
-                .name()
-                .to_owned(),
-        ),
-        Route::Holding(id) => (id, "holding", item.label.clone()),
-        _ => return Err("allocation member has no native asset identity".into()),
+    let (id, kind, name) = match &item.identity {
+        AssetIdentity::Account(account) => (account.as_str(), "account", account.name().to_owned()),
+        AssetIdentity::Holding(id) => (id.as_str(), "holding", item.label.clone()),
     };
     Ok(PortfolioAllocationMember {
-        id: id.clone(),
+        id: id.to_owned(),
         kind: kind.into(),
         name,
         currency: item.currency.to_string(),

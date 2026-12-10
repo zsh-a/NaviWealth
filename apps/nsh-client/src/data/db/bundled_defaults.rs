@@ -97,6 +97,12 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
         }
         let mut manifest = current.manifest.clone();
         manifest.version.clone_from(&next.manifest.version);
+        // Review 2.1.21 moves the selected spending page into its existing
+        // TSX route. This narrowly scoped host retirement changes navigation,
+        // not the owner's input, permission, dependency or storage contract.
+        if registry_snapshot::retired_review(&current) {
+            manifest.routes.clone_from(&next.manifest.routes);
+        }
         // Any changed domain contract requires ordinary owner review.
         if manifest != next.manifest {
             continue;
@@ -218,6 +224,91 @@ mod tests {
                 .get::<_, u32>(0))
                 .unwrap(),
             0
+        );
+        validate(&db).unwrap();
+    }
+
+    #[test]
+    fn review_retirement_updates_the_signed_bundle_without_touching_owner_choices() {
+        let db = navi_storage::memory(super::super::MIGRATIONS).unwrap();
+        let old = registry_snapshot::previous_review_fixture();
+        let next = Package::parse(examples::REVIEW_OVERVIEW).unwrap();
+        assert_eq!(old.manifest.version, "2.1.19");
+        assert_eq!(next.manifest.version, "2.1.21");
+        let body = old.encode().unwrap();
+        db.execute(
+            "INSERT INTO ext_packages VALUES('review-overview',?1)",
+            [&body],
+        )
+        .unwrap();
+        db.execute_batch(
+            "INSERT INTO ext_state VALUES('review-overview',0);
+            INSERT INTO ext_grants VALUES('review-overview','read-review',0);
+            INSERT INTO ext_packages VALUES('records-overview',NULL);",
+        )
+        .unwrap();
+        let active = || {
+            db.query_row(
+                "SELECT body FROM ext_packages WHERE ext='review-overview'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+        };
+        // A manually selected, even authentically signed, revision is not replaced.
+        upgrade(&db).unwrap();
+        assert_eq!(active(), body);
+        db.execute(
+            "INSERT INTO ext_bundled VALUES('review-overview',?1)",
+            [old.root()],
+        )
+        .unwrap();
+        upgrade(&db).unwrap();
+        assert_eq!(Package::decode(&active()).unwrap(), next);
+        assert_eq!(
+            db.query_row(
+                "SELECT root FROM ext_bundled WHERE ext='review-overview'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+            next.root()
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT body FROM ext_versions WHERE ext='review-overview' AND version='2.1.19'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+            body
+        );
+        assert!(
+            !db.query_row(
+                "SELECT enabled FROM ext_state WHERE ext='review-overview'",
+                [],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap()
+        );
+        assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'",[],|r|r.get::<_,bool>(0)).unwrap());
+        assert!(
+            db.query_row(
+                "SELECT body IS NULL FROM ext_packages WHERE ext='records-overview'",
+                [],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap()
+        );
+        upgrade(&db).unwrap();
+        assert_eq!(
+            db.query_row(
+                "SELECT count(*) FROM ext_versions WHERE ext='review-overview'",
+                [],
+                |r| r.get::<_, u32>(0)
+            )
+            .unwrap(),
+            1
         );
         validate(&db).unwrap();
     }

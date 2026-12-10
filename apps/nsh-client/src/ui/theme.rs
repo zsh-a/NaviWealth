@@ -58,7 +58,6 @@ pub struct ThemePalette {
     pub protein: AdaptiveColor,
     pub carbs: AdaptiveColor,
     pub fat: AdaptiveColor,
-    pub heat: AdaptiveColor,
     pub allocation: [AdaptiveColor; 6],
     pub track: AdaptiveColor,
     pub scrim: AdaptiveColor,
@@ -143,7 +142,6 @@ const IRIS_PALETTE: ThemePalette = ThemePalette {
     protein: color::PROTEIN,
     carbs: color::CARBS,
     fat: color::FAT,
-    heat: color::HEAT,
     allocation: color::ALLOCATION,
     track: color::TRACK,
     scrim: color::SCRIM,
@@ -196,7 +194,6 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
     protein: rgb(0x167460, 0x62D0B4),
     carbs: rgb(0x63B3A0, 0x388573),
     fat: rgb(0xB4DDD3, 0x224D43),
-    heat: rgb(0x6CC0AC, 0x2D7564),
     allocation: [
         rgb(0x115D4C, 0x9DE8D4),
         rgb(0x3D8B79, 0x6FB1A0),
@@ -256,7 +253,6 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
     protein: rgb(0x9A5B14, 0xE2AA5A),
     carbs: rgb(0xC69354, 0x9A6F37),
     fat: rgb(0xE3C9A5, 0x5B4324),
-    heat: rgb(0xCB9A5E, 0x8C6432),
     allocation: [
         rgb(0x7A460A, 0xF2CA8A),
         rgb(0xA67437, 0xB89362),
@@ -316,7 +312,6 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
     protein: rgb(0xB3493D, 0xEC9187),
     carbs: rgb(0xD5857B, 0xA4544C),
     fat: rgb(0xECC0BA, 0x623430),
-    heat: rgb(0xD88D84, 0x944B43),
     allocation: [
         rgb(0x94362C, 0xF7BCB5),
         rgb(0xBC6A60, 0xBF8680),
@@ -376,7 +371,6 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
     protein: rgb(0x2D3340, 0xC6CDD9),
     carbs: rgb(0x767E8E, 0x7A8294),
     fat: rgb(0xB8BFC9, 0x444A57),
-    heat: rgb(0x7E8696, 0x626A7B),
     allocation: [
         rgb(0x1E222B, 0xE2E7F0),
         rgb(0x4E5563, 0xACB3C2),
@@ -601,7 +595,6 @@ pub mod color {
     pub const FAT: AdaptiveColor = c(0xC6CAF2, 0x2E3266);
     /// A logged day in the month calendar at its fullest, from the same
     /// accent ramp; lighter days fade it toward the surface.
-    pub const HEAT: AdaptiveColor = c(0x9AA0EA, 0x3C428C);
     /// Six-step iris-to-stone ramp for asset distribution segments (covering
     /// all six TypeBucket variants with no color collision), strictly monotonic
     /// in luminance across both light and dark surfaces.

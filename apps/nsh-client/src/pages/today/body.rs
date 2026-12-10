@@ -3,7 +3,7 @@
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{body_metrics, clock, measurements, settings, weights},
+    data::{clock, settings, today_projection::snapshot_for, weights},
     domain::{meal::Day, weight::Weight},
     i18n::{catalog::copy, s},
     pages::detail_kit,
@@ -14,66 +14,6 @@ use crate::{
         toast::show_toast,
     },
 };
-
-#[derive(Clone, PartialEq)]
-struct Snapshot {
-    weight: Weight,
-    metrics: Option<navi_health::bodycomp::BodyMetrics>,
-    measurement: Option<navi_health::measurement::Measurement>,
-    bmi: Option<f64>,
-}
-
-/// Join only on the kept weight's day. A newer manual weight must never
-/// borrow composition from an older measurement. Provenance freezes BMI's
-/// height; manual weights use the current profile.
-fn snapshot(day: Day) -> Option<Snapshot> {
-    let weight = weights::latest_until(day)?;
-    snapshot_for(weight)
-}
-
-fn snapshot_for(weight: Weight) -> Option<Snapshot> {
-    // Read the mirror to track replacements, but trust frozen composition
-    // only after its evidence validates against both persisted records.
-    let legacy = body_metrics::on(weight.day).map(|entry| entry.metrics);
-    let (metrics, measurement) = match measurements::evidence_on(weight.day) {
-        measurements::MeasurementEvidence::Legacy => (legacy, None),
-        measurements::MeasurementEvidence::Confirmed(m) => (m.metrics.clone(), Some(m)),
-        measurements::MeasurementEvidence::Rejected => (None, None),
-    };
-    let bmi = measurement.as_ref().map_or_else(
-        || settings::height_cm().and_then(|h| navi_health::bodycomp::bmi(weight.kg, h)),
-        |m| m.summary().bmi,
-    );
-    Some(Snapshot {
-        weight,
-        metrics,
-        measurement,
-        bmi,
-    })
-}
-
-/// Exact latest kept record for the native Today body action.
-#[cfg(feature = "extensions")]
-pub(crate) fn latest_body_day(day: Day) -> Option<Day> {
-    weights::latest_until(day).map(|weight| weight.day)
-}
-
-/// Use the same exact-day evidence join as the native body card. No older
-/// composition or current profile can replace a confirmed scale estimate.
-#[cfg(feature = "extensions")]
-pub(crate) fn today_body(day: Day) -> Option<navi_extensions::TodayBody> {
-    let data = snapshot(day)?;
-    Some(navi_extensions::TodayBody {
-        day: data.weight.day.to_string(),
-        kg: data.weight.kg,
-        weekly_change_kg: weights::weekly_change(data.weight),
-        bmi: data.bmi,
-        body_fat_percent: data
-            .metrics
-            .as_ref()
-            .map(|metrics| metrics.body_fat_percent),
-    })
-}
 
 pub(crate) fn log_weight() {
     crate::pages::home::health_sheets()
@@ -263,7 +203,7 @@ pub fn body_overview(
         view()
             .gap_3()
             .child(body)
-            .children(record_extensions(day, body_open, weight_open))
+            .child(record_extensions(day, body_open, weight_open))
             .child(delete),
         actions,
     )
@@ -273,9 +213,8 @@ fn record_extensions(
     day: Day,
     body_open: Signal<Option<Day>>,
     weight_open: Signal<Option<Day>>,
-) -> Option<AnyElement> {
-    #[cfg(feature = "extensions")]
-    return Some(crate::ui::extension_surfaces::record_slot(
+) -> AnyElement {
+    crate::ui::extension_surfaces::record_slot(
         navi_extensions::Scope::Body {
             day: day.to_string(),
         },
@@ -284,12 +223,7 @@ fn record_extensions(
                 && weight_open.try_get() == Some(None)
                 && weights::on(day).is_some()
         },
-    ));
-    #[cfg(not(feature = "extensions"))]
-    {
-        let _ = (day, body_open, weight_open);
-        None
-    }
+    )
 }
 
 /// Details are formatted from the original confirmed measurement, never
@@ -382,7 +316,6 @@ fn offer_undo(removed: Weight) {
     );
 }
 
-#[cfg(feature = "extensions")]
 pub(crate) fn request_delete(weight: Weight) -> Result<(), String> {
     let remove = weights::expected_removal(weight)
         .ok_or_else(|| s().error_transaction_changed.to_owned())?;

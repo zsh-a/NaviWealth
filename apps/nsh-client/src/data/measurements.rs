@@ -701,7 +701,6 @@ pub fn confirm(
         live().set(Live::default());
     }
     weights::reflect_day(result.day);
-    #[cfg(feature = "extensions")]
     if !result.already_saved
         && let Some(entry) = weights::on(result.day)
     {

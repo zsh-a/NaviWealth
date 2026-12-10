@@ -1,6 +1,5 @@
 //! Declared same-package pages use exact typed parameters, native Back and
 //! the same active-scope lease as root/primary extension pages.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 

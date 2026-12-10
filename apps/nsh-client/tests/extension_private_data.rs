@@ -1,6 +1,5 @@
 //! Typed private records use the same foreground lease and owner action path
 //! as native queries. A successful command refreshes all views of its data.
-#![cfg(feature = "extensions")]
 
 use crate::common;
 use common::*;

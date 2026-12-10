@@ -1718,29 +1718,80 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_statement_backup_retains_raw_draft_and_rejects_invalid_shape_atomically() {
+        let source = navi_storage::memory(MIGRATIONS).unwrap();
+        let raw = serde_json::json!({"name":"retained.csv","text":"original statement\nfirst row", "rules": {"methods":{},"payees":{}}, "baseline_rules": {"methods":{},"payees":{}}, "journal":[], "selected":{"0":true}, "corrections":{}}).to_string();
+        source
+            .execute("INSERT INTO finance_import_drafts VALUES(1,?1)", [&raw])
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.sqlite");
+        snapshot_file(&source, &path).unwrap();
+        let target = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&target, &path).unwrap();
+        let read = |c: &Connection| -> String {
+            c.query_row(
+                "SELECT body FROM finance_import_drafts WHERE singleton=1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(read(&target), raw);
+        assert!(matches!(
+            navi_finance::import::store::load(&target).unwrap(),
+            Some(navi_finance::import::store::StoredDraft::Legacy(_))
+        ));
+        for invalid in [
+            raw.replace("\"0\":true", "\"999\":true"),
+            raw.replace("\"corrections\":{}", "\"corrections\":true"),
+            raw.replace("\"rules\":{\"methods\":{},\"payees\":{}}", "\"rules\":{}"),
+        ] {
+            let corrupt = Connection::open(&path).unwrap();
+            corrupt
+                .execute("UPDATE finance_import_drafts SET body=?1", [&invalid])
+                .unwrap();
+            drop(corrupt);
+            assert!(restore_file(&target, &path).is_err());
+            assert_eq!(read(&target), raw);
+        }
+    }
+
+    #[test]
     fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restore() {
         use navi_finance::{
             import::{receipts, store},
             statement::{self, CanonicalSource, Provider},
         };
         let source = navi_storage::memory(MIGRATIONS).unwrap();
-        let mut report = statement::review(
-            concat!(
-                "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n",
-                "2026-12-08 12:10:03,商户消费,示例餐厅,午餐,支出,38.50,零钱,支付成功,sample-one\n",
+        let report = statement::Report {
+            provider: Provider::Extension(
+                statement::ExtensionProvider::canonical(
+                    "statement-importers",
+                    "Statements".into(),
+                    "1.1.0".into(),
+                    CanonicalSource::Wechat,
+                )
+                .unwrap(),
             ),
-            "CNY",
-        );
-        report.rows[0].line = Some(1);
-        report.provider = Provider::Extension(
-            statement::ExtensionProvider::canonical(
-                "statement-importers",
-                "Statements".into(),
-                "1.1.0".into(),
-                CanonicalSource::Wechat,
-            )
-            .unwrap(),
-        );
+            rows: vec![statement::Row {
+                line: Some(1),
+                at: "2026-12-08T12:10:03".parse().unwrap(),
+                has_time: true,
+                description: "示例餐厅".into(),
+                payee: Some("示例餐厅".into()),
+                item: Some("午餐".into()),
+                provider_type: Some("商户消费".into()),
+                payment_method: Some("零钱".into()),
+                amount: -3850,
+                currency: "CNY".into(),
+                kind: statement::Kind::Expense,
+                category_hint: None,
+                reference: Some("sample-one".into()),
+            }],
+            issues: Vec::new(),
+            candidates: 1,
+        };
         let trace = "1234567890abcdef1234567890abcdef";
         receipts::enqueue_traced(&source, &report, Some(trace)).unwrap();
         let mut prepared = store::prepare_receipts(&source).unwrap().unwrap();
@@ -4007,13 +4058,43 @@ mod tests {
             source: "manual".into(),
         };
         navi_finance::currency::save_rate(&backup, &rate).unwrap();
-        let import = navi_finance::import::store::create(
-            &backup,
+        let report = navi_finance::statement::Report {
+            provider: navi_finance::statement::Provider::Extension(
+                navi_finance::statement::ExtensionProvider::canonical(
+                    "statement-importers",
+                    "Statements".into(),
+                    "1.3.0".into(),
+                    navi_finance::statement::CanonicalSource::CmbCredit,
+                )
+                .unwrap(),
+            ),
+            rows: vec![navi_finance::statement::Row {
+                line: Some(3),
+                at: "2026-07-02T00:00:00".parse().unwrap(),
+                has_time: false,
+                description: "晚餐".into(),
+                payee: Some("晚餐".into()),
+                item: None,
+                provider_type: None,
+                payment_method: Some("招商银行信用卡(1234)".into()),
+                amount: -6800,
+                currency: "CNY".into(),
+                kind: navi_finance::statement::Kind::Expense,
+                category_hint: None,
+                reference: None,
+            }],
+            issues: Vec::new(),
+            candidates: 1,
+        };
+        let mut prepared = navi_finance::import::store::read_parsed(
             "card.txt",
-            "招商银行信用卡对账单 2026年07月\n交易明细\n07/02 07/03 晚餐 68.00 1234 68.00\n"
-                .as_bytes(),
+            report,
+            repository::rules(&backup).unwrap(),
+            repository::transactions(&backup).unwrap(),
         )
         .unwrap();
+        navi_finance::import::store::keep_prepared(&backup, &mut prepared).unwrap();
+        let import = prepared.draft;
         let current = navi_storage::memory(MIGRATIONS).unwrap();
         restore_file(&current, &source).unwrap();
         assert_eq!(

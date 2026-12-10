@@ -5,29 +5,11 @@ use navi_finance::{
 use nsh_core::prelude::*;
 
 use super::{Icon, Type, Typo, color, icon, surface::row_button};
-use crate::{
-    data::finance,
-    i18n::{catalog::copy, s},
+use crate::{data::finance, i18n::s};
+
+pub(crate) use crate::data::record_labels::{
+    account_description as description, purpose_label as label,
 };
-
-pub fn label(purpose: AccountPurpose) -> &'static str {
-    match purpose {
-        AccountPurpose::Cash => copy("Cash", "现金"),
-        AccountPurpose::Bank => copy("Bank account", "银行账户"),
-        AccountPurpose::Wallet => copy("Digital wallet", "电子钱包"),
-        AccountPurpose::Brokerage => copy("Brokerage cash", "证券资金"),
-        AccountPurpose::Credit => copy("Consumer credit", "消费信用"),
-        AccountPurpose::Loan => copy("Loan", "借款"),
-    }
-}
-
-pub fn description(account: &Account, purpose: Option<AccountPurpose>) -> &'static str {
-    match purpose {
-        Some(purpose) => label(purpose),
-        None if account.kind() == AccountKind::Liabilities => s().liability_account,
-        None => s().asset_account,
-    }
-}
 
 pub fn picker(
     selected: Option<AccountPurpose>,

@@ -9,14 +9,13 @@ pub mod confirm;
 pub mod currency;
 pub mod date_picker;
 pub mod design;
-#[cfg(feature = "extensions")]
 pub mod extension_surfaces;
 pub mod feedback;
 pub mod field;
 pub mod figures;
 pub mod icons;
 pub mod material;
-pub mod sankey;
+pub(crate) mod review_reading;
 pub mod segmented;
 pub mod sheet;
 pub mod surface;
@@ -24,7 +23,6 @@ pub mod theme;
 pub mod toast;
 pub mod toggle;
 pub mod toolbar;
-pub mod trend;
 
 use nsh_core::{LineHeight, element::BoxShadow, prelude::*};
 

@@ -737,7 +737,7 @@ fn count_records(
     }
 }
 
-pub fn review_stats(
+fn review_stats(
     from: Day,
     to: Day,
     previous_from: Day,
@@ -864,15 +864,6 @@ pub fn event_facts(from: Day, to: Day, weekly: bool) -> Vec<(String, String, Fac
         .collect()
 }
 
-/// An observation of logged event days, not a diagnosis or a causal claim.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SleepObservation {
-    pub headache_days: usize,
-    pub other_days: usize,
-    pub headache_minutes: u32,
-    pub other_minutes: u32,
-}
-
 /// Exact group counts even when there are too few measured days for either
 /// mean. Sleep is attributed to the recorded civil day, never interpolated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -906,57 +897,6 @@ pub(super) fn compare_logged_sleep(
             )
         }),
     }
-}
-
-fn compare_sleep(
-    headache_days: &std::collections::BTreeSet<Day>,
-    sleep: impl IntoIterator<Item = (Day, u32)>,
-) -> Option<SleepObservation> {
-    let groups = compare_logged_sleep(headache_days, sleep);
-    let (headache_minutes, other_minutes) = groups.means?;
-    Some(SleepObservation {
-        headache_days: groups.logged_days,
-        other_days: groups.other_days,
-        headache_minutes,
-        other_minutes,
-    })
-}
-
-/// General events' host-owned weekly observation. Garmin dates identify the
-/// night ending that morning, so the sleep observation and headache log share
-/// the same date. Only local sleep durations within the grant's recent window
-/// are read. A missing duration is never interpreted as zero, and "other"
-/// means no headache *logged*, not a medical assertion of no headache.
-pub fn headache_sleep_observation(from: Day, to: Day) -> Option<SleepObservation> {
-    let today = clock::today();
-    if from > to || to > today || from < today.plus_days(-29) || to.days_since(from) >= 7 {
-        return None;
-    }
-    let ext = installed().into_iter().find(|ext| {
-        ext.manifest().id == "events"
-            && ext.enabled
-            && ext.granted.contains(&Permission::ReadHealth)
-    })?;
-    if !mounted_kinds(&ext)
-        .iter()
-        .any(|kind| kind.kind.id == "headache" && kind.kind.value == ValueSpec::Scale)
-    {
-        return None;
-    }
-    let headache_days = events()
-        .into_iter()
-        .filter(|event| {
-            event.extension_id == "events"
-                && event.kind_id == "headache"
-                && event.day >= from
-                && event.day <= to
-        })
-        .map(|event| event.day)
-        .collect();
-    let sleep = crate::data::wearable::between(from, to)
-        .into_iter()
-        .filter_map(|(day, row)| row.sleep_seconds.map(|seconds| (day, seconds)));
-    compare_sleep(&headache_days, sleep)
 }
 
 #[cfg(test)]
@@ -1023,17 +963,24 @@ mod tests {
             (days[3], 8 * 3600),
             (days[4], 9 * 3600),
         ];
-        let observation = compare_sleep(&headache_days, samples).unwrap();
+        let observation = compare_logged_sleep(&headache_days, samples);
         assert_eq!(
             observation,
-            SleepObservation {
-                headache_days: 2,
+            SleepGroups {
+                logged_days: 2,
                 other_days: 2,
-                headache_minutes: 390,
-                other_minutes: 510
+                means: Some((390, 510)),
             }
         );
-        assert!(compare_sleep(&headache_days, samples[..4].iter().copied()).is_none());
-        assert!(compare_sleep(&headache_days, samples[1..].iter().copied()).is_none());
+        assert!(
+            compare_logged_sleep(&headache_days, samples[..4].iter().copied())
+                .means
+                .is_none()
+        );
+        assert!(
+            compare_logged_sleep(&headache_days, samples[1..].iter().copied())
+                .means
+                .is_none()
+        );
     }
 }

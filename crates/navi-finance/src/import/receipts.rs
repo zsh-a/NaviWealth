@@ -328,6 +328,16 @@ mod tests {
         }
     }
 
+    fn formal_statement(amount: i64) -> Report {
+        let mut report = receipt(CanonicalSource::Wechat, "same", amount);
+        let row = &mut report.rows[0];
+        row.line = Some(3);
+        row.description = "Lunch · 午餐 · 商户消费 · Wallet".into();
+        row.item = Some("午餐".into());
+        row.provider_type = Some("商户消费".into());
+        report
+    }
+
     fn sms(id: u8, amount: i64) -> Report {
         let reference = format!("sms-{id:032x}");
         let mut report = receipt(CanonicalSource::BankSms, &reference, amount);
@@ -532,10 +542,7 @@ mod tests {
         let pending = receipt(CanonicalSource::Wechat, "same", -3850);
         let trace = "33333333333333333333333333333333";
         enqueue_traced(&db, &pending, Some(trace)).unwrap();
-        let mut draft = store::create(&db, "wechat.csv", concat!(
-            "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n",
-            "2026-12-08 12:10:03,商户消费,Lunch,午餐,支出,38.50,Wallet,支付成功,same\n",
-        ).as_bytes()).unwrap();
+        let mut draft = store::create_parsed(&db, "wechat.csv", formal_statement(-3850)).unwrap();
         assert!(!draft.receipt_batch);
         draft.rules.remember_method(
             Provider::WechatPay,
@@ -559,10 +566,7 @@ mod tests {
         let db = db();
         let observed = receipt(CanonicalSource::Wechat, "same", -3850);
         enqueue(&db, &observed).unwrap();
-        let mut draft = store::create(&db, "wechat.csv", concat!(
-            "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n",
-            "2026-12-08 12:10:03,商户消费,Lunch,午餐,支出,39.50,Wallet,支付成功,same\n",
-        ).as_bytes()).unwrap();
+        let mut draft = store::create_parsed(&db, "wechat.csv", formal_statement(-3950)).unwrap();
         draft.rules.remember_method(
             Provider::WechatPay,
             "Wallet",

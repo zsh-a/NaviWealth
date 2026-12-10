@@ -3,50 +3,13 @@ use crate::{
     data::{clock, finance, market},
     domain::meal::Day,
     i18n::{catalog::is_zh, s, statement_import::copy},
-    ui::{
-        Btn, Icon, Type, Typo, color, field, icon, radius, sheet, surface::row_button, toast,
-        trend::Window,
-    },
+    ui::{Btn, Icon, Type, Typo, color, field, icon, radius, sheet, surface::row_button, toast},
 };
 use navi_finance::{
     currency::{self, Currency, FxRate},
     holdings::{format_units, parse_units},
 };
 use nsh_core::prelude::*;
-
-/// Native longer-window rate backfill policy. All may need rates before the
-/// first existing observation when the owner has older currency movements.
-pub(crate) fn backfill_start(
-    currency: Currency,
-    window: Window,
-    today: jiff::civil::Date,
-    entries: &[navi_finance::journal::Transaction],
-    rates: &[FxRate],
-) -> Option<jiff::civil::Date> {
-    let from = window.backfill_start(today, today)?;
-    if window != Window::All {
-        return Some(from);
-    }
-    Some(
-        entries
-            .iter()
-            .filter(|entry| {
-                entry.at.date() <= today
-                    && entry
-                        .postings
-                        .iter()
-                        .any(|p| p.account.currency() == currency)
-            })
-            .map(|entry| entry.at.date())
-            .chain(
-                rates
-                    .iter()
-                    .filter(|rate| rate.currency == currency && rate.day <= today)
-                    .map(|rate| rate.day),
-            )
-            .fold(from, std::cmp::min),
-    )
-}
 
 #[cfg(test)]
 fn manual_rate_sheet(
@@ -268,7 +231,6 @@ fn manual_rate_form(
 
 /// Native editor only; the invoking extension page resumes after the native
 /// sheet actually closes (save, close, or system Back).
-#[cfg(feature = "extensions")]
 pub(crate) fn rate_task(
     currency: Currency,
     day: Day,

@@ -19,11 +19,6 @@ unsafe_code = "forbid"
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 
-[features]
-# The primary feature pages require the extension runtime.
-default = ["extensions"]
-extensions = []
-
 [dependencies]
 nsh-core = "=0.9.0"
 nsh-engine = { version = "=0.9.0", default-features = false }
@@ -77,7 +72,6 @@ path = "tests/headless.rs"
 [[test]]
 name = "extension_flows"
 path = "tests/extension_flows.rs"
-required-features = ["extensions"]
 
 # NSH's share fake is process-global, so keep these flows isolated from the
 # other host sessions. The signed Store also has a separate CI build pin.
@@ -88,12 +82,10 @@ path = "tests/backup_file.rs"
 [[test]]
 name = "extension_export"
 path = "tests/extension_export.rs"
-required-features = ["extensions"]
 
 [[test]]
 name = "extension_store"
 path = "tests/extension_store.rs"
-required-features = ["extensions"]
 
 # Line tables keep backtraces readable while test binaries stay small; full
 # debug info grew the target directory to about 30 GB.

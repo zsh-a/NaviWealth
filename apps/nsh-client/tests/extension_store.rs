@@ -1,5 +1,4 @@
 //! Store discovery and explicit, dependency-first installation in the actual app.
-#![cfg(feature = "extensions")]
 mod common;
 use common::*;
 

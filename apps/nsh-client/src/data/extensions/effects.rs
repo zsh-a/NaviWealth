@@ -67,7 +67,7 @@ fn spending_in(entries: &[Transaction], from: &str, to: &str, lang: Lang) -> Res
         .take(64)
         .map(|(name, minor)| {
             let label = Account::parse(&name).ok().map_or(name.clone(), |account| {
-                crate::pages::finance::rows::category_label_for(&account, lang)
+                crate::data::record_labels::category_label_for(&account, lang)
             });
             json!({"name": label, "minor": minor.to_string()})
         })
@@ -141,7 +141,7 @@ fn today_action(target: TodayAction) -> Result<(), String> {
         }
         TodayAction::CalorieGoal => crate::presentation::present(crate::presentation::Task::Goal),
         TodayAction::Body => {
-            let day = crate::pages::today::latest_body_day(day)
+            let day = crate::data::today_projection::latest_body_day(day)
                 .ok_or("No recorded weight to open")?
                 .to_string();
             crate::pages::record_actions::perform(
@@ -319,11 +319,12 @@ pub(super) async fn query(
         Query::ReviewFinanceDetail {
             selection,
             kind,
+            category,
             page,
         } => serde_json::to_value(
             review_data
                 .ok_or("review snapshot not available")?
-                .finance_detail(*selection, *kind, page)?,
+                .finance_detail(*selection, *kind, category.as_deref(), page)?,
         )
         .map_err(|error| error.to_string()),
         Query::ReviewEventDetail { selection, detail } => serde_json::to_value(
@@ -511,8 +512,14 @@ pub(super) async fn native_query(
                 Query::ReviewFinanceDetail {
                     selection,
                     kind,
+                    category,
                     page,
-                } => serde_json::to_value(snapshot.finance_detail(selection, kind, &page)?),
+                } => serde_json::to_value(snapshot.finance_detail(
+                    selection,
+                    kind,
+                    category.as_deref(),
+                    &page,
+                )?),
                 Query::ReviewBodyDetail { selection, days } => {
                     serde_json::to_value(snapshot.body_detail(selection, days)?)
                 }
@@ -632,49 +639,6 @@ pub(super) fn command(
             }
             Ok(())
         }
-        Command::OpenReview { selection, area } => {
-            nav::push(Route::ExtensionReview {
-                selection: *selection,
-                area: *area,
-            });
-            Ok(())
-        }
-        Command::OpenReviewCategory {
-            selection,
-            category,
-        } => {
-            use navi_finance::account::AccountKind;
-            let account = Account::parse(category).map_err(|_| "invalid spending category")?;
-            let currency = review_summary::currency(selection.currency);
-            if account.kind() != AccountKind::Expenses
-                || account.currency() != currency
-                || account.as_str() != category
-            {
-                return Err("invalid spending category".into());
-            }
-            let days = review_summary::selected_days(*selection);
-            let (from, to) = (days[0], days[days.len() - 1]);
-            if review::transactions_in(
-                &finance::transactions_snapshot(),
-                from.0,
-                to.0,
-                Some(category),
-                currency,
-            )
-            .is_empty()
-            {
-                return Err(
-                    "spending category has no confirmed records in the selected period".into(),
-                );
-            }
-            nav::push(Route::Spending {
-                from,
-                to,
-                category: Some(category.clone()),
-                currency,
-            });
-            Ok(())
-        }
         Command::OpenReviewDay { selection, day } => {
             let parsed = day
                 .parse::<crate::domain::meal::Day>()
@@ -695,15 +659,6 @@ pub(super) fn command(
             match target {
                 ReviewFinanceTarget::Budget => {
                     crate::presentation::present(crate::presentation::Task::Budget)
-                }
-                ReviewFinanceTarget::Spending => {
-                    let days = review_summary::selected_days(*selection);
-                    nav::push(Route::Spending {
-                        from: days[0],
-                        to: days[days.len() - 1],
-                        category: None,
-                        currency: review_summary::currency(selection.currency),
-                    });
                 }
                 ReviewFinanceTarget::Trend => {
                     let days = review_summary::selected_days(*selection);
@@ -778,7 +733,7 @@ pub(super) fn command(
                 .as_ref()
                 .ok_or("review notes are not declared")?;
             spec.check_selection(selection)?;
-            spec.check_area(navi_extensions::ReviewArea::Notes)?;
+            spec.check_section(navi_extensions::ReviewSection::Notes)?;
             let parsed = day
                 .parse::<crate::domain::meal::Day>()
                 .map_err(|_| "invalid Review note day")?;

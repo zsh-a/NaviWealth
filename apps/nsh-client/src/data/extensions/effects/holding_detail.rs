@@ -5,12 +5,12 @@ use super::portfolio::{period_window, sample_indices};
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
+    data::portfolio::holding as detail_data,
     data::{
         clock, finance, history,
         market::{PriceSource, PriceSources},
     },
     nav::{self, HoldingTask, Route},
-    pages::holdings::detail_data,
 };
 use jiff::civil::Date;
 use navi_extensions::{
@@ -308,7 +308,7 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::trend::Window;
+    use crate::data::portfolio::window::Window;
     use navi_finance::{
         account::Account,
         holdings::{self, Trade},

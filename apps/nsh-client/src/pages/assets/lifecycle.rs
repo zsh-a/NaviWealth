@@ -42,36 +42,3 @@ pub(super) fn account_action(own: Signal<Account>, close: impl Fn() + 'static) -
             || true,
         ))
 }
-
-/// Exact projection for the paginated extension; an unobserved account
-/// stays unknown, unlike a checked zero.
-pub(crate) fn archived_rows() -> Result<Vec<(Account, Option<i64>)>, String> {
-    let accounts = finance::archived_accounts();
-    let entries = finance::transactions_snapshot();
-    let today = clock::today().0;
-    let balances = journal::own_balances_checked(entries.iter().filter(|t| t.at.date() <= today))
-        .map_err(|_| "account balance exceeds native money range")?;
-    let checks = finance::checks_snapshot();
-    let checked = current::checked_days(&checks, today);
-    accounts
-        .iter()
-        .map(|account| {
-            let balance = balances
-                .get(account)
-                .copied()
-                .or_else(|| checked.contains_key(account).then_some(0));
-            let displayed = balance
-                .map(|value| {
-                    if account.kind() == AccountKind::Liabilities {
-                        value
-                            .checked_neg()
-                            .ok_or("account balance exceeds native money range")
-                    } else {
-                        Ok(value)
-                    }
-                })
-                .transpose()?;
-            Ok((account.clone(), displayed))
-        })
-        .collect()
-}

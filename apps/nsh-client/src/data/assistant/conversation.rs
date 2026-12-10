@@ -953,7 +953,6 @@ fn draft_session(draft: &Draft) -> Session {
 
 /// Admit a locally proposed record into the same durable review flow as an
 /// assistant proposal. No model request or domain write takes place here.
-#[cfg(feature = "extensions")]
 pub(in crate::data) fn open_extension_records(
     provider: crate::domain::extension_proposal::ExtensionReceipt,
     records: &[Value],

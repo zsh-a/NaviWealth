@@ -2817,7 +2817,6 @@ dependencies = [
  "flate2",
  "jiff",
  "navi-storage",
- "regex",
  "roxmltree 0.21.2",
  "serde",
  "serde_json",

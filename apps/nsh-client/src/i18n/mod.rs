@@ -23,7 +23,6 @@ pub struct Strings {
     // Holdings
     pub cash_accounts: &'static str,
     pub debt_accounts: &'static str,
-    pub value_range: &'static str,
     pub security_name: &'static str,
     pub opening_holding: &'static str,
     pub buy: &'static str,
@@ -180,8 +179,6 @@ pub struct Strings {
     pub log_weight: &'static str,
     pub resting: &'static str,
     pub capture_choose_category: &'static str,
-    pub show_earlier: &'static str,
-    pub no_records: &'static str,
     pub meal_day: &'static str,
     pub previous_day: &'static str,
     pub next_day: &'static str,
@@ -189,7 +186,6 @@ pub struct Strings {
     pub go_to_day: &'static str,
     pub previous_month: &'static str,
     pub next_month: &'static str,
-    pub daily_intake: &'static str,
     pub favorites: &'static str,
     pub save_favorite: &'static str,
     pub remove_favorite: &'static str,
@@ -242,8 +238,6 @@ pub struct Strings {
     pub algorithm_segal_note: &'static str,
     pub algorithm_wu_note: &'static str,
     pub algorithm_sun_note: &'static str,
-    pub range_30d: &'static str,
-    pub range_90d: &'static str,
     pub garmin: &'static str,
     pub sleep: &'static str,
     pub resting_hr: &'static str,
@@ -254,7 +248,6 @@ pub struct Strings {
     pub total_burn: &'static str,
     pub active_burn: &'static str,
     pub resting_burn: &'static str,
-    pub avg_daily_burn: &'static str,
 
     pub review_note: &'static str,
     pub review_note_hint: &'static str,
@@ -272,11 +265,6 @@ pub struct Strings {
     pub update_never: &'static str,
     pub update_failed: &'static str,
     pub update_note: &'static str,
-    pub trend_average: &'static str,
-    pub weight_week: &'static str,
-    pub recovery: &'static str,
-    pub avg_sleep: &'static str,
-    pub no_week_data: &'static str,
     pub webdav_url: &'static str,
     pub webdav_user: &'static str,
     pub webdav_password: &'static str,
@@ -357,8 +345,6 @@ pub struct Strings {
     pub show_key: &'static str,
     pub hide_key: &'static str,
     pub test_connection: &'static str,
-    pub kcal_per_logged_day: &'static str,
-    pub chart_goal: &'static str,
     pub daily_goal: &'static str,
     pub goal_note: &'static str,
     pub error_url: &'static str,
@@ -607,4 +593,3 @@ mod tests {
         );
     }
 }
-pub mod finance_review;

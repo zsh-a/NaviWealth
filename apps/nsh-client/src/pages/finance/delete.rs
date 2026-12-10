@@ -88,7 +88,6 @@ fn removal_error(cause: finance::RemovalError) -> &'static str {
     }
 }
 
-#[cfg(feature = "extensions")]
 pub(crate) fn request_delete(entry: Transaction) {
     crate::pages::record_actions::confirm_delete(async move {
         if confirm_entry(&entry).await {

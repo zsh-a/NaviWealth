@@ -1,6 +1,5 @@
 //! The real model loop receives only installed, explicitly granted native extension
 //! tools. Revocation changes the next registration and rejects a stale call.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::{provider::*, *};
 use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};

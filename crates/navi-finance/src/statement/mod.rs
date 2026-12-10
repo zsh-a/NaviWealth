@@ -1,12 +1,6 @@
-//! Statement parsing: an Alipay CSV, a WeChat Pay CSV or XLSX, or a CMB
-//! credit-card statement's text becomes rows (expenses and income, each
-//! with its payee, item, provider category, payment method and reference)
-//! and issues (lines that were skipped, with a stable reason). Every
-//! candidate line is accounted for. Nothing here touches the journal.
+//! Statement file decoding and the validated domain report contract. Signed
+//! TypeScript extensions own recognition of statement formats and row parsing.
 
-mod cmb;
-mod delimited;
-pub mod scalars;
 mod source;
 
 use jiff::civil::DateTime;
@@ -153,20 +147,6 @@ pub enum IssueCode {
     InvalidAmount,
     ZeroAmount,
     MalformedRow,
-}
-
-impl IssueCode {
-    /// The name the corpus fixtures use.
-    pub fn name(self) -> &'static str {
-        match self {
-            IssueCode::InvalidDate => "invalidDate",
-            IssueCode::IgnoredStatus => "ignoredStatus",
-            IssueCode::UnsupportedDirection => "unsupportedDirection",
-            IssueCode::InvalidAmount => "invalidAmount",
-            IssueCode::ZeroAmount => "zeroAmount",
-            IssueCode::MalformedRow => "malformedRow",
-        }
-    }
 }
 
 /// A skipped line: its number in the statement's text, and why.
@@ -401,89 +381,59 @@ impl Report {
     }
 }
 
-/// The provider of a statement's text.
-pub fn detect(raw: &str) -> Provider {
-    let compact: String = raw.split_whitespace().collect();
-    let alipay = compact.contains("支付宝交易记录明细")
-        || compact.contains("交易号,商家订单号,交易创建时间,付款时间")
-        || compact.contains("支付宝支付科技有限公司电子客户回单")
-        || (compact.contains("交易时间,交易分类,交易对方")
-            && compact.contains("商品说明,收/支,金额,收/付款方式")
-            && compact.contains("交易订单号,商家订单号"));
-    if alipay {
-        Provider::Alipay
-    } else if compact.contains("微信支付账单明细")
-        || compact.contains("交易时间,交易类型,交易对方,商品,收/支")
-    {
-        Provider::WechatPay
-    } else if cmb::is_statement(raw) {
-        Provider::CmbCreditCard
-    } else {
-        Provider::Generic
-    }
-}
+#[cfg(test)]
+pub(crate) mod fixtures {
+    use super::*;
 
-/// The rows of a statement's text, in `default_currency` unless a row
-/// says otherwise.
-pub fn parse(raw: &str, default_currency: &str) -> Report {
-    parse_mode(raw, default_currency, false)
-}
-
-/// Ledger review keeps refunds and transfers for explicit account correction.
-/// The legacy parser remains the frozen corpus compatibility contract.
-pub fn review(raw: &str, default_currency: &str) -> Report {
-    parse_mode(raw, default_currency, true)
-}
-
-fn parse_mode(raw: &str, default_currency: &str, review: bool) -> Report {
-    let provider = detect(raw);
-    let (rows, issues, candidates) = match provider {
-        Provider::CmbCreditCard => cmb::parse(raw, default_currency, review),
-        // Alipay's payment time, not its order creation time, is when the
-        // money moved.
-        Provider::Alipay => {
-            let (rows, issues, candidates) = delimited::parse(
-                &raw.replacen("交易创建时间", "交易创建时间(平台)", 1),
-                default_currency,
-                review,
-            );
-            (
-                rows.into_iter().map(alipay_hint).collect(),
-                issues,
-                candidates,
+    pub fn canonical(source: CanonicalSource) -> Provider {
+        Provider::Extension(
+            ExtensionProvider::canonical(
+                "statement-importers",
+                "Statements".into(),
+                "1.3.0".into(),
+                source,
             )
+            .unwrap(),
+        )
+    }
+
+    pub fn row(
+        line: usize,
+        date: &str,
+        description: &str,
+        amount: i64,
+        kind: Kind,
+        method: &str,
+    ) -> Row {
+        let has_time = date.contains('T');
+        let at = if has_time {
+            date.parse().unwrap()
+        } else {
+            date.parse::<jiff::civil::Date>().unwrap().at(0, 0, 0, 0)
+        };
+        Row {
+            line: Some(line),
+            at,
+            has_time,
+            description: description.into(),
+            payee: Some(description.into()),
+            item: None,
+            provider_type: None,
+            payment_method: Some(method.into()),
+            amount,
+            currency: "CNY".into(),
+            kind,
+            category_hint: None,
+            reference: None,
         }
-        Provider::WechatPay | Provider::Generic => delimited::parse(raw, default_currency, review),
-        Provider::Extension(_) => unreachable!("native detection never chooses extensions"),
-    };
-    Report {
-        provider,
-        rows,
-        issues,
-        candidates,
     }
-}
 
-/// The statement in a file's `bytes` (CSV or text in UTF-8 or GB18030, or
-/// an XLSX workbook).
-pub fn parse_file(bytes: &[u8], default_currency: &str) -> Result<Report, StatementError> {
-    Ok(parse(&decode(bytes)?, default_currency))
-}
-
-/// Alipay categories with one clear meaning; broad ones (`充值缴费`) stay
-/// unset rather than confidently wrong.
-fn alipay_hint(mut row: Row) -> Row {
-    let hint = |part: &str| match part.trim() {
-        "餐饮美食" => Some("dining"),
-        "日用百货" => Some("groceries"),
-        "住房物业" => Some("housing"),
-        "数码电器" => Some("shopping"),
-        "文化休闲" => Some("entertainment"),
-        "其他" => Some("other"),
-        _ => None,
-    };
-    if let Some(found) = row.description.split(" · ").find_map(hint) {
-        row.category_hint = Some(found.into());
+    pub fn report(source: CanonicalSource, rows: Vec<Row>) -> Report {
+        Report {
+            provider: canonical(source),
+            candidates: rows.len(),
+            rows,
+            issues: Vec::new(),
+        }
     }
-    row
 }

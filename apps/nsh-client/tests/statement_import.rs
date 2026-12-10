@@ -217,9 +217,8 @@ fn explicit_canonical_readers_keep_provider_identity_and_reject_a_wrong_reader()
     assert!(matches!(&report.provider, Provider::Extension(parser)
         if parser.id() == "statement-importers"
         && parser.source == Some(navi_finance::statement::CanonicalSource::Alipay)));
-    assert!(draft.parsed.is_some());
     assert!(
-        draft.text.is_empty(),
+        serde_json::to_value(&draft).unwrap().get("text").is_none(),
         "draft keeps the validated report, not the file"
     );
     assert!(repository::transactions(&db).unwrap().is_empty());
@@ -237,13 +236,32 @@ fn canonical_import_reuses_legacy_rules_and_fingerprint_after_resuming_an_old_dr
     let mut rules = Rules::default();
     rules.remember_method(Provider::Alipay, "余额", wallet.clone());
     repository::save_rules(&db, &rules).unwrap();
-    let legacy = store::create(&db, "legacy.csv", file.as_bytes()).unwrap();
-    assert!(legacy.parsed.is_none());
-    let legacy_id = legacy.review()[0].id.clone();
-    assert!(legacy_id.starts_with("fp:"));
+    let legacy_body = serde_json::json!({"name":"legacy.csv", "text":file, "rules":rules, "baseline_rules":rules, "journal":[], "selected":{"0":false}, "corrections":{}}).to_string();
+    db.execute(
+        "INSERT INTO finance_import_drafts VALUES(1,?1)",
+        [&legacy_body],
+    )
+    .unwrap();
+    // The old fingerprint is the original canonical row description, not parser version.
+    let at = format!("{}T12:00:00", today());
+    let legacy_id = format!("fp:{at}|-3150|余额|Statement lunch · 午餐 · 餐饮美食 · 余额#1");
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     enter(&mut app)?;
+    app.wait_for("Retained statement draft")?;
+    assert!(store::active(&db).unwrap().is_none());
+    assert!(!app.shows("id:import-summary"));
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
+    app.press_ready("text:Reparse draft")?;
+    app.wait_for("Retained statement draft")?;
+    let before: String = db
+        .query_row("SELECT body FROM finance_import_drafts", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(before, legacy_body);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Reparse".into()));
+    app.press_ready("text:Reparse draft")?;
     app.wait_for("text:/^legacy.csv · /")?;
     app.press_ready("id:import-summary >> text:Import 1")?;
     app.press_ready("task-sheet >> text:Confirm import")?;
@@ -259,7 +277,6 @@ fn canonical_import_reuses_legacy_rules_and_fingerprint_after_resuming_an_old_dr
     app.press_ready("Choose statement file")?;
     app.wait_for("text:/Already imported/")?;
     let draft = store::active(&db).unwrap().unwrap();
-    assert!(draft.parsed.is_some());
     let duplicate = &draft.review()[0];
     assert_eq!(duplicate.id, legacy_id);
     assert_eq!(duplicate.status, navi_finance::import::Status::Duplicate);
@@ -270,22 +287,28 @@ fn canonical_import_reuses_legacy_rules_and_fingerprint_after_resuming_an_old_dr
 
 #[test]
 fn signed_canonical_reports_preserve_native_corpus_rows_and_issues() -> Result<(), String> {
-    use navi_finance::statement::{self, Provider};
+    use navi_finance::statement::Provider;
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../extensions/statement-importers/tests/review-corpus.json"
+    ))
+    .unwrap();
     let fixtures = [
         (
-            "alipay.csv",
-            include_str!("../../../crates/navi-finance/tests/fixtures/alipay_representative.csv"),
-        ),
-        (
-            "wechat.csv",
+            "alipay_representative.csv",
             include_str!(
-                "../../../crates/navi-finance/tests/fixtures/wechat_pay_representative.csv"
+                "../../../extensions/statement-importers/tests/fixtures/alipay_representative.csv"
             ),
         ),
         (
-            "cmb.txt",
+            "wechat_pay_representative.csv",
             include_str!(
-                "../../../crates/navi-finance/tests/fixtures/cmb_credit_card_representative.txt"
+                "../../../extensions/statement-importers/tests/fixtures/wechat_pay_representative.csv"
+            ),
+        ),
+        (
+            "cmb_credit_card_representative.txt",
+            include_str!(
+                "../../../extensions/statement-importers/tests/fixtures/cmb_credit_card_representative.txt"
             ),
         ),
     ];
@@ -293,20 +316,45 @@ fn signed_canonical_reports_preserve_native_corpus_rows_and_issues() -> Result<(
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     for (name, text) in fixtures {
-        let expected = statement::review(text, "CNY");
+        let expected = &expected[format!("extensions/statement-importers/tests/fixtures/{name}")];
         pick(&mut app, name, text);
         enter(&mut app)?;
         app.press_ready("Choose statement file")?;
         app.wait_for(&format!("text:/^{name} · /"))?;
         let draft = store::active(&db).unwrap().unwrap();
         let report = draft.report();
-        assert_eq!(report.provider.key(), expected.provider.key());
+        assert_eq!(report.provider.key(), expected["source"].as_str().unwrap());
         assert!(
             matches!(&report.provider, Provider::Extension(parser) if parser.id() == "statement-importers")
         );
-        assert_eq!(report.rows, expected.rows, "{name}");
-        assert_eq!(report.issues, expected.issues, "{name}");
-        assert_eq!(report.candidates, expected.candidates, "{name}");
+        let rows = report.rows.iter().map(|row| {
+            let kind = match row.kind {
+                navi_finance::statement::Kind::Expense => "expense",
+                navi_finance::statement::Kind::Income => "income",
+                navi_finance::statement::Kind::Refund => "refund",
+                navi_finance::statement::Kind::TransferIn => "transfer-in",
+                navi_finance::statement::Kind::TransferOut => "transfer-out",
+                navi_finance::statement::Kind::NeedsDirection => "needs-direction",
+            };
+            let mut raw = serde_json::json!({"line":row.line, "date":if row.has_time { row.at.to_string() } else { row.at.date().to_string() }, "kind":kind, "amount_minor":row.amount.to_string(), "currency":row.currency,"description":row.description,"payee":row.payee,"item":row.item,"provider_type":row.provider_type,"payment_method":row.payment_method,"category_hint":row.category_hint,"reference":row.reference});
+            raw.as_object_mut().unwrap().retain(|_, value| !value.is_null());
+            raw
+        }).collect::<Vec<_>>();
+        assert_eq!(
+            serde_json::to_value(rows).unwrap(),
+            expected["rows"],
+            "{name}"
+        );
+        assert_eq!(
+            serde_json::to_value(&report.issues).unwrap(),
+            expected["issues"],
+            "{name}"
+        );
+        assert_eq!(
+            report.candidates as u64,
+            expected["candidate_count"].as_u64().unwrap(),
+            "{name}"
+        );
         app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
         app.press_ready("id:import-summary >> text:Discard")?;
         app.wait_for("label:Records")?;
@@ -315,14 +363,13 @@ fn signed_canonical_reports_preserve_native_corpus_rows_and_issues() -> Result<(
     Ok(())
 }
 
-#[cfg(not(feature = "extensions"))]
 #[test]
-fn persisted_external_report_remains_reviewable_with_extensions_off() -> Result<(), String> {
+fn persisted_external_report_remains_reviewable_without_its_parser() -> Result<(), String> {
     use navi_finance::statement::{ExtensionProvider, Kind, Provider, Report, Row};
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     // An already validated report from a prior installation: no script, raw
-    // file, grant, or extension runtime is needed to resume it.
+    // file or grant for the removed parser is needed to resume it.
     let provider = Provider::Extension(
         ExtensionProvider::new("ccb", "建设银行导入".into(), "1.0.0".into()).unwrap(),
     );

@@ -75,7 +75,7 @@ Only host-registered tools are exposed to a run—no arbitrary SQL, filesystem o
 
 Review readings (`data::vision::read_review`) and model connection tests use `navi-assistant`'s text-only single-turn API (`recognition::complete`: 1 request, no retries, no tool execution/images/history, 32 MB input / 100 KB decoded output bounds). Structured `emit_result` is an output envelope, not an executed tool. The terminal result includes the native model identity and provider-reported usage.
 
-- Review readings send only app-computed period summary facts (`pages/review_facts.rs`, never raw records, notes or photos) after explicit destination consent.
+- Review readings send only app-computed period summary facts (`data/review_facts.rs`, never raw records, notes or photos) after explicit destination consent.
 - `domain::review_reading` rejects any reply containing digits or uncited fact IDs (`READING-NUMBER`, `READING-FACT`, `READING-SHAPE`); every displayed figure is filled in by the host.
 
 ## Failure Diagnostics
@@ -101,4 +101,4 @@ reply content enters [operational diagnostics](data-runtime.md#operational-diagn
 | Meal prompts, photo consent or schema parsing | `crates/navi-health/src/recognition.rs` | Health recognition contract tests |
 | Threads, tasks, receipts or inline cards | `apps/nsh-client/src/data/assistant/conversation.rs`, `apps/nsh-client/src/data/assistant_store.rs` | `tests/assistant_flow.rs`, `tests/capture.rs`, `tests/responses.rs`, backup/restore tests |
 | Extension agent contexts or `propose_extension` | `apps/nsh-client/src/data/assistant_extension.rs`, `crates/navi-extensions/src/agent_context.rs` | Grant gating, schema validation, revocation & no-replay tests |
-| Review reading fact filling & validation | `apps/nsh-client/src/domain/review_reading.rs`, `apps/nsh-client/src/pages/review_facts.rs` | Fact-citation & no-digit validation tests |
+| Review reading fact filling & validation | `apps/nsh-client/src/domain/review_reading.rs`, `apps/nsh-client/src/data/review_facts.rs` | Fact-citation & no-digit validation tests |

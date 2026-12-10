@@ -49,9 +49,9 @@ pub mod store;
 mod versions;
 pub use event_review::{event_review_snapshot, review_event};
 pub use events::{
-    EventRecord, EventStat, MountedKind, add_owner_kind, can_manage_kinds, event_facts, events,
-    events_on, headache_sleep_observation, log_event, managed_kinds, package_kinds, record_count,
-    remove_event, restore_event, review_stats, update_owner_kind, writable_kinds,
+    EventRecord, MountedKind, add_owner_kind, can_manage_kinds, event_facts, events, events_on,
+    log_event, managed_kinds, package_kinds, record_count, remove_event, restore_event,
+    update_owner_kind, writable_kinds,
 };
 pub(crate) use events::{has_visible_events, selected_event};
 pub use pairs::{

@@ -5,8 +5,9 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
     data::{clock, finance},
+    data::{portfolio::account as account_data, record_labels::transaction_title_for},
     nav::AccountTask,
-    pages::{assets::account_data, finance::rows::transaction_title_for, record_actions},
+    pages::record_actions,
 };
 use jiff::civil::Date;
 use navi_extensions::{

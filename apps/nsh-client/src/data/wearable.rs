@@ -91,7 +91,6 @@ pub(crate) fn stored_source() -> Option<String> {
 }
 
 fn selected_source() -> Option<String> {
-    #[cfg(feature = "extensions")]
     if let Some(source) = super::extensions::integrations::health_source() {
         return Some(source);
     }
@@ -153,7 +152,6 @@ pub(crate) fn between_source(source: Option<&str>, from: Day, to: Day) -> Vec<(D
 /// The integration runtime checks measurement fields, dates, unique rows,
 /// source grant and lease before calling this boundary. Merge only within
 /// that source, then publish the completed SQLite transaction.
-#[cfg(feature = "extensions")]
 pub(crate) fn commit(
     source: &str,
     rows: Vec<navi_extensions::WearableDayInput>,
@@ -250,63 +248,38 @@ pub struct Progress {
 }
 
 pub fn connected() -> bool {
-    #[cfg(feature = "extensions")]
-    {
-        super::extensions::integrations::health_status().connected
-    }
-    #[cfg(not(feature = "extensions"))]
-    {
-        false
-    }
+    super::extensions::integrations::health_status().connected
 }
 
 pub fn last_sync_ms() -> Option<i64> {
-    #[cfg(feature = "extensions")]
-    {
-        super::extensions::integrations::health_status().last_success_ms
-    }
-    #[cfg(not(feature = "extensions"))]
-    {
-        None
-    }
+    super::extensions::integrations::health_status().last_success_ms
 }
 
 pub fn sync_state() -> SyncState {
-    #[cfg(feature = "extensions")]
-    {
-        let status = super::extensions::integrations::health_status();
-        if status.running {
-            return SyncState::Syncing;
-        }
-        if let Some(error) = status.error {
-            return SyncState::Failed(match error.as_str() {
-                "key-rejected" => Failure::KeyRejected,
-                "rate-limited" => Failure::RateLimited,
-                "network" => Failure::Network,
-                _ => Failure::Unreadable,
-            });
-        }
+    let status = super::extensions::integrations::health_status();
+    if status.running {
+        return SyncState::Syncing;
+    }
+    if let Some(error) = status.error {
+        return SyncState::Failed(match error.as_str() {
+            "key-rejected" => Failure::KeyRejected,
+            "rate-limited" => Failure::RateLimited,
+            "network" => Failure::Network,
+            _ => Failure::Unreadable,
+        });
     }
     SyncState::Idle
 }
 
 pub fn progress() -> Option<Progress> {
-    #[cfg(feature = "extensions")]
-    {
-        super::extensions::integrations::health_status()
-            .progress
-            .map(|progress| Progress {
-                completed: progress.completed,
-                total: progress.total,
-            })
-    }
-    #[cfg(not(feature = "extensions"))]
-    {
-        None
-    }
+    super::extensions::integrations::health_status()
+        .progress
+        .map(|progress| Progress {
+            completed: progress.completed,
+            total: progress.total,
+        })
 }
 
-#[cfg(feature = "extensions")]
 pub(super) fn projected_sync_state(
     sync: SyncState,
     progress: Option<Progress>,
@@ -332,14 +305,7 @@ pub(super) fn projected_sync_state(
 }
 
 fn coverage() -> Vec<DateSpan> {
-    #[cfg(feature = "extensions")]
-    {
-        super::extensions::integrations::health_coverage()
-    }
-    #[cfg(not(feature = "extensions"))]
-    {
-        Vec::new()
-    }
+    super::extensions::integrations::health_coverage()
 }
 
 pub fn synced_spans() -> Vec<DateSpan> {
@@ -379,17 +345,15 @@ pub fn is_range_covered(from: Day, to: Day) -> bool {
 
 /// Bounds of the existing day-index projection. Service jobs independently
 /// validate their declared range; this is not transport admission.
-#[cfg(feature = "extensions")]
 pub(super) fn sync_floor(today: Day) -> Day {
     today.plus_days(-3649)
 }
 
-#[cfg(feature = "extensions")]
 pub(super) fn review_sync_supported(from: Day, to: Day, today: Day) -> bool {
     from <= to && from >= sync_floor(today) && to <= today
 }
 
-#[cfg(all(test, feature = "extensions"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use navi_extensions::WearableDayInput;

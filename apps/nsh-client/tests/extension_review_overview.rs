@@ -1,6 +1,5 @@
 //! The bundled Review page uses the exact same native period
 //! calculations and keeps selected dates/currency when drilling into workflows.
-#![cfg(feature = "extensions")]
 
 use crate::common;
 use common::*;
@@ -495,14 +494,17 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:共 1 项")?;
     ready(&mut app, "id:extension-action-category-spend-0")?;
     app.wait_for("text:Dining")?;
-    app.wait_for("label:/^Fixture dining, −USD 43.21/")?;
-    app.press_ready("label:/^Fixture dining, −USD 43.21/")?;
+    app.wait_for("id:native-review-finance-breakdown")?;
+    app.wait_for("text:USD 43.21")?;
+    app.wait_for("text:USD −43.21")?;
+    ready(&mut app, "id:extension-action-open-transaction-0")?;
+    app.wait_for("task-sheet")?;
     app.press_ready("text:Edit")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "44.21")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("label:/^Fixture dining, −USD 44.21/")?;
+    app.wait_for("text:USD −44.21")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务分解")?;
     app.wait_for("text:USD 44.21")?;
@@ -512,7 +514,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:USD 44.21")?;
     app.wait_for("label:留存 · USD 55.79")?;
     ready(&mut app, "id:extension-action-open-spending")?;
-    app.wait_for("text:Recorded spending")?;
+    app.wait_for("id:native-review-finance-breakdown")?;
+    app.wait_for("text:已记录支出")?;
     app.wait_for("text:USD 44.21")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
@@ -979,8 +982,10 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     assert!(!app.screen().matches("label:查看分类 · Prior only")?);
     ready(&mut app, "label:查看分类 · Zero net")?;
     app.wait_for("text:Zero net")?;
-    app.wait_for("label:/^Zero spend, /")?;
-    app.wait_for("label:/^Zero refund, /")?;
+    app.wait_for("label:查看记录 · Zero spend")?;
+    app.wait_for("label:查看记录 · Zero refund")?;
+    app.wait_for("text:CNY −10.00")?;
+    app.wait_for("text:CNY +10.00")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:共 11 项")?;
     scroll_to_loaded(&mut app, "id:finance-list", "text:Prior only")?;

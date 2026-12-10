@@ -1,4 +1,3 @@
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::provider::records;
 use common::*;

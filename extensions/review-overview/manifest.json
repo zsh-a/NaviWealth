@@ -1,7 +1,7 @@
 {
   "id": "review-overview",
   "name": "回顾总览",
-  "version": "2.1.19",
+  "version": "2.1.21",
   "api": "3",
   "slots": [
     "extension-page"
@@ -61,7 +61,8 @@
         "period": "text",
         "back": "integer",
         "currency": "text",
-        "kind": "text"
+        "kind": "text",
+        "category": "text"
       }
     },
     {

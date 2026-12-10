@@ -1,7 +1,6 @@
 //! Scoped native FX editor and host policy for the valuation provider.
 mod rates;
-#[cfg(feature = "extensions")]
-pub(crate) use rates::{backfill_start as rate_backfill_start, rate_task};
+pub(crate) use rates::rate_task;
 
 use crate::data::{
     clock::today,
@@ -33,7 +32,6 @@ fn initial_section(security: Option<&str>) -> Section {
     }
 }
 
-#[cfg(feature = "extensions")]
 pub(crate) fn initial_archive_section(security: Option<&str>) -> &'static str {
     match initial_section(security) {
         Section::Rates => "rates",

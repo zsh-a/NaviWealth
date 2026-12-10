@@ -1,6 +1,5 @@
 //! A test-only metadata observer never receives or saves the source
 //! record value. An owner must review the private-table suggestion first.
-#![cfg(feature = "extensions")]
 
 use crate::common;
 use common::provider::*;

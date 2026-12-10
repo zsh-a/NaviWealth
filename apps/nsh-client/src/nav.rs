@@ -33,7 +33,6 @@ pub enum Route {
     /// Confirmed local assistant memories.
     SavedMemories,
     /// Credentials for a current authorized external integration.
-    #[cfg(feature = "extensions")]
     IntegrationCredentials(crate::data::extensions::integrations::Owner),
     /// Backup and restore, from Settings.
     BackupSettings,
@@ -45,42 +44,28 @@ pub enum Route {
     /// What each connection sends and receives, from Settings.
     DataFlow,
     /// Installed extensions and their permissions, from Settings.
-    #[cfg(feature = "extensions")]
     Extensions,
-    #[cfg(feature = "extensions")]
     ExtensionDetail(String),
-    #[cfg(feature = "extensions")]
     ExtensionPage(String),
-    #[cfg(feature = "extensions")]
     ExtensionFeature {
         extension: String,
         route: String,
         params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
     },
-    #[cfg(feature = "extensions")]
     ProviderUnavailable {
         kind: navi_extensions::EntryPointKind,
         params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
     },
-    #[cfg(feature = "extensions")]
     ExtensionProposal {
         session_id: String,
         proposal_id: String,
     },
-    /// Native Review workflow opened by an explicitly selected extension period.
-    #[cfg(feature = "extensions")]
-    ExtensionReview {
-        selection: navi_extensions::ReviewSelection,
-        area: navi_extensions::ReviewArea,
-    },
     /// Native recovery for a semantic Records day entry.
-    #[cfg(feature = "extensions")]
     RecordsDay {
         day: Day,
         filter: RecordsFocus,
     },
     /// Exact-day native note editor opened by a Review extension.
-    #[cfg(feature = "extensions")]
     ReviewNoteDay(Day),
     /// An own financial account.
     Account(String),
@@ -99,16 +84,9 @@ pub enum Route {
         from: Day,
         to: Day,
     },
-    Spending {
-        from: Day,
-        to: Day,
-        category: Option<String>,
-        currency: navi_finance::currency::Currency,
-    },
 }
 
 /// Native editor workflow opened from a selected account detail provider.
-#[cfg(feature = "extensions")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountTask {
     CheckBalance,
@@ -117,7 +95,6 @@ pub enum AccountTask {
 }
 
 /// Native holding task; the security identity belongs to the outer route.
-#[cfg(feature = "extensions")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HoldingTask {
     EditHolding,
@@ -126,14 +103,12 @@ pub enum HoldingTask {
     OpenTrade { trade: String },
 }
 
-#[cfg(feature = "extensions")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AssetDetail {
     Account,
     Holding,
 }
 
-#[cfg(feature = "extensions")]
 impl AssetDetail {
     pub(crate) fn entry(self) -> navi_extensions::EntryPointKind {
         match self {
@@ -226,7 +201,6 @@ impl Route {
         match self {
             Self::SavedBatch { id, .. } => format!("saved-batch:{id}"),
             Self::SavedObservation { id, .. } => format!("saved-observation:{id}"),
-            #[cfg(feature = "extensions")]
             Self::ExtensionProposal {
                 session_id,
                 proposal_id,
@@ -250,7 +224,6 @@ pub fn open() -> Vec<Route> {
 
 /// Opens `route`; a second press while it is open opens nothing more.
 pub fn push(route: Route) {
-    #[cfg(feature = "extensions")]
     let route = match route {
         Route::Account(id) => {
             open_asset_detail(AssetDetail::Account, id);
@@ -320,10 +293,8 @@ fn push_native(route: Route) {
     });
 }
 
-#[cfg(feature = "extensions")]
 const MAX_EXTENSION_PAGE_FRAMES: usize = 8;
 
-#[cfg(feature = "extensions")]
 fn ready_extension(id: &str) -> Result<crate::data::extensions::Extension, String> {
     use crate::{data::extensions, i18n::catalog::copy};
     extensions::get(id)
@@ -346,7 +317,6 @@ fn ready_extension(id: &str) -> Result<crate::data::extensions::Extension, Strin
 
 /// A route is available only while its current package still declares this
 /// exact parameter contract. Used by mounted feature pages after updates too.
-#[cfg(feature = "extensions")]
 pub fn extension_feature_available(
     extension: &str,
     route: &str,
@@ -355,7 +325,6 @@ pub fn extension_feature_available(
     ready_extension(extension).is_ok_and(|ext| ext.manifest().route(route, params).is_ok())
 }
 
-#[cfg(feature = "extensions")]
 fn push_extension_page(route: Route) -> Result<(), String> {
     use crate::i18n::catalog::copy;
     let stack = open();
@@ -385,7 +354,6 @@ fn push_extension_page(route: Route) -> Result<(), String> {
 
 /// Opens the package's root page from a native UI link. Root and declared
 /// feature pages share one stack bound and native Back behavior.
-#[cfg(feature = "extensions")]
 pub fn open_extension_root(id: &str) -> Result<(), String> {
     ready_extension(id)?;
     push_extension_page(Route::ExtensionPage(id.into()))
@@ -393,7 +361,6 @@ pub fn open_extension_root(id: &str) -> Result<(), String> {
 
 /// A script can only name one of its own package's declared pages. Validate
 /// the live declaration again before pushing the exact data-only route.
-#[cfg(feature = "extensions")]
 pub fn open_extension_page(
     extension: &str,
     route: &str,
@@ -411,7 +378,6 @@ pub fn open_extension_page(
 /// Open the selected Records provider's declared day entry. Keep the narrow
 /// native day inspector only for dates outside its declared read window.
 /// This pushes over the invoking page; callers choose whether to switch tabs.
-#[cfg(feature = "extensions")]
 pub fn open_records_day(day: Day, filter: RecordsFocus) {
     use crate::data::{clock, extensions};
     use navi_extensions::{EntryPointKind, RouteParam};
@@ -457,7 +423,6 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
 
 /// Resolve the selected Assets provider's exact object entry. System
 /// editors and explicit native recovery bypass this semantic dispatch.
-#[cfg(feature = "extensions")]
 fn open_asset_detail(kind: AssetDetail, id: String) {
     let params = std::collections::BTreeMap::from([(
         "id".into(),
@@ -468,7 +433,6 @@ fn open_asset_detail(kind: AssetDetail, id: String) {
 
 /// Prices & rates is an independent feature selection, not a dependency on
 /// the selected Assets tab package. Both entry paths retain their scope.
-#[cfg(feature = "extensions")]
 fn open_valuation(security: Option<String>) {
     use navi_extensions::{EntryPointKind, RouteParam};
     let section = crate::pages::prices_and_rates::initial_archive_section(security.as_deref());
@@ -487,7 +451,6 @@ fn open_valuation(security: Option<String>) {
 /// feature or outside its granted history window. Only a ready provider owns
 /// the richer day page; the native receipt is a read-only recovery surface.
 pub(crate) fn open_wearable_day(day: Day) {
-    #[cfg(feature = "extensions")]
     {
         use crate::data::{clock, extensions};
         use navi_extensions::{EntryPointKind, RouteParam};
@@ -522,7 +485,6 @@ pub(crate) fn open_wearable_day(day: Day) {
 
 /// Resolve independently selected features through the same declaration,
 /// grant, dependency and stack checks, regardless of the invoking page.
-#[cfg(feature = "extensions")]
 fn open_semantic_feature(
     kind: navi_extensions::EntryPointKind,
     params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
@@ -545,7 +507,6 @@ fn open_semantic_feature(
     open().contains(&feature) || open_extension_page(&id, route, &params).is_ok()
 }
 
-#[cfg(feature = "extensions")]
 pub(crate) fn open_semantic_or_recovery(
     kind: navi_extensions::EntryPointKind,
     params: std::collections::BTreeMap<String, navi_extensions::RouteParam>,
@@ -570,7 +531,6 @@ pub(crate) fn open_semantic_or_recovery(
 /// The owner opened an exact missing-rate span. Selecting the provider is
 /// navigation, not an extension query; the existing native backfill starts
 /// for that span after a provider is available.
-#[cfg(feature = "extensions")]
 fn open_historical_rate(currency: navi_finance::currency::Currency, from: Day, to: Day) {
     use navi_extensions::{EntryPointKind, RouteParam};
     if currency != navi_finance::currency::Currency::CNY
@@ -593,7 +553,6 @@ fn open_historical_rate(currency: navi_finance::currency::Currency, from: Day, t
 
 /// The existing native editor can rename the account. Retarget the exact
 /// originating semantic page only after its saved identity changes.
-#[cfg(feature = "extensions")]
 pub(crate) fn retarget_account_detail(old: &str, new: &str) {
     use navi_extensions::{EntryPointKind, RouteParam};
     let stack = open();

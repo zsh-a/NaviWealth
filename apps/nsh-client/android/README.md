@@ -128,7 +128,7 @@ There is no host call to whitelist.
 
 A single owner-shared image without a text note is checked by Rust's
 `navi-ocr` host capability, using RustO! 0.4.1 and the embedded PP-OCRv6 Tiny
-models (see [model provenance](../../../third_party/paddleocr-android/VENDORED.md)).
+models (see [model provenance](../../../third_party/ppocr-v6-tiny/VENDORED.md)).
 The Rust share queue keeps arrival order and runs OCR on a blocking worker.
 Source decoding is capped at 64 MiB, sampled input at 4 Mi pixels / 4096 px
 per edge, and detector/recognizer tensor shapes are bounded. The engine is

@@ -11,7 +11,7 @@ export type DetailRoute = "finance" | "body" | "events" | "notes" | "reading";
 export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
 export type Feature =
   | { route: DetailRoute; selection: Selection }
-  | { route: "finance-breakdown"; selection: Selection; kind: FinanceKind }
+  | { route: "finance-breakdown"; selection: Selection; kind: FinanceKind; category: string | null }
   | { route: "body-trends"; selection: Selection }
   | {
       route: "event-records";
@@ -30,6 +30,7 @@ export function financeKind(value: NaviExtension.Json | undefined): FinanceKind 
     case "adjustments":
     case "income-records":
     case "spending-records":
+    case "selected-spending-records":
       return value;
     default:
       return null;
@@ -67,7 +68,13 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
     if (!kind) {
       throw new Error("Unknown Finance breakdown");
     }
-    return { route, kind, selection };
+    if (
+      typeof params.category !== "string" ||
+      (params.category && kind !== "selected-spending-records")
+    ) {
+      throw new Error("Invalid spending category");
+    }
+    return { route, kind, selection, category: params.category || null };
   }
   if (route === "event-records" || route === "event-association") {
     const { owner, kind } = params;

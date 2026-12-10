@@ -2,7 +2,7 @@
 //! a visible owner action. The same retained sheet serves value pickers and
 //! saved record details.
 
-use std::{collections::BTreeMap, rc::Rc};
+use std::rc::Rc;
 
 use navi_extensions::{EventValue, ValueSpec};
 use nsh_core::prelude::*;
@@ -10,13 +10,9 @@ use nsh_core::prelude::*;
 use crate::{
     data::{
         clock,
-        extensions::{self, EventRecord, EventStat, MountedKind},
+        extensions::{self, EventRecord, MountedKind},
     },
-    domain::meal::Day,
-    i18n::{
-        catalog::{copy, is_zh},
-        s,
-    },
+    i18n::{catalog::copy, s},
     pages::{detail_kit, rows},
     ui::{
         Btn, Icon, Type, Typo, chip, color,
@@ -759,205 +755,6 @@ fn record_extensions(event: &EventRecord) -> AnyElement {
             requested.try_get().is_some_and(|a| matches!(a.0, Some(Panel::Detail(current)) if current.extension_id==owner && current.id==id))
             && extensions::selected_event(&owner,&id).is_some()
         },
-    )
-}
-
-fn review_row(stat: EventStat, from: Day) -> impl IntoElement {
-    let unit = stat.unit_label();
-    let delta = stat.current - stat.previous;
-    let comparison = if delta == 0 {
-        copy("Same as previous", "与上期持平").into()
-    } else {
-        format!("{}{delta:+}", copy("vs previous ", "比上期 "))
-    };
-    let quantity = matches!(
-        stat.mounted.kind.value,
-        ValueSpec::Quantity { .. } | ValueSpec::Duration { .. }
-    );
-    view()
-        .gap_2()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    text(stat.mounted.kind.name)
-                        .typo(Type::Headline)
-                        .text_color(color::INK),
-                )
-                .child(
-                    text(format!("{} {unit}", stat.current))
-                        .typo(Type::Headline)
-                        .tabular_nums()
-                        .text_color(color::INK),
-                ),
-        )
-        .child(stat.weekly.then(|| {
-            view()
-                .flex_row()
-                .gap_1()
-                .children(stat.daily.into_iter().enumerate().map(|(i, n)| {
-                    let day = from.plus_days(i as i32);
-                    let spoken = match n {
-                        Some(n) => format!("{}: {n} {unit}", s().weekday_short(day)),
-                        None => format!("{}: {}", s().weekday_short(day), copy("Not yet", "未到")),
-                    };
-                    view()
-                        .flex_1()
-                        .gap_1()
-                        .items_center()
-                        .child(
-                            text(s().weekday_short(day))
-                                .typo(Type::Caption)
-                                .text_color(color::MUTED),
-                        )
-                        .child(
-                            view()
-                                .w_full()
-                                .min_h(px(24.0))
-                                .rounded(px(6.0))
-                                .items_center()
-                                .justify_center()
-                                .bg(if n.is_some_and(|v| v > 0) {
-                                    color::ACCENT_SOFT
-                                } else {
-                                    color::SURFACE_2
-                                })
-                                .opacity(if n.is_none() { 0.45 } else { 1.0 })
-                                .accessible(true)
-                                .label(spoken)
-                                .child(n.filter(|value| quantity && (1..=99).contains(value)).map(
-                                    |value| {
-                                        text(value.to_string())
-                                            .typo(Type::Caption)
-                                            .tabular_nums()
-                                            .text_color(color::ACCENT_INK)
-                                    },
-                                )),
-                        )
-                }))
-        }))
-        .child(
-            text(comparison)
-                .typo(Type::Caption)
-                .text_color(color::MUTED),
-        )
-}
-
-pub fn event_review(from: Day, to: Day, previous_from: Day, previous_to: Day) -> AnyElement {
-    dynamic(move || {
-        let mut grouped: BTreeMap<String, (String, Vec<EventStat>)> = BTreeMap::new();
-        let weekly = previous_to.days_since(previous_from) < 7;
-        for stat in extensions::review_stats(from, to, previous_from, previous_to, weekly) {
-            if !stat.mounted.kind.pinned && stat.current == 0 && stat.previous == 0 {
-                continue;
-            }
-            grouped
-                .entry(stat.mounted.extension_id.clone())
-                .or_insert_with(|| (stat.mounted.extension_name.clone(), Vec::new()))
-                .1
-                .push(stat);
-        }
-        view()
-            .gap_3()
-            .children(grouped.into_iter().map(|(id, (name, stats))| {
-                card()
-                    .p_4()
-                    .gap_3()
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                text(copy("Events", "事件"))
-                                    .typo(Type::Headline)
-                                    .text_color(color::INK),
-                            )
-                            .child(text(name).typo(Type::Caption).text_color(color::MUTED)),
-                    )
-                    .children(stats.into_iter().enumerate().map(|(i, stat)| {
-                        view()
-                            .gap_3()
-                            .child((i > 0).then(|| hairline(0.0)))
-                            .child(review_row(stat, from))
-                    }))
-                    .children(
-                        (id == "events" && weekly)
-                            .then(|| sleep_observation(from, to))
-                            .flatten(),
-                    )
-            }))
-            .into_element()
-    })
-    .into_element()
-}
-
-fn sleep_observation(from: Day, to: Day) -> Option<AnyElement> {
-    let observation = extensions::headache_sleep_observation(from, to)?;
-    let duration = |minutes: u32| {
-        if is_zh() {
-            format!("{} 小时 {:02} 分", minutes / 60, minutes % 60)
-        } else {
-            format!("{}h {:02}m", minutes / 60, minutes % 60)
-        }
-    };
-    let a = duration(observation.headache_minutes);
-    let b = duration(observation.other_minutes);
-    let hd = observation.headache_days;
-    let other = observation.other_days;
-    let delta = observation
-        .headache_minutes
-        .abs_diff(observation.other_minutes);
-    let delta = duration(delta);
-    let comparison = match observation.headache_minutes.cmp(&observation.other_minutes) {
-        std::cmp::Ordering::Less => {
-            if is_zh() {
-                format!("少 {delta}")
-            } else {
-                format!("{delta} less")
-            }
-        }
-        std::cmp::Ordering::Greater => {
-            if is_zh() {
-                format!("多 {delta}")
-            } else {
-                format!("{delta} more")
-            }
-        }
-        std::cmp::Ordering::Equal => copy("the same", "持平").into(),
-    };
-    let observation = if is_zh() {
-        format!(
-            "有头疼记录的 {hd} 天，前一晚平均睡眠 {a}；其余有睡眠记录的 {other} 天平均 {b}（{comparison}）。"
-        )
-    } else {
-        format!(
-            "On {hd} days with headache logs, sleep the night before averaged {a}; on {other} days with sleep data and no headache log, it averaged {b} ({comparison} on headache days)."
-        )
-    };
-    Some(
-        view()
-            .gap_2()
-            .child(hairline(0.0))
-            .child(
-                text(copy("Sleep and headache logs", "睡眠与头疼记录"))
-                    .typo(Type::Headline)
-                    .text_color(color::INK),
-            )
-            .child(text(observation).typo(Type::Body).text_color(color::BODY))
-            .child(
-                text(copy(
-                    "Small sample · Garmin sleep data · observation only, not a causal finding.",
-                    "小样本 · Garmin 睡眠数据 · 仅作观察，不代表因果。",
-                ))
-                .typo(Type::Caption)
-                .text_color(color::MUTED),
-            )
-            .into_element(),
     )
 }
 

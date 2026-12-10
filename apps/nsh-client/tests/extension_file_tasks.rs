@@ -1,6 +1,5 @@
 //! Native one-file disclosure and stale result handling, through the actual
 //! picker contract rather than a script-accessible filesystem.
-#![cfg(feature = "extensions")]
 
 use crate::common;
 use common::*;

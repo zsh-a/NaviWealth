@@ -1,5 +1,4 @@
 //! A stopped or stale public source request never delivers late data.
-#![cfg(feature = "extensions")]
 use crate::common;
 use common::*;
 use nsh_core::platform::Lifecycle;

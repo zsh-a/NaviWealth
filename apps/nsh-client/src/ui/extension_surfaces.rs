@@ -16,9 +16,7 @@ mod events;
 mod foreground;
 mod hooks;
 pub(crate) use events::request_event_delete;
-pub use events::{
-    event_detail, event_host, event_review, event_row, event_sheet_open, manage_event_kinds,
-};
+pub use events::{event_detail, event_host, event_row, event_sheet_open, manage_event_kinds};
 pub(crate) use foreground::review_open as foreground_review_open;
 
 /// A scoped native thumbnail: extension code receives neither a file path nor image bytes.
@@ -132,20 +130,6 @@ fn contextual_slot(
         move || content.element(),
     )
     .into_element()
-}
-
-/// Native Review details own the exact selected period while visible.
-pub fn review_detail_slot(
-    scope: impl Fn() -> Scope + 'static,
-    selection: ReviewSelection,
-    area: navi_extensions::ReviewArea,
-) -> AnyElement {
-    contextual_slot(Slot::ReviewSections, scope, move || {
-        matches!(crate::nav::open().last(),
-            Some(crate::nav::Route::ExtensionReview { selection: current, area: current_area })
-                if *current == selection && *current_area == area)
-            && !crate::pages::record_actions::overlay_open()
-    })
 }
 
 /// A saved record's native owner supplies its exact selected scope.

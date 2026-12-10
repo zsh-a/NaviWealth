@@ -1,46 +1,9 @@
 //! Phrases built from values: drafts, favorites, weights and the review.
 
 use super::Strings;
-use crate::domain::{format, meal::Day};
+use crate::domain::meal::Day;
 
 impl Strings {
-    /// Compact dates for the review header and a run of measurements.
-    pub fn week_span(&self, first: Day, last: Day) -> String {
-        self.week_span_with_year(first, last, first.0.year() != last.0.year())
-    }
-
-    fn week_span_with_year(&self, first: Day, last: Day, with_year: bool) -> String {
-        let (a, b) = (first.0, last.0);
-        if first == last {
-            return self.axis_date(first, with_year);
-        }
-        if a.year() == b.year() && a.month() == b.month() {
-            return if self.zh() {
-                if with_year {
-                    format!("{}年{}月{}–{}日", a.year(), a.month(), a.day(), b.day())
-                } else {
-                    format!("{}月{}–{}日", a.month(), a.day(), b.day())
-                }
-            } else if with_year {
-                format!(
-                    "{} {}–{}, {}",
-                    self.month_short(a.month()),
-                    a.day(),
-                    b.day(),
-                    a.year()
-                )
-            } else {
-                format!("{} {}–{}", self.month_short(a.month()), a.day(), b.day())
-            };
-        }
-        let separator = if self.zh() { "–" } else { " – " };
-        format!(
-            "{}{separator}{}",
-            self.axis_date(first, with_year),
-            self.axis_date(last, with_year)
-        )
-    }
-
     /// A chart-axis day (`Oct 23`, `10月23日`), with its year when asked
     /// (`Oct 23, 2025`, `2025年10月23日`).
     pub fn axis_date(&self, day: Day, with_year: bool) -> String {
@@ -89,36 +52,6 @@ impl Strings {
             WeekStart::Sunday
         } else {
             WeekStart::Monday
-        }
-    }
-
-    /// Coverage beside the average and, for a calendar, its goal context.
-    pub fn intake_caption(
-        &self,
-        goal: Option<f64>,
-        over: usize,
-        logged: usize,
-        of: usize,
-    ) -> String {
-        let enough = logged >= 3;
-        let logged = if self.zh() {
-            format!("记录 {logged}/{of} 天")
-        } else {
-            format!("{logged} of {of} days logged")
-        };
-        match goal {
-            Some(goal) if !enough => {
-                if self.zh() {
-                    format!("目标 {} · {logged}", format::kcal(goal))
-                } else {
-                    format!("Goal {} · {logged}", format::kcal(goal))
-                }
-            }
-            Some(goal) if self.zh() => {
-                format!("目标 {} · 超出 {over} 天 · {logged}", format::kcal(goal))
-            }
-            Some(goal) => format!("Goal {} · {over} over · {logged}", format::kcal(goal)),
-            None => logged,
         }
     }
 
@@ -220,24 +153,6 @@ impl Strings {
 #[cfg(test)]
 mod tests {
     use crate::{domain::recognition::Lang, i18n::strings};
-
-    #[test]
-    fn goal_counts_need_three_logged_days_in_both_languages() {
-        for lang in [Lang::En, Lang::Zh] {
-            let s = strings(lang);
-            for logged in 1..=2 {
-                let caption = s.intake_caption(Some(2000.0), logged, logged, 7);
-                assert!(!caption.contains("over"));
-                assert!(!caption.contains("超出"));
-            }
-            let caption = s.intake_caption(Some(2000.0), 2, 3, 7);
-            assert!(caption.contains(if lang == Lang::En {
-                "2 over"
-            } else {
-                "超出 2 天"
-            }));
-        }
-    }
 
     #[test]
     fn vital_captions_are_compact_in_both_languages() {

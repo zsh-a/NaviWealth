@@ -1106,6 +1106,7 @@ mod tests {
         let finance_query = Query::ReviewFinanceDetail {
             selection,
             kind: navi_extensions::ReviewFinanceDetailKind::SpendingCategories,
+            category: None,
             page: navi_extensions::PageRequest {
                 offset: 0,
                 limit: 8,

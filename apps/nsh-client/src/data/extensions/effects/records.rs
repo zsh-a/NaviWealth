@@ -276,7 +276,7 @@ impl NativeRecord<'_> {
     fn title(&self) -> String {
         let title = match self {
             Self::Transaction(row) => crate::pages::finance::transaction_title(row),
-            Self::Meal(row) => crate::pages::today::meal_title(row),
+            Self::Meal(row) => crate::data::meal_labels::meal_title(row),
             Self::Weight(_) => s().weight.to_owned(),
             Self::Garmin(..) => s().garmin.to_owned(),
             Self::Event(row) => row.name.clone(),

@@ -1,6 +1,5 @@
 //! Host-owned model task cancellation and response validation through the real
 //! bounded text completion path. A stopped or stale worker never writes a receipt.
-#![cfg(feature = "extensions")]
 
 use crate::common;
 use common::provider::records;
