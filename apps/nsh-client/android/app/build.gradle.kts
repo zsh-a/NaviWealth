@@ -24,7 +24,9 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17"; allWarningsAsErrors = true }
-    packaging { jniLibs { useLegacyPackaging = false } }
+    // Compress native libraries for direct APK distribution; Android extracts
+    // them at install time rather than mapping them from the APK.
+    packaging { jniLibs { useLegacyPackaging = true } }
     testOptions { unitTests.isReturnDefaultValues = true }
     lint {
         warningsAsErrors = true
@@ -37,8 +39,6 @@ android {
 }
 dependencies {
     implementation(files("generated/nsh/classes.jar"))
-    implementation(project(":ppocr-sdk"))
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
 }
 tasks.named("preBuild") {

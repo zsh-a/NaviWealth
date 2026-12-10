@@ -9,7 +9,13 @@
 //! Anything else is declined with a notice.
 //! Every copy is read at most once and then removed.
 
-use std::path::{Path, PathBuf};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 use nsh_core::prelude::*;
 use serde::Deserialize;
@@ -41,9 +47,6 @@ fn receipt_text(text: &str) -> bool {
 struct Shared {
     #[serde(default)]
     text: String,
-    /// Local OCR of the one explicitly shared image; never received from a screen observer.
-    #[serde(default)]
-    receipt_text: Option<String>,
     #[serde(default)]
     files: Vec<SharedFile>,
 }
@@ -139,11 +142,29 @@ fn take(path: &Path) -> Option<Vec<u8>> {
 
 /// NSH queues shares arriving before the app is ready to receive them.
 pub fn listen() {
-    on_host_event("share.received", |data| {
+    // The old Android worker completed OCR before sending the next event.
+    // Keep this ordering in Rust: queue file paths, not decoded images or
+    // concurrent blocking jobs waiting for the inference lock.
+    let pending = Rc::new(RefCell::new(VecDeque::new()));
+    let running = Rc::new(Cell::new(false));
+    on_host_event("share.received", move |data| {
         if let Ok(shared) = Shared::deserialize(data) {
+            pending.borrow_mut().push_back(shared);
+            if running.replace(true) {
+                return;
+            }
+            let pending = pending.clone();
+            let running = running.clone();
             tasks::spawn_app(async move {
-                let opened = open(shared).await;
-                global::<Request>().set(Request(Some(opened)));
+                loop {
+                    let next = pending.borrow_mut().pop_front();
+                    let Some(shared) = next else {
+                        running.set(false);
+                        break;
+                    };
+                    let opened = open(shared).await;
+                    global::<Request>().set(Request(Some(opened)));
+                }
             });
         }
     });
@@ -152,6 +173,7 @@ pub fn listen() {
 async fn open(shared: Shared) -> Opened {
     let receipt_untruncated = shared.text.chars().count() < MAX_TEXT;
     let text: String = shared.text.trim().chars().take(MAX_TEXT).collect();
+    let one_shared_file = shared.files.len() == 1;
     let (mut images, mut statements) = (Vec::new(), Vec::new());
     for file in shared.files {
         match kind(&file) {
@@ -172,24 +194,39 @@ async fn open(shared: Shared) -> Opened {
     {
         return Opened::ReceiptQueued;
     }
-    if text.is_empty()
-        && statements.is_empty()
-        && images.len() == 1
-        && inside_folder(&images[0].path)
-        && std::fs::symlink_metadata(&images[0].path)
-            .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_BYTES)
-        && let Some(ocr) = shared.receipt_text.as_deref()
-        && ocr.chars().count() < MAX_TEXT
-        && receipt_text(ocr)
-        && statement_import::enqueue_receipt(ocr).await.is_ok()
-    {
-        drop(take(&images[0].path));
-        return Opened::ReceiptQueued;
+    if text.is_empty() && statements.is_empty() && one_shared_file && images.len() == 1 {
+        let path = &images[0].path;
+        let Some(bytes) = take(path) else {
+            return Opened::Unsupported;
+        };
+        let bytes = Arc::new(bytes);
+        // The verified share folder is private and already exists. Keep the
+        // original bytes with the owner while inference runs off the UI thread,
+        // so even a failed worker can return the image to the usual composer.
+        let scratch = path.parent().expect("verified share folder").to_owned();
+        let input = bytes.clone();
+        let candidate = blocking(move || navi_ocr::recognize(&input, &scratch))
+            .await
+            .ok()
+            .flatten();
+        if let Some(ocr) = candidate.as_deref()
+            && receipt_text(ocr)
+            && statement_import::enqueue_receipt(ocr).await.is_ok()
+        {
+            return Opened::ReceiptQueued;
+        }
+        return open_capture(text, [bytes]).await;
     }
     for file in &statements {
         drop(take(&file.path));
     }
-    open_capture(text, images).await
+    open_capture(
+        text,
+        images
+            .into_iter()
+            .filter_map(|file| take(&file.path).map(Arc::new)),
+    )
+    .await
 }
 
 /// The first statement file opens the review; any others are removed. A
@@ -228,13 +265,10 @@ async fn open_statement(files: Vec<SharedFile>) -> Opened {
 
 /// Stages the images as a draft's unsent evidence, prepared exactly like
 /// picked ones, with the text as its unsent first message.
-async fn open_capture(text: String, images: Vec<SharedFile>) -> Opened {
+async fn open_capture(text: String, images: impl IntoIterator<Item = Arc<Vec<u8>>>) -> Opened {
     let mut draft = capture::new();
     draft.input = text;
-    for (serial, file) in images.into_iter().enumerate() {
-        let Some(bytes) = take(&file.path) else {
-            continue;
-        };
+    for (serial, bytes) in images.into_iter().enumerate() {
         let prepared = blocking(move || photos::prepare_capture(&bytes))
             .await
             .ok()

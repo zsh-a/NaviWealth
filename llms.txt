@@ -35,6 +35,7 @@
 - `crates/navi-storage/`: Neutral SQLite migrations, snapshots and atomic table replacement.
 - `crates/navi-assistant/`: Pinned pi-rust Agent loop, provider adaptation, bounded execution, compaction and single-turn calls.
 - `crates/navi-extensions/`: Extension manifests, signed `.nshpkg` verification and typed capability contracts.
+- `crates/navi-ocr/`: Bounded offline receipt recognition with RustO! and embedded PP-OCRv6 Tiny models.
 - `extensions/`: 11 first-party TypeScript/TSX packages (6 core bundled + 5 curated optional Store packages) and shared `naviwealth-sdk` nshm.
 - `third_party/nsh-engine/`: Pinned NSH 0.8.1 engine with native module source resolver.
 - `third_party/market-data-rs/`: Market-data SDK (Tencent quotes).

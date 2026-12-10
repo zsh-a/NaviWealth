@@ -181,16 +181,32 @@ fn ambiguous_shared_payment_receipt_remains_unsent_text() -> Result<(), String> 
 #[test]
 fn explicitly_shared_image_with_complete_local_ocr_queues_receipt() -> Result<(), String> {
     let source = tempfile::tempdir().unwrap();
-    let file = copy(source.path(), "ocr-receipt.png", &photo());
+    let file = copy(
+        source.path(),
+        "ocr-receipt.png",
+        include_bytes!("../../../crates/navi-ocr/tests/fixtures/receipt-wechat.png"),
+    );
     let (dir, mut app) = share("", vec![]);
-    app.send_host_event("share.received", json!({
-        "files": [{"path": file, "name": "receipt.png", "mime": "image/png"}],
-        "receipt_text": format!("微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:10:03\n实付金额：¥38.50\n交易单号：ocr-receipt-001\n交易对方：示例餐厅\n支付方式：零钱", today()),
-    }))?;
-    app.wait_for("id:extension-action-review-receipts")?;
+    app.send_host_event(
+        "share.received",
+        json!({
+            "files": [{"path": file, "name": "receipt.png", "mime": "image/png"}],
+        }),
+    )?;
+    // Real inference runs on a blocking worker; debug CI builds are slower
+    // than the size-optimized Android release.
+    app.wait_for_within(
+        "id:extension-action-review-receipts",
+        Duration::from_secs(30),
+    )?;
     eventually_gone(&file);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
+    let report = navi_finance::import::receipts::next_batch(&db)
+        .unwrap()
+        .unwrap();
+    assert_eq!(report.rows[0].amount, -3850);
+    assert_eq!(report.rows[0].reference.as_deref(), Some("example-001"));
     assert!(
         navi_finance::repository::transactions(&db)
             .unwrap()
@@ -202,19 +218,69 @@ fn explicitly_shared_image_with_complete_local_ocr_queues_receipt() -> Result<()
 #[test]
 fn incomplete_local_ocr_keeps_original_image_in_unsent_composer() -> Result<(), String> {
     let source = tempfile::tempdir().unwrap();
-    let file = copy(source.path(), "ocr-incomplete.png", &photo());
+    let file = copy(
+        source.path(),
+        "ocr-incomplete.png",
+        include_bytes!("../../../crates/navi-ocr/tests/fixtures/receipt-incomplete.png"),
+    );
     let (dir, mut app) = share("", vec![]);
     app.send_host_event(
         "share.received",
         json!({
             "files": [{"path": file, "name": "receipt.png", "mime": "image/png"}],
-            "receipt_text": "微信支付\n实付金额：¥38.50",
+            // Old host-supplied recognized text cannot override image inference.
+            "receipt_text": "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：2026-12-08 12:10:03\n实付金额：¥38.50\n交易单号：not-in-image",
         }),
     )?;
-    app.wait_for("label:Remove photo")?;
+    app.wait_for_within("label:Remove photo", Duration::from_secs(30))?;
     eventually_gone(&file);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_receipt_image_with_a_note_is_not_queued_by_ocr() -> Result<(), String> {
+    let source = tempfile::tempdir().unwrap();
+    let file = copy(
+        source.path(),
+        "receipt-with-note.png",
+        include_bytes!("../../../crates/navi-ocr/tests/fixtures/receipt-wechat.png"),
+    );
+    let (dir, mut app) = share(
+        "Please check this",
+        vec![(&file, "receipt.png", "image/png")],
+    );
+    app.wait_for("label:Remove photo")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Please check this")
+    );
+    eventually_gone(&file);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_share_arriving_during_ocr_opens_after_the_receipt() -> Result<(), String> {
+    let source = tempfile::tempdir().unwrap();
+    let file = copy(
+        source.path(),
+        "receipt-before-note.png",
+        include_bytes!("../../../crates/navi-ocr/tests/fixtures/receipt-wechat.png"),
+    );
+    let (dir, mut app) = share("", vec![]);
+    app.send_host_event(
+        "share.received",
+        json!({"files": [{"path": file, "name": "receipt.png", "mime": "image/png"}]}),
+    )?;
+    app.send_host_event("share.received", json!({"text": "Next note"}))?;
+    app.wait_for_within("label:Message", Duration::from_secs(30))?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some("Next note"));
+    eventually_gone(&file);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
     Ok(())
 }
 

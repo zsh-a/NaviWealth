@@ -1,0 +1,26 @@
+[package]
+name = "navi-ocr"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+description = "Bounded offline receipt OCR with embedded PP-OCRv6 Tiny models."
+
+[workspace]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+rusto-core = "=0.4.1"
+rusto-nn = "=0.4.1"
+tempfile = "3"
+thiserror = "2"
+
+[build-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+debug = "line-tables-only"

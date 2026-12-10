@@ -52,6 +52,18 @@ uses the local Android debug key and the separate `com.naviwealth.app.bledev`
 application id, preserving any installed release and its data.
 Building this host does not publish or install anything.
 
+Both APK variants compress native libraries for direct APK distribution.
+Android extracts them during installation, reducing the download size at the
+cost of additional installed storage compared with mapping uncompressed
+libraries directly from the APK.
+
+NSH 0.8.1 analyzes the mixed entry and selects release runner features rather
+than building its full default runtime. Keep `plot` in `nsh.json` because
+extension bundles loaded after startup use it; JS, SVG and the updater are
+selected by the entry. The Android build script applies size optimization
+(`opt-level = "s"`, Thin LTO, one codegen unit) to NSH's generated release
+workspace, retaining unwind behavior and NSH's separate crash symbols.
+
 ## Hardware contract
 
 The app-owned bridge registers before extension pages load. The native
@@ -102,24 +114,29 @@ complete after cancellation cannot resume an old measurement.
 instance (`onNewIntent`) instead of starting a second engine and SQLite writer.
 It accepts `SEND`/`SEND_MULTIPLE` for `image/*`, `text/plain`, CSV and XLSX.
 `IncomingShare` copies the shared text (at most 4,000 characters) and up to
-four `content:` streams of at most 25 MB each into app-private
-`files/naviwealth-incoming/` off the main thread; `file:` URIs and this app's
-own provider are refused, and copies left by an earlier process are deleted on
-start. It then sends one `share.received` event (`{text, files:[{path, name,
+four `content:` streams of at most 25 MiB each into app-private
+`cache/naviwealth-incoming/` off the main thread; `file:` URIs and this app's
+own provider are refused, legacy copies and cache copies older than a day are
+removed on start. It then sends one `share.received` event (`{text, files:[{path, name,
 mime}]}`). NSH queues the event until the Rust app subscribes, including when
 the share launched the app. Rust reads only plain files directly inside that
 folder, removes each copy, and opens images and ordinary text as an unsent
 capture draft, a statement file in its review, or explicitly shared supported
-payment receipts in the local pending queue (`src/data/incoming.rs`). No model call, record
-or upload happens without the owner. There is no host call to whitelist.
+payment receipts in the local pending queue (`src/data/incoming.rs`). No remote
+model call, ledger write or upload happens without the owner's confirmation.
+There is no host call to whitelist.
 
-A single owner-shared image without a text note is first checked using the
-bundled PP-OCRv6 Tiny engine (see [vendor provenance](../../../third_party/paddleocr-android/VENDORED.md)).
-The serial share worker bounds the decoded bitmap to 4 Mi pixels / 4096 px per
-edge, runs recognition locally, releases the engine, and forwards only complete,
-high-confidence receipt-shaped text alongside the original share copy. The
-existing signed statement parser owns semantic validation and pending-queue
-insertion. An incomplete or conflicting result preserves the original image in
+A single owner-shared image without a text note is checked by Rust's
+`navi-ocr` host capability, using RustO! 0.4.1 and the embedded PP-OCRv6 Tiny
+models (see [model provenance](../../../third_party/paddleocr-android/VENDORED.md)).
+The Rust share queue keeps arrival order and runs OCR on a blocking worker.
+Source decoding is capped at 64 MiB, sampled input at 4 Mi pixels / 4096 px
+per edge, and detector/recognizer tensor shapes are bounded. The engine is
+released after recognition. The candidate gate checks complete,
+high-confidence receipt-shaped text before the existing signed
+statement parser performs semantic validation and pending-queue insertion.
+The share host no longer performs OCR or includes OpenCV/ONNX Runtime. An
+incomplete or conflicting result preserves the original image in
 the ordinary unsent conversation. No device screen, other application window,
 or remote OCR endpoint is accessed. Receipt recognition coverage and latency on
 the owner's actual images remain a physical-device acceptance item.

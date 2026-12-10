@@ -233,7 +233,7 @@ pub(super) fn client() -> Result<&'static Client, String> {
             let tls =
                 super::tls::config().map_err(|_| "TLS configuration unavailable".to_owned())?;
             let http = reqwest::Client::builder()
-                .tls_backend_preconfigured(tls)
+                .use_preconfigured_tls(tls)
                 .redirect(reqwest::redirect::Policy::none())
                 .connect_timeout(Duration::from_secs(5))
                 .user_agent("NaviWealth/0.6")

@@ -42,6 +42,7 @@ navi-finance = { path = "../../crates/navi-finance" }
 navi-storage = { path = "../../crates/navi-storage" }
 navi-assistant = { path = "../../crates/navi-assistant" }
 navi-extensions = { path = "../../crates/navi-extensions" }
+navi-ocr = { path = "../../crates/navi-ocr" }
 html2text = "0.17.4"
 # Local calendar dates from the device's time zone (Android's tzdata included).
 jiff = "1.0"
@@ -56,7 +57,8 @@ thiserror = "2"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 url = "2"
 market-data-rs = { path = "../../third_party/market-data-rs/crates/market-data", default-features = false }
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# Keep the app transport on the same reqwest as the pinned pi-rust providers.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "io-util"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 webpki-roots = "1"

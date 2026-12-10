@@ -1,0 +1,17 @@
+[package]
+name = "ocr-probe-tract"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+pure-onnx-ocr = "=0.3.2"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

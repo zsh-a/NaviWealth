@@ -51,7 +51,7 @@ Measure on physical hardware (emulator timing is comparative only):
 ### Gate 4 — Real-Model Quality Acceptance
 Scripted loopback SSE fixtures verify protocol, cancellation, validation and persistence contracts, not model intelligence. Validate against real owner models and data:
 - Multimodal meal/receipt/screenshot recognition accuracy, clarification ergonomics and `source_image` attribution.
-- Local receipt OCR on explicitly shared real payment images: supported-field coverage, exact amount and reference, uncertain-image fallback, cold/warm latency, peak memory and installed APK size.
+- Local RustO!/PP-OCRv6 Tiny receipt OCR on explicitly shared real payment images: supported-field coverage, exact amount and reference, uncertain-image fallback, cold/warm latency, peak memory and installed APK size.
 - Long-conversation compaction/summary fidelity across real multi-day Main threads.
 - Review AI reading usefulness and adherence to fact-only citation constraints.
 

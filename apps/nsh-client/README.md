@@ -11,7 +11,7 @@ Engineering guide for NaviWealth's native shell on [NSH](https://github.com/long
 
 ## Shell Responsibilities & Layout
 
-The client provides the native shell (four fixed semantic tabs, floating Glass & Iris dock, Personal Agent, Settings, Extension Manager/Store, confirmation dialogs, credential forms and native recovery) and bridges domain crates (`navi-finance`, `navi-health`, `navi-storage`, `navi-assistant`, `navi-extensions`) to the installed TypeScript/TSX feature modules.
+The client provides the native shell (four fixed semantic tabs, floating Glass & Iris dock, Personal Agent, Settings, Extension Manager/Store, confirmation dialogs, credential forms and native recovery) and bridges Rust crates (`navi-finance`, `navi-health`, `navi-storage`, `navi-assistant`, `navi-extensions`) to the installed TypeScript/TSX feature modules. Local receipt OCR runs in `navi-ocr` when the owner shares a single image.
 
 ```text
 apps/nsh-client/

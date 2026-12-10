@@ -6,7 +6,7 @@
 
 | Workflow | File | Scope |
 |---|---|---|
-| **Rust domain crates** | `.github/workflows/crates.yml` | `fmt`, `clippy -D warnings` and `--locked` tests for all 5 crates (`navi-storage`, `navi-finance`, `navi-health`, `navi-assistant`, `navi-extensions`) |
+| **Rust domain crates** | `.github/workflows/crates.yml` | `fmt`, `clippy -D warnings` and `--locked` tests for all 6 crates (`navi-storage`, `navi-finance`, `navi-health`, `navi-assistant`, `navi-extensions`, `navi-ocr`) |
 | **nsh checks** | `.github/workflows/nsh-checks.yml` | Client TS formatting, extension `npm run check`, `build-native-test-app.mjs --check`, client Rust `fmt`/`clippy`/`test`, `nsh check`, mixed & native extension TSX flows, and signed Store install test |
 | **Documentation** | `.github/workflows/docs.yml` | First-party link and code-path verification (`tool/check-docs.mjs`) plus checker regression tests (`tool/tests/check-docs.test.mjs`) on every push/PR |
 | **securities-catalog** | `.github/workflows/securities-catalog.yml` | Bakes, validates and republishes the rolling securities catalog prerelease when `tool/asset_catalog/sources/` changes |

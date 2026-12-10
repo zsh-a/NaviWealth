@@ -317,7 +317,7 @@ fn page(url: &Url, text: &str) -> Value {
 fn builder() -> Result<reqwest::ClientBuilder, String> {
     let tls = super::tls::config().map_err(|_| "web_unavailable")?;
     Ok(reqwest::Client::builder()
-        .tls_backend_preconfigured(tls)
+        .use_preconfigured_tls(tls)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())

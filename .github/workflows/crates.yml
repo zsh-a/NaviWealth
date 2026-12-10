@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'crates/**'
+      - 'third_party/paddleocr-android/src/main/assets/models/**'
       - 'rust-toolchain.toml'
       - '.cargo/config.toml'
       - '.github/workflows/crates.yml'
   pull_request:
     paths:
       - 'crates/**'
+      - 'third_party/paddleocr-android/src/main/assets/models/**'
       - 'rust-toolchain.toml'
       - '.cargo/config.toml'
       - '.github/workflows/crates.yml'
@@ -30,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [navi-storage, navi-finance, navi-health, navi-assistant, navi-extensions]
+        crate: [navi-storage, navi-finance, navi-health, navi-assistant, navi-extensions, navi-ocr]
     steps:
       - uses: actions/checkout@v7
       - name: Install configured Rust toolchain

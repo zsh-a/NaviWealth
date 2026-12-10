@@ -69,7 +69,14 @@ if [[ -n "${NSH_MIXED_APK:-}" ]]; then
 else
   # The directory is generated; clearing it prevents selecting an older named APK.
   rm -rf "$staging/packaged"
-  (cd "$app_dir" && "$nsh_bin" package App.tsx --target android --abi arm64-v8a --icon icon.png -o "$staging/packaged")
+  # NSH generates a separate Cargo workspace and builds Android with
+  # --release, so the app crate's own [profile.release] is not inherited.
+  # Apply the same size-focused optimization to that actual native runner.
+  (cd "$app_dir" && \
+    CARGO_PROFILE_RELEASE_OPT_LEVEL=s \
+    CARGO_PROFILE_RELEASE_LTO=thin \
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+    "$nsh_bin" package App.tsx --target android --abi arm64-v8a --icon icon.png -o "$staging/packaged")
   mixed_apk="$(find "$staging/packaged" -maxdepth 1 -name '*.apk' -print -quit)"
 fi
 if [[ -z "$mixed_apk" || ! -f "$mixed_apk" ]]; then

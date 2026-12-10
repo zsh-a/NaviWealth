@@ -20,6 +20,7 @@ for manifest in \
   crates/navi-health/Cargo.toml \
   crates/navi-assistant/Cargo.toml \
   crates/navi-extensions/Cargo.toml \
+  crates/navi-ocr/Cargo.toml \
   apps/nsh-client/Cargo.toml; do
   cargo fmt --manifest-path "$manifest" --all -- --check
   cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
