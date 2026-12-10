@@ -9,6 +9,7 @@ import java.io.File
 
 /** Android owns hardware and lifecycle; the existing UI and domain core stay in NSH/Rust. */
 class MainActivity : Activity() {
+    private val engineId = Diagnostics.newTrace()
     private lateinit var nsh: NaviStandalone
     private lateinit var ble: BleBridge
     private lateinit var shares: IncomingShare
@@ -18,10 +19,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        Diagnostics.record(this, "app", "app.started", "success")
+        Diagnostics.record(this, "app", "app.activity_created", "success", engineId = engineId)
         NaviStandalone.configure(this)
         nsh = NaviStandalone(this)
-        DiagnosticsBridge(this, nsh)
+        DiagnosticsBridge(this, nsh, engineId)
         nsh.handle("storage.exportCache") { _, reply ->
             reply.resolve(File(cacheDir, "naviwealth-exports").absolutePath)
         }
@@ -34,6 +35,7 @@ class MainActivity : Activity() {
         nsh.handleNotificationIntent(intent)
         if (state == null) nsh.handleUrlSchemeIntent(intent)
         // Handlers exist before evaluating the TSX bundle.
+        Diagnostics.record(this, "app", "app.engine_load_requested", "started", engineId = engineId)
         nsh.loadNaviWealth()
         // A share that launched the app; a recreated activity already had it.
         if (state == null) {
@@ -44,14 +46,14 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        Diagnostics.record(this, "app", "app.foreground", "success")
+        Diagnostics.record(this, "app", "app.foreground", "success", engineId = engineId)
         if (::ble.isInitialized) ble.onForeground()
         if (::accessibility.isInitialized) accessibility.onForeground()
         if (::bankSms.isInitialized) bankSms.onForeground()
         if (::paymentNotices.isInitialized) paymentNotices.onForeground()
     }
     override fun onStop() {
-        Diagnostics.record(this, "app", "app.background", "success")
+        Diagnostics.record(this, "app", "app.background", "success", engineId = engineId)
         if (::ble.isInitialized) ble.onBackground()
         if (::bankSms.isInitialized) bankSms.onBackground()
         if (::paymentNotices.isInitialized) paymentNotices.onBackground()
@@ -64,6 +66,7 @@ class MainActivity : Activity() {
         if (::paymentNotices.isInitialized) paymentNotices.destroy()
         if (::accessibility.isInitialized) accessibility.destroy()
         if (::nsh.isInitialized) nsh.destroy()
+        Diagnostics.record(this, "app", "app.activity_destroyed", "success", engineId = engineId)
         super.onDestroy()
     }
     override fun onConfigurationChanged(config: Configuration) {

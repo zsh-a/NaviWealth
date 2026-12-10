@@ -20,6 +20,8 @@ internal object DiagnosticVocabulary {
         "service.interrupted", "notification.filtered", "sms.filtered", "receipt.received", "task.started", "task.finished",
         "request.finished", "app.started", "app.foreground", "app.background", "app.previous_exit",
         "export.dropped", "export.suppressed",
+        "export.summary", "diagnostics.changed", "app.process_initialized", "app.activity_created", "app.activity_destroyed", "app.engine_load_requested",
+        "review.prepared", "review.opened", "review.discarded", "ledger.committed", "records.refreshed", "ledger.undone",
         "operation.started", "operation.finished", "operation.cancelled", "operation.skipped",
         "keyboard.sample", "permission.requested", "scan.first_result", "scan.first_match", "scan.received",
         "connection.gatt", "connection.services", "connection.subscribed", "connection.first_notification", "connection.closed", "host.rejected",
@@ -33,6 +35,7 @@ internal object DiagnosticVocabulary {
         "invalid_message", "invalid_parts", "sender_mismatch", "body_too_long", "manager_unavailable", "channel_blocked",
         "settings_opened", "interrupted", "parse_failed", "sink_unavailable", "not_sent", "invalid_envelope", "invalid_file",
         "invalid_path", "read_failed", "enqueue_failed", "parser_failed", "empty_receipt", "superseded", "overlay_failed",
+        "review_stale", "review_failed", "review_busy", "commit_failed", "discard_failed", "refresh_failed", "undo_failed",
         "invalid_fields", "blocked_pattern", "unsupported_title", "unsupported_line", "invalid_merchant", "ambiguous_merchant", "no_completion",
         "bank_signature_missing", "app.exit_crash", "app.exit_native_crash", "app.exit_anr", "app.exit_low_memory",
         "app.exit_resource_limit", "app.exit_initialization_failed", "app.exit_user", "app.exit_self", "app.exit_other",
@@ -78,11 +81,13 @@ internal data class DiagnosticFields(
     val durationMs: Long? = null,
     val count: Int? = null,
     val source: String? = null,
+    val details: Map<String, Any> = emptyMap(),
 ) {
     fun valid() = module in DiagnosticVocabulary.modules && event in DiagnosticVocabulary.events &&
         outcome in DiagnosticVocabulary.outcomes && (reason == null || reason in DiagnosticVocabulary.reasons) &&
         (traceId == null || DiagnosticVocabulary.validTrace(traceId)) && (durationMs == null || durationMs in 0..86_400_000L) &&
-        (count == null || count in 0..1_000_000) && (source == null || source in DiagnosticVocabulary.sources)
+        (count == null || count in 0..1_000_000) && (source == null || source in DiagnosticVocabulary.sources) &&
+        DiagnosticDetails.parse(module, event, details) != null
 
     // Window content changes can recur several times per frame. Persist terminal results in
     // standard mode; record fine-grained scan stages only in the time-bounded detailed mode.
@@ -111,7 +116,7 @@ internal data class DiagnosticFields(
     ) "$event:$outcome:$reason:$source" else null
 
     companion object {
-        val keys = setOf("module", "event", "outcome", "reason", "trace_id", "duration_ms", "count", "source")
+        val keys = setOf("module", "event", "outcome", "reason", "trace_id", "duration_ms", "count", "source", "details")
         fun fromMap(map: Map<*, *>): DiagnosticFields? {
             if (map.keys.any { it !in keys }) return null
             fun string(key: String): String? = map[key] as? String
@@ -124,10 +129,70 @@ internal data class DiagnosticFields(
             }
             val count = number("count")
             if (count != null && count !in 0..1_000_000L) return null
-            return DiagnosticFields(string("module") ?: return null, string("event") ?: return null,
+            val module = string("module") ?: return null
+            val event = string("event") ?: return null
+            val details = DiagnosticDetails.parse(module, event, map["details"]) ?: return null
+            return DiagnosticFields(module, event,
                 string("outcome") ?: return null, string("reason"), string("trace_id"), number("duration_ms"),
-                count?.toInt(), string("source")).takeIf { it.valid() }
+                count?.toInt(), string("source"), details).takeIf { it.valid() }
         }
+    }
+}
+
+/** Optional typed measurements; never accept arbitrary key/value payloads. */
+internal object DiagnosticDetails {
+    private val checks = setOf("status_marker_found", "amount_found", "merchant_found", "cache_hit",
+        "enabled", "permission_granted", "connected", "extras_present", "title_present", "body_present")
+    private val counts = setOf("nodes_visited", "text_entries", "rule_version")
+    private val durations = setOf("queue_delay_ms", "collect_duration_ms")
+    private val parsers = setOf("wechat", "alipay", "wechat.payment_result", "wechat.bill_detail",
+        "alipay.payment_result", "alipay.bill_detail")
+    private val counters = setOf("dropped", "suppressed", "callbacks", "allowlisted_callbacks", "disabled_callbacks")
+    private val model = Regex("^[A-Za-z0-9 ._()/+-]{1,64}$")
+    fun validModel(value: String) = model.matches(value)
+
+    fun parse(module: String, event: String, raw: Any?): Map<String, Any>? {
+        val values = when (raw) {
+            null -> return emptyMap()
+            is JSONObject -> raw.keys().asSequence().associateWith { raw.opt(it) }
+            is Map<*, *> -> raw
+            else -> return null
+        }
+        if (values.isEmpty()) return emptyMap()
+        val result = linkedMapOf<String, Any>()
+        for ((key, value) in values) {
+            if (key !is String) return null
+            val validated: Any? = when {
+                module in setOf("payment.accessibility", "payment.notification") -> when (key) {
+                    in checks -> value as? Boolean
+                    in counts -> diagnosticLong(value)?.takeIf { it in 0..1_000_000 }?.toInt()
+                    in durations -> diagnosticLong(value)?.takeIf { it in 0..86_400_000L }
+                    "parser" -> (value as? String)?.takeIf { it in parsers }
+                    "event_type" -> (value as? String)?.takeIf { it in setOf("window_state", "window_content") }
+                    "limit_reason" -> (value as? String)?.takeIf { it in setOf("nodes", "depth", "texts") }
+                    else -> null
+                }
+                module == "app" && event == "app.process_initialized" -> when (key) {
+                    "build_number" -> diagnosticLong(value)?.takeIf { it in 1..Long.MAX_VALUE }
+                    "nsh_version" -> (value as? String)?.takeIf(DiagnosticRecord::validVersion)
+                    else -> null
+                }
+                module == "app" && event in setOf("export.summary", "diagnostics.changed") -> when (key) {
+                    "detailed_until_ms" -> diagnosticLong(value)?.takeIf { it >= 0 }
+                    "detailed_module" -> (value as? String)?.takeIf { it == "all" || it in DiagnosticVocabulary.moduleFilters }
+                    else -> if (event == "export.summary") when (key) {
+                        in counters -> diagnosticLong(value)?.takeIf { it in 0..1_000_000_000L }
+                        "build_number" -> diagnosticLong(value)?.takeIf { it in 1..Long.MAX_VALUE }
+                        "nsh_version", "wechat_version", "alipay_version" -> (value as? String)?.takeIf(DiagnosticRecord::validVersion)
+                        "device_model" -> (value as? String)?.takeIf(::validModel)
+                        else -> null
+                    } else null
+                }
+                else -> null
+            }
+            result[key] = validated ?: return null
+        }
+        return result
     }
 }
 
@@ -145,6 +210,7 @@ internal data class DiagnosticRecord(
     val level: String = fields.level(),
     val appVersion: String? = null,
     val osApi: Int? = null,
+    val engineId: String? = null,
 ) {
     fun asMap(): Map<String, Any> = buildMap {
         put("schema_version", 1)
@@ -160,14 +226,16 @@ internal data class DiagnosticRecord(
         fields.durationMs?.let { put("duration_ms", it) }
         fields.count?.let { put("count", it) }
         fields.source?.let { put("source", it) }
+        if (fields.details.isNotEmpty()) put("details", fields.details)
         appVersion?.let { put("app_version", it) }
         osApi?.let { put("os_api", it) }
+        engineId?.let { put("engine_id", it) }
     }
 
     fun encode() = JSONObject(asMap()).toString()
 
     companion object {
-        private val recordKeys = DiagnosticFields.keys + setOf("schema_version", "ts_ms", "session_id", "runtime", "level", "app_version", "os_api")
+        private val recordKeys = DiagnosticFields.keys + setOf("schema_version", "ts_ms", "session_id", "runtime", "level", "app_version", "os_api", "engine_id")
         private val versionPattern = Regex("^[0-9]{1,6}(?:\\.[0-9]{1,6}){1,3}$")
         fun validVersion(value: String) = versionPattern.matches(value)
         fun decode(line: String): DiagnosticRecord? = runCatching {
@@ -186,7 +254,9 @@ internal data class DiagnosticRecord(
             if (map["app_version"] != null && appVersion == null) return null
             val osApi = diagnosticLong(map["os_api"])?.takeIf { it in 1..999 }?.toInt()
             if (map["os_api"] != null && osApi == null) return null
-            DiagnosticRecord(timestamp, session, runtime, fields, level, appVersion, osApi)
+            val engineId = (map["engine_id"] as? String)?.takeIf(DiagnosticVocabulary::validTrace)
+            if (map["engine_id"] != null && engineId == null) return null
+            DiagnosticRecord(timestamp, session, runtime, fields, level, appVersion, osApi, engineId)
         }.getOrNull()
     }
 }

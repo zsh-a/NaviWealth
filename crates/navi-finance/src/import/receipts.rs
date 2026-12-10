@@ -16,8 +16,25 @@ pub const SCHEMA: &str = "CREATE TABLE finance_receipt_queue (
     UNIQUE(provider, reference)
 );";
 
+/// Opaque, optional diagnostic correlation, separate from payment evidence.
+pub const TRACE_SCHEMA: &str = "ALTER TABLE finance_receipt_queue ADD COLUMN trace_id TEXT
+    CHECK(trace_id IS NULL OR (length(trace_id)=32 AND trace_id NOT GLOB '*[^0-9a-f]*'));";
+
 const MAX_PENDING: usize = 2048;
 const BATCH_SIZE: usize = 100;
+
+fn valid_trace(trace: &str) -> bool {
+    trace.len() == 32
+        && trace
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Evidence {
+    pub report: Report,
+    pub trace_id: Option<String>,
+}
 
 fn identity(report: &Report) -> Result<(&str, &str), Error> {
     report.check_external().map_err(Error::Invalid)?;
@@ -51,6 +68,17 @@ pub fn count(connection: &Connection) -> Result<usize, Error> {
 /// An exact already-reviewed identity is a no-op; conflicting pending evidence
 /// is rejected so the owner can resolve it through the existing capture path.
 pub fn enqueue(connection: &Connection, report: &Report) -> Result<bool, Error> {
+    enqueue_traced(connection, report, None)
+}
+
+pub fn enqueue_traced(
+    connection: &Connection,
+    report: &Report,
+    trace_id: Option<&str>,
+) -> Result<bool, Error> {
+    if trace_id.is_some_and(|id| !valid_trace(id)) {
+        return Err(Error::Invalid("invalid receipt trace"));
+    }
     let (provider, reference) = identity(report)?;
     let body = serde_json::to_string(report)?;
     if body.len() > 16 * 1024 {
@@ -88,10 +116,34 @@ pub fn enqueue(connection: &Connection, report: &Report) -> Result<bool, Error> 
         return Err(Error::Invalid("receipt queue full"));
     }
     connection.execute(
-        "INSERT INTO finance_receipt_queue(provider, reference, body) VALUES(?1,?2,?3)",
-        params![provider, reference, body],
+        "INSERT INTO finance_receipt_queue(provider, reference, body, trace_id) VALUES(?1,?2,?3,?4)",
+        params![provider, reference, body, trace_id],
     )?;
     Ok(true)
+}
+
+/// Diagnostic IDs for the exact rows under review, regardless of row order.
+/// Newly arrived receipts outside that snapshot are not included.
+pub fn trace_ids<'a>(
+    connection: &Connection,
+    provider: &Provider,
+    rows: impl IntoIterator<Item = &'a crate::statement::Row>,
+) -> Result<Vec<String>, Error> {
+    let mut query = connection
+        .prepare("SELECT trace_id FROM finance_receipt_queue WHERE provider=?1 AND reference=?2")?;
+    let mut traces = Vec::new();
+    for row in rows {
+        if let Some(reference) = &row.reference
+            && let Some(Some(trace)) = query
+                .query_row(params![provider.key(), reference], |r| {
+                    r.get::<_, Option<String>>(0)
+                })
+                .optional()?
+        {
+            traces.push(trace);
+        }
+    }
+    Ok(traces)
 }
 
 /// A stable batch from one source and parser revision. Newly supplied receipts
@@ -156,19 +208,24 @@ pub(super) fn remove(
     connection: &Connection,
     provider: &str,
     reference: &str,
-) -> Result<Option<Report>, Error> {
+) -> Result<Option<Evidence>, Error> {
     if !connection.table_exists(None, "finance_receipt_queue")? {
         return Ok(None);
     }
-    let body: Option<String> = connection
+    let body: Option<(String, Option<String>)> = connection
         .query_row(
-            "DELETE FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 RETURNING body",
+            "DELETE FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 RETURNING body, trace_id",
             params![provider, reference],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    body.map(|body| Ok(serde_json::from_str(&body)?))
-        .transpose()
+    body.map(|(body, trace_id)| {
+        Ok(Evidence {
+            report: serde_json::from_str(&body)?,
+            trace_id,
+        })
+    })
+    .transpose()
 }
 
 /// An identical source reference with a different amount needs another look,
@@ -179,7 +236,7 @@ pub(super) fn consume_matching(
     reference: &str,
     amount: i64,
     currency: &str,
-) -> Result<Option<Report>, Error> {
+) -> Result<Option<Evidence>, Error> {
     if !connection.table_exists(None, "finance_receipt_queue")? {
         return Ok(None);
     }
@@ -207,18 +264,20 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
     if count(connection)? > MAX_PENDING {
         return Err(Error::Invalid("receipt queue full"));
     }
-    let mut query = connection
-        .prepare("SELECT ordinal, provider, reference, body FROM finance_receipt_queue")?;
+    let mut query = connection.prepare(
+        "SELECT ordinal, provider, reference, body, trace_id FROM finance_receipt_queue",
+    )?;
     for row in query.query_map([], |r| {
         Ok((
             r.get::<_, i64>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, String>(2)?,
             r.get::<_, String>(3)?,
+            r.get::<_, Option<String>>(4)?,
         ))
     })? {
-        let (ordinal, provider, reference, body) = row?;
-        if ordinal <= 0 || body.len() > 16 * 1024 {
+        let (ordinal, provider, reference, body, trace_id) = row?;
+        if ordinal <= 0 || body.len() > 16 * 1024 || trace_id.is_some_and(|id| !valid_trace(&id)) {
             return Err(Error::Invalid("invalid receipt queue row"));
         }
         let receipt: Report = serde_json::from_str(&body)?;
@@ -235,7 +294,7 @@ mod tests {
     use crate::{account::Account, import::store, repository, statement};
 
     fn db() -> Connection {
-        navi_storage::memory(&[repository::SCHEMA, store::SCHEMA, SCHEMA]).unwrap()
+        navi_storage::memory(&[repository::SCHEMA, store::SCHEMA, SCHEMA, TRACE_SCHEMA]).unwrap()
     }
 
     fn receipt(source: CanonicalSource, reference: &str, amount: i64) -> Report {
@@ -418,9 +477,61 @@ mod tests {
     }
 
     #[test]
+    fn receipt_trace_survives_refresh_selection_undo_and_explicit_discard() {
+        let db = db();
+        let first = receipt(CanonicalSource::Wechat, "one", -3850);
+        let second = receipt(CanonicalSource::Wechat, "two", -1250);
+        let first_trace = "11111111111111111111111111111111";
+        let second_trace = "22222222222222222222222222222222";
+        assert!(enqueue_traced(&db, &first, Some("private reference")).is_err());
+        assert!(enqueue_traced(&db, &first, Some(first_trace)).unwrap());
+        // Duplicate capture does not replace the trace of evidence already in review.
+        assert!(!enqueue_traced(&db, &first, Some(second_trace)).unwrap());
+        let original = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert!(enqueue_traced(&db, &second, Some(second_trace)).unwrap());
+        let mut refreshed = store::prepare_receipts(&db).unwrap().unwrap();
+        store::replace_prepared_receipts(&db, &mut refreshed, &original).unwrap();
+        assert_eq!(count(&db).unwrap(), 2);
+        assert_eq!(
+            trace_ids(&db, &first.provider, &refreshed.report.rows).unwrap(),
+            [first_trace, second_trace]
+        );
+        let mut draft = refreshed.draft;
+        draft.rules.remember_method(
+            first.provider.clone(),
+            "Wallet",
+            Account::parse("资产:零钱").unwrap(),
+        );
+        draft.selected.insert(1, false);
+        store::save(&db, &draft).unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(saved.trace_ids().collect::<Vec<_>>(), [first_trace]);
+        assert_eq!(
+            trace_ids(&db, &first.provider, &draft.report().rows).unwrap(),
+            [second_trace]
+        );
+        assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+        store::undo(&db, &saved).unwrap();
+        assert_eq!(
+            trace_ids(&db, &first.provider, &draft.report().rows).unwrap(),
+            [first_trace, second_trace]
+        );
+        assert!(repository::transactions(&db).unwrap().is_empty());
+        let reopened = store::open_receipts(&db).unwrap().unwrap();
+        assert_eq!(reopened.report.rows.len(), 2);
+        // Only an explicit discard consumes all receipts in the reviewed batch.
+        let mut discarded = store::discard_traced(&db).unwrap();
+        discarded.sort();
+        assert_eq!(discarded, [first_trace, second_trace]);
+        assert_eq!(count(&db).unwrap(), 0);
+    }
+
+    #[test]
     fn formal_statement_confirmation_consumes_matching_pending_evidence_and_undo_restores_it() {
         let db = db();
-        enqueue(&db, &receipt(CanonicalSource::Wechat, "same", -3850)).unwrap();
+        let pending = receipt(CanonicalSource::Wechat, "same", -3850);
+        let trace = "33333333333333333333333333333333";
+        enqueue_traced(&db, &pending, Some(trace)).unwrap();
         let mut draft = store::create(&db, "wechat.csv", concat!(
             "微信支付账单明细\n交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号\n",
             "2026-12-08 12:10:03,商户消费,Lunch,午餐,支出,38.50,Wallet,支付成功,same\n",
@@ -433,9 +544,14 @@ mod tests {
         );
         store::save(&db, &draft).unwrap();
         let receipt = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(receipt.trace_ids().collect::<Vec<_>>(), [trace]);
         assert_eq!(count(&db).unwrap(), 0);
         store::undo(&db, &receipt).unwrap();
         assert_eq!(count(&db).unwrap(), 1);
+        assert_eq!(
+            trace_ids(&db, &pending.provider, &pending.rows).unwrap(),
+            [trace]
+        );
     }
 
     #[test]

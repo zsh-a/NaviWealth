@@ -289,6 +289,8 @@ const MIGRATIONS: &[&str] = &[
        OR json_type(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.preview.source.version') IS NOT 'text';",
     // 63: explicitly provided payment receipts awaiting batch confirmation.
     navi_finance::import::receipts::SCHEMA,
+    // 64: opaque diagnostic correlation for pending receipts.
+    navi_finance::import::receipts::TRACE_SCHEMA,
 ];
 
 #[derive(Clone, Default)]
@@ -1739,7 +1741,8 @@ mod tests {
             )
             .unwrap(),
         );
-        receipts::enqueue(&source, &report).unwrap();
+        let trace = "1234567890abcdef1234567890abcdef";
+        receipts::enqueue_traced(&source, &report, Some(trace)).unwrap();
         let mut prepared = store::prepare_receipts(&source).unwrap().unwrap();
         store::keep_prepared(&source, &mut prepared).unwrap();
         let target = navi_storage::memory(MIGRATIONS).unwrap();
@@ -1749,7 +1752,51 @@ mod tests {
         restore_file(&target, &path).unwrap();
         assert_eq!(receipts::count(&target).unwrap(), 1);
         assert_eq!(store::active(&target).unwrap(), Some(prepared.draft));
+        assert_eq!(
+            receipts::trace_ids(&target, &report.provider, &report.rows).unwrap(),
+            [trace]
+        );
+        let legacy_path = dir.path().join("receipts-v63.sqlite");
+        let legacy = navi_storage::memory(&MIGRATIONS[..63]).unwrap();
+        legacy
+            .execute(
+                "INSERT INTO finance_receipt_queue(provider,reference,body) VALUES(?1,?2,?3)",
+                navi_storage::sqlite::params![
+                    report.provider.key(),
+                    report.rows[0].reference,
+                    serde_json::to_string(&report).unwrap()
+                ],
+            )
+            .unwrap();
+        snapshot_file(&legacy, &legacy_path).unwrap();
+        let legacy_target = navi_storage::memory(MIGRATIONS).unwrap();
+        restore_file(&legacy_target, &legacy_path).unwrap();
+        assert_eq!(receipts::count(&legacy_target).unwrap(), 1);
+        assert!(
+            receipts::trace_ids(&legacy_target, &report.provider, &report.rows)
+                .unwrap()
+                .is_empty()
+        );
         let corrupt = Connection::open(&path).unwrap();
+        corrupt
+            .pragma_update(None, "ignore_check_constraints", true)
+            .unwrap();
+        corrupt
+            .execute(
+                "UPDATE finance_receipt_queue SET trace_id='private reference'",
+                [],
+            )
+            .unwrap();
+        drop(corrupt);
+        assert!(restore_file(&target, &path).is_err());
+        assert_eq!(
+            receipts::trace_ids(&target, &report.provider, &report.rows).unwrap(),
+            [trace]
+        );
+        let corrupt = Connection::open(&path).unwrap();
+        corrupt
+            .execute("UPDATE finance_receipt_queue SET trace_id=?1", [trace])
+            .unwrap();
         corrupt
             .execute("UPDATE finance_receipt_queue SET reference='different'", [])
             .unwrap();

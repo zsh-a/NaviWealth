@@ -208,8 +208,15 @@ limited and pruned. There is no background polling, network exporter, or
 business backup of diagnostics. Repeated routine scan outcomes are coalesced
 in standard mode, and overload drops lower-priority events with an explicit
 count. Diagnostic records accept only fixed vocabulary and bounded numeric
-measurements, including application version, system API level and observed
-durations. Raw screen, notification, SMS, OCR, AI, credential and business
+measurements. Detailed payment events add the parser rule/version, evaluated
+field-presence flags, visited node slots, extracted text-entry count, limit
+dimension, timing and cache hit to existing stages. No extra scan or
+payment-text retention is performed. An export summary includes the current
+session's total, supported-source and disabled supported-source notification
+callback counts, dropped and suppressed counts (including zero), recording mode, build/NSH version,
+device model and available versions of the two supported payment apps.
+Session IDs identify processes; engine IDs identify an Activity's Rust engine.
+Raw screen, notification, SMS, OCR, AI, credential and business
 data never enter this store, including in detailed mode. Android 11+ also
 records a fixed prior process-exit reason when the OS provides it; no stack
 trace or exit description is retained.
@@ -219,7 +226,10 @@ envelope carries `NAVI-TRACE/1 <32 lowercase hex>\n` ahead of canonical text;
 Rust accepts legacy plain receipts and strips/validates this metadata before
 calling the signed importer. Logs distinguish receipt collection, parser
 decision, duplicate versus write failure, host handoff, Rust parsing and
-review queue insertion. Page-capture reminder delivery is separate from
+review queue insertion. The pending queue retains the opaque ID across restart
+and backup/restore (schema 64); review preparation/opening, explicit discard,
+ledger commit, record-state refresh and undo follow the same trace.
+Page-capture reminder delivery is separate from
 receipt insertion; notification and SMS sources currently queue without a
 local reminder and record that outcome. Correlation uses the random diagnostic
 ID, not an order number or business hash.

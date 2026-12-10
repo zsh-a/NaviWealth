@@ -12,6 +12,9 @@
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <queries>
+        <!-- Only the two supported payment apps' versions are read on diagnostic export. -->
+        <package android:name="com.tencent.mm" />
+        <package android:name="com.eg.android.AlipayGphone" />
         <intent><action android:name="android.intent.action.PROCESS_TEXT" /><data android:mimeType="text/plain" /></intent>
     </queries>
     <application android:label="NaviWealth" android:icon="@drawable/naviwealth_icon" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" tools:targetApi="s" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">

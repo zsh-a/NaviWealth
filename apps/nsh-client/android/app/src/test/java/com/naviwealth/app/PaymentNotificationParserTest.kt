@@ -18,18 +18,42 @@ class PaymentNotificationParserTest {
 
     @Test
     fun rejectionCodesNameOnlyTheFailedGateWithoutContent() {
-        fun reject(title: String, body: String, expected: String) {
+        fun reject(title: String, body: String, expected: String): Map<String, Any> {
             val outcome = PaymentNotificationParser.extractOutcome(wechat, title, body, "synthetic-delivery", time)
-            assertEquals(PaymentNotificationParser.Outcome.Skipped(expected), outcome)
+                as PaymentNotificationParser.Outcome.Skipped
+            assertEquals(expected, outcome.reason)
             assertNull(parse(title, body, wechat))
+            return outcome.details
         }
-        reject("示例联系人", "支付成功：¥24.00", "unsupported_title")
-        reject("微信支付", "¥24.00", "no_completion")
-        reject("支付成功", "商户名称：示例商户", "no_amount")
+        val identity = mapOf("parser" to "wechat", "rule_version" to 1)
+        assertEquals(identity, reject("示例联系人", "支付成功：¥24.00", "unsupported_title"))
+        assertEquals(identity + mapOf("status_marker_found" to false, "amount_found" to true, "merchant_found" to false),
+            reject("微信支付", "¥24.00", "no_completion"))
+        assertEquals(identity + mapOf("status_marker_found" to true, "amount_found" to false, "merchant_found" to true),
+            reject("支付成功", "商户名称：示例商户", "no_amount"))
         reject("支付成功", "¥24.00\n¥25.00", "ambiguous_amount")
-        reject("支付成功", "¥24.00\n示例额外说明", "unsupported_line")
-        reject("支付成功", "¥24.00\n可享优惠", "blocked_pattern")
-        reject("支付成功", "¥0.00", "invalid_amount")
+        assertEquals(identity + mapOf("status_marker_found" to true, "amount_found" to true),
+            reject("支付成功", "¥24.00\n示例额外说明", "unsupported_line"))
+        assertEquals(identity, reject("支付成功", "¥24.00\n可享优惠", "blocked_pattern"))
+        assertEquals(identity + mapOf("status_marker_found" to true, "amount_found" to true),
+            reject("支付成功", "¥0.00", "invalid_amount"))
+    }
+
+    @Test
+    fun successfulNoticeReportsPresenceWithoutValues() {
+        val result = PaymentNotificationParser.extractOutcome(alipay, "扣款成功",
+            "¥18.50\n商户名称：示例订阅", "synthetic-delivery", time) as PaymentNotificationParser.Outcome.Captured
+        assertEquals(mapOf(
+            "parser" to "alipay", "rule_version" to 1, "status_marker_found" to true,
+            "amount_found" to true, "merchant_found" to true,
+        ), result.details)
+        val noMerchant = PaymentNotificationParser.extractOutcome(alipay, "扣款成功", "¥18.50",
+            "synthetic-delivery", time) as PaymentNotificationParser.Outcome.Captured
+        assertEquals(false, noMerchant.details["merchant_found"])
+        val standard = PaymentNotificationParser.extractOutcome(alipay, "扣款成功",
+            "¥18.50\n商户名称：示例订阅", "synthetic-delivery", time, detailed = false) as PaymentNotificationParser.Outcome.Captured
+        assertEquals(result.evidence, standard.evidence)
+        assertTrue(standard.details.isEmpty())
     }
 
     @Test

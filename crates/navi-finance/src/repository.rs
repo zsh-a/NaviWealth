@@ -73,7 +73,10 @@ pub const TABLES: &[(&str, &str)] = &[
     ),
     ("finance_mapping_rules", "kind, provider, pattern, account"),
     ("finance_import_drafts", "singleton, body"),
-    ("finance_receipt_queue", "ordinal,provider,reference,body"),
+    (
+        "finance_receipt_queue",
+        "ordinal,provider,reference,body,trace_id",
+    ),
     (
         "finance_balance_checks",
         "id, account, day, actual, checked_at",

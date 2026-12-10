@@ -8,7 +8,8 @@ internal object PaymentWindowScan {
     private const val MAX_TREE_DEPTH = 64
     private const val MAX_TEXTS = 320
 
-    data class Result(val texts: List<String>, val complete: Boolean, val sensitive: Boolean, val visited: Int)
+    data class Result(val texts: List<String>, val complete: Boolean, val sensitive: Boolean, val visited: Int,
+        val limitReason: String?)
 
     fun <Node> collect(
         root: Node,
@@ -23,6 +24,7 @@ internal object PaymentWindowScan {
         var visited = 1
         var complete = true
         var sensitive = false
+        var limitReason: String? = null
 
         fun visit(node: Node, depth: Int) {
             try {
@@ -37,13 +39,20 @@ internal object PaymentWindowScan {
                 if (!desc.isNullOrEmpty() && desc.length <= 120 && desc != label) {
                     if (texts.size == MAX_TEXTS) {
                         complete = false
+                        limitReason = "texts"
                         return
                     }
                     texts.add(desc)
                 }
                 val children = childCount(node)
                 for (i in 0 until children) {
-                    if (depth == MAX_TREE_DEPTH || visited == MAX_TREE_NODES || texts.size == MAX_TEXTS) {
+                    limitReason = when {
+                        depth == MAX_TREE_DEPTH -> "depth"
+                        visited == MAX_TREE_NODES -> "nodes"
+                        texts.size == MAX_TEXTS -> "texts"
+                        else -> null
+                    }
+                    if (limitReason != null) {
                         complete = false
                         break
                     }
@@ -57,7 +66,7 @@ internal object PaymentWindowScan {
         }
 
         visit(root, 0)
-        return Result(texts, complete, sensitive, visited)
+        return Result(texts, complete, sensitive, visited, limitReason)
     }
 }
 
@@ -83,7 +92,9 @@ internal class RecentPaymentScreen {
 
     private var last: Entry? = null
 
-    fun inspect(window: Window, texts: List<String>, now: Long, parse: () -> String?): String? {
+    data class Inspection(val reason: String?, val cacheHit: Boolean)
+
+    fun inspect(window: Window, texts: List<String>, now: Long, parse: () -> String?): Inspection {
         val digest = MessageDigest.getInstance("SHA-256")
         for (text in texts) {
             val bytes = text.toByteArray(Charsets.UTF_8)
@@ -96,10 +107,10 @@ internal class RecentPaymentScreen {
         if (previous != null && previous.window == window &&
             now - previous.at in 0 until TTL_MS && previous.fingerprint.contentEquals(fingerprint)
         ) {
-            return if (previous.reason == "captured") "duplicate" else previous.reason
+            return Inspection(if (previous.reason == "captured") "duplicate" else previous.reason, true)
         }
-        val reason = parse() ?: return null
+        val reason = parse() ?: return Inspection(null, false)
         last = Entry(window, fingerprint, now, reason)
-        return reason
+        return Inspection(reason, false)
     }
 }

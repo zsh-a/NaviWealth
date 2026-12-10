@@ -1,6 +1,7 @@
 import groovy.json.JsonSlurper
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 val appMetadata = JsonSlurper().parse(file("../../nsh.json")) as Map<*, *>
+val nshVersion = Regex("(?m)^nsh-core = \"=([0-9.]+)\"$").find(file("../../Cargo.toml").readText())!!.groupValues[1]
 android {
     namespace = "com.naviwealth.app"
     compileSdk = 35
@@ -11,8 +12,10 @@ android {
         targetSdk = 35
         versionCode = (appMetadata["build"] as Number).toInt()
         versionName = appMetadata["version"] as String
+        buildConfigField("String", "NSH_VERSION", "\"$nshVersion\"")
         ndk { abiFilters += "arm64-v8a" }
     }
+    buildFeatures { buildConfig = true }
     buildTypes {
         getByName("debug") { applicationIdSuffix = ".bledev" }
         getByName("release") { isMinifyEnabled = false; isDebuggable = false }

@@ -97,7 +97,10 @@ class PaymentAccessibilityService : AccessibilityService() {
         val offered = scanSchedule.offer(pkg, type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, SystemClock.uptimeMillis())
         offered?.let {
             it.superseded?.let { old -> trace(old, "scan.finished", "cancelled", "superseded") }
-            trace(it.request, "event.received", "received")
+            val details = if (Diagnostics.detailed(this, DIAGNOSTICS_MODULE)) mapOf(
+                "event_type" to if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) "window_state" else "window_content",
+            ) else emptyMap()
+            trace(it.request, "event.received", "received", details = details)
             trace(it.request, "scan.scheduled", "pending")
         }
         dispatchPending()
@@ -183,7 +186,10 @@ class PaymentAccessibilityService : AccessibilityService() {
     private fun inspectActiveWindow(request: PaymentScanSchedule.Request) {
         val expectedPackage = request.packageName
         val start = SystemClock.elapsedRealtime()
-        trace(request, "scan.started", "started")
+        val detailed = Diagnostics.detailed(this, DIAGNOSTICS_MODULE)
+        trace(request, "scan.started", "started", details = if (detailed) mapOf(
+            "queue_delay_ms" to SystemClock.uptimeMillis() - request.queuedAt,
+        ) else emptyMap())
         if (!AccessibilityPrefs.isEnabled(this)) {
             completeScan(request, start, 0, "disabled")
             return
@@ -197,6 +203,7 @@ class PaymentAccessibilityService : AccessibilityService() {
 
         trace(request, "window.resolved", "success")
         val window = RecentPaymentScreen.Window(expectedPackage, root.windowId, request.generation, captureGeneration)
+        val collectStart = if (detailed) SystemClock.elapsedRealtime() else 0L
         val snapshot = PaymentWindowScan.collect(
             root,
             text = { it.text },
@@ -213,19 +220,26 @@ class PaymentAccessibilityService : AccessibilityService() {
             isSensitive = { it.isPassword || it.isEditable },
         )
         val texts = snapshot.texts
+        val treeDetails = if (detailed) buildMap {
+            put("nodes_visited", snapshot.visited)
+            put("text_entries", texts.size)
+            put("collect_duration_ms", SystemClock.elapsedRealtime() - collectStart)
+            snapshot.limitReason?.let { put("limit_reason", it) }
+        } else emptyMap()
+        val treeCount = snapshot.visited.takeUnless { detailed }
         if (snapshot.sensitive) {
-            trace(request, "tree.collected", "skipped", "sensitive_screen", count = snapshot.visited)
+            trace(request, "tree.collected", "skipped", "sensitive_screen", count = treeCount, details = treeDetails)
             completeScan(request, start, texts.size, "sensitive_screen")
             dispatchPending()
             return
         }
         if (!snapshot.complete) {
-            trace(request, "tree.collected", "skipped", "tree_limit", count = snapshot.visited)
+            trace(request, "tree.collected", "skipped", "tree_limit", count = treeCount, details = treeDetails)
             completeScan(request, start, texts.size, "tree_limit")
             dispatchPending()
             return
         }
-        trace(request, "tree.collected", "success", count = snapshot.visited)
+        trace(request, "tree.collected", "success", count = treeCount, details = treeDetails)
         if (texts.size < 3) {
             completeScan(request, start, texts.size, "too_few_nodes")
             finishScan(request, "too_few_nodes")
@@ -234,11 +248,14 @@ class PaymentAccessibilityService : AccessibilityService() {
         parsing = true
         worker.execute {
             var reason: String? = null
+            var cacheHit: Boolean? = null
             try {
                 if (canCapture(window)) {
-                    reason = recentScreen.inspect(window, texts, SystemClock.elapsedRealtime()) {
-                        extractAndSpool(window, request, texts)
+                    val inspection = recentScreen.inspect(window, texts, SystemClock.elapsedRealtime()) {
+                        extractAndSpool(window, request, texts, detailed)
                     }
+                    reason = inspection.reason
+                    if (detailed) cacheHit = inspection.cacheHit
                 }
             } catch (failure: RuntimeException) {
                 reason = "parse_failed"
@@ -246,12 +263,13 @@ class PaymentAccessibilityService : AccessibilityService() {
             } finally {
                 val result = reason
                 if (result != null && canCapture(window)) {
-                    completeScan(request, start, texts.size, result)
+                    completeScan(request, start, texts.size, result, cacheHit)
                 } else {
                     val cancellation = if (!isConnected) "service_disconnected"
                     else if (!AccessibilityPrefs.isEnabled(this)) "disabled" else "interrupted"
                     trace(request, "scan.finished", "cancelled", cancellation,
-                        durationMs = SystemClock.elapsedRealtime() - start, count = texts.size)
+                        durationMs = SystemClock.elapsedRealtime() - start, count = texts.size,
+                        details = cacheHit?.let { mapOf("cache_hit" to it) }.orEmpty())
                 }
                 main.post {
                     parsing = false
@@ -265,18 +283,21 @@ class PaymentAccessibilityService : AccessibilityService() {
     private fun canCapture(window: RecentPaymentScreen.Window): Boolean =
         captureGeneration == window.captureGeneration && AccessibilityPrefs.isEnabled(this)
 
-    private fun extractAndSpool(window: RecentPaymentScreen.Window, request: PaymentScanSchedule.Request, texts: List<String>): String? {
+    private fun extractAndSpool(window: RecentPaymentScreen.Window, request: PaymentScanSchedule.Request, texts: List<String>,
+        detailed: Boolean): String? {
         val start = SystemClock.elapsedRealtime()
-        return when (val outcome = PaymentScreenExtractor.extractOutcome(window.packageName, texts)) {
+        val decision = if (detailed) PaymentScreenExtractor.Decision() else null
+        return when (val outcome = PaymentScreenExtractor.extractOutcome(window.packageName, texts, decision = decision)) {
             is PaymentScreenExtractor.Outcome.Skipped -> {
                 trace(request, "parse.finished", "skipped", outcome.reason,
-                    durationMs = SystemClock.elapsedRealtime() - start)
+                    durationMs = SystemClock.elapsedRealtime() - start, details = decision?.details().orEmpty())
                 outcome.reason
             }
             is PaymentScreenExtractor.Outcome.Captured -> {
                 if (!canCapture(window)) return null
                 val extracted = outcome.receipt
-                trace(request, "parse.finished", "success", durationMs = SystemClock.elapsedRealtime() - start)
+                trace(request, "parse.finished", "success", durationMs = SystemClock.elapsedRealtime() - start,
+                    details = decision?.details().orEmpty())
                 val dedupKey = "${extracted.source}|${extracted.reference}"
                 if (!markCapturedIfFresh(dedupKey)) {
                     trace(request, "dedup.checked", "duplicate", "duplicate")
@@ -336,7 +357,8 @@ class PaymentAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun completeScan(request: PaymentScanSchedule.Request, startedAt: Long, nodeCount: Int, reason: String) {
+    private fun completeScan(request: PaymentScanSchedule.Request, startedAt: Long, nodeCount: Int, reason: String,
+        cacheHit: Boolean? = null) {
         val outcome = when (reason) {
             "captured" -> "success"
             "duplicate", "already_spooled" -> "duplicate"
@@ -344,14 +366,15 @@ class PaymentAccessibilityService : AccessibilityService() {
             else -> "skipped"
         }
         trace(request, "scan.finished", outcome, reason,
-            durationMs = SystemClock.elapsedRealtime() - startedAt, count = nodeCount)
+            durationMs = SystemClock.elapsedRealtime() - startedAt, count = nodeCount,
+            details = cacheHit?.let { mapOf("cache_hit" to it) }.orEmpty())
     }
 
     private fun trace(request: PaymentScanSchedule.Request, event: String, outcome: String,
-        reason: String? = null, durationMs: Long? = null, count: Int? = null) {
+        reason: String? = null, durationMs: Long? = null, count: Int? = null, details: Map<String, Any> = emptyMap()) {
         Diagnostics.record(this, DIAGNOSTICS_MODULE, event, outcome, reason,
             traceId = request.traceId, durationMs = durationMs, count = count,
-            source = PaymentDiagnostics.source(request.packageName))
+            source = PaymentDiagnostics.source(request.packageName), details = details)
     }
 
     // Android 12 and below still pool accessibility objects.

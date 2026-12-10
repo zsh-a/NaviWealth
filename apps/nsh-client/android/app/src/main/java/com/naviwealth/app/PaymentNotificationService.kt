@@ -32,10 +32,42 @@ internal object PaymentNotificationIntake {
     }
 }
 
+/** Process-local counters; no notification identity, source or content is retained here. */
+internal class NotificationCallbackCounts {
+    private var callbacks = 0
+    private var allowlisted = 0
+    private var disabled = 0
+
+    @Synchronized fun record(allowlistedSource: Boolean, enabled: Boolean) {
+        callbacks = increment(callbacks)
+        if (allowlistedSource) {
+            allowlisted = increment(allowlisted)
+            if (!enabled) disabled = increment(disabled)
+        }
+    }
+
+    @Synchronized fun snapshot(): Map<String, Any> = mapOf(
+        "callbacks" to callbacks,
+        "allowlisted_callbacks" to allowlisted,
+        "disabled_callbacks" to disabled,
+    )
+
+    @Synchronized fun reset() {
+        callbacks = 0
+        allowlisted = 0
+        disabled = 0
+    }
+
+    private fun increment(count: Int) = (count + 1).coerceAtMost(1_000_000)
+}
+
 /** System-granted live payment notifications only; no history query or raw text retention. */
 class PaymentNotificationService : NotificationListenerService() {
     companion object {
         private const val DIAGNOSTICS_MODULE = "payment.notification"
+        private val callbackCounts = NotificationCallbackCounts()
+        internal fun callbackCounts() = callbackCounts.snapshot()
+        internal fun resetCallbackCounts() = callbackCounts.reset()
         @Volatile internal var connected = false
             private set
         @Volatile internal var onReceiptSpooled: (() -> Unit)? = null
@@ -64,41 +96,51 @@ class PaymentNotificationService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val event = sbn ?: return
+        val event = sbn ?: run {
+            callbackCounts.record(false, false)
+            return
+        }
         val pkg = event.packageName
         // Never inspect extras of unrelated apps, or any notification when off.
-        val source = PaymentDiagnostics.source(pkg) ?: return
-        if (!PaymentNotificationIntake.enabled(this)) return
+        val source = PaymentDiagnostics.source(pkg)
+        val enabled = source != null && PaymentNotificationIntake.enabled(this)
+        callbackCounts.record(source != null, enabled)
+        if (!enabled) return
+        val detailed = Diagnostics.detailed(this, DIAGNOSTICS_MODULE)
         val traceId = Diagnostics.newTrace()
-        fun filtered(reason: String) {
+        fun filtered(reason: String, details: Map<String, Any> = emptyMap()) {
             Diagnostics.record(this, DIAGNOSTICS_MODULE, "notification.filtered", "skipped", reason,
-                traceId = traceId, source = source)
+                traceId = traceId, source = source, details = details)
         }
         Diagnostics.record(this, DIAGNOSTICS_MODULE, "event.received", "received",
-            traceId = traceId, source = source)
-        if (!connected) return filtered("service_disconnected")
-        if (!PaymentNotificationIntake.granted(this)) return filtered("permission_denied")
+            traceId = traceId, source = source,
+            details = if (detailed) mapOf("enabled" to true, "connected" to connected) else emptyMap())
+        if (!connected) return filtered("service_disconnected", if (detailed) mapOf("connected" to false) else emptyMap())
+        if (!PaymentNotificationIntake.granted(this)) return filtered("permission_denied",
+            if (detailed) mapOf("permission_granted" to false) else emptyMap())
         val postedAt = event.postTime
         val now = System.currentTimeMillis()
         if (postedAt < PaymentNotificationIntake.enabledAt(this) || postedAt !in (now - 300_000L)..(now + 60_000L)) return filtered("stale")
         val notice = event.notification
         if (notice.flags and Notification.FLAG_GROUP_SUMMARY != 0) return filtered("group_summary")
         if (notice.flags and Notification.FLAG_ONGOING_EVENT != 0) return filtered("ongoing")
-        val extras = notice.extras ?: return filtered("missing_extras")
+        val extras = notice.extras ?: return filtered("missing_extras", if (detailed) mapOf("extras_present" to false) else emptyMap())
         if (extras.containsKey(Notification.EXTRA_MESSAGES)) return filtered("messaging_style")
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: return filtered("missing_title")
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            ?: return filtered("missing_title", if (detailed) mapOf("extras_present" to true, "title_present" to false) else emptyMap())
         val body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.takeIf { it.isNotBlank() }
-            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: return filtered("missing_body")
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            ?: return filtered("missing_body", if (detailed) mapOf("extras_present" to true, "title_present" to true, "body_present" to false) else emptyMap())
         val start = SystemClock.elapsedRealtime()
-        val result = PaymentNotificationParser.extractOutcome(pkg, title, body, event.key, Instant.ofEpochMilli(postedAt))
+        val result = PaymentNotificationParser.extractOutcome(pkg, title, body, event.key, Instant.ofEpochMilli(postedAt), detailed)
         if (result is PaymentNotificationParser.Outcome.Skipped) {
             Diagnostics.record(this, DIAGNOSTICS_MODULE, "parse.finished", "skipped", result.reason,
-                traceId = traceId, durationMs = SystemClock.elapsedRealtime() - start, source = source)
+                traceId = traceId, durationMs = SystemClock.elapsedRealtime() - start, source = source, details = result.details)
             return
         }
         val evidence = (result as PaymentNotificationParser.Outcome.Captured).evidence
         Diagnostics.record(this, DIAGNOSTICS_MODULE, "parse.finished", "success",
-            traceId = traceId, durationMs = SystemClock.elapsedRealtime() - start, source = source)
+            traceId = traceId, durationMs = SystemClock.elapsedRealtime() - start, source = source, details = result.details)
         if (!PaymentNotificationIntake.active(this)) return filtered("disabled")
         val spool = AccessibilityReceiptSpool(File(filesDir, AccessibilityReceiptSpool.DIR))
         if (PaymentDiagnostics.persist(this, spool, evidence.source, evidence.reference,

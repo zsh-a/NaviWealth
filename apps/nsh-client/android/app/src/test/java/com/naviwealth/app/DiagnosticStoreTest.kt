@@ -40,6 +40,35 @@ class DiagnosticStoreTest {
     }
 
     @Test
+    fun typedDetailsRoundTripWithoutAdmittingPrivatePayloads() {
+        val fields = record().fields.copy(details = mapOf("parser" to "wechat", "rule_version" to 1,
+            "amount_found" to true, "merchant_found" to false, "collect_duration_ms" to 17L, "text_entries" to 20))
+        val event = record(fields = fields).copy(engineId = trace)
+        assertEquals(event, DiagnosticRecord.decode(event.encode()))
+        assertFalse(fields.copy(details = mapOf("merchant" to "private merchant")).valid())
+        assertFalse(fields.copy(details = mapOf("amount_found" to "24.00")).valid())
+        assertFalse(fields.copy(details = mapOf("parser" to "arbitrary string")).valid())
+        assertFalse(fields.copy(details = mapOf("nodes_visited" to 2.5)).valid())
+        assertFalse(fields.copy(details = mapOf("device_model" to "private")).valid())
+        assertNull(DiagnosticRecord.decode(event.encode().replace("\"amount_found\":true", "\"raw_body\":\"private\"")))
+        assertTrue(DiagnosticFields("payment.ingest", "review.opened", "skipped", "review_busy", traceId = trace).valid())
+        assertTrue(DiagnosticFields("payment.ingest", "ledger.committed", "success", traceId = trace).valid())
+    }
+
+    @Test
+    fun reportSummaryKeepsZeroCountersAndVersionContext() {
+        val report = record(fields = DiagnosticFields("app", "export.summary", "success", details = mapOf(
+            "dropped" to 0L, "suppressed" to 0L, "callbacks" to 0L, "allowlisted_callbacks" to 0L,
+            "disabled_callbacks" to 0L, "detailed_until_ms" to 0L, "build_number" to 100L,
+            "nsh_version" to "0.9.0", "wechat_version" to "8.0.66", "device_model" to "Example Phone")))
+        val store = DiagnosticStore(temp.newFolder())
+        val target = temp.newFile("summary.jsonl")
+        store.export(target, now, listOf(report))
+        assertTrue(report.fields.valid())
+        assertEquals(listOf(report), target.readLines().map(DiagnosticRecord::decode))
+    }
+
+    @Test
     fun rotationIsBoundedAndQueryFiltersAcrossFiles() {
         val folder = temp.newFolder()
         val store = DiagnosticStore(folder, maxFileBytes = 800, keptFiles = 3)

@@ -94,7 +94,10 @@ user-initiated JSONL export are described in the
 [Android host guide](../../apps/nsh-client/android/README.md#local-diagnostics-and-trace-history).
 
 The recorder is distinct from SQLite business data and extension permission
-audit history. Main runtime operations (assistant/model calls, OCR and
+audit history. A pending payment receipt carries only its opaque diagnostic
+trace ID in SQLite so review and commit can be correlated after restart; the
+diagnostic event history itself is not included in business backups. Main runtime
+operations (assistant/model calls, OCR and
 receipt ingestion, BLE, market/FX updates, extension integrations/commands,
 database initialization and backup/restore) record fixed stage/outcome codes
 and elapsed durations rather than arguments or error bodies. High-frequency

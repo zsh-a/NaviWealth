@@ -21,11 +21,16 @@ internal object Diagnostics {
         recorder ?: DiagnosticRecorder(context.applicationContext).also { recorder = it }
     }
 
+    fun detailed(context: Context, module: String): Boolean = runCatching {
+        forContext(context).detailed(module)
+    }.getOrDefault(false)
+
     fun record(context: Context, module: String, event: String, outcome: String, reason: String? = null,
-        traceId: String? = null, durationMs: Long? = null, count: Int? = null, source: String? = null) {
+        traceId: String? = null, durationMs: Long? = null, count: Int? = null, source: String? = null,
+        details: Map<String, Any> = emptyMap(), engineId: String? = null) {
         // Diagnostics must never prevent a business operation or a system callback.
         try {
-            forContext(context).record(DiagnosticFields(module, event, outcome, reason, traceId, durationMs, count, source), "kotlin")
+            forContext(context).record(DiagnosticFields(module, event, outcome, reason, traceId, durationMs, count, source, details), "kotlin", engineId)
         } catch (_: Exception) {
             // No fallback to logcat: even an unexpected exception may contain private data.
         }
@@ -55,6 +60,9 @@ internal class DiagnosticRecorder(context: Context) {
         // Query only this app's last process exit, without a description or stack trace.
         // It survives a crash even when a buffered diagnostic could not be flushed.
         worker.execute { recordPreviousExit(context) }
+        record(DiagnosticFields("app", "app.process_initialized", "success", details = mapOf(
+            "build_number" to BuildConfig.VERSION_CODE.toLong(), "nsh_version" to BuildConfig.NSH_VERSION,
+        )), "kotlin")
     }
 
     private fun recordPreviousExit(context: Context) {
@@ -83,8 +91,9 @@ internal class DiagnosticRecorder(context: Context) {
         }
     }
 
-    fun record(fields: DiagnosticFields, runtime: String): Boolean {
+    fun record(fields: DiagnosticFields, runtime: String, engineId: String? = null): Boolean {
         if (!fields.valid() || runtime !in setOf("kotlin", "rust")) return false
+        if (engineId != null && !DiagnosticVocabulary.validTrace(engineId)) return false
         val timestamp = System.currentTimeMillis()
         val elapsed = SystemClock.elapsedRealtime()
         synchronized(lock) {
@@ -104,7 +113,10 @@ internal class DiagnosticRecorder(context: Context) {
                     lastRoutineScan[key] = elapsed
                 }
             }
-            val record = DiagnosticRecord(timestamp, session, runtime, fields, appVersion = appVersion, osApi = osApi)
+            val recorded = if (!detailed && fields.module.startsWith("payment.") && fields.event != "permission.checked" && fields.details.isNotEmpty()) {
+                fields.copy(details = emptyMap())
+            } else fields
+            val record = DiagnosticRecord(timestamp, session, runtime, recorded, appVersion = appVersion, osApi = osApi, engineId = engineId)
             if (pending.size == MAX_PENDING) {
                 val threshold = priority(record.level)
                 val evict = pending.indexOfFirst { priority(it.level) < threshold }
@@ -116,6 +128,10 @@ internal class DiagnosticRecorder(context: Context) {
             scheduleDrain()
         }
         return true
+    }
+
+    fun detailed(module: String): Boolean = synchronized(lock) {
+        detailDeadline > SystemClock.elapsedRealtime() && DiagnosticVocabulary.matches(detailModule, module)
     }
 
     /** At most one outstanding drain, plus a bounded number of interactive commands. */
@@ -166,7 +182,17 @@ internal class DiagnosticRecorder(context: Context) {
             preferences.edit().putLong("until", if (enabled) System.currentTimeMillis() + DETAIL_DURATION_MS else 0L)
                 .putString("module", detailModule).apply()
         }
+        record(DiagnosticFields("app", "diagnostics.changed", "success", if (enabled) "enabled" else "disabled",
+            details = detailSnapshot()), "kotlin")
         return status()
+    }
+
+    private fun detailSnapshot(): Map<String, Any> = synchronized(lock) {
+        val remaining = (detailDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        buildMap {
+            put("detailed_until_ms", if (remaining > 0L) System.currentTimeMillis() + remaining else 0L)
+            if (remaining > 0L) put("detailed_module", detailModule ?: "all")
+        }
     }
 
     /** Serializes query/export/clear with writes; no disk work on main/UI threads. */
@@ -196,12 +222,13 @@ internal class DiagnosticRecorder(context: Context) {
             dropped.set(0L)
             suppressed.set(0L)
         }
+        PaymentNotificationService.resetCallbackCounts()
         store.clear()
         exportFiles().forEach { if (!it.delete()) throw IOException("diagnostic_clear_failed") }
         return true
     }
 
-    fun export(): File {
+    fun export(context: Context): File {
         if (!exports.isDirectory && !exports.mkdirs()) throw IOException("diagnostic_export_failed")
         val now = System.currentTimeMillis()
         val old = exportFiles().sortedByDescending { it.lastModified() }
@@ -212,17 +239,31 @@ internal class DiagnosticRecorder(context: Context) {
         }
         val target = File(exports, "diagnostics-$now-${Diagnostics.newTrace().take(8)}.jsonl")
         try {
-            val summary = listOf("export.dropped" to dropped.get(), "export.suppressed" to suppressed.get())
-                .filter { it.second > 0L }.map { (event, count) ->
-                    DiagnosticRecord(now, session, "kotlin", DiagnosticFields("app", event, "skipped",
-                        count = count.coerceAtMost(1_000_000L).toInt()), appVersion = appVersion, osApi = osApi)
-                }
-            store.export(target, now, summary)
+            val details = exportDetails(context)
+            val summary = DiagnosticRecord(now, session, "kotlin", DiagnosticFields("app", "export.summary", "success",
+                details = details), appVersion = appVersion, osApi = osApi)
+            store.export(target, now, listOf(summary))
         } catch (error: Exception) {
             target.delete()
             throw error
         }
         return target
+    }
+
+    @Suppress("DEPRECATION")
+    private fun exportDetails(context: Context): Map<String, Any> = buildMap {
+        putAll(detailSnapshot())
+        putAll(PaymentNotificationService.callbackCounts())
+        put("dropped", dropped.get().coerceAtMost(1_000_000_000L))
+        put("suppressed", suppressed.get().coerceAtMost(1_000_000_000L))
+        put("build_number", BuildConfig.VERSION_CODE.toLong())
+        put("nsh_version", BuildConfig.NSH_VERSION)
+        val model = android.os.Build.MODEL // model only, never a serial or device ID
+        if (model != null && DiagnosticDetails.validModel(model)) put("device_model", model)
+        for ((pkg, key) in listOf(PaymentScreenExtractor.PACKAGE_WECHAT to "wechat_version", PaymentScreenExtractor.PACKAGE_ALIPAY to "alipay_version")) {
+            runCatching { context.packageManager.getPackageInfo(pkg, 0).versionName }.getOrNull()
+                ?.takeIf(DiagnosticRecord::validVersion)?.let { put(key, it) }
+        }
     }
 
     private fun exportFiles() = exports.listFiles()?.filter { it.isFile && it.name.matches(EXPORT_NAME) }.orEmpty()

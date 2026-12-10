@@ -41,6 +41,7 @@ class PaymentWindowScanTest {
         assertEquals(3, scan.childReads)
         assertEquals(4, scan.released)
         assertEquals(4, result.visited)
+        assertNull(result.limitReason)
     }
 
     @Test
@@ -52,6 +53,7 @@ class PaymentWindowScanTest {
         assertEquals(1, scan.released)
         assertEquals(320, result.visited)
         assertTrue(result.texts.isEmpty())
+        assertEquals("nodes", result.limitReason)
         val emptyNodes = Scan()
         assertFalse(emptyNodes.collect(Node(children = List(1000) { Node() })).complete)
         assertEquals(319, emptyNodes.childReads)
@@ -66,9 +68,16 @@ class PaymentWindowScanTest {
         var nested = Node("最深")
         repeat(65) { nested = Node(children = listOf(nested)) }
         val deep = Scan()
-        assertFalse(deep.collect(nested).complete)
+        val deepResult = deep.collect(nested)
+        assertFalse(deepResult.complete)
+        assertEquals("depth", deepResult.limitReason)
         assertEquals(64, deep.childReads)
         assertEquals(65, deep.released)
+        val textResult = Scan().collect(Node(children = List(161) { Node("文本", "描述") }))
+        assertFalse(textResult.complete)
+        assertEquals("texts", textResult.limitReason)
+        assertEquals(320, textResult.texts.size)
+        assertEquals(161, textResult.visited)
     }
 
     @Test
@@ -77,6 +86,7 @@ class PaymentWindowScanTest {
         val result = scan.collect(Node(children = listOf(Node("支付成功"), Node(sensitive = true), Node("¥20"))))
         assertFalse(result.complete)
         assertTrue(result.sensitive)
+        assertNull(result.limitReason)
         assertEquals(listOf("支付成功"), result.texts)
         assertEquals(2, scan.childReads)
         assertEquals(3, scan.released)
@@ -92,14 +102,13 @@ class RecentPaymentScreenTest {
     fun memoExpiresWithoutSlidingAndOnlyCoversIdenticalSnapshots() {
         val memo = RecentPaymentScreen()
         var parses = 0
-        fun inspect(input: List<String>, now: Long): String? =
-            memo.inspect(window, input, now) { parses++; "captured" }
-        assertEquals("captured", inspect(texts, 1000))
-        assertEquals("duplicate", inspect(texts, 2000))
-        assertEquals("duplicate", inspect(texts, 3999))
+        fun inspect(input: List<String>, now: Long) = memo.inspect(window, input, now) { parses++; "captured" }
+        assertEquals(RecentPaymentScreen.Inspection("captured", false), inspect(texts, 1000))
+        assertEquals(RecentPaymentScreen.Inspection("duplicate", true), inspect(texts, 2000))
+        assertEquals(RecentPaymentScreen.Inspection("duplicate", true), inspect(texts, 3999))
         assertEquals(1, parses)
-        assertEquals("captured", inspect(texts, 4000))
-        assertEquals("captured", inspect(listOf("支付成功", "饭店", "¥21"), 4500))
+        assertEquals(RecentPaymentScreen.Inspection("captured", false), inspect(texts, 4000))
+        assertEquals(RecentPaymentScreen.Inspection("captured", false), inspect(listOf("支付成功", "饭店", "¥21"), 4500))
         assertEquals(3, parses)
     }
 
@@ -108,7 +117,7 @@ class RecentPaymentScreenTest {
         val memo = RecentPaymentScreen()
         var parses = 0
         fun inspect(key: RecentPaymentScreen.Window, input: List<String>): String? =
-            memo.inspect(key, input, 1000) { parses++; "no_status" }
+            memo.inspect(key, input, 1000) { parses++; "no_status" }.reason
         assertEquals("no_status", inspect(window, listOf("ab", "c")))
         assertEquals("no_status", inspect(window, listOf("ab", "c")))
         assertEquals(1, parses)
@@ -123,7 +132,7 @@ class RecentPaymentScreenTest {
     @Test
     fun cancelledParseDoesNotSuppressRetry() {
         val memo = RecentPaymentScreen()
-        assertNull(memo.inspect(window, texts, 1000) { null })
-        assertEquals("captured", memo.inspect(window, texts, 1500) { "captured" })
+        assertEquals(RecentPaymentScreen.Inspection(null, false), memo.inspect(window, texts, 1000) { null })
+        assertEquals(RecentPaymentScreen.Inspection("captured", false), memo.inspect(window, texts, 1500) { "captured" })
     }
 }

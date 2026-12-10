@@ -98,6 +98,29 @@ internal object PaymentScreenExtractor {
         data class Skipped(val reason: String) : Outcome()
     }
 
+    /** Report only evaluated checks. No receipt values or raw nodes escape through this path. */
+    class Decision {
+        private var parser: String? = null
+        var statusMarkerFound: Boolean? = null
+        var amountFound: Boolean? = null
+        var merchantFound: Boolean? = null
+
+        fun select(parser: String) {
+            this.parser = parser
+            statusMarkerFound = null
+            amountFound = null
+            merchantFound = null
+        }
+
+        fun details(): Map<String, Any> = buildMap {
+            parser?.let { put("parser", it) }
+            put("rule_version", 1)
+            statusMarkerFound?.let { put("status_marker_found", it) }
+            amountFound?.let { put("amount_found", it) }
+            merchantFound?.let { put("merchant_found", it) }
+        }
+    }
+
     fun isAllowlistedPackage(packageName: String?): Boolean =
         packageName == PACKAGE_WECHAT || packageName == PACKAGE_ALIPAY
 
@@ -111,12 +134,14 @@ internal object PaymentScreenExtractor {
         packageName: String?,
         rawNodes: List<String>,
         now: ZonedDateTime = ZonedDateTime.now(),
+        decision: Decision? = null,
     ): Outcome {
         val source = when (packageName) {
             PACKAGE_WECHAT -> "wechat"
             PACKAGE_ALIPAY -> "alipay"
             else -> return Outcome.Skipped("not_allowlisted")
         }
+        decision?.select(source)
         val heading = if (source == "wechat") "微信支付" else "支付宝"
         val refKey = if (source == "wechat") "交易单号" else "交易订单号"
 
@@ -135,11 +160,12 @@ internal object PaymentScreenExtractor {
         // If an explicit status field exists, it must indicate completed payment.
         val explicitStatus = firstField(fields, STATUS_KEYS)
         if (explicitStatus != null && explicitStatus !in SUCCESS_STATUSES) {
+            decision?.statusMarkerFound = false
             return Outcome.Skipped("non_success_status")
         }
 
         // Strategy 1: Bill Detail screen (exact timestamp + exact or collapsed reference).
-        val billOutcome = extractBillDetail(source, heading, refKey, nodes, fields, explicitStatus)
+        val billOutcome = extractBillDetail(source, heading, refKey, nodes, fields, explicitStatus, decision)
         if (billOutcome is Outcome.Captured) return billOutcome
 
         // A historical detail must retain its real payment time, never fall back to now.
@@ -148,7 +174,7 @@ internal object PaymentScreenExtractor {
         if (billDetail || TIME_KEYS.any { it in fields }) return billOutcome
 
         // Strategy 2: Immediate Payment Success screen (seamless capture on pay).
-        return extractPaymentSuccess(source, heading, refKey, nodes, fields, now)
+        return extractPaymentSuccess(source, heading, refKey, nodes, fields, now, decision)
     }
 
     private fun extractBillDetail(
@@ -158,10 +184,13 @@ internal object PaymentScreenExtractor {
         nodes: List<String>,
         fields: Map<String, String>,
         explicitStatus: String?,
+        decision: Decision?,
     ): Outcome {
+        decision?.select("$source.bill_detail")
         // Alipay bill detail often displays "交易成功" directly under the amount without a "当前状态" label.
         val resolvedStatus = explicitStatus ?: nodes.firstOrNull { it in SUCCESS_STATUSES }
-            ?: return Outcome.Skipped("no_status")
+        decision?.statusMarkerFound = resolvedStatus != null
+        if (resolvedStatus == null) return Outcome.Skipped("no_status")
 
         val rawTime = firstField(fields, TIME_KEYS)
             ?: nodes.firstOrNull { normalizeTimestamp(it) != null }
@@ -170,7 +199,8 @@ internal object PaymentScreenExtractor {
 
         val amountMinor = parseAmountFromFields(fields)
             ?: findBillHeaderAmount(nodes)
-            ?: return Outcome.Skipped("no_amount")
+        decision?.amountFound = amountMinor != null
+        if (amountMinor == null) return Outcome.Skipped("no_amount")
 
         val payee = sanitizeOptionalField(
             firstField(fields, setOf("交易对方", "商户名称", "收款方"))
@@ -178,6 +208,7 @@ internal object PaymentScreenExtractor {
                 ?: firstField(fields, PAYEE_KEYS)
                 ?: firstField(fields, GOODS_KEYS),
         )
+        decision?.merchantFound = payee != null
         val method = sanitizeOptionalField(firstField(fields, METHOD_KEYS))
         val statusText = if (resolvedStatus == "交易成功") "交易成功" else "支付成功"
 
@@ -213,16 +244,21 @@ internal object PaymentScreenExtractor {
         nodes: List<String>,
         fields: Map<String, String>,
         now: ZonedDateTime,
+        decision: Decision?,
     ): Outcome {
+        decision?.select("$source.payment_result")
         val hasResultAction = nodes.any { it in RESULT_ACTIONS }
         val markerIndex = nodes.indices.firstOrNull { index ->
             val node = nodes[index]
             node in SUCCESS_MARKERS || (hasResultAction && node == "交易成功") ||
                 mergedSuccessAmount(index, node, hasResultAction) != null
-        } ?: return Outcome.Skipped("no_success_marker")
+        }
+        decision?.statusMarkerFound = markerIndex != null
+        if (markerIndex == null) return Outcome.Skipped("no_success_marker")
 
         if (nodes.any { POSITIVE_AMOUNT.matches(it) }) return Outcome.Skipped("rejected_screen")
         val amounts = findSuccessAmounts(nodes, markerIndex, hasResultAction)
+        decision?.amountFound = amounts.any { it.minor != null }
         if (amounts.isEmpty()) return Outcome.Skipped("no_amount")
         if (amounts.any { it.minor == null }) return Outcome.Skipped("invalid_amount")
         val distinct = amounts.mapNotNull { it.minor }.distinct()
@@ -233,6 +269,7 @@ internal object PaymentScreenExtractor {
         val payee = sanitizeOptionalField(
             firstField(fields, PAYEE_KEYS) ?: findSuccessPayee(nodes, markerIndex, amountIndex),
         )
+        decision?.merchantFound = payee != null
         val method = sanitizeOptionalField(firstField(fields, METHOD_KEYS))
 
         val timestamp = now.format(TIME_FMT)

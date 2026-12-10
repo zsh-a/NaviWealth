@@ -55,16 +55,20 @@ class PaymentScanScheduleTest {
         val schedule = PaymentScanSchedule { "trace-${++ids}" }
         val first = schedule.offer("wechat", true, 1000)!!.request
         assertNull(schedule.offer("wechat", false, 1010))
-        assertEquals(first.traceId, schedule.take(1120)!!.traceId)
+        val initialScan = schedule.take(1120)!!
+        assertEquals(first.traceId, initialScan.traceId)
+        assertEquals(1000L, initialScan.queuedAt)
         assertTrue(schedule.retry(first, 1150))
         assertNull(schedule.offer("wechat", false, 1200))
         val retry = schedule.take(1500)!!
         assertEquals(first.traceId, retry.traceId)
+        assertEquals(1150L, retry.queuedAt)
         assertFalse(retry.mayRetry)
         val second = schedule.offer("wechat", false, 1510)!!.request
         val next = schedule.offer("alipay", true, 1520)!!
         assertEquals(second.traceId, next.superseded!!.traceId)
         assertEquals("trace-3", next.request.traceId)
+        assertEquals(1520L, next.request.queuedAt)
         assertEquals(next.request.traceId, schedule.clear()!!.traceId)
     }
 }

@@ -8,7 +8,10 @@ pub(crate) use operation::{Operation, observe};
 use nsh_core::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 pub struct Status {
@@ -35,6 +38,8 @@ pub struct Event {
     pub duration_ms: Option<u64>,
     pub count: Option<u32>,
     pub source: Option<String>,
+    #[serde(default)]
+    pub details: BTreeMap<String, Value>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]

@@ -1,5 +1,5 @@
 //! SQLite-backed import drafts; signals change only after successful writes.
-use super::{db, finance};
+use super::{db, diagnostics, finance};
 use navi_finance::{
     import::{
         Status, Summary, receipts,
@@ -9,7 +9,7 @@ use navi_finance::{
     statement::{self, CanonicalSource, Provider},
 };
 use nsh_core::prelude::*;
-use std::rc::Rc;
+use std::{collections::BTreeSet, rc::Rc};
 /// The available statement reader choices. Automatic and the three explicit
 /// source choices dispatch to the same signed offline package; all other
 /// imports are opt-in file choices in their own parser namespaces.
@@ -294,13 +294,15 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
 /// Explicitly supplied receipt text uses the same signed parser, but may be
 /// staged while an ordinary import is open. No records are written here.
 pub async fn enqueue_receipt(text: &str) -> Result<bool, OpenFailure> {
-    enqueue_receipt_traced(text, None).await
+    let trace = diagnostics::new_trace();
+    enqueue_receipt_traced(text, Some(&trace)).await
 }
 
 pub(crate) async fn enqueue_receipt_traced(
     text: &str,
     trace: Option<&str>,
 ) -> Result<bool, OpenFailure> {
+    let trace = trace.filter(|id| diagnostics::valid_trace(id));
     let parsed = parse_reader(
         Reader::Automatic,
         "payment-receipt.txt".into(),
@@ -328,7 +330,7 @@ pub(crate) async fn enqueue_receipt_traced(
     }
     let (report, _lease) = parsed?;
     let inserted = db::with(|c| -> Result<_, repository::Error> {
-        let added = receipts::enqueue(c, &report)?;
+        let added = receipts::enqueue_traced(c, &report, trace)?;
         Ok((added, receipts::count(c)?))
     })
     .ok_or(OpenFailure::Storage)
@@ -355,22 +357,124 @@ pub(crate) async fn enqueue_receipt_traced(
     Ok(added)
 }
 
-pub async fn open_receipt_batch() -> Result<(), String> {
-    if untracked(has_draft) {
-        return Err("resume current review first".into());
+fn traces_for<'a>(
+    provider: &Provider,
+    rows: impl IntoIterator<Item = &'a statement::Row>,
+) -> Vec<String> {
+    // Diagnostics cannot interrupt the review if metadata is unavailable.
+    db::with(|c| receipts::trace_ids(c, provider, rows))
+        .and_then(Result::ok)
+        .unwrap_or_default()
+}
+
+fn receipt_event<'a>(
+    event: &'static str,
+    outcome: &'static str,
+    reason: Option<&'static str>,
+    traces: impl IntoIterator<Item = &'a str>,
+    known_receipt_review: bool,
+) {
+    let mut traces = traces.into_iter().peekable();
+    if traces.peek().is_none() && known_receipt_review {
+        diagnostics::emit(
+            "payment.ingest",
+            event,
+            outcome,
+            reason,
+            None,
+            None,
+            None,
+            None,
+        );
     }
-    let mut prepared = db::read(|c| store::prepare_receipts(c).map_err(|error| error.to_string()))
-        .await?
-        .ok_or("no pending receipts")?;
-    db::with(|c| store::keep_prepared(c, &mut prepared))
-        .ok_or("database unavailable")?
-        .map_err(|error| error.to_string())?;
+    for trace in traces {
+        diagnostics::emit(
+            "payment.ingest",
+            event,
+            outcome,
+            reason,
+            Some(trace),
+            None,
+            None,
+            None,
+        );
+    }
+}
+
+/// Called by the mounted review page, once per receipt in its visible draft.
+pub(crate) fn review_opened(report: &statement::Report, seen: &mut BTreeSet<String>) {
+    for trace in traces_for(&report.provider, &report.rows) {
+        if seen.insert(trace.clone()) {
+            receipt_event("review.opened", "success", None, [trace.as_str()], false);
+        }
+    }
+}
+
+async fn prepare_receipt_review() -> Result<store::Prepared, String> {
+    let result = db::read(|c| store::prepare_receipts(c).map_err(|error| error.to_string()))
+        .await
+        .and_then(|prepared| prepared.ok_or_else(|| "no pending receipts".into()));
+    if result.is_err() {
+        diagnostics::emit(
+            "payment.ingest",
+            "review.prepared",
+            "failed",
+            Some("review_failed"),
+            None,
+            None,
+            None,
+            None,
+        );
+    }
+    result
+}
+
+fn publish_receipt_review(
+    prepared: store::Prepared,
+    saved: Result<(), String>,
+    previous: Option<&statement::Report>,
+) -> Result<(), String> {
+    let rows: Vec<_> = prepared
+        .report
+        .rows
+        .iter()
+        .filter(|row| {
+            saved.is_err()
+                || !previous.is_some_and(|old| {
+                    old.provider == prepared.report.provider
+                        && old
+                            .rows
+                            .iter()
+                            .any(|before| before.reference == row.reference)
+                })
+        })
+        .collect();
+    let traces = traces_for(&prepared.report.provider, rows.iter().copied());
+    receipt_event(
+        "review.prepared",
+        if saved.is_ok() { "success" } else { "failed" },
+        saved.is_err().then_some("review_failed"),
+        traces.iter().map(String::as_str),
+        !rows.is_empty(),
+    );
+    saved?;
     publish_state(State::from_parts(
         Some(Rc::new(prepared.draft)),
         Some(Rc::new(prepared.report)),
         Rc::new(prepared.rows),
     ));
     Ok(())
+}
+
+pub async fn open_receipt_batch() -> Result<(), String> {
+    if untracked(has_draft) {
+        return Err("resume current review first".into());
+    }
+    let mut prepared = prepare_receipt_review().await?;
+    let saved = db::with(|c| store::keep_prepared(c, &mut prepared))
+        .ok_or_else(|| "database unavailable".to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    publish_receipt_review(prepared, saved, None)
 }
 
 /// Opens a fresh receipt batch, or refreshes an unmodified open receipt batch
@@ -384,28 +488,18 @@ pub async fn refresh_receipt_batch() -> Result<(), String> {
             && existing.pending_purposes.is_empty()
             && existing.rules == existing.baseline_rules;
         if !unmodified {
+            receipt_event("review.prepared", "skipped", Some("review_busy"), [], true);
             return Ok(());
         }
         let current_len = untracked(report).map_or(0, |r| r.rows.len());
-        let mut prepared =
-            db::read(|c| store::prepare_receipts(c).map_err(|error| error.to_string()))
-                .await?
-                .ok_or("no pending receipts")?;
+        let mut prepared = prepare_receipt_review().await?;
         if prepared.report.rows.len() <= current_len && prepared.report == existing.report() {
             return Ok(());
         }
-        db::with(|c| {
-            store::discard(c)?;
-            store::keep_prepared(c, &mut prepared)
-        })
-        .ok_or("database unavailable")?
-        .map_err(|error| error.to_string())?;
-        publish_state(State::from_parts(
-            Some(Rc::new(prepared.draft)),
-            Some(Rc::new(prepared.report)),
-            Rc::new(prepared.rows),
-        ));
-        return Ok(());
+        let saved = db::with(|c| store::replace_prepared_receipts(c, &mut prepared, &existing))
+            .ok_or_else(|| "database unavailable".to_string())
+            .and_then(|result| result.map_err(|error| error.to_string()));
+        return publish_receipt_review(prepared, saved, Some(&existing.report()));
     }
     open_receipt_batch().await
 }
@@ -612,9 +706,33 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
     Ok(())
 }
 pub fn discard() -> Result<(), String> {
-    db::with(store::discard)
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
+    let review = untracked(current).filter(|draft| draft.receipt_batch);
+    let attempted = review
+        .as_ref()
+        .map(|draft| {
+            let report = draft.report();
+            traces_for(&report.provider, &report.rows)
+        })
+        .unwrap_or_default();
+    let result = db::with(store::discard_traced)
+        .ok_or_else(|| "database unavailable".to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    let discarded = result.inspect_err(|_| {
+        receipt_event(
+            "review.discarded",
+            "failed",
+            Some("discard_failed"),
+            attempted.iter().map(String::as_str),
+            review.is_some(),
+        )
+    })?;
+    receipt_event(
+        "review.discarded",
+        "success",
+        None,
+        discarded.iter().map(String::as_str),
+        review.is_some(),
+    );
     publish_state(State::new(None));
     refresh_receipts()
 }
@@ -622,12 +740,53 @@ pub fn discard() -> Result<(), String> {
 pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
     let draft = untracked(current).ok_or("no import draft")?;
     if !std::ptr::eq(draft.as_ref(), expected) && draft.as_ref() != expected {
+        if expected.receipt_batch {
+            diagnostics::emit(
+                "payment.ingest",
+                "ledger.committed",
+                "skipped",
+                Some("review_stale"),
+                None,
+                None,
+                None,
+                None,
+            );
+        }
         return Ok(None);
     }
+    let attempted = if draft.receipt_batch {
+        let report = untracked(report).expect("receipt review has report");
+        let rows = untracked(rows);
+        traces_for(
+            &report.provider,
+            rows.iter()
+                .enumerate()
+                .filter(|(i, row)| draft.is_selected(*i, row))
+                .map(|(_, row)| &row.row),
+        )
+    } else {
+        Vec::new()
+    };
     let result = db::with(|c| store::confirm(c, &draft))
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
+        .ok_or_else(|| "database unavailable".to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    let result = result.inspect_err(|_| {
+        receipt_event(
+            "ledger.committed",
+            "failed",
+            Some("commit_failed"),
+            attempted.iter().map(String::as_str),
+            draft.receipt_batch,
+        );
+    })?;
     if result.is_none() {
+        receipt_event(
+            "ledger.committed",
+            "skipped",
+            Some("review_stale"),
+            attempted.iter().map(String::as_str),
+            draft.receipt_batch,
+        );
         let mut draft = (*draft).clone();
         db::with(|c| -> Result<(), repository::Error> {
             draft.refresh(c)?;
@@ -637,11 +796,27 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
         .map_err(|e| e.to_string())?;
         publish_state(State::new(Some(draft)));
     } else if let Some(receipt) = result.as_ref() {
-        batch(|| {
+        receipt_event(
+            "ledger.committed",
+            "success",
+            None,
+            receipt.trace_ids(),
+            draft.receipt_batch,
+        );
+        let reflected = batch(|| {
             publish_state(State::new(None));
-            finance::reflect_import(receipt.entries(), true);
+            finance::reflect_import(receipt.entries(), true)
         });
-        refresh_receipts()?;
+        let refreshed = refresh_receipts();
+        let success = reflected && refreshed.is_ok();
+        receipt_event(
+            "records.refreshed",
+            if success { "success" } else { "failed" },
+            (!success).then_some("refresh_failed"),
+            receipt.trace_ids(),
+            draft.receipt_batch,
+        );
+        refreshed?;
         #[cfg(feature = "extensions")]
         {
             super::extensions::after_commit(receipt, &draft.journal);
@@ -654,11 +829,28 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
 /// Remove only the unchanged rows from this receipt. No preferences or
 /// account definitions are reverted, even when later records use them.
 pub fn undo(receipt: &Receipt) -> Result<(), String> {
-    db::with(|c| store::undo(c, receipt))
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
+    let undone = db::with(|c| store::undo(c, receipt))
+        .ok_or_else(|| "database unavailable".to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    receipt_event(
+        "ledger.undone",
+        if undone.is_ok() { "success" } else { "failed" },
+        undone.is_err().then_some("undo_failed"),
+        receipt.trace_ids(),
+        false,
+    );
+    undone?;
     #[cfg(feature = "extensions")]
     super::extensions::cancel_undo(receipt);
-    finance::reflect_import(receipt.entries(), false);
-    refresh_receipts()
+    let reflected = finance::reflect_import(receipt.entries(), false);
+    let refreshed = refresh_receipts();
+    let success = reflected && refreshed.is_ok();
+    receipt_event(
+        "records.refreshed",
+        if success { "success" } else { "failed" },
+        (!success).then_some("refresh_failed"),
+        receipt.trace_ids(),
+        false,
+    );
+    refreshed
 }

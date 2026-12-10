@@ -32,7 +32,7 @@ use navi_finance::{
 };
 use nsh_base::{checkbox, collapsible, nav_page};
 use nsh_core::{Haptic, element::NavPage, prelude::*};
-use std::{collections::BTreeSet, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 #[derive(Clone, PartialEq)]
 enum Panel {
@@ -82,6 +82,26 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
     let shown = signal(50usize);
     let shown_issues = signal(50usize);
     let filter = signal(ReviewFilter::All);
+    let opened = RefCell::new((None::<Rc<statement::Report>>, BTreeSet::new()));
+    effect(move || {
+        let report = data::current()
+            .filter(|draft| draft.receipt_batch)
+            .and_then(|_| data::report());
+        let mut opened = opened.borrow_mut();
+        if let Some(report) = report {
+            if opened
+                .0
+                .as_ref()
+                .is_none_or(|old| !Rc::ptr_eq(old, &report))
+            {
+                data::review_opened(&report, &mut opened.1);
+                opened.0 = Some(report);
+            }
+        } else {
+            opened.0 = None;
+            opened.1.clear();
+        }
+    });
     let review_receipts = move || {
         if busy.get_untracked() {
             return;

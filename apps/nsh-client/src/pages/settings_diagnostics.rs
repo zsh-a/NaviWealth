@@ -90,7 +90,12 @@ fn nonempty(key: &str) -> Option<&str> {
 fn supports_detail(module: &str) -> bool {
     matches!(
         module,
-        "" | "payment" | "payment.accessibility" | "assistant" | "ble" | "keyboard"
+        "" | "payment"
+            | "payment.accessibility"
+            | "payment.notification"
+            | "assistant"
+            | "ble"
+            | "keyboard"
     )
 }
 
@@ -121,6 +126,33 @@ fn event_label(event: &str) -> String {
         ("spool.read", "Receipt read", "读取凭证"),
         ("host.delivered", "Host handoff", "主机交接"),
         ("queue.inserted", "Review queue", "待确认队列"),
+        ("review.prepared", "Draft prepared", "草稿已生成"),
+        ("review.opened", "Review opened", "打开待确认"),
+        ("review.discarded", "Receipt discarded", "凭证已弃置"),
+        ("ledger.committed", "Ledger commit", "账本提交"),
+        (
+            "records.refreshed",
+            "Record state refreshed",
+            "记录状态已刷新",
+        ),
+        ("ledger.undone", "Ledger undo", "记账撤销"),
+        (
+            "app.process_initialized",
+            "Process initialized",
+            "进程初始化",
+        ),
+        ("app.activity_created", "Activity created", "界面创建"),
+        ("app.activity_destroyed", "Activity destroyed", "界面销毁"),
+        (
+            "app.engine_load_requested",
+            "Engine load requested",
+            "请求加载引擎",
+        ),
+        (
+            "diagnostics.changed",
+            "Diagnostic mode changed",
+            "诊断模式变更",
+        ),
         ("notification.filtered", "Notice filtering", "通知过滤"),
         ("reminder.posted", "Local reminder", "本地提醒"),
         ("operation.started", "Operation started", "操作开始"),
@@ -168,6 +200,17 @@ fn reason_label(reason: &str) -> String {
     label(
         &[
             ("tree_limit", "Window too complex", "窗口内容过多"),
+            (
+                "review_stale",
+                "Review changed; confirm again",
+                "草稿已变化，需重新确认",
+            ),
+            ("review_failed", "Review preparation failed", "草稿准备失败"),
+            ("review_busy", "Another review is active", "已有待确认草稿"),
+            ("commit_failed", "Ledger commit failed", "账本提交失败"),
+            ("discard_failed", "Discard failed", "弃置失败"),
+            ("refresh_failed", "Record refresh failed", "记录刷新失败"),
+            ("undo_failed", "Undo failed", "撤销失败"),
             ("ble.scan_timeout", "Scan window elapsed", "扫描时间到"),
             ("ble.bluetooth_off", "Bluetooth disabled", "蓝牙已关闭"),
             (
@@ -404,7 +447,7 @@ fn payment_services() -> impl IntoElement {
         )
 }
 
-fn event_content(event: &Event) -> impl IntoElement {
+fn event_content(event: &Event, show_details: bool) -> impl IntoElement {
     let title = event_label(&event.event);
     let module = label(MODULES, &event.module);
     let outcome = outcome_label(&event.outcome);
@@ -458,18 +501,33 @@ fn event_content(event: &Event) -> impl IntoElement {
                 .typo(Type::Caption)
                 .text_color(color::MUTED),
         )
+        .children((show_details && !event.details.is_empty()).then(|| {
+            let details = event
+                .details
+                .iter()
+                .map(|(key, value)| {
+                    let value = value
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| value.to_string());
+                    format!("{key}: {value}")
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            text(details).typo(Type::Caption).text_color(color::MUTED)
+        }))
 }
 
 fn event_row(event: Event, linked: bool) -> AnyElement {
     if linked && let Some(trace) = event.trace_id.clone() {
         return compact::row(move || nav::push(Route::DiagnosticTrace(trace.clone())))
-            .child(event_content(&event))
+            .child(event_content(&event, false))
             .child(icon(Icon::ChevronRight, 15.0, color::FAINT))
             .into_element();
     }
     view()
         .p(px(space::CARD))
-        .child(event_content(&event))
+        .child(event_content(&event, !linked))
         .into_element()
 }
 

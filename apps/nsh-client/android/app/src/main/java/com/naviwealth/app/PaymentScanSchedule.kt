@@ -12,7 +12,8 @@ internal class PaymentScanSchedule(private val newTrace: () -> String = {
         private const val RETRY_DELAY_MS = 350L
     }
 
-    data class Request(val packageName: String, val generation: Long, val mayRetry: Boolean, val traceId: String)
+    data class Request(val packageName: String, val generation: Long, val mayRetry: Boolean, val traceId: String,
+        val queuedAt: Long)
     data class Offered(val request: Request, val superseded: Request?)
 
     private var pending: Request? = null
@@ -29,7 +30,7 @@ internal class PaymentScanSchedule(private val newTrace: () -> String = {
         val previous = pending
         val coalesced = previous?.takeIf { it.generation == generation }
         val request = Request(packageName, generation, newWindow || coalesced?.mayRetry == true,
-            coalesced?.traceId ?: newTrace())
+            coalesced?.traceId ?: newTrace(), coalesced?.queuedAt ?: now)
         pending = request
         // Subsequent content events replace the request, not its deadline.
         if (dueAt == null) dueAt = maxOf(now + FIRST_DELAY_MS, nextAllowedAt)
@@ -47,7 +48,7 @@ internal class PaymentScanSchedule(private val newTrace: () -> String = {
 
     fun retry(request: Request, now: Long): Boolean {
         if (!request.mayRetry || request.generation != generation || pending != null) return false
-        pending = request.copy(mayRetry = false)
+        pending = request.copy(mayRetry = false, queuedAt = now)
         dueAt = maxOf(now + RETRY_DELAY_MS, nextAllowedAt)
         return true
     }

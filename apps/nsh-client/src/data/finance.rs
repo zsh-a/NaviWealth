@@ -229,14 +229,14 @@ pub(super) struct CaptureChanges {
 }
 
 impl CaptureChanges {
-    pub fn reflect(self, adding: bool) {
+    pub fn reflect(self, adding: bool) -> bool {
         if self.entries.is_empty()
             && self.checks.is_empty()
             && self.accounts.is_empty()
             && !self.trades
             && !self.quotes
         {
-            return;
+            return true;
         }
         let read = db::with(|c| -> Result<_, String> {
             let replayed = self
@@ -258,7 +258,7 @@ impl CaptureChanges {
         });
         let Some(Ok((replayed, book, purposes))) = read else {
             log::error!("finance: committed batch slices could not refresh");
-            return;
+            return false;
         };
         batch(|| {
             update(|ledger| {
@@ -306,14 +306,15 @@ impl CaptureChanges {
                 super::market::provenance_changed();
             }
         });
+        true
     }
 }
 /// Imports can create account definitions, while Undo retains those definitions.
-pub(super) fn reflect_import(entries: &[Transaction], adding: bool) {
+pub(super) fn reflect_import(entries: &[Transaction], adding: bool) -> bool {
     let accounts = if adding {
         let Some(Ok(accounts)) = db::with(repository::accounts) else {
             log::error!("finance: committed import accounts could not refresh");
-            return;
+            return false;
         };
         let previous = untracked(accounts_snapshot);
         accounts
@@ -328,7 +329,7 @@ pub(super) fn reflect_import(entries: &[Transaction], adding: bool) {
         accounts,
         ..Default::default()
     }
-    .reflect(adding);
+    .reflect(adding)
 }
 
 /// The production proposal path commits trades as part of a reviewed batch.

@@ -607,6 +607,14 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
     // Tapping a local capture notification opens the pending receipt review.
     app.send_host_event("accessibility.openReceipts", json!({}))?;
     app.wait_for("text:/^Pending receipts · /")?;
+    let report = navi_finance::import::store::active(&db)
+        .unwrap()
+        .unwrap()
+        .report();
+    assert_eq!(
+        navi_finance::import::receipts::trace_ids(&db, &report.provider, &report.rows).unwrap(),
+        ["1234567890abcdef1234567890abcdef"]
+    );
     Ok(())
 }
 

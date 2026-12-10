@@ -5,11 +5,11 @@ import com.longbridge.nsh.NshHostReply
 import com.longbridge.nsh.NshView
 
 /** Explicit host API. Incoming Rust data is validated by the same closed vocabulary. */
-internal class DiagnosticsBridge(context: Context, nsh: NshView) {
+internal class DiagnosticsBridge(context: Context, nsh: NshView, private val engineId: String) {
     init {
         val recorder = runCatching { Diagnostics.forContext(context) }.getOrNull()
         if (recorder != null) {
-            register(nsh, recorder)
+            register(nsh, recorder, context.applicationContext)
         } else {
             // A storage or initialization failure in diagnostics must not stop NSH startup.
             nsh.handle("diagnostics.status") { _, reply ->
@@ -21,11 +21,12 @@ internal class DiagnosticsBridge(context: Context, nsh: NshView) {
         }
     }
 
-    private fun register(nsh: NshView, recorder: DiagnosticRecorder) {
+    private fun register(nsh: NshView, recorder: DiagnosticRecorder, context: Context) {
         nsh.handle("diagnostics.status") { _, reply -> reply.resolve(recorder.status()) }
         nsh.handle("diagnostics.record") { args, reply ->
             val fields = (args as? Map<*, *>)?.let(DiagnosticFields::fromMap)
-            if (fields == null || !recorder.record(fields, "rust")) reply.reject("invalid_diagnostic_event")
+            // Export metadata is supplied only by the native recorder, not the runtime.
+            if (fields == null || fields.event == "export.summary" || !recorder.record(fields, "rust", engineId)) reply.reject("invalid_diagnostic_event")
             else reply.resolve(true)
         }
         nsh.handle("diagnostics.setDetailed") { args, reply ->
@@ -56,7 +57,7 @@ internal class DiagnosticsBridge(context: Context, nsh: NshView) {
             }
         }
         nsh.handle("diagnostics.clear") { _, reply -> execute(recorder, reply, recorder::clear) }
-        nsh.handle("diagnostics.export") { _, reply -> execute(recorder, reply) { mapOf("path" to recorder.export().absolutePath) } }
+        nsh.handle("diagnostics.export") { _, reply -> execute(recorder, reply) { mapOf("path" to recorder.export(context).absolutePath) } }
     }
 
     private fun execute(recorder: DiagnosticRecorder, reply: NshHostReply, block: () -> Any) {

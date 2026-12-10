@@ -340,8 +340,29 @@ pub(super) fn open_receipts(connection: &Connection) -> Result<Option<Prepared>,
 }
 
 pub fn keep_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<(), Error> {
+    keep_prepared_with_expected(connection, prepared, None)
+}
+
+/// Replace only the unmodified review snapshot. Unlike discarding a review,
+/// refreshing it never deletes payment evidence from the queue.
+pub fn replace_prepared_receipts(
+    connection: &Connection,
+    prepared: &mut Prepared,
+    expected: &Draft,
+) -> Result<(), Error> {
+    if !expected.receipt_batch || !prepared.draft.receipt_batch {
+        return Err(Error::Invalid("expected receipt review"));
+    }
+    keep_prepared_with_expected(connection, prepared, Some(expected))
+}
+
+fn keep_prepared_with_expected(
+    connection: &Connection,
+    prepared: &mut Prepared,
+    expected: Option<&Draft>,
+) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
-    if active(&tx)?.is_some() {
+    if active(&tx)?.as_ref() != expected {
         return Err(Error::Invalid("resume or discard the current import first"));
     }
     if prepared.draft.receipt_batch {
@@ -355,7 +376,7 @@ pub fn keep_prepared(connection: &Connection, prepared: &mut Prepared) -> Result
         prepared.rows = prepared.draft.review_report(&prepared.report);
     }
     tx.execute(
-        "INSERT INTO finance_import_drafts VALUES(1,?1)",
+        "INSERT INTO finance_import_drafts VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET body=excluded.body",
         [serde_json::to_string(&prepared.draft)?],
     )?;
     tx.commit()?;
@@ -510,20 +531,29 @@ pub(crate) fn archive_account(
     Ok(None)
 }
 pub fn discard(connection: &Connection) -> Result<(), Error> {
+    discard_traced(connection).map(|_| ())
+}
+
+pub fn discard_traced(connection: &Connection) -> Result<Vec<String>, Error> {
     let tx = connection.unchecked_transaction()?;
+    let mut traces = Vec::new();
     if let Some(draft) = active(&tx)?
         && draft.receipt_batch
     {
         let report = draft.report();
         for row in &report.rows {
-            if let Some(reference) = &row.reference {
-                super::receipts::remove(&tx, report.provider.key(), reference)?;
+            if let Some(reference) = &row.reference
+                && let Some(evidence) =
+                    super::receipts::remove(&tx, report.provider.key(), reference)?
+                && let Some(trace) = evidence.trace_id
+            {
+                traces.push(trace);
             }
         }
     }
     tx.execute("DELETE FROM finance_import_drafts", [])?;
     tx.commit()?;
-    Ok(())
+    Ok(traces)
 }
 pub fn validate(connection: &Connection) -> Result<(), Error> {
     // Older standalone repository users do not include the optional draft migration.
@@ -549,7 +579,7 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
 pub struct Receipt {
     pub name: String,
     entries: Vec<Transaction>,
-    consumed_receipts: Vec<statement::Report>,
+    consumed_receipts: Vec<super::receipts::Evidence>,
 }
 
 impl Receipt {
@@ -558,6 +588,12 @@ impl Receipt {
     }
     pub fn summary(&self) -> super::Summary {
         super::Summary::from_entries(&self.entries)
+    }
+    /// Exactly the pending receipt identities consumed by the committed batch.
+    pub fn trace_ids(&self) -> impl Iterator<Item = &str> {
+        self.consumed_receipts
+            .iter()
+            .filter_map(|evidence| evidence.trace_id.as_deref())
     }
 }
 
@@ -584,7 +620,7 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
         tx.execute("DELETE FROM finance_transactions WHERE id=?1", [&entry.id])?;
     }
     for evidence in &receipt.consumed_receipts {
-        super::receipts::enqueue(&tx, evidence)?;
+        super::receipts::enqueue_traced(&tx, &evidence.report, evidence.trace_id.as_deref())?;
     }
     tx.commit()?;
     Ok(())

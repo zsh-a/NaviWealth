@@ -140,6 +140,29 @@ class PaymentScreenExtractorTest {
     }
 
     @Test
+    fun diagnosticDetailsDescribeOnlyTheSelectedRuleAndEvaluatedChecks() {
+        fun details(nodes: List<String>): Map<String, Any> {
+            val decision = PaymentScreenExtractor.Decision()
+            val outcome = PaymentScreenExtractor.extractOutcome(PaymentScreenExtractor.PACKAGE_ALIPAY, nodes, fixedNow, decision)
+            assertEquals(PaymentScreenExtractor.extractOutcome(PaymentScreenExtractor.PACKAGE_ALIPAY, nodes, fixedNow), outcome)
+            return decision.details()
+        }
+
+        val resultRule = mapOf("parser" to "alipay.payment_result", "rule_version" to 1)
+        assertEquals(resultRule + ("status_marker_found" to false), details(listOf("支付宝", "示例商家", "¥12.34")))
+        assertEquals(resultRule + mapOf("status_marker_found" to true, "amount_found" to false),
+            details(listOf("支付成功", "示例商家", "完成")))
+        assertEquals(resultRule + mapOf("status_marker_found" to true, "amount_found" to true, "merchant_found" to true),
+            details(listOf("支付成功", "示例商家", "¥12.34", "完成")))
+        assertEquals(resultRule + mapOf("status_marker_found" to true, "amount_found" to true, "merchant_found" to false),
+            details(listOf("支付成功", "¥12.34", "完成")))
+        assertEquals(mapOf("parser" to "alipay.bill_detail", "rule_version" to 1, "status_marker_found" to true),
+            details(listOf("账单详情", "支付成功", "¥12.34", "完成")))
+        assertEquals(mapOf("parser" to "alipay", "rule_version" to 1),
+            details(listOf("支付成功", "¥12.34", "请输入支付密码")))
+    }
+
+    @Test
     fun rejectsNonAllowlistedPackagesRefundsIncomeAndOrdinaryScreens() {
         val validNodes = listOf("支付成功", "星巴克", "¥38.50", "完成")
         assertNull(PaymentScreenExtractor.extract("com.example.other", validNodes, fixedNow))

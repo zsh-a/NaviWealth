@@ -27,6 +27,7 @@ fn diagnostics_page_reads_activity_and_opens_trace() -> Result<(), String> {
             "module":"payment.accessibility", "event":name,
             "outcome":outcome, "reason":reason, "trace_id":TRACE,
             "count":18, "source":"wechat",
+            "details": {"nodes_visited":320,"limit_reason":"nodes"},
         })
     };
     let config = mixed_config();
@@ -60,6 +61,7 @@ fn diagnostics_page_reads_activity_and_opens_trace() -> Result<(), String> {
     app.press_ready("text:Scan result")?;
     app.wait_for("Activity trace")?;
     app.wait_for(TRACE)?;
+    app.wait_for("text:/nodes_visited: 320/")?;
     assert!(
         requested
             .lock()
