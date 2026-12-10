@@ -286,4 +286,26 @@ mod tests {
         app.wait_for("2026-12-12")?;
         Ok(())
     }
+
+    #[test]
+    fn manual_wall_clock_change_reconciles_on_foreground_fallback() -> Result<(), String> {
+        use nsh_core::time::Clock;
+        use nsh_engine::{EngineConfig, Root};
+        use nsh_testing::Headless;
+
+        let at: Timestamp = "2026-12-10T12:00:00Z".parse().unwrap();
+        let start = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(at.as_second() as u64);
+        let mut config = EngineConfig::new(Root::of::<DateProbe>());
+        config.clock = Clock::manual(start);
+        let mut app = Headless::start(config).unwrap();
+        app.set_environment("UTC", |e| {
+            e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("UTC").unwrap();
+        })?;
+        app.wait_for("2026-12-10")?;
+        // A clock adjustment, unlike elapsed time, does not advance timers.
+        app.set_system_time(start + Duration::from_secs(24 * 3600))?;
+        app.fast_forward(CLOCK_RECHECK)?;
+        app.wait_for("2026-12-11")?;
+        Ok(())
+    }
 }

@@ -89,9 +89,10 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     app.wait_for("text:腾讯行情 · 2026-11-17")?;
     assert!(!app.shows("text:/较早报价/"));
 
-    // Beijing is still on November 18 when the market date advances.
-    app.set_system_time(system_time("2026-11-18T05:01:00Z"))?;
-    app.fast_forward(Duration::from_secs(30))?;
+    // Beijing is still on November 18 when the New York market date advances.
+    // Advance elapsed time across midnight, rather than changing only the wall
+    // clock: the foreground date scheduler waits on monotonic deadlines.
+    app.fast_forward(Duration::from_secs(3 * 3600 + 60))?;
     app.wait_for("text:/腾讯行情 .*较早报价/")?;
     Ok(())
 }
