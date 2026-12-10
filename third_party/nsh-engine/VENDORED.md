@@ -1,10 +1,11 @@
-# NSH engine 0.8.1
+# NSH engine 0.9.0
 
-Source: the published `nsh-engine` 0.8.1 crate, upstream
+Source: the published [`nsh-engine` 0.9.0 crate](https://crates.io/crates/nsh-engine/0.9.0), upstream
 [`longbridge/nsh`](https://github.com/longbridge/nsh), commit
-`98b97b1cca7ee1a316e22747458d11c112b44c47`. Apache-2.0, see
+`82eb033376f57ece6285371e779718a2fc0be2a5` (the crate's `.cargo_vcs_info.json`). Apache-2.0, see
 [license](LICENSE-APACHE). The production source is retained. The upstream
-split-module integration tests are retained as `tests/module_source.rs`;
+split-module integration tests are retained as `tests/module_source.rs` and
+exercise registered sources, independent engines, claimed errors and normal platform fallback;
 the core's shared geometry scanner is copied from the matching release so
 the source is standalone.
 

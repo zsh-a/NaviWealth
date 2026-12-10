@@ -138,7 +138,7 @@ fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter) {
 }
 
 pub(super) fn list(timeline: Memo<Vec<Row>>) -> impl IntoElement {
-    virtual_list(
+    nsh_core::element::list(
         move || timeline.with(Vec::len),
         move |at| {
             let cell = computed(move || timeline.with(|rows| rows.get(at.index()).cloned()));

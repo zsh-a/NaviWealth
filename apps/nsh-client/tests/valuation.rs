@@ -352,7 +352,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     );
     app.press_ready("label:Assets")?;
     app.wait_for("text:Index")?;
-    app.press_ready("text:Index")?;
+    tab::press(&mut app, "pane-assets", "text:Index")?;
     app.wait_for("text:¥6")?;
     action(&mut app, "holding-price-history")?;
     app.wait_for(&format!("510300.SH · {day}"))?;

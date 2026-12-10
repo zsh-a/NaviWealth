@@ -662,7 +662,7 @@ pub fn trace_page(trace: String) -> NavPage {
                         Btn::secondary()
                             .label(|| copy("Copy ID", "复制标识").into())
                             .on_press(move || {
-                                drop(set_clipboard(copy_id.clone()));
+                                drop(set_clipboard_text(copy_id.clone()));
                             }),
                     ),
             )

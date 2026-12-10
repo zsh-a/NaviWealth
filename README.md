@@ -13,7 +13,7 @@
 
 ---
 
-NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、拍照记餐与身体数据。客户端基于 [NSH](https://github.com/longbridge/nsh) 0.8.1，采用 [Extension-first 架构](docs/architecture/extension-platform.md)：用户界面、账单解析、外部健康集成与蓝牙体脂秤协议统一为签名 TypeScript/TSX 原生模块；Rust 宿主负责领域真相（`navi-finance`、`navi-health`）、能力边界、统一确认与原生恢复。应用内置 **6 个核心扩展**（四个主页面及净资产估算/快照历史、估值维护、基础账单导入），其余 **5 个可选扩展**（Garmin Health、AFU-WL 蓝牙秤、自定义事件、订阅追踪、建行账单导入）通过签名扩展商店按需安装。没有账号、没有后端、没有同步——只有设备上的 SQLite 和口令加密的本地备份。
+NaviWealth 是一个本地优先的个人应用：复式记账、证券持仓、拍照记餐与身体数据。客户端基于 [NSH](https://github.com/longbridge/nsh) 0.9.0，采用 [Extension-first 架构](docs/architecture/extension-platform.md)：用户界面、账单解析、外部健康集成与蓝牙体脂秤协议统一为签名 TypeScript/TSX 原生模块；Rust 宿主负责领域真相（`navi-finance`、`navi-health`）、能力边界、统一确认与原生恢复。应用内置 **6 个核心扩展**（四个主页面及净资产估算/快照历史、估值维护、基础账单导入），其余 **5 个可选扩展**（Garmin Health、AFU-WL 蓝牙秤、自定义事件、订阅追踪、建行账单导入）通过签名扩展商店按需安装。没有账号、没有后端、没有同步——只有设备上的 SQLite 和口令加密的本地备份。
 
 <p align="center">
   <img src="docs/assets/readme/today.png" width="24%" alt="Today 今天">
@@ -49,7 +49,7 @@ crates/navi-assistant/      固定版本 pi-rust 模型解析、原生 Agent 循
 crates/navi-extensions/     扩展清单、签名 .nshpkg 校验与类型化业务能力契约
 crates/navi-ocr/            RustO! 本地收据识别与候选文本校验
 extensions/                 11 个第一方 TypeScript/TSX 扩展源码（6 核心 + 5 商店）与共享 naviwealth-sdk
-third_party/nsh-engine/     固定版本 NSH 0.8.1 引擎（含原生模块源码解析补丁）
+third_party/nsh-engine/     固定版本 NSH 0.9.0 引擎（含原生模块源码解析补丁）
 third_party/market-data-rs/ 行情 SDK（腾讯源）
 tool/asset_catalog/         证券目录源 CSV 与构建、校验、发布管线
 ```
@@ -72,7 +72,7 @@ cargo test --manifest-path crates/navi-ocr/Cargo.toml --locked
 cargo test --manifest-path apps/nsh-client/Cargo.toml --locked
 ```
 
-扩展工具链（需要安装固定版本的 NSH 0.8.1 CLI）：
+扩展工具链（需要安装固定版本的 NSH 0.9.0 CLI）：
 
 ```bash
 npm ci --prefix extensions --ignore-scripts --no-audit

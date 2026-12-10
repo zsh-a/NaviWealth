@@ -1,7 +1,7 @@
 # NaviWealth Documentation
 
 NaviWealth is a local-first personal finance and health app for one Android
-phone, built on NSH 0.8.1 with a Rust native shell/capability host and signed
+phone, built on NSH 0.9.0 with a Rust native shell/capability host and signed
 TypeScript/TSX feature extensions. Business truth lives in `navi-finance` and
 `navi-health`; `navi-assistant` embeds pinned pi-rust for the unified Personal
 Agent. There is no backend, no sync and no account system—only device-local
@@ -36,14 +36,14 @@ This documentation follows a strict single-source-of-truth (SSOT) layout:
 ## Code Roots
 
 ```text
-apps/nsh-client/            NSH 0.8.1 native shell, adapters, Android BLE/share host, tests
+apps/nsh-client/            NSH 0.9.0 native shell, adapters, Android BLE/share host, tests
 crates/navi-finance/        double-entry ledger, holdings, attribution, securities catalog truth
 crates/navi-health/         meals, favorites, nutrition, review, body-composition & wearable models
 crates/navi-storage/        neutral SQLite migrations, snapshots and atomic table replacement
 crates/navi-assistant/      pinned pi-rust Agent loop, provider adaptation and single-turn calls
 crates/navi-extensions/     manifests, signed .nshpkg verification and typed capability contracts
 extensions/                 11 first-party TypeScript/TSX packages (6 core + 5 Store) & naviwealth-sdk
-third_party/nsh-engine/     pinned NSH 0.8.1 engine with native module source resolver
+third_party/nsh-engine/     pinned NSH 0.9.0 engine with native module source resolver
 third_party/market-data-rs/ market-data SDK (Tencent quotes)
 tool/asset_catalog/         catalog CSV sources, build, validation and publish pipeline
 ```

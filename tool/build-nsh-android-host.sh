@@ -6,7 +6,7 @@ repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app_dir="$repo_dir/apps/nsh-client"
 host_dir="$app_dir/android"
 nsh_bin="${NSH_BIN:-$(command -v nsh)}"
-nsh_version=0.8.1
+nsh_version=0.9.0
 if [[ "$("$nsh_bin" --version)" != "nsh $nsh_version "* ]]; then
   echo "NSH $nsh_version is required; set NSH_BIN to the pinned CLI." >&2
   exit 1
@@ -21,7 +21,9 @@ nsh_root="$(dirname "$(dirname "$(readlink -f "$nsh_bin")")")"
 # Pair the CLI with its own mobile runtime, rather than a stale global install.
 # A fresh CLI install only includes the desktop runtime. Install Android before
 # setting NSH_RUNTIME: an explicit override disables the CLI's automatic fetch.
-if [[ "$mode" != runtime && -z "${NSH_MIXED_APK:-}" && ! -d "$nsh_root/runtime/android/release" ]]; then
+if [[ "$mode" != runtime && -z "${NSH_MIXED_APK:-}" ]]; then
+  # The component command also checks the distribution's release marker, so
+  # an incomplete or older mobile runtime cannot survive a CLI upgrade.
   env -u NSH_RUNTIME "$nsh_bin" component add android
 fi
 export NSH_RUNTIME="$nsh_root/runtime"
@@ -43,7 +45,7 @@ if [[ -z "$nsh_aar" || ! -f "$nsh_aar" ]]; then
     curl -fsSL --retry 3 "https://github.com/longbridge/nsh/releases/download/v$nsh_version/nsh-embed-android.zip" -o "$archive.download"
     mv "$archive.download" "$archive"
   fi
-  printf 'f507c3695f00cbfbdecf0341a8e6212648d0097722378b37841d59dfcf40e93e  %s\n' "$archive" | sha256sum -c -
+  printf 'aee36e3f63a01d04aee601e3437a744e6c2cc01aa27a85eaaf7c224f50f1e818  %s\n' "$archive" | sha256sum -c -
   python3 - "$archive" "$nsh_aar" <<'PYTHON'
 import pathlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as archive:
@@ -55,7 +57,7 @@ import pathlib, hashlib, sys, zipfile
 out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(sys.argv[1]) as aar:
     classes = aar.read("classes.jar")
-    if hashlib.sha256(classes).hexdigest() != "c89d3dd3fa83f816452fda7aa1702f44a1c11693f3f0b2d351f231bc914c6cff":
+    if hashlib.sha256(classes).hexdigest() != "3d543ef6469b682f6e2edb4c24aae715cc14b3c43fd3cac3ab36772c79371e56":
         raise SystemExit(f"The NSH Java runtime must match the pinned {sys.argv[4]} release")
     (out / "classes.jar").write_bytes(classes)
     (out / "proguard.txt").write_bytes(aar.read("proguard.txt"))

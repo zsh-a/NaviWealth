@@ -13,6 +13,7 @@ test("diagnostics unavailable state on native phone-sized layout", async () => {
     network: {},
     host: { params: { testMode: true } },
   });
+  await app.waitFor("label:设置");
   await app.press("label:设置");
   await app.waitFor("label:/^诊断与日志/");
   if (app.layout("label:/^诊断与日志/")?.clipped) await app.scroll("text:数据与隐私", 360);

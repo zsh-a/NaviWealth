@@ -82,6 +82,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:本期笔记");
   await app.waitFor("id:extension-action-edit-note");
   await app.back();
+  await app.scroll("id:pane-review", 360);
   await app.press("id:extension-action-open-reading");
   await app.waitFor("id:native-review-reading");
   await app.waitFor("id:extension-control-reading-question");

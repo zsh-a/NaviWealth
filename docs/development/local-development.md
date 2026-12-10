@@ -32,7 +32,11 @@ Dependency updates should be explicit `cargo update` commits reviewed with their
 
 ## TypeScript Extensions & Mixed App Tooling
 
-Extension development uses Node.js 24 and the pinned **NSH 0.8.1** CLI:
+Extension development uses Node.js 24 and the pinned **NSH 0.9.0** CLI.
+Check `nsh --version` before compiling. NSH 0.9 separates CLI upgrades
+(`nsh upgrade`) from app module updates (`nsh update`); use the tagged
+installer in the [0.9.0 release](https://github.com/longbridge/nsh/releases/tag/v0.9.0)
+when installing the exact project pin.
 
 ```bash
 npm ci --prefix extensions --ignore-scripts --no-audit
@@ -54,7 +58,7 @@ See [Extension Development](../../extensions/README.md) and [`apps/nsh-client/RE
 ## Linux & Android System Prerequisites
 
 - **Linux desktop host (GTK/headless tests):** Clang/libclang, GTK 4 and GStreamer development packages (Ubuntu: `clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev`).
-- **Android packaging:** JDK 17, Android SDK, NDK and NSH 0.8.1 CLI matching the pinned versions in `.github/workflows/nsh-client.yml`.
+- **Android packaging:** JDK 17, Android SDK, NDK and NSH 0.9.0 CLI matching the pinned versions in `.github/workflows/nsh-client.yml`.
 
 ### NSH Android Debugging from WSL2 (Emulator on Windows)
 

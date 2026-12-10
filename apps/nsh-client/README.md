@@ -1,6 +1,6 @@
 # NaviWealth Native Client (`apps/nsh-client`)
 
-Engineering guide for NaviWealth's native shell on [NSH](https://github.com/longbridge/nsh) **0.8.1**.
+Engineering guide for NaviWealth's native shell on [NSH](https://github.com/longbridge/nsh) **0.9.0**.
 
 - **Product behavior:** [`docs/product/product-scope.md`](../../docs/product/product-scope.md)
 - **Extension platform & host contracts:** [`docs/architecture/extension-platform.md`](../../docs/architecture/extension-platform.md)
@@ -84,9 +84,9 @@ NW_PREVIEW_ROUTE=assets nsh run App.tsx --target linux
 
 Desktop GTK previews and emulator runs are development checks—they do not replace physical Android device acceptance.
 
-## Official NSH 0.8.1 Reuse & Host Exceptions
+## Official NSH 0.9.0 Reuse & Host Exceptions
 
-Built against [NSH 0.8.1](https://github.com/longbridge/nsh/tree/v0.8.1). Controls, sheets, selectors, calendars, plots and toasts wrap `nsh-base` while keeping NaviWealth's Glass & Iris styles and transactional guarantees:
+Built against [NSH 0.9.0](https://github.com/longbridge/nsh/tree/v0.9.0). Controls, sheets, selectors, calendars, plots and toasts wrap `nsh-base` while keeping NaviWealth's Glass & Iris styles and transactional guarantees:
 
 | Area | Official NSH API | App-Specific Contract Retained |
 |---|---|---|
@@ -99,8 +99,8 @@ Built against [NSH 0.8.1](https://github.com/longbridge/nsh/tree/v0.8.1). Contro
 | Incoming Android shares (`src/data/incoming.rs`) | `on_host_event` | Batched text + up to 4 images (`IncomingShare.kt`) staged into unsent draft or statement review |
 | App update checks (`App.tsx`, `src/data/updates.rs`) | `nsh/updater.checkForUpdate()` | Daily/manual checks, cached result, exact repository/tag validation before opening link |
 
-**Deliberate native adapters (outside NSH 0.8.1 defaults):**
-- **Generic BLE transport:** App-owned Kotlin host (`android/`) since NSH 0.8.1 has no BLE API.
+**Deliberate native adapters (outside NSH 0.9.0 defaults):**
+- **Generic BLE transport:** App-owned Kotlin host (`android/`) since NSH 0.9.0 has no BLE API.
 - **Model SSE streaming:** Pinned pi-rust HTTP transport (`navi-assistant`), because NSH's Rust `fetch` aggregates full responses.
 - **WebDAV (`PROPFIND`/`MKCOL`):** Blocking Rust `ureq` worker with WebPKI roots and no credential-carrying redirects.
 - **Exact money fields:** Decimal strings (official `NumberInput` is floating-point).

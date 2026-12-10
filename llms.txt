@@ -1,7 +1,7 @@
 # NaviWealth
 
 > Local-first personal finance and health app for one Android phone. The
-> client is NSH 0.8.1 (Rust native shell & capability host, signed TypeScript/TSX
+> client is NSH 0.9.0 (Rust native shell & capability host, signed TypeScript/TSX
 > feature extensions, Kotlin Android BLE & incoming-share host); business truth
 > lives in `navi-finance` and `navi-health`. Local-only: no backend, no sync, no
 > account system; passphrase-encrypted `NWBK` backups. AI requests go directly to
@@ -23,7 +23,7 @@
 - [Personal Agent Architecture](docs/architecture/personal-agent.md): pi-rust runtime, persistent threads, context compaction, tasks/artifacts, image evidence, tools and Review readings.
 - [Local Data and Resource Runtime](docs/architecture/data-runtime.md): SQLite worker reads, committed state, shared query queue, normalized conversations and media lifecycle.
 - [Extension Development](extensions/README.md): TypeScript/TSX authoring, `naviwealth-sdk`, local preview and packaging guide.
-- [NSH Native Client](apps/nsh-client/README.md): Client layout, commands, desktop previews, NSH 0.8.1 reuse and encrypted backups.
+- [NSH Native Client](apps/nsh-client/README.md): Client layout, commands, desktop previews, NSH 0.9.0 reuse and encrypted backups.
 - [Local Development](docs/development/local-development.md): Rust toolchains, crate checks and WSL2 Android debugging.
 - [Branch Protection & Releases](docs/operations/branch-protection.md): CI checks, Extension Store publishing and APK release policy.
 
@@ -37,7 +37,7 @@
 - `crates/navi-extensions/`: Extension manifests, signed `.nshpkg` verification and typed capability contracts.
 - `crates/navi-ocr/`: Bounded offline receipt recognition with RustO! and embedded PP-OCRv6 Tiny models.
 - `extensions/`: 11 first-party TypeScript/TSX packages (6 core bundled + 5 curated optional Store packages) and shared `naviwealth-sdk` nshm.
-- `third_party/nsh-engine/`: Pinned NSH 0.8.1 engine with native module source resolver.
+- `third_party/nsh-engine/`: Pinned NSH 0.9.0 engine with native module source resolver.
 - `third_party/market-data-rs/`: Market-data SDK (Tencent quotes).
 - `tool/asset_catalog/`: Securities catalog source CSVs and bake/publish pipeline.
 

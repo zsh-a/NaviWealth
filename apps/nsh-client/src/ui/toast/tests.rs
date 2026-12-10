@@ -186,6 +186,20 @@ fn stack_leaves_controls_outside_the_bubble_tappable() -> Result<(), String> {
     app.press("Save")?;
     app.press_at("label:Under toast", point(px(4.0), px(60.0)))?;
     assert!(app.shows("Behind count 1"));
+    // The ordinary notice text is also pointer-transparent; only Undo
+    // belongs to the overlay's hit surface.
+    let screen = app.screen();
+    let message = screen.layout("text:Saved")?.expect("toast message").bounds;
+    let under = screen
+        .layout("label:Under toast")?
+        .expect("underlying button")
+        .bounds;
+    let center = message.center();
+    app.press_at(
+        "label:Under toast",
+        point(center.x - under.origin.x, center.y - under.origin.y),
+    )?;
+    assert!(app.shows("Behind count 2"));
     assert!(app.shows("Undo"));
     app.press("Undo")?;
     assert!(app.shows("Undo count 1"));

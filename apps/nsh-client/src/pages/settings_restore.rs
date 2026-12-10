@@ -16,7 +16,7 @@ use crate::{
     i18n::{catalog::copy, s},
     ui::{
         Btn, Icon, Type, Typo, Variant, color, icon,
-        sheet::{SheetMode, sheet_header, task_sheet},
+        sheet::{SheetMode, retained_after_close, sheet_header, task_sheet},
         surface::card,
         toggle::checkbox_row,
     },
@@ -42,9 +42,11 @@ pub(super) struct RestoreFlow {
     preview: Signal<Option<Preview>>,
     checking: Signal<bool>,
     restoring: Signal<bool>,
+    closing: Signal<bool>,
     understood: Signal<bool>,
     error: Signal<Option<String>>,
     message: Signal<Option<Note>>,
+    completed: Signal<Option<Note>>,
 }
 
 impl RestoreFlow {
@@ -55,14 +57,19 @@ impl RestoreFlow {
             preview: signal(None),
             checking: signal(false),
             restoring: signal(false),
+            closing: signal(false),
             understood: signal(false),
             error: signal(None),
             message,
+            completed: signal(None),
         }
     }
 
     fn open(self, source: Source) {
-        if self.checking.get_untracked() || self.restoring.get_untracked() {
+        if self.checking.get_untracked()
+            || self.restoring.get_untracked()
+            || self.closing.get_untracked()
+        {
             return;
         }
         self.phrase.set(String::new());
@@ -84,24 +91,39 @@ impl RestoreFlow {
     }
 
     pub(super) fn is_open(self) -> bool {
-        self.source.with(Option::is_some)
+        self.source.with(Option::is_some) || self.closing.get()
     }
 
     pub(super) fn close(self) {
-        if self.checking.get_untracked() || self.restoring.get_untracked() {
+        if self.checking.get_untracked()
+            || self.restoring.get_untracked()
+            || self.closing.get_untracked()
+        {
             return;
         }
+        self.closing.set(true);
         self.source.set(None);
+    }
+
+    fn finish_close(self) {
         self.preview.set(None);
         self.phrase.set(String::new());
         self.error.set(None);
+        self.closing.set(false);
+        if let Some(note) = self.completed.get_untracked() {
+            self.completed.set(None);
+            self.message.set(Some(note));
+        }
     }
 
     fn verify(self) {
         let Some(source) = self.source.get_untracked() else {
             return;
         };
-        if self.checking.get_untracked() || self.restoring.get_untracked() {
+        if self.checking.get_untracked()
+            || self.restoring.get_untracked()
+            || self.closing.get_untracked()
+        {
             return;
         }
         self.error.set(None);
@@ -138,7 +160,10 @@ impl RestoreFlow {
         let Some(preview) = self.preview.get_untracked() else {
             return;
         };
-        if !self.understood.get_untracked() || self.restoring.get_untracked() {
+        if !self.understood.get_untracked()
+            || self.restoring.get_untracked()
+            || self.closing.get_untracked()
+        {
             return;
         }
         self.restoring.set(true);
@@ -148,9 +173,6 @@ impl RestoreFlow {
             self.restoring.try_set(false);
             match result {
                 Ok(safety) => {
-                    self.source.try_set(None);
-                    self.preview.try_set(None);
-                    self.phrase.try_set(String::new());
                     let text = format!(
                         "{} {} {safety}",
                         s().restored,
@@ -159,7 +181,12 @@ impl RestoreFlow {
                             "恢复前的数据已作为安全副本保存在本机："
                         )
                     );
-                    self.message.try_set(Some(Note { text, ok: true }));
+                    // The underlying page becomes actionable only after the
+                    // native Close event, not when the exit starts. Keep
+                    // the reviewed contents visible during the animation.
+                    self.completed.try_set(Some(Note { text, ok: true }));
+                    self.closing.try_set(true);
+                    self.source.try_set(None);
                 }
                 Err(failure) => {
                     if failure == backup::Failure::ChangedSinceCheck {
@@ -173,6 +200,14 @@ impl RestoreFlow {
     }
 
     pub(super) fn sheet(self) -> impl IntoElement {
+        retained_after_close(
+            move || self.source.get(),
+            move |source| self.render_sheet(source).into_element(),
+            move || self.finish_close(),
+        )
+    }
+
+    fn render_sheet(self, source: Source) -> impl IntoElement {
         let show_key = signal(false);
         // Reopening the sheet always masks the key.
         effect(move || {
@@ -186,10 +221,7 @@ impl RestoreFlow {
             move || if self.preview.with(Option::is_none) { SheetMode::Editor } else { SheetMode::Detail },
             sheet_header(|| s().restore_title.into(), None, || s().close.into(), close),
             view().gap_4()
-                .child(dynamic(move || {
-                    let name = self.source.get().map(|source| source.name().to_owned()).unwrap_or_default();
-                    text(name).typo(Type::Subhead).text_color(color::MUTED)
-                }))
+                .child(text(source.name().to_owned()).typo(Type::Subhead).text_color(color::MUTED))
                 .child(dynamic(move || match self.preview.get() {
                     Some(preview) => untracked(|| review(preview, self.understood).into_element()),
                     None => view().gap_3()
@@ -219,11 +251,12 @@ impl RestoreFlow {
                         Btn::new(Variant::Danger)
                             .label(|| s().restore_confirm.into())
                             .busy(move || self.restoring.get())
-                            .disabled(move || !self.understood.get() || self.restoring.get())
+                            .disabled(move || !self.understood.get() || self.restoring.get() || self.closing.get())
                             .on_press(move || self.restore()).into_element()
                     } else {
                         Btn::primary().label(|| copy("Verify backup", "校验备份").into())
                             .busy(move || self.checking.get())
+                            .disabled(move || self.closing.get())
                             .on_press(move || self.verify()).into_element()
                     }
                 }),

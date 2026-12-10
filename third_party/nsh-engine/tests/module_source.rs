@@ -179,6 +179,13 @@ impl Screen {
 }
 
 fn start(bundle: Bundle, loads: bool) -> (Engine, Receiver<MountBatch>, Receiver<String>) {
+    start_config(config(bundle), loads)
+}
+
+fn start_config(
+    config: EngineConfig,
+    loads: bool,
+) -> (Engine, Receiver<MountBatch>, Receiver<String>) {
     let (batches, rx) = crossbeam_channel::unbounded();
     let (chunks, requests) = crossbeam_channel::unbounded();
     let sink = Sink {
@@ -186,7 +193,7 @@ fn start(bundle: Bundle, loads: bool) -> (Engine, Receiver<MountBatch>, Receiver
         chunks,
         loads,
     };
-    let engine = Engine::start(config(bundle), || ApproxTextEngine, sink).unwrap();
+    let engine = Engine::start(config, || ApproxTextEngine, sink).unwrap();
     (engine, rx, requests)
 }
 
@@ -210,18 +217,7 @@ fn ui_registry_supplies_native_modules_on_a_non_loading_host() {
     });
     let mut config = config(Bundle::source(split.code));
     config.ui_sets.push(registry);
-    let (batches, rx) = crossbeam_channel::unbounded();
-    let (chunks, requests) = crossbeam_channel::unbounded();
-    let engine = Engine::start(
-        config,
-        || ApproxTextEngine,
-        Sink {
-            batches,
-            chunks,
-            loads: false,
-        },
-    )
-    .unwrap();
+    let (engine, rx, requests) = start_config(config, false);
     let mut screen = Screen::default();
     screen.drain(&rx);
     engine
@@ -232,6 +228,113 @@ fn ui_registry_supplies_native_modules_on_a_non_loading_host() {
     assert!(
         requests.try_recv().is_err(),
         "registered modules never reach the platform"
+    );
+}
+
+#[test]
+fn resolvers_are_engine_local_and_unrelated_chunks_keep_the_platform_path() {
+    let split = bundle("module-source-scoped");
+    let screen_code = split
+        .chunks
+        .iter()
+        .find(|c| c.id == "Screen.js")
+        .unwrap()
+        .code
+        .clone();
+    let shared = &split
+        .chunks
+        .iter()
+        .find(|c| !["Screen.js", "Settings.js"].contains(&c.id.as_str()))
+        .unwrap()
+        .id;
+    let mut registry = nsh_core::element::Registry::new();
+    registry.setup(move || {
+        let screen_code = screen_code.clone();
+        nsh_engine::module_source::register(move |id| {
+            (id == "Screen.js").then(|| Ok(screen_code.clone()))
+        });
+    });
+    let mut config = config(Bundle::source(split.code.clone()));
+    config.ui_sets.push(registry);
+    let (engine, rx, requests) = start_config(config, true);
+    let (other, other_rx, other_requests) = start(Bundle::source(split.code.clone()), true);
+
+    let mut screen = Screen::default();
+    screen.drain(&rx);
+    engine
+        .control()
+        .dispatch_event(screen.find("[home]"), EventKind::Press, EventPayload::None);
+    assert_eq!(
+        &requests.recv_timeout(Duration::from_secs(5)).unwrap(),
+        shared
+    );
+    assert!(requests.recv_timeout(Duration::from_millis(100)).is_err());
+    engine.control().chunk_loaded(chunk(&split, shared));
+    screen.drain(&rx);
+    assert_eq!(screen.texts(), ["[home]", "settings", "[second screen]"]);
+
+    let mut other_screen = Screen::default();
+    other_screen.drain(&other_rx);
+    other.control().dispatch_event(
+        other_screen.find("[home]"),
+        EventKind::Press,
+        EventPayload::None,
+    );
+    let mut asked: Vec<String> = (0..2)
+        .map(|_| other_requests.recv_timeout(Duration::from_secs(5)).unwrap())
+        .collect();
+    asked.sort();
+    let mut expected = ["Screen.js".to_owned(), shared.clone()];
+    expected.sort();
+    assert_eq!(asked, expected);
+    other.control().chunk_loaded(chunk(&split, "Screen.js"));
+    other.control().chunk_loaded(chunk(&split, shared));
+    other_screen.drain(&other_rx);
+    assert_eq!(
+        other_screen.texts(),
+        ["[home]", "settings", "[second screen]"]
+    );
+}
+
+#[test]
+fn an_owned_source_failure_is_not_retried_through_the_platform() {
+    let split = bundle("module-source-error");
+    let sources: std::collections::HashMap<_, _> = split
+        .chunks
+        .iter()
+        .map(|chunk| (chunk.id.clone(), chunk.code.clone()))
+        .collect();
+    let mut registry = nsh_core::element::Registry::new();
+    registry.setup(move || {
+        let sources = sources.clone();
+        nsh_engine::module_source::register(move |id| {
+            if id == "Screen.js" {
+                Some(Err("approved module unavailable".into()))
+            } else {
+                sources.get(id).cloned().map(Ok)
+            }
+        });
+    });
+    let mut config = config(Bundle::source(split.code));
+    config.ui_sets.push(registry);
+    let (engine, rx, requests) = start_config(config, true);
+    let mut screen = Screen::default();
+    screen.drain(&rx);
+    engine
+        .control()
+        .dispatch_event(screen.find("[home]"), EventKind::Press, EventPayload::None);
+    screen.drain(&rx);
+    assert!(
+        screen
+            .texts()
+            .iter()
+            .any(|text| text.contains("approved module unavailable")),
+        "{:?}",
+        screen.texts()
+    );
+    assert!(
+        requests.try_recv().is_err(),
+        "claimed module errors never reach the platform"
     );
 }
 

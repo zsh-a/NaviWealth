@@ -363,7 +363,7 @@ fn portions_keep_one_selected_factor_when_grams_round_to_the_same_value() -> Res
         nsh_core::Points(320.0),
         nsh_core::Points(640.0),
     ))?;
-    app.press_ready("Tomato pasta")?;
+    tab::press(&mut app, "pane-today", "Tomato pasta")?;
     app.press_ready("text:Edit")?;
     app.press_ready("text:Pasta")?;
     app.wait_for("text:1×")?;

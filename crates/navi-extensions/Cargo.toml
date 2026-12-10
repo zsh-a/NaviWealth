@@ -2,7 +2,7 @@
 name = "navi-extensions"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.96"
+rust-version = "1.97"
 publish = false
 description = "NaviWealth app extensions: native manifests and domain capability contracts."
 
@@ -10,7 +10,7 @@ description = "NaviWealth app extensions: native manifests and domain capability
 
 [dependencies]
 base64 = "0.22"
-nsh-package = "=0.8.1"
+nsh-package = "=0.9.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 jiff = { version = "1.0", default-features = false, features = ["std"] }

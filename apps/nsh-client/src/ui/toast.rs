@@ -213,6 +213,9 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
     toast()
         .transition_status(move || message.get().status)
         .swipe_direction(None)
+        // The message is feedback, not a modal. Only its explicit action
+        // may take a pointer from the work beneath it.
+        .pointer_events(PointerEvents::BoxNone)
         .transition_all()
         .duration(move || {
             if reduce_motion() {
@@ -242,6 +245,7 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
             text(initial.text)
                 .typo(Type::Callout)
                 .text_color(color::INK)
+                .pointer_events(PointerEvents::None)
                 .min_w(px(0.0))
                 .flex_shrink(1.0),
         )

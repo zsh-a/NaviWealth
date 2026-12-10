@@ -7,7 +7,7 @@ and commits confirmed records.
 
 ## Build
 
-Use NSH **0.8.1**, Android SDK/API 35, build tools 35.0.1, an Android NDK for
+Use NSH **0.9.0**, Android SDK/API 35, build tools 35.0.1, an Android NDK for
 NSH's native build, and JDK 17. The checked Gradle wrapper pins Gradle 8.13;
 AGP 8.9.2 and Kotlin 2.1.20 are pinned in the build files. Target API 35 stays
 aligned with the validated NSH host; newer SDKs preinstalled on CI runners do
@@ -27,8 +27,8 @@ From the repository root:
 building the mixed native library. `prepare` builds the mixed APK and extracts
 inputs without running Gradle. `NSH_BIN` selects the CLI; `NSH_MIXED_APK` can
 reuse a previously built mixed APK; `NSH_ANDROID_AAR` can select the matching
-SDK. The script installs the CLI-matched Android runtime when it is missing,
-before pinning the runtime path, and verifies the exact 0.8.1 Java SDK digest. The default embedding
+SDK. The script checks or installs the CLI-matched Android runtime,
+before pinning the runtime path, and verifies the exact 0.9.0 Java SDK digest. The default embedding
 SDK download also verifies its pinned official release archive checksum.
 
 The manual `nsh client` workflow runs release JVM tests and strict lint while
@@ -57,7 +57,7 @@ Android extracts them during installation, reducing the download size at the
 cost of additional installed storage compared with mapping uncompressed
 libraries directly from the APK.
 
-NSH 0.8.1 analyzes the mixed entry and selects release runner features rather
+NSH 0.9.0 analyzes the mixed entry and selects release runner features rather
 than building its full default runtime. Keep `plot` in `nsh.json` because
 extension bundles loaded after startup use it; JS, SVG and the updater are
 selected by the entry. The Android build script applies size optimization
@@ -291,6 +291,13 @@ no trusted delivery metadata; it generates a distinct local evidence identity.
 Unknown or incomplete shares remain ordinary unsent composer text.
 
 ## Evidence boundary
+
+The NSH 0.9.0 host passes debug and release JVM tests (49 each), release lint,
+and unsigned arm64 assembly (2026-12-10). An initial mixed 0.9.0 migration
+build upgraded the development-only `.bledev` app in place on the Android
+emulator, preserving its existing records and opening Today, Settings,
+diagnostic history and a correlated execution trace. Physical-device checks
+remain separate.
 
 The NSH 0.8.0 upgrade passes release lint, debug and release JVM tests and
 unsigned arm64 release assembly (2026-12-03). Both the NSH-generated and

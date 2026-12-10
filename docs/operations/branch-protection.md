@@ -34,7 +34,7 @@ The manual `.github/workflows/extension-store.yml` workflow builds and verifies 
 
 ## NSH Android Releases
 
-The manual `.github/workflows/nsh-client.yml` workflow runs `nsh checks` in parallel with `tool/build-nsh-android-host.sh release` (which also executes Gradle unit tests and strict release lint against the NSH 0.8.1 mixed bundle).
+The manual `.github/workflows/nsh-client.yml` workflow runs `nsh checks` in parallel with `tool/build-nsh-android-host.sh release` (which also executes Gradle unit tests and strict release lint against the NSH 0.9.0 mixed bundle).
 
 - **Versioning:** Keep the app version and Android build number unchanged during ordinary development, fixes and local verification. Bump `apps/nsh-client/Cargo.toml`, its `Cargo.lock`, and `apps/nsh-client/nsh.json` together only when preparing an actual tagged release; repeated bumps invalidate native app and test build identities.
 - **Signing:** After both jobs pass, the signing job downloads the 1-day unsigned APK artifact and signs it via `tool/sign-nsh-apk.sh` using the fixed repository release keystore (keeping passwords out of argv, verifying certificate identity, rejecting debug certificates and wiping temporary key material on exit).
