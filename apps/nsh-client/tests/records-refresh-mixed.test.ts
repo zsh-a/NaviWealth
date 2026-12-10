@@ -1,0 +1,85 @@
+import { expect, open, test } from "nsh/test";
+
+const fixtureTime = Date.parse("2026-12-05T12:00:00Z");
+const meals = Array.from({ length: 40 }, (_, index) => ({
+  id: `refresh-meal-${index + 1}`,
+  day: "2026-12-05",
+  logged_at_ms: fixtureTime + index * 1000,
+  slot: "lunch",
+  title: `Refresh meal ${String(index + 1).padStart(2, "0")}`,
+  foods: [
+    {
+      id: 1,
+      name: "Pasta",
+      grams: 100,
+      per_100g: { kcal: 400, protein: 10, carbs: 75, fat: 7 },
+      source: { kind: "manual" },
+    },
+  ],
+}));
+
+test("record deletion refreshes the loaded native prefix without losing older rows", async () => {
+  const app = await open("..", {
+    locale: "en-US",
+    clock: { time: fixtureTime },
+    reducedMotion: true,
+    storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  await app.waitFor("id:native-today-overview");
+  await app.press("label:Records");
+  await app.waitFor("text:Refresh meal 40");
+  const pane = "id:pane-records";
+  const deletion = "text:Refresh meal 20";
+  // This record lies in the second 16-row native page; reach it by the
+  // same automatic append path as ordinary scrolling.
+  for (let step = 0; step < 20; step++) {
+    const row = app.layout(deletion);
+    const dock = app.layout("id:floating-dock-bar");
+    if (row && !row.clipped && dock && row.y + row.height < dock.y) break;
+    await app.scroll(pane, 200);
+  }
+  await app.press(deletion);
+  await app.waitFor("task-sheet >> text:Nutrition");
+  const deleteAction = "id:task-body-scroll >> label:Delete meal";
+  const action = app.layout(deleteAction);
+  const sheet = app.layout("id:task-body-scroll");
+  if (action && sheet && action.clipped) {
+    await app.scroll(
+      "id:task-body-scroll",
+      action.y + action.height / 2 - sheet.y - sheet.height / 2,
+    );
+  }
+  await app.press(deleteAction);
+  await app.waitFor("task-sheet", { state: "gone" });
+  await app.waitFor("text:共 39 条记录");
+  expect(app.shows(deletion)).toBe(false);
+  // A same-filter source revision should refresh the existing depth and
+  // retain the reading location, even while the detail sheet covered it.
+  const visibleNeighbor = ["text:Refresh meal 19", "text:Refresh meal 21"].some((selector) => {
+    const row = app.layout(selector);
+    const dock = app.layout("id:floating-dock-bar");
+    return !!row && !!dock && !row.clipped && row.y + row.height < dock.y;
+  });
+  expect(visibleNeighbor).toBe(true);
+
+  await app.press("label:Records");
+  await app.waitFor("text:Refresh meal 40");
+  const seen = new Set<string>();
+  for (let step = 0; step < 35; step++) {
+    for (const title of app.texts().filter((t) => /^Refresh meal \d\d$/.test(t))) {
+      expect(app.count(`text:${title}`)).toBe(1);
+      seen.add(title);
+    }
+    if (seen.has("Refresh meal 01")) break;
+    await app.scroll(pane, 260);
+  }
+  expect([...seen].sort()).toEqual(
+    meals
+      .map((meal) => meal.title)
+      .filter((title) => title !== "Refresh meal 20")
+      .sort(),
+  );
+  expect(app.shows(deletion)).toBe(false);
+}, 120000);

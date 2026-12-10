@@ -17,14 +17,14 @@ import {
   formatValuationSource,
   InteractiveTrend,
   MoneyMetric,
-  Pager,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
+import type { AssetPages } from "./continuous";
 import { HistoryDisclosure } from "./detail";
 
 type Detail = NaviExtension.HoldingDetailResult;
@@ -226,28 +226,11 @@ function PriceTrend(props: {
   );
 }
 
-type PageKind = "prices" | "trades";
-function HoldingPager(props: {
-  page: NaviExtension.Page<unknown>;
-  kind: PageKind;
-  previous: boolean;
-  loading: boolean;
-}): JSX.Element {
-  return (
-    <Pager
-      page={props.page}
-      prefix={`holding-${props.kind}`}
-      noun={props.kind === "prices" ? "个报价" : "笔交易"}
-      disabled={props.previous}
-      loading={props.loading}
-    />
-  );
-}
 function PriceHistory(props: {
   data: Detail;
   expanded: Signal<boolean>;
+  prices: AssetPages<Price>;
   previous: boolean;
-  loading: boolean;
 }): JSX.Element {
   return () => {
     const { data, expanded } = props;
@@ -274,23 +257,33 @@ function PriceHistory(props: {
               text={`本期共 ${page.total} 个实际报价，图中抽样 ${data.trend.length} 点并保留首末日期。`}
             />
           )}
-          {page.total === 0 ? (
-            <Caption text="没有已保存的本期报价。" />
+          {props.previous ? (
+            <Caption text="正在读取所选期间…" />
           ) : (
-            <Facts
-              items={page.items.map((point: Price) => ({
-                title: point.day,
-                sub: sourceLabel(point.source),
-                value: nativePrice(point.price_scaled, currency),
-              }))}
-            />
+            <ContinuousList
+              items={props.prices.items()}
+              keyExtractor={(point) => point.day}
+              resource={props.prices}
+              autoLoad={false}
+              testID="holding-prices"
+              empty={<Caption text="没有已保存的本期报价。" />}
+            >
+              {(point, index) => (
+                <Stack gap={0}>
+                  {index() > 0 && <Hairline />}
+                  <Facts
+                    items={[
+                      {
+                        title: point().day,
+                        sub: sourceLabel(point().source),
+                        value: nativePrice(point().price_scaled, currency),
+                      },
+                    ]}
+                  />
+                </Stack>
+              )}
+            </ContinuousList>
           )}
-          <HoldingPager
-            page={page}
-            kind="prices"
-            previous={props.previous}
-            loading={props.loading}
-          />
         </If>
       </Stack>
     );
@@ -299,8 +292,8 @@ function PriceHistory(props: {
 function PricingDetails(props: {
   data: Detail;
   pricesOpen: Signal<boolean>;
+  prices: AssetPages<Price>;
   previous: boolean;
-  loading: boolean;
 }) {
   const binding = () => props.data.holding.binding;
   const observation = () => props.data.quote_observation;
@@ -326,7 +319,7 @@ function PricingDetails(props: {
           data={props.data}
           expanded={props.pricesOpen}
           previous={props.previous}
-          loading={props.loading}
+          prices={props.prices}
         />
       </Stack>
     </Section>
@@ -355,14 +348,13 @@ function TradeRow(props: { row: Trade; currency: string; index: number }): JSX.E
 export function HoldingPage(props: {
   data: Detail;
   pricesOpen: Signal<boolean>;
+  trades: AssetPages<Trade>;
+  prices: AssetPages<Price>;
   period: Period;
   previous: boolean;
   loading: boolean;
 }): JSX.Element {
   const data = () => props.data;
-  const trades = computed(() => data().trades, {
-    equals: (old, next) => JSON.stringify(old) === JSON.stringify(next),
-  });
   return (
     <Stack testID="native-assets-holding" gap={20}>
       <Stack gap={12}>
@@ -379,33 +371,30 @@ export function HoldingPage(props: {
       <HoldingFacts data={data()} />
       <Contributions />
       <Hairline />
-      <Section title="交易记录">
-        <Stack gap={0}>
-          {trades().total === 0 ? (
-            <Caption text="尚无交易记录。" />
-          ) : (
-            trades().items.map((row, index) => (
-              <Stack gap={0}>
-                {index > 0 && <Hairline />}
-                <TradeRow row={row} currency={data().holding.currency} index={index} />
-              </Stack>
-            ))
-          )}
-          <HoldingPager
-            page={trades()}
-            kind="trades"
-            previous={props.previous}
-            loading={props.loading}
-          />
-        </Stack>
-      </Section>
-      <Hairline />
       <PricingDetails
         data={data()}
         pricesOpen={props.pricesOpen}
+        prices={props.prices}
         previous={props.previous}
-        loading={props.loading}
       />
+      <Hairline />
+      <Section title="交易记录">
+        <Caption text={`共 ${data().trades.total} 笔交易`} />
+        <ContinuousList
+          items={props.trades.items()}
+          keyExtractor={(row) => row.id}
+          resource={props.trades}
+          testID="holding-trades"
+          empty={<Caption text="尚无交易记录。" />}
+        >
+          {(row, index) => (
+            <Stack gap={0}>
+              {index() > 0 && <Hairline />}
+              <TradeRow row={row()} currency={data().holding.currency} index={index()} />
+            </Stack>
+          )}
+        </ContinuousList>
+      </Section>
     </Stack>
   );
 }

@@ -159,13 +159,29 @@ export function Contribution(props){
     app.wait_for("text:Account contribution 资产:Checking")?;
     app.wait_for("text:余额核对历史")?;
     assert!(!app.shows("unrelated private note"));
-    action(&mut app, "account-transactions-next")?;
+    // Scroll the real feature-page list; older transactions append without
+    // replacing the first rows. The collapsed checks list stays independent.
+    app.wait_for("id:account-transactions")?;
+    for _ in 0..8 {
+        if app.shows("Expense 01") {
+            break;
+        }
+        app.scroll("id:account-transactions", nsh_core::geometry::Points(400.0))?;
+    }
     app.wait_for("Expense 01")?;
-    assert!(!app.shows("id:extension-action-account-checks-next"));
+    app.wait_for("Expense 09")?;
+    assert!(
+        !app.screen()
+            .matches("id:extension-action-account-checks-more")?
+    );
     action(&mut app, "account-checks-toggle")?;
-    action(&mut app, "account-checks-next")?;
+    action(&mut app, "account-checks-more")?;
     app.wait_for("Expense 01")?;
-    action(&mut app, "account-checks-prev")?;
+    app.wait_for("Expense 09")?;
+    assert!(
+        !app.screen()
+            .matches("id:extension-action-account-checks-prev")?
+    );
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("id:task-body-scroll >> label:Revoke balance entry")?;
     app.press_ready("Close")?;

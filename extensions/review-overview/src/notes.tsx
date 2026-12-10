@@ -1,17 +1,15 @@
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText } from "naviwealth-sdk/ui";
 import { batch, computed, fontScale, signal, View } from "nsh";
 import { DatePicker } from "nsh/base";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
-import { Action, colors, Label, Pager, PageStack, Panel, Resource, Rows, Stack } from "./ui";
+import { Action, colors, Footnote, Label, PageStack, Panel, Resource, Rows, Stack } from "./ui";
 
-const SIZE = 6;
 export function NotesPage(props: PageProps) {
   const selection = signal(props.selection),
-    offset = signal(0),
     chosen = signal<string | null>(null);
   const query = useQuery<NaviExtension.ReviewSummary>(
     ID,
@@ -23,7 +21,6 @@ export function NotesPage(props: PageProps) {
   function change(value: Selection) {
     batch(() => {
       chosen.set(null);
-      offset.set(0);
       selection.set(value);
     });
   }
@@ -104,37 +101,33 @@ export function NotesPage(props: PageProps) {
                 </View>
               </Panel>
               <Panel title="本期笔记">
-                {() => {
-                  const position = Math.min(
-                    offset(),
-                    Math.max(0, Math.floor((items().length - 1) / SIZE) * SIZE),
-                  );
-                  const page = items().slice(position, position + SIZE);
-                  return page.length ? (
-                    <Stack gap={8}>
-                      <Rows
-                        items={page.map((item, i) => ({
-                          title: item.text,
-                          sub: item.day,
-                          accessibilityLabel: `编辑 ${item.day} 笔记`,
-                          id: `edit-note-${i}`,
-                          onPress: () => edit(item.day),
-                        }))}
-                      />
-                      <Pager
-                        offset={position}
-                        count={page.length}
-                        limit={SIZE}
-                        total={items().length}
-                        noun="条笔记"
-                        id="notes"
-                        onChange={offset.set}
-                      />
-                    </Stack>
-                  ) : (
-                    <Label muted>本期还没有笔记。</Label>
-                  );
-                }}
+                {items().length ? (
+                  <Stack gap={8}>
+                    <Footnote>共 {items().length} 条笔记</Footnote>
+                    <ContinuousList
+                      items={items()}
+                      keyExtractor={(item) => item.day}
+                      testID="notes-list"
+                    >
+                      {(item, i) => (
+                        <Rows
+                          items={[
+                            {
+                              title: item().text,
+                              sub: item().day,
+                              accessibilityLabel: `编辑 ${item().day} 笔记`,
+                              id: `edit-note-${i()}`,
+                              onPress: () => edit(item().day),
+                            },
+                          ]}
+                          topHairline={i() > 0}
+                        />
+                      )}
+                    </ContinuousList>
+                  </Stack>
+                ) : (
+                  <Label muted>本期还没有笔记。</Label>
+                )}
               </Panel>
             </PageStack>
           );

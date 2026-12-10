@@ -45,8 +45,8 @@ export function Page(_props: NativePageProps) {
 ### Shared SDK (`naviwealth-sdk`)
 
 [`sdk/nsh.json`](sdk/nsh.json) publishes `naviwealth-sdk` as an NSH TSX module (`nshm`), pinned by `apps/nsh-client/nsh.json`. Import from explicit subpaths rather than sibling paths:
-- `naviwealth-sdk/runtime` — `useQuery`, `QueryContent`, `useExtensionData`, `setPreference`, `NativePages`
-- `naviwealth-sdk/ui` — optional Glass & Iris helpers (`Screen`, `Surface`, `DesignText`, `DesignIcon`, `Metric`, `Tabs`, `Action`, `Note`, `InteractiveTrend`, `Sparkline`, `RecordPhoto`)
+- `naviwealth-sdk/runtime` — `useQuery`, `useInfiniteQuery`, `QueryContent`, `useExtensionData`, `setPreference`, `NativePages`
+- `naviwealth-sdk/ui` — optional Glass & Iris helpers (`Screen`, `Surface`, `ContinuousList`, `InfiniteContent`, `DesignText`, `DesignIcon`, `Metric`, `Tabs`, `Action`, `Note`, `InteractiveTrend`, `Sparkline`, `RecordPhoto`)
 - `naviwealth-sdk/contributions` — `<Contribution />` helper for mounting child scoped contributions (`today`, `review`, `account`, `holding`)
 - `naviwealth-sdk/ble` — `createBleSession` for declared GATT profiles
 - `naviwealth-sdk/measurements` — source-bound body measurement draft submission
@@ -80,6 +80,52 @@ return (
 - Always include actual object IDs in the subject key for object-specific views; never retain a different account, record, scope or permission.
 - Label retained views with `value().period` (the actual returned parameters) and guard commands against stale parameters.
 - Money arrives as exact minor-unit or millionth strings (`BigInt` for exact comparisons); missing observations stay `null` rather than zero.
+
+### Continuous Lists
+
+Use `useInfiniteQuery` for one paged collection in an authorized native
+query. The request callback receives the bounded `PageRequest`; the result
+selector identifies its page, including nested fields. Use independent
+resources for independent collections and keep other page requests bounded.
+
+```tsx
+const records = useInfiniteQuery<NaviExtension.RecordsResult, NaviExtension.RecordRow>(
+  extension,
+  scope,
+  (page) => ({ type: "records", from: from(), to: to(), kinds: ["meal"], page }),
+  active,
+  16,
+  (result) => result.page,
+);
+
+return (
+  <InfiniteContent
+    query={records}
+    render={() => (
+      <ContinuousList
+        items={records.items()}
+        resource={records}
+        keyExtractor={(row) => row.record.id}
+        testID="meal-records"
+      >
+        {(row) => <DesignText>{row().title}</DesignText>}
+      </ContinuousList>
+    )}
+  />
+);
+```
+
+`first()` exposes the first accepted envelope, `pages()` the full prefix,
+and `items()` its flattened selected rows. Source revisions refresh the
+prefix atomically; changing the filters, scope or authority discards it.
+A selector may return null for an accepted non-paged state, for example an
+AI reading that is not ready yet.
+
+`ContinuousList` uses the native parent viewport, stable row keys, automatic
+append, inline retry and loading states. Set `autoLoad={false}` for compact
+overview groups that should expand only by explicit action. Lists whose
+bounded result is already complete need only `items` and `keyExtractor`,
+not a paging resource. Analysis period controls remain independent.
 
 ### Observations, Preferences & Commands
 

@@ -1,3 +1,5 @@
+import type { NaviExtension } from "./index";
+
 /** An exact result is published with its presentation and authority identity. */
 export type QueryResult<T> = {
   key: string;
@@ -31,4 +33,94 @@ export function presentedResult<T>(
     result.authority === authority
     ? result
     : undefined;
+}
+
+export type PageSelector<T, R = unknown> = (value: T) => NaviExtension.Page<R> | null | undefined;
+
+/** A prefix of one immutable native source revision. During a refresh, the
+ * previous authorized prefix remains displayed until the new prefix is ready. */
+export type PagePrefix<T> = {
+  key: string | null;
+  revision: string | undefined;
+  pages: readonly T[];
+  pending: readonly T[];
+  target: number;
+};
+
+export function pagePrefix<T>(
+  key: string | null,
+  revision: string | undefined,
+  previous?: PagePrefix<T>,
+): PagePrefix<T> {
+  if (previous?.key === key && previous.revision === revision) {
+    return previous;
+  }
+  const authority = revision && queryAuthority(revision);
+  if (
+    previous &&
+    key !== null &&
+    previous.key === key &&
+    authority &&
+    previous.revision &&
+    queryAuthority(previous.revision) === authority
+  ) {
+    // Offset pages from different revisions cannot be stitched together:
+    // inserting or removing a preceding row shifts every subsequent offset.
+    return { ...previous, revision, pending: [] };
+  }
+  return { key, revision, pages: [], pending: [], target: 1 };
+}
+
+function tail<T>(pages: readonly T[], select: PageSelector<T>) {
+  const last = pages.at(-1);
+  return last === undefined ? undefined : select(last);
+}
+
+export function hasMorePages<T>(pages: readonly T[], select: PageSelector<T>) {
+  const last = tail(pages, select);
+  return !!last && last.offset + last.items.length < last.total;
+}
+
+export function needsPage<T>(prefix: PagePrefix<T>, select: PageSelector<T>) {
+  return (
+    prefix.pending.length === 0 ||
+    (prefix.pending.length < prefix.target && hasMorePages(prefix.pending, select))
+  );
+}
+
+/** Keep the last request attached at rest so it observes source revisions. */
+export function pageOffset<T>(prefix: PagePrefix<T>, select: PageSelector<T>) {
+  const last = tail(prefix.pending, select);
+  return last ? last.offset + (needsPage(prefix, select) ? last.items.length : 0) : 0;
+}
+
+export function acceptPage<T>(
+  prefix: PagePrefix<T>,
+  value: T,
+  select: PageSelector<T>,
+): PagePrefix<T> {
+  if (!needsPage(prefix, select)) {
+    return prefix;
+  }
+  const page = select(value);
+  if (!page) {
+    // Some query envelopes have a valid non-paged state (no selected
+    // allocation, reading still running). Publish that state, not stale rows.
+    return { ...prefix, pending: [value], pages: [value], target: 1 };
+  }
+  if (page.offset !== pageOffset(prefix, select)) {
+    return prefix;
+  }
+  const pending = [...prefix.pending, value];
+  if (pending.length < prefix.target && hasMorePages(pending, select)) {
+    return { ...prefix, pending };
+  }
+  return { ...prefix, pending, pages: pending, target: pending.length };
+}
+
+export function requestMore<T>(prefix: PagePrefix<T>, select: PageSelector<T>): PagePrefix<T> {
+  if (needsPage(prefix, select) || !hasMorePages(prefix.pages, select)) {
+    return prefix;
+  }
+  return { ...prefix, target: prefix.target + 1 };
 }

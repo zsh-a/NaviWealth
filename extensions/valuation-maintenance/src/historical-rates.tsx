@@ -8,10 +8,11 @@ import {
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
+import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { Pager, sourceLabel, statusNotice } from "./common";
+import { sourceLabel, statusNotice } from "./common";
 
 type History = NaviExtension.HistoricalRatesResult;
 
@@ -38,7 +39,10 @@ function ContextRate(props: {
   };
 }
 
-export function HistoricalRatesPage(props: { data: History; pending: boolean }): JSX.Element {
+export function HistoricalRatesPage(props: {
+  data: History;
+  resource: InfiniteQueryResource<History, NaviExtension.ValuationRate>;
+}): JSX.Element {
   const notice = () => statusNotice(props.data.status);
   return (
     <Stack gap={20}>
@@ -66,7 +70,6 @@ export function HistoricalRatesPage(props: { data: History; pending: boolean }):
             action: "edit-historical-rate",
             icon: "pencil",
             payload: { day: props.data.missing?.from ?? props.data.from },
-            disabled: props.pending,
           }}
           secondary={
             props.data.status?.state !== "loading"
@@ -74,7 +77,6 @@ export function HistoricalRatesPage(props: { data: History; pending: boolean }):
                   label: "重试获取",
                   action: "retry-historical-rate",
                   icon: "chart",
-                  disabled: props.pending,
                 }
               : null
           }
@@ -94,38 +96,43 @@ export function HistoricalRatesPage(props: { data: History; pending: boolean }):
       }
       <Hairline />
       <Section title="区间内实际汇率记录">
-        {props.data.rates.total === 0 ? (
-          <Caption
-            text={
-              props.data.opening === null
-                ? "区间内暂无可用汇率。"
-                : "区间内没有新汇率记录，沿用期初汇率。"
-            }
-          />
-        ) : (
-          <Stack gap={0}>
-            {props.data.rates.items.map((rate, index) => (
-              <Stack gap={0}>
-                {index > 0 && <Hairline />}
-                <ActionRow
-                  label={rate.day}
-                  subtitle={sourceLabel(rate.source)}
-                  value={formatMillionths(rate.rate_scaled)}
-                  action={`edit-historical-rate-${index}`}
-                  payload={{ day: rate.day }}
-                  disabled={props.pending}
-                  accessibilityLabel={`编辑 ${rate.day} 汇率 ${formatMillionths(rate.rate_scaled)}`}
-                />
-              </Stack>
-            ))}
-          </Stack>
-        )}
-        <Pager
-          page={props.data.rates}
-          prefix="historical-rates"
-          noun="个汇率"
-          disabled={props.pending}
-        />
+        <If when={props.data.rates.total > 0}>
+          <Caption text={`共 ${props.data.rates.total} 个汇率`} />
+        </If>
+        <ContinuousList
+          items={props.resource.items()}
+          keyExtractor={(rate) => rate.day}
+          resource={props.resource}
+          // When there is later context, keep it reachable without expanding every row.
+          autoLoad={props.data.next === null}
+          testID="historical-rates"
+          empty={
+            <Caption
+              text={
+                props.data.opening === null
+                  ? "区间内暂无可用汇率。"
+                  : "区间内没有新汇率记录，沿用期初汇率。"
+              }
+            />
+          }
+          moreLabel="加载更多汇率"
+        >
+          {(rate, index) => (
+            <Stack gap={0}>
+              <If when={index() > 0}>
+                <Hairline />
+              </If>
+              <ActionRow
+                label={rate().day}
+                subtitle={sourceLabel(rate().source)}
+                value={formatMillionths(rate().rate_scaled)}
+                action={`edit-historical-rate-${index()}`}
+                payload={{ day: rate().day }}
+                accessibilityLabel={`编辑 ${rate().day} 汇率 ${formatMillionths(rate().rate_scaled)}`}
+              />
+            </Stack>
+          )}
+        </ContinuousList>
       </Section>
       {() =>
         props.data.next !== null ? (

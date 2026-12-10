@@ -1,8 +1,10 @@
 import { formatNativeAmount } from "naviwealth-sdk/assets/money";
-import { ActionRow, Caption, Pager, Section, Stack } from "naviwealth-sdk/assets/ui";
+import { ActionRow, Caption, Section, Stack } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
+
+import type { AssetPages } from "./continuous";
 
 type Row = NaviExtension.AssetArchiveRow;
 
@@ -36,28 +38,27 @@ function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
   };
 }
 
-export function ArchivePage(props: { data: NaviExtension.AssetArchiveResult }): JSX.Element {
-  return () => {
-    const { data } = props;
-    const archived = data.kind === "archived-accounts";
-    const title = archived ? "已停用账户" : "清仓持仓";
-    const { page } = data;
-    return (
-      <Section title={title}>
-        {page.total === 0 ? (
-          <Caption text={archived ? "暂无已停用账户。" : "暂无清仓持仓。"} />
-        ) : (
+export function ArchivePage(props: {
+  data: NaviExtension.AssetArchiveResult;
+  list: AssetPages<Row>;
+}): JSX.Element {
+  const archived = () => props.data.kind === "archived-accounts";
+  return (
+    <Section title={archived() ? "已停用账户" : "清仓持仓"}>
+      <ContinuousList
+        items={props.list.items()}
+        keyExtractor={(row) => `${row.type}:${row.id}`}
+        resource={props.list}
+        testID="archive"
+        empty={<Caption text={archived() ? "暂无已停用账户。" : "暂无清仓持仓。"} />}
+      >
+        {(row, index) => (
           <Stack gap={0}>
-            {page.items.map((row, index) => (
-              <Stack gap={0}>
-                {index > 0 && <Hairline />}
-                <ArchiveRow row={row} index={index} />
-              </Stack>
-            ))}
+            {index() > 0 && <Hairline />}
+            <ArchiveRow row={row()} index={index()} />
           </Stack>
         )}
-        <Pager page={page} prefix="archive" noun={archived ? "个账户" : "个持仓"} />
-      </Section>
-    );
-  };
+      </ContinuousList>
+    </Section>
+  );
 }

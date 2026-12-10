@@ -55,3 +55,21 @@ pub fn press(app: &mut Headless, pane_id: &str, selector: &str) -> Result<(), St
     }
     app.press_ready(selector)
 }
+
+/// Reach a mounted row of a parent-viewport virtual list. A distant loaded row
+/// is intentionally absent until the scroll window gets near it.
+pub fn scroll_until(
+    app: &mut Headless,
+    scroll_selector: &str,
+    target: &str,
+    distance: Points,
+    max_steps: usize,
+) -> Result<(), String> {
+    for _ in 0..max_steps {
+        if app.screen().matches(target)? {
+            return Ok(());
+        }
+        app.scroll(scroll_selector, distance)?;
+    }
+    app.wait_for(target)
+}

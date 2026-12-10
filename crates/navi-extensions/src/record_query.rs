@@ -26,6 +26,10 @@ use crate::{
 /// remain on their own limits.
 pub const MAX_RECORDS_RESULT_BYTES: usize = 224 * 1024;
 
+/// Maximum declared record history. Paged reads may address this entire
+/// window without increasing the row or payload limit of a single response.
+const MAX_RECORD_HISTORY_DAYS: u16 = 3660;
+
 /// Exact native record categories that a package asks permission to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -58,7 +62,7 @@ pub const CONFIRMED_RECORD_KINDS: [RecordType; 5] = [
 
 impl RecordReadSpec {
     pub fn check(&self) -> Result<(), String> {
-        if !(1..=3660).contains(&self.days) || !valid_kinds(&self.kinds) {
+        if !(1..=MAX_RECORD_HISTORY_DAYS).contains(&self.days) || !valid_kinds(&self.kinds) {
             return Err("records require 1–3660 inclusive days and unique kinds".into());
         }
         Ok(())
@@ -467,7 +471,7 @@ pub(crate) fn checked_day_interval(from: &str, to: &str, max_days: u16) -> Optio
 }
 
 pub(crate) fn checked_interval(from: &str, to: &str) -> Option<(Date, Date)> {
-    checked_day_interval(from, to, 366)
+    checked_day_interval(from, to, MAX_RECORD_HISTORY_DAYS)
 }
 
 fn compare_rows(left: &RecordRow, left_day: Date, right: &RecordRow, right_day: Date) -> Ordering {

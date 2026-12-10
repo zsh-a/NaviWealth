@@ -9,7 +9,10 @@ use navi_finance::{
     journal::{self, Entry, Source},
     repository,
 };
-use nsh_core::platform::{Locale, LocaleSettings};
+use nsh_core::{
+    geometry::Points,
+    platform::{Locale, LocaleSettings},
+};
 
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
@@ -174,10 +177,28 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     action(&mut app, "open-fx-hkd")?;
     app.wait_for("text:2026-10-31 — 2026-11-30")?;
     app.wait_for("text:缺少汇率 · 2026-10-31 — 2026-11-04")?;
-    app.wait_for("text:第 1–8 / 共 12 个汇率")?;
-    action(&mut app, "historical-rates-next")?;
-    app.wait_for("text:第 9–12 / 共 12 个汇率")?;
+    app.wait_for("text:共 12 个汇率")?;
+    app.wait_for("id:historical-rates")?;
+    // Scroll the page's viewport rather than replacing the visible batch.
+    for _ in 0..15 {
+        if app
+            .screen()
+            .layout("id:extension-action-edit-historical-rate-11")?
+            .is_some_and(|row| !row.clipped)
+        {
+            break;
+        }
+        if app.scroll("id:historical-rates", Points(320.0)).is_err() {
+            break;
+        }
+    }
+    app.wait_for("id:extension-action-edit-historical-rate-11")?;
+    app.wait_for("id:extension-action-edit-historical-rate-0")?;
     app.wait_for("text:0.9")?;
+    assert!(
+        !app.screen()
+            .matches("id:extension-action-historical-rates-next")?
+    );
     assert!(!app.shows("text:USD → CNY"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;

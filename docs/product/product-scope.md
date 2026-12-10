@@ -32,8 +32,8 @@ The primary user is the owner, on one Android phone. There is no onboarding, acc
 
 | Tab | Answers | Contents |
 |---|---|---|
-| **Today** | What happened today? | Today only (history lives in Records): spending and intake so far, Garmin energy expenditure and sleep/Body Battery when available, latest dated weight/body metrics, today's records, pending drafts and extension quick-log/suggestion cards |
-| **Records** | What did I record? | Date-ordered timeline of transactions, meals, body records (weight, composition, Garmin summaries) and extension events; pending drafts pinned independently on top; calendar navigation including empty days |
+| **Today** | What happened today? | Today only (history lives in Records): spending and intake so far, Garmin energy expenditure and sleep/Body Battery when available, latest dated weight/body metrics, a compact preview of today's records linking to the full day, pending drafts and extension quick-log/suggestion cards |
+| **Records** | What did I record? | Continuous date-ordered timeline of transactions, meals, body records (weight, composition, Garmin summaries) and extension events; pending drafts pinned independently on top; calendar navigation including empty days |
 | **Assets** | What do I own? | Net worth, compact asset/debt totals, optional positive-asset allocation ribbon/breakdown, cash accounts, open holdings (with quantity, cost, market value and P&L), debts and links to inactive accounts, valuation source and closed positions |
 | **Review** | How did this week / month go? | Period strip (in-progress week, completed weeks, months), AI-native fact-filled reading, spending vs previous period and optional monthly budget, monthly cash-flow Sankey, exact net-worth attribution, intake/weight/body-fat/Garmin trends, events and dated personal notes |
 

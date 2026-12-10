@@ -291,7 +291,6 @@ export function Page(props: NativePageProps) {
     return <Note>请授权读取今日汇总。可在扩展权限中更改授权。</Note>;
   }
   const canReadRecords = props.granted.includes("read-records");
-  const offset = signal(0);
   const error = signal<string | null>(null);
   const enabled = () => props.active !== false;
   const data = useQuery<Summary>(
@@ -313,7 +312,7 @@ export function Page(props: NativePageProps) {
             kinds: ["transaction", "meal", "event"],
             search: null,
             weights_only: false,
-            page: { offset: offset(), limit: PAGE_SIZE },
+            page: { offset: 0, limit: PAGE_SIZE },
           }
         : null;
     },
@@ -434,36 +433,13 @@ export function Page(props: NativePageProps) {
                         ))}
                       </View>
                       {page.total === 0 && <Note>今日尚无记录。</Note>}
-                      {page.total > page.limit && (
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            flexWrap: "wrap",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 8,
-                          }}
-                        >
-                          <Action
-                            label="上一页"
-                            accessibilityLabel="上一页记录"
-                            id="records-prev"
-                            size="compact"
-                            disabled={page.offset === 0}
-                            run={() => offset.set(Math.max(0, page.offset - page.limit))}
-                          />
-                          <DesignText variant="caption" tone="muted">
-                            第 {page.offset + 1}–{page.offset + page.items.length} 条
-                          </DesignText>
-                          <Action
-                            label="下一页"
-                            accessibilityLabel="下一页记录"
-                            id="records-next"
-                            size="compact"
-                            disabled={page.offset + page.items.length >= page.total}
-                            run={() => offset.set(page.offset + page.limit)}
-                          />
-                        </View>
+                      {page.total > page.items.length && (
+                        <ActionRow
+                          label="查看今日全部记录"
+                          subtitle={`另有 ${page.total - page.items.length} 条记录`}
+                          id="all-today-records"
+                          run={() => action("day-records")}
+                        />
                       )}
                     </>
                   );

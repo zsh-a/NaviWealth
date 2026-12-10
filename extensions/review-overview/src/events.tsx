@@ -1,7 +1,8 @@
 import { shiftDay } from "naviwealth-sdk/dates";
-import { useQuery } from "naviwealth-sdk/runtime";
+import { type InfiniteQueryResource, useInfiniteQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { batch, computed, effect, signal, View } from "nsh";
+import { ContinuousList, InfiniteContent } from "naviwealth-sdk/ui";
+import { batch, computed, signal, View } from "nsh";
 import { eventAmount, eventRef, originalValue, sameEvent, sleepMinutes } from "./event-format";
 import { chartMinor, short, span } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
@@ -15,10 +16,8 @@ import {
   Footnote,
   Heatmap,
   Label,
-  Pager,
   PageStack,
   Panel,
-  Resource,
   Rows,
   SelectRow,
   Stack,
@@ -124,108 +123,89 @@ function EventSeries(props: {
 }
 
 export function EventsPage(props: PageProps) {
-  const selection = signal(props.selection),
-    offset = signal(0);
+  const selection = signal(props.selection);
   const selected = signal<NaviExtension.ReviewEventRef | null>(null);
-  const query = useQuery<Detail>(
+  const query = useInfiniteQuery<Detail>(
     ID,
     () => props.scope,
-    () => ({
+    (page) => ({
       type: "review-event-detail",
       selection: selection(),
-      detail: { type: "kinds", page: { offset: offset(), limit: PAGE_SIZE } },
+      detail: { type: "kinds", page },
     }),
     () => props.active !== false,
-    () => "review-event-kinds",
+    PAGE_SIZE,
+    (value) => (value.detail.type === "kinds" ? value.detail.page : null),
   );
-  effect(() => {
-    const detail = query.data()?.detail;
-    if (
-      !query.loading() &&
-      detail?.type === "kinds" &&
-      detail.page.offset > 0 &&
-      detail.page.offset >= detail.page.total
-    ) {
-      offset.set(Math.max(0, Math.floor((detail.page.total - 1) / PAGE_SIZE) * PAGE_SIZE));
-    }
-  });
+  const rows = computed(() =>
+    query
+      .pages()
+      .flatMap((value) => (value.detail.type === "kinds" ? value.detail.page.items : [])),
+  );
   function change(next: Selection) {
     batch(() => {
-      offset.set(0);
       selected.set(null);
       selection.set(next);
     });
   }
   const compare = () => {
-    const result = query.display();
+    const result = query.first();
     return result ? `前期完整区间：${span(result.previous_full)}` : undefined;
   };
   return (
     <PageStack>
       <Period
         selection={selection()}
-        summary={query.display()}
+        summary={query.first()}
         compare={compare()}
-        pending={query.previous()}
-        updating={query.loading()}
+        pending={false}
+        updating={query.loading() && !query.first()}
         onChange={change}
       />
-      <Resource {...query}>
-        {(result) => {
-          const page = () => {
-            const detail = result().detail;
-            return detail.type === "kinds"
-              ? detail.page
-              : { offset: 0, total: 0, limit: PAGE_SIZE, items: [] };
-          };
+      <InfiniteContent
+        query={query}
+        render={(result) => {
           const chosen = () => {
             const key = selected();
-            return key
-              ? (page().items.find((row) => sameEvent(row.event, key)) ?? page().items[0])
-              : page().items[0];
+            return key ? (rows().find((row) => sameEvent(row.event, key)) ?? rows()[0]) : rows()[0];
           };
           return (
             <PageStack>
               <Panel title="事件类型">
-                {page().items.length ? (
-                  <View style={{ gap: 0 }}>
-                    {page().items.map((item, index) => (
-                      <View
-                        style={{
-                          borderTopWidth: index === 0 ? 0 : 0.5,
-                          borderColor: colors().line,
-                        }}
-                      >
-                        <SelectRow
-                          title={short(item.event.name, 28)}
-                          subtitle={short(item.event.owner_name, 24)}
-                          value={eventAmount(item.event.current, item.event.unit)}
-                          selected={item === chosen()}
-                          id={`event-select-${index}`}
-                          onPress={() => selected.set(eventRef(item.event))}
-                        />
-                      </View>
-                    ))}
-                  </View>
+                {rows().length ? (
+                  <Stack gap={8}>
+                    <Footnote>共 {query.total()} 个类型</Footnote>
+                    <ContinuousList
+                      items={rows()}
+                      keyExtractor={(row) => JSON.stringify([row.event.owner, row.event.kind])}
+                      resource={query}
+                      autoLoad={false}
+                      testID="event-kind-list"
+                      estimatedItemSize={64}
+                      moreLabel="查看更多事件类型"
+                    >
+                      {(item, index) => (
+                        <View
+                          style={{
+                            borderTopWidth: index() === 0 ? 0 : 0.5,
+                            borderColor: colors().line,
+                          }}
+                        >
+                          <SelectRow
+                            title={short(item().event.name, 28)}
+                            subtitle={short(item().event.owner_name, 24)}
+                            value={eventAmount(item().event.current, item().event.unit)}
+                            selected={item() === chosen()}
+                            id={`event-select-${index()}`}
+                            onPress={() => selected.set(eventRef(item().event))}
+                          />
+                        </View>
+                      )}
+                    </ContinuousList>
+                  </Stack>
                 ) : (
                   <Label muted>所选期间没有可显示的事件类型。</Label>
                 )}
-                <Pager
-                  offset={page().offset}
-                  count={page().items.length}
-                  limit={page().limit}
-                  total={page().total}
-                  noun="个类型"
-                  id="event-page"
-                  onChange={(value) => {
-                    if (!query.previous()) {
-                      batch(() => {
-                        selected.set(null);
-                        offset.set(value);
-                      });
-                    }
-                  }}
-                />
               </Panel>
               <If when={!!chosen()}>
                 <EventSeries
@@ -237,50 +217,62 @@ export function EventsPage(props: PageProps) {
             </PageStack>
           );
         }}
-      </Resource>
+      />
     </PageStack>
   );
 }
 function EventRecords(
-  props: PageProps & { summary: Detail; detail: RecordDetail; onOffset: (offset: number) => void },
+  props: PageProps & {
+    summary: Detail;
+    detail: RecordDetail;
+    query: InfiniteQueryResource<Detail>;
+  },
 ) {
   const summary = () => props.summary;
   const detail = () => props.detail;
-  const page = () => detail().page;
+  const rows = computed(() =>
+    props.query
+      .pages()
+      .flatMap((value) => (value.detail.type === "records" ? value.detail.page.items : [])),
+  );
   return (
     <PageStack>
       <ContextHeader
         title={detail().name}
         meta={`${detail().owner_name} · ${periodLabel(summary().selection)} · ${detail().day ?? span(summary().current)}`}
       />
-      {page().items.length ? (
+      {rows().length ? (
         <Stack gap={8}>
-          <Rows
-            topHairline
-            items={page().items.map((row, i) => ({
-              title: `${row.day} ${row.time}`,
-              sub: `${row.owner_name} · ${row.name}`,
-              value: originalValue(row.value, detail().value),
-              id: `open-event-record-${i}`,
-              onPress: () =>
-                props.run({
-                  type: "open-review-event",
-                  selection: summary().selection,
-                  event: detail().event,
-                  id: row.id,
-                  day: row.day,
-                }),
-            }))}
-          />
-          <Pager
-            offset={page().offset}
-            count={page().items.length}
-            limit={page().limit}
-            total={page().total}
-            noun="条记录"
-            id="records"
-            onChange={props.onOffset}
-          />
+          <Footnote>共 {detail().page.total} 条记录</Footnote>
+          <ContinuousList
+            items={rows()}
+            keyExtractor={(row) => row.id}
+            resource={props.query}
+            testID="event-record-list"
+            estimatedItemSize={62}
+          >
+            {(row, index) => (
+              <Rows
+                topHairline
+                items={[
+                  {
+                    title: `${row().day} ${row().time}`,
+                    sub: `${row().owner_name} · ${row().name}`,
+                    value: originalValue(row().value, detail().value),
+                    id: `open-event-record-${index()}`,
+                    onPress: () =>
+                      props.run({
+                        type: "open-review-event",
+                        selection: summary().selection,
+                        event: detail().event,
+                        id: row().id,
+                        day: row().day,
+                      }),
+                  },
+                ]}
+              />
+            )}
+          </ContinuousList>
         </Stack>
       ) : (
         <Label muted>没有该事件的记录。</Label>
@@ -333,11 +325,10 @@ export function EventDetailPage(
     feature: Extract<Feature, { route: "event-records" | "event-association" }>;
   },
 ) {
-  const offset = signal(0);
-  const query = useQuery<Detail>(
+  const query = useInfiniteQuery<Detail>(
     ID,
     () => props.scope,
-    () => ({
+    (page) => ({
       type: "review-event-detail",
       selection: props.feature.selection,
       detail:
@@ -346,27 +337,18 @@ export function EventDetailPage(
               type: "records",
               event: props.feature.event,
               day: props.feature.day,
-              page: { offset: offset(), limit: PAGE_SIZE },
+              page,
             }
           : { type: "sleep-association", event: props.feature.event },
     }),
     () => props.active !== false,
-    () => "event-detail",
+    PAGE_SIZE,
+    (value) => (value.detail.type === "records" ? value.detail.page : null),
   );
-  effect(() => {
-    const detail = query.data()?.detail;
-    if (
-      !query.loading() &&
-      detail?.type === "records" &&
-      detail.page.offset > 0 &&
-      detail.page.offset >= detail.page.total
-    ) {
-      offset.set(Math.max(0, Math.floor((detail.page.total - 1) / PAGE_SIZE) * PAGE_SIZE));
-    }
-  });
   return (
-    <Resource {...query}>
-      {(value) => {
+    <InfiniteContent
+      query={query}
+      render={(value) => {
         const detail = () => value().detail;
         return (
           <Stack>
@@ -375,11 +357,7 @@ export function EventDetailPage(
                 {...props}
                 summary={value()}
                 detail={detail() as RecordDetail}
-                onOffset={(next) => {
-                  if (!query.previous()) {
-                    offset.set(next);
-                  }
-                }}
+                query={query}
               />
             </If>
             <If when={detail().type === "sleep-association"}>
@@ -388,6 +366,6 @@ export function EventDetailPage(
           </Stack>
         );
       }}
-    </Resource>
+    />
   );
 }

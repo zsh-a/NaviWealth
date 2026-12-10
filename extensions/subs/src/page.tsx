@@ -9,6 +9,7 @@ import {
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ActionRow,
+  ContinuousList,
   DesignText,
   Hairline,
   Metric,
@@ -149,25 +150,26 @@ function ChargeList(props: {
   total?: number;
 }) {
   return (
-    <View style={{ gap: 0 }}>
-      {props.items.slice(0, 24).map((item, index) => (
+    <ContinuousList
+      items={props.items}
+      keyExtractor={(item) =>
+        JSON.stringify([item.name, item.minor, item.account, item.historical ?? false])
+      }
+      estimatedItemSize={70}
+    >
+      {(item, index) => (
         <View style={{ gap: 0 }}>
-          {index > 0 && <Hairline />}
+          {index() > 0 && <Hairline />}
           <View style={{ paddingVertical: 4 }}>
             <ChargeRow
-              item={item}
+              item={item()}
               showAccount={props.showAccount}
-              share={props.total ? item.minor / props.total : undefined}
+              share={props.total ? item().minor / props.total : undefined}
             />
           </View>
         </View>
-      ))}
-      {props.items.length > 24 && (
-        <View style={{ paddingTop: 8 }}>
-          <Note>{`显示前 24 项，共 ${props.items.length} 项`}</Note>
-        </View>
       )}
-    </View>
+    </ContinuousList>
   );
 }
 

@@ -1,20 +1,16 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
-import {
-  actionOwner,
-  clamp,
-  object,
-  offset,
-  pageOffset,
-  QueryView,
-  useCommand,
-} from "naviwealth-sdk/assets/page-tools";
+import { actionOwner, object, QueryView, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { Caption, Stack } from "naviwealth-sdk/assets/ui";
-import { useQuery } from "naviwealth-sdk/runtime";
+import { useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { InfiniteContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { batch, effect, signal, untracked } from "nsh";
+import { batch, signal, untracked, View } from "nsh";
+import type { ListRef, ViewRef } from "nsh/types";
 import { ChangesPage, ClosesPage, VersionsPage } from "./archives";
 import {
+  type AffectedItem,
+  closeKey,
   Entry,
   PAGE_SIZE,
   PERIODS,
@@ -30,24 +26,21 @@ import { RatesPage } from "./rates";
 
 const EXT = "valuation-maintenance";
 function Historical(props: AssetPageProps): JSX.Element {
-  const native = useCommand(EXT, props),
-    at = signal(0);
-  const query = useQuery<NaviExtension.HistoricalRatesResult>(
+  const native = useCommand(EXT, props);
+  const query = useInfiniteQuery<NaviExtension.HistoricalRatesResult, NaviExtension.ValuationRate>(
     EXT,
     () => props.scope,
-    () => ({ type: "historical-rates", page: { offset: at(), limit: PAGE_SIZE } }),
+    (page) => ({ type: "historical-rates", page }),
     () => props.active !== false,
-    () => "historical-rates",
+    PAGE_SIZE,
+    (data) => data.rates,
   );
-  clamp(query.data, (data) => data.rates, at);
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
-    if (!query.data()) {
+    if (!query.first()) {
       return;
     }
-    if (/^historical-rates-(prev|next)$/.test(name)) {
-      at.set(offset(data.offset));
-    } else if (name === "retry-historical-rate") {
+    if (name === "retry-historical-rate") {
       native.run({ type: "valuation-action", target: { type: "retry-historical-rate" } });
     } else if (/^edit-historical-rate(?:-\d+)?$/.test(name) && typeof data.day === "string") {
       native.run({
@@ -57,9 +50,9 @@ function Historical(props: AssetPageProps): JSX.Element {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <QueryView
+    <InfiniteContent
       query={query}
-      render={(data) => <HistoricalRatesPage data={data()} pending={query.previous()} />}
+      render={(data) => <HistoricalRatesPage data={data()} resource={query} />}
     />
   ));
 }
@@ -92,96 +85,116 @@ function Maintenance(props: AssetPageProps) {
   const section = signal<Section>(start === "closes" || start === "changes" ? start : "rates");
   const currency = signal<RateCurrency>(scope.params.currency === "HKD" ? "HKD" : "USD"),
     period = signal<Period>("month"),
-    rates = signal(0),
-    affected = signal(0),
-    groups = signal(0),
-    versions = signal(0),
-    changes = signal(0),
     selectedGroup = signal<NaviExtension.ValuationCloseKey | null>(null);
   const native = useCommand(EXT, props);
   const enabled = () => props.active !== false;
-  const rateQuery = useQuery<NaviExtension.ValuationRatesResult>(
+  // A fixed first-page query owns the chart and its retained presentation.
+  // Both independent lists start with that same request, sharing the native
+  // cached result without driving the chart from whichever list appends last.
+  const firstPage: NaviExtension.PageRequest = { offset: 0, limit: PAGE_SIZE };
+  const rateRequest = (rates: NaviExtension.PageRequest, affected: NaviExtension.PageRequest) =>
+    section() === "rates"
+      ? ({
+          type: "valuation-rates",
+          currency: currency(),
+          period: period(),
+          rates,
+          affected,
+        } as const)
+      : null;
+  const rateSummary = useQuery<NaviExtension.ValuationRatesResult>(
     EXT,
     () => props.scope,
-    () =>
-      section() !== "rates"
-        ? null
-        : {
-            type: "valuation-rates",
-            currency: currency(),
-            period: period(),
-            rates: { offset: rates(), limit: PAGE_SIZE },
-            affected: { offset: affected(), limit: PAGE_SIZE },
-          },
+    () => rateRequest(firstPage, firstPage),
     enabled,
     () => "rate-collection",
   );
-  const closeQuery = useQuery<NaviExtension.ValuationClosesResult>(
+  const rateQuery = useInfiniteQuery<
+    NaviExtension.ValuationRatesResult,
+    NaviExtension.ValuationRate
+  >(
     EXT,
     () => props.scope,
-    () =>
-      section() === "closes" && selectedGroup() === null
-        ? { type: "valuation-closes", security, page: { offset: groups(), limit: PAGE_SIZE } }
-        : null,
+    (page) => rateRequest(page, firstPage),
     enabled,
-    () => JSON.stringify(["closes", security]),
+    PAGE_SIZE,
+    (data) => data.rates,
   );
-  const versionQuery = useQuery<NaviExtension.ValuationCloseVersionsResult>(
+  const affectedQuery = useInfiniteQuery<NaviExtension.ValuationRatesResult, AffectedItem>(
     EXT,
     () => props.scope,
-    () => {
+    (page) => rateRequest(firstPage, page),
+    enabled,
+    PAGE_SIZE,
+    (data) => data.affected,
+  );
+  const closeQuery = useInfiniteQuery<
+    NaviExtension.ValuationClosesResult,
+    NaviExtension.ValuationCloseGroup
+  >(
+    EXT,
+    () => props.scope,
+    (page) => (section() === "closes" ? { type: "valuation-closes", security, page } : null),
+    () => enabled() && selectedGroup() === null,
+    PAGE_SIZE,
+    (data) => data.page,
+  );
+  const versionQuery = useInfiniteQuery<
+    NaviExtension.ValuationCloseVersionsResult,
+    NaviExtension.ValuationBar
+  >(
+    EXT,
+    () => props.scope,
+    (page) => {
       const group = selectedGroup();
       return section() === "closes" && group !== null
-        ? {
-            type: "valuation-close-versions",
-            security,
-            group,
-            page: { offset: versions(), limit: VERSION_PAGE_SIZE },
-          }
+        ? { type: "valuation-close-versions", security, group, page }
         : null;
     },
     enabled,
-    () => JSON.stringify(["close-versions", security, selectedGroup()]),
+    VERSION_PAGE_SIZE,
+    (data) => data.page,
   );
-  const changeQuery = useQuery<NaviExtension.ValuationChangesResult>(
+  const changeQuery = useInfiniteQuery<
+    NaviExtension.ValuationChangesResult,
+    NaviExtension.ValuationChange
+  >(
     EXT,
     () => props.scope,
-    () =>
-      section() === "changes"
-        ? { type: "valuation-changes", security, page: { offset: changes(), limit: PAGE_SIZE } }
-        : null,
+    (page) => (section() === "changes" ? { type: "valuation-changes", security, page } : null),
     enabled,
-    () => JSON.stringify(["changes", security]),
+    PAGE_SIZE,
+    (data) => data.page,
   );
-  clamp(rateQuery.data, (data) => data.rates, rates);
-  clamp(closeQuery.data, (data) => data.page, groups);
-  clamp(versionQuery.data, (data) => data.page, versions);
-  clamp(changeQuery.data, (data) => data.page, changes);
-  effect(() => {
-    const data = rateQuery.data();
-    if (data && data.affected !== null && data.affected.offset === affected()) {
-      const next = pageOffset(data.affected);
-      if (next !== affected()) {
-        affected.set(next);
-      }
+  let pageTop: ViewRef | undefined;
+  let restoreGroup: NaviExtension.ValuationCloseKey | null = null;
+  function restoreClosePosition(list: ListRef) {
+    if (restoreGroup === null) {
+      return;
     }
-  });
+    const key = closeKey(restoreGroup);
+    const index = closeQuery.items().findIndex((row) => closeKey(row.key) === key);
+    restoreGroup = null;
+    if (index >= 0) {
+      list.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+    }
+  }
   function run(target: NaviExtension.ValuationActionTarget) {
     native.run({ type: "valuation-action", target });
   }
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
     // View controls are independent of results; object and date-bound actions
-    // require the exact current revision, never the retained presentation.
+    // require the current selection, never a previous currency/period chart.
     if (
       !["section", "rate-period", "pair-usd", "pair-hkd", "close-back"].includes(name) &&
       !(section() === "rates"
-        ? rateQuery.data()
+        ? rateSummary.data()
         : section() === "changes"
-          ? changeQuery.data()
+          ? changeQuery.first()
           : selectedGroup() === null
-            ? closeQuery.data()
-            : versionQuery.data())
+            ? closeQuery.first()
+            : versionQuery.first())
     ) {
       return;
     }
@@ -195,17 +208,14 @@ function Maintenance(props: AssetPageProps) {
           batch(() => {
             section.set(payload as Section);
             selectedGroup.set(null);
-            versions.set(0);
+            restoreGroup = null;
           });
         }
         return;
       case "rate-period": {
         const next = PERIODS.find((item) => item.value === payload)?.value;
         if (next) {
-          batch(() => {
-            period.set(next);
-            rates.set(0);
-          });
+          period.set(next);
         }
         return;
       }
@@ -214,14 +224,10 @@ function Maintenance(props: AssetPageProps) {
         if (currency() === (name === "pair-usd" ? "USD" : "HKD")) {
           return;
         }
-        batch(() => {
-          currency.set(name === "pair-usd" ? "USD" : "HKD");
-          rates.set(0);
-          affected.set(0);
-        });
+        currency.set(name === "pair-usd" ? "USD" : "HKD");
         return;
       case "edit-today-rate": {
-        const day = rateQuery.data()?.day;
+        const day = rateSummary.data()?.day;
         if (day) {
           run({ type: "edit-rate", currency: currency(), day });
         }
@@ -235,28 +241,8 @@ function Maintenance(props: AssetPageProps) {
           run({ type: "refresh-rates", currency: currency(), period: period() });
         }
         return;
-      case "rates-prev":
-      case "rates-next":
-        rates.set(offset(data.offset));
-        return;
-      case "affected-prev":
-      case "affected-next":
-        affected.set(offset(data.offset));
-        return;
       case "close-back":
         selectedGroup.set(null);
-        return;
-      case "close-groups-prev":
-      case "close-groups-next":
-        groups.set(offset(data.offset));
-        return;
-      case "close-versions-prev":
-      case "close-versions-next":
-        versions.set(offset(data.offset));
-        return;
-      case "changes-prev":
-      case "changes-next":
-        changes.set(offset(data.offset));
         return;
     }
     if (/^edit-rate-\d+$/.test(name) && typeof data.day === "string") {
@@ -264,45 +250,52 @@ function Maintenance(props: AssetPageProps) {
     } else if (/^close-group-\d+$/.test(name)) {
       const key = group(data.group);
       if (key) {
-        batch(() => {
-          selectedGroup.set(key);
-          versions.set(0);
-        });
+        restoreGroup = key;
+        selectedGroup.set(key);
+        pageTop?.reveal({ vertical: "start", animated: false });
       }
     }
   }
   return actionOwner(props, native.error, action, () => (
     <Stack gap={20}>
-      <Sections security={security} section={section()} />
+      <View
+        ref={(node) => {
+          pageTop = node;
+        }}
+      >
+        <Sections security={security} section={section()} />
+      </View>
       <If when={section() === "rates"}>
         <QueryView
-          query={rateQuery}
+          query={rateSummary}
           render={(data) => (
             <RatesPage
               data={data()}
               requested={period()}
               requestedCurrency={currency()}
-              pending={rateQuery.previous()}
+              pending={rateSummary.previous()}
+              rates={rateQuery}
+              affected={affectedQuery}
             />
           )}
         />
       </If>
       <If when={section() === "closes" && selectedGroup() === null}>
-        <QueryView
+        <InfiniteContent
           query={closeQuery}
-          render={(data) => <ClosesPage data={data()} pending={closeQuery.previous()} />}
+          render={() => <ClosesPage resource={closeQuery} onMount={restoreClosePosition} />}
         />
       </If>
       <If when={section() === "closes" && selectedGroup() !== null}>
-        <QueryView
+        <InfiniteContent
           query={versionQuery}
-          render={(data) => <VersionsPage data={data()} pending={versionQuery.previous()} />}
+          render={(data) => <VersionsPage data={data()} resource={versionQuery} />}
         />
       </If>
       <If when={section() === "changes"}>
-        <QueryView
+        <InfiniteContent
           query={changeQuery}
-          render={(data) => <ChangesPage data={data()} pending={changeQuery.previous()} />}
+          render={() => <ChangesPage resource={changeQuery} />}
         />
       </If>
     </Stack>

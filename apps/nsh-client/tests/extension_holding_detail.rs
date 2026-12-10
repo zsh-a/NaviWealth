@@ -192,13 +192,32 @@ export function Contribution(props){
     };
     let initial_chart = holding_chart(&mut app)?;
     assert!(!app.shows("Closed fund"));
-    action(&mut app, "holding-trades-next")?;
-    app.wait_for("id:extension-action-holding-trades-prev")?;
-    assert!(!app.shows("id:extension-action-holding-prices-next"));
+    app.wait_for("id:holding-trades")?;
+    for _ in 0..8 {
+        if app
+            .screen()
+            .matches("id:extension-action-holding-trade-8")?
+        {
+            break;
+        }
+        app.scroll("id:holding-trades", nsh_core::geometry::Points(400.0))?;
+    }
+    app.wait_for("id:extension-action-holding-trade-8")?;
+    app.wait_for("id:extension-action-holding-trade-0")?;
+    assert!(
+        !app.screen()
+            .matches("id:extension-action-holding-prices-more")?
+    );
     action(&mut app, "holding-prices-toggle")?;
     app.press_ready("label:价格期间: 近 1 年")?;
     app.wait_for("text:/本期共 100 个实际报价，图中抽样 90 点.*/")?;
-    app.wait_for("id:extension-action-holding-trades-prev")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:holding-trades",
+        "id:extension-action-holding-trade-8",
+        nsh_core::geometry::Points(450.0),
+        8,
+    )?;
     app.wait_for("id:extension-sparkline")?;
     let year_chart = holding_chart(&mut app)?;
     assert_eq!(
@@ -206,13 +225,31 @@ export function Contribution(props){
         "holding chart was remounted"
     );
     assert_eq!(initial_chart.bounds.size, year_chart.bounds.size);
-    action(&mut app, "holding-prices-next")?;
-    app.wait_for("id:extension-action-holding-prices-prev")?;
+    action(&mut app, "holding-prices-more")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:holding-prices",
+        &format!("id:holding-prices >> text:{}", today().plus_days(-16)),
+        nsh_core::geometry::Points(400.0),
+        8,
+    )?;
     assert_eq!(initial_chart.id, holding_chart(&mut app)?.id);
     action(&mut app, "holding-prices-toggle")?;
-    app.wait_for_gone("id:extension-action-holding-prices-prev", GONE)?;
-    action(&mut app, "holding-trades-prev")?;
-    app.wait_for_gone("id:extension-action-holding-trades-prev", GONE)?;
+    app.wait_for_gone("id:holding-prices", GONE)?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:holding-trades",
+        "id:extension-action-holding-trade-8",
+        nsh_core::geometry::Points(350.0),
+        8,
+    )?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:holding-trades",
+        "id:extension-action-holding-trade-0",
+        nsh_core::geometry::Points(-350.0),
+        8,
+    )?;
     action(&mut app, "holding-trade-0")?;
     app.wait_for("Edit trade")?;
     app.press_ready("Edit trade")?;

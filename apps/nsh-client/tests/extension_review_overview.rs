@@ -25,6 +25,46 @@ fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
     common::review::press(app, selector)
 }
 
+/// Search the native viewport, which may recycle offscreen rows even when
+/// their data is already in the retained prefix.
+fn scroll_for_visible(
+    app: &mut Headless,
+    list: &str,
+    target: &str,
+    distance: f32,
+) -> Result<bool, String> {
+    use nsh_core::geometry::Points;
+    app.wait_for(list)?;
+    for _ in 0..40 {
+        if app
+            .screen()
+            .layout(target)?
+            .is_some_and(|row| !row.hidden && !row.clipped)
+        {
+            return Ok(true);
+        }
+        match app.scroll(list, Points(distance)) {
+            Ok(()) => {}
+            Err(error) if error.contains("cannot scroll by") => break,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(app
+        .screen()
+        .layout(target)?
+        .is_some_and(|row| !row.hidden && !row.clipped))
+}
+
+fn scroll_to_loaded(app: &mut Headless, list: &str, target: &str) -> Result<(), String> {
+    if scroll_for_visible(app, list, target, 320.0)?
+        || scroll_for_visible(app, list, target, -320.0)?
+    {
+        Ok(())
+    } else {
+        Err(format!("{target} was not reachable by scrolling {list}"))
+    }
+}
+
 fn visible_node(app: &Headless, root: &str, id: &str) -> Result<nsh_testing::LayoutNode, String> {
     let nodes = app.screen().layout_nodes();
     let root = nodes
@@ -452,7 +492,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-spending-categories")?;
     app.wait_for("text:财务分解")?;
     app.wait_for("text:支出分类")?;
-    app.wait_for("text:第 1–1 / 共 1 项")?;
+    app.wait_for("text:共 1 项")?;
     ready(&mut app, "id:extension-action-category-spend-0")?;
     app.wait_for("text:Dining")?;
     app.wait_for("label:/^Fixture dining, −USD 43.21/")?;
@@ -566,6 +606,19 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:体重与体脂趋势")?;
     app.wait_for("text:2026-09-02 — 2026-11-30")?;
+    // The oldest observed day of the 90-day window is directly available,
+    // even though the preceding implementation required several pages.
+    scroll_to_loaded(
+        &mut app,
+        "id:weight-list",
+        "id:extension-action-weight-day-2026-09-02",
+    )?;
+    assert!(!app.screen().matches("id:extension-action-weight-next")?);
+    ready(&mut app, "id:extension-action-weight-day-2026-09-02")?;
+    app.wait_for("text:Body metrics")?;
+    app.wait_for("text:/^72([.]0)? kg$/")?;
+    app.press_ready("task-sheet >> label:Back")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Back")?;
     app.wait_for("text:身体详情")?;
     app.wait_for(MONTH)?;
@@ -602,7 +655,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert!(!app.shows("id:extension-action-open-native"));
     ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
     app.wait_for("text:事件记录")?;
-    app.wait_for("text:第 1–1 / 共 1 条记录")?;
+    app.wait_for("text:共 1 条记录")?;
     app.wait_for("text:2 杯")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
@@ -617,7 +670,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-notes")?;
     app.wait_for("text:复盘笔记")?;
     app.wait_for(DEFAULT_WEEK)?;
-    app.wait_for("text:第 1–1 / 共 1 条笔记")?;
+    app.wait_for("text:共 1 条笔记")?;
     app.wait_for("id:extension-control-note-day >> text:2026-11-24")?;
     ready(&mut app, "id:extension-action-edit-note-0")?;
     app.wait_for("id:review-note-day")?;
@@ -652,7 +705,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert_eq!(app.screen().input_text("label:One sentence")?, Some(""));
     app.type_ready("label:One sentence", "New note on the selected day.")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:第 1–2 / 共 2 条笔记")?;
+    app.wait_for("text:共 2 条笔记")?;
     app.wait_for("text:New note on the selected day.")?;
     assert_eq!(
         db.query_row::<String, _, _>(
@@ -667,7 +720,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:review-note-day")?;
     app.clear_ready("label:One sentence")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:第 1–1 / 共 1 条笔记")?;
+    app.wait_for("text:共 1 条笔记")?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM review_notes WHERE day='2026-11-29'",
@@ -680,12 +733,17 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert_eq!(saved(), long);
     ready(&mut app, "label:期间: 上月")?;
     app.wait_for(MONTH)?;
-    app.wait_for("text:第 1–6 / 共 7 条笔记")?;
-    ready(&mut app, "id:extension-action-notes-next")?;
-    app.wait_for("text:第 7–7 / 共 7 条笔记")?;
-    app.wait_for("text:Earlier note 1")?;
-    ready(&mut app, "id:extension-action-notes-prev")?;
-    app.wait_for("text:第 1–6 / 共 7 条笔记")?;
+    app.wait_for("text:共 7 条笔记")?;
+    scroll_to_loaded(&mut app, "id:notes-list", "text:Earlier note 1")?;
+    assert!(!app.screen().matches("id:extension-action-notes-next")?);
+    ready(&mut app, "id:extension-action-edit-note-6")?;
+    app.wait_for("id:review-note-day")?;
+    assert_eq!(
+        app.screen().input_text("label:One sentence")?,
+        Some("Earlier note 1")
+    );
+    app.press_ready("label:Back")?;
+    app.wait_for("text:共 7 条笔记")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
@@ -858,8 +916,8 @@ fn advanced_seed(dir: &Path) -> rusqlite::Connection {
 }
 
 #[test]
-fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
--> Result<(), String> {
+fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -> Result<(), String>
+{
     let dir = tempfile::tempdir().unwrap();
     let db = advanced_seed(dir.path());
     let fixed = TimeZone::UTC
@@ -892,13 +950,13 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     app.wait_for("text:账务调整 CNY +180.00")?;
     assert!(!app.shows("id:extension-action-open-native"));
     ready(&mut app, "id:extension-action-open-spending-categories")?;
-    app.wait_for("text:第 1–8 / 共 11 项")?;
+    app.wait_for("text:共 11 项")?;
     app.wait_for("text:Category 1")?;
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large breakdown text", |e| e.font_scale = 1.3)?;
-    app.wait_for("text:第 1–8 / 共 11 项")?;
-    for selector in ["text:第 1–8 / 共 11 项", "text:Category 1", "text:CNY 9.00"] {
+    app.wait_for("text:共 11 项")?;
+    for selector in ["text:共 11 项", "text:Category 1", "text:CNY 9.00"] {
         let mut layout = app.screen().layout(selector)?.unwrap();
         if layout.clipped {
             app.scroll(selector, Points(layout.bounds.origin.y.0 - 180.0))?;
@@ -912,21 +970,21 @@ fn generated_advanced_finance_paginates_exact_details_and_opens_native_objects()
     }
     app.set_environment("normal breakdown text", |e| e.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
-    assert!(!app.shows("text:Prior only"));
-    ready(&mut app, "id:extension-action-finance-next")?;
-    app.wait_for("text:第 9–11 / 共 11 项")?;
-    app.wait_for("text:Zero net")?;
+    scroll_to_loaded(&mut app, "id:finance-list", "text:Prior only")?;
+    assert!(!app.screen().matches("id:extension-action-finance-next")?);
+    scroll_to_loaded(&mut app, "id:finance-list", "text:Category 1")?;
+    scroll_to_loaded(&mut app, "id:finance-list", "text:Zero net")?;
     app.wait_for("text:CNY 0.00")?;
     app.wait_for("text:Prior only")?;
-    assert!(!app.shows("label:查看分类 · Prior only"));
+    assert!(!app.screen().matches("label:查看分类 · Prior only")?);
     ready(&mut app, "label:查看分类 · Zero net")?;
     app.wait_for("text:Zero net")?;
     app.wait_for("label:/^Zero spend, /")?;
     app.wait_for("label:/^Zero refund, /")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:第 9–11 / 共 11 项")?;
-    ready(&mut app, "id:extension-action-finance-prev")?;
-    app.wait_for("text:第 1–8 / 共 11 项")?;
+    app.wait_for("text:共 11 项")?;
+    scroll_to_loaded(&mut app, "id:finance-list", "text:Prior only")?;
+    scroll_to_loaded(&mut app, "id:finance-list", "text:Category 1")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
 
@@ -1149,49 +1207,39 @@ fn install_event_package(
 }
 
 fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), String> {
-    // Search actual host pages, not the bounded overview projection. Wait for
-    // each requested page before using its accepted actions.
     let selector = format!("label:/^(已选 · )?{name} · {owner}$/");
-    let pages = [
-        "text:第 1–8 / 共 26 个类型",
-        "text:第 9–16 / 共 26 个类型",
-        "text:第 17–24 / 共 26 个类型",
-        "text:第 25–26 / 共 26 个类型",
-    ];
-    app.wait_until("event kind page rendered", GONE, |screen| {
-        pages
-            .iter()
-            .any(|page| screen.matches(page).unwrap_or(false))
-    })?;
-    if app.screen().matches(&selector)? {
-        ready(app, &selector)?;
-        return app.wait_for(&format!("label:已选 · {name} · {owner}"));
-    }
-    let current = pages
-        .iter()
-        .position(|page| app.screen().matches(page).unwrap_or(false))
-        .ok_or("No event page")?;
-    for page in (0..current).rev() {
-        ready(app, "id:extension-action-event-page-prev")?;
-        app.wait_for(pages[page])?;
-    }
-    for (index, page) in pages.iter().enumerate() {
-        app.wait_for(page)?;
-        if app.screen().matches(&selector)? {
+    let list = "id:event-kind-list";
+    app.wait_for("text:共 26 个类型")?;
+    // Find a visible row in the already-loaded prefix, in either direction.
+    // The selector is stable even when its native cell is recycled.
+    for next in [8, 16, 24, 26] {
+        if scroll_for_visible(app, list, &selector, -320.0)?
+            || scroll_for_visible(app, list, &selector, 320.0)?
+        {
             ready(app, &selector)?;
             return app.wait_for(&format!("label:已选 · {name} · {owner}"));
         }
-        if index + 1 < pages.len() {
-            ready(app, "id:extension-action-event-page-next")?;
+        if next == 26
+            || !app
+                .screen()
+                .matches("id:extension-action-event-kind-list-more")?
+        {
+            break;
         }
+        ready(app, "id:extension-action-event-kind-list-more")?;
+        scroll_to_loaded(
+            app,
+            list,
+            &format!("id:extension-action-event-select-{next}"),
+        )?;
     }
     Err(format!(
-        "event kind {name} from {owner} was not in the complete pages"
+        "event kind {name} from {owner} was not in the complete prefix"
     ))
 }
 
 #[test]
-fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> Result<(), String> {
+fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let fixed = TimeZone::UTC
@@ -1290,13 +1338,13 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:事件详情")?;
-    app.wait_for("text:第 1–8 / 共 26 个类型")?;
+    app.wait_for("text:共 26 个类型")?;
     assert!(!app.shows("text:/^Foreign period /"));
     assert!(!app.screen().matches("id:extension-action-open-native")?);
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large event text", |e| e.font_scale = 1.3)?;
-    let layout = app.screen().layout("text:第 1–8 / 共 26 个类型")?.unwrap();
+    let layout = app.screen().layout("text:共 26 个类型")?.unwrap();
     assert!(
         !layout.hidden
             && layout.bounds.origin.x.0 >= 0.0
@@ -1305,31 +1353,49 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     );
     app.set_environment("normal events text", |e| e.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
-    for count in [
-        "text:第 9–16 / 共 26 个类型",
-        "text:第 17–24 / 共 26 个类型",
-        "text:第 25–26 / 共 26 个类型",
-    ] {
-        ready(&mut app, "id:extension-action-event-page-next")?;
-        app.wait_for(count)?;
+    for next in [8, 16, 24] {
+        ready(&mut app, "id:extension-action-event-kind-list-more")?;
+        scroll_to_loaded(
+            &mut app,
+            "id:event-kind-list",
+            &format!("id:extension-action-event-select-{next}"),
+        )?;
     }
+    scroll_to_loaded(
+        &mut app,
+        "id:event-kind-list",
+        "id:extension-action-event-select-0",
+    )?;
     choose_event(&mut app, "B12", "B Events")?;
     app.wait_for("text:66 ml")?;
     app.wait_for("id:extension-sparkline")?;
     ready(&mut app, "id:extension-action-open-event-records")?;
     app.wait_for("text:事件记录")?;
-    app.wait_for("text:第 1–8 / 共 11 条记录")?;
+    app.wait_for("text:共 11 条记录")?;
     app.wait_for("text:Original B · Original B12")?;
     app.wait_for("text:2026-11-27 12:00:00")?;
-    ready(&mut app, "id:extension-action-records-next")?;
-    app.wait_for("text:第 9–11 / 共 11 条记录")?;
-    ready(&mut app, "id:extension-action-open-event-record-0")?;
+    scroll_to_loaded(
+        &mut app,
+        "id:event-record-list",
+        "id:extension-action-open-event-record-8",
+    )?;
+    scroll_to_loaded(
+        &mut app,
+        "id:event-record-list",
+        "id:extension-action-open-event-record-0",
+    )?;
+    scroll_to_loaded(
+        &mut app,
+        "id:event-record-list",
+        "id:extension-action-open-event-record-8",
+    )?;
+    ready(&mut app, "id:extension-action-open-event-record-8")?;
     app.wait_for("text:Event")?;
     app.wait_for("text:Original B12")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete record".into()));
     app.press_ready("text:Delete record")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:第 9–10 / 共 10 条记录")?;
+    app.wait_for("text:共 10 条记录")?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM ext_events WHERE ext='event-provider-b'",
@@ -1340,7 +1406,7 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
         10
     );
     app.press_ready("Undo")?;
-    app.wait_for("text:第 9–11 / 共 11 条记录")?;
+    app.wait_for("text:共 11 条记录")?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM ext_events WHERE ext='event-provider-b'",
@@ -1354,7 +1420,7 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     app.wait_for("text:事件详情")?;
     app.wait_for("text:66 ml")?;
     ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
-    app.wait_for("text:第 1–5 / 共 5 条记录")?;
+    app.wait_for("text:共 5 条记录")?;
     app.wait_for("text:2026-11-24 08:00:00")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
@@ -1368,7 +1434,7 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
     ready(&mut app, "label:期间: 上月")?;
     app.wait_for(MONTH)?;
     assert!(!app.shows("text:/^Foreign period /"));
-    app.wait_for("text:第 1–8 / 共 26 个类型")?;
+    app.wait_for("text:共 26 个类型")?;
     choose_event(&mut app, "B12", "B Events")?;
     app.wait_for("id:extension-heatmap")?;
     assert!(
@@ -1376,7 +1442,7 @@ fn generated_events_review_paginates_real_kinds_records_and_observed_sleep() -> 
             .matches("id:extension-action-event-day-2026-11-01")?
     );
     ready(&mut app, "id:extension-action-event-day-2026-11-27")?;
-    app.wait_for("text:第 1–5 / 共 5 条记录")?;
+    app.wait_for("text:共 5 条记录")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     choose_event(&mut app, "A01", "A Events")?;

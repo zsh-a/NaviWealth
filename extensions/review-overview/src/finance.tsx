@@ -1,7 +1,12 @@
 import { FlowChart } from "naviwealth-sdk/assets/flow";
-import { today, useQuery } from "naviwealth-sdk/runtime";
+import {
+  type InfiniteQueryResource,
+  today,
+  useInfiniteQuery,
+  useQuery,
+} from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, palette } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, InfiniteContent, palette } from "naviwealth-sdk/ui";
 import { computed, effect, fontScale, signal, View } from "nsh";
 import { chartMinor, flowAmount, money, short, signedMoney, span } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
@@ -21,7 +26,6 @@ import {
   Figure,
   Footnote,
   Label,
-  Pager,
   PageStack,
   Panel,
   Resource,
@@ -634,11 +638,11 @@ const STATUS = {
 function BreakdownRows(
   props: PageProps & {
     result: NaviExtension.ReviewFinanceDetail;
-    onOffset: (offset: number) => void;
+    query: InfiniteQueryResource<NaviExtension.ReviewFinanceDetail>;
   },
 ) {
   const result = () => props.result;
-  const page = () => result().page;
+  const rows = computed(() => props.query.pages().flatMap((value) => value.page.items));
   const kind = () => result().kind;
   const selection = () => result().selection;
   const rowAction = (row: NaviExtension.ReviewFinanceDetailRow): (() => void) | undefined => {
@@ -678,42 +682,41 @@ function BreakdownRows(
     }
     return undefined;
   };
-  const items = () =>
-    page().items.map((row, i): RowItem => {
-      const onPress = rowAction(row);
-      const details =
-        row.type === "category"
+  const item = (row: NaviExtension.ReviewFinanceDetailRow, i: number): RowItem => {
+    const onPress = rowAction(row);
+    const details =
+      row.type === "category"
+        ? {
+            title: row.name,
+            value: row.current_present ? money(row.current_minor, selection().currency) : "—",
+            sub: `前期 ${row.previous_present ? money(row.previous_minor, selection().currency) : "—"}`,
+            id: `category-spend-${i}`,
+            actionLabel: `查看分类 · ${short(row.name, 52)}`,
+          }
+        : row.type === "holding"
           ? {
               title: row.name,
-              value: row.current_present ? money(row.current_minor, selection().currency) : "—",
-              sub: `前期 ${row.previous_present ? money(row.previous_minor, selection().currency) : "—"}`,
-              id: `category-spend-${i}`,
-              actionLabel: `查看分类 · ${short(row.name, 52)}`,
+              value: signedMoney(row.minor, "CNY"),
+              sub: row.id === null ? "没有可打开的持仓对象" : undefined,
+              id: `open-holding-${i}`,
+              actionLabel: `查看持仓 · ${short(row.name, 52)}`,
             }
-          : row.type === "holding"
-            ? {
-                title: row.name,
-                value: signedMoney(row.minor, "CNY"),
-                sub: row.id === null ? "没有可打开的持仓对象" : undefined,
-                id: `open-holding-${i}`,
-                actionLabel: `查看持仓 · ${short(row.name, 52)}`,
-              }
-            : {
-                title: row.title,
-                value: signedMoney(row.minor, row.currency),
-                sub: row.day,
-                id: `open-transaction-${i}`,
-                actionLabel: `查看记录 · ${short(row.title, 46)}`,
-              };
-      return {
-        title: details.title,
-        value: details.value,
-        sub: details.sub,
-        id: onPress ? details.id : undefined,
-        onPress,
-        accessibilityLabel: onPress ? details.actionLabel : undefined,
-      };
-    });
+          : {
+              title: row.title,
+              value: signedMoney(row.minor, row.currency),
+              sub: row.day,
+              id: `open-transaction-${i}`,
+              actionLabel: `查看记录 · ${short(row.title, 46)}`,
+            };
+    return {
+      title: details.title,
+      value: details.value,
+      sub: details.sub,
+      id: onPress ? details.id : undefined,
+      onPress,
+      accessibilityLabel: onPress ? details.actionLabel : undefined,
+    };
+  };
   const note = () =>
     kind() === "spending-categories" || kind() === "income-categories"
       ? `金额币种 ${selection().currency} · 对比期间 ${span(result().previous)} · — 表示无记录`
@@ -729,20 +732,26 @@ function BreakdownRows(
         meta={`${periodLabel(selection())} · ${span(result().current)}`}
         note={note()}
       />
-      {result().status !== "complete" || page().items.length === 0 ? (
+      {result().status !== "complete" || rows().length === 0 ? (
         <Label muted>{STATUS[result().status]}</Label>
       ) : (
         <Stack gap={8}>
-          <Rows items={items()} topHairline />
-          <Pager
-            offset={page().offset}
-            count={page().items.length}
-            limit={page().limit}
-            total={page().total}
-            noun="项"
-            id="finance"
-            onChange={props.onOffset}
-          />
+          <Footnote>共 {result().page.total} 项</Footnote>
+          <ContinuousList
+            items={rows()}
+            keyExtractor={(row) =>
+              row.type === "category"
+                ? `category:${row.account}`
+                : row.type === "holding"
+                  ? JSON.stringify(["holding", row.id, row.name])
+                  : JSON.stringify(["transaction", row.id, row.day, row.currency])
+            }
+            resource={props.query}
+            testID="finance-list"
+            estimatedItemSize={58}
+          >
+            {(row, index) => <Rows items={[item(row(), index())]} topHairline />}
+          </ContinuousList>
         </Stack>
       )}
     </PageStack>
@@ -752,38 +761,23 @@ function BreakdownRows(
 export function FinanceBreakdownPage(
   props: PageProps & { feature: Extract<Feature, { route: "finance-breakdown" }> },
 ) {
-  const offset = signal(0);
-  const query = useQuery<NaviExtension.ReviewFinanceDetail>(
+  const query = useInfiniteQuery<NaviExtension.ReviewFinanceDetail>(
     ID,
     () => props.scope,
-    () => ({
+    (page) => ({
       type: "review-finance-detail",
       selection: props.feature.selection,
       kind: props.feature.kind,
-      page: { offset: offset(), limit: PAGE_SIZE },
+      page,
     }),
     () => props.active !== false,
-    () => "finance-breakdown",
+    PAGE_SIZE,
+    (value) => value.page,
   );
-  effect(() => {
-    const page = query.data()?.page;
-    if (page && !query.loading() && page.offset > 0 && page.offset >= page.total) {
-      offset.set(Math.max(0, Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE));
-    }
-  });
   return (
-    <Resource {...query}>
-      {(result) => (
-        <BreakdownRows
-          {...props}
-          result={result()}
-          onOffset={(next) => {
-            if (!query.previous()) {
-              offset.set(next);
-            }
-          }}
-        />
-      )}
-    </Resource>
+    <InfiniteContent
+      query={query}
+      render={(result) => <BreakdownRows {...props} result={result()} query={query} />}
+    />
   );
 }

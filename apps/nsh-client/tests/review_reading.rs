@@ -250,10 +250,19 @@ fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), Str
     extension_dialog(&mut app, "id:extension-action-generate-reading")?;
     app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
-    extension_action(&mut app, "reading-next")?;
+    use nsh_core::geometry::Points;
+    app.wait_for("id:reading-list")?;
+    for _ in 0..20 {
+        if app.screen().matches("text:What changed?")? {
+            break;
+        }
+        if app.scroll("id:reading-list", Points(320.0)).is_err() {
+            break;
+        }
+    }
     app.wait_for("text:What changed?")?;
-    extension_action(&mut app, "reading-prev")?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
+    assert!(!app.screen().matches("id:extension-action-reading-next")?);
     assert_eq!(model.requests().len(), 3);
     Ok(())
 }

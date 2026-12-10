@@ -215,7 +215,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 }
 
 #[test]
-fn generated_today_exact_totals_paged_records_contributions_and_native_commands()
+fn generated_today_exact_totals_record_preview_contributions_and_native_commands()
 -> Result<(), String> {
     use nsh_core::geometry::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
@@ -324,7 +324,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         app.press_ready("label:Back")?;
     }
     app.wait_for("text:共 9 条记录")?;
-    app.wait_for("text:第 1–6 条")?;
+    app.wait_for("text:另有 3 条记录")?;
     app.wait_for("Expense today-7")?;
     assert!(!app.shows("Yesterday only"));
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
@@ -337,7 +337,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         "text:1,800 kcal",
         "id:extension-action-body",
         "text:25.0%",
-        "id:extension-action-records-next",
+        "id:extension-action-all-today-records",
     ] {
         let layout = app.screen().layout(selector)?.unwrap();
         assert!(
@@ -350,13 +350,14 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.set_environment("normal Today text", |e| e.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
 
-    ready(&mut app, "records-next")?;
-    app.wait_for("text:第 7–9 条")?;
+    ready(&mut app, "all-today-records")?;
+    app.wait_for("id:native-records-record-day")?;
     app.wait_for("Today's lunch")?;
     app.wait_for("咖啡")?;
     assert!(!app.shows("Yesterday only"));
-    ready(&mut app, "records-prev")?;
-    app.wait_for("text:第 1–6 条")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:native-today-overview")?;
+    app.wait_for("text:另有 3 条记录")?;
     ready(&mut app, "record-0")?;
     app.wait_for("text:Details")?;
     app.press_ready("task-sheet >> text:Edit")?;

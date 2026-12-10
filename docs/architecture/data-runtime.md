@@ -99,6 +99,19 @@ scope, installed revision, grant or dependency authorization removes the
 old projection immediately. Native requests and delivery remain independently
 validated. Successful publication batches the result and loading state.
 
+The SDK's `useInfiniteQuery` accumulates bounded pages for one exact query
+subject and selected collection, including nested or independently paged
+fields, without replacing the displayed prefix on append. A source revision
+change refreshes the loaded prefix against one revision; a query shape or
+authority change discards it. `ContinuousList` renders native recycled rows
+in the existing shell scroll viewport and shares append/loading/error
+behavior across Records, asset and Review detail, and valuation maintenance.
+Overview groups use explicit append so other sections remain reachable;
+Today shows a bounded preview linking to the exact day. Records uses one
+sticky header per date. Paged reads can address the full declared history window (up to
+3,660 civil days) while returning at most 16 rows; calendar reads remain
+limited to 42 days. Explicit date filters bound the timeline.
+
 `QueryContent` mounts a result subtree once while an authorized display exists
 and hands children a reactive accessor. Pending feedback belongs in the
 existing controls or chart area. The shared trend retains its native plot,

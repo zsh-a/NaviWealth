@@ -88,6 +88,62 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
 }
 
 #[test]
+fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Result<(), String> {
+    use nsh_core::geometry::Points;
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let card = Account::parse("资产:Subscription list").unwrap();
+    for index in 1..=27 {
+        for days_ago in [31, 1] {
+            let entry = journal::Entry {
+                id: format!("long-subs-{index}-{days_ago}"),
+                at: today().plus_days(-days_ago).0.at(9, 0, 0, 0),
+                payee: format!("Subscription {index:02}"),
+                note: String::new(),
+                source: journal::Source::Manual,
+            };
+            repository::save(
+                &db,
+                &journal::spend(entry, &card, &defaults::other_expense(), index * 100).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:27 个订阅 · 每月")?;
+    common::tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-subscription-page",
+    )?;
+    app.wait_for("Subscription 27")?;
+    // The lowest-priced rows become visible when scrolling, not only in the count.
+    assert!(!app.screen().matches("text:/显示前 24 项/")?);
+    for _ in 0..16 {
+        if app
+            .screen()
+            .layout("Subscription 01")?
+            .is_some_and(|row| !row.clipped)
+        {
+            break;
+        }
+        if app.scroll("订阅明细", Points(380.0)).is_err() {
+            break;
+        }
+    }
+    assert!(
+        app.screen()
+            .layout("Subscription 01")?
+            .is_some_and(|row| !row.clipped)
+    );
+    Ok(())
+}
+
+#[test]
 fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_postings()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();

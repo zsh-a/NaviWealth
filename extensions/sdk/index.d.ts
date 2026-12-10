@@ -798,6 +798,7 @@ export declare namespace NaviExtension {
   type TodayAction =
     | "new-entry"
     | "records"
+    | "day-records"
     | "spending"
     | "statement-import"
     | "calorie-goal"

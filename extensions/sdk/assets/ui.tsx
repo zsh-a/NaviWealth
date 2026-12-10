@@ -730,59 +730,5 @@ export function StatusBanner(props: {
   );
 }
 
-export function Pager(props: {
-  page: NaviExtension.Page<unknown>;
-  prefix: string;
-  noun: string;
-  label?: string;
-  disabled?: boolean;
-  loading?: boolean;
-}) {
-  return () => {
-    const { page, prefix, noun } = props;
-    if (page.total <= page.limit) {
-      return null;
-    }
-    const suffix = props.disabled ? (props.loading ? " · 读取中" : " · 上次结果") : "";
-    const text = `第 ${page.offset + 1}–${page.offset + page.items.length} / 共 ${page.total} ${noun}${suffix}`;
-    return (
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          paddingTop: 6,
-          gap: 6,
-        }}
-      >
-        <View style={{ flex: 1, minWidth: 120 }}>
-          <Caption text={text} />
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          {page.offset > 0 && (
-            <ActionButton
-              variant="ghost"
-              label="上一页"
-              action={`${prefix}-prev`}
-              payload={{ offset: Math.max(0, page.offset - page.limit) }}
-              disabled={props.disabled}
-            />
-          )}
-          {page.offset + page.items.length < page.total && (
-            <ActionButton
-              variant="ghost"
-              label="下一页"
-              action={`${prefix}-next`}
-              payload={{ offset: page.offset + page.limit }}
-              disabled={props.disabled}
-            />
-          )}
-        </View>
-      </View>
-    );
-  };
-}
-
 export { FlowChart } from "./flow";
 export { InteractiveTrend, Sparkline } from "./trend";

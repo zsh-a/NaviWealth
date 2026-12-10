@@ -1,21 +1,22 @@
-import { useQuery } from "naviwealth-sdk/runtime";
+import { type InfiniteQueryResource, useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
+  ContinuousList,
   Action as DesignAction,
   DesignIcon,
   DesignText,
   Hairline,
   IconAction,
+  InfiniteContent,
   palette,
   Surface,
   textStyle,
 } from "naviwealth-sdk/ui";
-import { batch, effect, fontScale, signal, View } from "nsh";
+import { computed, fontScale, signal, View } from "nsh";
 import { Input } from "nsh/base";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
-import type { Selection } from "./selection";
-import { Action, Footnote, Label, Pager, PageStack, Panel, Resource, Row, Stack } from "./ui";
+import { Action, Footnote, Label, PageStack, Panel, Resource, Row, Stack } from "./ui";
 
 const READING_PAGE_SIZE = 12;
 export const QUESTIONS = ["钱都花在哪了？", "睡眠和头疼有关吗？", "和上一期比呢？"];
@@ -24,13 +25,98 @@ function askError(question: string): string | null {
   return note && [...note[2].trim()].length > 280 ? "笔记最长 280 字，请缩短后再发送。" : null;
 }
 
+type ReadingBlock = { index: number; row: NaviExtension.ReviewReadingRow };
+
+function readingBlocks(rows: readonly NaviExtension.ReviewReadingRow[]): ReadingBlock[] {
+  const blocks: ReadingBlock[] = [];
+  for (const [index, row] of rows.entries()) {
+    const prior = blocks.at(-1);
+    if (prior?.row.type === "text" && row.type === "text" && prior.row.role === row.role) {
+      prior.row = { ...prior.row, text: prior.row.text + row.text };
+    } else {
+      blocks.push({ index, row });
+    }
+  }
+  return blocks;
+}
+
+function ReadingBlockView(props: {
+  block: ReadingBlock;
+  execute: (target: NaviExtension.ReviewReadingTarget) => void;
+}) {
+  return () => {
+    const { row, index } = props.block;
+    if (row.type === "text") {
+      return (
+        <Stack gap={4}>
+          {row.role === "highlight" && (
+            <DesignText variant="caption" tone="accent">
+              要点
+            </DesignText>
+          )}
+          {row.role === "note" && (
+            <DesignText variant="caption" tone="muted">
+              补充说明
+            </DesignText>
+          )}
+          <DesignText
+            variant={row.role === "highlight" ? "headline" : "body"}
+            tone={row.role === "note" ? "muted" : "body"}
+          >
+            {row.text}
+          </DesignText>
+        </Stack>
+      );
+    }
+    if (row.type === "fact") {
+      return (
+        <Row
+          title={row.label}
+          value={row.value}
+          id={`reading-fact-${index}`}
+          onPress={() => props.execute({ type: "fact", id: row.id })}
+        />
+      );
+    }
+    return (
+      <Row
+        title={row.question}
+        subtitle="继续追问"
+        id={`reading-follow-up-${index}`}
+        onPress={() => props.execute({ type: "follow-up", kind: row.kind, index: row.index })}
+      />
+    );
+  };
+}
+
 function ReadingContent(props: {
   status: NaviExtension.ReviewReadingStatus;
   execute: (target: NaviExtension.ReviewReadingTarget) => void;
   compact?: boolean;
-  onOffset?: (offset: number) => void;
+  query?: InfiniteQueryResource<NaviExtension.ReviewReading>;
   open?: () => void;
 }) {
+  const rows = computed(() =>
+    props.query
+      ? props.query
+          .pages()
+          .flatMap((result) => (result.status.status === "done" ? result.status.page.items : []))
+      : props.status.status === "done"
+        ? props.status.page.items
+        : [],
+  );
+  const blocks = computed(() => readingBlocks(rows()));
+  type Entry = { type: "block"; block: ReadingBlock } | { type: "tail"; count: number };
+  const entries = computed<Entry[]>(() => {
+    const items: Entry[] = blocks().map((block) => ({ type: "block", block }));
+    // Text chunks at a native page boundary may all extend the same block.
+    // The trailing keyed row advances with the raw prefix so List's native
+    // load-more latch resets without changing a visible paragraph's identity.
+    if (props.query?.hasMore()) {
+      items.push({ type: "tail", count: rows().length });
+    }
+    return items;
+  });
   return () => {
     const status = props.status;
     switch (status.status) {
@@ -106,74 +192,32 @@ function ReadingContent(props: {
       case "done": {
         return (
           <Stack gap={8}>
-            {status.page.items.map((row, index) => {
-              if (row.type === "text") {
-                const previous = status.page.items[index - 1];
-                if (previous?.type === "text" && previous.role === row.role) {
-                  return null;
+            {props.query ? (
+              <ContinuousList
+                items={entries()}
+                keyExtractor={(entry) =>
+                  entry.type === "block" ? `block:${entry.block.index}` : `tail:${entry.count}`
                 }
-                const chunks: string[] = [row.text];
-                for (const next of status.page.items.slice(index + 1)) {
-                  if (next.type !== "text" || next.role !== row.role) {
-                    break;
-                  }
-                  chunks.push(next.text);
-                }
-                return (
-                  <Stack gap={4}>
-                    {row.role === "highlight" && (
-                      <DesignText variant="caption" tone="accent">
-                        要点
-                      </DesignText>
-                    )}
-                    {row.role === "note" && (
-                      <DesignText variant="caption" tone="muted">
-                        补充说明
-                      </DesignText>
-                    )}
-                    <DesignText
-                      variant={row.role === "highlight" ? "headline" : "body"}
-                      tone={row.role === "note" ? "muted" : "body"}
-                    >
-                      {chunks.join("")}
-                    </DesignText>
-                  </Stack>
-                );
-              }
-              if (row.type === "fact") {
-                return (
-                  <Row
-                    title={row.label}
-                    value={row.value}
-                    id={`reading-fact-${index}`}
-                    onPress={() => props.execute({ type: "fact", id: row.id })}
-                  />
-                );
-              }
-              return (
-                <Row
-                  title={row.question}
-                  subtitle="继续追问"
-                  id={`reading-follow-up-${index}`}
-                  onPress={() =>
-                    props.execute({ type: "follow-up", kind: row.kind, index: row.index })
-                  }
-                />
-              );
-            })}
+                resource={props.query}
+                testID="reading-list"
+                estimatedItemSize={96}
+              >
+                {(entry) => () => {
+                  const row = entry();
+                  return row.type === "tail" ? (
+                    <View style={{ height: 1 }} />
+                  ) : (
+                    <View style={{ paddingBottom: 8 }}>
+                      <ReadingBlockView block={row.block} execute={props.execute} />
+                    </View>
+                  );
+                }}
+              </ContinuousList>
+            ) : (
+              blocks().map((block) => <ReadingBlockView block={block} execute={props.execute} />)
+            )}
             {props.compact && status.page.items.length < status.page.total && (
               <Footnote>另有 {status.page.total - status.page.items.length} 项解读内容</Footnote>
-            )}
-            {props.onOffset && (
-              <Pager
-                offset={status.page.offset}
-                limit={status.page.limit}
-                total={status.page.total}
-                count={status.page.items.length}
-                noun="个内容项"
-                id="reading"
-                onChange={props.onOffset}
-              />
             )}
             <Footnote>模型 · {status.by} · 数字来自你的记录，查看来源可核对应用计算依据。</Footnote>
             {!props.compact && (
@@ -340,83 +384,53 @@ function AskComposer(props: {
 
 export function ReadingPage(props: PageProps) {
   const selection = signal(props.selection);
-  const offset = signal(0);
-  const reading = useQuery<NaviExtension.ReviewReading>(
+  const reading = useInfiniteQuery<NaviExtension.ReviewReading>(
     ID,
     () => props.scope,
-    () => ({
+    (page) => ({
       type: "review-reading",
       selection: selection(),
-      page: { offset: offset(), limit: READING_PAGE_SIZE },
+      page,
     }),
     () => props.active !== false,
-    () => "review-reading",
+    READING_PAGE_SIZE,
+    (value) => (value.status.status === "done" ? value.status.page : null),
   );
-  effect(() => {
-    const status = reading.data()?.status;
-    if (!status || reading.loading()) {
-      return;
-    }
-    if (
-      status.status === "done" &&
-      status.page.offset > 0 &&
-      status.page.offset >= status.page.total
-    ) {
-      offset.set(
-        Math.max(0, Math.floor((status.page.total - 1) / READING_PAGE_SIZE) * READING_PAGE_SIZE),
-      );
-    } else if (status.status !== "done" && offset() > 0) {
-      offset.set(0);
-    }
-  });
   const execute = (target: NaviExtension.ReviewReadingTarget) => {
-    const displayed = reading.display();
+    const displayed = reading.first();
     if (displayed) {
       props.run({ type: "review-reading", selection: displayed.selection, target });
     }
   };
-  function change(next: Selection) {
-    batch(() => {
-      offset.set(0);
-      selection.set(next);
-    });
-  }
   return (
     <PageStack>
       <Period
         currencies
         selection={selection()}
-        summary={reading.display()}
-        pending={reading.previous()}
-        updating={reading.loading()}
-        onChange={change}
+        summary={reading.first()}
+        pending={false}
+        updating={reading.loading() && !reading.first()}
+        onChange={selection.set}
       />
       <Panel title="本期解读" glass>
-        <Resource {...reading}>
-          {(value) => (
-            <ReadingContent
-              status={value().status}
-              execute={execute}
-              onOffset={(value) => {
-                if (!reading.previous()) {
-                  offset.set(value);
-                }
-              }}
-            />
+        <InfiniteContent
+          query={reading}
+          render={(value) => (
+            <ReadingContent status={value().status} execute={execute} query={reading} />
           )}
-        </Resource>
+        />
       </Panel>
       <Stack gap={8}>
         <AskComposer
           ask={(question) => execute({ type: "ask", question })}
-          disabled={!reading.data()}
+          disabled={!reading.first()}
         />
         <Footnote>
           提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。
         </Footnote>
         <QuestionCapsules
           ask={(text) => execute({ type: "ask", question: text })}
-          disabled={!reading.data()}
+          disabled={!reading.first()}
         />
       </Stack>
     </PageStack>

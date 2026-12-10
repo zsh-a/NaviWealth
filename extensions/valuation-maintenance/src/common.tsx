@@ -6,7 +6,6 @@ import {
   Choice,
   formatObservedTime,
   formatValuationSource,
-  Pager,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
@@ -17,11 +16,18 @@ export type SectionKind = "rates" | "closes" | "changes";
 export type { SectionKind as Section };
 export type Period = NaviExtension.HoldingPeriod;
 export type RateCurrency = NaviExtension.ValuationRateCurrency;
+export type AffectedItem = NonNullable<
+  NaviExtension.ValuationRatesResult["affected"]
+>["items"][number];
 export const PAGE_SIZE = 8;
 export const VERSION_PAGE_SIZE = 6;
 export const PERIODS = ASSET_PERIODS;
 
-export { formatObservedTime, Pager };
+export { formatObservedTime };
+
+export function closeKey(key: NaviExtension.ValuationCloseKey): string {
+  return JSON.stringify([key.market, key.symbol, key.currency, key.day]);
+}
 
 export function sourceLabel(source: string | null): string {
   return formatValuationSource(source);

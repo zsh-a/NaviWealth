@@ -5,27 +5,31 @@ import {
   type NativePageProps,
   type PageScope,
   useDay,
-  useQuery,
+  useInfiniteQuery,
 } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
+  ContinuousList,
   DesignText,
   IconAction,
   Note,
   palette,
-  ResourceState,
   Row,
   Screen,
   Section,
   Surface,
   Tabs,
 } from "naviwealth-sdk/ui";
-import { cleanup, effect, signal, View } from "nsh";
+import { cleanup, computed, signal, View } from "nsh";
 import { Input } from "nsh/base";
+import type { ViewRef } from "nsh/types";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
+import { type TimelineItem, type TimelineProjection, timelineItems } from "./timeline";
 import { DateBand, Drafts, TimelineRow } from "./timeline-ui";
+
+const HISTORY_DAYS = 3660; // The records-overview manifest grants this inclusive window.
 
 function Timeline(props: {
   scope: PageScope;
@@ -49,7 +53,7 @@ function Timeline(props: {
           ? (filter as Kind)
           : "all",
   );
-  const period = signal(30);
+  const period = signal(HISTORY_DAYS);
   const end = signal(initialDay(props.scope));
   const to = () => end() ?? current();
   const from = () => {
@@ -65,25 +69,24 @@ function Timeline(props: {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       // Only the settled text invalidates the native record query.
-      offset.set(0);
       search.set(value);
     }, 180);
   }
   const filterOpen = signal(false);
   const toolsOpen = signal(false);
   const weightsOnly = signal(false);
-  const offset = signal(0);
-  const draftOffset = signal(0);
-  const drafts = useQuery<NaviExtension.PendingDraftsResult>(
+  const drafts = useInfiniteQuery<NaviExtension.PendingDraftsResult, NaviExtension.RecordRow>(
     ID,
     () => props.scope,
-    () => (focus ? null : { type: "pending-drafts", page: { offset: draftOffset(), limit: 4 } }),
+    (page) => (focus ? null : { type: "pending-drafts", page }),
     props.active,
+    4,
+    (value) => value.page,
   );
-  const query = useQuery<NaviExtension.RecordsResult>(
+  const query = useInfiniteQuery<NaviExtension.RecordsResult, NaviExtension.RecordRow>(
     ID,
     () => props.scope,
-    () => {
+    (page) => {
       const start = from(),
         last = to();
       return start && last
@@ -94,33 +97,30 @@ function Timeline(props: {
             kinds: queryKinds(kind()),
             search: search().trim() || null,
             weights_only: kind() === "body" && weightsOnly(),
-            page: { offset: offset(), limit: 8 },
+            page,
           }
         : null;
     },
     props.active,
+    16,
+    (value) => value.page,
   );
-  // A direct discard or record deletion can shrink the last page. Keep the
-  // nearest remaining page instead of leaving an empty paginated view.
-  effect(() => {
-    const page = drafts.data()?.page;
-    if (page && page.offset === draftOffset() && page.offset > 0 && page.offset >= page.total) {
-      draftOffset.set(Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit));
-    }
-  });
-  effect(() => {
-    const page = query.data()?.page;
-    if (page && page.offset === offset() && page.offset > 0 && page.offset >= page.total) {
-      offset.set(Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit));
-    }
-  });
+  const projection = computed<TimelineProjection>((previous) =>
+    timelineItems(query.pages(), previous),
+  );
+  const index = () => query.pages()[0]?.index;
+  let top: ViewRef | undefined;
+  function returnToday() {
+    end.set(undefined);
+    top?.reveal({ vertical: "start", animated: false });
+  }
+  // Warm tabs retain their scroll view and the List anchors its first visible
+  // key across append and source revision changes.
   function select(value: Kind) {
     kind.set(value);
-    offset.set(0);
   }
   function move(day: string) {
     end.set(day);
-    offset.set(0);
   }
   function openRecord(r: NaviExtension.RecordRow) {
     if (r.actions.includes("open")) {
@@ -132,13 +132,14 @@ function Timeline(props: {
     props.run({ type: "record-utility", target });
   }
   const empty = () =>
-    !focus &&
-    drafts.data()?.page.total === 0 &&
-    query.data()?.page.total === 0 &&
-    kind() === "all" &&
-    !search().trim();
+    !focus && drafts.total() === 0 && query.total() === 0 && kind() === "all" && !search().trim();
   const toolbar = () => (
-    <>
+    <View
+      ref={(node) => {
+        top = node;
+      }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
+    >
       <IconAction
         icon="filter"
         label="记录筛选"
@@ -169,7 +170,7 @@ function Timeline(props: {
           }
         }}
       />
-    </>
+    </View>
   );
   const body = () => (
     <>
@@ -203,10 +204,10 @@ function Timeline(props: {
               label="‹"
               accessibilityLabel="上一记录日"
               size="compact"
-              disabled={!query.data()?.index?.previous}
+              disabled={!index()?.previous}
               id="focus-prev"
               run={() => {
-                const day = query.data()?.index?.previous;
+                const day = index()?.previous;
                 if (day) {
                   move(day);
                 }
@@ -222,10 +223,10 @@ function Timeline(props: {
               label="›"
               accessibilityLabel="下一记录日"
               size="compact"
-              disabled={!query.data()?.index?.next}
+              disabled={!index()?.next}
               id="focus-next"
               run={() => {
-                const day = query.data()?.index?.next;
+                const day = index()?.next;
                 if (day) {
                   move(day);
                 }
@@ -270,7 +271,6 @@ function Timeline(props: {
               selected={weightsOnly()}
               run={() => {
                 weightsOnly.set(!weightsOnly());
-                offset.set(0);
               }}
             />
           )}
@@ -284,59 +284,19 @@ function Timeline(props: {
                 {from()} — {to()}
               </Note>
               <Row>
-                {[7, 30, 90, 365].map((days) => (
+                {[HISTORY_DAYS, 7, 30, 90, 365].map((days) => (
                   <Action
-                    label={`近 ${days} 天`}
-                    id={`period-${days}`}
+                    label={days === HISTORY_DAYS ? "全部日期" : `近 ${days} 天`}
+                    id={days === HISTORY_DAYS ? "period-all" : `period-${days}`}
                     size="compact"
                     selected={period() === days}
                     run={() => {
                       period.set(days);
-                      offset.set(0);
                     }}
                   />
                 ))}
               </Row>
-              <Row>
-                <Action
-                  label="上一时段"
-                  id="range-older"
-                  size="compact"
-                  run={() => {
-                    const day = from();
-                    if (day) {
-                      move(shiftDay(day, -1));
-                    }
-                  }}
-                />
-                <Action
-                  label="下一时段"
-                  id="range-newer"
-                  size="compact"
-                  disabled={to() === current()}
-                  run={() => {
-                    const day = to(),
-                      now = current();
-                    if (day && now) {
-                      const next = shiftDay(day, period());
-                      if (next > now) {
-                        move(now);
-                      } else {
-                        move(next);
-                      }
-                    }
-                  }}
-                />
-                <Action
-                  label="回到今天"
-                  id="range-today"
-                  size="compact"
-                  run={() => {
-                    end.set(undefined);
-                    offset.set(0);
-                  }}
-                />
-              </Row>
+              <Action label="回到今天" id="range-today" size="compact" run={returnToday} />
             </>
           )}
           <Input
@@ -357,113 +317,85 @@ function Timeline(props: {
           />
         </Section>
       )}
-      {!focus && (
-        <Drafts resource={drafts} offset={(value) => draftOffset.set(value)} run={props.run} />
+      {!focus && <Drafts resource={drafts} run={props.run} />}
+      {query.total() === 0 &&
+        (focus || drafts.total() === 0 || kind() !== "all" || !!search().trim()) && (
+          <Surface padding={16} gap={12} radius={18}>
+            <DesignText variant="title">还没有记录</DesignText>
+            <Note>{focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}</Note>
+            {empty() && !toolsOpen() && (
+              <Row>
+                <Action
+                  primary
+                  label="新增记录"
+                  id="new-entry"
+                  run={() => utility({ type: "new-entry" })}
+                />
+                <Action
+                  label="导入账单"
+                  id="statement-import"
+                  run={() => utility({ type: "statement-import" })}
+                />
+              </Row>
+            )}
+          </Surface>
+        )}
+      {query.total() !== undefined && (query.total() !== 0 || (!focus && drafts.total() === 0)) && (
+        <Note>共 {query.total()} 条记录</Note>
       )}
-      <ResourceState resource={query} />
-      {() => {
-        const result = query.data();
-        if (!result) {
-          return null;
-        }
-        const page = result.page;
-        const byDay = new Map<string, NaviExtension.RecordRow[]>();
-        for (const row of page.items) {
-          const list = byDay.get(row.record.day) ?? [];
-          list.push(row);
-          byDay.set(row.record.day, list);
-        }
-        return (
-          <>
-            {page.total === 0 ? (
-              !focus &&
-              drafts.data()?.page.total !== 0 &&
-              kind() === "all" &&
-              !search().trim() ? null : (
-                <Surface padding={16} gap={12} radius={18}>
-                  <DesignText variant="title">还没有记录</DesignText>
-                  <Note>
-                    {focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}
-                  </Note>
-                  {empty() && !toolsOpen() && (
-                    <Row>
-                      <Action
-                        primary
-                        label="新增记录"
-                        id="new-entry"
-                        run={() => utility({ type: "new-entry" })}
-                      />
-                      <Action
-                        label="导入账单"
-                        id="statement-import"
-                        run={() => utility({ type: "statement-import" })}
-                      />
-                    </Row>
-                  )}
-                </Surface>
+      <View testID="extension-records-timeline" style={{ marginHorizontal: -p().gutter }}>
+        <ContinuousList<TimelineItem>
+          testID="records-timeline"
+          items={projection().items}
+          resource={query}
+          keyExtractor={(item) => item.key}
+          stickyHeaderIndices={projection().headers}
+          estimatedItemSize={64}
+          moreLabel="加载更早记录"
+          loadingLabel="正在加载更早记录…"
+          endContent={
+            <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
+              <Note>
+                {focus || period() !== HISTORY_DAYS ? "已到所选日期范围末尾" : "已到最早记录"}
+              </Note>
+              {!focus && <Action label="回到今天" id="records-return-today" run={returnToday} />}
+            </View>
+          }
+        >
+          {(read) => () => {
+            const item = read();
+            return item.type === "day" ? (
+              item.detail ? (
+                <DateBand
+                  day={item.detail}
+                  filtered={kind() !== "all" || !!search().trim()}
+                  current={current()}
+                />
+              ) : (
+                <View
+                  style={{
+                    paddingHorizontal: p().gutter,
+                    paddingVertical: 8,
+                    backgroundColor: p().canvas,
+                  }}
+                >
+                  <DesignText variant="headline">{dateLabel(item.day, current()).date}</DesignText>
+                </View>
               )
             ) : (
-              [...byDay].map(([day, rows]) => {
-                const detail = result.index?.days.find((d) => d.day === day);
-                return (
-                  <View style={{ gap: 0 }}>
-                    {detail ? (
-                      <DateBand
-                        day={detail}
-                        filtered={kind() !== "all" || !!search().trim()}
-                        current={current()}
-                      />
-                    ) : (
-                      <DesignText variant="headline">{dateLabel(day, current()).date}</DesignText>
-                    )}
-                    <View testID="extension-timeline-rail" style={{ paddingTop: 4 }}>
-                      {rows.map((r, i) => (
-                        <TimelineRow
-                          row={r}
-                          scope={props.scope}
-                          index={page.items.indexOf(r)}
-                          last={i === rows.length - 1}
-                          run={() => openRecord(r)}
-                        />
-                      ))}
-                    </View>
-                  </View>
-                );
-              })
-            )}
-            {(page.total > 0 || (!focus && drafts.data()?.page.total === 0)) && (
-              <View
-                style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}
-              >
-                {page.offset > 0 && (
-                  <Action
-                    label="上一页"
-                    accessibilityLabel="上一页记录"
-                    id="records-prev"
-                    run={() => offset.set(Math.max(0, page.offset - page.limit))}
-                  />
-                )}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Note>共 {page.total} 条记录</Note>
-                  {page.total > page.limit && (
-                    <Note>
-                      第 {page.offset + 1}–{page.offset + page.items.length} 条
-                    </Note>
-                  )}
-                </View>
-                {page.offset + page.items.length < page.total && (
-                  <Action
-                    label="下一页"
-                    accessibilityLabel="下一页记录"
-                    id="records-next"
-                    run={() => offset.set(page.offset + page.limit)}
-                  />
-                )}
+              <View style={{ paddingHorizontal: p().gutter, paddingTop: item.first ? 4 : 0 }}>
+                <TimelineRow
+                  row={item.row}
+                  scope={props.scope}
+                  index={item.index}
+                  last={item.last}
+                  run={() => openRecord(item.row)}
+                />
               </View>
-            )}
-          </>
-        );
-      }}
+            );
+          }}
+        </ContinuousList>
+      </View>
     </>
   );
   return props.scope.type === "tab" ? (

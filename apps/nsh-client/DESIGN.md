@@ -157,30 +157,32 @@ architecture for ownership and recovery rules.
   shows a concise status and opens the dated health detail. A dedicated
   dashboard owns trends, exact measurements and synchronization controls. Weight, body and scale actions open the native
   workflows. Today suggestions precede the glance; quick logs and scoped
-  contributions follow the body metrics. The compact timeline and setup
-  remain below. Missing observations
+  contributions follow the body metrics. A six-row Today preview links to
+  the exact day for the complete timeline; setup remains below. Missing observations
   never become zeroes; weight composition belongs to the measurement day.
   Large text reflows metrics and actions without losing exact amounts.
 - **Drafts:** text/image inputs and recognition results are kept on device,
-  pinned on Today and atop Records from one shared source. They can be left,
+  pinned on Today and atop Records from one shared source. The Records queue
+  expands cumulatively on demand. Drafts can be left,
   reopened, corrected in a sentence, retried, confirmed or discarded with
   Undo. Confirmation consumes the draft and writes all its records together.
   A draft never contributes to totals. Recognized food nutrition remains an
   estimate, and unknown payment accounts are never silently guessed.
 - **Records:** the extension owns the date/search tools, five underlined
-  kind choices, pending drafts and paged timeline. The date action presents the
-  shared native calendar sheet over the timeline. Saved rows
+  kind choices, pending drafts and a continuous virtualized timeline. The
+  date action presents the shared native calendar sheet over the timeline. Saved rows
   open their native detail directly.
-  Days appear newest first. A sticky canvas-matched glass date band carries
+  Days appear newest first. A sticky opaque canvas-matched date band carries
   localized day, weekday, relative date, count and complete exact day totals.
   Rows align to a continuous time rail; pending drafts keep title, status
   and exact value with explicit review and discard actions. Meals render their real saved photo
   when the scoped native photo component can resolve it. Money retains each
   signed native currency. Body filters include weight, Garmin or both and
   can restrict to weighed days. The search panel exposes a date range of
-  7/30/90/365 days, and earlier/later range actions; each page reads eight
-  rows. The calendar shows local record-day marks, empty dates and disabled
-  future dates. Confirmation opens the exact day once, preserving the filter;
+  all accessible history by default or 7/30/90/365 days. Scrolling
+  automatically appends bounded batches of records, keeping one heading per
+  date and preserving the visible position. The calendar shows local
+  record-day marks, empty dates and disabled future dates. Confirmation opens the exact day once, preserving the filter;
   adjacent saved-day navigation and All days return to the source timeline.
   Saved Garmin observations open the optional feature or native read-only receipt.
   Synchronization remains an explicit action in the Garmin feature. Drafts never contribute to confirmed totals.
@@ -194,7 +196,8 @@ architecture for ownership and recovery rules.
   30-day change when records reach back that far, otherwise the change from
   the first complete valuation; missing endpoints do not invent a comparison.
   Asset and debt totals and the compact allocation ribbon follow. Related cash,
-  open holdings and debt groups have aligned subtotals and half-point dividers.
+  open holdings and debt groups have aligned subtotals and half-point dividers,
+  with bounded preview rows that expand cumulatively on demand.
   Allocation is interactive: type/currency switches, category focus, dimmed
   unrelated ribbons and member drill-down using the same exact amount labels.
   With holdings, values use dated native-currency prices, falling back to cost
@@ -229,7 +232,7 @@ architecture for ownership and recovery rules.
   buying again returns a position to the overview automatically. A row opens
   a detail page with the shared identity and valuation hero, Record trade and Update
   price actions, unrealized gain, a compact holding facts group, pricing/listing
-  controls and newest-first activity.
+  controls and a continuous newest-first activity list.
   An unpriced open holding labels its cost fallback in caution ink.
   The edit action belongs to the object top bar. Quote and holding facts
   share one compact group; expand price history for the dated observations.
@@ -266,8 +269,8 @@ architecture for ownership and recovery rules.
   allows an opening balance dated before it. Account details show the book
   balance or debt, latest effective check date and newest-first activity.
   Expanding the last check shows dated observations, including matches.
-  Each adjustment opens its original posting. Show earlier pages through
-  history. The pencil opens Edit account with name and status actions.
+  Each adjustment opens its original posting. Earlier transactions and checks
+  append continuously. The pencil opens Edit account with name and status actions.
   Inactive accounts offer reactivation in the detail. New entries select
   active accounts. The secondary line shows purpose and currency. Daily
   spending prioritizes payment accounts. Investment settlement lists brokerage
@@ -647,15 +650,15 @@ Current composition patterns:
 - **Today:** the default Today provider presents dated summaries, pending drafts,
   intake and goal, money, body and device facts, contribution cards and today's records.
 - **Records:** the default Records provider owns search and compact tools, category selection, calendar, complete day
-  totals and paged sticky timeline. The day band spans the page, with the
-  localized date, weekday, relative day and compact wrapping exact facts;
+  totals and a continuous sticky timeline with native recycled rows. The day
+  band spans the page, with the localized date, weekday, relative day and compact wrapping exact facts;
   record rows align to the same gutter and continuous time rail without
   another icon column. A record opens its native receipt or editor directly.
   Pending drafts are pinned with review and confirmed discard actions;
   discarding offers Undo.
 - **Assets:** the default Assets provider owns net worth, interactive bounded
-  history, allocation ribbon with category focus, and grouped paged accounts,
-  holdings and liabilities. Compact rows show account purpose or market badge,
+  history, allocation ribbon with category focus, and expandable account,
+  holding and liability groups. Historical details use continuous native lists. Compact rows show account purpose or market badge,
   exact value and secondary gain/return without repeating the amount in metadata.
   Display amounts use currency symbols; accessible values retain the ISO currency. Full history is Store-installed; valuation maintenance is bundled.
 - **Record details:** money and meals share the root sheet hosts, with nearby
@@ -668,8 +671,8 @@ Current composition patterns:
   receipts open the selected holding provider rather than a duplicate native detail.
 - **Review:** the default Review provider owns period and currency choices,
   headline figures, an inline AI reading with factual citations and question action,
-  Finance, Body, Events, notes and reading detail routes. Period navigation
-  is compact; currency choices appear only on financial views. Weekly intake
+  Finance, Body, Events, notes and reading detail routes. Detail rows and prose
+  read continuously; period navigation is compact; currency choices appear only on financial views. Weekly intake
   bars and monthly heatmap use the daily energy goal as their reference.
   Chart selection reveals exact values in place with an explicit return to latest;
   chapter rows use the flat reading plane. Period facts and detail links precede

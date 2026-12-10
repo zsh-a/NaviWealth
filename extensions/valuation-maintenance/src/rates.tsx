@@ -12,12 +12,13 @@ import {
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
+import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, View } from "nsh";
 import {
-  Pager,
+  type AffectedItem,
   PERIODS,
   type Period,
   type RateCurrency,
@@ -171,30 +172,42 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
   );
 }
 
-function RateHistory(props: { data: Result; pending: boolean }): JSX.Element {
+function RateHistory(props: {
+  resource: InfiniteQueryResource<Result, NaviExtension.ValuationRate>;
+  currency: RateCurrency;
+  pending: boolean;
+}): JSX.Element {
   return (
     <Section title="本期汇率记录">
-      {props.data.rates.total === 0 ? (
-        <Caption text="本期尚无汇率记录。" />
-      ) : (
-        <Stack gap={0}>
-          {props.data.rates.items.map((rate, index) => (
+      <If when={!props.pending} else={<Caption text="正在切换汇率记录…" />}>
+        <If when={(props.resource.total() ?? 0) > 0}>
+          <Caption text={`共 ${props.resource.total()} 个汇率`} />
+        </If>
+        <ContinuousList
+          items={props.resource.items()}
+          keyExtractor={(rate) => rate.day}
+          resource={props.resource}
+          testID="rates"
+          empty={<Caption text="本期尚无汇率记录。" />}
+          moreLabel="加载更多汇率"
+        >
+          {(rate, index) => (
             <Stack gap={0}>
-              {index > 0 && <Hairline />}
+              <If when={index() > 0}>
+                <Hairline />
+              </If>
               <ActionRow
-                label={rate.day}
-                subtitle={sourceLabel(rate.source)}
-                value={formatMillionths(rate.rate_scaled)}
-                action={`edit-rate-${index}`}
-                payload={{ day: rate.day }}
-                disabled={props.pending}
-                accessibilityLabel={`编辑 ${rate.day} ${props.data.currency} 汇率 ${formatMillionths(rate.rate_scaled)}`}
+                label={rate().day}
+                subtitle={sourceLabel(rate().source)}
+                value={formatMillionths(rate().rate_scaled)}
+                action={`edit-rate-${index()}`}
+                payload={{ day: rate().day }}
+                accessibilityLabel={`编辑 ${rate().day} ${props.currency} 汇率 ${formatMillionths(rate().rate_scaled)}`}
               />
             </Stack>
-          ))}
-        </Stack>
-      )}
-      <Pager page={props.data.rates} prefix="rates" noun="个汇率" disabled={props.pending} />
+          )}
+        </ContinuousList>
+      </If>
     </Section>
   );
 }
@@ -205,22 +218,40 @@ const AFFECTED: Record<"cash" | "debt" | "holding", string> = {
   holding: "持仓",
 };
 
-function Affected(props: { page: NonNullable<Result["affected"]>; pending: boolean }): JSX.Element {
-  return () => {
-    const { page } = props;
-    if (page.total === 0) {
-      return <Caption text="无受影响项目。" />;
-    }
-    return (
-      <Section title="未计入净资产">
-        <StatusBanner tone="caution" title="缺少汇率，以下资产或负债尚未折算。" />
-        <Facts
-          items={page.items.map((item) => ({ title: AFFECTED[item.kind], value: item.name }))}
-        />
-        <Pager page={page} prefix="affected" noun="个项目" disabled={props.pending} />
-      </Section>
-    );
-  };
+function Affected(props: {
+  resource: InfiniteQueryResource<Result, AffectedItem>;
+  total: number;
+}): JSX.Element {
+  return (
+    <If
+      when={props.total === 0}
+      else={
+        <Section title="未计入净资产">
+          <StatusBanner tone="caution" title="缺少汇率，以下资产或负债尚未折算。" />
+          <Caption text={`共 ${props.total} 个项目`} />
+          <ContinuousList
+            items={props.resource.items()}
+            keyExtractor={(item, index) => JSON.stringify([item.kind, item.name, index])}
+            resource={props.resource}
+            autoLoad={false}
+            testID="affected"
+            moreLabel="加载更多项目"
+          >
+            {(item, index) => (
+              <Stack gap={0}>
+                <If when={index() > 0}>
+                  <Hairline />
+                </If>
+                <Facts items={[{ title: AFFECTED[item().kind], value: item().name }]} />
+              </Stack>
+            )}
+          </ContinuousList>
+        </Section>
+      }
+    >
+      <Caption text="无受影响项目。" />
+    </If>
+  );
 }
 
 export function RatesPage(props: {
@@ -228,21 +259,23 @@ export function RatesPage(props: {
   requested: Period;
   requestedCurrency: RateCurrency;
   pending: boolean;
+  rates: InfiniteQueryResource<Result, NaviExtension.ValuationRate>;
+  affected: InfiniteQueryResource<Result, AffectedItem>;
 }): JSX.Element {
   return (
     <Stack testID="native-valuation-rates" gap={20}>
       <PairSwitcher pairs={props.data.current} selected={props.requestedCurrency} />
       <RateTrend data={props.data} requested={props.requested} pending={props.pending} />
       <Hairline />
-      <RateHistory data={props.data} pending={props.pending} />
       {() =>
-        props.data.affected !== null ? (
+        !props.pending && props.data.affected !== null ? (
           <>
+            <Affected resource={props.affected} total={props.data.affected.total} />
             <Hairline />
-            <Affected page={props.data.affected} pending={props.pending} />
           </>
         ) : null
       }
+      <RateHistory resource={props.rates} currency={props.data.currency} pending={props.pending} />
     </Stack>
   );
 }

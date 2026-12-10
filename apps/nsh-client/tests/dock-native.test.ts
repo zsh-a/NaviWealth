@@ -53,18 +53,24 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
       () => (app.layout("id:floating-dock-bar")?.height ?? bar.height) < bar.height,
     );
     await app.screenshot(`.nsh/dock-floating-${colorScheme}-compact.png`);
-    const nextPage = "id:extension-action-records-next";
-    await app.waitUntil(() => app.layout(nextPage) !== null);
-    const next = app.layout(nextPage)!;
+    // The same pane appends more records and preserves bottom dock clearance.
+    for (let step = 0; step < 20 && !app.shows("text:Dock meal 01"); step++) {
+      await app.scroll("id:pane-records", 360);
+    }
+    await app.waitFor("text:Dock meal 01");
+    const oldest = "text:Dock meal 01";
+    const item = app.layout(oldest)!;
     const dock = app.layout("id:floating-dock-bar")!;
-    if (next.clipped || next.y + next.height > dock.y) {
-      await app.scroll("id:pane-records", Math.max(48, next.y + next.height - dock.y + 16));
+    if (item.clipped || item.y + item.height > dock.y) {
+      await app.scroll("id:pane-records", Math.max(48, item.y + item.height - dock.y + 16));
     }
     await app.waitUntil(() => {
-      const item = app.layout(nextPage);
+      const row = app.layout(oldest);
       const currentDock = app.layout("id:floating-dock-bar");
-      return !!item && !!currentDock && !item.clipped && item.y + item.height <= currentDock.y;
+      return !!row && !!currentDock && !row.clipped && row.y + row.height <= currentDock.y;
     });
+    expect(app.shows("id:extension-action-records-next")).toBe(false);
+    await app.screenshot(`.nsh/dock-floating-${colorScheme}-timeline-end.png`);
     await app.press("label:Personal Agent");
     await app.waitFor("label:Message");
     await app.back();

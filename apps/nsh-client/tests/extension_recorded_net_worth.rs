@@ -160,18 +160,38 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.wait_for(&original)?;
     app.press_ready(&format!("text:{original} >> nth=0"))?;
     app.wait_for("text:快照明细")?;
-    action(&mut app, "balances-next")?;
+    action(&mut app, "balances-more")?;
     app.wait_for("text:Cash 08 original")?;
     assert!(!app.shows("text:Live renamed cash"));
-    action(&mut app, "holdings-next")?;
-    app.wait_for("text:Fund 08 original")?;
+    action(&mut app, "holdings-more")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:holdings",
+        "text:Fund 08 original",
+        nsh_core::geometry::Points(400.0),
+        8,
+    )?;
     assert!(!app.shows("text:Live renamed fund"));
     app.wait_for("text:/.*2[.]345678.*/")?;
     app.wait_for("text:/.*7[.]123456.*/")?;
     action(&mut app, "snapshot-back")?;
-    action(&mut app, "snapshots-next")?;
-    app.wait_for("id:extension-action-snapshots-prev")?;
-    app.wait_for("label:/.*已知金额 CNY 910[.]35.*/")?;
+    app.wait_for("id:snapshots")?;
+    for _ in 0..8 {
+        if app.screen().matches("id:extension-action-snapshot-8")? {
+            break;
+        }
+        app.scroll("id:snapshots", nsh_core::geometry::Points(380.0))?;
+    }
+    app.wait_for("id:extension-action-snapshot-8")?;
+    // The older rows remain in the same accumulated list; scroll until the
+    // partial capture is in its native rendering window.
+    common::tab::scroll_until(
+        &mut app,
+        "id:snapshots",
+        "label:/.*已知金额 CNY 910[.]35.*/",
+        nsh_core::geometry::Points(380.0),
+        8,
+    )?;
     let partial = format!("留存于 {} 12:00 UTC", today().plus_days(-20));
     app.press_ready(&partial)?;
     app.wait_for("text:快照明细")?;
@@ -179,7 +199,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.wait_for("label:CNY 910.35")?;
     app.wait_for("text:/.*缺少汇率.*USD.*/")?;
     action(&mut app, "snapshot-back")?;
-    app.wait_for("id:extension-action-snapshots-prev")?;
+    app.wait_for(&partial)?;
     assert!(!app.shows("id:extension-action-native-detail"));
     app.press_ready("label:Back")?;
     manager(&mut app)?;

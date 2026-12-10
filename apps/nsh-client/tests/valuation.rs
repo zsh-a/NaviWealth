@@ -242,10 +242,16 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     app.press_ready("label:历史口径: 留存快照")?;
-    for _ in 0..3 {
-        action(&mut app, "snapshots-next")?;
+    app.wait_for("id:snapshots")?;
+    for _ in 0..16 {
+        if app.screen().matches("id:extension-action-snapshot-30")? {
+            break;
+        }
+        app.scroll("id:snapshots", nsh_core::geometry::Points(420.0))?;
     }
-    action(&mut app, "snapshot-6")?;
+    app.wait_for("id:extension-action-snapshot-30")?;
+    app.wait_for("id:extension-action-snapshot-0")?;
+    action(&mut app, "snapshot-30")?;
     app.wait_for("text:快照明细")?;
     app.wait_for("text:¥100.00")?;
     app.wait_for("text:¥0.00")?;

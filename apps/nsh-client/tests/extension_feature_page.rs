@@ -225,7 +225,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
     app.wait_for("label:CNY 1,000.00")?;
-    press_asset_action(&mut app, "id:extension-action-debts-next")?;
+    press_asset_action(&mut app, "id:extension-action-debts-more")?;
     app.wait_for("Debt 09")?;
     app.wait_for("label:CNY 4,200.00")?;
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
@@ -344,7 +344,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("Paging account 01")?;
     assert!(!app.shows("Paging account 34"));
     for page in 1..=4 {
-        app.press_ready("id:extension-action-accounts-next")?;
+        press_asset_action(&mut app, "id:extension-action-accounts-more")?;
         app.wait_for(&format!("Paging account {:02}", page * 8))?;
         app.wait_for("label:CNY 4,440.00")?;
     }
@@ -352,30 +352,70 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("label:CNY 4,440.00")?;
     app.wait_for("Paging holding 01")?;
     for page in 1..=4 {
-        app.press_ready("id:extension-action-holdings-next")?;
+        press_asset_action(&mut app, "id:extension-action-holdings-more")?;
         app.wait_for(&format!("Paging holding {:02}", page * 8 + 1))?;
         app.wait_for("label:CNY 4,440.00")?;
     }
     app.wait_for("Paging holding 34")?;
-    app.wait_for("Paging account 34")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:pane-assets",
+        "text:Paging account 34",
+        nsh_core::geometry::Points(-600.0),
+        12,
+    )?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:pane-assets",
+        "text:Paging holding 34",
+        nsh_core::geometry::Points(600.0),
+        12,
+    )?;
     app.wait_for("label:CNY 4,440.00")?;
-    app.press_ready("Paging holding 34")?;
+    press_asset_action(&mut app, "text:Paging holding 34")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
     app.wait_for("Paging holding 34")?;
-    app.wait_for("Paging account 34")?;
-    app.press_ready("id:extension-action-open-allocation")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:pane-assets",
+        "text:Paging account 34",
+        nsh_core::geometry::Points(-600.0),
+        12,
+    )?;
+    press_asset_action(&mut app, "id:extension-action-open-allocation")?;
     app.wait_for("text:可折算正资产")?;
     app.wait_for("label:CNY 4,440.00")?;
     app.press_ready("id:extension-action-allocation-slice-0")?;
-    app.wait_for("text:第 1–5 / 共 35 个成员")?;
-    app.press_ready("id:extension-action-allocation-next")?;
-    app.wait_for("text:第 6–10 / 共 35 个成员")?;
+    app.wait_for("id:allocation")?;
+    for _ in 0..8 {
+        if app
+            .screen()
+            .matches("id:extension-action-allocation-account-5")?
+        {
+            break;
+        }
+        app.scroll("id:allocation", nsh_core::geometry::Points(400.0))?;
+    }
+    app.wait_for("id:extension-action-allocation-account-5")?;
+    app.wait_for("id:extension-action-allocation-account-0")?;
     app.wait_for("label:CNY 4,440.00")?;
     app.press_ready("label:Back")?;
-    app.wait_for("Paging holding 34")?;
-    app.wait_for("Paging account 34")?;
-    app.press_ready("id:extension-action-hero-full-history")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:pane-assets",
+        "text:Paging account 34",
+        nsh_core::geometry::Points(600.0),
+        12,
+    )?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:pane-assets",
+        "text:Paging holding 34",
+        nsh_core::geometry::Points(600.0),
+        12,
+    )?;
+    press_asset_action(&mut app, "id:extension-action-hero-full-history")?;
     // Unified net-worth history is bundled inside asset-overview.
     app.wait_for("text:净资产历史")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:缺少 USD 汇率")?;
@@ -384,9 +424,15 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         first.tomorrow().unwrap()
     ))?;
     app.press_ready("label:Back")?;
-    app.wait_for("Paging holding 34")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:pane-assets",
+        "text:Paging holding 34",
+        nsh_core::geometry::Points(600.0),
+        18,
+    )?;
     app.wait_for("label:CNY 4,440.00")?;
-    app.press_ready("价格与汇率")?;
+    press_asset_action(&mut app, "text:价格与汇率")?;
     app.wait_for("text:价格与汇率")?;
     app.wait_for("text:USD → CNY")?;
     app.press_ready("label:Back")?;

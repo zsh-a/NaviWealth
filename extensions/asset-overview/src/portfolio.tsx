@@ -1,20 +1,12 @@
 import { percentTenths } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
-import {
-  ActionButton,
-  ActionRow,
-  Caption,
-  Glass,
-  MoneyMetric,
-  Row,
-  Section,
-  Stack,
-} from "naviwealth-sdk/assets/ui";
+import { ActionRow, Caption, Glass, MoneyMetric, Section, Stack } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, View } from "nsh";
 import { AllocationOverview } from "./allocation";
+import type { AssetPages } from "./continuous";
 import {
   Comparison,
   HistoryOverview,
@@ -251,50 +243,6 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
   };
 }
 
-function Pager(props: {
-  page: NaviExtension.Page<Account | Holding>;
-  kind: "accounts" | "holdings" | "debts";
-  previous: boolean;
-  loading: boolean;
-}): JSX.Element {
-  return () => {
-    const { page, kind } = props;
-    const label = kind === "accounts" ? "账户" : kind === "holdings" ? "持仓" : "负债";
-    if (page.offset === 0 && page.items.length === page.total) {
-      return null;
-    }
-    return (
-      <Stack gap={6}>
-        <Caption
-          text={`第 ${page.offset + 1}–${page.offset + page.items.length} 个 / 共 ${page.total} 个${label}${props.previous ? (props.loading ? " · 读取中" : " · 上次结果") : ""}`}
-        />
-        {(page.offset > 0 || page.offset + page.items.length < page.total) && (
-          <Row>
-            {page.offset > 0 && (
-              <ActionButton
-                variant="ghost"
-                label={`上一页${label}`}
-                action={`${kind}-prev`}
-                disabled={props.previous}
-                payload={{ offset: Math.max(0, page.offset - page.limit) }}
-              />
-            )}
-            {page.offset + page.items.length < page.total && (
-              <ActionButton
-                variant="ghost"
-                label={`下一页${label}`}
-                action={`${kind}-next`}
-                disabled={props.previous}
-                payload={{ offset: page.offset + page.limit }}
-              />
-            )}
-          </Row>
-        )}
-      </Stack>
-    );
-  };
-}
-
 function AccountRow(props: { row: Account; index: number }): JSX.Element {
   return () => {
     const { row, index } = props;
@@ -387,20 +335,12 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
 export function PortfolioPage(
   props: HeroProps & {
     dimension: () => NaviExtension.PortfolioAllocationDimension | null;
-    previous: boolean;
-    loading: boolean;
+    accounts: AssetPages<Account>;
+    holdings: AssetPages<Holding>;
+    debts: AssetPages<Account>;
   },
 ): JSX.Element {
   const data = () => props.data;
-  // Pages of rows are bounded; unchanged groups retain their representation
-  // when another group is paged or the portfolio is refreshed.
-  const page = <K extends "accounts" | "holdings" | "debts">(kind: K) =>
-    computed(() => data()[kind], {
-      equals: (old, next) => JSON.stringify(old) === JSON.stringify(next),
-    });
-  const accounts = page("accounts");
-  const holdings = page("holdings");
-  const debts = page("debts");
   return (
     <Stack testID="native-assets-overview" gap={16}>
       {data().quote_refresh === "loading" && <Caption text="正在刷新价格…" />}
@@ -428,89 +368,89 @@ export function PortfolioPage(
       <Stack gap={16}>
         <Hairline />
         <Stack gap={6}>
-          <GroupHeader title="账户" count={accounts().total} value={data().cash_subtotal} />
-          {accounts().total === 0 ? (
+          <GroupHeader title="账户" count={data().accounts.total} value={data().cash_subtotal} />
+          {data().accounts.total === 0 ? (
             <Caption text="暂无账户。" />
           ) : (
-            <>
-              <Stack gap={0}>
-                {accounts().items.map((row, i) => (
-                  <Stack gap={0}>
-                    {i > 0 && (
-                      <View style={{ marginLeft: 42 }}>
-                        <Hairline />
-                      </View>
-                    )}
-                    <AccountRow row={row} index={i} />
-                  </Stack>
-                ))}
-              </Stack>
-              <Pager
-                page={accounts()}
-                kind="accounts"
-                previous={props.previous}
-                loading={props.loading}
-              />
-            </>
+            <ContinuousList
+              items={props.accounts.items()}
+              keyExtractor={(item) => item.id}
+              resource={props.accounts}
+              autoLoad={false}
+              testID="accounts"
+            >
+              {(item, index) => (
+                <Stack gap={0}>
+                  {index() > 0 && (
+                    <View style={{ marginLeft: 42 }}>
+                      <Hairline />
+                    </View>
+                  )}
+                  <AccountRow row={item()} index={index()} />
+                </Stack>
+              )}
+            </ContinuousList>
           )}
         </Stack>
         <Hairline />
         <Stack gap={6}>
-          <GroupHeader title="持仓" count={holdings().total} value={data().holdings_subtotal} />
-          {holdings().total === 0 ? (
+          <GroupHeader
+            title="持仓"
+            count={data().holdings.total}
+            value={data().holdings_subtotal}
+          />
+          {data().holdings.total === 0 ? (
             <Caption text="暂无持仓。" />
           ) : (
             <>
-              {(holdings().total > 1 || data().unrealized.unavailable_count > 0) && (
+              {(data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
                 <Unrealized data={data()} />
               )}
-              <Stack gap={0}>
-                {holdings().items.map((row, i) => (
+              <ContinuousList
+                items={props.holdings.items()}
+                keyExtractor={(item) => item.id}
+                resource={props.holdings}
+                autoLoad={false}
+                testID="holdings"
+              >
+                {(item, index) => (
                   <Stack gap={0}>
-                    {i > 0 && (
+                    {index() > 0 && (
                       <View style={{ marginLeft: 42 }}>
                         <Hairline />
                       </View>
                     )}
-                    <HoldingRow row={row} index={i} />
+                    <HoldingRow row={item()} index={index()} />
                   </Stack>
-                ))}
-              </Stack>
-              <Pager
-                page={holdings()}
-                kind="holdings"
-                previous={props.previous}
-                loading={props.loading}
-              />
+                )}
+              </ContinuousList>
             </>
           )}
         </Stack>
         <Hairline />
         <Stack gap={6}>
-          <GroupHeader title="负债" count={debts().total} value={data().debt_subtotal} />
-          {debts().total === 0 ? (
+          <GroupHeader title="负债" count={data().debts.total} value={data().debt_subtotal} />
+          {data().debts.total === 0 ? (
             <Caption text="暂无负债。" />
           ) : (
-            <>
-              <Stack gap={0}>
-                {debts().items.map((row, i) => (
-                  <Stack gap={0}>
-                    {i > 0 && (
-                      <View style={{ marginLeft: 42 }}>
-                        <Hairline />
-                      </View>
-                    )}
-                    <AccountRow row={row} index={i} />
-                  </Stack>
-                ))}
-              </Stack>
-              <Pager
-                page={debts()}
-                kind="debts"
-                previous={props.previous}
-                loading={props.loading}
-              />
-            </>
+            <ContinuousList
+              items={props.debts.items()}
+              keyExtractor={(item) => item.id}
+              resource={props.debts}
+              autoLoad={false}
+              testID="debts"
+            >
+              {(item, index) => (
+                <Stack gap={0}>
+                  {index() > 0 && (
+                    <View style={{ marginLeft: 42 }}>
+                      <Hairline />
+                    </View>
+                  )}
+                  <AccountRow row={item()} index={index()} />
+                </Stack>
+              )}
+            </ContinuousList>
           )}
         </Stack>
       </Stack>

@@ -11,10 +11,10 @@ const day = (offset: number) => {
   date.setUTCDate(date.getUTCDate() + offset);
   return date.toISOString().slice(0, 10);
 };
-const meals = [0, -1, -7].flatMap((offset) =>
-  Array.from({ length: offset === -7 ? 1 : 13 }, (_, index) => {
+const meals = [0, -1, -90].flatMap((offset) =>
+  Array.from({ length: offset === -90 ? 1 : 13 }, (_, index) => {
     const date = day(offset);
-    const name = offset === 0 ? "today" : offset === -1 ? "yesterday" : "last week";
+    const name = offset === 0 ? "today" : offset === -1 ? "yesterday" : "older";
     return {
       id: `android-default-${offset}-${index}`,
       day: date,
@@ -53,24 +53,17 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("id:native-records-overview");
     await app.waitFor("id:extension-action-open-calendar");
     await app.waitFor("id:pane-today", { state: "gone" });
-    // A page may fit entirely in the headless viewport. Exercise scrolling
-    // only when the last action is clipped or covered by the floating dock.
-    const nextPage = "id:extension-action-records-next";
-    await app.waitUntil(() => app.layout(nextPage) !== null);
-    const next = app.layout(nextPage)!;
-    const dock = app.layout("label:Records")!;
-    if (next.clipped || next.y + next.height > dock.y) {
-      const distance = Math.max(48, next.y + next.height - dock.y + 16);
-      await app.scroll("id:pane-records", distance);
-      await app.waitUntil(() => {
-        const item = app.layout(nextPage);
-        const tab = app.layout("label:Records");
-        return !!item && !!tab && !item.clipped && item.y + item.height <= tab.y;
-      });
-      await app.scroll("id:pane-records", -distance);
-    } else {
-      expect(next.clipped).toBe(false);
+    await app.waitFor("text:Meal today 13");
+    expect(app.shows("id:extension-action-records-next")).toBe(false);
+    // Scroll beyond the first 16 rows and the old 30-day cutoff.
+    for (let step = 0; step < 20; step++) {
+      const older = app.layout("text:Meal older 01");
+      if (older && !older.clipped) break;
+      await app.scroll("id:pane-records", 360);
     }
+    await app.waitFor("text:Meal older 01");
+    expect(app.layout("text:Meal older 01")?.clipped).toBe(false);
+    expect(app.layout("text:Meal today 13")?.clipped ?? true).toBe(true);
     await app.press("label:Records");
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("id:extension-action-open-calendar");

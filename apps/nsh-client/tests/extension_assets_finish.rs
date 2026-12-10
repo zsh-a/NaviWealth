@@ -156,8 +156,15 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
         "period switch remounted the chart"
     );
     assert_eq!(after_period.bounds.size, before.bounds.size);
-    action(&mut app, "history-points-next")?;
-    app.wait_for("id:extension-action-history-points-prev")?;
+    app.wait_for("id:history-points")?;
+    for _ in 0..10 {
+        if app.screen().matches("id:extension-action-history-day-8")? {
+            break;
+        }
+        app.scroll("id:history-points", nsh_core::geometry::Points(450.0))?;
+    }
+    app.wait_for("id:extension-action-history-day-8")?;
+    app.wait_for("id:extension-action-history-day-0")?;
     let after_page = visible_chart(&mut app, "native-asset-history")?;
     assert_eq!(after_page.id, before.id, "pagination remounted the chart");
     assert_eq!(after_page.bounds.size, before.bounds.size);
@@ -214,8 +221,15 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
     app.press_ready("label:Assets")?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:Archived 0")?;
-    action(&mut app, "archive-next")?;
+    app.wait_for("id:archive")?;
+    for _ in 0..4 {
+        if app.shows("Archived 8") {
+            break;
+        }
+        app.scroll("id:archive", nsh_core::geometry::Points(350.0))?;
+    }
     app.wait_for("text:Archived 8")?;
+    app.wait_for("text:Archived 0")?;
     app.press_ready("Archived 8")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
@@ -232,8 +246,15 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
     app.press_ready("label:Back")?;
     action(&mut app, "tool-closed-holdings")?;
     app.wait_for("text:Closed 8")?;
-    action(&mut app, "archive-next")?;
+    app.wait_for("id:archive")?;
+    for _ in 0..4 {
+        if app.shows("Closed 0") {
+            break;
+        }
+        app.scroll("id:archive", nsh_core::geometry::Points(350.0))?;
+    }
     app.wait_for("text:Closed 0")?;
+    app.wait_for("text:Closed 8")?;
     app.press_ready("Closed 0")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;

@@ -71,3 +71,114 @@ test("presentation is retained for parameter changes, never another subject or a
   assert.equal(presentedResult(result, request, queryAuthority("1:4:11:1")), undefined);
   assert.equal(presentedResult(result, null, authority), undefined);
 });
+
+test("an incremental prefix appends only contiguous pages and stops at the end", async () => {
+  const { pagePrefix, acceptPage: acceptPageWith, requestMore: requestMoreWith, needsPage: needsPageWith, pageOffset: pageOffsetWith, hasMorePages: hasMorePagesWith } = await import("../../extensions/sdk/query-state.ts");
+  const select = value => value.page;
+  const acceptPage = (...args) => acceptPageWith(...args, select);
+  const requestMore = (...args) => requestMoreWith(...args, select);
+  const needsPage = (...args) => needsPageWith(...args, select);
+  const pageOffset = (...args) => pageOffsetWith(...args, select);
+  const hasMorePages = (...args) => hasMorePagesWith(...args, select);
+  const page = (offset, items, total = 5) => ({ page: { offset, limit: 2, total, items } });
+  let prefix = pagePrefix("all", "1:4:10:0");
+  assert.equal(pageOffset(prefix), 0);
+  assert.equal(needsPage(prefix), true);
+  prefix = acceptPage(prefix, page(0, [1, 2]));
+  assert.equal(needsPage(prefix), false);
+  assert.equal(hasMorePages(prefix.pages), true);
+  prefix = requestMore(prefix);
+  assert.equal(pageOffset(prefix), 2);
+  assert.equal(needsPage(prefix), true);
+  // Multiple near-end events cannot queue additional requests.
+  assert.equal(requestMore(prefix), prefix);
+  assert.equal(acceptPage(prefix, page(0, [1, 2])), prefix);
+  prefix = acceptPage(prefix, page(2, [3, 4]));
+  assert.deepEqual(prefix.pages.flatMap((p) => p.page.items), [1, 2, 3, 4]);
+  prefix = acceptPage(requestMore(prefix), page(4, [5]));
+  assert.equal(hasMorePages(prefix.pages), false);
+  assert.equal(requestMore(prefix), prefix);
+  assert.equal(acceptPage(prefix, page(4, [5])), prefix);
+  assert.deepEqual(prefix.pages.flatMap((p) => p.page.items), [1, 2, 3, 4, 5]);
+});
+
+test("source changes rebuild the prefix from offset zero and publish it atomically", async () => {
+  const { pagePrefix, acceptPage: acceptPageWith, requestMore: requestMoreWith, needsPage: needsPageWith, pageOffset: pageOffsetWith, hasMorePages: hasMorePagesWith } = await import("../../extensions/sdk/query-state.ts");
+  const select = value => value.page;
+  const acceptPage = (...args) => acceptPageWith(...args, select);
+  const requestMore = (...args) => requestMoreWith(...args, select);
+  const needsPage = (...args) => needsPageWith(...args, select);
+  const pageOffset = (...args) => pageOffsetWith(...args, select);
+  const hasMorePages = (...args) => hasMorePagesWith(...args, select);
+  const page = (offset, items, total = 6) => ({ page: { offset, limit: 2, total, items } });
+  let prefix = acceptPage(pagePrefix("all", "1:4:10:0"), page(0, [1, 2]));
+  prefix = acceptPage(requestMore(prefix), page(2, [3, 4]));
+  const earlier = prefix.pages;
+  // A new row at the start shifts all offsets. Keep the old view while
+  // rebuilding the same depth, never combine the two different revisions.
+  prefix = pagePrefix("all", "1:4:11:0", prefix);
+  assert.equal(prefix.pages, earlier);
+  assert.equal(pageOffset(prefix), 0);
+  assert.equal(acceptPage(prefix, page(2, [2, 3])), prefix);
+  prefix = acceptPage(prefix, page(0, [0, 1]));
+  assert.equal(pageOffset(prefix), 2);
+  assert.equal(prefix.pages, earlier);
+  assert.equal(needsPage(prefix), true);
+  prefix = acceptPage(prefix, page(2, [2, 3]));
+  assert.deepEqual(prefix.pages.flatMap((p) => p.page.items), [0, 1, 2, 3]);
+  assert.equal(needsPage(prefix), false);
+  // A mass deletion shortens the requested prefix and an empty page is an
+  // accepted result, not a failed first read or an infinite load loop.
+  prefix = pagePrefix("all", "1:4:12:0", requestMore(prefix));
+  prefix = acceptPage(prefix, page(0, [], 0));
+  assert.equal(prefix.target, 1);
+  assert.equal(prefix.pages.length, 1);
+  assert.equal(needsPage(prefix), false);
+  assert.equal(hasMorePages(prefix.pages), false);
+});
+
+test("filter and authority changes clear accumulated rows and interrupted rebuilds", async () => {
+  const { pagePrefix, acceptPage: acceptPageWith, requestMore: requestMoreWith, pageOffset: pageOffsetWith } = await import("../../extensions/sdk/query-state.ts");
+  const select = value => value.page;
+  const acceptPage = (...args) => acceptPageWith(...args, select);
+  const requestMore = (...args) => requestMoreWith(...args, select);
+  const pageOffset = (...args) => pageOffsetWith(...args, select);
+  const page = (offset, items, total = 6) => ({ page: { offset, limit: 2, total, items } });
+  let prefix = acceptPage(pagePrefix("all", "1:4:10:0"), page(0, [1, 2]));
+  prefix = acceptPage(requestMore(prefix), page(2, [3, 4]));
+  prefix = pagePrefix("all", "1:4:11:0", prefix);
+  prefix = acceptPage(prefix, page(0, [0, 1]));
+  // A concurrent second revision interrupts the partial first rebuild.
+  prefix = pagePrefix("all", "1:4:12:0", prefix);
+  assert.deepEqual(prefix.pending, []);
+  assert.equal(pageOffset(prefix), 0);
+  for (const [key, revision] of [
+    ["filter", "1:4:12:0"], ["all", "unavailable:1"], ["all", undefined],
+    ["all", "1:4:12:1"], ["all", "1:5:12:0"], ["all", "2:4:12:0"],
+  ]) {
+    const changed = pagePrefix(key, revision, prefix);
+    assert.deepEqual(changed.pages, []);
+    assert.deepEqual(changed.pending, []);
+    assert.equal(changed.target, 1);
+  }
+});
+
+
+test("nested page selection independently retains metadata and handles unpaged states", async () => {
+  const { pagePrefix, acceptPage, requestMore, needsPage, pageOffset, hasMorePages } = await import("../../extensions/sdk/query-state.ts");
+  const select = result => result.detail?.items;
+  const result = (offset, items) => ({ summary: "account", detail: { items: { offset, limit: 2, total: 3, items } } });
+  let prefix = acceptPage(pagePrefix("account", "1:4:10:0"), result(0, [1, 2]), select);
+  assert.equal(hasMorePages(prefix.pages, select), true);
+  prefix = requestMore(prefix, select);
+  assert.equal(pageOffset(prefix, select), 2);
+  prefix = acceptPage(prefix, result(2, [3]), select);
+  assert.deepEqual(prefix.pages.flatMap(value => select(value).items), [1, 2, 3]);
+  assert.equal(needsPage(prefix, select), false);
+  prefix = pagePrefix("account", "1:4:11:0", prefix);
+  const unavailable = { summary: "not available", detail: null };
+  prefix = acceptPage(prefix, unavailable, select);
+  assert.deepEqual(prefix.pages, [unavailable]);
+  assert.equal(needsPage(prefix, select), false);
+  assert.equal(hasMorePages(prefix.pages, select), false);
+});

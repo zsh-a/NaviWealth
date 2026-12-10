@@ -1,5 +1,5 @@
-import type { Accessor, JSX, Signal } from "nsh";
-import { effect, signal } from "nsh";
+import type { Accessor, JSX } from "nsh";
+import { signal } from "nsh";
 import type { NaviExtension } from "../index";
 import type { QueryResource } from "../runtime";
 import { command } from "../runtime";
@@ -36,30 +36,8 @@ export function QueryView<T>(props: {
 }) {
   return <QueryContent query={props.query} render={props.render} />;
 }
-export function pageOffset<T>(page: NaviExtension.Page<T>) {
-  return Math.min(page.offset, Math.max(0, Math.floor((page.total - 1) / page.limit) * page.limit));
-}
-export function clamp<T>(
-  value: () => T | undefined,
-  select: (data: T) => NaviExtension.Page<unknown>,
-  at: Signal<number>,
-) {
-  effect(() => {
-    const data = value();
-    if (data !== undefined) {
-      const page = select(data);
-      const next = pageOffset(page);
-      if (page.offset === at() && next !== at()) {
-        at.set(next);
-      }
-    }
-  });
-}
 export function object(value: NaviExtension.Json | undefined): Record<string, NaviExtension.Json> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-export function offset(value: unknown): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 export function actionOwner(
   props: AssetPageProps,

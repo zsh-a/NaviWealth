@@ -12,15 +12,16 @@ import {
   InteractiveTrend,
   KeyValueGrid,
   MoneyMetric,
-  Pager,
   Section,
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, View } from "nsh";
+import type { ListRef } from "nsh/types";
+import type { AssetPages } from "./continuous";
 
 export type SnapshotPeriod = NaviExtension.HoldingPeriod;
 export const SNAPSHOT_PERIODS = ASSET_PERIODS;
@@ -133,65 +134,80 @@ function SnapshotTrend(props: {
 }
 
 function SnapshotGapDays(props: {
-  page: NaviExtension.SnapshotHistoryResult["gaps"];
+  list: AssetPages<NaviExtension.SnapshotGap>;
+  total: number;
   pending: boolean;
 }): JSX.Element {
   return (
-    <If when={props.page.total > 0}>
+    <If when={props.total > 0}>
       <Section title="缺少汇率的日期">
-        <Facts
-          items={props.page.items.map((gap) => ({
-            title: gap.day,
-            value: missingLabel(gap.missing_currencies),
-          }))}
-        />
-        <Pager
-          page={props.page}
-          prefix="gaps"
-          noun="日"
-          label="缺少汇率日期"
-          disabled={props.pending}
-        />
+        {props.pending ? (
+          <Caption text="正在读取所选期间…" />
+        ) : (
+          <ContinuousList
+            items={props.list.items()}
+            keyExtractor={(gap) => gap.day}
+            resource={props.list}
+            autoLoad={false}
+            testID="gaps"
+          >
+            {(gap, index) => (
+              <Stack gap={0}>
+                {index() > 0 && <Hairline />}
+                <Facts
+                  items={[{ title: gap().day, value: missingLabel(gap().missing_currencies) }]}
+                />
+              </Stack>
+            )}
+          </ContinuousList>
+        )}
       </Section>
     </If>
   );
 }
 
 function SnapshotList(props: {
-  page: NaviExtension.SnapshotHistoryResult["page"];
+  list: AssetPages<NaviExtension.SnapshotSummary>;
+  listRef: (node: ListRef) => void;
   pending: boolean;
 }): JSX.Element {
   return (
     <Section title="快照记录">
-      {props.page.total === 0 ? (
-        <Caption text="本期间暂无快照。" />
+      {props.pending ? (
+        <Caption text="正在读取所选期间…" />
       ) : (
-        <Stack gap={0}>
-          {props.page.items.map((row, index) => (
+        <ContinuousList
+          items={props.list.items()}
+          keyExtractor={(row) => row.id}
+          resource={props.list}
+          testID="snapshots"
+          ref={props.listRef}
+          empty={<Caption text="本期间暂无快照。" />}
+        >
+          {(row, index) => (
             <>
-              <If when={index > 0}>
+              <If when={index() > 0}>
                 <Hairline />
               </If>
               <ActionRow
-                label={row.day}
-                subtitle={`留存于 ${formatObservedTime(row.captured_at)}`}
-                value={formatNativeAmount(row.net_minor, "CNY")}
+                label={row().day}
+                subtitle={`留存于 ${formatObservedTime(row().captured_at)}`}
+                value={formatNativeAmount(row().net_minor, "CNY")}
                 valueDetail={
-                  row.missing_currencies.length > 0
-                    ? `已知金额 · ${missingLabel(row.missing_currencies)}`
+                  row().missing_currencies.length > 0
+                    ? `已知金额 · ${missingLabel(row().missing_currencies)}`
                     : undefined
                 }
-                valueDetailTone={row.missing_currencies.length > 0 ? "caution" : undefined}
-                action={`snapshot-${index}`}
-                payload={{ id: row.id }}
+                valueDetailTone={row().missing_currencies.length > 0 ? "caution" : undefined}
+                action={`snapshot-${index()}`}
+                payload={{ id: row().id }}
                 disabled={props.pending}
-                accessibilityLabel={`留存于 ${row.captured_at} · ${row.missing_currencies.length > 0 ? "已知金额" : "净值"} ${formatNativeAmount(row.net_minor, "CNY")}`}
+                accessibilityLabel={`留存于 ${row().captured_at} · ${row().missing_currencies.length > 0 ? "已知金额" : "净值"} ${formatNativeAmount(row().net_minor, "CNY")}`}
               />
             </>
-          ))}
-        </Stack>
+          )}
+        </ContinuousList>
       )}
-      <Pager page={props.page} prefix="snapshots" noun="次留存" disabled={props.pending} />
     </Section>
   );
 }
@@ -200,13 +216,16 @@ export function SnapshotHistoryView(props: {
   data: NaviExtension.SnapshotHistoryResult;
   requested: SnapshotPeriod;
   pending: boolean;
+  snapshots: AssetPages<NaviExtension.SnapshotSummary>;
+  gaps: AssetPages<NaviExtension.SnapshotGap>;
+  listRef: (node: ListRef) => void;
 }): JSX.Element {
   return (
     <Stack testID="native-snapshot-history" gap={20}>
       <SnapshotTrend data={props.data} requested={props.requested} pending={props.pending} />
-      <SnapshotGapDays page={props.data.gaps} pending={props.pending} />
+      <SnapshotGapDays total={props.data.gaps.total} list={props.gaps} pending={props.pending} />
       <Hairline />
-      <SnapshotList page={props.data.page} pending={props.pending} />
+      <SnapshotList list={props.snapshots} listRef={props.listRef} pending={props.pending} />
     </Stack>
   );
 }
@@ -236,62 +255,54 @@ function SnapshotHoldingRow(props: { row: NaviExtension.SnapshotHolding }): JSX.
   );
 }
 
-function SnapshotBalances(props: {
-  page: NaviExtension.SnapshotDetailResult["balances"];
-  pending: boolean;
-}): JSX.Element {
-  return () => {
-    const { page } = props;
-    return (
-      <Section title="账户">
-        {page.total === 0 ? (
-          <Caption text="本次未留存账户余额。" />
-        ) : (
+function SnapshotBalances(props: { list: AssetPages<NaviExtension.SnapshotBalance> }): JSX.Element {
+  return (
+    <Section title="账户">
+      <ContinuousList
+        items={props.list.items()}
+        keyExtractor={(row) => JSON.stringify([row.kind, row.currency, row.name])}
+        resource={props.list}
+        autoLoad={false}
+        testID="balances"
+        empty={<Caption text="本次未留存账户余额。" />}
+      >
+        {(row, index) => (
           <Stack gap={0}>
-            {page.items.map((row, index) => (
-              <Stack gap={0}>
-                {index > 0 && <Hairline />}
-                <InfoRow
-                  label={row.name}
-                  subtitle={`${row.kind === "cash" ? "资金账户" : "负债"} · ${row.currency}`}
-                  value={formatNativeAmount(row.native_minor, row.currency)}
-                />
-              </Stack>
-            ))}
+            {index() > 0 && <Hairline />}
+            <InfoRow
+              label={row().name}
+              subtitle={`${row().kind === "cash" ? "资金账户" : "负债"} · ${row().currency}`}
+              value={formatNativeAmount(row().native_minor, row().currency)}
+            />
           </Stack>
         )}
-        <Pager page={page} prefix="balances" noun="个账户" disabled={props.pending} />
-      </Section>
-    );
-  };
+      </ContinuousList>
+    </Section>
+  );
 }
 
-function SnapshotHoldings(props: {
-  page: NaviExtension.SnapshotDetailResult["holdings"];
-  pending: boolean;
-}): JSX.Element {
-  return () => {
-    const { page } = props;
-    return (
-      <Section title="持仓">
-        {page.total === 0 ? (
-          <Caption text="本次未留存持仓。" />
-        ) : (
+function SnapshotHoldings(props: { list: AssetPages<NaviExtension.SnapshotHolding> }): JSX.Element {
+  return (
+    <Section title="持仓">
+      <ContinuousList
+        items={props.list.items()}
+        keyExtractor={(row) => row.id}
+        resource={props.list}
+        autoLoad={false}
+        testID="holdings"
+        empty={<Caption text="本次未留存持仓。" />}
+      >
+        {(row, index) => (
           <Stack gap={0}>
-            {page.items.map((row, index) => (
-              <Stack gap={0}>
-                {index > 0 && <Hairline />}
-                <View style={{ paddingVertical: 8 }}>
-                  <SnapshotHoldingRow row={row} />
-                </View>
-              </Stack>
-            ))}
+            {index() > 0 && <Hairline />}
+            <View style={{ paddingVertical: 8 }}>
+              <SnapshotHoldingRow row={row()} />
+            </View>
           </Stack>
         )}
-        <Pager page={page} prefix="holdings" noun="个持仓" disabled={props.pending} />
-      </Section>
-    );
-  };
+      </ContinuousList>
+    </Section>
+  );
 }
 
 function SnapshotRates(props: { rates: NaviExtension.SnapshotDetailResult["rates"] }): JSX.Element {
@@ -322,7 +333,8 @@ function SnapshotRates(props: { rates: NaviExtension.SnapshotDetailResult["rates
 
 export function SnapshotDetailView(props: {
   data: NaviExtension.SnapshotDetailResult;
-  pending: boolean;
+  balances: AssetPages<NaviExtension.SnapshotBalance>;
+  holdings: AssetPages<NaviExtension.SnapshotHolding>;
 }): JSX.Element {
   const partial = () => props.data.summary.missing_currencies.length > 0;
   return (
@@ -358,9 +370,9 @@ export function SnapshotDetailView(props: {
         <Caption text="原始余额、估值和来源不随当前账本变动。" />
       </Section>
       <Hairline />
-      <SnapshotBalances page={props.data.balances} pending={props.pending} />
+      <SnapshotBalances list={props.balances} />
       <Hairline />
-      <SnapshotHoldings page={props.data.holdings} pending={props.pending} />
+      <SnapshotHoldings list={props.holdings} />
       <Hairline />
       <SnapshotRates rates={props.data.rates} />
     </Stack>

@@ -69,6 +69,7 @@ pub struct TodayWearable {
 pub enum TodayAction {
     NewEntry,
     Records,
+    DayRecords,
     Spending,
     StatementImport,
     CalorieGoal,

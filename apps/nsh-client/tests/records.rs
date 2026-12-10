@@ -1,5 +1,5 @@
 //! Default extension records, with exact native record editors and details.
-//! Provider pagination, date navigation and draft pinning are covered separately
+//! Date navigation and draft pinning are covered separately
 //! in extension_domain_effects.
 use crate::common;
 use common::*;
@@ -134,9 +134,11 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
 }
 
 #[test]
-fn dense_day_pages_meal_rows_and_opens_the_exact_last_record() -> Result<(), String> {
+fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() -> Result<(), String>
+{
+    use nsh_core::geometry::Points;
     let template = decode_meals(&pasta_today()[0].1).remove(0);
-    let meals = (0..48)
+    let mut meals = (0..48)
         .map(|i| {
             let mut meal = template.clone();
             meal.id = format!("meal-{i}");
@@ -146,17 +148,21 @@ fn dense_day_pages_meal_rows_and_opens_the_exact_last_record() -> Result<(), Str
             meal
         })
         .collect::<Vec<_>>();
+    let mut older = template.clone();
+    older.id = "older-meal".into();
+    older.title = Some("Older lunch".into());
+    older.foods[0].name = "Older pasta".into();
+    older.day = older.day.plus_days(-90);
+    older.logged_at_ms -= 90 * 86_400_000;
+    meals.push(older);
     let (mut app, _) = start(vec![("meals.v1".into(), encode_meals(&meals))], None);
     app.press_ready("label:Records")?;
-    app.wait_for("text:共 48 条记录")?;
+    app.wait_for("text:共 49 条记录")?;
     app.press_ready("label:记录类型: 饮食")?;
     app.wait_for("Lunch 47")?;
-    // Adjacent entries share the same vertical time rail; they are not
-    // independent icon cards. Check the measured rail boxes meet exactly.
+    let day_band = format!("id:extension-timeline-day-{}", template.day);
+    app.wait_for(&day_band)?;
     let screen = app.screen();
-    let rail = screen
-        .layout("id:extension-timeline-rail")?
-        .expect("shared timeline rail");
     let first = screen
         .layout("id:extension-action-record-0")?
         .expect("first record");
@@ -164,25 +170,71 @@ fn dense_day_pages_meal_rows_and_opens_the_exact_last_record() -> Result<(), Str
         .layout("id:extension-action-record-1")?
         .expect("second record");
     assert!(
-        rail.bounds.origin.x.0 < first.bounds.origin.x.0
-            && (first.bounds.origin.x.0 - next.bounds.origin.x.0).abs() <= 0.5
+        (first.bounds.origin.x.0 - next.bounds.origin.x.0).abs() <= 0.5
             && (first.bounds.origin.y.0 + first.bounds.size.height.0 - next.bounds.origin.y.0)
                 .abs()
-                <= 0.5
-            && rail.bounds.origin.y.0 <= first.bounds.origin.y.0
-            && rail.bounds.origin.y.0 + rail.bounds.size.height.0
-                >= next.bounds.origin.y.0 + next.bounds.size.height.0,
-        "continuous timeline rail: {rail:?}, {first:?}, {next:?}"
+                <= 0.5,
+        "continuous timeline rail: {first:?}, {next:?}"
     );
     assert!(!app.shows("Lunch 0"));
-    for _ in 0..5 {
-        action(&mut app, "records-next")?;
+    assert!(!app.screen().matches("id:extension-action-records-next")?);
+
+    // Scroll the existing pane, not a pagination control. A dense day spans
+    // several native pages and the older date lies outside the old 30-day range.
+    let mut checked_middle = false;
+    for _ in 0..28 {
+        if app
+            .screen()
+            .layout("id:extension-action-record-48")?
+            .is_some_and(|row| !row.clipped)
+        {
+            break;
+        }
+        app.scroll("id:pane-records", Points(340.0))?;
+        if app.shows("Lunch 20") {
+            assert_eq!(
+                app.screen().count(&day_band)?,
+                1,
+                "one heading across batches"
+            );
+            checked_middle = true;
+        }
     }
-    app.wait_for("Lunch 0")?;
-    assert!(!app.shows("Lunch 47"));
-    record(&mut app, "Lunch 0")?;
+    assert!(checked_middle, "scroll traversed the dense day");
+    app.wait_for("Older lunch")?;
+    assert!(
+        app.screen()
+            .layout("id:extension-action-record-0")?
+            .is_none_or(|row| row.clipped),
+        "the first record should be outside the viewport"
+    );
+    record(&mut app, "Older lunch")?;
     app.wait_for("text:Nutrition")?;
-    app.wait_for("text:Pasta 0")?;
+    app.wait_for("text:Older pasta")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_until("reading position restored", GONE, |screen| {
+        screen
+            .layout("id:extension-action-record-48")
+            .is_ok_and(|row| row.is_some_and(|row| !row.clipped))
+    })?;
+
+    // Re-tapping the tab returns to the top without a date/page reset.
+    app.press_ready("label:Records")?;
+    app.wait_until("return to latest", GONE, |screen| {
+        screen
+            .layout("id:extension-action-record-0")
+            .is_ok_and(|row| row.is_some_and(|row| !row.clipped))
+    })?;
+    action(&mut app, "toggle-filters")?;
+    action(&mut app, "period-30")?;
+    app.wait_for("text:共 48 条记录")?;
+    app.type_ready("label:搜索记录", "Older lunch")?;
+    app.wait_for("text:所选区间与筛选条件下没有记录。")?;
+    action(&mut app, "period-all")?;
+    app.wait_for("text:共 1 条记录")?;
+    app.wait_for("Older lunch")?;
+    assert!(!app.shows("Lunch 47"));
     Ok(())
 }
 

@@ -211,7 +211,7 @@ export function Page(props){
 }
 
 #[test]
-fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Result<(), String> {
+fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> Result<(), String> {
     use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
     use navi_finance::{
         account::{Account, defaults},
@@ -360,15 +360,39 @@ fn records_provider_pages_all_native_kinds_and_opens_confirmed_workflows() -> Re
             .iter()
             .any(|text| text.contains("SECRET_UNSENT_DRAFT"))
     );
-    app.press_ready("下一页记录")?;
-    app.wait_for("text:第 9–13 条")?;
-    app.wait_for("text:共 13 条记录")?;
+    assert!(!app.screen().matches("label:下一页记录")?);
+    // Scroll through the mixed kinds without replacing the date or summary.
+    let mut seen = [false; 3];
+    for _ in 0..12 {
+        for (found, selector) in seen
+            .iter_mut()
+            .zip(["Record lunch", "text:4321 步", "咖啡"])
+        {
+            *found |= app
+                .screen()
+                .layout(selector)?
+                .is_some_and(|row| !row.clipped);
+        }
+        if seen.iter().all(|found| *found) {
+            break;
+        }
+        if app
+            .scroll("id:pane-records", nsh_core::geometry::Points(250.0))
+            .is_err()
+        {
+            break;
+        }
+    }
+    assert_eq!(
+        seen,
+        [true; 3],
+        "visible mixed rows: {:?}",
+        app.screen().texts()
+    );
     app.wait_for("text:13 条记录")?;
     app.wait_for("text:净支出 CNY 98.72")?;
     app.wait_for("text:净支出 HKD 12.34")?;
-    app.wait_for("Record lunch")?;
-    app.wait_for("text:/.*(4,321|4321).*/")?;
-    app.wait_for("咖啡")?;
+    app.press_ready("label:Records")?;
     app.press_ready("label:记录类型: 交易")?;
     app.wait_for("Ledger item 09")?;
     app.wait_for("text:共 9 条记录")?;
@@ -575,11 +599,10 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
         app.screen().count("id:extension-action-record-review-0")?,
         1
     );
-    app.press_ready("id:extension-action-drafts-next")?;
-    app.wait_for_gone("id:extension-action-record-review-1", GONE)?;
-    app.wait_for("id:extension-action-drafts-prev")?;
-    app.press_ready("id:extension-action-drafts-prev")?;
-    app.wait_for("id:extension-action-record-review-3")?;
+    app.press_ready("id:extension-action-drafts-more")?;
+    app.wait_for("id:extension-action-record-review-4")?;
+    app.wait_for("id:extension-action-record-review-1")?;
+    app.wait_for_gone("id:extension-action-drafts-more", GONE)?;
     app.press_ready("label:记录类型: 身体")?;
     app.wait_for("text:共 3 条记录")?;
     app.wait_for("text:6789 步")?;

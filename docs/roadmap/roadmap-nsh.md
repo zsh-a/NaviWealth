@@ -46,7 +46,7 @@ Prior physical evidence (2026-11-18/19, pre-extension bridge) confirmed `AFU-WL-
 ### Gate 3 — Physical-Device Performance, Material & Accessibility Acceptance
 Measure on physical hardware (emulator timing is comparative only):
 - App binary size, cold startup & signed module-load latency with the 6 bundled packages and active Store packages.
-- Rendering smoothness, Glass & Iris blur/backdrop cost, and memory under simultaneous scoped mounts and tab/Back transitions.
+- Rendering smoothness, Glass & Iris blur/backdrop cost, and memory under simultaneous scoped mounts and tab/Back transitions; include deep Records timeline scrolling with meal photos, incremental loads and source-revision refresh.
 - Battery use under foreground idle, screen-off background, active market refresh and normal WeChat/Alipay use with auto-capture on/off. Compare CPU activity, network requests and wakeups on the same device; verify real payment receipt coverage and latency after the bounded window traversal and scheduling changes, including Alipay merchant-scanned payment codes when a readable payment result is displayed.
 - Large statement parsing latency in JavaScript (`statement-importers` on multi-megabyte real Alipay/WeChat exports) and real Android file picker reliability.
 - Both light and dark themes, small-phone viewports, Android font scales **1.15×** and **1.3×**, and reduced-motion behavior across all 4 default extension tabs and Personal Agent.

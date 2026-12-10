@@ -1,9 +1,16 @@
 import { RecordPhoto } from "naviwealth/native";
 import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
 import { kindNames, recordValue } from "naviwealth-sdk/format";
-import type { PageScope, QueryResource } from "naviwealth-sdk/runtime";
+import type { InfiniteQueryResource, PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, palette, ResourceState, Row, Surface } from "naviwealth-sdk/ui";
+import {
+  Action,
+  ContinuousList,
+  DesignText,
+  InfiniteContent,
+  palette,
+  Surface,
+} from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
 import { Button } from "nsh/base";
 import { dateLabel, draftStatus, recordSubtitle } from "./presentation";
@@ -60,66 +67,51 @@ function DraftRow(props: {
 }
 
 export function Drafts(props: {
-  resource: QueryResource<NaviExtension.PendingDraftsResult>;
-  offset: (value: number) => void;
+  resource: InfiniteQueryResource<NaviExtension.PendingDraftsResult, NaviExtension.RecordRow>;
   run: (c: NaviExtension.Command) => void;
 }) {
   const p = palette();
   const drafts = props.resource;
   return (
-    <>
-      <ResourceState resource={drafts} />
-      {() => {
-        const page = drafts.data()?.page;
-        if (!page?.total) {
-          return null;
-        }
-        return (
+    <InfiniteContent
+      query={drafts}
+      render={() => (
+        <If when={(drafts.total() ?? 0) > 0}>
           <Surface padding={16} gap={8} radius={18}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <View
                 style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }}
               />
               <View style={{ flexGrow: 1 }}>
-                <DesignText variant="headline">共 {page.total} 条待审核草稿</DesignText>
+                <DesignText variant="headline">共 {drafts.total()} 条待审核草稿</DesignText>
               </View>
             </View>
-            <View style={{ gap: 0 }}>
-              {page.items.map((r, i) => (
+            <ContinuousList
+              items={drafts.items()}
+              keyExtractor={(row) => row.record.id}
+              resource={drafts}
+              autoLoad={false}
+              testID="drafts"
+              moreLabel="查看更多草稿"
+              estimatedItemSize={100}
+            >
+              {(row, index) => () => (
                 <View style={{ gap: 0 }}>
-                  {i > 0 && <View style={{ height: 0.5, backgroundColor: p().line }} />}
+                  {index() > 0 && <View style={{ height: 0.5, backgroundColor: p().line }} />}
                   <DraftRow
-                    row={r}
-                    index={i}
-                    run={(action) => props.run({ type: "record-action", record: r.record, action })}
+                    row={row()}
+                    index={index()}
+                    run={(action) =>
+                      props.run({ type: "record-action", record: row().record, action })
+                    }
                   />
                 </View>
-              ))}
-            </View>
-            {(page.offset > 0 || page.offset + page.items.length < page.total) && (
-              <Row>
-                {page.offset > 0 && (
-                  <Action
-                    label="上一页草稿"
-                    size="compact"
-                    id="drafts-prev"
-                    run={() => props.offset(Math.max(0, page.offset - page.limit))}
-                  />
-                )}
-                {page.offset + page.items.length < page.total && (
-                  <Action
-                    label="下一页草稿"
-                    size="compact"
-                    id="drafts-next"
-                    run={() => props.offset(page.offset + page.limit)}
-                  />
-                )}
-              </Row>
-            )}
+              )}
+            </ContinuousList>
           </Surface>
-        );
-      }}
-    </>
+        </If>
+      )}
+    />
   );
 }
 
@@ -140,69 +132,60 @@ export function DateBand(props: {
   return (
     <View
       testID={`extension-timeline-day-${props.day.day}`}
+      // Sticky native cells must remain opaque over scrolling records.
       style={{
-        position: "sticky",
-        top: 0,
-        zIndex: 1,
-        marginHorizontal: -p().gutter,
+        backgroundColor: p().canvas,
+        borderBottomWidth: 0.5,
+        borderColor: p().line,
+        paddingHorizontal: p().gutter,
+        paddingVertical: 8,
+        gap: 4,
       }}
     >
-      <Surface kind="date" padding={0} radius={0} gap={0}>
-        <View
-          style={{
-            paddingHorizontal: p().gutter,
-            paddingVertical: 8,
-            gap: 4,
-          }}
-        >
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "baseline",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              gap: 4,
-            }}
-          >
-            <View
-              style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}
-            >
-              <DesignText variant="headline">{label().date}</DesignText>
-              <DesignText variant="caption" tone="muted">
-                {label().weekday}
-              </DesignText>
-              {label().relative && (
-                <DesignText variant="caption" tone="muted">
-                  {label().relative}
-                </DesignText>
-              )}
-            </View>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 4,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+          <DesignText variant="headline">{label().date}</DesignText>
+          <DesignText variant="caption" tone="muted">
+            {label().weekday}
+          </DesignText>
+          {label().relative && (
             <DesignText variant="caption" tone="muted">
-              {props.filtered
-                ? `当日符合筛选 ${props.day.records} 条 · 全日汇总`
-                : `${props.day.records} 条记录`}
+              {label().relative}
             </DesignText>
-          </View>
-          {totals().length > 0 && (
-            <View
-              style={{
-                flexDirection: fontScale() > 1.3 ? "column" : "row",
-                flexWrap: "wrap",
-                gap: 8,
-                minWidth: 0,
-              }}
-            >
-              {totals().map((value) => (
-                <View style={{ maxWidth: "100%", flexShrink: 1 }}>
-                  <DesignText variant="caption" tone="muted">
-                    {value}
-                  </DesignText>
-                </View>
-              ))}
-            </View>
           )}
         </View>
-      </Surface>
+        <DesignText variant="caption" tone="muted">
+          {props.filtered
+            ? `当日符合筛选 ${props.day.records} 条 · 全日汇总`
+            : `${props.day.records} 条记录`}
+        </DesignText>
+      </View>
+      {totals().length > 0 && (
+        <View
+          style={{
+            flexDirection: fontScale() > 1.3 ? "column" : "row",
+            flexWrap: "wrap",
+            gap: 8,
+            minWidth: 0,
+          }}
+        >
+          {totals().map((value) => (
+            <View style={{ maxWidth: "100%", flexShrink: 1 }}>
+              <DesignText variant="caption" tone="muted">
+                {value}
+              </DesignText>
+            </View>
+          ))}
+        </View>
+      )}
     </View>
   );
 }

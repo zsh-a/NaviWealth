@@ -6,15 +6,16 @@ import {
   Caption,
   FlowChart,
   MoneyMetric,
-  Pager,
   Ribbon,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline, palette, Tabs } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline, palette, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, View } from "nsh";
+
+import type { AssetPages } from "./continuous";
 
 type Allocation = NaviExtension.PortfolioAllocationSummary;
 type Slice = NaviExtension.PortfolioAllocationSlice;
@@ -285,6 +286,7 @@ function MemberRow(props: { member: Member; index: number }): JSX.Element {
 export function AllocationPage(props: {
   data: NaviExtension.PortfolioAllocationResult;
   dimension: Dimension;
+  members: AssetPages<Member>;
   previous: boolean;
   loading: boolean;
 }): JSX.Element {
@@ -353,7 +355,7 @@ export function AllocationPage(props: {
           {() => {
             const members = data().members;
             return selected() && members && members.total > members.items.length ? (
-              <Caption text="显示本页成员，其余成员合并为一项。下方可逐页查看。" />
+              <Caption text="图中展示主要成员，其余成员合并为一项。完整列表见下方。" />
             ) : null;
           }}
         </Section>
@@ -368,25 +370,24 @@ export function AllocationPage(props: {
           <>
             <Hairline />
             <Section title={name(slice.key)}>
-              {members.total === 0 ? (
-                <Caption text="暂无成员" />
+              {props.previous ? (
+                <Caption text="正在读取所选分组…" />
               ) : (
-                <Stack gap={0}>
-                  {members.items.map((member, index) => (
+                <ContinuousList
+                  items={props.members.items()}
+                  keyExtractor={(member) => `${member.kind}:${member.id}`}
+                  resource={props.members}
+                  testID="allocation"
+                  empty={<Caption text="暂无成员" />}
+                >
+                  {(member, index) => (
                     <Stack gap={0}>
-                      {index > 0 && <Hairline />}
-                      <MemberRow member={member} index={index} />
+                      {index() > 0 && <Hairline />}
+                      <MemberRow member={member()} index={index()} />
                     </Stack>
-                  ))}
-                </Stack>
+                  )}
+                </ContinuousList>
               )}
-              <Pager
-                page={members}
-                prefix="allocation"
-                noun="个成员"
-                disabled={props.previous}
-                loading={props.loading}
-              />
             </Section>
           </>
         ) : null;

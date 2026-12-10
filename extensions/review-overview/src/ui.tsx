@@ -236,59 +236,6 @@ export function Segments<T extends string>(props: {
   );
 }
 
-export function Pager(props: {
-  offset: number;
-  limit: number;
-  total: number;
-  count: number;
-  noun: string;
-  onChange: (offset: number) => void;
-  id?: string;
-}) {
-  const hasPrev = () => props.offset > 0;
-  const hasNext = () => props.offset + props.count < props.total;
-  const summary = () =>
-    props.total
-      ? `第 ${props.offset + 1}–${props.offset + props.count} / 共 ${props.total} ${props.noun}`
-      : `共 0 ${props.noun}`;
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: 8,
-        paddingTop: 4,
-      }}
-    >
-      <DesignText variant="caption" tone="muted">
-        {summary()}
-      </DesignText>
-      {(hasPrev() || hasNext()) && (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          {hasPrev() && (
-            <Action
-              label="上一页"
-              size="compact"
-              id={`${props.id ?? "page"}-prev`}
-              onPress={() => props.onChange(Math.max(0, props.offset - props.limit))}
-            />
-          )}
-          {hasNext() && (
-            <Action
-              label="下一页"
-              size="compact"
-              id={`${props.id ?? "page"}-next`}
-              onPress={() => props.onChange(props.offset + props.limit)}
-            />
-          )}
-        </View>
-      )}
-    </View>
-  );
-}
-
 export type Point = { day: string; value: number | null };
 export function Trend(props: {
   label: string;

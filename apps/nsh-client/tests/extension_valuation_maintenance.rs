@@ -10,6 +10,7 @@ use navi_finance::{
     holdings::{self, Kind, Quote, Security, Trade, store},
     journal, repository,
 };
+use nsh_core::geometry::Points;
 
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
@@ -33,6 +34,29 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     tab::press(app, "pane-assets", &selector)
 }
 
+/// Reach a later virtualized row by scrolling the feature's sole viewport.
+fn scroll_to(app: &mut Headless, list: &str, row: &str) -> Result<(), String> {
+    let list = format!("id:{list}");
+    app.wait_for(&list)?;
+    for _ in 0..30 {
+        if app
+            .screen()
+            .layout(row)?
+            .is_some_and(|layout| !layout.clipped)
+        {
+            return Ok(());
+        }
+        if app.scroll(&list, Points(360.0)).is_err() {
+            break;
+        }
+    }
+    app.wait_until(row, GONE, |screen| {
+        screen
+            .layout(row)
+            .is_ok_and(|layout| layout.is_some_and(|layout| !layout.clipped))
+    })
+}
+
 fn seed(dir: &Path) -> rusqlite::Connection {
     let db = prepared_db(dir);
     let hkd = Account::parse("资产/HKD:HK wallet").unwrap();
@@ -52,6 +76,27 @@ fn seed(dir: &Path) -> rusqlite::Connection {
         .unwrap(),
     )
     .unwrap();
+    // More than one page of excluded HKD accounts. Expanding these must
+    // leave the independent saved-rate list and chart available.
+    for i in 1..=9 {
+        let other = Account::parse(&format!("资产/HKD:HK wallet {i:02}")).unwrap();
+        repository::save(
+            &db,
+            &journal::opening(
+                journal::Entry {
+                    id: format!("hkd-extra-{i}"),
+                    at: today().plus_days(-25).0.at(9, 0, 0, 0),
+                    payee: String::new(),
+                    note: String::new(),
+                    source: journal::Source::Manual,
+                },
+                &other,
+                10_000,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
     for i in 0..12 {
         currency::save_rate(
             &db,
@@ -111,6 +156,15 @@ fn seed(dir: &Path) -> rusqlite::Connection {
             };
             history::save_bars(&db, &binding, std::slice::from_ref(&row), observed).unwrap();
             if id == "fund-a" && i == 2 {
+                // A dense single group crosses the six-row native batch.
+                for j in 1..=6 {
+                    let revision = DailyBar {
+                        volume: Some(200 + j),
+                        fetched_at: older.checked_add(jiff::Span::new().minutes(j)).unwrap(),
+                        ..row.clone()
+                    };
+                    history::save_bars(&db, &binding, &[revision], observed).unwrap();
+                }
                 let revised = DailyBar {
                     close: 12 * holdings::SCALE,
                     volume: Some(124),
@@ -135,7 +189,8 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 }
 
 #[test]
-fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Result<(), String> {
+fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() -> Result<(), String>
+{
     let dir = tempfile::tempdir().unwrap();
     let db = seed(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
@@ -155,12 +210,20 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     app.wait_for("text:价格与汇率")?;
     app.wait_for("text:USD → CNY")?;
     app.wait_for("id:extension-sparkline")?;
-    action(&mut app, "rates-next")?;
-    app.wait_for("id:extension-action-rates-prev")?;
+    app.wait_for("text:共 12 个汇率")?;
+    scroll_to(&mut app, "rates", "id:extension-action-edit-rate-11")?;
+    app.wait_for("id:extension-action-edit-rate-0")?;
+    assert!(!app.screen().matches("id:extension-action-rates-next")?);
+    assert!(!app.screen().matches("id:extension-action-rates-prev")?);
     action(&mut app, "pair-hkd")?;
     app.wait_for("text:1 HKD 兑人民币")?;
     app.wait_for("text:HK wallet")
         .map_err(|problem| format!("HKD exclusion: {problem}; {:?}", app.screen().texts()))?;
+    app.wait_for("text:共 10 个项目")?;
+    action(&mut app, "affected-more")?;
+    app.wait_for("text:HK wallet 09")?;
+    app.wait_for("text:HK wallet")?;
+    app.wait_for("text:本期尚无汇率记录。")?;
     action(&mut app, "edit-today-rate")?;
     app.wait_for("label:Exchange rate")?;
     app.press_ready("task-sheet >> label:Cancel")?;
@@ -188,13 +251,38 @@ fn standalone_valuation_provider_has_exact_pages_and_native_rate_task() -> Resul
     action(&mut app, "close-group-0")?;
     app.wait_for("id:extension-action-close-back")?;
     app.wait_for("text:124")?;
+    app.wait_for("text:共 8 个版本")?;
+    scroll_to(&mut app, "close-versions", "id:close-version-7")?;
+    app.wait_for("text:123")?;
+    app.wait_for("text:124")?;
     action(&mut app, "close-back")?;
-    action(&mut app, "close-groups-next")?;
-    app.wait_for("id:extension-action-close-groups-prev")?;
+    scroll_to(
+        &mut app,
+        "close-groups",
+        "id:extension-action-close-group-8",
+    )?;
+    app.wait_for("id:extension-action-close-group-0")?;
+    let later = format!("510300.SH · {}", today().plus_days(-6));
+    action(&mut app, "close-group-8")?;
+    app.wait_for(&later)?;
+    app.wait_for("text:收盘价历史版本")?;
+    action(&mut app, "close-back")?;
+    app.wait_for("id:extension-action-close-group-8")?;
+    app.wait_for("id:extension-action-close-group-0")?;
+    app.wait_until("restored close group position", GONE, |screen| {
+        screen
+            .layout("id:extension-action-close-group-8")
+            .is_ok_and(|layout| layout.is_some_and(|row| !row.clipped))
+    })?;
+    assert!(
+        !app.screen()
+            .matches("id:extension-action-close-groups-prev")?
+    );
     app.press_ready("label:维护内容: 估值变动")?;
     app.wait_for("text:/.*HKD.*CNY.*/")?;
-    action(&mut app, "changes-next")?;
-    app.wait_for("id:extension-action-changes-prev")?;
+    scroll_to(&mut app, "changes", "id:valuation-change-8")?;
+    app.wait_for("id:valuation-change-0")?;
+    assert!(!app.screen().matches("id:extension-action-changes-prev")?);
     app.press_ready("label:Back")?;
     app.wait_for("Alpha Fund")?;
     app.press_ready("Alpha Fund")?;

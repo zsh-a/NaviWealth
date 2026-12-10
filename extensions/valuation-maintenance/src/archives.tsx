@@ -8,18 +8,20 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { View } from "nsh";
-import { formatObservedTime, marketLabel, Pager, price, sourceLabel } from "./common";
+import type { ListRef } from "nsh/types";
+import { closeKey, formatObservedTime, marketLabel, price, sourceLabel } from "./common";
 
 type Group = NaviExtension.ValuationCloseGroup;
 type Key = NaviExtension.ValuationCloseKey;
 type Bar = NaviExtension.ValuationBar;
 type Change = NaviExtension.ValuationChange;
 
-function GroupRow(props: { row: Group; index: number; pending: boolean }): JSX.Element {
+function GroupRow(props: { row: Group; index: number }): JSX.Element {
   return () => {
     const { row, index } = props;
     const { key, latest } = row;
@@ -30,32 +32,39 @@ function GroupRow(props: { row: Group; index: number; pending: boolean }): JSX.E
         value={price(latest.close_scaled, key.currency)}
         action={`close-group-${index}`}
         payload={{ group: key }}
-        disabled={props.pending}
       />
     );
   };
 }
 
 export function ClosesPage(props: {
-  data: NaviExtension.ValuationClosesResult;
-  pending: boolean;
+  resource: InfiniteQueryResource<NaviExtension.ValuationClosesResult, Group>;
+  onMount?: (list: ListRef) => void;
 }): JSX.Element {
   return (
     <Section title="收盘价分组">
       <Caption text="按市场、标的和日期保存原始收盘价，点开可查看历史版本。" />
-      {props.data.page.total === 0 ? (
-        <Caption text="尚无收盘价记录。" />
-      ) : (
-        <Stack gap={0}>
-          {props.data.page.items.map((row, index) => (
-            <Stack gap={0}>
-              {index > 0 && <Hairline />}
-              <GroupRow row={row} index={index} pending={props.pending} />
-            </Stack>
-          ))}
-        </Stack>
-      )}
-      <Pager page={props.data.page} prefix="close-groups" noun="个分组" disabled={props.pending} />
+      <If when={(props.resource.total() ?? 0) > 0}>
+        <Caption text={`共 ${props.resource.total()} 个分组`} />
+      </If>
+      <ContinuousList
+        items={props.resource.items()}
+        keyExtractor={(row) => closeKey(row.key)}
+        resource={props.resource}
+        testID="close-groups"
+        empty={<Caption text="尚无收盘价记录。" />}
+        moreLabel="加载更多分组"
+        ref={props.onMount}
+      >
+        {(row, index) => (
+          <Stack gap={0}>
+            <If when={index() > 0}>
+              <Hairline />
+            </If>
+            <GroupRow row={row()} index={index()} />
+          </Stack>
+        )}
+      </ContinuousList>
     </Section>
   );
 }
@@ -96,7 +105,7 @@ function VersionRow(props: { bar: Bar; group: Key }): JSX.Element {
 
 export function VersionsPage(props: {
   data: NaviExtension.ValuationCloseVersionsResult;
-  pending: boolean;
+  resource: InfiniteQueryResource<NaviExtension.ValuationCloseVersionsResult, Bar>;
 }): JSX.Element {
   return (
     <Stack gap={16}>
@@ -107,26 +116,29 @@ export function VersionsPage(props: {
       </Stack>
       <Hairline />
       <Section title="收盘价历史版本">
-        {props.data.page.total === 0 ? (
-          <Caption text="此分组没有可显示的版本。" />
-        ) : (
-          <Stack gap={0}>
-            {props.data.page.items.map((bar, index) => (
-              <Stack gap={0}>
-                {index > 0 && <Hairline />}
-                <View style={{ paddingVertical: 10 }}>
-                  <VersionRow bar={bar} group={props.data.group} />
-                </View>
-              </Stack>
-            ))}
-          </Stack>
-        )}
-        <Pager
-          page={props.data.page}
-          prefix="close-versions"
-          noun="个版本"
-          disabled={props.pending}
-        />
+        <If when={props.data.page.total > 0}>
+          <Caption text={`共 ${props.data.page.total} 个版本`} />
+        </If>
+        <ContinuousList
+          items={props.resource.items()}
+          keyExtractor={(bar) => JSON.stringify([bar.provider, bar.fetched_at])}
+          resource={props.resource}
+          estimatedItemSize={184}
+          testID="close-versions"
+          empty={<Caption text="此分组没有可显示的版本。" />}
+          moreLabel="加载更多版本"
+        >
+          {(bar, index) => (
+            <Stack gap={0} testID={`close-version-${index()}`}>
+              <If when={index() > 0}>
+                <Hairline />
+              </If>
+              <View style={{ paddingVertical: 10 }}>
+                <VersionRow bar={bar()} group={props.data.group} />
+              </View>
+            </Stack>
+          )}
+        </ContinuousList>
       </Section>
     </Stack>
   );
@@ -163,25 +175,31 @@ function ChangeRow(props: { row: Change }): JSX.Element {
 }
 
 export function ChangesPage(props: {
-  data: NaviExtension.ValuationChangesResult;
-  pending: boolean;
+  resource: InfiniteQueryResource<NaviExtension.ValuationChangesResult, Change>;
 }): JSX.Element {
   return (
     <Section title="估值变动记录">
       <Caption text="记录实际收到的汇率与标的价格观察及来源。" />
-      {props.data.page.total === 0 ? (
-        <Caption text="尚无估值变动记录。" />
-      ) : (
-        <Stack gap={0}>
-          {props.data.page.items.map((row, index) => (
-            <Stack gap={0}>
-              {index > 0 && <Hairline />}
-              <ChangeRow row={row} />
-            </Stack>
-          ))}
-        </Stack>
-      )}
-      <Pager page={props.data.page} prefix="changes" noun="条变动" disabled={props.pending} />
+      <If when={(props.resource.total() ?? 0) > 0}>
+        <Caption text={`共 ${props.resource.total()} 条变动`} />
+      </If>
+      <ContinuousList
+        items={props.resource.items()}
+        keyExtractor={(row) => row.id}
+        resource={props.resource}
+        testID="changes"
+        empty={<Caption text="尚无估值变动记录。" />}
+        moreLabel="加载更多变动"
+      >
+        {(row, index) => (
+          <Stack gap={0} testID={`valuation-change-${index()}`}>
+            <If when={index() > 0}>
+              <Hairline />
+            </If>
+            <ChangeRow row={row()} />
+          </Stack>
+        )}
+      </ContinuousList>
     </Section>
   );
 }

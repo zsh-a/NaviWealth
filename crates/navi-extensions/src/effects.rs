@@ -3031,15 +3031,28 @@ mod tests {
                 },
             };
         let selected = vec![RecordType::Weight];
+        let within_history = query("2016-11-29", "2026-12-06", selected.clone(), None);
         assert!(
-            query("2025-12-06", "2026-12-06", selected.clone(), None)
+            within_history
                 .check_context(&manifest, &grant, &inputs, None)
                 .is_ok()
         );
         assert!(
-            query("2025-12-05", "2026-12-06", selected.clone(), None)
+            query("2016-11-28", "2026-12-06", selected.clone(), None)
                 .check_context(&manifest, &grant, &inputs, None)
                 .is_err()
+        );
+        let mut narrower = manifest.clone();
+        narrower.inputs.records.as_mut().unwrap().days = 366;
+        assert!(
+            within_history
+                .check_context(&narrower, &grant, &inputs, None)
+                .is_err()
+        );
+        assert!(
+            query("2025-12-06", "2026-12-06", selected.clone(), None)
+                .check_context(&narrower, &grant, &inputs, None)
+                .is_ok()
         );
         assert!(
             query("2026-12-06", "2026-12-07", selected.clone(), None)
@@ -3107,6 +3120,26 @@ mod tests {
                 value: json!({"from":from,"to":to,"kinds":kinds,
                 "page":{"offset":0,"limit":16,"total":1,"items":[record]}}),
             };
+        let history_inputs = Inputs {
+            scope: Scope::Page,
+            ..review()
+        };
+        let history_result = result("2016-11-29", "2026-12-06", &selected, row("2016-11-29"));
+        assert!(
+            history_result
+                .check(&manifest, &grant, &history_inputs, Slot::ExtensionPage)
+                .is_ok()
+        );
+        assert!(
+            history_result
+                .check(&narrower, &grant, &history_inputs, Slot::ExtensionPage)
+                .is_err()
+        );
+        assert!(
+            result("2016-11-28", "2026-12-06", &selected, row("2016-11-29"))
+                .check(&manifest, &grant, &history_inputs, Slot::ExtensionPage)
+                .is_err()
+        );
         let allowed = result("2026-12-01", "2026-12-05", &selected, row("2026-12-03"));
         assert!(
             allowed

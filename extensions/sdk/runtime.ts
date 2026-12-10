@@ -3,7 +3,19 @@ import type { Accessor } from "nsh";
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { NaviExtension } from "./index";
 import { LatestRead } from "./query-queue";
-import { presentedResult, type QueryResult, queryAuthority } from "./query-state";
+import {
+  acceptPage,
+  hasMorePages,
+  needsPage,
+  type PagePrefix,
+  type PageSelector,
+  pageOffset,
+  pagePrefix,
+  presentedResult,
+  type QueryResult,
+  queryAuthority,
+  requestMore,
+} from "./query-state";
 
 export type PageScope = NaviExtension.Scope;
 export type PageQuery = NaviExtension.Query;
@@ -58,6 +70,16 @@ export function useQuery<T>(
   enabled: () => boolean = () => true,
   continuity?: () => string,
 ): QueryResource<T> {
+  return useQueryResource<T>(extension, scope, query, enabled, continuity);
+}
+
+function useQueryResource<T>(
+  extension: string,
+  scope: () => PageScope,
+  query: () => PageQuery | null,
+  enabled: () => boolean,
+  continuity?: () => string,
+) {
   const request = computed<Request | null>(() => {
     const current = scope();
     const q = query();
@@ -103,6 +125,13 @@ export function useQuery<T>(
   const previous = computed(() => {
     const value = shown();
     return value !== undefined && value.key !== request()?.key;
+  });
+  // Unlike display/data, this value must come from the currently observed
+  // source revision. Incremental offset queries can only combine such reads.
+  const exact = computed(() => {
+    const value = shown();
+    const identity = JSON.stringify([request()?.key, observedRevision(), retry()]);
+    return value?.identity === identity ? value.value : undefined;
   });
   const queue = new LatestRead();
   let disposed = false;
@@ -270,6 +299,8 @@ export function useQuery<T>(
     data,
     display,
     previous,
+    exact,
+    revision: observedRevision,
     loading,
     error: computed(() => {
       const current = request();
@@ -284,6 +315,116 @@ export function useQuery<T>(
       return error?.key === current?.key ? (error?.message ?? null) : null;
     }),
     retry: () => retry.set(untracked(retry) + 1),
+  };
+}
+
+export interface InfiniteQueryResource<T, R = unknown> {
+  /** Complete page envelopes from one authorized source revision. During a
+   * refresh the preceding prefix may remain visible until the new one is ready. */
+  pages: Accessor<readonly T[]>;
+  first: Accessor<T | undefined>;
+  items: Accessor<R[]>;
+  total: Accessor<number | undefined>;
+  loading: Accessor<boolean>;
+  error: Accessor<string | null>;
+  hasMore: Accessor<boolean>;
+  loadMore(): void;
+  retry(): void;
+}
+
+/** Append bounded offset pages from one exact query, using the same native
+ * revision, authorization, cancellation and latest-read queue as useQuery. */
+export function useInfiniteQuery<T, R = unknown>(
+  extension: string,
+  scope: () => PageScope,
+  query: (page: NaviExtension.PageRequest) => PageQuery | null,
+  enabled: () => boolean = () => true,
+  limit: number,
+  selectPage: PageSelector<T, R>,
+): InfiniteQueryResource<T, R> {
+  const initial = computed(() => query({ offset: 0, limit }));
+  const key = computed(() => {
+    const q = initial();
+    return q ? JSON.stringify([scope(), q]) : null;
+  });
+  const prefix = signal<PagePrefix<T>>();
+  const offset = computed(() => {
+    const current = prefix();
+    return current && current.key === key() ? pageOffset(current, selectPage) : 0;
+  });
+  const resource = useQueryResource<T>(
+    extension,
+    scope,
+    () => query({ offset: offset(), limit }),
+    enabled,
+  );
+
+  effect(() => {
+    const current = untracked(prefix);
+    let next = pagePrefix(key(), resource.revision(), current);
+    const value = resource.exact();
+    if (value) {
+      next = acceptPage(next, value, selectPage);
+    }
+    if (next !== current) {
+      prefix.set(next);
+    }
+  });
+
+  const empty: readonly T[] = [];
+  const pages = computed(() => {
+    const current = prefix();
+    // Enforce the same read boundary for accumulated pages, even before the
+    // effect above runs or while the view is covered by another route.
+    const revision = resource.revision();
+    const authority = revision && queryAuthority(revision);
+    return current?.key === key() &&
+      current.revision &&
+      queryAuthority(current.revision) === authority &&
+      authority
+      ? current.pages
+      : empty;
+  });
+  const hasMore = computed(() => hasMorePages(pages(), selectPage));
+  const loading = computed(() => {
+    const current = prefix();
+    return (
+      enabled() &&
+      key() !== null &&
+      resource.error() === null &&
+      (!current ||
+        current.key !== key() ||
+        current.revision !== resource.revision() ||
+        needsPage(current, selectPage))
+    );
+  });
+  return {
+    pages,
+    first: computed(() => pages()[0]),
+    items: computed(() => pages().flatMap((value) => selectPage(value)?.items ?? [])),
+    total: computed(() => {
+      const last = pages().at(-1);
+      return last === undefined ? undefined : (selectPage(last)?.total ?? 0);
+    }),
+    hasMore,
+    loading,
+    error: resource.error,
+    retry: resource.retry,
+    loadMore: () => {
+      const current = untracked(prefix);
+      if (
+        current &&
+        untracked(enabled) &&
+        !untracked(loading) &&
+        untracked(resource.error) === null &&
+        untracked(hasMore)
+      ) {
+        const next = requestMore(current, selectPage);
+        if (next !== current) {
+          prefix.set(next);
+        }
+      }
+    },
   };
 }
 

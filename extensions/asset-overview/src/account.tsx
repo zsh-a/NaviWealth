@@ -8,19 +8,18 @@ import {
   Facts,
   InteractiveTrend,
   MoneyMetric,
-  Pager,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
+import type { AssetPages } from "./continuous";
 import { HistoryDisclosure } from "./detail";
 
 type Detail = NaviExtension.AccountDetailResult;
 type Account = NaviExtension.PortfolioAccount;
-type Page<T> = NaviExtension.Page<T>;
 export const ACCOUNT_PAGE_SIZE = 8;
 const PURPOSES: Record<NaviExtension.AccountPurpose, string> = {
   cash: "现金",
@@ -99,8 +98,7 @@ function AccountActions(props: { data: Detail }) {
 function AccountFacts(props: {
   data: Detail;
   checksOpen: Signal<boolean>;
-  previous: boolean;
-  loading: boolean;
+  checks: AssetPages<NaviExtension.AccountCheckRow>;
 }) {
   return () => {
     const { opening, account } = props.data;
@@ -128,22 +126,21 @@ function AccountFacts(props: {
           />
           <If when={props.checksOpen()}>
             <Hairline />
-            {props.data.checks.total === 0 ? (
-              <Caption text="尚未保存余额核对。" />
-            ) : (
-              props.data.checks.items.map((row, index) => (
+            <ContinuousList
+              items={props.checks.items()}
+              keyExtractor={(row) => row.id}
+              resource={props.checks}
+              autoLoad={false}
+              testID="account-checks"
+              empty={<Caption text="尚未保存余额核对。" />}
+            >
+              {(row, index) => (
                 <Stack gap={0}>
-                  {index > 0 && <Hairline />}
-                  <CheckRow row={row} account={account} index={index} />
+                  {index() > 0 && <Hairline />}
+                  <CheckRow row={row()} account={props.data.account} index={index()} />
                 </Stack>
-              ))
-            )}
-            <AccountPager
-              page={props.data.checks}
-              kind="checks"
-              previous={props.previous}
-              loading={props.loading}
-            />
+              )}
+            </ContinuousList>
           </If>
           {!account.archived && props.data.can_backfill && (
             <>
@@ -211,23 +208,6 @@ function Trend(props: { data: Detail }): JSX.Element {
   );
 }
 
-type PageKind = "transactions" | "checks";
-function AccountPager(props: {
-  page: Page<unknown>;
-  kind: PageKind;
-  previous: boolean;
-  loading: boolean;
-}): JSX.Element {
-  return (
-    <Pager
-      page={props.page}
-      prefix={`account-${props.kind}`}
-      noun={props.kind === "transactions" ? "笔交易" : "次核对"}
-      disabled={props.previous}
-      loading={props.loading}
-    />
-  );
-}
 function TransactionRow(props: {
   row: NaviExtension.AccountTransactionRow;
   account: Account;
@@ -273,13 +253,10 @@ function CheckRow(props: {
 export function AccountPage(props: {
   data: Detail;
   checksOpen: Signal<boolean>;
-  previous: boolean;
-  loading: boolean;
+  transactions: AssetPages<NaviExtension.AccountTransactionRow>;
+  checks: AssetPages<NaviExtension.AccountCheckRow>;
 }): JSX.Element {
   const data = () => props.data;
-  const transactions = computed(() => data().transactions, {
-    equals: (old, next) => JSON.stringify(old) === JSON.stringify(next),
-  });
   return (
     <Stack testID="native-assets-account" gap={20}>
       <Stack gap={12}>
@@ -288,33 +265,25 @@ export function AccountPage(props: {
         <Trend data={data()} />
       </Stack>
       <Hairline />
-      <AccountFacts
-        data={data()}
-        checksOpen={props.checksOpen}
-        previous={props.previous}
-        loading={props.loading}
-      />
+      <AccountFacts data={data()} checksOpen={props.checksOpen} checks={props.checks} />
       <Contributions />
       <Hairline />
       <Section title="账户交易记录">
-        <Stack gap={0}>
-          {transactions().total === 0 ? (
-            <Caption text="尚无交易。" />
-          ) : (
-            transactions().items.map((row, index) => (
-              <Stack gap={0}>
-                {index > 0 && <Hairline />}
-                <TransactionRow row={row} account={data().account} index={index} />
-              </Stack>
-            ))
+        <Caption text={`共 ${data().transactions.total} 笔交易`} />
+        <ContinuousList
+          items={props.transactions.items()}
+          keyExtractor={(row) => row.id}
+          resource={props.transactions}
+          testID="account-transactions"
+          empty={<Caption text="尚无交易。" />}
+        >
+          {(row, index) => (
+            <Stack gap={0}>
+              {index() > 0 && <Hairline />}
+              <TransactionRow row={row()} account={data().account} index={index()} />
+            </Stack>
           )}
-          <AccountPager
-            page={transactions()}
-            kind="transactions"
-            previous={props.previous}
-            loading={props.loading}
-          />
-        </Stack>
+        </ContinuousList>
       </Section>
     </Stack>
   );

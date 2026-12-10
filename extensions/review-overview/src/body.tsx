@@ -1,7 +1,7 @@
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, palette } from "naviwealth-sdk/ui";
-import { batch, computed, fontScale, signal, View } from "nsh";
+import { ContinuousList, DesignText, palette } from "naviwealth-sdk/ui";
+import { computed, fontScale, signal, View } from "nsh";
 import { measured, span, weight } from "./format";
 import { chartable, intake, oneDecimal, sleep } from "./health-format";
 import { ID, openPage, type PageProps } from "./page-types";
@@ -16,7 +16,6 @@ import {
   Heatmap,
   IntakeWeek,
   Label,
-  Pager,
   PageStack,
   Panel,
   Resource,
@@ -432,7 +431,6 @@ function FatChart(props: { trend: WeightTrend }) {
 export function TrendsPage(props: PageProps) {
   const days = signal<30 | 90>(30);
   const mode = signal<Mode>("trend");
-  const offset = signal(0);
   const query = useQuery<NaviExtension.ReviewBodyDetail>(
     ID,
     () => props.scope,
@@ -472,12 +470,7 @@ export function TrendsPage(props: PageProps) {
             { value: "days-30", label: "近 30 天" },
             { value: "days-90", label: "近 90 天" },
           ]}
-          onChange={(value) => {
-            batch(() => {
-              offset.set(0);
-              days.set(value === "days-90" ? 90 : 30);
-            });
-          }}
+          onChange={(value) => days.set(value === "days-90" ? 90 : 30)}
         />
       </Stack>
       <Resource {...query}>
@@ -553,36 +546,32 @@ export function TrendsPage(props: PageProps) {
                 {!hasFat() && <Footnote>所选趋势窗口没有体脂估计。</Footnote>}
               </Panel>
               <Panel title="实测日期">
-                {() => {
-                  const position = Math.min(
-                    offset(),
-                    Math.max(0, Math.floor((rows().length - 1) / 8) * 8),
-                  );
-                  const visible = rows().slice(position, position + 8);
-                  return rows().length ? (
-                    <Stack gap={8}>
-                      <Rows
-                        items={visible.map((row) => ({
-                          title: row.day,
-                          value: measured(row.kg, "kg", 1),
-                          id: `weight-day-${row.day}`,
-                          onPress: () => utility({ type: "weight-day", day: row.day }),
-                        }))}
-                      />
-                      <Pager
-                        offset={position}
-                        count={visible.length}
-                        limit={8}
-                        total={rows().length}
-                        noun="次实测"
-                        id="weight"
-                        onChange={offset.set}
-                      />
-                    </Stack>
-                  ) : (
-                    <Label muted>所选区间没有实测体重。</Label>
-                  );
-                }}
+                {rows().length ? (
+                  <Stack gap={8}>
+                    <Footnote>共 {rows().length} 次实测</Footnote>
+                    <ContinuousList
+                      items={rows()}
+                      keyExtractor={(row) => row.day}
+                      testID="weight-list"
+                    >
+                      {(row, index) => (
+                        <Rows
+                          items={[
+                            {
+                              title: row().day,
+                              value: measured(row().kg, "kg", 1),
+                              id: `weight-day-${row().day}`,
+                              onPress: () => utility({ type: "weight-day", day: row().day }),
+                            },
+                          ]}
+                          topHairline={index() > 0}
+                        />
+                      )}
+                    </ContinuousList>
+                  </Stack>
+                ) : (
+                  <Label muted>所选区间没有实测体重。</Label>
+                )}
               </Panel>
             </PageStack>
           );
