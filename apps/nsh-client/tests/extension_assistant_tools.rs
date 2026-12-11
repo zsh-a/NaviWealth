@@ -503,8 +503,7 @@ export function assistantTool({id,data}) {
     app.press_ready(format!("text:{GRANT}").as_str())?;
     leave_detail(&mut app)?;
     app.press_ready("label:Review")?;
-    app.wait_for("text:本周")?;
-    app.press_ready("text:本周")?;
+    common::review::choose(&mut app, "本周")?;
     app.wait_for("text:Review publication")?;
     ask(
         &mut app,

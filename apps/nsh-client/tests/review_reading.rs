@@ -279,10 +279,10 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     })?;
     app.press_ready("label:Review")?;
     open_reading(&mut app)?;
-    app.wait_for("label:期间: 本周")?;
-    app.press_ready("label:期间: 本周")?;
+    app.wait_for("id:review-presented-period")?;
+    common::review::choose(&mut app, "本周")?;
     app.wait_for("text:/^这一期仍在进行中/")?;
-    app.press_ready("label:期间: 上周")?;
+    common::review::choose(&mut app, "上周")?;
     extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:No model account yet")?;
     app.wait_for("text:/.*MODEL-NONE.*/")?;
@@ -362,6 +362,8 @@ fn the_ask_bar_keeps_a_note_or_opens_the_question_in_the_conversation() -> Resul
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Review")?;
     app.wait_for("id:native-review-overview")?;
+    // The ask bar lives with the full reading; the overview offers one entry.
+    open_reading(&mut app)?;
     type_question(&mut app, "Note: cooked at home more")?;
     extension_dialog(&mut app, "id:extension-action-reading-ask")?;
     app.answer_dialog(nsh_testing::DialogAnswer::Press("Save note".into()))?;
@@ -392,66 +394,29 @@ fn month(back: i32) -> (Day, Day) {
 }
 
 fn choose_previous_month(app: &mut Headless) -> Result<(), String> {
-    app.wait_for("label:期间: 上月")?;
-    app.press_ready("label:期间: 上月")?;
+    app.wait_for("id:review-presented-period")?;
+    common::review::choose(app, "上月")?;
     common::review::selected(app, "month-1")?;
     app.wait_for("id:review-metric-intake")
 }
 
 #[test]
-fn overview_question_capsules_reflow_and_open_an_unsent_scoped_question() -> Result<(), String> {
-    use nsh_core::geometry::{Points, Size};
-
+fn overview_ask_entry_opens_an_unsent_scoped_question() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     seeded(dir.path());
     let network = network(200, reading_reply("Last week you spent "));
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network.clone()));
-    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.press_ready("label:Review")?;
     choose_previous_month(&mut app)?;
-
-    let first = "id:extension-action-reading-suggestion-0";
-    let second = "id:extension-action-reading-suggestion-1";
-    let third = "id:extension-action-reading-suggestion-2";
-    for selector in [first, second, third] {
-        app.wait_for(selector)?;
-    }
-    // The shorter overview usually has all three suggestions on screen.
-    // Scroll only if the third chip falls outside the viewport.
-    let layout = app.screen().layout(third)?.unwrap();
-    if layout.clipped {
-        app.scroll(third, Points(layout.bounds.origin.y.0 - 420.0))?;
-    }
-    let a = app.screen().layout(first)?.unwrap();
-    let b = app.screen().layout(second)?.unwrap();
-    let c = app.screen().layout(third)?.unwrap();
-    assert!(!a.clipped && !b.clipped && !c.clipped);
-    // One wrapping row in reading order: each capsule follows the previous
-    // one on its row, or starts a later row.
-    for (before, after) in [(&a, &b), (&b, &c)] {
-        let same_row = after.bounds.origin.y == before.bounds.origin.y;
-        assert!(
-            (same_row && after.bounds.origin.x.0 > before.bounds.origin.x.0)
-                || after.bounds.origin.y.0
-                    >= before.bounds.origin.y.0 + before.bounds.size.height.0,
-            "{before:?} {after:?}"
-        );
-    }
-    assert!(a.bounds.origin.x.0 < b.bounds.origin.x.0);
-
-    app.set_environment("large question capsules", |e| e.font_scale = 1.3)?;
-    let a = app.screen().layout(first)?.unwrap();
-    let b = app.screen().layout(second)?.unwrap();
-    assert_eq!(a.bounds.origin.x, b.bounds.origin.x);
-    assert!(b.bounds.origin.y.0 >= a.bounds.origin.y.0 + a.bounds.size.height.0);
-    app.set_environment("normal question capsules", |e| e.font_scale = 1.0)?;
-
-    extension_action(&mut app, "reading-suggestion-2")?;
+    // One quiet entry replaces the overview's composer and suggestion chips.
+    assert!(!app.shows("label:问问这一期"));
+    assert!(!app.shows("id:extension-action-reading-suggestion-0"));
+    extension_action(&mut app, "ask-period")?;
     app.wait_for("label:Message")?;
     let (from, to) = month(1);
     let (pf, pt) = month(2);
     let expected = format!(
-        "和上一期比呢？\n\nReview period: {from} to {to} (inclusive); previous comparison: {pf} to {pt}; spending currency: CNY."
+        "这一期有什么值得注意的？\n\nReview period: {from} to {to} (inclusive); previous comparison: {pf} to {pt}; spending currency: CNY."
     );
     assert_eq!(
         app.screen().input_text("label:Message")?,
@@ -459,7 +424,7 @@ fn overview_question_capsules_reflow_and_open_an_unsent_scoped_question() -> Res
     );
     assert!(
         network.requests().is_empty(),
-        "a suggested question stays unsent"
+        "the overview question stays unsent"
     );
     Ok(())
 }
@@ -500,7 +465,7 @@ fn historical_weight_strip_and_reading_use_the_same_seven_day_means() -> Result<
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.press_ready("label:Review")?;
     choose_previous_month(&mut app)?;
-    app.wait_for("text:−8.3 kg")?;
+    app.wait_for("id:review-metric-weight >> text:/^−8.3 kg/")?;
     assert!(!app.shows("text:−10.0 kg"));
     extension_action(&mut app, "open-body")?;
     app.wait_for("text:所选周期体重趋势变化")?;
@@ -621,10 +586,8 @@ fn a_historical_question_opens_a_new_unsent_draft_with_dates_and_currency() -> R
     app.press_ready("label:Back")?;
     app.press_ready("label:Review")?;
     choose_previous_month(&mut app)?;
-    app.wait_for("label:金额币种: USD")?;
-    app.press_ready("label:金额币种: USD")?;
-    app.wait_for("id:review-metric-spending >> text:US$42.50")?;
     open_reading(&mut app)?;
+    app.press_ready("label:金额币种: USD")?;
     type_question(&mut app, "What changed in spending?")?;
     extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
@@ -688,8 +651,8 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.press_ready("label:Review")?;
     open_reading(&mut app)?;
-    app.wait_for("label:期间: 本周")?;
-    app.press_ready("label:期间: 本周")?;
+    app.wait_for("id:review-presented-period")?;
+    common::review::choose(&mut app, "本周")?;
     app.wait_for("text:/^这一期仍在进行中/")?;
     type_question(&mut app, "How is my weight trending?")?;
     extension_action(&mut app, "reading-ask")?;
@@ -703,8 +666,8 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     assert!(draft.contains(&format!("to {} (inclusive)", today())));
     assert!(model.requests().is_empty());
     app.press_ready("label:Back")?;
-    app.wait_for("label:期间: 上周")?;
-    app.press_ready("label:期间: 上周")?;
+    app.wait_for("id:review-presented-period")?;
+    common::review::choose(&mut app, "上周")?;
     generate(&mut app)?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
     app.press_ready("text:How does this compare?")?;

@@ -26,6 +26,7 @@ import {
   Figure,
   Footnote,
   Label,
+  MoreLink,
   PageStack,
   Panel,
   Resource,
@@ -157,7 +158,17 @@ function NetWorth(props: {
       },
     ]);
     return (
-      <Panel title="净资产变化（CNY）">
+      <Panel
+        title="净资产变化（CNY）"
+        trailing={
+          <MoreLink
+            id="open-trend"
+            label="查看净资产趋势"
+            text="趋势 ›"
+            onPress={() => props.utility({ type: "trend" })}
+          />
+        }
+      >
         <Figure
           value={signedMoney(net.change_minor, "CNY")}
           caption={`${money(net.start_minor, "CNY")} → ${money(net.end_minor, "CNY")}`}
@@ -178,15 +189,6 @@ function NetWorth(props: {
           <Rows items={bookkeeping.rows} />
         </Stack>
         <Footnote>期初录入与余额调整是账务变化，不是投资收益。</Footnote>
-        <ActionGroup
-          items={[
-            {
-              title: "查看净资产趋势",
-              id: "open-trend",
-              onPress: () => props.utility({ type: "trend" }),
-            },
-          ]}
-        />
       </Panel>
     );
   };
@@ -209,29 +211,18 @@ function CategoryFlow(props: {
   const safe = () => values().every((value) => value !== null);
   const max = () => Math.max(1, ...values().map((value) => value ?? 0));
   const actions = (): RowItem[] => {
-    const items: RowItem[] = [
-      {
-        title: props.spending ? "查看全部支出分类" : "查看全部收入分类",
-        sub:
-          flow().category_count > rows().length
-            ? `已列 ${rows().length} / ${flow().category_count} 类`
-            : undefined,
-        id: props.spending ? "open-spending-categories" : "open-income-categories",
-        onPress: () =>
-          props.breakdown(props.spending ? "spending-categories" : "income-categories"),
-      },
-    ];
+    const items: RowItem[] = [];
     if (props.spending) {
       if (flow().current_records > 0) {
         items.push({
-          title: "查看本期支出记录",
+          title: "本期支出记录",
           id: "open-spending",
           onPress: () => props.breakdown("selected-spending-records"),
         });
       }
     } else {
       items.push({
-        title: "查看普通收入记录",
+        title: "普通收入记录",
         id: "open-income-records",
         onPress: () => props.breakdown("income-records"),
       });
@@ -240,9 +231,6 @@ function CategoryFlow(props: {
   };
   const notes = () => {
     const parts: string[] = [];
-    if (rows().length > 0 && safe()) {
-      parts.push("实线：本期 · 竖线：前期");
-    }
     if (
       rows().some((row) => row.current_minor.startsWith("-") || row.previous_minor.startsWith("-"))
     ) {
@@ -254,7 +242,21 @@ function CategoryFlow(props: {
     return parts.join(" · ");
   };
   return (
-    <Panel title={props.title}>
+    <Panel
+      title={props.title}
+      trailing={
+        <MoreLink
+          id={props.spending ? "open-spending-categories" : "open-income-categories"}
+          label={props.spending ? "查看全部支出分类" : "查看全部收入分类"}
+          text={
+            flow().category_count > rows().length ? `全部 ${flow().category_count} 类 ›` : "全部 ›"
+          }
+          onPress={() =>
+            props.breakdown(props.spending ? "spending-categories" : "income-categories")
+          }
+        />
+      }
+    >
       <Figure
         value={flowAmount(flow().current_minor, flow().current_records, props.currency)}
         caption={`前期 ${flowAmount(flow().previous_minor, flow().previous_records, props.currency)} · 本期 ${flow().current_records} 笔 / 前期 ${flow().previous_records} 笔`}

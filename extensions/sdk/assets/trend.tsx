@@ -11,6 +11,8 @@ export type ChartPoint = {
 };
 type TrendProps = {
   label: string;
+  /** A static chart's height; compact charts default to 72 and others to 112. */
+  height?: number;
   points: ChartPoint[];
   compact?: boolean;
   sparse?: boolean;
@@ -166,7 +168,10 @@ function TrendMarks(props: {
 export function Sparkline(props: TrendProps) {
   const model = usePlotModel(props);
   return (
-    <View testID="extension-sparkline" style={{ height: props.compact ? 72 : 112 }}>
+    <View
+      testID="extension-sparkline"
+      style={{ height: props.height ?? (props.compact ? 72 : 112) }}
+    >
       <TrendMarks
         model={model()}
         interactive={false}

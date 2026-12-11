@@ -16,6 +16,7 @@ import {
   Heatmap,
   IntakeWeek,
   Label,
+  MoreLink,
   PageStack,
   Panel,
   Resource,
@@ -146,10 +147,6 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
             onDay={props.onDay}
           />
         </If>
-        <Footnote>
-          空白为未记录；体重标记表示有实测。
-          {monthly() ? "点有记录的日期打开当天记录。" : "点选日期查看摄入与目标偏差。"}
-        </Footnote>
       </If>
       <If when={observed().length > 0 && !safe()}>
         <Footnote>以下保留各日实测记录；未测日期不填零。</Footnote>
@@ -212,7 +209,21 @@ export function BodyPage(props: PageProps) {
             points().filter((point) => point.value !== null).length >= 2 && chartable(points());
           return (
             <PageStack>
-              <Panel title="饮食与摄入">
+              <Panel
+                title="饮食与摄入"
+                trailing={
+                  <MoreLink
+                    id="open-calorie-goal"
+                    label="查看与修改每日目标"
+                    text={
+                      health().goal_kcal !== null
+                        ? `目标 ${measured(health().goal_kcal, "kcal")} ›`
+                        : "设置目标 ›"
+                    }
+                    onPress={() => utility({ type: "calorie-goal" })}
+                  />
+                }
+              >
                 <Figure
                   value={intake(current())}
                   caption={`已记录日日均摄入 · 前期 ${intake(prior())} · 本期 ${current().logged_days} 天 / 前期 ${prior().logged_days} 天`}
@@ -242,21 +253,18 @@ export function BodyPage(props: PageProps) {
                     ]}
                   />
                 )}
-                <ActionGroup
-                  items={[
-                    {
-                      title: "查看与修改每日目标",
-                      sub:
-                        health().goal_kcal !== null
-                          ? `当前每日目标 ${measured(health().goal_kcal, "kcal")}`
-                          : "尚未设置每日热量目标",
-                      id: "open-calorie-goal",
-                      onPress: () => utility({ type: "calorie-goal" }),
-                    },
-                  ]}
-                />
               </Panel>
-              <Panel title="体重与身体成分">
+              <Panel
+                title="体重与身体成分"
+                trailing={
+                  <MoreLink
+                    id="open-body-trends"
+                    label="查看体重与体脂趋势"
+                    text="趋势 ›"
+                    onPress={() => openPage(props.run, "body-trends", summary().selection)}
+                  />
+                }
+              >
                 <Figure
                   label="所选周期体重趋势变化"
                   value={weight(current().weight_change_kg)}
@@ -277,11 +285,6 @@ export function BodyPage(props: PageProps) {
                 />
                 <ActionGroup
                   items={[
-                    {
-                      title: "查看体重与体脂趋势",
-                      id: "open-body-trends",
-                      onPress: () => openPage(props.run, "body-trends", summary().selection),
-                    },
                     {
                       title: "身体资料与体脂算法",
                       id: "open-body-profile",

@@ -2,10 +2,6 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 export const MAX_BACK = 120;
 export type Selection = NaviExtension.ReviewSelection;
 
-export function periodKey(selection: Selection): string {
-  return `${selection.period}-${selection.back}`;
-}
-
 export const DEFAULT_SELECTION: Selection = { period: "week", back: 1, currency: "CNY" };
 export type DetailRoute = "finance" | "body" | "events" | "notes" | "reading";
 export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
@@ -106,19 +102,6 @@ export function periodLabel(selection: Selection): string {
         : `前 ${selection.back} 周`;
   }
   return selection.back === 0 ? "本月" : selection.back === 1 ? "上月" : `前 ${selection.back} 月`;
-}
-
-export function periodOptions(selection: Selection): { value: string; label: string }[] {
-  const options = [
-    { value: "week-0", label: "本周" },
-    { value: "week-1", label: "上周" },
-    { value: "month-0", label: "本月" },
-    { value: "month-1", label: "上月" },
-  ];
-  if (!options.some((option) => option.value === periodKey(selection))) {
-    options.push({ value: periodKey(selection), label: periodLabel(selection) });
-  }
-  return options;
 }
 
 /** Month containing the actual ending day of the selected week. */

@@ -159,6 +159,7 @@ pub fn DesignGlyph(props: DesignGlyphProps) -> impl IntoElement {
             "settings" => Icon::Gear,
             "filter" => Icon::Sliders,
             "chevron" => Icon::ChevronRight,
+            "back" => Icon::ChevronLeft,
             "wallet" => Icon::Wallet,
             "card" => Icon::CreditCard,
             "meal" => Icon::Utensils,

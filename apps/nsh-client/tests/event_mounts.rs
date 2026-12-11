@@ -96,12 +96,12 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     );
     // The same record contributes to the current review, not the preceding week.
     app.press_ready("label:Review")?;
-    ready(&mut app, "label:期间: 本周")?;
+    common::review::choose(&mut app, "本周")?;
     review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:咖啡")?;
     app.wait_for("text:1 杯")?;
     app.press_ready("label:Back")?;
-    ready(&mut app, "label:期间: 上周")?;
+    common::review::choose(&mut app, "上周")?;
     review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:0 杯")?;
     assert!(!app.shows("text:1 杯"));
@@ -192,7 +192,7 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     app.wait_for("text:Water")?;
     app.wait_for("text:250 ml")?;
     app.press_ready("label:Review")?;
-    ready(&mut app, "label:期间: 本周")?;
+    common::review::choose(&mut app, "本周")?;
     review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("label:Water intake · 通用事件")?;
     app.press_ready("label:Water intake · 通用事件")?;

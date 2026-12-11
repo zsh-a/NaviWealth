@@ -111,6 +111,25 @@ export function Panel(props: {
   );
 }
 
+/** A section header's trailing link (`全部 ›`): detail pages keep their
+ * secondary destinations here instead of a stack of "查看…" rows. */
+export function MoreLink(props: { id: string; label: string; text: string; onPress: () => void }) {
+  return (
+    <Button
+      testID={`extension-action-${props.id}`}
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      activeStyle={{ opacity: 0.65 }}
+      hitSlop={8}
+      style={{ minHeight: 32, justifyContent: "center", backgroundColor: "transparent" }}
+    >
+      <DesignText variant="callout" tone="accent">
+        {props.text}
+      </DesignText>
+    </Button>
+  );
+}
+
 export function Figure(props: {
   label?: string;
   value: string;

@@ -56,8 +56,7 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
         None,
     );
     review_finance(&mut app)?;
-    app.wait_for("text:上月")?;
-    app.press_ready("text:上月")?;
+    common::review::choose(&mut app, "上月")?;
     app.wait_for("id:extension-action-open-budget")?;
     app.scroll(
         "id:extension-action-open-budget",

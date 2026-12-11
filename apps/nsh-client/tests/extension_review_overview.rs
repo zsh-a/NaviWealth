@@ -13,10 +13,10 @@ use navi_finance::{
 };
 use nsh_core::platform::{Locale, LocaleSettings};
 
-const DEFAULT_WEEK: &str = "text:上周 · 2026-11-23 — 2026-11-29";
-const MONTH: &str = "text:上月 · 2026-11-01 — 2026-11-30";
-const DEFAULT_WEEK_TAB: &str = "text:上周 · 2026-11-23 — 2026-11-29";
-const MONTH_TAB: &str = "text:上月 · 2026-11-01 — 2026-11-30";
+const DEFAULT_WEEK: &str = "text:11月23日 – 11月29日";
+const MONTH: &str = "text:2026年11月";
+const DEFAULT_WEEK_TAB: &str = "text:11月23日 – 11月29日";
+const MONTH_TAB: &str = "text:2026年11月";
 const GRANT: &str = "text:/^Read selected period summaries/";
 const NOTE: &str = "Walked after dinner.";
 
@@ -295,7 +295,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     // Review's measured-day link goes to the same bundled provider,
     // but with the unfiltered exact day rather than the spending view.
     app.press_ready("label:Review")?;
-    ready(&mut app, "label:期间: 本周")?;
+    common::review::choose(&mut app, "本周")?;
     ready(&mut app, "id:extension-action-open-body")?;
     ready(&mut app, &format!("id:extension-action-day-{selected_day}"))?;
     ready(&mut app, "id:extension-action-open-intake-day")?;
@@ -376,8 +376,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     app.wait_for("id:review-metric-spending >> text:¥120.55")?;
-    app.wait_for("id:review-metric-intake >> text:500")?;
-    let metrics = ["spending", "net-worth", "weight", "intake"].map(|id| {
+    app.wait_for("id:review-metric-intake >> text:500 kcal")?;
+    let metrics = ["spending", "net-worth", "intake", "weight"].map(|id| {
         app.screen()
             .layout(&format!("id:review-metric-{id}"))
             .unwrap()
@@ -393,9 +393,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
-    app.wait_for("text:−0.8 kg")?;
-    app.wait_for("id:review-metric-weight >> text:−0.8 kg")?;
-    app.wait_for("id:review-metric-intake >> text:500")?;
+    app.wait_for("id:review-metric-weight >> text:/^−0.8 kg/")?;
+    app.wait_for("id:review-metric-intake >> text:500 kcal")?;
     app.wait_for("text:/^咖啡 2 杯/")?;
     app.wait_for(&format!("text:{NOTE}"))?;
 
@@ -406,7 +405,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.set_environment("large text", |environment| environment.font_scale = 1.3)?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
-    let metrics = ["spending", "net-worth", "weight", "intake"].map(|id| {
+    let metrics = ["spending", "net-worth", "intake", "weight"].map(|id| {
         app.screen()
             .layout(&format!("id:review-metric-{id}"))
             .unwrap()
@@ -415,7 +414,11 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     for pair in metrics.windows(2) {
         assert!(pair[0].bounds.origin.y.0 < pair[1].bounds.origin.y.0);
     }
-    for selector in [DEFAULT_WEEK_TAB, "label:期间: 本周", "label:期间: 上周"] {
+    for selector in [
+        DEFAULT_WEEK_TAB,
+        "id:extension-action-period-week",
+        "id:extension-action-older",
+    ] {
         let mut layout = app.screen().layout(selector)?.unwrap();
         if layout.clipped {
             app.scroll(selector, Points(layout.bounds.origin.y.0 - 180.0))?;
@@ -431,9 +434,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         );
     }
     let before = visible_node(&app, "native-review-overview", "review-metric-spending")?;
-    ready(&mut app, "label:期间: 本周")?;
+    common::review::choose(&mut app, "本周")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
+    app.wait_for("text:11月30日 – 12月5日")?;
     let after = visible_node(&app, "native-review-overview", "review-metric-spending")?;
     assert_eq!(
         before.id, after.id,
@@ -443,23 +446,23 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:对比期间：2026-11-23 — 2026-11-28")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
+    app.wait_for("text:11月30日 – 12月5日")?;
     assert!(!app.shows(&format!("text:{NOTE}")));
     app.set_environment("normal text", |environment| environment.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     // A week several weeks back belongs to November, not the month at the
     // same numerical offset. The detail route starts from that exact week.
-    ready(&mut app, "label:期间: 上周")?;
+    common::review::choose(&mut app, "上周")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     for _ in 0..3 {
         ready(&mut app, "id:extension-action-older")?;
     }
     common::review::selected(&mut app, "week-4")?;
-    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
+    app.wait_for("text:11月2日 – 11月8日")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
-    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
+    app.wait_for("text:11月2日 – 11月8日")?;
     ready(&mut app, "id:extension-action-show-month-flow")?;
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-sankey")?;
@@ -469,22 +472,23 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-flow-reset")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-4")?;
-    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
+    app.wait_for("text:11月2日 – 11月8日")?;
 
-    ready(&mut app, "label:期间: 上月")?;
+    common::review::choose(&mut app, "上月")?;
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
     app.wait_for("id:review-metric-spending >> text:¥200.55")?;
     ready(&mut app, "id:extension-action-older")?;
     common::review::selected(&mut app, "month-2")?;
-    app.wait_for("text:前 2 月 · 2026-10-01 — 2026-10-31")?;
+    app.wait_for("text:2026年10月")?;
     ready(&mut app, "id:extension-action-newer")?;
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
-    ready(&mut app, "label:金额币种: USD")?;
-    app.wait_for("id:review-metric-spending >> text:US$43.21")?;
+    // Currency belongs to Finance; the overview totals stay in CNY.
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
+    app.press_ready("label:金额币种: USD")?;
+    app.wait_for("text:USD 43.21")?;
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-sankey")?;
     app.wait_for("label:留存 · USD 56.79")?;
@@ -533,7 +537,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
-    app.wait_for("id:review-metric-spending >> text:US$44.21")?;
+    app.wait_for("id:review-metric-spending >> text:¥200.55")?;
 
     ready(&mut app, "id:extension-action-open-body")?;
     app.wait_for("text:身体详情")?;
@@ -627,7 +631,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Back")?;
     app.wait_for("text:身体详情")?;
     app.wait_for(MONTH)?;
-    ready(&mut app, "label:期间: 上周")?;
+    common::review::choose(&mut app, "上周")?;
     app.wait_for(DEFAULT_WEEK)?;
     app.wait_for("text:500 kcal/日")?;
     app.wait_for("id:review-intake-week")?;
@@ -647,7 +651,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
 
-    ready(&mut app, "label:期间: 上周")?;
+    common::review::choose(&mut app, "上周")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-events")?;
@@ -736,7 +740,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         0
     );
     assert_eq!(saved(), long);
-    ready(&mut app, "label:期间: 上月")?;
+    common::review::choose(&mut app, "上月")?;
     app.wait_for(MONTH)?;
     app.wait_for("text:共 7 条笔记")?;
     scroll_to_loaded(&mut app, "id:notes-list", "text:Earlier note 1")?;
@@ -1057,12 +1061,12 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
 
-    ready(&mut app, "label:期间: 上月")?;
+    common::review::choose(&mut app, "上月")?;
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
     ready(&mut app, "id:extension-action-newer")?;
     common::review::selected(&mut app, "month-0")?;
-    app.wait_for("text:本月 · 2026-12-01 — 2026-12-05 · 进行中")?;
+    app.wait_for("text:2026年12月")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:已超预算 CNY 50.00")?;
@@ -1441,7 +1445,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("text:以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
-    ready(&mut app, "label:期间: 上月")?;
+    common::review::choose(&mut app, "上月")?;
     app.wait_for(MONTH)?;
     assert!(!app.shows("text:/^Foreign period /"));
     app.wait_for("text:共 26 个类型")?;
@@ -1464,7 +1468,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
-    ready(&mut app, "label:期间: 上月")?;
+    common::review::choose(&mut app, "上月")?;
     app.wait_for(MONTH_TAB)?;
     app.wait_for("text:Foreign period 2026-11-01 — 2026-11-30 · own denied")?;
     assert!(!app.shows("text:Foreign period 2026-11-23 — 2026-11-29 · own denied"));

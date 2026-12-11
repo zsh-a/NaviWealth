@@ -99,7 +99,7 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
         "review-sections",
     )?;
     app.press_ready("label:Review")?;
-    common::review::press(&mut app, "label:期间: 上月")?;
+    common::review::choose(&mut app, "上月")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 0")?;
     common::review::press(&mut app, "Open contributor settings")?;
     app.wait_for("text:Contributor settings · 0")?;

@@ -144,12 +144,12 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     // A previous full week and the current week keep their exact recorded spans.
     action(&mut app, "older")?;
     app.wait_for("text:体重与身体成分")?;
-    app.wait_for("text:/^上周 · /")?;
+    app.wait_for("id:review-presented-period >> text:上周")?;
     action(&mut app, "newer")?;
     app.wait_for("text:/^本周 · .*进行中$/")?;
-    assert!(!app.shows("id:extension-action-newer"));
-    ready(&mut app, "label:期间: 上月")?;
-    app.wait_for("text:/^上月 · /")?;
+    assert!(!app.screen().enabled("id:extension-action-newer")?);
+    common::review::choose(&mut app, "上月")?;
+    app.wait_for("id:review-presented-period >> text:上月")?;
     app.wait_for("text:体重与身体成分")?;
     Ok(())
 }

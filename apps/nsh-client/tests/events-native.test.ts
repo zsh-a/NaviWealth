@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { choosePeriod } from "./review-flow";
 import type { App } from "nsh/test";
 
 async function reveal(app: App, selector: string, distance: number) {
@@ -71,7 +72,7 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:Review");
-    await app.press("text:本周");
+    await choosePeriod(app, "本周");
     await app.waitFor("id:extension-action-open-events");
     await reveal(app, "id:extension-action-open-finance", 600);
     await snap("review");

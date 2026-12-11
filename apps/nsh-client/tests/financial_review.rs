@@ -13,8 +13,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 
 fn current_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    let selector = "label:期间: 本周";
-    app.press_ready(selector)?;
+    common::review::choose(app, "本周")?;
     app.wait_for("id:extension-action-open-finance")?;
     app.scroll(
         "id:extension-action-open-finance",
@@ -107,8 +106,8 @@ fn current_month_compares_only_elapsed_days() -> Result<(), String> {
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     current_finance(&mut app)?;
-    app.wait_for("label:期间: 上月")?;
-    app.press_ready("label:期间: 上月")?;
+    app.wait_for("id:review-presented-period")?;
+    common::review::choose(&mut app, "上月")?;
     app.wait_for("id:extension-action-newer")?;
     action(&mut app, "newer")?;
     app.wait_for("text:/^本月 · .*进行中$/")?;

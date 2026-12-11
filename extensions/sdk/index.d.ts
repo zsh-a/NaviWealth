@@ -620,6 +620,8 @@ export declare namespace NaviExtension {
       };
   type ReviewFinance = {
     spending: ReviewFlow;
+    /** Recorded spending of each current day, oldest first; adds up to `spending.current_minor`. */
+    spending_daily: { day: string; minor: string }[];
     income: ReviewFlow;
     budget_minor: string | null;
     net_worth: ReviewNetWorth;

@@ -650,10 +650,25 @@ impl FinanceSnapshot {
     ) -> ReviewFinance {
         let selected = currency(selection.currency);
         let (from, to) = current;
+        // Each day uses the same flow rules as the period total, so the
+        // series always adds up to it exactly.
+        let mut spending_daily = Vec::new();
+        let mut day = from;
+        while day <= to {
+            let total =
+                finance_review::flow_in(&self.entries, day.0, day.0, selected, FlowKind::Spending)
+                    .total;
+            spending_daily.push(navi_extensions::ReviewFlowDay {
+                day: day.to_string(),
+                minor: total.to_string(),
+            });
+            day = day.plus_days(1);
+        }
         ReviewFinance {
             spending: self
                 .compared_flow(selected, current, previous, FlowKind::Spending)
                 .summary(),
+            spending_daily,
             income: self
                 .compared_flow(selected, current, previous, FlowKind::Income)
                 .summary(),
@@ -1460,7 +1475,22 @@ mod tests {
         let (manifest, snapshot, selection) = finance_fixture(entries, Vec::new());
         let summary = snapshot.summary(selection);
         summary.check(&manifest, "2026-12-03").unwrap();
-        let spending = summary.finance.unwrap().spending;
+        let finance = summary.finance.unwrap();
+        // One exact day per current day, adding up to the period total.
+        let days: Vec<_> = finance
+            .spending_daily
+            .iter()
+            .map(|d| d.day.as_str())
+            .collect();
+        assert_eq!(days.first(), Some(&summary.current.from.as_str()));
+        assert_eq!(days.last(), Some(&summary.current.to.as_str()));
+        let sum: i128 = finance
+            .spending_daily
+            .iter()
+            .map(|d| d.minor.parse::<i128>().unwrap())
+            .sum();
+        assert_eq!(sum.to_string(), finance.spending.current_minor);
+        let spending = finance.spending;
         assert_eq!(
             spending.current_minor,
             (i128::from(i64::MAX) + 1 + (1..=18).sum::<i128>()).to_string()

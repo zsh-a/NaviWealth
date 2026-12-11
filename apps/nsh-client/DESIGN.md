@@ -288,16 +288,30 @@ architecture for ownership and recovery rules.
   have a discard guard. Opening and adjustment entries open a readable
   summary linked to the account; corrections go through another balance check.
 - **Review:** a calendar week (Monday first in Chinese and ISO locales) or
-  month. The V5 overview opens on the last complete week. Four compact period choices expose this week, last week, this month and last month; a single selected-period date range and adjacent-period actions replace duplicated date labels. In-progress dates end at today. Earlier periods remain selectable.
-  The overview shows recorded spending, net-worth change, seven-day trend
-  weight change and average intake on a flat row (two rows at larger text
-  scales), each item opens its financial or body detail directly. Spending currency sits with the financial figures. The consented reading and contextual ask bar follow the figures, then event and note details. Partial periods
-  compare matching elapsed days; missing observations never imply a zero or
-  an invented comparison. The selected dates and currency accompany questions.
-  Finance and Body open their own pages with a Week / Month selector and
-  dated stepper; same-month date spans share the month, and the newest period
-  has no forward step. Each section uses a single `Type::Lead` figure and
-  flat `0.5 pt` hairlines on the canvas rather than cards.
+  month, read as a short report. The overview opens on the last complete week.
+  One period header serves every Review page: a caption naming the period and
+  its state (`上周`, `本周 · 进行中`, `前 3 周`), the dates as the title
+  (`11月30日 – 12月6日`, `2026年11月`), ‹ › steps to adjacent periods (the newest
+  has no forward step) and a compact 周 / 月 pill; choosing week or month opens
+  its last complete period. In-progress dates end at today.
+  Below the header: the reading card (one invitation and Generate before a
+  reading, the prose with host-filled figures after; Expand opens the full
+  reading, and Ask this period opens an unsent, period-scoped conversation),
+  then four stable metric cards (spending with daily bars, net-worth change
+  with start → end, average intake against the goal with daily bars, latest
+  weight with its seven-day trend and a sparkline) that update in place, each
+  with its comparison note and opening its detail. "本期要点" lists exact facts
+  computed from the period (largest and fastest-rising spending category,
+  peak intake day, average sleep), never prose. The latest note reads as a
+  quote; empty sections (events, highlights) are omitted. The overview totals
+  in CNY; currency choices live on Finance and the full reading. Partial
+  periods compare matching elapsed days; missing observations never imply a
+  zero or an invented comparison.
+  Finance and Body share the period header. Each section uses a single
+  `Type::Lead` figure, a trailing header link for its secondary destination
+  (`全部 ›`, `趋势 ›`, `目标 ›`) instead of stacked "查看…" rows, charts that
+  explain themselves without legend sentences, and flat `0.5 pt` hairlines on
+  the canvas rather than cards.
   In Finance, Recorded spending shows its rolling total with a Details chevron,
   exact comparison caption, and category rows with share percentages, `ALLOCATION`
   iris-ramp bars, `0.5 pt` between-row hairlines and bidirectional More
@@ -690,14 +704,14 @@ Current composition patterns:
   Delete; an older weight can be edited without creating a new record. Account and holding
   feature details are extension-owned, with native editing and receipt tasks over the same selected feature. Trade
   receipts open the selected holding provider rather than a duplicate native detail.
-- **Review:** the default Review provider owns period and currency choices,
-  headline figures, an inline AI reading with factual citations and question action,
+- **Review:** the default Review provider owns the period header, metric cards,
+  period highlights, a compact AI reading card with factual citations and one ask entry,
   Finance, Body, Events, notes and reading detail routes. Detail rows and prose
   read continuously; period navigation is compact; currency choices appear only on financial views. Weekly intake
   bars and monthly heatmap use the daily energy goal as their reference.
   Chart selection reveals exact values in place with an explicit return to latest;
-  chapter rows use the flat reading plane. Period facts and detail links precede
-  the single AI reading, question and suggestions group. Native consent and confirmation
+  chapter rows use the flat reading plane. The reading card leads the overview;
+  its full page keeps the ask bar and suggested questions. Native consent and confirmation
   stay independent of the rendering.
 
 V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow

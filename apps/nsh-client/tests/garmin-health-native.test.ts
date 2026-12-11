@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { choosePeriod } from "./review-flow";
 import type { App } from "nsh/test";
 
 async function reveal(app: App, selector: string, distance: number) {
@@ -65,8 +66,7 @@ test("Garmin contribution, dated observations and retained health trend", async 
     await app.back();
     await app.back();
     await app.press("label:回顾");
-    await app.waitFor("label:期间: 本周");
-    await app.press("label:期间: 本周");
+    await choosePeriod(app, "本周");
     await app.waitFor("id:garmin-review-contribution");
     await app.waitFor("text:睡眠评分");
     await reveal(app, "id:extension-action-garmin-review-dashboard", 620);

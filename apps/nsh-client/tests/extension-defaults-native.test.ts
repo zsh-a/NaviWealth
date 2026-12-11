@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { choosePeriod, shownPeriod } from "./review-flow";
 
 // Exercise the same native extension views in headless or Android development hosts.
 // The fixture enters through the real local meal migration; it does not
@@ -87,11 +88,10 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("id:pane-records", { state: "gone" });
     await app.press("label:Review");
     await app.waitFor("id:native-review-overview");
-    await app.waitFor("id:extension-action-period-week-0");
     await app.waitFor("id:pane-assets", { state: "gone" });
-    await app.press("id:extension-action-period-week-0");
+    await choosePeriod(app, "本周");
     await app.waitFor("text:/本周.*进行中/");
-    expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
+    expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
     await app.back();
     await app.waitFor("id:pane-today");
     await app.press("label:Settings");

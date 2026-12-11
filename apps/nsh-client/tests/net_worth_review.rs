@@ -42,8 +42,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 
 fn current_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    let selector = "label:期间: 本周";
-    app.press_ready(selector)?;
+    common::review::choose(app, "本周")?;
     common::review::press(app, "id:extension-action-open-finance")?;
     app.wait_for("id:extension-action-open-spending-categories")
 }

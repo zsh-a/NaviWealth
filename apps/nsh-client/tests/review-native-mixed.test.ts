@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { choosePeriod, shownPeriod } from "./review-flow";
 
 // A real local meal migration exercises the same Rust review service as the
 // installed app. No mocked NativePages responses or old View protocol.
@@ -37,10 +38,10 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("label:Review");
   await app.waitFor("id:native-review-overview");
   await app.waitFor("id:extension-action-open-body");
-  await app.press("id:extension-action-period-week-0");
+  await choosePeriod(app, "本周");
   await app.waitFor("text:/本周.*进行中/");
-  expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
-  await app.waitFor("id:review-metric-intake >> text:300");
+  expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
+  await app.waitFor("id:review-metric-intake >> text:300 kcal");
   await app.press("id:extension-action-open-body");
   await app.waitFor("id:native-review-body");
   await app.waitFor("text:饮食与摄入");
@@ -64,19 +65,19 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:300 kcal/日");
   await app.back();
   await app.waitFor("text:/本周.*进行中/");
-  expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
+  expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.press("label:Today");
   await app.press("label:Review");
   await app.waitFor("text:/本周.*进行中/");
-  expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
-  await app.waitFor("id:review-metric-intake >> text:300");
+  expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
+  await app.waitFor("id:review-metric-intake >> text:300 kcal");
   await app.press("id:extension-action-open-finance");
   await app.waitFor("id:native-review-finance");
   await app.waitFor("text:已记录支出");
   await app.waitFor("text:资金流向");
   await app.back();
   await app.waitFor("text:/本周.*进行中/");
-  expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
+  expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   // The detail rows follow the reading; bring them above the floating dock.
   await app.scroll("id:pane-review", 80);
   await app.press("id:extension-action-open-notes");
@@ -84,7 +85,6 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:本期笔记");
   await app.waitFor("id:extension-action-edit-note");
   await app.back();
-  await app.scroll("id:pane-review", 360);
   await app.press("id:extension-action-open-reading");
   await app.waitFor("id:native-review-reading");
   await app.waitFor("id:extension-control-reading-question");

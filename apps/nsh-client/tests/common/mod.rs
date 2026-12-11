@@ -741,27 +741,15 @@ pub fn seed_accounts(
 /// design does); its controls step to other weeks and months.
 pub fn review_body(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    app.wait_for("text:本周")?;
-    app.press_ready("text:本周")?;
-    app.wait_for("id:extension-action-open-body")?;
-    app.scroll(
-        "id:extension-action-open-body",
-        nsh_core::geometry::Points(650.0),
-    )?;
-    app.press_ready("id:extension-action-open-body")?;
+    review::choose(app, "本周")?;
+    review::press(app, "id:extension-action-open-body")?;
     app.wait_for("text:身体详情")
 }
 
 /// Opens Review's Finance page for the week in progress.
 pub fn review_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    app.wait_for("text:本周")?;
-    app.press_ready("text:本周")?;
-    app.wait_for("id:extension-action-open-finance")?;
-    app.scroll(
-        "id:extension-action-open-finance",
-        nsh_core::geometry::Points(450.0),
-    )?;
-    app.press_ready("id:extension-action-open-finance")?;
+    review::choose(app, "本周")?;
+    review::press(app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")
 }

@@ -91,6 +91,7 @@ export type IconName =
   | "import"
   | "settings"
   | "chevron"
+  | "back"
   | "wallet"
   | "card"
   | "meal"

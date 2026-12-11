@@ -11,7 +11,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 }
 fn current_week(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    ready(app, "label:期间: 本周")?;
+    common::review::choose(app, "本周")?;
     common::review::selected(app, "week-0")?;
     app.wait_for("text:/^本周 .*进行中/")
 }
@@ -67,9 +67,9 @@ fn a_note_survives_restart_and_stays_with_its_day() -> Result<(), String> {
     current_week(&mut app)?;
     action(&mut app, "open-notes")?;
     app.wait_for("Dinner was lighter.")?;
-    ready(&mut app, "label:期间: 上周")?;
+    common::review::choose(&mut app, "上周")?;
     app.wait_for("text:本期还没有笔记。")?;
-    ready(&mut app, "label:期间: 本周")?;
+    common::review::choose(&mut app, "本周")?;
     app.wait_for("Dinner was lighter.")?;
     Ok(())
 }

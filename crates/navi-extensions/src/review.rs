@@ -486,12 +486,22 @@ pub struct ReviewSummary {
 #[serde(deny_unknown_fields)]
 pub struct ReviewFinance {
     pub spending: ReviewFlow,
+    /// Recorded spending of each day of the current span, oldest first.
+    pub spending_daily: Vec<ReviewFlowDay>,
     pub income: ReviewFlow,
     #[serde(deserialize_with = "required_nullable")]
     pub budget_minor: Option<String>,
     pub net_worth: ReviewNetWorth,
     #[serde(deserialize_with = "required_nullable")]
     pub cash_flow: Option<ReviewCashFlow>,
+}
+
+/// One day's exact recorded flow in the selected currency.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewFlowDay {
+    pub day: String,
+    pub minor: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1263,6 +1273,23 @@ impl ReviewFinance {
     fn check(&self, selection: ReviewSelection) -> Result<(), String> {
         self.spending.check()?;
         self.income.check()?;
+        let mut previous: Option<&str> = None;
+        let mut daily_total = 0i128;
+        for day in &self.spending_daily {
+            if day.day.len() != 10
+                || day.day.parse::<jiff::civil::Date>().is_err()
+                || previous.is_some_and(|before| before >= day.day.as_str())
+            {
+                return Err("Review daily spending days must be ordered ISO dates".into());
+            }
+            daily_total += flow_amount(&day.minor)?;
+            previous = Some(&day.day);
+        }
+        if !self.spending_daily.is_empty()
+            && daily_total != flow_amount(&self.spending.current_minor)?
+        {
+            return Err("Review daily spending must add up to the period total".into());
+        }
         if let Some(budget) = &self.budget_minor
             && (amount(budget)? <= 0
                 || selection.period != ReviewPeriod::Month
@@ -2019,7 +2046,7 @@ pub(crate) mod tests {
             "current":{"from":"2026-12-01","to":"2026-12-05"},
             "previous":{"from":"2026-11-01","to":"2026-11-05"},
             "previous_full":{"from":"2026-11-01","to":"2026-11-30"},
-            "finance":{"spending":spending,"income":income,"budget_minor":"300000","cash_flow":{"status":"empty"},"net_worth":{"status":"complete","start_minor":"9007199254740993","end_minor":"9007199254741893","change_minor":"900","contributions":{"income_minor":"1000","spending_minor":"-100","investment_minor":"0","openings_minor":"0","adjustments_minor":"0","exchange_minor":"0"}}},
+            "finance":{"spending":spending,"spending_daily":[],"income":income,"budget_minor":"300000","cash_flow":{"status":"empty"},"net_worth":{"status":"complete","start_minor":"9007199254740993","end_minor":"9007199254741893","change_minor":"900","contributions":{"income_minor":"1000","spending_minor":"-100","investment_minor":"0","openings_minor":"0","adjustments_minor":"0","exchange_minor":"0"}}},
             "health":{"current":current,"previous":previous,"daily":daily,"garmin_connected":false,"garmin_covered":false,"goal_kcal":null},
             "events":{"total":1,"items":[{"owner":"tracker","owner_name":"Tracker","name":"Walk","kind":"walk","unit":"times","current":"1","previous":"0","daily":["0","0","0","0","1"]}]},
             "notes":{"items":[{"day":"2026-12-05","text":"Good day"}]}

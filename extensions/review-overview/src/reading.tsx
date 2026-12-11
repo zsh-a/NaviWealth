@@ -20,6 +20,8 @@ import { Action, Footnote, Label, PageStack, Panel, Resource, Row, Stack } from 
 
 const READING_PAGE_SIZE = 12;
 export const QUESTIONS = ["钱都花在哪了？", "睡眠和头疼有关吗？", "和上一期比呢？"];
+/** The overview's one entry into a scoped, unsent conversation. */
+const ASK_PERIOD = "这一期有什么值得注意的？";
 function askError(question: string): string | null {
   const note = /^(记一下：|记一下:|记下：|Note:|note:)(.*)$/s.exec(question.trim());
   return note && [...note[2].trim()].length > 280 ? "笔记最长 280 字，请缩短后再发送。" : null;
@@ -128,30 +130,27 @@ function ReadingContent(props: {
         return <Label>正在准备扩展汇总数字…</Label>;
       case "idle":
         return (
-          <Stack gap={8}>
-            <DesignText variant="body">比较这一期与上一期，看看哪里变了。</DesignText>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <Stack gap={10}>
+            <DesignText variant="body">比较这一期与上一期，用几句话说清哪里变了。</DesignText>
+            <View style={{ alignItems: "flex-start" }}>
               <DesignAction
                 label="生成解读"
-                variant="tonal"
+                variant={props.compact ? "primary" : "tonal"}
                 size="compact"
-                leading={<DesignIcon icon="sparkle" tone="accent" size={15} />}
+                leading={
+                  <DesignIcon
+                    icon="sparkle"
+                    tone={props.compact ? "onAction" : "accent"}
+                    size={15}
+                  />
+                }
                 id="generate-reading"
                 run={() => props.execute({ type: "generate" })}
               />
-              {props.open && (
-                <DesignAction
-                  label="完整解读"
-                  variant="quiet"
-                  size="compact"
-                  id="open-reading"
-                  run={props.open}
-                />
-              )}
             </View>
             <DesignText variant="caption" tone="muted">
               {props.compact
-                ? "仅发送两期汇总，不发送逐条记录、笔记或照片。"
+                ? "只发送两期汇总数字；数字由应用计算。"
                 : "只发送所选期间与对比期的汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。"}
             </DesignText>
           </Stack>
@@ -257,35 +256,48 @@ export function ReadingOverview(props: PageProps) {
     }
   };
   const open = () => openPage(props.run, "reading", props.selection);
-  const ask = (question: string) => execute({ type: "ask", question });
+  const done = () => reading.data()?.status.status === "done";
   return (
-    <Panel>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <DesignIcon icon="sparkle" tone="accent" size={18} />
-        <DesignText variant="headline">AI 解读</DesignText>
-      </View>
-      <Surface kind="content" padding={16} radius={18} gap={10}>
-        <Resource {...reading}>
-          {(result) => (
-            <ReadingContent compact status={result().status} execute={execute} open={open} />
-          )}
-        </Resource>
-        {reading.data()?.status.status !== "idle" && (
-          <View style={{ alignItems: "flex-start" }}>
-            <DesignAction
-              label="完整解读与依据"
-              variant="quiet"
-              size="compact"
-              id="open-reading"
-              run={open}
-            />
-          </View>
+    <Surface kind="content" padding={16} radius={20} gap={12}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 28 }}>
+        <DesignIcon icon="sparkle" tone="accent" size={16} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <DesignText variant="headline">本期解读</DesignText>
+        </View>
+        {done() && (
+          <DesignAction
+            label="展开全文"
+            variant="quiet"
+            size="compact"
+            id="open-reading"
+            run={open}
+          />
         )}
-        <Hairline />
-        <AskComposer ask={ask} inline disabled={!reading.data()} />
-        <QuestionCapsules ask={ask} disabled={!reading.data()} />
-      </Surface>
-    </Panel>
+      </View>
+      <Resource {...reading}>
+        {(result) => <ReadingContent compact status={result().status} execute={execute} />}
+      </Resource>
+      <Hairline />
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <DesignAction
+          label="问问这一期 →"
+          variant="quiet"
+          size="compact"
+          id="ask-period"
+          disabled={!reading.data()}
+          run={() => execute({ type: "ask", question: ASK_PERIOD })}
+        />
+        {!done() && (
+          <DesignAction
+            label="解读说明"
+            variant="quiet"
+            size="compact"
+            id="open-reading"
+            run={open}
+          />
+        )}
+      </View>
+    </Surface>
   );
 }
 

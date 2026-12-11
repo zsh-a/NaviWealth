@@ -305,8 +305,8 @@ export function readFacts(data) {
         "id:extension-action-reading-fact-1 >> text:{expected}"
     ))?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:期间: 本周")?;
-    app.press_ready("label:期间: 本周")?;
+    app.wait_for("id:review-presented-period")?;
+    common::review::choose(&mut app, "本周")?;
     app.wait_for(&format!("text:Scoped period {from} {days}"))?;
     assert!(!app.shows(&format!("text:Scoped period {prev_from} {prev_to}")));
     app.press_ready("label:Today")?;
