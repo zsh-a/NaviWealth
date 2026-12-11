@@ -8,7 +8,10 @@
 //! signed `statement-importers` receipt parser and `finance_receipt_queue`.
 //! No ledger entry is written without explicit owner confirmation.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 use nsh_core::prelude::*;
 use serde::Deserialize;
@@ -171,6 +174,11 @@ pub fn listen() {
 }
 
 async fn ingest_batch(batch: ReceiptBatch) -> usize {
+    // The host delivers oldest files first; overlapping drains must not reorder
+    // observations while the signed parser is awaiting its result.
+    static DRAIN: LazyLock<futures::lock::Mutex<()>> =
+        LazyLock::new(|| futures::lock::Mutex::new(()));
+    let _drain = DRAIN.lock().await;
     let mut added = 0usize;
     for file in batch.files.into_iter().take(MAX_FILES_PER_BATCH) {
         let raw = take_text(&file.path);

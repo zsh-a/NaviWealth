@@ -22,6 +22,7 @@ pub const TRACE_SCHEMA: &str = "ALTER TABLE finance_receipt_queue ADD COLUMN tra
 
 const MAX_PENDING: usize = 2048;
 const BATCH_SIZE: usize = 100;
+const RECENT_SECONDS: i64 = 10;
 
 fn valid_trace(trace: &str) -> bool {
     trace.len() == 32
@@ -65,21 +66,88 @@ pub fn count(connection: &Connection) -> Result<usize, Error> {
     Ok(count as usize)
 }
 
-/// An exact already-reviewed identity is a no-op; conflicting pending evidence
-/// is rejected so the owner can resolve it through the existing capture path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuplicateRule {
+    Reference,
+    RecentAmount,
+}
+
+impl DuplicateRule {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Reference => "reference",
+            Self::RecentAmount => "recent_amount",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnqueueOutcome {
+    Inserted,
+    Duplicate {
+        rule: DuplicateRule,
+        related_trace: Option<String>,
+    },
+}
+
+impl EnqueueOutcome {
+    pub fn inserted(&self) -> bool {
+        matches!(self, Self::Inserted)
+    }
+}
+
+// Successful payment screens without an order number carry a local observation
+// ID. Real order IDs remain authoritative; notices have their own review policy.
+fn is_observation(provider: &str, reference: &str) -> bool {
+    let prefix = match provider {
+        "alipay" => "auto-ali-result-",
+        "wechat" => "auto-wx-result-",
+        _ => return false,
+    };
+    reference.starts_with(prefix)
+}
+
+fn recent_match(provider: &str, first: &str, second: &str) -> bool {
+    !first.starts_with("notice-")
+        && !second.starts_with("notice-")
+        && (is_observation(provider, first) || is_observation(provider, second))
+}
+
+/// Deduplicate observations before exposing them to an import review.
 pub fn enqueue(connection: &Connection, report: &Report) -> Result<bool, Error> {
-    enqueue_traced(connection, report, None)
+    Ok(enqueue_traced(connection, report, None)?.inserted())
 }
 
 pub fn enqueue_traced(
     connection: &Connection,
     report: &Report,
     trace_id: Option<&str>,
-) -> Result<bool, Error> {
+) -> Result<EnqueueOutcome, Error> {
+    enqueue_inner(connection, report, trace_id, true)
+}
+
+/// Undo restores the actual consumed evidence, not a new observation.
+pub(super) fn restore(connection: &Connection, evidence: &Evidence) -> Result<(), Error> {
+    enqueue_inner(
+        connection,
+        &evidence.report,
+        evidence.trace_id.as_deref(),
+        false,
+    )?;
+    Ok(())
+}
+
+fn enqueue_inner(
+    connection: &Connection,
+    report: &Report,
+    trace_id: Option<&str>,
+    check_recent: bool,
+) -> Result<EnqueueOutcome, Error> {
     if trace_id.is_some_and(|id| !valid_trace(id)) {
         return Err(Error::Invalid("invalid receipt trace"));
     }
     let (provider, reference) = identity(report)?;
+    let row = &report.rows[0];
     let body = serde_json::to_string(report)?;
     if body.len() > 16 * 1024 {
         return Err(Error::Invalid("payment receipt too large"));
@@ -88,29 +156,87 @@ pub fn enqueue_traced(
         "SELECT p.account FROM finance_transactions t JOIN finance_postings p ON p.transaction_id=t.id
          WHERE t.source_provider=?1 AND t.source_id=?2 AND p.amount=?3",
     )?;
-    for row in kept.query_map(params![provider, reference, report.rows[0].amount], |r| {
+    for account in kept.query_map(params![provider, reference, row.amount], |r| {
         r.get::<_, String>(0)
     })? {
-        let account =
-            Account::parse(&row?).map_err(|_| Error::Invalid("invalid kept receipt account"))?;
+        let account = Account::parse(&account?)
+            .map_err(|_| Error::Invalid("invalid kept receipt account"))?;
         if account.currency() == Currency::CNY {
-            return Ok(false);
+            return Ok(EnqueueOutcome::Duplicate {
+                rule: DuplicateRule::Reference,
+                related_trace: None,
+            });
         }
     }
-    let existing: Option<String> = connection
+    let existing: Option<(String, Option<String>)> = connection
         .query_row(
-            "SELECT body FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
+            "SELECT body, trace_id FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
             params![provider, reference],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    if let Some(body) = existing {
+    if let Some((body, related_trace)) = existing {
         let old: Report = serde_json::from_str(&body)?;
-        return if old.rows == report.rows {
-            Ok(false)
+        return if old.rows == report.rows
+            || (matches!(provider, "alipay" | "wechat")
+                && !row.is_payment_notice()
+                && old.rows[0].amount == row.amount)
+        {
+            Ok(EnqueueOutcome::Duplicate {
+                rule: DuplicateRule::Reference,
+                related_trace,
+            })
         } else {
             Err(Error::Invalid("conflicting payment receipt"))
         };
+    }
+    if check_recent && matches!(provider, "alipay" | "wechat") && !row.is_payment_notice() {
+        let span = jiff::Span::new().seconds(RECENT_SECONDS);
+        let start = row.at.saturating_sub(span);
+        let end = row.at.saturating_add(span);
+        let mut pending = connection.prepare(
+            "SELECT reference, body, trace_id FROM finance_receipt_queue WHERE provider=?1 ORDER BY ordinal",
+        )?;
+        for candidate in pending.query_map([provider], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })? {
+            let (other_ref, body, related_trace) = candidate?;
+            if !recent_match(provider, reference, &other_ref) {
+                continue;
+            }
+            let old: Report = serde_json::from_str(&body)?;
+            let other = &old.rows[0];
+            if other.amount == row.amount && other.at > start && other.at < end {
+                return Ok(EnqueueOutcome::Duplicate {
+                    rule: DuplicateRule::RecentAmount,
+                    related_trace,
+                });
+            }
+        }
+        let mut kept = connection.prepare(
+            "SELECT t.source_id, p.account FROM finance_transactions t JOIN finance_postings p ON p.transaction_id=t.id
+             WHERE t.source_provider=?1 AND p.amount=?2 AND t.at>?3 AND t.at<?4",
+        )?;
+        for candidate in kept.query_map(
+            params![provider, row.amount, start.to_string(), end.to_string()],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )? {
+            let (other_ref, account) = candidate?;
+            if recent_match(provider, reference, &other_ref) {
+                let account = Account::parse(&account)
+                    .map_err(|_| Error::Invalid("invalid kept receipt account"))?;
+                if account.kind().is_own() && account.currency() == Currency::CNY {
+                    return Ok(EnqueueOutcome::Duplicate {
+                        rule: DuplicateRule::RecentAmount,
+                        related_trace: None,
+                    });
+                }
+            }
+        }
     }
     if count(connection)? >= MAX_PENDING {
         return Err(Error::Invalid("receipt queue full"));
@@ -119,7 +245,7 @@ pub fn enqueue_traced(
         "INSERT INTO finance_receipt_queue(provider, reference, body, trace_id) VALUES(?1,?2,?3,?4)",
         params![provider, reference, body, trace_id],
     )?;
-    Ok(true)
+    Ok(EnqueueOutcome::Inserted)
 }
 
 /// Diagnostic IDs for the exact rows under review, regardless of row order.
@@ -446,6 +572,140 @@ mod tests {
     }
 
     #[test]
+    fn payment_results_keep_first_observation_instead_of_window_variants() {
+        let db = db();
+        let first = receipt(
+            CanonicalSource::Alipay,
+            "auto-ali-result-1796703003-2800",
+            -2800,
+        );
+        let first_trace = "11111111111111111111111111111111";
+        assert!(
+            enqueue_traced(&db, &first, Some(first_trace))
+                .unwrap()
+                .inserted()
+        );
+        let mut changed = receipt(
+            CanonicalSource::Alipay,
+            "auto-ali-result-1796703007-2800",
+            -2800,
+        );
+        changed.rows[0].at = "2026-12-08T12:10:07".parse().unwrap();
+        changed.rows[0].payee = Some("Updated merchant".into());
+        assert_eq!(
+            enqueue_traced(&db, &changed, None).unwrap(),
+            EnqueueOutcome::Duplicate {
+                rule: DuplicateRule::RecentAmount,
+                related_trace: Some(first_trace.into()),
+            }
+        );
+        assert_eq!(next_batch(&db).unwrap(), Some(first.clone()));
+        // An actual later purchase is not anchored to the rejected observation.
+        changed.rows[0].at = "2026-12-08T12:10:13".parse().unwrap();
+        changed.rows[0].reference = Some("auto-ali-result-1796703013-2800".into());
+        assert!(enqueue(&db, &changed).unwrap());
+        assert!(
+            enqueue(
+                &db,
+                &receipt(
+                    CanonicalSource::Alipay,
+                    "auto-ali-result-1796703003-2900",
+                    -2900
+                )
+            )
+            .unwrap()
+        );
+        assert!(
+            enqueue(
+                &db,
+                &receipt(
+                    CanonicalSource::Wechat,
+                    "auto-wx-result-1796703003-2800",
+                    -2800
+                )
+            )
+            .unwrap()
+        );
+        assert_eq!(count(&db).unwrap(), 4);
+    }
+
+    #[test]
+    fn real_order_numbers_are_independent_and_notices_remain_reviewable() {
+        let db = db();
+        let first = receipt(CanonicalSource::Wechat, "order-one", -2800);
+        assert!(enqueue(&db, &first).unwrap());
+        let mut same_order = first.clone();
+        same_order.rows[0].payee = Some("Updated merchant".into());
+        assert!(!enqueue(&db, &same_order).unwrap());
+        assert!(enqueue(&db, &receipt(CanonicalSource::Wechat, "order-two", -2800)).unwrap());
+        assert!(
+            !enqueue(
+                &db,
+                &receipt(
+                    CanonicalSource::Wechat,
+                    "auto-wx-result-1796703003-2800",
+                    -2800
+                )
+            )
+            .unwrap()
+        );
+        let mut notice = receipt(
+            CanonicalSource::Wechat,
+            "notice-0123456789abcdef0123456789abcdef",
+            -2800,
+        );
+        notice.rows[0].payment_method = None;
+        notice.rows[0].item = Some("通知时间（实际付款时间待核对）".into());
+        assert!(enqueue(&db, &notice).unwrap());
+        assert_eq!(count(&db).unwrap(), 3);
+    }
+
+    #[test]
+    fn recently_confirmed_payment_result_is_not_queued_again() {
+        let db = db();
+        let first = receipt(
+            CanonicalSource::Alipay,
+            "auto-ali-result-1796703003-2800",
+            -2800,
+        );
+        assert!(enqueue(&db, &first).unwrap());
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        draft.rules.remember_method(
+            first.provider.clone(),
+            "Wallet",
+            Account::parse("资产:零钱").unwrap(),
+        );
+        store::save(&db, &draft).unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(count(&db).unwrap(), 0);
+        let mut later = receipt(
+            CanonicalSource::Alipay,
+            "auto-ali-result-1796703007-2800",
+            -2800,
+        );
+        later.rows[0].at = "2026-12-08T12:10:07".parse().unwrap();
+        assert_eq!(
+            enqueue_traced(&db, &later, None).unwrap(),
+            EnqueueOutcome::Duplicate {
+                rule: DuplicateRule::RecentAmount,
+                related_trace: None,
+            }
+        );
+        let mut notice = receipt(
+            CanonicalSource::Alipay,
+            "notice-0123456789abcdef0123456789abcdef",
+            -2800,
+        );
+        notice.rows[0].payment_method = None;
+        notice.rows[0].item = Some("通知时间（实际付款时间待核对）".into());
+        assert!(enqueue(&db, &notice).unwrap());
+        store::undo(&db, &saved).unwrap();
+        assert_eq!(count(&db).unwrap(), 2);
+        assert!(repository::transactions(&db).unwrap().is_empty());
+    }
+
+    #[test]
     fn pending_receipts_are_idempotent_and_review_is_a_frozen_snapshot() {
         let db = db();
         let first = receipt(CanonicalSource::Wechat, "one", -3850);
@@ -494,11 +754,25 @@ mod tests {
         let first_trace = "11111111111111111111111111111111";
         let second_trace = "22222222222222222222222222222222";
         assert!(enqueue_traced(&db, &first, Some("private reference")).is_err());
-        assert!(enqueue_traced(&db, &first, Some(first_trace)).unwrap());
+        assert!(
+            enqueue_traced(&db, &first, Some(first_trace))
+                .unwrap()
+                .inserted()
+        );
         // Duplicate capture does not replace the trace of evidence already in review.
-        assert!(!enqueue_traced(&db, &first, Some(second_trace)).unwrap());
+        assert_eq!(
+            enqueue_traced(&db, &first, Some(second_trace)).unwrap(),
+            EnqueueOutcome::Duplicate {
+                rule: DuplicateRule::Reference,
+                related_trace: Some(first_trace.into())
+            }
+        );
         let original = store::open_receipts(&db).unwrap().unwrap().draft;
-        assert!(enqueue_traced(&db, &second, Some(second_trace)).unwrap());
+        assert!(
+            enqueue_traced(&db, &second, Some(second_trace))
+                .unwrap()
+                .inserted()
+        );
         let mut refreshed = store::prepare_receipts(&db).unwrap().unwrap();
         store::replace_prepared_receipts(&db, &mut refreshed, &original).unwrap();
         assert_eq!(count(&db).unwrap(), 2);

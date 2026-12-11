@@ -733,7 +733,7 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
         tx.execute("DELETE FROM finance_transactions WHERE id=?1", [&entry.id])?;
     }
     for evidence in &receipt.consumed_receipts {
-        super::receipts::enqueue_traced(&tx, &evidence.report, evidence.trace_id.as_deref())?;
+        super::receipts::restore(&tx, evidence)?;
     }
     tx.commit()?;
     Ok(())

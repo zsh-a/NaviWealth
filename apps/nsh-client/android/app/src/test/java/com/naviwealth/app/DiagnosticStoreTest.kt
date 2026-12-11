@@ -56,6 +56,20 @@ class DiagnosticStoreTest {
     }
 
     @Test
+    fun deduplicationLinksOnlyOpaqueTraceAndKnownRule() {
+        val match = DiagnosticVocabulary.newTrace()
+        val duplicate = DiagnosticFields("payment.ingest", "queue.inserted", "duplicate", "duplicate",
+            traceId = trace, source = "alipay", details = mapOf("match_rule" to "recent_amount", "related_trace_id" to match))
+        val event = record(fields = duplicate)
+        assertEquals(event, DiagnosticRecord.decode(event.encode()))
+        assertTrue(duplicate.copy(details = mapOf("match_rule" to "reference", "related_trace_id" to match)).valid())
+        assertFalse(duplicate.copy(details = mapOf("match_rule" to "¥28.00")).valid())
+        assertFalse(duplicate.copy(details = mapOf("related_trace_id" to "order123")).valid())
+        assertFalse(duplicate.copy(event = "parse.finished").valid())
+        assertFalse(duplicate.copy(module = "payment.notification").valid())
+    }
+
+    @Test
     fun reportSummaryKeepsZeroCountersAndVersionContext() {
         val report = record(fields = DiagnosticFields("app", "export.summary", "success", details = mapOf(
             "dropped" to 0L, "suppressed" to 0L, "callbacks" to 0L, "allowlisted_callbacks" to 0L,

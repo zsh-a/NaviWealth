@@ -117,7 +117,7 @@ pub(crate) fn valid_trace(id: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Only fixed event codes and numeric measurements may cross this boundary.
+/// Only fixed event codes, opaque trace IDs and typed measurements cross this boundary.
 /// The Android writer independently validates each field before persistence.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit(
@@ -130,12 +130,59 @@ pub(crate) fn emit(
     count: Option<u32>,
     source: Option<&'static str>,
 ) {
+    emit_with_details(
+        module,
+        event,
+        outcome,
+        reason,
+        trace_id,
+        duration_ms,
+        count,
+        source,
+        Value::Null,
+    );
+}
+
+pub(crate) fn receipt_duplicate(
+    trace: Option<&str>,
+    rule: navi_finance::import::receipts::DuplicateRule,
+    related_trace: Option<&str>,
+) {
+    let mut details = json!({"match_rule": rule.code()});
+    if let Some(id) = related_trace.filter(|id| valid_trace(id)) {
+        details["related_trace_id"] = json!(id);
+    }
+    emit_with_details(
+        "payment.ingest",
+        "queue.inserted",
+        "duplicate",
+        Some("duplicate"),
+        trace,
+        None,
+        None,
+        None,
+        details,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_with_details(
+    module: &'static str,
+    event: &'static str,
+    outcome: &'static str,
+    reason: Option<&'static str>,
+    trace_id: Option<&str>,
+    duration_ms: Option<u64>,
+    count: Option<u32>,
+    source: Option<&'static str>,
+    details: Value,
+) {
     #[cfg(target_os = "android")]
     {
         let args = json!({
             "module": module, "event": event, "outcome": outcome,
             "reason": reason, "trace_id": trace_id.filter(|id| valid_trace(id)),
-            "duration_ms": duration_ms, "count": count, "source": source,
+            "duration_ms": duration_ms, "count": count, "source": source, "details": details,
         });
         super::tasks::spawn_app(async move {
             let _ = host_call("diagnostics.record", args).await;
@@ -149,7 +196,7 @@ pub(crate) fn emit(
             log::Level::Debug
         };
         log::log!(target: "naviwealth::diagnostics", level,
-            "{module} {event} {outcome} reason={reason:?} trace={:?} duration_ms={duration_ms:?} count={count:?} source={source:?}",
+            "{module} {event} {outcome} reason={reason:?} trace={:?} duration_ms={duration_ms:?} count={count:?} source={source:?} details={details}",
             trace_id.filter(|id| valid_trace(id)));
     }
 }

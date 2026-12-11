@@ -168,7 +168,8 @@ nodes are also rejected; only active application windows are eligible.
 When enabled, `PaymentScreenExtractor` inspects bounded window text in memory
 for completed payment-success or bill-detail screens. For immediate payment
 results it prioritizes explicit paid amounts over promotional or original prices
-and rejects conflicting totals. The extractor rejects refunds, income,
+and rejects conflicting totals. The extractor uses the provider order ID when
+visible and a local observation ID otherwise. It rejects refunds, income,
 unpaid states and unrelated screens, and writes normalized receipt text
 atomically to app-private `files/naviwealth-auto-receipts/` via
 `AccessibilityReceiptSpool` (idempotent SHA-256 filenames, capped at 200 files
@@ -227,7 +228,9 @@ envelope carries `NAVI-TRACE/1 <32 lowercase hex>\n` ahead of canonical text;
 Rust accepts legacy plain receipts and strips/validates this metadata before
 calling the signed importer. Logs distinguish receipt collection, parser
 decision, duplicate versus write failure, host handoff, Rust parsing and
-review queue insertion. The pending queue retains the opaque ID across restart
+review queue insertion. Rust records the duplicate rule and, for an existing
+pending receipt, its opaque trace ID, never the amount, merchant or order number.
+The pending queue retains the opaque ID across restart
 and backup/restore (schema 64); review preparation/opening, explicit discard,
 ledger commit, record-state refresh and undo follow the same trace.
 Page-capture reminder delivery is separate from

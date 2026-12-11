@@ -35,7 +35,6 @@ class PaymentAccessibilityService : AccessibilityService() {
         const val EXTRA_OPEN_RECEIPTS = "com.naviwealth.app.OPEN_RECEIPTS"
         private const val CHANNEL_ID = "naviwealth_auto_receipts_v2"
         private const val CHANNEL_NAME = "自动记账采集"
-        private const val RECENT_TTL_MS = 5L * 60L * 1000L
         private const val DIAGNOSTICS_MODULE = "payment.accessibility"
         private const val EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -56,8 +55,6 @@ class PaymentAccessibilityService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val recentScreen = RecentPaymentScreen()
-    private val recentLock = Any()
-    private val recentCaptured = LinkedHashMap<String, Long>()
     private var captureEnabled = false
     @Volatile private var captureGeneration = 0L
     private val scanSchedule = PaymentScanSchedule(Diagnostics::newTrace)
@@ -298,12 +295,6 @@ class PaymentAccessibilityService : AccessibilityService() {
                 val extracted = outcome.receipt
                 trace(request, "parse.finished", "success", durationMs = SystemClock.elapsedRealtime() - start,
                     details = decision?.details().orEmpty())
-                val dedupKey = "${extracted.source}|${extracted.reference}"
-                if (!markCapturedIfFresh(dedupKey)) {
-                    trace(request, "dedup.checked", "duplicate", "duplicate")
-                    return "duplicate"
-                }
-                trace(request, "dedup.checked", "success")
                 val written = PaymentDiagnostics.persist(this, spool, extracted.source, extracted.reference,
                     extracted.canonicalText, request.traceId)
                 if (written is AccessibilityReceiptSpool.WriteResult.Skipped) return written.failure.code
@@ -386,19 +377,6 @@ class PaymentAccessibilityService : AccessibilityService() {
     @Suppress("DEPRECATION")
     private fun releaseWindow(window: AccessibilityWindowInfo) {
         if (Build.VERSION.SDK_INT < 33) window.recycle()
-    }
-
-    private fun markCapturedIfFresh(key: String): Boolean = synchronized(recentLock) {
-        val now = System.currentTimeMillis()
-        val iterator = recentCaptured.entries.iterator()
-        while (iterator.hasNext()) {
-            if (now - iterator.next().value > RECENT_TTL_MS) {
-                iterator.remove()
-            }
-        }
-        if (recentCaptured.containsKey(key)) return false
-        recentCaptured[key] = now
-        true
     }
 
     private fun ensureNotificationChannel() {

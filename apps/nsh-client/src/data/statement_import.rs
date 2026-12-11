@@ -373,25 +373,38 @@ pub(crate) async fn enqueue_receipt_traced(
     .ok_or(OpenFailure::Storage)
     .and_then(|result| result.map_err(|_| OpenFailure::Storage));
     if trace.is_some() {
-        let (outcome, reason) = match &inserted {
-            Ok((true, _)) => ("success", None),
-            Ok((false, _)) => ("duplicate", None),
-            Err(_) => ("failed", Some("enqueue_failed")),
-        };
-        super::diagnostics::emit(
-            "payment.ingest",
-            "queue.inserted",
-            outcome,
-            reason,
-            trace,
-            None,
-            None,
-            None,
-        );
+        match &inserted {
+            Ok((
+                receipts::EnqueueOutcome::Duplicate {
+                    rule,
+                    related_trace,
+                },
+                _,
+            )) => {
+                diagnostics::receipt_duplicate(trace, *rule, related_trace.as_deref());
+            }
+            result => {
+                let (outcome, reason) = if result.is_ok() {
+                    ("success", None)
+                } else {
+                    ("failed", Some("enqueue_failed"))
+                };
+                diagnostics::emit(
+                    "payment.ingest",
+                    "queue.inserted",
+                    outcome,
+                    reason,
+                    trace,
+                    None,
+                    None,
+                    None,
+                );
+            }
+        }
     }
     let (added, count) = inserted?;
     publish_receipt_count(count);
-    Ok(added)
+    Ok(added.inserted())
 }
 
 fn traces_for<'a>(

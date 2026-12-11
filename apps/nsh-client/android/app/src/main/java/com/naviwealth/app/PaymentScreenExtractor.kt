@@ -2,7 +2,6 @@ package com.naviwealth.app
 
 import java.math.BigDecimal
 import java.security.MessageDigest
-import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
@@ -14,8 +13,8 @@ import java.time.format.DateTimeFormatter
  * Supports:
  * 1. Bill detail screens (exact order reference when visible, or deterministic
  *    bill-timestamp reference when the order number is collapsed).
- * 2. Immediate payment-success screens (amount + payee + deterministic
- *    short-window reference for seamless deduplication).
+ * 2. Immediate payment-success screens (order reference when present, otherwise
+ *    a local observation reference). Transaction deduplication belongs to the finance queue.
  *
  * Rejects non-allowlisted packages, refunds, income/transfers, unpaid states,
  * and ambiguous screens. Never retains or logs raw screen text.
@@ -27,10 +26,7 @@ internal object PaymentScreenExtractor {
     private const val MAX_NODES = 320
     private const val MAX_FIELD_LEN = 256
     private const val MAX_AMOUNT_MINOR = 100_000_000L // 1,000,000.00 CNY
-    private const val DEDUP_WINDOW_SECONDS = 120L
-
     private val TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-    private val BUCKET_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmm")
 
     private val INLINE_KV = Regex("^([^:：]{1,20})[:：]\\s*(.*)$")
     private val TIME_FULL = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})[ T](\\d{2}:\\d{2}:\\d{2})$")
@@ -212,10 +208,7 @@ internal object PaymentScreenExtractor {
         val method = sanitizeOptionalField(firstField(fields, METHOD_KEYS))
         val statusText = if (resolvedStatus == "交易成功") "交易成功" else "支付成功"
 
-        val refKeys = if (source == "wechat") WECHAT_REF_KEYS else ALIPAY_REF_KEYS
-        val exactRef = firstField(fields, refKeys)
-            ?.replace(" ", "")
-            ?.takeIf { REF_PATTERN.matches(it) }
+        val exactRef = orderReference(source, fields)
         val reference = exactRef ?: run {
             val prefix = if (source == "wechat") "wx" else "ali"
             val compactTime = timestamp.filter { it.isDigit() }
@@ -274,12 +267,10 @@ internal object PaymentScreenExtractor {
 
         val timestamp = now.format(TIME_FMT)
         val prefix = if (source == "wechat") "wx" else "ali"
-        val bucket = now.toEpochSecond() / DEDUP_WINDOW_SECONDS
-        val bucketTime = Instant.ofEpochSecond(bucket * DEDUP_WINDOW_SECONDS)
-            .atZone(now.zone)
-            .format(BUCKET_FMT)
-        val hash = shortHash("$prefix|$bucket|$amountMinor|${payee.orEmpty()}")
-        val reference = "auto-$prefix-$bucketTime-$amountMinor-$hash"
+        val exactRef = orderReference(source, fields)
+        // This ID identifies one observation, not a two-minute payment bucket.
+        // A later purchase of the same amount must be able to enter the queue.
+        val reference = exactRef ?: "auto-$prefix-result-${now.toEpochSecond()}-$amountMinor"
 
         val built = buildReceipt(
             source = source,
@@ -331,6 +322,11 @@ internal object PaymentScreenExtractor {
             canonicalText = canonical,
         )
     }
+
+    private fun orderReference(source: String, fields: Map<String, String>): String? =
+        firstField(fields, if (source == "wechat") WECHAT_REF_KEYS else ALIPAY_REF_KEYS)
+            ?.replace(" ", "")
+            ?.takeIf { REF_PATTERN.matches(it) }
 
     private fun parseFields(nodes: List<String>): Map<String, String> {
         val fields = LinkedHashMap<String, String>()

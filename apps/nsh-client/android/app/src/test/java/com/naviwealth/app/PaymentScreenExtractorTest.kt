@@ -1,6 +1,7 @@
 package com.naviwealth.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -57,7 +58,7 @@ class PaymentScreenExtractorTest {
     }
 
     @Test
-    fun extractsWeChatPaymentSuccessWithSplitCurrencySymbolAndStableDedupRef() {
+    fun extractsWeChatPaymentSuccessWithSplitCurrencySymbolAndObservationRef() {
         val nodes = listOf(
             "支付成功",
             "麦当劳",
@@ -77,12 +78,19 @@ class PaymentScreenExtractorTest {
         assertNotNull(second)
         assertEquals(4250L, first!!.amountMinor)
         assertEquals("麦当劳", first.payee)
-        assertTrue(first.reference.startsWith("auto-wx-"))
-        // Within the same 2-minute bucket, repeated screen events yield the same reference.
-        assertEquals(first.reference, second!!.reference)
+        assertTrue(first.reference.startsWith("auto-wx-result-"))
+        // The finance queue owns the short dedup window, not this reference.
+        assertNotEquals(first.reference, second!!.reference)
         assertTrue(first.canonicalText.contains("实付金额：¥42.50"))
         assertTrue(first.canonicalText.contains("交易对方：麦当劳"))
         assertTrue(first.canonicalText.contains("支付方式：招商银行信用卡(1234)"))
+    }
+
+    @Test
+    fun usesRealOrderNumberWhenVisibleOnPaymentResult() {
+        val receipt = PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_ALIPAY,
+            listOf("支付成功", "示例商家", "¥28.00", "订单号：202612091234567890", "完成"), fixedNow)!!
+        assertEquals("202612091234567890", receipt.reference)
     }
 
     @Test
@@ -100,7 +108,7 @@ class PaymentScreenExtractorTest {
         assertEquals("alipay", extracted!!.source)
         assertEquals(2800L, extracted.amountMinor)
         assertEquals("盒马鲜生", extracted.payee)
-        assertTrue(extracted.canonicalText.contains("交易订单号：auto-ali-"))
+        assertTrue(extracted.canonicalText.contains("交易订单号：auto-ali-result-"))
         assertTrue(extracted.canonicalText.contains("支付方式：余额宝"))
     }
 

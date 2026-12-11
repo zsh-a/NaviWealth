@@ -562,7 +562,7 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
     std::fs::create_dir_all(&spool).unwrap();
     let receipt_file = spool.join("a1b2c3d4.txt");
     let receipt_text = format!(
-        "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:56\n实付金额：¥42.50\n交易单号：auto-wx-202612091234-4250-1234abcd\n交易对方：麦当劳\n支付方式：零钱",
+        "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:56\n实付金额：¥42.50\n交易单号：auto-wx-result-1796703003-4250\n交易对方：麦当劳\n支付方式：零钱",
         today()
     );
     // The Android host carries an opaque diagnostic trace separately from
@@ -570,6 +570,26 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
     std::fs::write(
         &receipt_file,
         format!("NAVI-TRACE/1 1234567890abcdef1234567890abcdef\n{receipt_text}"),
+    )
+    .unwrap();
+    let duplicate = spool.join("variant.txt");
+    let later = spool.join("later.txt");
+    std::fs::write(
+        &duplicate,
+        receipt_text
+            .replace("12:34:56", "12:35:00")
+            .replace("1796703003", "1796703007")
+            .replace("麦当劳", "Updated merchant"),
+    )
+    .unwrap();
+    std::fs::write(
+        &later,
+        format!(
+            "NAVI-TRACE/1 22222222222222222222222222222222\n{}",
+            receipt_text
+                .replace("12:34:56", "12:35:06")
+                .replace("1796703003", "1796703013")
+        ),
     )
     .unwrap();
     let outside = source.path().join("outside.txt");
@@ -585,6 +605,13 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
             ]
         }),
     )?;
+    // A second host delivery may overlap with the first parser invocation.
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files": [
+            {"path": receipt_file}, {"path": duplicate}, {"path": later},
+        ]}),
+    )?;
     app.wait_for("id:extension-action-review-receipts")?;
     eventually_gone(&receipt_file);
     assert!(
@@ -593,7 +620,11 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
     );
 
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
+    app.wait_until("two distinct payment results", GONE, |_| {
+        !later.exists() && navi_finance::import::receipts::count(&db).unwrap() >= 2
+    })?;
+    assert!(!duplicate.exists());
+    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 2);
     assert!(
         navi_finance::repository::transactions(&db)
             .unwrap()
@@ -608,9 +639,21 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
         .unwrap()
         .unwrap()
         .report();
+    assert_eq!(report.rows.len(), 2);
+    assert_eq!(
+        report.rows[0].reference.as_deref(),
+        Some("auto-wx-result-1796703003-4250")
+    );
+    assert_eq!(
+        report.rows[1].reference.as_deref(),
+        Some("auto-wx-result-1796703013-4250")
+    );
     assert_eq!(
         navi_finance::import::receipts::trace_ids(&db, &report.provider, &report.rows).unwrap(),
-        ["1234567890abcdef1234567890abcdef"]
+        [
+            "1234567890abcdef1234567890abcdef",
+            "22222222222222222222222222222222"
+        ]
     );
     Ok(())
 }

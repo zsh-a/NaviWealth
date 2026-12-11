@@ -172,6 +172,11 @@ internal object DiagnosticDetails {
                     "limit_reason" -> (value as? String)?.takeIf { it in setOf("nodes", "depth", "texts") }
                     else -> null
                 }
+                module == "payment.ingest" && event == "queue.inserted" -> when (key) {
+                    "match_rule" -> (value as? String)?.takeIf { it in setOf("reference", "recent_amount") }
+                    "related_trace_id" -> (value as? String)?.takeIf(DiagnosticVocabulary::validTrace)
+                    else -> null
+                }
                 module == "app" && event == "app.process_initialized" -> when (key) {
                     "build_number" -> diagnosticLong(value)?.takeIf { it in 1..Long.MAX_VALUE }
                     "nsh_version" -> (value as? String)?.takeIf(DiagnosticRecord::validVersion)
