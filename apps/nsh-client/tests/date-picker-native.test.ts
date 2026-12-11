@@ -12,12 +12,9 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     });
     const snap = (scope: string) => app.screenshot(`.nsh/v5-date-picker-${colorScheme}-${scope}.png`);
     await app.waitFor("text:跳到日期");
-    await app.press("text:昨天");
-    await app.waitFor("text:/^选择 /");
-    expect(app.shows("text:跳到日期")).toBe(true);
-    expect(app.layout("task-actions >> text:/^选择 /")?.clipped).toBe(false);
+    expect(app.shows("text:/^选择 /")).toBe(false);
     await snap("records");
-    await app.press("text:/^选择 /");
+    await app.press("text:昨天");
     await app.waitFor("id:extension-action-clear-record-filters");
     await app.waitFor("id:native-records-overview");
     await snap("records-day");

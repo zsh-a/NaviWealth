@@ -644,10 +644,9 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("id:date-2026-11-01")?;
     app.press_ready("label:Next month")?;
     app.wait_for("id:date-2026-12-02")?;
+    // Navigation writes nothing: pressing an enabled day goes there at once.
+    assert!(!app.screen().matches("task-actions >> text:/^Choose /")?);
     app.press_ready("id:date-2026-12-02")?;
-    assert!(app.screen().matches("id:task-sheet")?);
-    assert!(!app.screen().matches("id:native-records-record-day")?);
-    app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("text:/从 2026-12-02 向前/")?;
     assert!(!app.shows("id:native-records-record-day"));
     app.wait_for("text:待确认 · 5 项")?;
@@ -667,7 +666,6 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("label:记录类型: 全部")?;
     app.press_ready("id:extension-action-open-calendar")?;
     app.press_ready("id:date-2026-12-05")?;
-    app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("Calendar expense")?;
     app.wait_for("text:净支出 ¥4.50")?;
     app.press_ready("id:extension-action-clear-record-filters")?;

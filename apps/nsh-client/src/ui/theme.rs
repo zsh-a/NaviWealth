@@ -799,14 +799,20 @@ impl Type {
     /// Size, line height, weight (100–900) and tracking, in points. Large
     /// numbers are light and small labels medium, so the figures lead
     /// without shouting.
+    ///
+    /// Only the numeric roles (Display, Lead, Figure) tighten their tracking.
+    /// Text roles carry CJK, which may break before any character, and the
+    /// pinned Android text runtime measures negatively tracked runs narrower
+    /// than its line breaker needs, so a short title would drop its last
+    /// character onto a second line ("精品手冲咖 / 啡").
     pub const fn metrics(self) -> (f32, f32, u16, f32) {
         match self {
             Type::Display => (52.0, 58.0, 300, -1.5),
             Type::Lead => (34.0, 40.0, 300, -1.0),
-            Type::LargeTitle => (24.0, 30.0, 600, -0.4),
-            Type::Title => (19.0, 25.0, 560, -0.2),
+            Type::LargeTitle => (24.0, 30.0, 600, 0.0),
+            Type::Title => (19.0, 25.0, 560, 0.0),
             Type::Figure => (22.0, 28.0, 400, -0.3),
-            Type::Headline => (15.5, 21.0, 500, -0.1),
+            Type::Headline => (15.5, 21.0, 500, 0.0),
             Type::Body => (15.0, 22.0, 400, 0.0),
             Type::Callout => (14.5, 20.0, 500, 0.0),
             Type::Subhead => (13.0, 18.0, 400, 0.0),

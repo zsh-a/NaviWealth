@@ -261,6 +261,20 @@ export function InteractiveTrend(props: InspectionProps) {
       </DesignText>
     </View>
   );
+  // The range labels name themselves and sit on the leading edge, so they
+  // never stack against the trailing selected readout in compact charts.
+  const extreme = (name: string, amount: string | null | undefined) => (
+    <View style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
+      {!empty() && (
+        <DesignText tone="muted" variant="caption">
+          {name}
+        </DesignText>
+      )}
+      <DesignText tone="muted" variant="caption">
+        {empty() ? blank : displayMoneyLabel(amount ?? "—")}
+      </DesignText>
+    </View>
+  );
   const reset = () => (
     <Action
       id="trend-reset"
@@ -290,9 +304,7 @@ export function InteractiveTrend(props: InspectionProps) {
           gap: 6,
         }}
       >
-        <DesignText tone="muted" variant="caption">
-          {empty() ? blank : displayMoneyLabel(model().high?.amount ?? "—")}
-        </DesignText>
+        {extreme("最高", model().high?.amount)}
         {props.reference && (
           <DesignText tone="accent" variant="caption">
             {[props.reference.label, props.reference.amount].filter(Boolean).join(" · ")}
@@ -405,11 +417,7 @@ export function InteractiveTrend(props: InspectionProps) {
           }}
         />
       </View>
-      <View style={{ alignItems: "flex-end" }}>
-        <DesignText tone="muted" variant="caption">
-          {empty() ? blank : displayMoneyLabel(model().low?.amount ?? "—")}
-        </DesignText>
-      </View>
+      <View style={{ alignItems: "flex-start" }}>{extreme("最低", model().low?.amount)}</View>
       <View
         style={{
           flexDirection: "row",

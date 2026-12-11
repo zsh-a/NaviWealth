@@ -181,7 +181,7 @@ architecture for ownership and recovery rules.
   can restrict to weighed days. The search and filter panel exposes all accessible history by default or 7/30/90/365 days. Active filters remain visible when the panel closes and can be cleared in one action. Scrolling
   automatically appends bounded batches of records, keeping one heading per
   date and preserving the visible position. The calendar shows local
-  record-day marks, empty dates and disabled future dates. From the Records tab, confirmation anchors its existing continuous timeline at the chosen day and retains the filters; Clear filters returns to the latest records. Exact-day deep links from other surfaces keep their focused-day inspector and adjacent-day navigation.
+  record-day marks, empty dates and disabled future dates. The Records date chooser only navigates, so pressing an enabled day (or Today/Yesterday) is itself the choice and the sheet has no confirmation footer; date fields that save keep explicit confirmation. From the Records tab, the choice anchors its existing continuous timeline at the chosen day and retains the filters; Clear filters returns to the latest records. Exact-day deep links from other surfaces keep their focused-day inspector and adjacent-day navigation.
   Saved Garmin observations open the optional feature or native read-only receipt.
   Synchronization remains an explicit action in the Garmin feature. Drafts never contribute to confirmed totals.
 - **Assets:** net worth leads, flat on the canvas, followed by the dated
@@ -505,7 +505,8 @@ theme defines complete light and dark tokens, per-tab radial light fields, and
   entered), LargeTitle 24/30 600 (page titles), Title 19/25 560 (sheet titles,
   empty states), Figure 22/28 400 (figures among others), Headline 15.5/21 500
   (rows and section headers), Body 15/22 400, Callout 14.5/20 500, Subhead 13, Label 12/16 600 +0.2 tracking, Caption
-  12; tabular numerals everywhere numbers move. Display, Lead and Figure roles
+  12; only the numeric Display, Lead and Figure roles use negative tracking,
+  because negatively tracked CJK text can wrap its last character on Android; tabular numerals everywhere numbers move. Display, Lead and Figure roles
   use bundled Adwaita Sans (`assets/AdwaitaSans-Regular.ttf`, `"Adwaita Sans, sans-serif"`, SIL OFL 1.1)
   so light weights and tabular figures carry an authored Instrument voice while falling back to system sans for CJK. Large numbers are light and
   small labels medium, so the figures lead without shouting.

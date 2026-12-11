@@ -77,6 +77,8 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.back();
   await app.waitFor("text:/本周.*进行中/");
   expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
+  // The detail rows follow the reading; bring them above the floating dock.
+  await app.scroll("id:pane-review", 80);
   await app.press("id:extension-action-open-notes");
   await app.waitFor("id:native-review-notes");
   await app.waitFor("text:本期笔记");

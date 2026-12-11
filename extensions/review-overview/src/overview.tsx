@@ -9,13 +9,9 @@ import { flowAmount, short, signedMoney, weight } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { ReadingOverview } from "./reading";
-import { PageStack, Panel, Resource, Rows, Segments } from "./ui";
+import { PageStack, Panel, Resource, Rows } from "./ui";
 
-function Figures(props: {
-  summary: NaviExtension.ReviewSummary;
-  open: (route: string) => void;
-  setCurrency: (currency: NaviExtension.ReviewSelection["currency"]) => void;
-}) {
+function Figures(props: { summary: NaviExtension.ReviewSummary; open: (route: string) => void }) {
   const change = computed(() => {
     const worth = props.summary.finance?.net_worth;
     return worth?.status === "complete" ? worth.change_minor : null;
@@ -134,15 +130,6 @@ function Figures(props: {
                 );
               })}
             </View>
-            {row === Math.ceil(2 / columns()) - 1 && props.summary.finance && (
-              <Segments
-                label="金额币种"
-                alignment="start"
-                selected={props.summary.selection.currency}
-                options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
-                onChange={props.setCurrency}
-              />
-            )}
           </View>
         ))
       }
@@ -204,6 +191,7 @@ export function Overview(props: PageProps) {
     <PageStack>
       <Period
         overview
+        currencies
         selection={selection()}
         summary={summary.display()}
         pending={summary.previous()}
@@ -216,7 +204,6 @@ export function Overview(props: PageProps) {
             <Figures
               summary={value()}
               open={(route) => openPage(props.run, route, value().selection)}
-              setCurrency={(currency) => selection.set({ ...selection(), currency })}
             />
             <ReadingOverview {...props} active={props.active} selection={value().selection} />
             <Topics

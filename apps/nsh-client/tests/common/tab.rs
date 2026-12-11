@@ -16,8 +16,10 @@ pub fn press(app: &mut Headless, pane_id: &str, selector: &str) -> Result<(), St
         && target == active
     {
         let top = pane.bounds.origin.y.0 + 24.0;
+        // The glass bar rises above its labels; its own top is the edge.
         let bottom = screen
-            .layout("label:Today")?
+            .layout("id:floating-dock-bar")?
+            .or(screen.layout("label:Today")?)
             .map(|dock| dock.bounds.origin.y.0)
             .unwrap_or(pane.bounds.origin.y.0 + pane.bounds.size.height.0);
         let center = target.bounds.origin.y.0 + target.bounds.size.height.0 / 2.0;

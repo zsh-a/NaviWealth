@@ -1,6 +1,8 @@
 //! One local-date chooser for draft edits, profile dates and record search.
 //! Browsing and pressing days only change the picker; confirmation is the
-//! single boundary at which its caller receives a date.
+//! single boundary at which its caller receives a date. A navigation-only
+//! chooser ([`Limits::immediate`]) writes nothing, so pressing an enabled day
+//! there is itself the confirmation.
 
 use std::{collections::BTreeSet, rc::Rc};
 
@@ -51,6 +53,9 @@ pub struct Limits {
     pub quick: bool,
     /// A caller's additional domain restriction (e.g. actual completed age).
     pub allowed: Option<Rc<dyn Fn(Day) -> bool>>,
+    /// Navigation only: pressing an enabled day goes there at once and the
+    /// sheet has no confirmation footer. Never set it for a date that is saved.
+    pub immediate: bool,
 }
 
 impl Limits {
@@ -173,7 +178,7 @@ impl DraftPicker {
         }
     }
     pub fn body(self) -> impl IntoElement {
-        body(self.state, self.limits(), None)
+        body(self.state, self.limits(), None, None)
     }
     pub fn actions(self, done: impl Fn() + Copy + 'static) -> impl IntoElement {
         actions(self.state, self.limits(), move |date| {
@@ -194,21 +199,31 @@ pub fn sheet(
     confirm: impl Fn(Day) + 'static,
 ) -> impl IntoElement {
     let close = move || open.set(false);
+    let confirm: Rc<dyn Fn(Day)> = Rc::new(move |day| {
+        confirm(day);
+        close();
+    });
+    let pick: Option<Rc<dyn Fn(Day)>> = limits.immediate.then(|| confirm.clone());
+    let footer =
+        (!limits.immediate).then(|| actions(state, limits.clone(), move |day| confirm(day)));
     crate::ui::sheet::task_sheet(
         move || open.get(),
         close,
         || crate::ui::sheet::SheetMode::Compact,
         crate::ui::sheet::sheet_header(title, None, || s().close.into(), close),
-        body(state, limits.clone(), marks),
-        actions(state, limits, move |day| {
-            confirm(day);
-            close();
-        }),
+        body(state, limits, marks, pick),
+        view().child(footer),
     )
 }
 
-fn body(state: Picker, limits: Limits, marks: Option<Memo<BTreeSet<Day>>>) -> impl IntoElement {
+fn body(
+    state: Picker,
+    limits: Limits,
+    marks: Option<Memo<BTreeSet<Day>>>,
+    pick: Option<Rc<dyn Fn(Day)>>,
+) -> impl IntoElement {
     let limits = Rc::new(limits);
+    let quick_pick = pick.clone();
     let quick_limits = limits.clone();
     let grid_limits = limits.clone();
     view()
@@ -222,10 +237,16 @@ fn body(state: Picker, limits: Limits, marks: Option<Memo<BTreeSet<Day>>>) -> im
                         |(back, label)| {
                             let day = clock::today().plus_days(back);
                             let enabled = quick_limits.accepts(day);
+                            let pick = quick_pick.clone();
                             nsh_base::toggle()
                                 .pressed(move || state.selected.get() == Some(day))
                                 .disabled(!enabled)
-                                .on_change(move |_: &bool| state.select(day))
+                                .on_change(move |_: &bool| {
+                                    state.select(day);
+                                    if let Some(pick) = &pick {
+                                        pick(day);
+                                    }
+                                })
                                 .min_w(px(56.0))
                                 .px_4()
                                 .min_h(px(CELL))
@@ -305,6 +326,7 @@ fn body(state: Picker, limits: Limits, marks: Option<Memo<BTreeSet<Day>>>) -> im
                                 state,
                                 grid_limits.accepts(day),
                                 marked.contains(&day),
+                                pick.clone(),
                             ),
                             None => view().flex_1().min_w(px(0.0)).h(px(CELL)).into_element(),
                         }
@@ -416,7 +438,14 @@ fn step_button(state: Picker, limits: Rc<Limits>, months: i32) -> AnyElement {
     }
 }
 
-fn cell(day: Day, today: Day, state: Picker, enabled: bool, marked: bool) -> AnyElement {
+fn cell(
+    day: Day,
+    today: Day,
+    state: Picker,
+    enabled: bool,
+    marked: bool,
+    pick: Option<Rc<dyn Fn(Day)>>,
+) -> AnyElement {
     let selected = move || state.selected.get() == Some(day);
     let ink = move || {
         if !enabled {
@@ -443,7 +472,12 @@ fn cell(day: Day, today: Day, state: Picker, enabled: bool, marked: bool) -> Any
             )
         })
         .test_id(&format!("date-{day}"))
-        .on_change(move |_: &bool| state.select(day))
+        .on_change(move |_: &bool| {
+            state.select(day);
+            if let Some(pick) = &pick {
+                pick(day);
+            }
+        })
         .flex_1()
         .min_w(px(0.0))
         .h(px(CELL))
@@ -496,7 +530,7 @@ mod tests {
         };
         view()
             .w(px(320.0))
-            .child(body(state, limits.clone(), Some(marks)))
+            .child(body(state, limits.clone(), Some(marks), None))
             .child(actions(state, limits, move |day| accepted.set(Some(day))))
             .child(text(move || {
                 format!("Accepted {:?}", accepted.get().map(|d| d.to_string()))

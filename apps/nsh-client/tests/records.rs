@@ -115,7 +115,6 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
         app.press_ready("label:Previous month")?;
     }
     app.press_ready(&format!("id:date-{d2}"))?;
-    app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for(&format!("text:从 {d2} 向前"))?;
     action(&mut app, "record-0")?;
     app.wait_for("text:6,500")?;

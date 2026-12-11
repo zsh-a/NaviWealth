@@ -41,12 +41,10 @@ test("Records uses one marked native date sheet and a retained timeline date anc
     await app.waitFor("id:native-records-overview");
     await app.press("id:extension-action-open-calendar");
     await app.waitFor("id:task-sheet");
-    await app.press("task-body-scroll >> text:Yesterday");
-    await app.waitFor(`label:${yesterday}, Has records`);
-    expect(app.shows("id:native-records-record-day")).toBe(false);
-    expect(app.layout("task-actions >> text:/^Choose /")?.clipped).toBe(false);
+    await app.waitFor("task-body-scroll >> text:Yesterday");
+    expect(app.shows("task-actions >> text:/^Choose /")).toBe(false);
     await app.screenshot(`.nsh/records-date-${colorScheme}.png`);
-    await app.press("task-actions >> text:/^Choose /");
+    await app.press("task-body-scroll >> text:Yesterday");
     await app.waitFor("id:task-sheet", { state: "gone" });
     await app.waitFor(`text:从 ${yesterday} 向前`);
     await app.waitFor("text:Calendar lunch");

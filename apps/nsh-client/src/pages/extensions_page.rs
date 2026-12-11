@@ -3280,4 +3280,4 @@ pub use enabled::{
     feature_page as extension_feature_page, management_page as extensions_page,
     proposal_page as extension_proposal_page, provider_recovery, provider_recovery_page,
 };
-pub(crate) use enabled::{permission_description, slot_label, tab_label};
+pub(crate) use enabled::{permission_description, permission_label, slot_label, tab_label};

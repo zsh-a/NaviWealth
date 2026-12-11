@@ -1,6 +1,6 @@
 //! The native Records date chooser. The mounted request carries the initiating
-//! scope and grant; browsing dates uses local marks, and confirmation alone
-//! navigates to the selected provider's exact-day entry.
+//! scope and grant; browsing dates uses local marks, and pressing an enabled
+//! day alone navigates to the selected provider's exact-day entry.
 
 use std::{collections::BTreeSet, rc::Rc};
 
@@ -200,6 +200,7 @@ pub(crate) fn host() -> impl IntoElement {
                     no_future: true,
                     quick: true,
                     year_nav: true,
+                    immediate: true,
                     ..Default::default()
                 },
                 Some(marks),

@@ -290,29 +290,28 @@ export function ReadingOverview(props: PageProps) {
 }
 
 export function QuestionCapsules(props: { ask: (question: string) => void; disabled?: boolean }) {
+  // One wrapping row of tonal capsules: each reads as a tappable suggestion
+  // and the row reflows naturally instead of stranding a fixed last group.
   return (
-    <Stack gap={4}>
-      {[QUESTIONS.slice(0, 2), QUESTIONS.slice(2)].map((questions, group) => (
-        <View
-          style={{
-            flexDirection: fontScale() > 1.2 ? "column" : "row",
-            alignItems: "flex-start",
-            flexWrap: "wrap",
-            gap: 4,
-          }}
-        >
-          {questions.map((question, i) => (
-            <DesignAction
-              label={question}
-              variant="ghost"
-              id={`reading-suggestion-${group * 2 + i}`}
-              disabled={props.disabled}
-              run={() => props.ask(question)}
-            />
-          ))}
-        </View>
+    <View
+      style={{
+        flexDirection: fontScale() > 1.2 ? "column" : "row",
+        alignItems: "flex-start",
+        flexWrap: "wrap",
+        gap: 8,
+      }}
+    >
+      {QUESTIONS.map((question, i) => (
+        <DesignAction
+          label={question}
+          variant="tonal"
+          size="compact"
+          id={`reading-suggestion-${i}`}
+          disabled={props.disabled}
+          run={() => props.ask(question)}
+        />
       ))}
-    </Stack>
+    </View>
   );
 }
 

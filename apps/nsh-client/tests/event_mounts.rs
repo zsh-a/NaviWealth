@@ -112,7 +112,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
     action(&mut app, "open-calendar")?;
-    app.press_ready("task-actions >> text:/^Choose /")?;
+    app.press_ready("task-body-scroll >> text:/^(Today|今天)$/")?;
     app.wait_for("id:extension-action-clear-record-filters")?;
     app.wait_for("text:咖啡")?;
     drop(app);

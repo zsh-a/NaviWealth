@@ -115,16 +115,23 @@ export function ownTransfer(postings: NaviExtension.RecordPosting[]) {
   return { from: name(from), to: name(to), minor: to.minor, currency: to.currency };
 }
 
+/** A row names its origin only when it is not the ordinary owner-confirmed record. */
+function rowSource(source: NaviExtension.RecordOrigin): string | null {
+  return source.kind === "manual" ? null : sourceName(source);
+}
+
 export function recordSubtitle(row: NaviExtension.RecordRow): string {
   const s = row.summary;
   switch (s.type) {
     case "transaction": {
       const transfer = ownTransfer(s.postings);
       if (transfer) {
-        return [`${transfer.from} → ${transfer.to}`, sourceName(s.source)].join(" · ");
+        return [`${transfer.from} → ${transfer.to}`, rowSource(s.source)]
+          .filter(Boolean)
+          .join(" · ");
       }
       const account = s.postings[0]?.account.split(":").at(-1);
-      return [account, sourceName(s.source)].filter(Boolean).join(" · ");
+      return [account, rowSource(s.source)].filter(Boolean).join(" · ") || sourceName(s.source);
     }
     case "meal":
       return `${{ breakfast: "早餐", lunch: "午餐", dinner: "晚餐", snack: "加餐" }[s.slot]} · ${s.food_count} 项食物`;

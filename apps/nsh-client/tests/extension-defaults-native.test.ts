@@ -74,10 +74,8 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     }
     await app.waitFor(`id:date-${yesterday}`);
     expect(app.shows(`label:${yesterday}, Has records`)).toBe(true);
+    expect(app.shows("task-actions >> text:/^Choose /")).toBe(false);
     await app.press(`id:date-${yesterday}`);
-    expect(app.shows("id:task-sheet")).toBe(true);
-    expect(app.shows("id:native-records-record-day")).toBe(false);
-    await app.press("task-actions >> text:/^Choose /");
     await app.waitFor(`text:从 ${yesterday} 向前`);
     await app.waitFor("text:Meal yesterday 13");
     await app.press("id:extension-action-clear-record-filters");

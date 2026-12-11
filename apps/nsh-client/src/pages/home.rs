@@ -363,13 +363,13 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                                 .role(AccessibilityRole::Header),
                         )
                         .child(
-                            ToolbarIcon::new(Icon::Sliders, || s().settings.into())
+                            ToolbarIcon::new(Icon::Gear, || s().settings.into())
                                 .on_press(|| nav::push(Route::Settings)),
                         )
                 }))
                 .child(when(settings_escape, || {
                     view().px(px(space::GUTTER)).pt_3().items_end().child(
-                        ToolbarIcon::new(Icon::Sliders, || s().settings.into())
+                        ToolbarIcon::new(Icon::Gear, || s().settings.into())
                             .on_press(|| nav::push(Route::Settings)),
                     )
                 }))
@@ -377,31 +377,29 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                     let Some(id) = &manage_id else {
                         return None;
                     };
-                    if id != key.default_id()
-                        || !extensions::get(id).is_some_and(|ext| {
+                    if id != key.default_id() {
+                        return None;
+                    }
+                    let missing: Vec<_> = extensions::get(id)
+                        .map(|ext| {
                             key.default_grants()
                                 .iter()
-                                .any(|grant| !ext.granted.contains(grant))
+                                .copied()
+                                .filter(|grant| !ext.granted.contains(grant))
+                                .collect()
                         })
-                    {
+                        .unwrap_or_default();
+                    if missing.is_empty() {
                         return None;
                     }
                     let id = id.clone();
                     Some(
                         view()
                             .px(px(space::GUTTER))
-                            .child(
-                                crate::ui::Btn::secondary()
-                                    .label(|| {
-                                        crate::i18n::catalog::copy(
-                                            "Review provider permissions",
-                                            "检查提供者权限",
-                                        )
-                                        .into()
-                                    })
-                                    .on_press(move || nav::push(Route::ExtensionDetail(id.clone())))
-                                    .into_element(),
-                            )
+                            .pt_2()
+                            .child(provider_review_notice(missing, move || {
+                                nav::push(Route::ExtensionDetail(id.clone()))
+                            }))
                             .into_element(),
                     )
                 }))
@@ -572,6 +570,52 @@ fn home_field(sheets: Sheets, fades: [(Signal<bool>, AnimatedValue); 4]) -> impl
                         )),
                 ),
         )
+}
+
+/// A held core-provider update: the bundled revision asks to read more than
+/// the owner has granted, so the tab names what is waiting instead of a bare
+/// button. Granting stays an explicit owner decision on the extension page.
+fn provider_review_notice(
+    missing: Vec<navi_extensions::Permission>,
+    open: impl Fn() + 'static,
+) -> impl IntoElement {
+    use crate::{
+        i18n::catalog::copy,
+        ui::{Icon, Type, Typo, surface::row_button},
+    };
+    let detail = missing
+        .iter()
+        .map(|grant| super::extensions_page::permission_label(*grant))
+        .collect::<Vec<_>>()
+        .join(copy(", ", "、"));
+    crate::ui::surface::card().child(
+        row_button(open)
+            .accessibility_label(|| {
+                Some(copy("Review provider permissions", "检查提供者权限").into())
+            })
+            .child(crate::ui::icon(Icon::Alert, 18.0, color::caution()))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap(px(2.0))
+                    .child(
+                        text(copy(
+                            "This page's update needs your approval",
+                            "此页面的更新需要你确认",
+                        ))
+                        .typo(Type::Headline)
+                        .text_color(color::ink()),
+                    )
+                    .child(
+                        text(format!("{}{detail}", copy("Waiting to read: ", "待授权：")))
+                            .typo(Type::Subhead)
+                            .text_color(color::muted())
+                            .number_of_lines(3),
+                    ),
+            )
+            .child(crate::ui::icon(Icon::ChevronRight, 16.0, color::muted())),
+    )
 }
 
 #[cfg(test)]
