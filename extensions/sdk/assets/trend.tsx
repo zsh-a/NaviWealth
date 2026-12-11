@@ -205,6 +205,9 @@ export function InteractiveTrend(props: InspectionProps) {
   // Without a single observed value the axis has nothing to label: the plot
   // shows only its status line, never placeholder dashes around it.
   const empty = () => model().observed.length === 0;
+  // Keep the text line boxes (including their font-scaled height) when data
+  // disappears, without painting a placeholder or moving the plot.
+  const blank = "\u00a0";
   const status = () => props.status ?? (empty() ? "暂无可用数据" : null);
   const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
   const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
@@ -242,19 +245,19 @@ export function InteractiveTrend(props: InspectionProps) {
     <View style={{ gap: 2, flex: 1, minWidth: 0, alignItems: compact ? "flex-end" : "flex-start" }}>
       <DesignText
         testID={props.readoutTestID ?? "extension-trend-readout"}
-        accessibilityLabel={selected()?.amount ?? "—"}
+        accessibilityLabel={empty() ? undefined : (selected()?.amount ?? "—")}
         variant={compact ? "caption" : "headline"}
         tone={historical() ? "accent" : compact ? "muted" : "ink"}
       >
-        {displayMoneyLabel(selected()?.amount ?? "—")}
+        {empty() ? blank : displayMoneyLabel(selected()?.amount ?? "—")}
       </DesignText>
       <DesignText
         testID="trend-date"
-        accessibilityLabel={selected()?.day}
+        accessibilityLabel={empty() ? undefined : selected()?.day}
         tone="muted"
         variant="caption"
       >
-        {selected() ? dateLabel(selected()?.day ?? "") : "—"}
+        {empty() ? blank : selected() ? dateLabel(selected()?.day ?? "") : "—"}
       </DesignText>
     </View>
   );
@@ -275,7 +278,7 @@ export function InteractiveTrend(props: InspectionProps) {
           </DesignText>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48 }}>
             {readout(false)}
-            {historical() && reset()}
+            {!empty() && historical() && reset()}
           </View>
         </>
       )}
@@ -288,7 +291,7 @@ export function InteractiveTrend(props: InspectionProps) {
         }}
       >
         <DesignText tone="muted" variant="caption">
-          {empty() ? "" : displayMoneyLabel(model().high?.amount ?? "—")}
+          {empty() ? blank : displayMoneyLabel(model().high?.amount ?? "—")}
         </DesignText>
         {props.reference && (
           <DesignText tone="accent" variant="caption">
@@ -402,13 +405,11 @@ export function InteractiveTrend(props: InspectionProps) {
           }}
         />
       </View>
-      {!empty() && (
-        <View style={{ alignItems: "flex-end" }}>
-          <DesignText tone="muted" variant="caption">
-            {displayMoneyLabel(model().low?.amount ?? "—")}
-          </DesignText>
-        </View>
-      )}
+      <View style={{ alignItems: "flex-end" }}>
+        <DesignText tone="muted" variant="caption">
+          {empty() ? blank : displayMoneyLabel(model().low?.amount ?? "—")}
+        </DesignText>
+      </View>
       <View
         style={{
           flexDirection: "row",
@@ -419,16 +420,16 @@ export function InteractiveTrend(props: InspectionProps) {
         }}
       >
         <DesignText tone="muted" variant="caption">
-          {model().rows[0] && !empty() ? dateLabel(model().rows[0].day) : ""}
+          {model().rows[0] && !empty() ? dateLabel(model().rows[0].day) : blank}
         </DesignText>
         {props.compact ? (
           <>
-            {!empty() && readout(true)}
+            {readout(true)}
             {!empty() && historical() && reset()}
           </>
         ) : (
           <DesignText tone="muted" variant="caption">
-            {model().rows.at(-1) && !empty() ? dateLabel(model().rows.at(-1)?.day ?? "") : ""}
+            {model().rows.at(-1) && !empty() ? dateLabel(model().rows.at(-1)?.day ?? "") : blank}
           </DesignText>
         )}
       </View>
