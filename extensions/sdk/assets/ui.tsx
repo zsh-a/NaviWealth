@@ -5,6 +5,7 @@ import type { NaviExtension } from "../index";
 import {
   Action,
   DesignIcon,
+  InfoRow as DesignInfoRow,
   Metric as DesignMetric,
   ActionRow as DesignRow,
   DesignText,
@@ -251,53 +252,14 @@ export function InfoRow(props: {
   value?: string;
   valueTone?: Tone;
 }) {
-  const p = palette();
   return (
-    <View
-      style={{
-        minHeight: 52,
-        paddingVertical: 10,
-        flexDirection: fontScale() > 1.3 ? "column" : "row",
-        justifyContent: "space-between",
-        alignItems: fontScale() > 1.3 ? "stretch" : "center",
-        gap: 10,
-      }}
-    >
-      <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
-        <DesignText variant="body">{props.label}</DesignText>
-        <If when={props.subtitle}>
-          <Caption text={props.subtitle} />
-        </If>
-      </View>
-      <If when={props.value !== undefined}>
-        <View
-          style={{
-            flexShrink: 0,
-            alignItems: fontScale() > 1.3 ? "flex-start" : "flex-end",
-          }}
-        >
-          <Text
-            accessibilityLabel={props.value}
-            style={{
-              ...textStyle("body"),
-              color:
-                props.valueTone === "muted"
-                  ? p().muted
-                  : props.valueTone === "positive"
-                    ? p().positive
-                    : props.valueTone === "danger"
-                      ? p().danger
-                      : props.valueTone === "caution"
-                        ? p().caution
-                        : p().ink,
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {displayMoneyLabel(props.value ?? "")}
-          </Text>
-        </View>
-      </If>
-    </View>
+    <DesignInfoRow
+      label={props.label}
+      subtitle={props.subtitle}
+      value={props.value === undefined ? undefined : displayMoneyLabel(props.value)}
+      valueAccessibilityLabel={props.value}
+      valueTone={props.valueTone}
+    />
   );
 }
 export function Facts(props: { items: { title: string; sub?: string; value: string }[] }) {

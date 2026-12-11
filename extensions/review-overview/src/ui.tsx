@@ -8,6 +8,7 @@ import {
   DesignText,
   Footnote,
   Hairline,
+  InfoRow,
   Metric,
   PageStack,
   palette,
@@ -19,7 +20,7 @@ import {
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
-import { type Accessor, computed, fontScale, locale, localeSettings, signal, View } from "nsh";
+import { type Accessor, computed, locale, localeSettings, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 
@@ -170,38 +171,13 @@ export function Row(props: {
       run={props.onPress}
     />
   ) : (
-    <View
+    <InfoRow
+      label={props.title}
+      subtitle={props.subtitle}
+      value={props.value || undefined}
+      valueTone={props.valueTone}
       accessibilityLabel={[props.title, props.value].filter(Boolean).join(", ")}
-      style={{
-        flexDirection: "row",
-        minHeight: 38,
-        paddingVertical: 8,
-        gap: 10,
-        alignItems: "center",
-      }}
-    >
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-        <DesignText variant="body">{props.title}</DesignText>
-        {props.subtitle && (
-          <DesignText variant="subhead" tone="muted">
-            {props.subtitle}
-          </DesignText>
-        )}
-      </View>
-      {props.value && (
-        <View
-          style={{
-            maxWidth: fontScale() > 1.2 ? "100%" : "46%",
-            alignItems: "flex-end",
-            flexShrink: 0,
-          }}
-        >
-          <DesignText variant="body" tone={props.valueTone}>
-            {props.value}
-          </DesignText>
-        </View>
-      )}
-    </View>
+    />
   );
 }
 

@@ -133,7 +133,10 @@ architecture for ownership and recovery rules.
   native-currency postings, date and provenance, account links, category, and
   nearby meal records. Edit opens the explicit-save amount, account/category
   (or from/to), calendar and details form. Pickers replace the body in the same sheet; Back returns
-  to the draft. Time, payee and note live in Details. Successful saves alone
+  to the draft. A choice list longer than eight options (accounts, categories)
+  shows a filter field above its rows instead of stacking a combobox sheet.
+  Time, payee and note live in Details; the time is NSH's `TimeField`
+  (hour and minute segments on the numeric keypad), so it is always well formed. Successful saves alone
   update remembered account/category choices. Existing records expose Delete
   quietly at the end of their scroll content, including when the simple editor
   cannot edit their postings. A confirmation names the saved
@@ -756,7 +759,11 @@ app's tokens: the calendar owns month/year views, keyboard navigation and each
 day's ISO screen-reader label; the app draws 44 pt day targets, accent
 today/selection and quiet record-day dots (computed across the whole allowed
 range, since the calendar turns months itself), maps caller-owned bounds to its
-disabled-day matcher and year range, and keeps date-naming confirmation. Review retains a separate calendar heat visualization
+disabled-day matcher and year range, and keeps date-naming confirmation.
+Extensions reach the same sheet through the SDK's `DateField` (native
+`DesignDateField`), never NSH's default-styled `DatePicker`. SDK `Tabs` are
+NSH's `Tabs`/`Tab` with the native segmented look (semibold labels, accent ink,
+hairline track and a sliding 2 pt underline), so TSX and Rust switches match. Review retains a separate calendar heat visualization
 (`pages/review_calendar.rs`) with direct links to recorded days.
 
 Button feedback is restrained: buttons and chips press to 98%, icon buttons

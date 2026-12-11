@@ -1,12 +1,11 @@
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText } from "naviwealth-sdk/ui";
+import { ContinuousList, DateField } from "naviwealth-sdk/ui";
 import { batch, computed, fontScale, signal, View } from "nsh";
-import { DatePicker } from "nsh/base";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
-import { Action, colors, Footnote, Label, PageStack, Panel, Resource, Rows, Stack } from "./ui";
+import { Action, Footnote, Label, PageStack, Panel, Resource, Rows, Stack } from "./ui";
 
 export function NotesPage(props: PageProps) {
   const selection = signal(props.selection),
@@ -48,8 +47,6 @@ export function NotesPage(props: PageProps) {
               ? prior
               : (items()[0]?.day ?? summary().current.to);
           };
-          const dateMatcher = (date: string) =>
-            date < summary().current.from || date > summary().current.to;
           return (
             <PageStack>
               <Panel title="写下本期观察">
@@ -61,31 +58,14 @@ export function NotesPage(props: PageProps) {
                   }}
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <DatePicker
-                      accessibilityLabel="笔记日期"
+                    <DateField
+                      label="笔记日期"
                       testID="extension-control-note-day"
                       value={day()}
-                      dateFormat="%Y-%m-%d"
-                      disabledMatcher={dateMatcher}
-                      trigger={
-                        <View
-                          style={{
-                            borderWidth: 0.5,
-                            borderColor: colors().line,
-                            borderRadius: 12,
-                            paddingHorizontal: 12,
-                            minHeight: 48,
-                            justifyContent: "center",
-                          }}
-                        >
-                          <DesignText variant="body">{day()}</DesignText>
-                        </View>
-                      }
-                      onChange={({ value }) => {
-                        if (typeof value === "string") {
-                          chosen.set(value);
-                        }
-                      }}
+                      earliest={summary().current.from}
+                      latest={summary().current.to}
+                      immediate
+                      onChange={(value) => chosen.set(value)}
                     />
                   </View>
                   <Action

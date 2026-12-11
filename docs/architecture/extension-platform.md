@@ -73,7 +73,7 @@ The four semantic tabs (**Today**, **Records**, **Assets**, **Review**), Persona
 Exact TypeScript wire types live in [`extensions/sdk/index.d.ts`](../../extensions/sdk/index.d.ts); Rust validation lives in [`crates/navi-extensions/src/`](../../crates/navi-extensions/src/).
 
 ### 1. UI, Design & Reactive Observations
-- Extensions use ordinary NSH TSX with signals, `Design` tokens (`DesignSurface`, `DesignGlyph`, Glass & Iris palette/typography from [`apps/nsh-client/DESIGN.md`](../../apps/nsh-client/DESIGN.md)), shared chart primitives (`InteractiveTrend`, `Sparkline`) and host-scoped `RecordPhoto` (resolves saved meal images natively without exposing paths or bytes).
+- Extensions use ordinary NSH TSX with signals, `Design` tokens (`DesignSurface`, `DesignGlyph`, Glass & Iris palette/typography from [`apps/nsh-client/DESIGN.md`](../../apps/nsh-client/DESIGN.md)), shared chart primitives (`InteractiveTrend`, `Sparkline`), SDK controls built on NSH's own components (`Tabs`, and `DateField`, which opens the native date sheet through `DesignDateField`) and host-scoped `RecordPhoto` (resolves saved meal images natively without exposing paths or bytes).
 - `NativePages.data` (`useExtensionData`) delivers grant-filtered passive observations and private preferences.
 
 ### 2. Typed Domain Queries

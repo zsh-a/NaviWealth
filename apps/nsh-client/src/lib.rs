@@ -36,6 +36,7 @@ fn native(registry: &mut Registry) {
         .register::<ui::design::DesignSurface>()
         .register::<ui::design::DesignGlyph>()
         .register::<ui::design::DesignNotices>()
+        .register::<ui::design::DesignDateField>()
         .module::<ui::design::Design>()
         .module::<data::extensions::hardware::Hardware>()
         .module::<data::extensions::measurements::Measurements>()

@@ -13,7 +13,7 @@ use crate::{
     i18n::s,
     ui::{
         Btn, Icon, Type, Typo, color,
-        field::{field, text_input},
+        field::{field, filter_matches, list_filter, text_input},
         icon,
         surface::{hairline, row_button},
     },
@@ -75,20 +75,27 @@ fn account_fields(form: Form, destination: bool) -> (Own, Option<Account>) {
 
 pub(super) fn accounts_panel(form: Form, panel: Signal<Panel>, other: bool) -> impl IntoElement {
     let (own, excluded) = account_fields(form, other);
+    let accounts: Vec<_> = crate::ui::account_purpose::daily_accounts()
+        .into_iter()
+        .filter(|a| a.is_cash() && Some(a) != excluded.as_ref())
+        .collect();
+    let (query, filter) = list_filter(accounts.len());
     view()
         .gap_1()
-        .children(
-            crate::ui::account_purpose::daily_accounts()
-                .into_iter()
-                .filter(|a| a.is_cash() && Some(a) != excluded.as_ref())
-                .map(move |a| {
-                    let chosen = own.account().as_ref() == Some(&a);
-                    account_option(a, chosen, move |a| {
+        .child(filter)
+        .children(accounts.into_iter().map(move |a| {
+            let chosen = own.account().as_ref() == Some(&a);
+            let key = (crate::ui::currency::account_label(&a), a.to_string());
+            when(
+                move || query.with(|q| filter_matches(q, &[&key.0, &key.1])),
+                move || {
+                    account_option(a.clone(), chosen, move |a| {
                         own.selected.set(a.to_string());
                         panel.set(Panel::Main);
                     })
-                }),
-        )
+                },
+            )
+        }))
         .child(
             (form.kind.get() == Kind::Transfer
                 && own.account().zip(excluded).is_some_and(|(a, b)| {
@@ -140,39 +147,49 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
 
 /// Expense or income categories in the own account's currency.
 pub(super) fn category_panel(form: Form, panel: Signal<Panel>) -> View {
-    view().gap_1().children(
-        finance::accounts()
-            .into_iter()
-            .filter(|a| {
-                a.kind()
-                    == if form.kind.get() == Kind::Income {
-                        AccountKind::Income
-                    } else {
-                        AccountKind::Expenses
-                    }
-            })
-            .map(|a| a.in_currency(form.own.account().map_or(Currency::CNY, |a| a.currency())))
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .map(move |a| {
-                let name = category_label(&a);
-                let chosen = form.category.get() == a.as_str();
-                row_button(move || {
-                    form.category.set(a.to_string());
-                    panel.set(Panel::Main);
-                })
-                .min_h(px(48.0))
-                .py_2()
-                .px_2()
-                .child(
-                    text(name)
-                        .typo(Type::Body)
-                        .text_color(color::ink())
-                        .flex_1(),
-                )
-                .child(chosen.then(|| icon(Icon::Check, 18.0, color::ink())))
-            }),
-    )
+    let categories: Vec<_> = finance::accounts()
+        .into_iter()
+        .filter(|a| {
+            a.kind()
+                == if form.kind.get() == Kind::Income {
+                    AccountKind::Income
+                } else {
+                    AccountKind::Expenses
+                }
+        })
+        .map(|a| a.in_currency(form.own.account().map_or(Currency::CNY, |a| a.currency())))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let (query, filter) = list_filter(categories.len());
+    view()
+        .gap_1()
+        .child(filter)
+        .children(categories.into_iter().map(move |a| {
+            let name = category_label(&a);
+            let chosen = form.category.get() == a.as_str();
+            let key = (name.clone(), a.to_string());
+            when(
+                move || query.with(|q| filter_matches(q, &[&key.0, &key.1])),
+                move || {
+                    let a = a.clone();
+                    row_button(move || {
+                        form.category.set(a.to_string());
+                        panel.set(Panel::Main);
+                    })
+                    .min_h(px(48.0))
+                    .py_2()
+                    .px_2()
+                    .child(
+                        text(name.clone())
+                            .typo(Type::Body)
+                            .text_color(color::ink())
+                            .flex_1(),
+                    )
+                    .child(chosen.then(|| icon(Icon::Check, 18.0, color::ink())))
+                },
+            )
+        }))
 }
 
 /// Payee, note and time; a saved entry also offers Delete here.
@@ -217,8 +234,6 @@ pub(super) fn details_panel(form: Form) -> impl IntoElement {
         ))
         .child(field(
             || s().transaction_time,
-            text_input(form.time)
-                .label(|| s().transaction_time)
-                .placeholder("18:30"),
+            crate::ui::field::time_input(form.time, || s().transaction_time),
         ))
 }

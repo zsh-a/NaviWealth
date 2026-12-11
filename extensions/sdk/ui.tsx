@@ -1,4 +1,10 @@
-import { Design, DesignGlyph, DesignNotices, DesignSurface } from "naviwealth/native";
+import {
+  Design,
+  DesignDateField,
+  DesignGlyph,
+  DesignNotices,
+  DesignSurface,
+} from "naviwealth/native";
 import {
   type Accessor,
   colorScheme,
@@ -10,7 +16,8 @@ import {
   Text,
   View,
 } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Tab, Tabs as Tabs_ } from "nsh/base";
+import { Haptics } from "nsh/mobile";
 import type { JSX, ListRef, TextStyle } from "nsh/types";
 import { readPalette } from "./palette";
 import type { InfiniteQueryResource, QueryResource } from "./runtime";
@@ -745,6 +752,93 @@ type TabOption<T extends string> = {
   accessibilityLabel?: string;
   disabled?: boolean;
 };
+/** A date field that opens the app's one native date sheet. `immediate`
+ * picks which day to look at; leave it off for a date that will be saved,
+ * which keeps the sheet's explicit confirmation. */
+export function DateField(props: {
+  label: string;
+  value: string;
+  onChange: (day: string) => void;
+  earliest?: string | null;
+  latest?: string | null;
+  noFuture?: boolean;
+  immediate?: boolean;
+  testID?: string;
+}) {
+  return (
+    <DesignDateField
+      testID={props.testID}
+      label={props.label}
+      value={props.value}
+      earliest={props.earliest}
+      latest={props.latest}
+      noFuture={props.noFuture ?? false}
+      immediate={props.immediate ?? false}
+      onChange={({ value }) => props.onChange(value)}
+    />
+  );
+}
+
+/** A read-only row: a label (and subtitle) leading, an optional value
+ * trailing in tabular figures. Large text stacks the value under the label.
+ * Pressable rows use `ActionRow`; both share the same rhythm. */
+export function InfoRow(props: {
+  label: string;
+  subtitle?: string;
+  value?: string;
+  valueTone?: Tone;
+  valueAccessibilityLabel?: string;
+  accessibilityLabel?: string;
+  testID?: string;
+}) {
+  const stacked = () => fontScale() > 1.3;
+  return (
+    <View
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      style={{
+        minHeight: 44,
+        paddingVertical: 8,
+        flexDirection: stacked() ? "column" : "row",
+        justifyContent: "space-between",
+        alignItems: stacked() ? "stretch" : "center",
+        gap: 10,
+      }}
+    >
+      <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+        <DesignText variant="body">{props.label}</DesignText>
+        {props.subtitle && (
+          <DesignText variant="subhead" tone="muted">
+            {props.subtitle}
+          </DesignText>
+        )}
+      </View>
+      {props.value !== undefined && (
+        <View
+          style={{
+            flexShrink: 0,
+            maxWidth: stacked() ? "100%" : "46%",
+            alignItems: stacked() ? "flex-start" : "flex-end",
+          }}
+        >
+          <DesignText
+            variant="body"
+            tone={props.valueTone}
+            accessibilityLabel={props.valueAccessibilityLabel ?? props.value}
+          >
+            {props.value}
+          </DesignText>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Exclusive choices on NSH's own `Tabs`: the same row as the native
+ * segmented control (centered semibold labels, accent ink when selected, a
+ * hairline track and a 2 pt underline that slides between tabs), with the
+ * list's arrow-key navigation and selected-tab semantics. `alignment: "start"`
+ * leads each label and its underline from the tab's leading edge. */
 export function Tabs<T extends string>(props: {
   options: readonly TabOption<T>[];
   selected: T;
@@ -753,35 +847,58 @@ export function Tabs<T extends string>(props: {
   alignment?: "start" | "center";
 }) {
   const p = palette();
+  const start = () => props.alignment === "start";
+  // Margins resolve against the whole row: a third of a tab on each side
+  // centered, or the trailing two thirds when labels lead.
+  const inset = () => 100 / (3 * Math.max(1, props.options.length));
   return (
-    <View
+    <Tabs_
+      orientation="horizontal"
       accessibilityLabel={props.label}
-      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", gap: 4 }}
+      style={{
+        flexDirection: "row",
+        alignItems: "stretch",
+        borderBottomWidth: 0.5,
+        borderColor: p().line,
+      }}
+      indicatorStyle={{
+        bottom: 0,
+        height: 2,
+        borderRadius: 1,
+        marginLeft: start() ? 0 : `${inset()}%`,
+        marginRight: `${start() ? 2 * inset() : inset()}%`,
+        backgroundColor: p().accent,
+      }}
     >
       {props.options.map((option) => (
-        <Button
+        <Tab
           testID={option.testID ?? `extension-action-${option.id ?? option.value}`}
           accessibilityLabel={
             option.accessibilityLabel ??
             (props.label ? `${props.label}: ${option.label}` : option.label)
           }
           disabled={option.disabled}
-          accessibilityState={{ selected: option.value === props.selected }}
-          onPress={() => props.onChange(option.value)}
+          selected={option.value === props.selected}
+          onPress={() => {
+            if (option.value !== props.selected) {
+              selectionHaptic();
+              props.onChange(option.value);
+            }
+          }}
           activeStyle={{ opacity: 0.72 }}
           style={{
             flex: 1,
-            minWidth: fontScale() > 1.25 ? 75 : 0,
+            minWidth: 0,
             minHeight: p().touch,
-            alignItems: props.alignment === "start" ? "flex-start" : "center",
-            justifyContent: props.alignment === "start" ? "flex-start" : "center",
-            gap: 3,
-            paddingVertical: 4,
+            alignItems: start() ? "flex-start" : "center",
+            justifyContent: "center",
+            gap: 2,
+            paddingVertical: 8,
             backgroundColor: "transparent",
           }}
         >
           <DesignText
-            variant={option.value === props.selected ? "headline" : "callout"}
+            variant="callout"
             tone={option.disabled ? "faint" : option.value === props.selected ? "accent" : "muted"}
           >
             {option.label}
@@ -791,18 +908,18 @@ export function Tabs<T extends string>(props: {
               {option.detail}
             </DesignText>
           )}
-          <View
-            style={{
-              width: 18,
-              height: 2,
-              borderRadius: 1,
-              backgroundColor: option.value === props.selected ? p().accent : "transparent",
-            }}
-          />
-        </Button>
+        </Tab>
       ))}
-    </View>
+    </Tabs_>
   );
+}
+
+function selectionHaptic() {
+  try {
+    Haptics.selection();
+  } catch {
+    // Desktop previews and headless tests have no haptic engine.
+  }
 }
 
 /** Stable content owner: parameter edits preserve the mounted result subtree

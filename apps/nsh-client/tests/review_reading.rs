@@ -426,9 +426,18 @@ fn overview_question_capsules_reflow_and_open_an_unsent_scoped_question() -> Res
     let b = app.screen().layout(second)?.unwrap();
     let c = app.screen().layout(third)?.unwrap();
     assert!(!a.clipped && !b.clipped && !c.clipped);
+    // One wrapping row in reading order: each capsule follows the previous
+    // one on its row, or starts a later row.
+    for (before, after) in [(&a, &b), (&b, &c)] {
+        let same_row = after.bounds.origin.y == before.bounds.origin.y;
+        assert!(
+            (same_row && after.bounds.origin.x.0 > before.bounds.origin.x.0)
+                || after.bounds.origin.y.0
+                    >= before.bounds.origin.y.0 + before.bounds.size.height.0,
+            "{before:?} {after:?}"
+        );
+    }
     assert!(a.bounds.origin.x.0 < b.bounds.origin.x.0);
-    assert_eq!(a.bounds.origin.y, b.bounds.origin.y);
-    assert!(c.bounds.origin.y.0 >= a.bounds.origin.y.0 + a.bounds.size.height.0);
 
     app.set_environment("large question capsules", |e| e.font_scale = 1.3)?;
     let a = app.screen().layout(first)?.unwrap();

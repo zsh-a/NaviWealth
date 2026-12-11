@@ -5,7 +5,7 @@
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
-use super::{Icon, Type, icon, material, radius, theme};
+use super::{Icon, Type, Typo, icon, material, radius, theme};
 
 /// Theme roles shared by every native and extension surface.
 #[module]
@@ -206,4 +206,103 @@ pub fn DesignNotices(props: DesignNoticesProps) -> impl IntoElement {
             move || props.today.get(),
             super::extension_surfaces::foreground_cards,
         ))
+}
+
+/// A date field for extension forms: the trigger shows the localized day and
+/// opens the app's one native date sheet (Today/Yesterday, record limits,
+/// keyboard calendar). `immediate` is for choosing which day to look at;
+/// leave it off for a date that is saved, which keeps explicit confirmation.
+#[derive(Clone, PartialEq, Props)]
+pub struct DesignDateFieldProps {
+    /// The ISO day shown and selected (`"2026-11-24"`); empty for none.
+    pub value: Prop<String>,
+    /// What the field is: its accessible name and the sheet's title.
+    pub label: Prop<String>,
+    /// The first choosable ISO day, if any.
+    pub earliest: Prop<Option<String>>,
+    /// The last choosable ISO day, if any.
+    pub latest: Prop<Option<String>>,
+    /// Future days cannot be chosen.
+    pub no_future: Prop<bool>,
+    /// Pressing a day chooses it at once; the sheet has no confirmation.
+    pub immediate: Prop<bool>,
+}
+
+/// The events of a [`DesignDateField`].
+#[derive(Debug, Clone, PartialEq, Event)]
+pub enum DesignDateFieldEvent {
+    /// The owner chose an ISO day.
+    #[args(value)]
+    Change(String),
+}
+
+#[component]
+pub fn DesignDateField(
+    props: DesignDateFieldProps,
+    cx: Scope<DesignDateFieldEvent>,
+) -> impl IntoElement {
+    use super::date_picker::{Limits, Picker, sheet};
+    use crate::domain::meal::Day;
+    let day = |text: Option<String>| text.and_then(|text| text.parse::<Day>().ok());
+    let open = signal(false);
+    let state = Picker::new(
+        day(Some(props.value.get_untracked())),
+        crate::data::clock::today(),
+    );
+    let choose = move || {
+        state.reset(
+            day(Some(props.value.get_untracked())),
+            crate::data::clock::today(),
+        );
+        open.set(true);
+    };
+    let shown = move || {
+        day(Some(props.value.get()))
+            .map(|day| crate::i18n::s().short_date(day))
+            .unwrap_or_default()
+    };
+    view()
+        .child(
+            nsh_base::button()
+                .accessibility_label(move || Some(props.label.get().into()))
+                .on_press(choose)
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_h(px(48.0))
+                .px_4()
+                .rounded(px(radius::FIELD))
+                .bg(theme::color::sunken())
+                .active(|s| s.opacity(0.72))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(theme::color::ink()))
+                .child(
+                    text(shown)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .number_of_lines(1)
+                        .typo(Type::Body)
+                        .tabular_nums()
+                        .text_color(theme::color::ink()),
+                )
+                .child(icon(Icon::Calendar, 18.0, theme::color::muted())),
+        )
+        .child(dynamic(move || {
+            let limits = Limits {
+                earliest: day(props.earliest.get()),
+                latest: day(props.latest.get()),
+                no_future: props.no_future.get(),
+                quick: true,
+                immediate: props.immediate.get(),
+                ..Default::default()
+            };
+            sheet(
+                open,
+                move || props.label.get().into(),
+                state,
+                limits,
+                None,
+                move |day| cx.emit(DesignDateFieldEvent::Change(day.to_string())),
+            )
+            .into_element()
+        }))
 }

@@ -1,7 +1,7 @@
 //! Form fields: a visible label, the control, and its description or error
 //! right under it. Inputs share one height, inset and focus edge (ink).
 
-use nsh_base::{SelectElement, input, select};
+use nsh_base::{SelectElement, TimeOfDay, input, select, time_field};
 use nsh_core::{
     element::{Input, KeyboardType},
     prelude::*,
@@ -77,6 +77,63 @@ pub fn text_input(value: Signal<String>) -> Input {
     .border(px(1.5))
     .border_color(AdaptiveColor::TRANSPARENT)
     .focus(|s| s.border_color(color::ink()).bg(color::surface()))
+}
+
+/// A 24-hour time of day bound to `value` (`"HH:MM"`, empty while unset):
+/// NSH's `TimeField` edits the hour and minute as segments on the numeric
+/// keypad, so a typed time is always well formed. It shares a text field's
+/// surface, height and focus edge.
+pub fn time_input(
+    value: Signal<String>,
+    label: impl Fn() -> &'static str + 'static,
+) -> impl IntoElement {
+    let parse = |text: &str| {
+        chrono::NaiveTime::parse_from_str(text.trim(), "%H:%M")
+            .ok()
+            .map(TimeOfDay)
+    };
+    time_field()
+        .value(move || value.with(|text| parse(text)))
+        .on_change(move |time: &TimeOfDay| value.set(time.0.format("%H:%M").to_string()))
+        .accessibility_label(move || Some(SharedString::from(label())))
+        .segment_class("rounded px-1 focus:underline")
+        .min_h(px(size::MEDIUM + 2.0))
+        .px_4()
+        .items_center()
+        .bg(color::sunken())
+        .rounded(px(radius::FIELD))
+        .border(px(1.5))
+        .border_color(AdaptiveColor::TRANSPARENT)
+        .focus_within(|s| s.border_color(color::ink()).bg(color::surface()))
+        .typo(Type::Body)
+        .tabular_nums()
+        .text_color(color::ink())
+}
+
+/// Choice lists longer than this show a filter field above their rows.
+pub const FILTER_AFTER: usize = 8;
+
+/// A type-to-filter field for an in-sheet choice list of `count` options:
+/// the query, and the field when the list is long enough to need it. Rows
+/// stay in the same sheet body (pickers never stack a second sheet).
+pub fn list_filter(count: usize) -> (Signal<String>, Option<AnyElement>) {
+    let query = signal(String::new());
+    let field = (count > FILTER_AFTER).then(|| {
+        text_input(query)
+            .label(|| crate::i18n::catalog::copy("Filter", "筛选"))
+            .placeholder(crate::i18n::catalog::copy("Filter", "筛选"))
+            .into_element()
+    });
+    (query, field)
+}
+
+/// Case-insensitive containment of a trimmed query in any of `names`.
+pub fn filter_matches(query: &str, names: &[&str]) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty()
+        || names
+            .iter()
+            .any(|name| name.to_lowercase().contains(&query))
 }
 
 /// A borderless multiline input for the unified conversation composer capsule.
@@ -193,4 +250,88 @@ fn styled(input: Input) -> Input {
         .placeholder_color(|| nsh_core::prelude::color(color::muted()))
         .caret_color(|| nsh_core::prelude::color(color::ink()))
         .selection_color(|| nsh_core::prelude::color(color::ink().opacity(0.2)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[component]
+    fn TimeFixture() -> impl IntoElement {
+        let value = signal("09:30".to_owned());
+        view()
+            .w(px(320.0))
+            .child(time_input(value, || "Time"))
+            .child(text(move || format!("Stored {}", value.get())))
+    }
+
+    #[derive(Clone, PartialEq, Props)]
+    struct ListProps {
+        count: usize,
+    }
+
+    #[component]
+    fn ListFixture(props: ListProps) -> impl IntoElement {
+        let names: Vec<String> = (0..props.count).map(|n| format!("Account {n}")).collect();
+        let (query, filter) = list_filter(names.len());
+        view()
+            .w(px(320.0))
+            .child(filter)
+            .children(names.into_iter().map(move |name| {
+                let key = name.clone();
+                when(
+                    move || query.with(|q| filter_matches(q, &[&key])),
+                    move || text(name.clone()),
+                )
+            }))
+    }
+
+    #[test]
+    fn long_choice_lists_filter_in_place_and_short_ones_do_not() -> Result<(), String> {
+        use nsh_engine::{EngineConfig, Root};
+        use nsh_testing::Headless;
+        let mut app = Headless::start(EngineConfig::new(Root::new::<ListFixture>(|| ListProps {
+            count: 10,
+        })))
+        .unwrap();
+        app.wait_for("text:Account 9")?;
+        app.wait_for("label:Filter")?;
+        app.type_text("label:Filter", "account 1")?;
+        app.wait_for_gone("text:Account 9", std::time::Duration::from_secs(5))?;
+        assert!(app.screen().matches("text:Account 1")?);
+        app.clear("label:Filter")?;
+        app.wait_for("text:Account 9")?;
+        drop(app);
+        let short = Headless::start(EngineConfig::new(Root::new::<ListFixture>(|| ListProps {
+            count: 8,
+        })))
+        .unwrap();
+        assert!(!short.screen().matches("label:Filter")?);
+        Ok(())
+    }
+
+    #[test]
+    fn filter_matches_any_name_ignoring_case_and_blank_queries() {
+        assert!(filter_matches("", &["餐饮"]));
+        assert!(filter_matches("  ", &["餐饮"]));
+        assert!(filter_matches("餐", &["餐饮"]));
+        assert!(filter_matches("usd", &["美股现金", "资产/USD:美股现金"]));
+        assert!(!filter_matches("交通", &["餐饮", "支出:餐饮"]));
+    }
+
+    #[test]
+    fn time_input_edits_segments_and_stores_hh_mm() -> Result<(), String> {
+        use nsh_engine::{EngineConfig, Root};
+        use nsh_testing::Headless;
+        let mut app = Headless::start(EngineConfig::new(Root::of::<TimeFixture>())).unwrap();
+        app.wait_for("text:09")?;
+        app.wait_for("text:30")?;
+        app.press("text:09")?;
+        app.press_key("1")?;
+        app.press_key("8")?;
+        app.press_key("4")?;
+        app.press_key("5")?;
+        app.wait_for("text:Stored 18:45")?;
+        Ok(())
+    }
 }

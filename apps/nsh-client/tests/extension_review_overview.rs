@@ -676,7 +676,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:复盘笔记")?;
     app.wait_for(DEFAULT_WEEK)?;
     app.wait_for("text:共 1 条笔记")?;
-    app.wait_for("id:extension-control-note-day >> text:2026-11-24")?;
+    app.wait_for("id:extension-control-note-day >> text:/(11月24日|Nov 24)/")?;
     ready(&mut app, "id:extension-action-edit-note-0")?;
     app.wait_for("id:review-note-day")?;
     assert_eq!(app.screen().input_text("label:One sentence")?, Some(NOTE));
@@ -704,7 +704,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert_eq!(saved(), long);
     app.press_ready("label:笔记日期")?;
     app.press_ready("label:2026-11-29")?;
-    app.wait_for("id:extension-control-note-day >> text:2026-11-29")?;
+    app.wait_for("id:extension-control-note-day >> text:/(11月29日|Nov 29)/")?;
     ready(&mut app, "id:extension-action-edit-note")?;
     app.wait_for("id:review-note-day")?;
     assert_eq!(app.screen().input_text("label:One sentence")?, Some(""));

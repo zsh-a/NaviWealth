@@ -9,7 +9,12 @@ use crate::{
     data::{capture, finance},
     domain::capture::{Draft, Record, Status},
     i18n::s,
-    ui::{Icon, Type, Typo, color, icon, surface::row_button},
+    ui::{
+        Icon, Type, Typo, color,
+        field::{filter_matches, list_filter},
+        icon,
+        surface::row_button,
+    },
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -71,6 +76,34 @@ pub fn picker(
         .into_iter()
         .filter(|a| capture::accepts_account(record, destination, a))
         .collect();
+    let (query, filter) = list_filter(accounts.len());
+    let account_row = move |account: Account, checked: bool| {
+        crate::pages::finance::account_option(account, checked, move |account| {
+            let mut next = draft.get_untracked();
+            if next.status != Status::Ready || !finance::active_accounts().contains(account) {
+                return;
+            }
+            let Some(record) = next.records.get_mut(index) else {
+                return;
+            };
+            if !capture::accepts_account(record, destination, account) {
+                return;
+            }
+            match record {
+                Record::Money { draft, .. } if destination => {
+                    draft.other_account = Some(account.clone())
+                }
+                Record::Money { draft, .. } => draft.account = Some(account.clone()),
+                Record::Trade { cash, .. } => *cash = Some(account.clone()),
+                Record::Balance {
+                    account: target, ..
+                } => *target = account.clone(),
+                _ => return,
+            }
+            next.mark_owner_field(index, field);
+            save(next);
+        })
+    };
     view()
         .gap_2()
         .child(
@@ -87,33 +120,18 @@ pub fn picker(
                 .typo(Type::Body)
                 .text_color(color::muted())
         }))
+        .child(filter)
         .children(accounts.into_iter().map(move |account| {
             let checked = selected.as_ref() == Some(&account);
-            crate::pages::finance::account_option(account, checked, move |account| {
-                let mut next = draft.get_untracked();
-                if next.status != Status::Ready || !finance::active_accounts().contains(account) {
-                    return;
-                }
-                let Some(record) = next.records.get_mut(index) else {
-                    return;
-                };
-                if !capture::accepts_account(record, destination, account) {
-                    return;
-                }
-                match record {
-                    Record::Money { draft, .. } if destination => {
-                        draft.other_account = Some(account.clone())
-                    }
-                    Record::Money { draft, .. } => draft.account = Some(account.clone()),
-                    Record::Trade { cash, .. } => *cash = Some(account.clone()),
-                    Record::Balance {
-                        account: target, ..
-                    } => *target = account.clone(),
-                    _ => return,
-                }
-                next.mark_owner_field(index, field);
-                save(next);
-            })
+            let key = (
+                crate::ui::currency::account_label(&account),
+                account.to_string(),
+            );
+            let selected_row = account.clone();
+            when(
+                move || query.with(|q| filter_matches(q, &[&key.0, &key.1])),
+                move || account_row(selected_row.clone(), checked),
+            )
         }))
         .child(swap.then(|| {
             crate::ui::Btn::ghost()
@@ -173,43 +191,56 @@ pub fn category_picker(
         .filter(|a| a.kind() == kind)
         .map(|a| a.in_currency(currency))
         .collect();
+    let (query, filter) = list_filter(categories.len());
     view()
         .gap_1()
+        .child(filter)
         .children(categories.into_iter().map(move |category| {
             let name = super::super::finance::category_label(&category);
             let checked = selected.as_ref() == Some(&category);
-            row_button(move || {
-                let mut next = draft.get_untracked();
-                if next.status != Status::Ready {
-                    return;
-                }
-                let Some(Record::Money { draft: money, .. }) = next.records.get_mut(index) else {
-                    return;
-                };
-                money.category = Some(category.clone());
-                next.mark_owner_field(index, "category");
-                next.correction = input.get_untracked();
-                match capture::put(next.clone()) {
-                    Ok(()) => {
-                        error.set(None);
-                        draft.set(next);
-                        choosing.set(None);
-                    }
-                    Err(cause) => {
-                        log::error!("capture: category selection could not be kept: {cause}");
-                        error.set(Some(s().error_transaction_storage.into()));
-                    }
-                }
-            })
-            .px_0()
-            .accessibility_label(Some(name.clone().into()))
-            .child(
-                text(name)
-                    .typo(Type::Headline)
-                    .text_color(color::ink())
-                    .flex_1(),
+            let key = (name.clone(), category.to_string());
+            when(
+                move || query.with(|q| filter_matches(q, &[&key.0, &key.1])),
+                move || {
+                    let category = category.clone();
+                    let name = name.clone();
+                    row_button(move || {
+                        let mut next = draft.get_untracked();
+                        if next.status != Status::Ready {
+                            return;
+                        }
+                        let Some(Record::Money { draft: money, .. }) = next.records.get_mut(index)
+                        else {
+                            return;
+                        };
+                        money.category = Some(category.clone());
+                        next.mark_owner_field(index, "category");
+                        next.correction = input.get_untracked();
+                        match capture::put(next.clone()) {
+                            Ok(()) => {
+                                error.set(None);
+                                draft.set(next);
+                                choosing.set(None);
+                            }
+                            Err(cause) => {
+                                log::error!(
+                                    "capture: category selection could not be kept: {cause}"
+                                );
+                                error.set(Some(s().error_transaction_storage.into()));
+                            }
+                        }
+                    })
+                    .px_0()
+                    .accessibility_label(Some(name.clone().into()))
+                    .child(
+                        text(name)
+                            .typo(Type::Headline)
+                            .text_color(color::ink())
+                            .flex_1(),
+                    )
+                    .child(checked.then(|| icon(Icon::Check, 20.0, color::ink())))
+                },
             )
-            .child(checked.then(|| icon(Icon::Check, 20.0, color::ink())))
         }))
         .into_element()
 }
