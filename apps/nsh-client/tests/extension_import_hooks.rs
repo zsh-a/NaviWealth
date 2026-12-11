@@ -105,7 +105,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     let db = prepared_db(dir.path());
     seed(&db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:订阅")?;
+    app.wait_for("text:Subscriptions")?;
     assert!(
         !db.query_row(
             "SELECT granted FROM ext_grants WHERE ext='subs' AND permission='import-hook'",
@@ -136,7 +136,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     commit(&mut app)?;
     app.press_ready("Done")?;
     app.press_ready("label:Today")?;
-    app.wait_for("text:Apple Music 换了扣款账户？")?;
+    app.wait_for("text:Did Apple Music change its payment account?")?;
     assert_eq!(pending(&db), 1);
     assert_eq!(private(&db), json!({}));
     let entries = repository::transactions(&db).unwrap();
@@ -146,7 +146,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     drop(app);
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Apple Music 换了扣款账户？")?;
+    app.wait_for("text:Did Apple Music change its payment account?")?;
     assert_eq!(hook_runs(&db), runs, "restart must not replay the hook");
     let receipt: String = db
         .query_row("SELECT receipt FROM ext_import_hook_batches", [], |r| {
@@ -156,7 +156,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     // The pane scrolls on demand; a shorter Today page needs no manual scroll.
     app.press_ready(&format!("id:extension-hook-subs-{receipt} >> text:Update"))?;
     assert_eq!(pending(&db), 0, "private update failed: {:?}", private(&db));
-    app.wait_for_gone("text:Apple Music 换了扣款账户？", GONE)?;
+    app.wait_for_gone("text:Did Apple Music change its payment account?", GONE)?;
     assert_eq!(pending(&db), 0);
     let metadata = private(&db);
     let patch = metadata
@@ -172,7 +172,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     assert_eq!(patch["to"], "资产:New wallet");
     assert_eq!(repository::transactions(&db).unwrap(), entries);
     app.press_ready("id:extension-action-subscription-page")?;
-    app.wait_for("text:订阅明细")?;
+    app.wait_for("text:Subscription details")?;
     app.wait_for("text:New wallet")?;
     Ok(())
 }
@@ -196,7 +196,7 @@ fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() ->
     commit(&mut app)?;
     app.press_ready("Done")?;
     app.press_ready("label:Today")?;
-    app.wait_for("text:Apple Music 换了扣款账户？")?;
+    app.wait_for("text:Did Apple Music change its payment account?")?;
     assert_eq!(pending(&db), 1);
     extensions(&mut app)?;
     app.press_ready("text:订阅追踪")?;
@@ -208,7 +208,7 @@ fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() ->
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
-    app.wait_for_gone("text:Apple Music 换了扣款账户？", GONE)?;
+    app.wait_for_gone("text:Did Apple Music change its payment account?", GONE)?;
     assert_eq!(hook_runs(&db), 1);
     assert_eq!(private(&db), json!({}));
     assert_eq!(repository::transactions(&db).unwrap().len(), 3);

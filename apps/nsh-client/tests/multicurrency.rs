@@ -155,10 +155,10 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     seed(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press_ready("label:Assets")?;
-    app.wait_for("text:可折算资产合计")?;
-    app.wait_for("text:可折算负债合计")?;
+    app.wait_for("text:Convertible assets")?;
+    app.wait_for("text:Convertible liabilities")?;
     action(&mut app, "missing-rate-usd")?;
-    app.wait_for("1 USD 兑人民币")?;
+    app.wait_for("1 USD in CNY")?;
     app.wait_for("text:Dollar bank")?;
     assert!(!app.shows("Save rate") && !app.shows("Refresh prices and rates"));
     drop(app);
@@ -176,14 +176,14 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     let (mut again, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     again.press_ready("label:Assets")?;
     again.wait_for("label:CNY 7,000.00")?;
-    again.wait_for("text:净资产")?;
-    assert!(!again.shows("text:可折算资产合计"));
+    again.wait_for("text:Net worth")?;
+    assert!(!again.shows("text:Convertible assets"));
     assert!(!again.shows("id:extension-action-missing-rate-usd"));
     action(&mut again, "tool-prices-and-rates")?;
-    again.wait_for("text:ECB 参考汇率")?;
-    again.press_ready("label:维护内容: 估值变动")?;
+    again.wait_for("text:ECB reference rate")?;
+    again.press_ready("label:Maintenance: Valuation changes")?;
     again.wait_for("text:CNY 7 / USD")?;
-    again.wait_for(&format!("text:/^{} · ECB 参考汇率 · .+/", today()))?;
+    again.wait_for(&format!("text:/^{} · ECB reference rate · .+/", today()))?;
     Ok(())
 }
 
@@ -248,7 +248,7 @@ fn missing_rate_routes_to_its_pair_and_names_only_excluded_balances_and_open_pos
     app.press_ready("label:Assets")?;
     app.wait_for("id:extension-action-missing-rate-usd")?;
     action(&mut app, "missing-rate-hkd")?;
-    app.wait_for("1 HKD 兑人民币")?;
+    app.wait_for("1 HKD in CNY")?;
     for name in long_names
         .into_iter()
         .chain(["Hong Kong card", "Hong Kong fund"])
@@ -257,13 +257,13 @@ fn missing_rate_routes_to_its_pair_and_names_only_excluded_balances_and_open_pos
     }
     assert!(!app.shows("text:Unused HKD wallet"));
     assert!(!app.shows("text:Dollar bank"));
-    app.press_ready("label:维护内容: 估值变动")?;
-    app.wait_for("label:维护内容: 汇率")?;
-    app.press_ready("label:维护内容: 汇率")?;
-    app.wait_for("1 HKD 兑人民币")?;
+    app.press_ready("label:Maintenance: Valuation changes")?;
+    app.wait_for("label:Maintenance: Rates")?;
+    app.press_ready("label:Maintenance: Rates")?;
+    app.wait_for("1 HKD in CNY")?;
     app.press_ready("label:Back")?;
     action(&mut app, "missing-rate-usd")?;
-    app.wait_for("1 USD 兑人民币")?;
+    app.wait_for("1 USD in CNY")?;
     app.wait_for("text:Dollar bank")?;
     assert!(!app.shows("text:Hong Kong card"));
     Ok(())
@@ -307,8 +307,8 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press_ready("label:Assets")?;
-    app.wait_for(&format!("label:较 {first_complete}：CNY +7,000.00"))?;
-    let comparison = format!("text:较 {first_complete}：CNY +7,000.00");
+    app.wait_for(&format!("label:vs {first_complete}: CNY +7,000.00"))?;
+    let comparison = format!("text:vs {first_complete}: CNY +7,000.00");
     tab::press(
         &mut app,
         "pane-assets",
@@ -316,18 +316,18 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     )?;
     app.wait_for(&comparison)?;
     action(&mut app, "history-breakdown")?;
-    app.wait_for("text:期初录入")?;
+    app.wait_for("text:Opening entries")?;
     app.wait_for("text:+¥7,000.00")?;
     action(&mut app, "breakdown-back")?;
     assert!(!app.shows("text:/^缺少 USD 汇率/"));
-    app.wait_for("label:期间: 近 30 天")?;
-    app.press_ready("label:期间: 近 30 天")?;
-    app.wait_for("id:extension-action-history-gap-0 >> text:缺少 USD 汇率")?;
+    app.wait_for("label:Period: Last 30 days")?;
+    app.press_ready("label:Period: Last 30 days")?;
+    app.wait_for("id:extension-action-history-gap-0 >> text:Missing USD rate")?;
     app.wait_for(&format!(
         "id:extension-action-history-gap-0 >> text:{start} — {}",
         first_complete.yesterday().unwrap()
     ))?;
-    app.press_ready("label:期间: 本次对比")?;
+    app.press_ready("label:Period: This comparison")?;
     app.wait_for(&comparison)?;
     Ok(())
 }

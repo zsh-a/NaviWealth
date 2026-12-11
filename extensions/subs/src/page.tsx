@@ -19,7 +19,8 @@ import {
   Tabs,
   textStyle,
 } from "naviwealth-sdk/ui";
-import { fontScale, locale, signal, Text, View } from "nsh";
+import { fontScale, signal, Text, View } from "nsh";
+import { tr } from "./i18n";
 import {
   accountName,
   activeSubscriptions,
@@ -34,9 +35,9 @@ export { assistantTool } from "./assistant-tool";
 export { importCommitted as onImportCommitted } from "./import-hook";
 
 const leadOptions = [
-  { value: "d1", label: "1 天", days: 1 },
-  { value: "d3", label: "3 天", days: 3 },
-  { value: "d7", label: "7 天", days: 7 },
+  { value: "d1", label: tr("1 天"), days: 1 },
+  { value: "d3", label: tr("3 天"), days: 3 },
+  { value: "d7", label: tr("7 天"), days: 7 },
 ] as const;
 type LeadChoice = (typeof leadOptions)[number]["value"];
 
@@ -67,7 +68,7 @@ export function readFacts(data: NativeData): NaviExtension.Fact[] {
   const total = monthlyTotal(items);
   return !items.length || total === null
     ? []
-    : [{ id: "monthly", label: "订阅每月合计", value: total, unit: "cny_minor" }];
+    : [{ id: "monthly", label: tr("订阅每月合计"), value: total, unit: "cny_minor" }];
 }
 
 /** Dismissals remain in the host; this projection only computes current candidates. */
@@ -81,7 +82,9 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     .map((item) => ({
       key: `renewal-${item.next}-${hash([item.name, item.minor, item.account, item.next])}`,
       title:
-        item.days === 0 ? `${item.name} 预计今日续费` : `${item.name} 预计 ${item.days} 天后续费`,
+        item.days === 0
+          ? tr("%{name} 预计今日续费", { name: item.name })
+          : tr("%{name} 预计 %{days} 天后续费", { name: item.name, days: item.days }),
       subtitle: `${yuan(item.minor)} · ${item.next}`,
     }));
 }
@@ -106,8 +109,8 @@ function ChargeRow(props: { item: Subscription; showAccount?: boolean; share?: n
             {props.showAccount
               ? accountName(props.item.account)
               : props.item.historical
-                ? "此前扣款"
-                : `预计下次 ${props.item.next}`}
+                ? tr("此前扣款")
+                : tr("预计下次 %{next}", { next: props.item.next })}
           </DesignText>
         </View>
         <View
@@ -122,7 +125,9 @@ function ChargeRow(props: { item: Subscription; showAccount?: boolean; share?: n
             {yuan(props.item.minor)}
           </Text>
           {props.showAccount && (
-            <DesignText variant="caption" tone="muted">{`预计 ${props.item.next}`}</DesignText>
+            <DesignText variant="caption" tone="muted">
+              {tr("预计 %{next}", { next: props.item.next })}
+            </DesignText>
           )}
         </View>
       </View>
@@ -192,10 +197,10 @@ function LeadControl(props: NativePageProps & { data: NativeData; hideTitle?: bo
 
   return (
     <View testID="extension-control-leadDays" style={{ gap: 6 }}>
-      {!props.hideTitle && <DesignText variant="headline">提前提醒</DesignText>}
-      {choice() === null && <Note error>保存的提前提醒设置无效，请重新选择。</Note>}
+      {!props.hideTitle && <DesignText variant="headline">{tr("提前提醒")}</DesignText>}
+      {choice() === null && <Note error>{tr("保存的提前提醒设置无效，请重新选择。")}</Note>}
       <Tabs
-        label="提前提醒"
+        label={tr("提前提醒")}
         options={leadOptions.map((option) => ({
           ...option,
           disabled: pending() || props.active === false,
@@ -203,7 +208,7 @@ function LeadControl(props: NativePageProps & { data: NativeData; hideTitle?: bo
         selected={choice() ?? "d3"}
         onChange={choose}
       />
-      <Note>在打开应用时显示即将续费的提醒。</Note>
+      <Note>{tr("在打开应用时显示即将续费的提醒。")}</Note>
       {error() && <Note error>{error()}</Note>}
     </View>
   );
@@ -223,12 +228,7 @@ function OpenSubscriptions(props: {
         label={props.label}
         subtitle={props.subtitle}
         value={props.value}
-        accessibilityLabel={[
-          props.label,
-          props.subtitle,
-          props.value,
-          locale().startsWith("zh") ? "查看订阅明细" : "Open extension page",
-        ]
+        accessibilityLabel={[props.label, props.subtitle, props.value, tr("查看订阅明细")]
           .filter(Boolean)
           .join(" · ")}
         run={() => {
@@ -252,8 +252,8 @@ function TodayCard(props: { extension: string; data: NativeData }) {
   return (
     <OpenSubscriptions
       extension={props.extension}
-      label="订阅"
-      subtitle={`${items.length} 个订阅 · 每月`}
+      label={tr("订阅")}
+      subtitle={tr("%{length} 个订阅 · 每月", { length: items.length })}
       value={yuan(total)}
     />
   );
@@ -271,29 +271,29 @@ function AccountCard(props: { extension: string; data: NativeData }) {
     return null;
   }
   return (
-    <Section title="订阅扣款">
+    <Section title={tr("订阅扣款")}>
       {active.length > 0 && (
         <>
-          <Note>{`预计每月合计 ${yuan(total)}`}</Note>
+          <Note>{tr("预计每月合计 %{v}", { v: yuan(total) })}</Note>
           <ChargeList items={active} />
         </>
       )}
       {history.length > 0 && (
         <>
           {active.length > 0 && <Hairline />}
-          <Note>历史扣款 · 已确认过账户变更</Note>
+          <Note>{tr("历史扣款 · 已确认过账户变更")}</Note>
           <ChargeList items={history} />
         </>
       )}
       <Hairline />
-      <OpenSubscriptions extension={props.extension} label="全部订阅" />
+      <OpenSubscriptions extension={props.extension} label={tr("全部订阅")} />
     </Section>
   );
 }
 
 function SettingsCard(props: NativePageProps & { data: NativeData }) {
   return (
-    <Section title="订阅设置">
+    <Section title={tr("订阅设置")}>
       <LeadControl {...props} hideTitle />
     </Section>
   );
@@ -303,23 +303,23 @@ function SubscriptionDetails(props: { data: NativeData }) {
   const items = activeSubscriptions(props.data);
   const total = monthlyTotal(items);
   if (!props.data.permissions.includes("read-finance")) {
-    return <Note>请在扩展设置中允许读取近期人民币交易。</Note>;
+    return <Note>{tr("请在扩展设置中允许读取近期人民币交易。")}</Note>;
   }
   if (!items.length) {
-    return <Note>暂无可识别的月度订阅。按近期实际扣款自动识别。</Note>;
+    return <Note>{tr("暂无可识别的月度订阅。按近期实际扣款自动识别。")}</Note>;
   }
   return (
     <>
       <Metric
-        label="预计每月"
+        label={tr("预计每月")}
         value={total === null ? "—" : yuan(total)}
-        caption={`${items.length} 个订阅 · 按实际扣款识别`}
+        caption={tr("%{length} 个订阅 · 按实际扣款识别", { length: items.length })}
         scale="lead"
       />
       <Hairline />
       <View style={{ gap: 8 }}>
-        <DesignText variant="headline">订阅明细</DesignText>
-        <Note>按金额排序 · 色条表示月度金额占比</Note>
+        <DesignText variant="headline">{tr("订阅明细")}</DesignText>
+        <Note>{tr("按金额排序 · 色条表示月度金额占比")}</Note>
         <ChargeList items={items} total={total ?? undefined} showAccount />
       </View>
     </>
@@ -334,7 +334,7 @@ export function Page(props: NativePageProps) {
       {() => {
         const data = resource.data();
         if (!data) {
-          return !resource.error() && <Note>正在读取…</Note>;
+          return !resource.error() && <Note>{tr("正在读取…")}</Note>;
         }
         return (
           <>
@@ -355,7 +355,7 @@ export function Contribution(props: NativePageProps) {
     if (!data) {
       return (
         props.scope.type === "settings" && (
-          <Note error={!!resource.error()}>{resource.error() ?? "正在读取…"}</Note>
+          <Note error={!!resource.error()}>{resource.error() ?? tr("正在读取…")}</Note>
         )
       );
     }

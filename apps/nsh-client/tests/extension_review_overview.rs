@@ -13,10 +13,10 @@ use navi_finance::{
 };
 use nsh_core::platform::{Locale, LocaleSettings};
 
-const DEFAULT_WEEK: &str = "text:11月23日 – 11月29日";
-const MONTH: &str = "text:2026年11月";
-const DEFAULT_WEEK_TAB: &str = "text:11月23日 – 11月29日";
-const MONTH_TAB: &str = "text:2026年11月";
+const DEFAULT_WEEK: &str = "text:Nov 23 – 29";
+const MONTH: &str = "text:Nov 2026";
+const DEFAULT_WEEK_TAB: &str = "text:Nov 23 – 29";
+const MONTH_TAB: &str = "text:Nov 2026";
 const GRANT: &str = "text:/^Read selected period summaries/";
 const NOTE: &str = "Walked after dinner.";
 
@@ -295,7 +295,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     // Review's measured-day link goes to the same bundled provider,
     // but with the unfiltered exact day rather than the spending view.
     app.press_ready("label:Review")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "This week")?;
     ready(&mut app, "id:extension-action-open-body")?;
     ready(&mut app, &format!("id:extension-action-day-{selected_day}"))?;
     ready(&mut app, "id:extension-action-open-intake-day")?;
@@ -322,7 +322,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     assert!(!app.screen().matches("text:Today coffee")?);
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
-    app.wait_for("text:/^允许读取记录后/")?;
+    app.wait_for("text:/^Allow reading records/")?;
     assert!(!storage.entries().contains_key("extension.providers.v3"));
     Ok(())
 }
@@ -357,7 +357,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
-    app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
+    app.wait_for("text:Allow reading the review summary in extension permissions to see this period's records.")?;
     assert!(!app.shows("id:review-metric-spending"));
     app.press_ready("label:Back")?;
     app.wait_for(
@@ -389,7 +389,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert_eq!(metrics[2].bounds.origin.y, metrics[3].bounds.origin.y);
     assert!(metrics[0].bounds.origin.y.0 < metrics[2].bounds.origin.y.0);
     ready(&mut app, "id:extension-action-open-finance")?;
-    app.wait_for("text:前期 CNY 80.00 · 本期 1 笔 / 前期 1 笔")?;
+    app.wait_for("text:Previous CNY 80.00 · records: 1 / 1")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
@@ -434,70 +434,70 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         );
     }
     let before = visible_node(&app, "native-review-overview", "review-metric-spending")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "This week")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("text:11月30日 – 12月5日")?;
+    app.wait_for("text:Nov 30 – Dec 5")?;
     let after = visible_node(&app, "native-review-overview", "review-metric-spending")?;
     assert_eq!(
         before.id, after.id,
         "period change remounted the overview metrics"
     );
     ready(&mut app, "id:extension-action-open-finance")?;
-    app.wait_for("text:对比期间：2026-11-23 — 2026-11-28")?;
+    app.wait_for("text:Compared with: 2026-11-23 — 2026-11-28")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("text:11月30日 – 12月5日")?;
+    app.wait_for("text:Nov 30 – Dec 5")?;
     assert!(!app.shows(&format!("text:{NOTE}")));
     app.set_environment("normal text", |environment| environment.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
     // A week several weeks back belongs to November, not the month at the
     // same numerical offset. The detail route starts from that exact week.
-    common::review::choose(&mut app, "上周")?;
+    common::review::choose(&mut app, "Last week")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     for _ in 0..3 {
         ready(&mut app, "id:extension-action-older")?;
     }
     common::review::selected(&mut app, "week-4")?;
-    app.wait_for("text:11月2日 – 11月8日")?;
+    app.wait_for("text:Nov 2 – 8")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
-    app.wait_for("text:11月2日 – 11月8日")?;
+    app.wait_for("text:Nov 2 – 8")?;
     ready(&mut app, "id:extension-action-show-month-flow")?;
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-sankey")?;
-    app.wait_for("text:收入 CNY 0.00 · 动用结余 CNY 200.55")?;
+    app.wait_for("text:Income CNY 0.00 · from savings CNY 200.55")?;
     ready(&mut app, "id:allocation-node-source-0")?;
     app.wait_for("id:extension-action-flow-reset >> text:CNY 200.55")?;
     ready(&mut app, "id:extension-action-flow-reset")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-4")?;
-    app.wait_for("text:11月2日 – 11月8日")?;
+    app.wait_for("text:Nov 2 – 8")?;
 
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
     app.wait_for("id:review-metric-spending >> text:¥200.55")?;
     ready(&mut app, "id:extension-action-older")?;
     common::review::selected(&mut app, "month-2")?;
-    app.wait_for("text:2026年10月")?;
+    app.wait_for("text:Oct 2026")?;
     ready(&mut app, "id:extension-action-newer")?;
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
     // Currency belongs to Finance; the overview totals stay in CNY.
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
-    app.press_ready("label:金额币种: USD")?;
+    app.press_ready("label:Currency: USD")?;
     app.wait_for("text:USD 43.21")?;
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-sankey")?;
-    app.wait_for("label:留存 · USD 56.79")?;
+    app.wait_for("label:Kept · USD 56.79")?;
     assert!(!app.shows("id:extension-action-open-native"));
     assert!(!app.shows("id:extension-action-open-trend"));
     ready(&mut app, "id:extension-action-open-spending-categories")?;
     app.wait_for("text:财务分解")?;
-    app.wait_for("text:支出分类")?;
-    app.wait_for("text:共 1 项")?;
+    app.wait_for("text:Spending categories")?;
+    app.wait_for("text:Items: 1")?;
     ready(&mut app, "id:extension-action-category-spend-0")?;
     app.wait_for("text:Dining")?;
     app.wait_for("id:native-review-finance-breakdown")?;
@@ -518,15 +518,15 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:财务详情")?;
     app.wait_for(MONTH)?;
     app.wait_for("text:USD 44.21")?;
-    app.wait_for("label:留存 · USD 55.79")?;
+    app.wait_for("label:Kept · USD 55.79")?;
     ready(&mut app, "id:extension-action-open-spending")?;
     app.wait_for("id:native-review-finance-breakdown")?;
-    app.wait_for("text:已记录支出")?;
+    app.wait_for("text:Recorded spending")?;
     app.wait_for("text:USD 44.21")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
     ready(&mut app, "id:extension-action-open-income-records")?;
-    app.wait_for("text:各原币种普通收入记录（不含投资）；不是折算为 CNY 的净资产贡献。")?;
+    app.wait_for("text:Ordinary income in each original currency (investments excluded); not a CNY net worth contribution.")?;
     app.wait_for("text:USD +100.00")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
@@ -542,7 +542,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-body")?;
     app.wait_for("text:身体详情")?;
     app.wait_for(MONTH)?;
-    app.wait_for("text:400 kcal/日")?;
+    app.wait_for("text:400 kcal/day")?;
     app.wait_for("id:extension-heatmap")?;
     assert!(!app.shows("id:extension-action-day-2026-11-18"));
     ready(&mut app, "id:extension-action-day-2026-11-24")?;
@@ -555,20 +555,23 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for(MONTH)?;
     app.wait_for("id:extension-heatmap")?;
     assert!(!app.shows("id:extension-action-open-native"));
-    app.wait_for("text:7 小时 0 分")?;
+    app.wait_for("text:7h 0m")?;
     assert!(!app.shows("id:extension-action-open-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     ready(&mut app, "id:extension-action-open-body-trends")?;
-    app.wait_for("text:体重与体脂趋势")?;
+    app.wait_for("text:Weight and body fat trends")?;
     app.wait_for("text:2026-11-01 — 2026-11-30")?;
-    app.wait_for("text:七日滚动体重趋势")?;
+    app.wait_for("text:7-day rolling weight trend")?;
     app.wait_for("id:trend-value")?;
     app.wait_for("text:−2.0 kg")?;
     app.wait_for("text:+2.0 kg")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large trend text", |e| e.font_scale = 1.3)?;
     app.wait_for("text:2026-11-01 — 2026-11-30")?;
-    for selector in ["text:2026-11-01 — 2026-11-30", "label:趋势窗口: 近 30 天"] {
+    for selector in [
+        "text:2026-11-01 — 2026-11-30",
+        "label:Trend window: Last 30 days",
+    ] {
         let layout = app.screen().layout(selector)?.unwrap();
         assert!(!layout.hidden && !layout.clipped, "{selector}: {layout:?}");
         assert!(
@@ -577,7 +580,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         );
     }
     let before = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
-    ready(&mut app, "label:趋势窗口: 近 90 天")?;
+    ready(&mut app, "label:Trend window: Last 90 days")?;
     app.wait_for("text:2026-09-02 — 2026-11-30")?;
     let after = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     assert_eq!(
@@ -587,21 +590,21 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert_eq!(before.bounds.size, after.bounds.size);
     app.set_environment("normal trend text", |e| e.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
-    app.wait_for("text:七日滚动体重趋势")?;
+    app.wait_for("text:7-day rolling weight trend")?;
     let before = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
-    ready(&mut app, "label:曲线: 原始体重")?;
-    app.wait_for("text:实测体重")?;
+    ready(&mut app, "label:Curve: Raw weight")?;
+    app.wait_for("text:Weigh-ins")?;
     let after = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     assert_eq!(before.id, after.id, "weight curve mode remounted the chart");
-    ready(&mut app, "label:曲线: 体脂估计")?;
+    ready(&mut app, "label:Curve: Body fat estimate")?;
     app.wait_for("text:Segal BIA")?;
-    app.wait_for("text:同算法体脂趋势")?;
+    app.wait_for("text:Body fat trend by algorithm")?;
     app.wait_for("text:24.0 %")?;
     let before = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     ready(&mut app, "id:extension-action-fat-next")?;
     app.wait_for("text:Wu 2015")?;
     app.wait_for("text:26.0 %")?;
-    app.wait_for("text:该算法只有一次可用估计；不绘制变化曲线。")?;
+    app.wait_for("text:This algorithm has only one estimate, so no curve is drawn.")?;
     let after = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     assert_eq!(
         before.id, after.id,
@@ -613,7 +616,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("Edit weight")?;
     app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:体重与体脂趋势")?;
+    app.wait_for("text:Weight and body fat trends")?;
     app.wait_for("text:2026-09-02 — 2026-11-30")?;
     // The oldest observed day of the 90-day window is directly available,
     // even though the preceding implementation required several pages.
@@ -631,9 +634,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Back")?;
     app.wait_for("text:身体详情")?;
     app.wait_for(MONTH)?;
-    common::review::choose(&mut app, "上周")?;
+    common::review::choose(&mut app, "Last week")?;
     app.wait_for(DEFAULT_WEEK)?;
-    app.wait_for("text:500 kcal/日")?;
+    app.wait_for("text:500 kcal/day")?;
     app.wait_for("id:review-intake-week")?;
     ready(&mut app, "id:extension-action-open-calorie-goal")?;
     app.wait_for("task-sheet >> text:Daily calorie goal")?;
@@ -651,26 +654,28 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
 
-    common::review::choose(&mut app, "上周")?;
+    common::review::choose(&mut app, "Last week")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:事件详情")?;
     app.wait_for(DEFAULT_WEEK)?;
-    ready(&mut app, "label:/^(已选 · )?咖啡 · 通用事件$/")?;
+    ready(&mut app, "label:/^(Selected · )?咖啡 · 通用事件$/")?;
     app.wait_for("text:/^通用事件 ·/")?;
     app.wait_for("text:2026-11-24")?;
     app.wait_for("id:extension-sparkline")?;
     assert!(!app.shows("id:extension-action-open-native"));
     ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
     app.wait_for("text:事件记录")?;
-    app.wait_for("text:共 1 条记录")?;
+    app.wait_for("text:Records: 1")?;
     app.wait_for("text:2 杯")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     ready(&mut app, "id:extension-action-open-event-association")?;
     app.wait_for("text:事件与睡眠")?;
-    app.wait_for("text:两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。")?;
+    app.wait_for(
+        "text:Each group needs at least 2 days with sleep records; not enough to compare yet.",
+    )?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     app.press_ready("label:Back")?;
@@ -679,7 +684,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-notes")?;
     app.wait_for("text:复盘笔记")?;
     app.wait_for(DEFAULT_WEEK)?;
-    app.wait_for("text:共 1 条笔记")?;
+    app.wait_for("text:Notes: 1")?;
     app.wait_for("id:extension-control-note-day >> text:/(11月24日|Nov 24)/")?;
     ready(&mut app, "id:extension-action-edit-note-0")?;
     app.wait_for("id:review-note-day")?;
@@ -706,7 +711,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         .unwrap()
     };
     assert_eq!(saved(), long);
-    app.press_ready("label:笔记日期")?;
+    app.press_ready("label:Note date")?;
     app.press_ready("label:2026-11-29")?;
     app.wait_for("id:extension-control-note-day >> text:/(11月29日|Nov 29)/")?;
     ready(&mut app, "id:extension-action-edit-note")?;
@@ -714,7 +719,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert_eq!(app.screen().input_text("label:One sentence")?, Some(""));
     app.type_ready("label:One sentence", "New note on the selected day.")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:共 2 条笔记")?;
+    app.wait_for("text:Notes: 2")?;
     app.wait_for("text:New note on the selected day.")?;
     assert_eq!(
         db.query_row::<String, _, _>(
@@ -729,7 +734,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:review-note-day")?;
     app.clear_ready("label:One sentence")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:共 1 条笔记")?;
+    app.wait_for("text:Notes: 1")?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM review_notes WHERE day='2026-11-29'",
@@ -740,9 +745,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         0
     );
     assert_eq!(saved(), long);
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     app.wait_for(MONTH)?;
-    app.wait_for("text:共 7 条笔记")?;
+    app.wait_for("text:Notes: 7")?;
     scroll_to_loaded(&mut app, "id:notes-list", "text:Earlier note 1")?;
     assert!(!app.screen().matches("id:extension-action-notes-next")?);
     ready(&mut app, "id:extension-action-edit-note-6")?;
@@ -752,7 +757,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         Some("Earlier note 1")
     );
     app.press_ready("label:Back")?;
-    app.wait_for("text:共 7 条笔记")?;
+    app.wait_for("text:Notes: 7")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
@@ -953,19 +958,19 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
-    app.wait_for("text:净资产变化（CNY）")?;
+    app.wait_for("text:Net worth change (CNY)")?;
     app.wait_for("text:CNY +5,370.00")?;
-    app.wait_for("text:经济变化 CNY +5,190.00")?;
-    app.wait_for("text:账务调整 CNY +180.00")?;
+    app.wait_for("text:Economic change CNY +5,190.00")?;
+    app.wait_for("text:Bookkeeping adjustments CNY +180.00")?;
     assert!(!app.shows("id:extension-action-open-native"));
     ready(&mut app, "id:extension-action-open-spending-categories")?;
-    app.wait_for("text:共 11 项")?;
+    app.wait_for("text:Items: 11")?;
     app.wait_for("text:Category 1")?;
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large breakdown text", |e| e.font_scale = 1.3)?;
-    app.wait_for("text:共 11 项")?;
-    for selector in ["text:共 11 项", "text:Category 1", "text:CNY 9.00"] {
+    app.wait_for("text:Items: 11")?;
+    for selector in ["text:Items: 11", "text:Category 1", "text:CNY 9.00"] {
         let mut layout = app.screen().layout(selector)?.unwrap();
         if layout.clipped {
             app.scroll(selector, Points(layout.bounds.origin.y.0 - 180.0))?;
@@ -985,33 +990,33 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     scroll_to_loaded(&mut app, "id:finance-list", "text:Zero net")?;
     app.wait_for("text:CNY 0.00")?;
     app.wait_for("text:Prior only")?;
-    assert!(!app.screen().matches("label:查看分类 · Prior only")?);
-    ready(&mut app, "label:查看分类 · Zero net")?;
+    assert!(!app.screen().matches("label:Category · Prior only")?);
+    ready(&mut app, "label:Category · Zero net")?;
     app.wait_for("text:Zero net")?;
-    app.wait_for("label:查看记录 · Zero spend")?;
-    app.wait_for("label:查看记录 · Zero refund")?;
+    app.wait_for("label:Record · Zero spend")?;
+    app.wait_for("label:Record · Zero refund")?;
     app.wait_for("text:CNY −10.00")?;
     app.wait_for("text:CNY +10.00")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:共 11 项")?;
+    app.wait_for("text:Items: 11")?;
     scroll_to_loaded(&mut app, "id:finance-list", "text:Prior only")?;
     scroll_to_loaded(&mut app, "id:finance-list", "text:Category 1")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
 
     ready(&mut app, "id:extension-action-open-investment")?;
-    app.wait_for("text:投资收益明细")?;
+    app.wait_for("text:Investment return details")?;
     app.wait_for("text:Fixture ETF")?;
     app.wait_for("text:CNY +200.00")?;
     ready(&mut app, "id:extension-action-open-holding-0")?;
-    app.wait_for_gone("text:投资收益明细", GONE)?;
+    app.wait_for_gone("text:Investment return details", GONE)?;
     app.wait_for("text:Fixture ETF")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:投资收益明细")?;
+    app.wait_for("text:Investment return details")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
     ready(&mut app, "id:extension-action-open-openings")?;
-    app.wait_for("text:期初录入明细")?;
+    app.wait_for("text:Opening entry details")?;
     app.wait_for("text:Period opening")?;
     app.wait_for("text:CNY +200.00")?;
     ready(&mut app, "id:extension-action-open-transaction-0")?;
@@ -1021,7 +1026,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
     ready(&mut app, "id:extension-action-open-adjustments")?;
-    app.wait_for("text:余额调整明细")?;
+    app.wait_for("text:Balance adjustment details")?;
     app.wait_for("text:Period correction")?;
     app.wait_for("text:CNY −20.00")?;
     ready(&mut app, "id:extension-action-open-transaction-0")?;
@@ -1032,16 +1037,16 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.wait_for("text:财务详情")?;
 
     ready(&mut app, "id:extension-action-open-spending-records")?;
-    app.wait_for("text:各原币种普通支出记录（不含投资）；不是折算为 CNY 的净资产贡献。")?;
+    app.wait_for("text:Ordinary spending in each original currency (investments excluded); not a CNY net worth contribution.")?;
     app.wait_for("text:USD purchase")?;
     app.wait_for("text:USD +5.00")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:财务详情")?;
     ready(&mut app, "id:extension-action-net-income-records")?;
-    app.wait_for("text:各原币种普通收入记录（不含投资）；不是折算为 CNY 的净资产贡献。")?;
+    app.wait_for("text:Ordinary income in each original currency (investments excluded); not a CNY net worth contribution.")?;
     app.wait_for("text:USD +10.00")?;
     app.wait_for("text:CNY +5,000.00")?;
-    ready(&mut app, "label:查看记录 · CNY Salary")?;
+    ready(&mut app, "label:Record · CNY Salary")?;
     app.wait_for("task-sheet")?;
     app.press_ready("text:Edit")?;
     app.clear_ready("label:Amount")?;
@@ -1061,26 +1066,26 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
 
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
     ready(&mut app, "id:extension-action-newer")?;
     common::review::selected(&mut app, "month-0")?;
-    app.wait_for("text:2026年12月")?;
+    app.wait_for("text:Dec 2026")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
-    app.wait_for("text:已超预算 CNY 50.00")?;
+    app.wait_for("text:Over budget CNY 50.00")?;
     app.wait_for("text:200%")?;
-    app.wait_for("text:第 5/31 天 · 日历节奏参考 CNY 8.06")?;
+    app.wait_for("text:Day 5/31 · calendar pace CNY 8.06")?;
     ready(&mut app, "id:extension-action-open-budget")?;
     app.wait_for("text:Monthly budget")?;
     app.clear_ready("label:Monthly budget")?;
     app.type_ready("label:Monthly budget", "120")?;
     app.press_ready("Save")?;
     app.wait_for("text:财务详情")?;
-    app.wait_for("text:预算剩余 CNY 20.00")?;
+    app.wait_for("text:Budget left CNY 20.00")?;
     app.wait_for("text:83%")?;
-    app.wait_for("text:第 5/31 天 · 日历节奏参考 CNY 19.35")?;
+    app.wait_for("text:Day 5/31 · calendar pace CNY 19.35")?;
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     app.press_ready("text:回顾总览")?;
@@ -1088,7 +1093,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.press_ready(GRANT)?;
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_,bool>(0)).unwrap());
     app.press_ready("Open extension page")?;
-    app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
+    app.wait_for("text:Allow reading the review summary in extension permissions to see this period's records.")?;
     Ok(())
 }
 
@@ -1141,34 +1146,34 @@ fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_e
     app.wait_for(DEFAULT_WEEK_TAB)?;
     ready(&mut app, "id:extension-action-open-body")?;
     app.wait_for("text:身体详情")?;
-    app.wait_for("text:7 小时 0 分")?;
-    app.wait_for("text:本期 1 天 · 前期 6 小时 0 分（1 天）")?;
+    app.wait_for("text:7h 0m")?;
+    app.wait_for("text:This period: 1 d · previous 6h 0m (1 d)")?;
     app.wait_for("text:2100 kcal")?;
     assert!(!app.shows("id:extension-action-open-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
-    assert!(!app.shows("text:8000 步"));
+    assert!(!app.shows("text:8000 steps"));
     assert!(
         network.requests().is_empty(),
         "read-only Review must not start Garmin transport"
     );
     ready(&mut app, "id:extension-action-open-body-trends")?;
     app.wait_for("text:2026-10-31 — 2026-11-29")?;
-    app.wait_for("text:最近实测早于所选趋势窗口。")?;
+    app.wait_for("text:The latest weigh-in is older than this trend window.")?;
     app.wait_for("text:70.5 kg")?;
-    app.wait_for("text:所选趋势区间没有可绘制的体重观测。")?;
+    app.wait_for("text:No weigh-ins to plot in this trend window.")?;
     assert!(!app.shows("id:extension-sparkline"));
     ready(&mut app, "id:extension-action-open-latest-weight")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;
     app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:最近实测早于所选趋势窗口。")?;
+    app.wait_for("text:The latest weigh-in is older than this trend window.")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:身体详情")?;
     assert!(network.requests().is_empty());
 
-    app.wait_for("text:7 小时 0 分")?;
-    app.wait_for("text:本期 1 天 · 前期 6 小时 0 分（1 天）")?;
+    app.wait_for("text:7h 0m")?;
+    app.wait_for("text:This period: 1 d · previous 6h 0m (1 d)")?;
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty());
     assert_eq!(
@@ -1220,9 +1225,9 @@ fn install_event_package(
 }
 
 fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), String> {
-    let selector = format!("label:/^(已选 · )?{name} · {owner}$/");
+    let selector = format!("label:/^(Selected · )?{name} · {owner}$/");
     let list = "id:event-kind-list";
-    app.wait_for("text:共 26 个类型")?;
+    app.wait_for("text:Types: 26")?;
     // Find a visible row in the already-loaded prefix, in either direction.
     // The selector is stable even when its native cell is recycled.
     for next in [8, 16, 24, 26] {
@@ -1230,7 +1235,7 @@ fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), Strin
             || scroll_for_visible(app, list, &selector, 320.0)?
         {
             ready(app, &selector)?;
-            return app.wait_for(&format!("label:已选 · {name} · {owner}"));
+            return app.wait_for(&format!("label:Selected · {name} · {owner}"));
         }
         if next == 26
             || !app
@@ -1352,13 +1357,13 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:事件详情")?;
-    app.wait_for("text:共 26 个类型")?;
+    app.wait_for("text:Types: 26")?;
     assert!(!app.shows("text:/^Foreign period /"));
     assert!(!app.screen().matches("id:extension-action-open-native")?);
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large event text", |e| e.font_scale = 1.3)?;
-    let layout = app.screen().layout("text:共 26 个类型")?.unwrap();
+    let layout = app.screen().layout("text:Types: 26")?.unwrap();
     assert!(
         !layout.hidden
             && layout.bounds.origin.x.0 >= 0.0
@@ -1385,7 +1390,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("id:extension-sparkline")?;
     ready(&mut app, "id:extension-action-open-event-records")?;
     app.wait_for("text:事件记录")?;
-    app.wait_for("text:共 11 条记录")?;
+    app.wait_for("text:Records: 11")?;
     app.wait_for("text:Original B · Original B12")?;
     app.wait_for("text:2026-11-27 12:00:00")?;
     scroll_to_loaded(
@@ -1409,7 +1414,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete record".into()));
     app.press_ready("text:Delete record")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:共 10 条记录")?;
+    app.wait_for("text:Records: 10")?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM ext_events WHERE ext='event-provider-b'",
@@ -1420,7 +1425,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
         10
     );
     app.press_ready("Undo")?;
-    app.wait_for("text:共 11 条记录")?;
+    app.wait_for("text:Records: 11")?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM ext_events WHERE ext='event-provider-b'",
@@ -1434,21 +1439,21 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("text:事件详情")?;
     app.wait_for("text:66 ml")?;
     ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
-    app.wait_for("text:共 5 条记录")?;
+    app.wait_for("text:Records: 5")?;
     app.wait_for("text:2026-11-24 08:00:00")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     ready(&mut app, "id:extension-action-open-event-association")?;
     app.wait_for("text:事件与睡眠")?;
-    app.wait_for("text:7 小时 30 分")?;
-    app.wait_for("text:6 小时 30 分")?;
-    app.wait_for("text:以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。")?;
+    app.wait_for("text:7h 30m")?;
+    app.wait_for("text:6h 30m")?;
+    app.wait_for("text:These are the two groups' average sleep. It's an observed association, not evidence that the event changes sleep.")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     app.wait_for(MONTH)?;
     assert!(!app.shows("text:/^Foreign period /"));
-    app.wait_for("text:共 26 个类型")?;
+    app.wait_for("text:Types: 26")?;
     choose_event(&mut app, "B12", "B Events")?;
     app.wait_for("id:extension-heatmap")?;
     assert!(
@@ -1456,19 +1461,21 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
             .matches("id:extension-action-event-day-2026-11-01")?
     );
     ready(&mut app, "id:extension-action-event-day-2026-11-27")?;
-    app.wait_for("text:共 5 条记录")?;
+    app.wait_for("text:Records: 5")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     choose_event(&mut app, "A01", "A Events")?;
     ready(&mut app, "id:extension-action-open-event-association")?;
-    app.wait_for("text:两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。")?;
+    app.wait_for(
+        "text:Each group needs at least 2 days with sleep records; not enough to compare yet.",
+    )?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     app.wait_for(MONTH_TAB)?;
     app.wait_for("text:Foreign period 2026-11-01 — 2026-11-30 · own denied")?;
     assert!(!app.shows("text:Foreign period 2026-11-23 — 2026-11-29 · own denied"));

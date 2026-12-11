@@ -23,6 +23,7 @@ test("shared visual system across tabs and asset details", async () => {
     await app.screenshot(`.nsh/design-system-records-${colorScheme}.png`);
     await app.press("label:资产");
     await app.waitFor("id:asset-net-worth");
+    await app.press("id:extension-action-toggle-trend");
     await app.waitFor("id:extension-trend-readout");
     await app.screenshot(`.nsh/design-system-assets-${colorScheme}.png`);
     await app.press("id:extension-action-open-allocation");

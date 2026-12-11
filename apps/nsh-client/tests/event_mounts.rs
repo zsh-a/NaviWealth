@@ -13,7 +13,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 
 fn event_records(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Records")?;
-    ready(app, "label:记录类型: 事件")
+    ready(app, "label:Record type: Event")
 }
 
 #[test]
@@ -96,12 +96,12 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     );
     // The same record contributes to the current review, not the preceding week.
     app.press_ready("label:Review")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "This week")?;
     review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:咖啡")?;
     app.wait_for("text:1 杯")?;
     app.press_ready("label:Back")?;
-    common::review::choose(&mut app, "上周")?;
+    common::review::choose(&mut app, "Last week")?;
     review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:0 杯")?;
     assert!(!app.shows("text:1 杯"));
@@ -112,7 +112,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
     action(&mut app, "open-calendar")?;
-    app.press_ready("task-body-scroll >> text:/^(Today|今天)$/")?;
+    app.press_ready("task-body-scroll >> text:/^(Today|Today)$/")?;
     app.wait_for("id:extension-action-clear-record-filters")?;
     app.wait_for("text:咖啡")?;
     drop(app);
@@ -122,7 +122,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
         .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     event_records(&mut app)?;
-    app.wait_for("text:共 0 条记录")?;
+    app.wait_for("text:Records: 0")?;
     assert!(!app.shows("text:咖啡"));
     drop(app);
     db.execute("UPDATE ext_state SET enabled=1 WHERE ext='events'", [])
@@ -192,7 +192,7 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     app.wait_for("text:Water")?;
     app.wait_for("text:250 ml")?;
     app.press_ready("label:Review")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "This week")?;
     review::press(&mut app, "id:extension-action-open-events")?;
     app.wait_for("label:Water intake · 通用事件")?;
     app.press_ready("label:Water intake · 通用事件")?;
@@ -299,13 +299,13 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
         app.press_ready("label:Review")?;
         app.wait_for("text:/.*头疼 2 days.*/")?;
         review::press(app, "id:extension-action-open-events")?;
-        ready(app, "label:/^(已选 · )?头疼 · 通用事件$/")?;
-        app.wait_for("label:已选 · 头疼 · 通用事件")?;
+        ready(app, "label:/^(Selected · )?头疼 · 通用事件$/")?;
+        app.wait_for("label:Selected · 头疼 · 通用事件")?;
         action(app, "open-event-association")?;
-        app.wait_for("text:头疼与睡眠")?;
-        app.wait_for("text:6 小时 30 分")?;
-        app.wait_for("text:8 小时 30 分")?;
-        app.wait_for("text:/.*仅为观察关联.*不能说明事件导致睡眠变化.*/")?;
+        app.wait_for("text:头疼 and sleep")?;
+        app.wait_for("text:6h 30m")?;
+        app.wait_for("text:8h 30m")?;
+        app.wait_for("text:/.*observed association, not evidence that the event changes sleep.*/")?;
         Ok(())
     };
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
@@ -318,7 +318,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Review")?;
-    app.wait_for("text:/^请在扩展权限中允许读取回顾汇总/")?;
+    app.wait_for("text:/^Allow reading the review summary/")?;
     assert!(!app.shows("id:extension-action-open-events"));
     drop(app);
     db.execute(

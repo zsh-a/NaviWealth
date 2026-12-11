@@ -63,7 +63,9 @@ fn seed_expense(dir: &Path, more: bool) {
 }
 
 fn open_expense(app: &mut Headless) -> Result<(), String> {
-    tab::press(app, "pane-today", "text:Lunch shop")?;
+    // Today shows only the latest record; Records lists them all.
+    app.press_ready("label:Records")?;
+    tab::press(app, "pane-records", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.wait_for("Save transaction")?;
     assert!(!app.shows("Add account"));
@@ -79,7 +81,8 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), true);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    tab::press(&mut app, "pane-today", "text:Employer")?;
+    app.press_ready("label:Records")?;
+    tab::press(&mut app, "pane-records", "text:Employer")?;
     app.press_ready("text:Edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
@@ -103,17 +106,18 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     assert_eq!(balances[&Account::parse("资产:Cash").unwrap()], 4850);
     assert_eq!(balances[&Account::parse("负债:Card").unwrap()], 2000);
     app.press_ready("label:Records")?;
-    app.wait_for("text:净支出 ¥31.50")?;
+    app.wait_for("text:Net spent ¥31.50")?;
     app.wait_for("text:Tomato pasta")?;
     app.wait_for("text:Employer")?;
-    app.press_ready("label:记录类型: 交易")?;
+    app.press_ready("label:Record type: Transaction")?;
     app.wait_for_gone("text:Tomato pasta", GONE)?;
     app.wait_for("text:Lunch shop")?;
-    app.press_ready("text:饮食")?;
+    app.press_ready("text:Meal")?;
     app.wait_for("text:Tomato pasta")?;
     app.wait_for_gone("text:Lunch shop", GONE)?;
     drop(app);
     let (mut again, _) = start_in(Some(dir.path()), Vec::new(), None);
+    again.press_ready("label:Records")?;
     again.wait_for("text:Lunch shop")?;
     assert_eq!(stored(dir.path()), entries);
     Ok(())
@@ -146,7 +150,8 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    tab::press(&mut app, "pane-today", "text:Lunch shop")?;
+    app.press_ready("label:Records")?;
+    tab::press(&mut app, "pane-records", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     let previous = today().plus_days(-1);
     app.press_ready("Date")?;
@@ -167,7 +172,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     }
     app.wait_for(&format!("id:date-{previous}"))?;
     app.press_ready(&format!("id:date-{previous}"))?;
-    app.wait_for(&format!("text:从 {previous} 向前"))?;
+    app.wait_for(&format!("text:From {previous} back"))?;
     app.press_ready("text:Lunch shop")?;
     app.wait_for("text:Details")?;
     assert!(!app.shows("label:Amount"));
@@ -188,7 +193,8 @@ fn save_stays_above_keyboard_and_scrolled_delete_cancel_keeps_unsaved_changes() 
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    tab::press(&mut app, "pane-today", "text:Lunch shop")?;
+    app.press_ready("label:Records")?;
+    tab::press(&mut app, "pane-records", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.wait_for("label:Amount")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
@@ -236,7 +242,8 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
     let original = stored(dir.path());
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON finance_postings WHEN OLD.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-    tab::press(&mut app, "pane-today", "text:Lunch shop")?;
+    app.press_ready("label:Records")?;
+    tab::press(&mut app, "pane-records", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     press_delete(&mut app)?;
@@ -264,7 +271,8 @@ fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Res
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let mut newer = stored(dir.path())[0].clone();
-    tab::press(&mut app, "pane-today", "text:Lunch shop")?;
+    app.press_ready("label:Records")?;
+    tab::press(&mut app, "pane-records", "text:Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     press_delete(&mut app)?;

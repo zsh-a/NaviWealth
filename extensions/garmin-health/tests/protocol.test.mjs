@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  failureLabel,
   mergeFeed,
   mergeSpans,
   planChunks,
@@ -174,7 +173,7 @@ test("token and JSON feeds negotiate separately and diagnose errors by phase", a
   const rejected = fixtureTransport(() => response(406, "private response"));
   const result = await runIntegration(task, rejected.transport);
   assert.deepEqual(result, { ok: false, message: "http-token-406" });
-  assert.match(failureLabel(result.message), /访问令牌.*HTTP 406/);
+  // The code carries only phase and status; the UI renders it (src/failure.ts).
   assert.equal(rejected.calls.length, 1);
   assert.equal(rejected.patches.length, 0);
 

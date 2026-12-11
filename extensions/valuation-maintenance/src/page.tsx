@@ -22,6 +22,7 @@ import {
   VERSION_PAGE_SIZE,
 } from "./common";
 import { HistoricalRatesPage } from "./historical-rates";
+import { tr } from "./i18n";
 import { RatesPage } from "./rates";
 
 const EXT = "valuation-maintenance";
@@ -320,13 +321,13 @@ export function Page(props: AssetPageProps): JSX.Element {
     );
   }
   if (props.scope.type !== "feature") {
-    return <Caption text="此估值维护页面不可用。" />;
+    return <Caption text={tr("此估值维护页面不可用。")} />;
   }
   return props.scope.route === "historical-rate" ? (
     <Historical scope={props.scope} active={props.active} contributions={props.contributions} />
   ) : props.scope.route === "valuation" ? (
     <Maintenance scope={props.scope} active={props.active} contributions={props.contributions} />
   ) : (
-    <Caption text="此估值维护页面不可用。" />
+    <Caption text={tr("此估值维护页面不可用。")} />
   );
 }

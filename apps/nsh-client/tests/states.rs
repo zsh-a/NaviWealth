@@ -29,23 +29,23 @@ fn offline_notice_follows_the_link_across_all_four_tabs() -> Result<(), String> 
 #[test]
 fn first_use_has_a_record_entry_and_local_setup_shortcuts() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.wait_for("从第一条记录开始")?;
-    app.wait_for("开始记录")?;
+    app.wait_for("Start with your first record")?;
+    app.wait_for("Start recording")?;
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     app.wait_for("id:extension-action-log-weight")?;
-    app.press_ready("开始记录")?;
+    app.press_ready("Start recording")?;
     app.wait_for("What can I help with?")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
-    app.wait_for("所选区间与筛选条件下没有记录。")?;
+    app.wait_for("No records match this range and filters.")?;
     app.wait_for("id:extension-action-new-entry")?;
     app.wait_for("id:extension-action-statement-import")?;
     app.press_ready("label:Assets")?;
     app.wait_for("id:extension-action-tool-create-account")?;
     app.press_ready("label:Review")?;
     app.wait_for("id:review-presented-period")?;
-    app.wait_for("text:从记录一周开始。回顾会比较各期支出、摄入、体重与净资产变化。")?;
+    app.wait_for("text:Start by recording for a week. Review compares spending, intake, weight and net worth across periods.")?;
     assert!(!app.shows("Generate reading"));
     assert!(!app.shows("Where did the money go?"));
     assert!(!app.shows("text:Finance"));

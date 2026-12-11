@@ -15,6 +15,7 @@ import {
 } from "naviwealth-sdk/ui";
 import { computed, fontScale, locale, signal, View } from "nsh";
 import { Connection } from "./connection";
+import { tr } from "./i18n";
 import {
   authorizedRange,
   type Day,
@@ -32,7 +33,7 @@ import {
 import { canRead, useGarminActions, useGarminStatus, useHealth } from "./runtime";
 
 function PermissionNotice() {
-  return <Note>请在扩展权限中允许读取 Garmin 健康记录。</Note>;
+  return <Note>{tr("请在扩展权限中允许读取 Garmin 健康记录。")}</Note>;
 }
 
 /** The NSH JSX spread evaluates its object once; keep measured values
@@ -96,8 +97,8 @@ function TodayContribution(props: NativePageProps) {
         <Hairline />
         <ActionRow
           id="garmin"
-          label="Garmin 健康"
-          subtitle="查看日记录与趋势"
+          label={tr("Garmin 健康")}
+          subtitle={tr("查看日记录与趋势")}
           disabled={!clock.day() || actions.pending()}
           run={() => actions.openDay(clock.day())}
         />
@@ -105,7 +106,7 @@ function TodayContribution(props: NativePageProps) {
           {(observed) => <DailyMetrics row={observed()} specs={GLANCE_METRICS} compact />}
         </If>
         <If when={resource.data() && !row()}>
-          <Note>今日尚无测量。</Note>
+          <Note>{tr("今日尚无测量。")}</Note>
         </If>
         <Connection
           owner={props}
@@ -141,19 +142,23 @@ function ReviewContribution(props: NativePageProps) {
         <Hairline />
         <ActionRow
           id="garmin-review-dashboard"
-          label="Garmin 恢复与活动"
-          subtitle="本期日均 · 查看健康趋势"
+          label={tr("Garmin 恢复与活动")}
+          subtitle={tr("本期日均 · 查看健康趋势")}
           run={actions.openDashboard}
           disabled={actions.pending()}
         />
         <If when={clock.day() && !range()}>
-          <Note>所选期间超出扩展授权的历史范围。</Note>
+          <Note>{tr("所选期间超出扩展授权的历史范围。")}</Note>
         </If>
         <If when={resource.data()}>
           <Note>
-            {resource.data()?.from} — {resource.data()?.to} · {rows().length} 天有观测
+            {tr("%{from} — %{to} · %{length} 天有观测", {
+              from: resource.data()?.from,
+              to: resource.data()?.to,
+              length: rows().length,
+            })}
           </Note>
-          <If when={rows().length > 0} else={<Note>本期没有 Garmin 观测。</Note>}>
+          <If when={rows().length > 0} else={<Note>{tr("本期没有 Garmin 观测。")}</Note>}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
               <Each of={readings()} key={(item) => item.spec.key}>
                 {(item) => (
@@ -164,7 +169,7 @@ function ReviewContribution(props: NativePageProps) {
                       spec={item().spec}
                       measured={item().mean}
                       average
-                      caption={`${item().count} 天有测量`}
+                      caption={tr("%{count} 天有测量", { count: item().count })}
                     />
                   </View>
                 )}
@@ -192,7 +197,7 @@ function SettingsContribution(props: NativePageProps) {
   const status = useGarminStatus(props);
   const actions = useGarminActions(props);
   return (
-    <Section title="Garmin 健康">
+    <Section title={tr("Garmin 健康")}>
       <If when={canRead(props)} else={<PermissionNotice />}>
         <Connection
           owner={props}
@@ -204,7 +209,7 @@ function SettingsContribution(props: NativePageProps) {
         />
         <ActionRow
           id="garmin-settings-dashboard"
-          label="健康趋势"
+          label={tr("健康趋势")}
           run={actions.openDashboard}
           disabled={actions.pending()}
         />
@@ -254,7 +259,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
         <Action
           id="garmin-day-prev"
-          label="前一天"
+          label={tr("前一天")}
           size="compact"
           disabled={!previous()}
           run={() => selected.set(shiftDay(selected(), -1))}
@@ -263,11 +268,11 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
           <DesignText variant="title" testID="garmin-selected-day" accessibilityLabel={selected()}>
             {civilDate(selected(), locale(), true)}
           </DesignText>
-          <Note>{selected() === clock.day() ? "今天" : selected()}</Note>
+          <Note>{selected() === clock.day() ? tr("今天") : selected()}</Note>
         </View>
         <Action
           id="garmin-day-next"
-          label="后一天"
+          label={tr("后一天")}
           size="compact"
           disabled={!next()}
           run={() => selected.set(shiftDay(selected(), 1))}
@@ -275,12 +280,12 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
       </View>
       <If when={canRead(props)} else={<PermissionNotice />}>
         <If when={clock.day() && !range()}>
-          <Note>此日期超出扩展授权范围。</Note>
+          <Note>{tr("此日期超出扩展授权范围。")}</Note>
         </If>
         <If when={row()}>
           {(day) => (
             <>
-              <Section title="睡眠">
+              <Section title={tr("睡眠")}>
                 <View
                   style={{
                     flexDirection: "row",
@@ -305,15 +310,15 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
                 </View>
               </Section>
               <Hairline />
-              <Section title="恢复">
+              <Section title={tr("恢复")}>
                 <DailyMetrics row={day()} specs={recovery} />
               </Section>
               <Hairline />
-              <Section title="活动与消耗">
+              <Section title={tr("活动与消耗")}>
                 <DailyMetrics row={day()} specs={activity} />
                 <If when={energyBalance()}>
                   <DesignText variant="caption" tone="muted" testID="garmin-energy-balance">
-                    摄入与消耗净差 · {energyBalance()}
+                    {tr("摄入与消耗净差 · %{v}", { v: energyBalance() })}
                   </DesignText>
                 </If>
               </Section>
@@ -322,12 +327,12 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
         </If>
         <If when={resource.data() && !row()}>
           <DesignText testID="garmin-empty-day" tone="muted">
-            该日没有保存的 Garmin 测量。
+            {tr("该日没有保存的 Garmin 测量。")}
           </DesignText>
         </If>
         <ResourceState resource={resource} />
         <Hairline />
-        <Section title="同步">
+        <Section title={tr("同步")}>
           <Connection
             owner={props}
             actions={actions}
@@ -343,16 +348,16 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
 }
 
 const PERIODS = [
-  { value: "7", label: "7 天", id: "garmin-period-7" },
-  { value: "14", label: "14 天", id: "garmin-period-14" },
-  { value: "30", label: "30 天", id: "garmin-period-30" },
+  { value: "7", label: tr("7 天"), id: "garmin-period-7" },
+  { value: "14", label: tr("14 天"), id: "garmin-period-14" },
+  { value: "30", label: tr("30 天"), id: "garmin-period-30" },
 ] as const;
 const TREND_OPTIONS: { value: MetricKey; label: string; id: string }[] = [
-  { value: "sleep_seconds", label: "睡眠", id: "garmin-trend-sleep" },
+  { value: "sleep_seconds", label: tr("睡眠"), id: "garmin-trend-sleep" },
   { value: "hrv_ms", label: "HRV", id: "garmin-trend-hrv" },
-  { value: "body_battery_high", label: "身体电量", id: "garmin-trend-battery" },
-  { value: "steps", label: "步数", id: "garmin-trend-steps" },
-  { value: "burned_kcal", label: "消耗", id: "garmin-trend-energy" },
+  { value: "body_battery_high", label: tr("身体电量"), id: "garmin-trend-battery" },
+  { value: "steps", label: tr("步数"), id: "garmin-trend-steps" },
+  { value: "burned_kcal", label: tr("消耗"), id: "garmin-trend-energy" },
 ];
 type Period = (typeof PERIODS)[number]["value"];
 function Dashboard(props: NativePageProps) {
@@ -404,11 +409,16 @@ function Dashboard(props: NativePageProps) {
     <View testID="native-garmin-dashboard" style={{ gap: 20 }}>
       <If when={canRead(props)} else={<PermissionNotice />}>
         <Section>
-          <Tabs options={PERIODS} label="日期范围" selected={period()} onChange={changePeriod} />
+          <Tabs
+            options={PERIODS}
+            label={tr("日期范围")}
+            selected={period()}
+            onChange={changePeriod}
+          />
           <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <Action
               id="garmin-window-prev"
-              label="前段"
+              label={tr("前段")}
               size="compact"
               disabled={!prior()}
               run={() => changeWindow(offset() + Number(period()))}
@@ -420,7 +430,7 @@ function Dashboard(props: NativePageProps) {
             </View>
             <Action
               id="garmin-window-next"
-              label="后段"
+              label={tr("后段")}
               size="compact"
               disabled={!later()}
               run={() => changeWindow(offset() - Number(period()))}
@@ -429,7 +439,7 @@ function Dashboard(props: NativePageProps) {
           <Hairline />
           <Tabs
             options={TREND_OPTIONS}
-            label="健康指标"
+            label={tr("健康指标")}
             selected={chosen()}
             onChange={(value) => {
               chosen.set(value);
@@ -439,24 +449,27 @@ function Dashboard(props: NativePageProps) {
           <View style={{ minHeight: 64 * fontScale() }}>
             <Measure
               spec={spec()}
-              label={`平均${spec().label}`}
+              label={tr("平均%{label}", { label: spec().label })}
               measured={summary().mean}
               average
-              caption={`${summary().count} 天有测量${resource.previous() ? " · 上次结果" : ""}`}
+              caption={tr("%{count} 天有测量%{v}", {
+                count: summary().count,
+                v: resource.previous() ? tr(" · 上次结果") : "",
+              })}
               scale="lead"
               testID="garmin-trend-average"
             />
           </View>
           <InteractiveTrend
-            label={`${spec().label} · 每日观测`}
+            label={tr("%{label} · 每日观测", { label: spec().label })}
             points={points()}
-            status={!current() && resource.loading() ? "正在读取…" : null}
+            status={!current() && resource.loading() ? tr("正在读取…") : null}
             selectionKey={selectionKey()}
             onSelectionChange={(day) => selected.set(day)}
           />
           <Hairline />
           <ActionRow
-            label="查看选中日期"
+            label={tr("查看选中日期")}
             subtitle={selectedDay()}
             id="garmin-chart-day"
             disabled={!resource.data() || !selectedDay() || actions.pending()}
@@ -470,10 +483,13 @@ function Dashboard(props: NativePageProps) {
           <ResourceState resource={resource} />
         </Section>
         <Hairline />
-        <Section title="每日记录">
+        <Section title={tr("每日记录")}>
           <If when={current()}>
-            <Note>{rows().length} 天有 Garmin 观测</Note>
-            <If when={dailyRows().length > 0} else={<Note>这段时间没有本地 Garmin 记录。</Note>}>
+            <Note>{tr("%{length} 天有 Garmin 观测", { length: rows().length })}</Note>
+            <If
+              when={dailyRows().length > 0}
+              else={<Note>{tr("这段时间没有本地 Garmin 记录。")}</Note>}
+            >
               <View style={{ gap: 0 }}>
                 <Each
                   of={expanded() ? dailyRows() : dailyRows().slice(0, 7)}
@@ -499,7 +515,11 @@ function Dashboard(props: NativePageProps) {
               <If when={dailyRows().length > 7}>
                 <Action
                   id="garmin-show-all"
-                  label={expanded() ? "收起记录" : `查看全部 ${dailyRows().length} 天`}
+                  label={
+                    expanded()
+                      ? tr("收起记录")
+                      : tr("查看全部 %{length} 天", { length: dailyRows().length })
+                  }
                   run={() => expanded.set(!expanded())}
                 />
               </If>
@@ -507,7 +527,7 @@ function Dashboard(props: NativePageProps) {
           </If>
         </Section>
         <Hairline />
-        <Section title="数据同步">
+        <Section title={tr("数据同步")}>
           <Connection
             owner={props}
             actions={actions}
@@ -524,8 +544,8 @@ function Dashboard(props: NativePageProps) {
 }
 
 const VIEW_TABS = [
-  { value: "day", label: "日记录", id: "garmin-tab-day" },
-  { value: "dashboard", label: "健康趋势", id: "garmin-tab-dashboard" },
+  { value: "day", label: tr("日记录"), id: "garmin-tab-day" },
+  { value: "dashboard", label: tr("健康趋势"), id: "garmin-tab-dashboard" },
 ] as const;
 type ViewTab = (typeof VIEW_TABS)[number]["value"];
 
@@ -541,7 +561,7 @@ export function Page(props: NativePageProps) {
   const day = () => initialDay || clock.day();
   return (
     <View style={{ gap: 16 }}>
-      <Tabs options={VIEW_TABS} label="视图" selected={view()} onChange={view.set} />
+      <Tabs options={VIEW_TABS} label={tr("视图")} selected={view()} onChange={view.set} />
       <If when={view() === "day"}>
         <If when={day()}>
           {(target) => (

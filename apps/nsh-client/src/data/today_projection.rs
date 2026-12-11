@@ -29,6 +29,38 @@ pub(crate) fn today_spending(
         .collect()
 }
 
+/// The optional monthly CNY budget's even pace for `day`: what the month has
+/// left before today, spread over the days left including today.
+pub(crate) fn budget_pace(
+    entries: &[navi_finance::journal::Transaction],
+    day: Day,
+    monthly: Option<i64>,
+) -> Option<navi_extensions::TodayBudget> {
+    use navi_finance::{
+        currency::Currency,
+        review::{FlowKind, flow_in},
+    };
+    let monthly = monthly?;
+    let first = day.0.first_of_month();
+    let spent_before = if day.0 > first {
+        let yesterday = day.plus_days(-1).0;
+        let start = entries.partition_point(|entry| entry.at.date() < first);
+        let end = entries.partition_point(|entry| entry.at.date() <= yesterday);
+        flow_in(
+            &entries[start..end],
+            first,
+            yesterday,
+            Currency::CNY,
+            FlowKind::Spending,
+        )
+        .total
+    } else {
+        0
+    };
+    let days_left = u32::try_from(day.0.days_in_month() - day.0.day() + 1).ok()?;
+    navi_extensions::TodayBudget::pace(i128::from(monthly), spent_before, days_left)
+}
+
 /// Today intentionally shows at most two short draft teasers, across all
 /// pending drafts. Normalize controls to spaces before exposing the same
 /// single-line labels in either Today surface.

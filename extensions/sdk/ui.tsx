@@ -19,6 +19,7 @@ import {
 import { Button, Tab, Tabs as Tabs_ } from "nsh/base";
 import { Haptics } from "nsh/mobile";
 import type { JSX, ListRef, TextStyle } from "nsh/types";
+import { tr } from "./copy";
 import { readPalette } from "./palette";
 import type { InfiniteQueryResource, QueryResource } from "./runtime";
 
@@ -80,6 +81,8 @@ export type Tone =
   | "accent"
   | "positive"
   | "danger"
+  | "gain"
+  | "loss"
   | "caution"
   | "faint"
   | "onAction"
@@ -123,6 +126,8 @@ export function DesignText(
     tone?: Tone;
     testID?: string;
     accessibilityLabel?: string;
+    /** Keep one line, shrinking up to a quarter before truncating (CJK titles never orphan a glyph). */
+    fit?: boolean;
   },
 ) {
   const p = palette();
@@ -130,7 +135,13 @@ export function DesignText(
     <Text
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      style={{ ...textStyle(props.variant ?? "body"), color: toneColor(p(), props.tone ?? "ink") }}
+      adjustsFontSizeToFit={props.fit}
+      minimumFontScale={props.fit ? 0.75 : undefined}
+      style={{
+        ...textStyle(props.variant ?? "body"),
+        color: toneColor(p(), props.tone ?? "ink"),
+        ...(props.fit ? { numberOfLines: 1 } : {}),
+      }}
     >
       {props.children}
     </Text>
@@ -701,7 +712,7 @@ export function SelectRow(props: {
   return (
     <Button
       testID={props.id ? `extension-action-${props.id}` : undefined}
-      accessibilityLabel={`${props.selected ? "已选 · " : ""}${props.title}${props.subtitle ? ` · ${props.subtitle}` : ""}`}
+      accessibilityLabel={`${props.selected ? tr("已选 · ") : ""}${props.title}${props.subtitle ? ` · ${props.subtitle}` : ""}`}
       accessibilityState={{ selected: props.selected }}
       onPress={props.onPress}
       activeStyle={{ opacity: 0.68 }}
@@ -945,11 +956,11 @@ export function ResourceState<T>(props: { resource: QueryResource<T> }) {
       <If when={!!props.resource.error()}>
         <View style={{ gap: 4 }}>
           <Note error>{props.resource.error()}</Note>
-          <Action label="重试" run={props.resource.retry} />
+          <Action label={tr("重试")} run={props.resource.retry} />
         </View>
       </If>
       <If when={props.resource.loading() && props.resource.display() === undefined}>
-        <Note>正在读取…</Note>
+        <Note>{tr("正在读取…")}</Note>
       </If>
     </>
   );
@@ -1001,13 +1012,15 @@ export function ContinuousList<T>(props: {
           return (
             <View style={{ gap: 4, alignItems: "center" }}>
               <Note error>{state.error()}</Note>
-              <Action label="重试" id={id("retry")} run={state.retry} />
+              <Action label={tr("重试")} id={id("retry")} run={state.retry} />
             </View>
           );
         }
         if (state?.loading()) {
           return (
-            <Note>{props.items.length ? (props.loadingLabel ?? "正在加载…") : "正在读取…"}</Note>
+            <Note>
+              {props.items.length ? (props.loadingLabel ?? tr("正在加载…")) : tr("正在读取…")}
+            </Note>
           );
         }
         if (!props.items.length) {
@@ -1017,7 +1030,7 @@ export function ContinuousList<T>(props: {
           return (
             <View style={{ alignItems: "center" }}>
               <Action
-                label={props.moreLabel ?? "加载更多"}
+                label={props.moreLabel ?? tr("加载更多")}
                 id={id("more")}
                 size="compact"
                 run={state.loadMore}
@@ -1043,10 +1056,10 @@ export function InfiniteContent<T>(props: {
       <If when={ready()}>{props.render(() => props.query.first() as T)}</If>
       <If when={!ready() && !!props.query.error()}>
         <Note error>{props.query.error()}</Note>
-        <Action label="重试" run={props.query.retry} />
+        <Action label={tr("重试")} run={props.query.retry} />
       </If>
       <If when={!ready() && props.query.loading()}>
-        <Note>正在读取…</Note>
+        <Note>{tr("正在读取…")}</Note>
       </If>
     </View>
   );

@@ -1,8 +1,11 @@
 import { displayAmount, formatNativeAmount } from "./assets/money";
+import { tr } from "./copy";
+import { chinese } from "./i18n";
 import type { NaviExtension } from "./index";
 
 /** Civil-day labels are deterministic on native engines without a complete Intl locale table. */
-export function civilDate(day: string, language = "zh", includeWeekday = false): string {
+export function civilDate(day: string, language?: string, includeWeekday = false): string {
+  language ??= chinese() ? "zh" : "en";
   const date = new Date(`${day}T00:00:00Z`);
   const month = date.getUTCMonth();
   const weekday = date.getUTCDay();
@@ -41,63 +44,63 @@ export function recordValue(row: NaviExtension.RecordRow): string {
     case "event":
       switch (s.value.type) {
         case "occurrence":
-          return "已记录";
+          return tr("已记录");
         case "scale":
           return `${s.value.value}/5`;
         case "duration":
-          return `${s.value.value} 分钟`;
+          return tr("%{value} 分钟", { value: s.value.value });
         case "quantity":
           return s.value.value + (s.kind.value.type === "quantity" ? ` ${s.kind.value.unit}` : "");
       }
     case "garmin":
       return [
-        s.summary.steps === undefined ? null : `${s.summary.steps} 步`,
+        s.summary.steps === undefined ? null : tr("%{steps} 步", { steps: s.summary.steps }),
         s.summary.burned_kcal === undefined ? null : `${s.summary.burned_kcal} kcal`,
       ]
         .filter(Boolean)
         .join(" · ");
     case "draft":
-      return `${s.record_count} 条拟议记录`;
+      return tr("%{record_count} 条拟议记录", { record_count: s.record_count });
   }
 }
 
 export const kindNames: Record<NaviExtension.RecordType, string> = {
-  transaction: "交易",
-  meal: "饮食",
-  weight: "体重",
+  transaction: tr("交易"),
+  meal: tr("饮食"),
+  weight: tr("体重"),
   garmin: "Garmin",
-  event: "事件",
-  draft: "待审核草稿",
+  event: tr("事件"),
+  draft: tr("待审核草稿"),
 };
 
 export function draftStatus(summary: NaviExtension.RecordSummary): string {
   if (summary.type !== "draft") {
-    return "待确认";
+    return tr("待确认");
   }
   return {
-    editing: "待补充",
-    analyzing: "识别中",
-    ready: "待确认",
-    failed: "待重试",
+    editing: tr("待补充"),
+    analyzing: tr("识别中"),
+    ready: tr("待确认"),
+    failed: tr("待重试"),
   }[summary.status];
 }
 
 export function sourceName(source: NaviExtension.RecordOrigin): string {
   switch (source.kind) {
     case "manual":
-      return "手动记录";
+      return tr("手动记录");
     case "statement":
-      return source.detail || "账单导入";
+      return source.detail || tr("账单导入");
     case "investment":
-      return source.detail || "投资记录";
+      return source.detail || tr("投资记录");
     case "recognition":
-      return "识别记录";
+      return tr("识别记录");
     case "extension":
-      return source.detail || "扩展记录";
+      return source.detail || tr("扩展记录");
     case "balance-check":
-      return "余额核对";
+      return tr("余额核对");
     case "unknown":
-      return "来源未记录";
+      return tr("来源未记录");
   }
 }
 
@@ -134,11 +137,16 @@ export function recordSubtitle(row: NaviExtension.RecordRow): string {
       return [account, rowSource(s.source)].filter(Boolean).join(" · ") || sourceName(s.source);
     }
     case "meal":
-      return `${{ breakfast: "早餐", lunch: "午餐", dinner: "晚餐", snack: "加餐" }[s.slot]} · ${s.food_count} 项食物`;
+      return tr("%{v} · %{food_count} 项食物", {
+        v: { breakfast: tr("早餐"), lunch: tr("午餐"), dinner: tr("晚餐"), snack: tr("加餐") }[
+          s.slot
+        ],
+        food_count: s.food_count,
+      });
     case "weight":
-      return "体重记录";
+      return tr("体重记录");
     case "garmin":
-      return "日同步汇总";
+      return tr("日同步汇总");
     case "event":
       return kindNames[row.record.kind];
     case "draft":

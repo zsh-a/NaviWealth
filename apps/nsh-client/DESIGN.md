@@ -19,15 +19,17 @@ architecture for ownership and recovery rules.
   see what today adds up to; each week, see what changed.
 - **Home:** four tabs (Today · Records · Assets · Review) in a floating 56 pt
   liquid-glass bar (`src/pages/dock.rs`, after FlClash's prism_ui
-  `NavigationDock`) beside one round 52 pt conversation button of the same glass,
-  its speech bubble in neutral ink (`IconBtn`, `Variant::Dock`). Its accessible name
-  is Personal Agent / 个人助理; it resumes the selected logical thread. The chosen
+  `NavigationDock`) beside one round 52 pt capture button: a solid primary
+  action with a plus (`IconBtn`, `Variant::Primary`), so recording never weighs
+  the same as a tab. Its accessible name is Personal Agent / 个人助理; it resumes
+  the selected logical thread with the composer focused (`assistant::open_to`). The chosen
   tab rests on a reflected glass lens with its line glyph and label in accent ink. A finger on the bar raises the lens by 3 pt as it grows,
   magnifies the glyph under it and follows the finger across the tabs;
   lifting after a drag onto another tab chooses that tab, while a tap is
   left to the tab's own press. Every tab stays a `Tab` of one `Tabs` list,
   so keyboard focus and screen readers work as for any tab list.
-  Settings remains the corner action on Today.
+  Every tab header carries the same Settings corner action (the
+  `open-settings` command, tab providers only).
   Pages pushed over the home cover the bar. Hidden tabs stay alive (their
   scroll position stays) and are hidden from screen readers. Each tab scrolls beneath the dock so its live glass samples moving content.
   End padding inside the scroll content clears the full dock, system inset and
@@ -146,23 +148,21 @@ architecture for ownership and recovery rules.
   account changes are explained instead of overwriting newer data.
 - **No hidden gestures.** Every action is a visible control; nothing
   depends on a long press.
-- **Today shows today:** the extension owns the header and Settings action. A
-  localized civil date and a shared pending-work group lead to a
-  flat glance with intake as a Display figure and exact spending beside it.
-  Units are smaller inline spans on the figure's line height; they never
-  shorten the figure's native text box. Narrow widths and increased text
-  sizes stack the intake and spending figures and reflow Garmin metrics.
-  `tests/appearance-mixed.test.ts` checks resolved text colors even when the
-  saved appearance differs from the system, the figure's height, and the
-  last row's clearance above the dock. For native screenshot verification,
-  run `nsh test --target android tests/appearance-native-visual.test.ts`.
-  The goal track is neutral ink (caution when exceeded), its caption reports
-  the true remaining amount, and the three macros share one compact row.
-  Body metrics retain a compact glance. The optional Garmin contribution
-  shows a concise status and opens the dated health detail. A dedicated
-  dashboard owns trends, exact measurements and synchronization controls. Weight, body and scale actions open the native
-  workflows. Today suggestions precede the glance; quick logs and scoped
-  contributions follow the body metrics. Favorite meals open the same native quick-log sheet as the Agent. Review availability follows the daily figures. A six-row Today preview uses the same record values and subtitles as Records, includes all confirmed kinds and links to the exact day for the complete timeline; setup remains below. Missing observations
+- **Today shows today (2026-12-11):** an inbox, gauges and a capture entry,
+  not a second timeline. A localized civil date and the shared pending-work
+  group lead; a persistent capture bar follows ("记点什么…" focuses the
+  conversation composer; the photo action opens its picker at once). Three
+  gauge cards follow: intake against the goal (neutral track, caution when
+  exceeded, true remaining amount, macros on one caption line), today's
+  spending against the monthly budget's even pace (`TodayBudget`: what the
+  month has left before today over the days left, floor-divided; "今日可花"
+  or the overspend), and body (weight with its date and 7-day trend, plus
+  sleep, expenditure and composition). Narrow widths and increased text sizes
+  stack the intake and spending cards. Today suggestions, favorite meals, quick
+  logs and scoped contributions follow; Review availability is one row. Today's
+  records are one summary row (count) linking to the exact day, plus the latest
+  record (the usual thing to edit right after a capture); the full list lives in
+  Records. Missing observations
   never become zeroes; weight composition belongs to the measurement day.
   Large text reflows metrics and actions without losing exact amounts.
 - **Drafts:** text/image inputs and recognition results are kept on device,
@@ -212,6 +212,8 @@ architecture for ownership and recovery rules.
   snapshots sub-page. The breakdown uses Review’s attribution over the
   selected interval, without altering the underlying valuation.
   Each holding displays unrealized gain and percentage beside its value when priced,
+  tinted by the `gain`/`loss` roles (mainland convention: red rises, green falls;
+  `positive` stays the success colour),
   and keeps manual price dates, stale dates or cost-fallback status visible (with full
   provenance in the row's accessible label). Unchecked
   accounts keep a visible label (caution-tinted when an unchecked asset balance is negative); ordinary last-check dates live in account
@@ -534,8 +536,10 @@ theme defines complete light and dark tokens, per-tab radial light fields, and
   `Scale::Tile` (Figure) sits among others. Assets uses its own exact money
   renderer: net worth follows the same baseline hierarchy, while other
   financial amounts keep a single text style.
-- **Sections and cards:** headline figures and groups of figures lie flat on
-  the canvas. `section` divides a page's parts with a hairline above and
+- **Sections and cards:** one rule (2026-12-11): an aggregate that answers a
+  question at a glance is a card (Today's gauges, Review's metric cards, the
+  reading card); lists and timelines lie flat. Headline figures (net worth, a
+  period's title) lie flat on the canvas. `section` divides a page's parts with a hairline above and
   keeps the title and figures at the page gutter (Review's parts); Today's
   body metrics sit between hairlines. Assets, the Today and Records timelines,
   and a meal's food list lie directly on the canvas. Grouped settings and framed
@@ -718,10 +722,9 @@ V5 additions (2026-12-06): `sankey` (shared by the Review month's cash flow
 and the allocation breakdown: canvas ribbons in one tonal ramp with labels as
 views, 44 pt label targets that grow with the font scale, a 3 pt minimum bar,
 and focus on press that dims everything not on the pressed node's paths);
-`surface::light_field` (see Immersion above); the dock's compact state (tab
-labels hide and the bar drops from 62 to 52 pt while a tab scrolls down past
-80 pt; any upward scroll, the top 40 pt or another tab restores it; tabs keep
-their accessible names); the Review reading card (model words with app-filled
+`surface::light_field` (see Immersion above); the dock keeps its height and tab
+labels while a tab scrolls (2026-12-11: the former compact state hid labels,
+and icons alone did not name Assets or Review); the Review reading card (model words with app-filled
 figures, each cited figure a tonal chip that opens its calculation) and ask
 bar; card corrections show the replaced figure as a muted "Was …" line; the
 Settings status summary lists actionable model, backup, capture and extension recovery

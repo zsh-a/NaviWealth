@@ -634,6 +634,8 @@ pub enum Command {
     TodayAction {
         target: TodayAction,
     },
+    /// The shell's Settings page, from a tab provider's corner action.
+    OpenSettings {},
     OpenIntegrationCredentials {},
     RunIntegration {
         task: String,
@@ -1188,6 +1190,23 @@ impl Query {
         self.kind().check_scope(manifest, granted, inputs)?;
         self.check_shape(manifest)?;
         match self {
+            // The Assets overview reads only its own change since yesterday.
+            Self::AssetHistoryBreakdown {
+                period: AssetHistoryPeriod::Day,
+                end,
+                ..
+            } if matches!(
+                inputs.scope,
+                Scope::Page
+                    | Scope::Tab {
+                        tab: crate::PageTab::Assets
+                    }
+            ) =>
+            {
+                if end != &inputs.today {
+                    return Err("today's asset change ends today".into());
+                }
+            }
             Self::AssetHistory { period, .. } | Self::AssetHistoryBreakdown { period, .. } => {
                 let today = civil(&inputs.today).ok_or("invalid history day")?;
                 let comparison = asset_history_scope(manifest, &inputs.scope, today)
@@ -1483,6 +1502,8 @@ impl QueryKind {
         match self {
             Self::AssetHistory | Self::AssetHistoryBreakdown if civil(&inputs.today)
                 .is_some_and(|today|asset_history_scope(manifest,&inputs.scope,today).is_some()) => Ok(()),
+            // The Assets overview's day change; the query narrows it to `day` ending today.
+            Self::AssetHistoryBreakdown if matches!(inputs.scope, Scope::Page | Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
             Self::AssetHistory | Self::AssetHistoryBreakdown => Err("asset history requires exact semantic scope".into()),
             Self::AssetArchive if civil(&inputs.today).is_some() &&
                 [AssetArchiveKind::ArchivedAccounts,AssetArchiveKind::ClosedHoldings].into_iter().any(|kind|kind.scope(manifest,&inputs.scope)) => Ok(()),
@@ -1582,6 +1603,8 @@ impl Command {
             Self::TodayAction { .. } => {
                 QueryKind::TodaySummary.check_permission(manifest, granted)?
             }
+            // Opening the shell's own Settings reads and writes nothing.
+            Self::OpenSettings {} => {}
             Self::OpenIntegrationCredentials {}
             | Self::RunIntegration { .. }
             | Self::StopIntegration {} => {
@@ -1921,6 +1944,11 @@ impl Command {
             }
             Command::TodayAction { .. } => {
                 QueryKind::TodaySummary.check_scope(manifest, granted, inputs)?;
+            }
+            Command::OpenSettings {} => {
+                if !matches!(inputs.scope, Scope::Tab { .. }) {
+                    return Err("settings opens only from a tab provider".into());
+                }
             }
             Command::OpenIntegrationCredentials {}
             | Command::RunIntegration { .. }

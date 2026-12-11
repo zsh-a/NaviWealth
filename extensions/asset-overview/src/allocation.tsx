@@ -17,6 +17,7 @@ import type { JSX } from "nsh";
 import { computed, fontScale, View } from "nsh";
 
 import type { AssetPages } from "./continuous";
+import { tr } from "./i18n";
 
 type Allocation = NaviExtension.PortfolioAllocationSummary;
 type Slice = NaviExtension.PortfolioAllocationSlice;
@@ -25,12 +26,12 @@ type Member = NaviExtension.PortfolioAllocationMember;
 export const ALLOCATION_PAGE_SIZE = 5;
 
 const LABELS: Partial<Record<string, string>> = {
-  holdings: "持仓",
-  bank: "银行账户",
-  wallet: "电子钱包",
-  cash: "现金",
-  brokerage: "券商现金",
-  "unclassified-cash": "资金账户",
+  holdings: tr("持仓"),
+  bank: tr("银行账户"),
+  wallet: tr("电子钱包"),
+  cash: tr("现金"),
+  brokerage: tr("券商现金"),
+  "unclassified-cash": tr("资金账户"),
 };
 function name(key: string): string {
   return LABELS[key] ?? key;
@@ -50,24 +51,34 @@ function exclusions(allocation: Allocation, debt = true): JSX.Element[] {
   if (allocation.excluded_currencies.length) {
     rows.push(
       <Caption
-        text={`缺少 ${allocation.excluded_currencies.join("、")} 汇率，相关资产未计入分布。`}
+        text={tr("缺少 %{v} 汇率，相关资产未计入分布。", {
+          v: allocation.excluded_currencies.join(tr("、")),
+        })}
       />,
     );
   }
   if (allocation.negative_asset_accounts > 0) {
     rows.push(
-      <Caption text={`${allocation.negative_asset_accounts} 个负资产余额未计入正资产分布。`} />,
+      <Caption
+        text={tr("%{negative_asset_accounts} 个负资产余额未计入正资产分布。", {
+          negative_asset_accounts: allocation.negative_asset_accounts,
+        })}
+      />,
     );
   }
   if (debt && allocation.debt_minor !== "0") {
-    rows.push(<Caption text={`负债另计 ${formatNativeAmount(allocation.debt_minor, "CNY")}`} />);
+    rows.push(
+      <Caption
+        text={tr("负债另计 %{v}", { v: formatNativeAmount(allocation.debt_minor, "CNY") })}
+      />,
+    );
   }
   return rows;
 }
 
 const DIMENSIONS = [
-  { value: "type", label: "按类型" },
-  { value: "currency", label: "按币种" },
+  { value: "type", label: tr("按类型") },
+  { value: "currency", label: tr("按币种") },
 ] as const;
 const OVERVIEW_DIMENSIONS = DIMENSIONS.map((item) => ({
   ...item,
@@ -111,9 +122,9 @@ export function AllocationOverview(props: {
           }}
         >
           {rows().length > 0 ? (
-            <ActionButton label="资产分布" action="open-allocation" variant="ghost" />
+            <ActionButton label={tr("资产分布")} action="open-allocation" variant="ghost" />
           ) : (
-            <DesignText variant="headline">资产分布</DesignText>
+            <DesignText variant="headline">{tr("资产分布")}</DesignText>
           )}
           <View style={{ width: fontScale() > 1.2 ? "100%" : 144 }}>
             <Tabs
@@ -135,7 +146,7 @@ export function AllocationOverview(props: {
             }))}
           />
         ) : (
-          <Caption text="暂无可折算的正资产。" />
+          <Caption text={tr("暂无可折算的正资产。")} />
         )}
         {notes()}
       </Stack>
@@ -186,8 +197,8 @@ function allocationFlow(
     action(`allocation-slice-${index}`, { key: rows[index].key });
   if (key === null || members === null) {
     return {
-      label: "可折算正资产构成",
-      columns: [[{ key: "total", label: "正资产", value: total, color: 0 }], categories],
+      label: tr("可折算正资产构成"),
+      columns: [[{ key: "total", label: tr("正资产"), value: total, color: 0 }], categories],
       links: categories.map((node) => ({ from: "total", to: node.key, value: node.value })),
       onNodePress: (node) => {
         const index = categories.findIndex((item) => item.key === node);
@@ -206,7 +217,7 @@ function allocationFlow(
   const from = categories[selectedIndex];
   for (const [index, category] of categories.entries()) {
     if (index !== selectedIndex) {
-      const aggregate = { ...category, key: `aggregate-${index}`, label: "汇总" };
+      const aggregate = { ...category, key: `aggregate-${index}`, label: tr("汇总") };
       right.push(aggregate);
       links.push({ from: category.key, to: aggregate.key, value: aggregate.value });
       continue;
@@ -236,7 +247,7 @@ function allocationFlow(
       }
       const node = {
         key: "remaining",
-        label: `其余 ${members.total - members.items.length} 项`,
+        label: tr("其余 %{v} 项", { v: members.total - members.items.length }),
         value,
         color: selectedIndex,
       };
@@ -245,7 +256,7 @@ function allocationFlow(
     }
   }
   return {
-    label: "资产构成与选中分组成员",
+    label: tr("资产构成与选中分组成员"),
     columns: [categories, right],
     links,
     onNodePress: (node) => {
@@ -274,7 +285,11 @@ function MemberRow(props: { member: Member; index: number }): JSX.Element {
       <ActionRow
         label={member.name}
         subtitle={
-          member.kind === "holding" ? (member.at_cost ? "成本估值" : "持仓市值") : "账户余额"
+          member.kind === "holding"
+            ? member.at_cost
+              ? tr("成本估值")
+              : tr("持仓市值")
+            : tr("账户余额")
         }
         value={formatNativeAmount(member.native_minor, member.currency)}
         action={`allocation-${member.kind}-${index}`}
@@ -303,8 +318,12 @@ export function AllocationPage(props: {
     if (!props.previous) {
       return civilDate(data().day);
     }
-    const label = data().dimension === "type" ? "按类型" : "按币种";
-    return `${civilDate(data().day)} · ${props.loading ? "读取中" : "上次结果"}（${label}）`;
+    const label = data().dimension === "type" ? tr("按类型") : tr("按币种");
+    return tr("%{v} · %{v1}（%{label}）", {
+      v: civilDate(data().day),
+      v1: props.loading ? tr("读取中") : tr("上次结果"),
+      label,
+    });
   };
   return (
     <Stack testID="native-assets-allocation">
@@ -314,7 +333,7 @@ export function AllocationPage(props: {
           scale="display"
           minor={allocation().total_minor}
           currency="CNY"
-          label="可折算正资产"
+          label={tr("可折算正资产")}
           testID="allocation-total"
         />
         <Tabs
@@ -336,18 +355,18 @@ export function AllocationPage(props: {
               }))}
             />
             {data().key !== null && (
-              <ActionButton label="全部分组" action="allocation-all" variant="ghost" />
+              <ActionButton label={tr("全部分组")} action="allocation-all" variant="ghost" />
             )}
           </>
         ) : (
-          <Caption text="没有可折算的正资产。" />
+          <Caption text={tr("没有可折算的正资产。")} />
         )}
         {exclusions(allocation())}
       </Section>
       <If when={chart() !== null}>
-        <Section title="构成">
+        <Section title={tr("构成")}>
           <FlowChart
-            label={chart()?.label ?? "资产构成"}
+            label={chart()?.label ?? tr("资产构成")}
             currency="CNY"
             columns={chart()?.columns ?? []}
             links={chart()?.links ?? []}
@@ -356,13 +375,13 @@ export function AllocationPage(props: {
           {() => {
             const members = data().members;
             return selected() && members && members.total > members.items.length ? (
-              <Caption text="图中展示主要成员，其余成员合并为一项。完整列表见下方。" />
+              <Caption text={tr("图中展示主要成员，其余成员合并为一项。完整列表见下方。")} />
             ) : null;
           }}
         </Section>
       </If>
       {chart() === null && rows().length > 0 && (
-        <Caption text="金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。" />
+        <Caption text={tr("金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。")} />
       )}
       {() => {
         const slice = selected();
@@ -372,14 +391,14 @@ export function AllocationPage(props: {
             <Hairline />
             <Section title={name(slice.key)}>
               {props.previous ? (
-                <Caption text="正在读取所选分组…" />
+                <Caption text={tr("正在读取所选分组…")} />
               ) : (
                 <ContinuousList
                   items={props.members.items()}
                   keyExtractor={(member) => `${member.kind}:${member.id}`}
                   resource={props.members}
                   testID="allocation"
-                  empty={<Caption text="暂无成员" />}
+                  empty={<Caption text={tr("暂无成员")} />}
                 >
                   {(member, index) => (
                     <Stack gap={0}>

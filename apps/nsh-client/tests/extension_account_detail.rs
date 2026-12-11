@@ -160,7 +160,7 @@ export function Contribution(props){
     }));
     app.wait_for("label:CNY 993.00")?;
     app.wait_for("text:Account contribution 资产:Checking")?;
-    app.wait_for("text:余额核对历史")?;
+    app.wait_for("text:Balance check history")?;
     assert!(!app.shows("unrelated private note"));
     // Scroll the real feature-page list; older transactions append without
     // replacing the first rows. The collapsed checks list stays independent.

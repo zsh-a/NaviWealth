@@ -9,13 +9,13 @@ use common::*;
 #[test]
 fn an_empty_day_explains_what_to_do() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.wait_for("text:尚未记录饮食")?;
-    assert!(app.shows("配置模型账户"));
+    app.wait_for("text:No meals yet")?;
+    assert!(app.shows("Set up a model account"));
     assert!(
-        app.screen().enabled("text:开始记录").is_ok(),
+        app.screen().enabled("text:Start recording").is_ok(),
         "the first-use card offers the unified entry"
     );
-    assert!(app.shows("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。"));
+    assert!(app.shows("Say something or take a photo. AI turns it into a draft that's saved only after you confirm."));
     Ok(())
 }
 
@@ -37,7 +37,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
         Nutrients::new(130.0, 0.0, 0.0, 0.0),
     )]);
     let (mut app, _) = start_in(Some(dir.path()), seed, None);
-    app.wait_for("text:1 餐饮食记录")?;
+    app.wait_for("text:Meals: 1")?;
     app.wait_for("text:325 kcal")?;
     app.wait_for("Rice")?;
     app.set_viewport(nsh_core::Size::new(
@@ -51,7 +51,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
     app.wait_for("Edit meal")?;
     app.press_ready("text:Dinner")?;
     app.press_ready("text:/^Save meal/")?;
-    app.wait_for("text:1 餐饮食记录")?;
+    app.wait_for("text:Meals: 1")?;
     app.wait_for_gone("Edit meal", GONE)?;
     // Saving returns to the original reading receipt, not the tab.
     app.wait_for("task-sheet >> text:/^Dinner · /")?;
@@ -106,7 +106,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:1 餐饮食记录")?;
+    app.wait_for("text:Meals: 1")?;
     app.wait_for("text:Beef noodle soup")?;
     let saved = stored_meals(dir.path());
     assert!(saved[0]["photo"].as_str().is_some());
@@ -194,7 +194,7 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
     app.wait_for("text:Nutrition")?;
     app.press_sheet_action("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
-    app.wait_for("text:尚未记录饮食")?;
+    app.wait_for("text:No meals yet")?;
     app.press_ready("Undo")?;
     app.wait_for("Tomato pasta")?;
     app.wait_for_gone("Meal deleted", GONE)?;
@@ -233,8 +233,8 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
     let entries = vec![("meals.v1".to_owned(), encode_meals(&[first, second]))];
 
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
-    app.wait_for("Tomato pasta")?;
-    app.wait_for("Second")?;
+    // Today counts both meals; it shows only the latest row.
+    app.wait_for("text:Today's records · 2")?;
     assert!(
         !storage.entries().contains_key("meals.v1"),
         "the legacy entry goes once the meals are in the database"
@@ -243,8 +243,8 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
     drop(app);
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("Tomato pasta")?;
-    app.wait_for("Second")?;
+    // Today counts both meals; it shows only the latest row.
+    app.wait_for("text:Today's records · 2")?;
     Ok(())
 }
 
@@ -264,7 +264,7 @@ fn a_recent_food_fills_an_added_food_in_a_saved_meal() -> Result<(), String> {
     app.press_ready("text:Pasta")?;
     app.press_ready("Done")?;
     app.press_ready("text:/^Save meal/")?;
-    app.wait_for("text:2 餐饮食记录")?;
+    app.wait_for("text:Meals: 2")?;
     app.wait_for("text:925 kcal")?;
     let kept = stored_meals(dir.path());
     let rice = kept.iter().find(|m| m["id"] == "fixture-Rice").unwrap();
@@ -355,7 +355,7 @@ fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
     app.press_ready("Done")?;
     app.wait_for("text:Fiber 10 g · Sugars 1 g · Sodium 6 mg · Sat. fat 1.1 g")?;
     app.press_ready("text:/^Save meal/")?;
-    app.wait_for("text:1 餐饮食记录")?;
+    app.wait_for("text:Meals: 1")?;
     let kept = stored_meals(dir.path());
     let extra = &kept[0]["foods"][0]["per_100g"]["extra"];
     assert_eq!(extra["fiber"], 10.1);
@@ -672,7 +672,7 @@ fn failed_meal_edit_preserves_the_editor_and_can_be_retried() -> Result<(), Stri
     assert!(app.screen().enabled("text:/^Save meal/")?);
     db.execute_batch("DROP TRIGGER reject_meal").unwrap();
     app.press_ready("text:/^Save meal/")?;
-    app.wait_for("text:1 餐饮食记录")?;
+    app.wait_for("text:Meals: 1")?;
     assert_eq!(stored_meals(dir.path())[0]["foods"][0]["grams"], 300.0);
     Ok(())
 }

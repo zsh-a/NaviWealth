@@ -130,7 +130,7 @@ not a paging resource. Analysis period controls remain independent.
 ### Observations, Preferences & Commands
 
 - **Passive observations & preferences:** `useExtensionData(extension, () => scope)` exposes grant-filtered observations and private JSON `storage` (max 64 KiB). Update preferences on visible owner actions via `setPreference(extension, scope, key, nextValue, observedPreviousValue)` (CAS-checked and audited atomically). Keep transient UI filters/inputs in local NSH signals.
-- **Commands:** `NativePages.command(extension, scope, command)` requires an active visible owner tap. Navigation (`open-page`, up to 16 declared routes / 8 active frames) and object actions (`record-action`, `account-action`, `holding-action`, `valuation-action`, `open-review-*`, `today-action`, `propose-records`) validate exact target identities and delegate business writes to native confirmation.
+- **Commands:** `NativePages.command(extension, scope, command)` requires an active visible owner tap. Navigation (`open-page`, up to 16 declared routes / 8 active frames) and object actions (`record-action`, `account-action`, `holding-action`, `valuation-action`, `open-review-*`, `today-action`, `propose-records`; `open-settings` from tab providers) validate exact target identities and delegate business writes to native confirmation.
 
 ## Slots, Semantic Entries & Non-Visual Handlers
 

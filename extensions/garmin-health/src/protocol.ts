@@ -4,7 +4,7 @@ type Observation = NaviExtension.WearableDayInput;
 type Metric = Exclude<keyof Observation, "day" | "hrv_status">;
 type Region = "global" | "china";
 type Feed = "daily" | "sleep" | "hrv";
-type Phase = "token" | Feed;
+export type Phase = "token" | Feed;
 export type Span = { from: string; to: string };
 export type Failure =
   | "key-rejected"
@@ -13,40 +13,6 @@ export type Failure =
   | "invalid-range"
   | `${Phase}-format`
   | `http-${Phase}-${number}`;
-
-const PHASE_LABEL: Record<Phase, string> = {
-  token: "访问令牌",
-  daily: "每日活动",
-  sleep: "睡眠",
-  hrv: "HRV",
-};
-
-/** Only locally generated phase/status codes are rendered, never response text. */
-export function failureLabel(code: string): string {
-  switch (code) {
-    case "key-rejected":
-      return "Garmin 密钥被拒绝，请检查连接设置。";
-    case "rate-limited":
-      return "Garmin 请求受限，请稍后重试。";
-    case "network":
-      return "无法连接 Garmin，请检查网络后重试。";
-    case "invalid-range":
-      return "Garmin 同步日期范围无效，请重新选择。";
-  }
-  for (const phase of ["token", "daily", "sleep", "hrv"] as const) {
-    if (code === `${phase}-format`) {
-      return `Garmin ${PHASE_LABEL[phase]}响应格式异常，请重试。`;
-    }
-    const prefix = `http-${phase}-`;
-    if (code.startsWith(prefix)) {
-      const status = code.slice(prefix.length);
-      if (/^[1-5]\d{2}$/.test(status)) {
-        return `Garmin ${PHASE_LABEL[phase]}请求失败（HTTP ${status}），请重试。`;
-      }
-    }
-  }
-  return "Garmin 同步失败，请重试。";
-}
 
 interface GarminState {
   region?: Region;

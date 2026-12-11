@@ -1,11 +1,12 @@
 import { Contribution } from "naviwealth-sdk/contributions";
 import { command, type NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Screen } from "naviwealth-sdk/ui";
+import { DesignText, IconAction, Screen } from "naviwealth-sdk/ui";
 import { signal } from "nsh";
 import { BodyPage, TrendsPage } from "./body";
 import { EventDetailPage, EventsPage } from "./events";
 import { FinanceBreakdownPage, FinancePage } from "./finance";
+import { tr } from "./i18n";
 import { NotesPage } from "./notes";
 import { Overview } from "./overview";
 import { ID, type PageProps } from "./page-types";
@@ -15,8 +16,8 @@ import { Label, PageStack } from "./ui";
 
 export function Page(props: NativePageProps) {
   if (!props.granted.includes("read-review")) {
-    const denied = <Label>请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。</Label>;
-    return props.scope.type === "tab" ? <Screen title="回顾">{denied}</Screen> : denied;
+    const denied = <Label>{tr("请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")}</Label>;
+    return props.scope.type === "tab" ? <Screen title={tr("回顾")}>{denied}</Screen> : denied;
   }
   const failure = signal<string | null>(null);
   const run = (request: NaviExtension.Command) => {
@@ -77,7 +78,18 @@ export function Page(props: NativePageProps) {
     </>
   );
   return props.scope.type === "tab" ? (
-    <Screen title="回顾" testID="native-review-overview">
+    <Screen
+      title={tr("回顾")}
+      testID="native-review-overview"
+      actions={
+        <IconAction
+          icon="settings"
+          label={tr("设置")}
+          id="settings"
+          run={() => run({ type: "open-settings" })}
+        />
+      }
+    >
       {body()}
     </Screen>
   ) : (

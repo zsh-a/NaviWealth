@@ -92,14 +92,14 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(garmin_cn()));
     app.set_viewport(Size::new(Points(360.0), Points(800.0)))?;
     app.set_environment("larger text", |e| e.font_scale = 1.3)?;
-    app.wait_for("text:−0.7 kg")?;
+    app.wait_for("text:7d −0.7 kg")?;
     let nodes = app.screen().layout_nodes();
     let caption = nodes
         .iter()
         .find(|node| {
             node.text
                 .as_ref()
-                .is_some_and(|t| t.text.text.as_str() == "−0.7 kg")
+                .is_some_and(|t| t.text.text.as_str() == "7d −0.7 kg")
         })
         .expect("the caption is laid out");
     assert!(caption.bounds.origin.x.0 >= 0.0);
@@ -122,12 +122,12 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     app.press_ready("Connect")?;
     app.wait_for("text:Connected")?;
     close_garmin_credentials(&mut app)?;
-    app.wait_for("text:7时32分")?;
+    app.wait_for("text:7h 32m")?;
     let nodes = app.screen().layout_nodes();
     let content = nodes
         .iter()
         .filter_map(|n| n.text.as_ref())
-        .find(|t| t.text.text == "−0.7 kg")
+        .find(|t| t.text.text == "7d −0.7 kg")
         .unwrap();
     let mut full_text = (*content.text).clone();
     full_text.max_lines = 0;
@@ -143,14 +143,14 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     review_body(&mut app)?;
     // A previous full week and the current week keep their exact recorded spans.
     action(&mut app, "older")?;
-    app.wait_for("text:体重与身体成分")?;
-    app.wait_for("id:review-presented-period >> text:上周")?;
+    app.wait_for("text:Weight and body composition")?;
+    app.wait_for("id:review-presented-period >> text:Last week")?;
     action(&mut app, "newer")?;
-    app.wait_for("text:/^本周 · .*进行中$/")?;
+    app.wait_for("text:/^This week · .*In progress$/")?;
     assert!(!app.screen().enabled("id:extension-action-newer")?);
-    common::review::choose(&mut app, "上月")?;
-    app.wait_for("id:review-presented-period >> text:上月")?;
-    app.wait_for("text:体重与身体成分")?;
+    common::review::choose(&mut app, "Last month")?;
+    app.wait_for("id:review-presented-period >> text:Last month")?;
+    app.wait_for("text:Weight and body composition")?;
     Ok(())
 }
 
@@ -196,7 +196,7 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     let (mut app, _) = start_in(Some(dir.path()), profile, None);
 
     // Today keeps three facts; goal context is disclosed in the overview.
-    app.wait_for("text:−0.5 kg")?;
+    app.wait_for("text:7d −0.5 kg")?;
     app.wait_for("text:18.3%")?;
     app.wait_for("text:22.9")?;
 
@@ -217,19 +217,19 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     // Review: extend the exact trend window, inspect the raw chart and the fat line.
     review_body(&mut app)?;
     action(&mut app, "open-body-trends")?;
-    ready(&mut app, "label:趋势窗口: 近 90 天")?;
+    ready(&mut app, "label:Trend window: Last 90 days")?;
     let (start, end) = (today().plus_days(-89).0, today().0);
     app.wait_for(&format!("text:{start} — {end}"))?;
     app.wait_for("id:extension-sparkline")?;
-    ready(&mut app, "label:曲线: 体脂估计")?;
+    ready(&mut app, "label:Curve: Body fat estimate")?;
     app.wait_for("text:18.3 %")?;
-    app.wait_for("text:同算法体脂趋势")?;
+    app.wait_for("text:Body fat trend by algorithm")?;
 
     // Records: the exact record opens its native evidence and composition.
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
-    ready(&mut app, "label:记录类型: 身体")?;
+    ready(&mut app, "label:Record type: Body")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:18.3%")?;
     Ok(())
@@ -273,7 +273,7 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
         "the kept measurement is explicitly dated"
     );
     // A new weight opens the native weight editor directly without writing until saved.
-    app.press_ready("Log weight")?;
+    app.press_ready("task-sheet >> Log weight")?;
     app.wait_for("Save weight")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:70.0 kg")?;
@@ -300,14 +300,14 @@ fn longest_weight_never_squeezes_health_summary_at_narrow_width_or_large_text() 
     app.press_ready("Connect")?;
     app.wait_for("text:Connected")?;
     close_garmin_credentials(&mut app)?;
-    app.wait_for("text:7时32分")?;
+    app.wait_for("text:7h 32m")?;
     for scale in [1.0, 1.3, 1.8] {
         app.set_viewport(Size::new(Points(320.0), Points(1000.0)))?;
         app.set_environment("font scale", |e| e.font_scale = scale)?;
         app.wait_for("id:extension-action-body >> text:400.0 kg")?;
         for selector in [
             "id:extension-action-body >> text:400.0 kg",
-            "text:7时32分",
+            "text:7h 32m",
             "text:2,314 kcal",
             "id:extension-action-log-weight",
         ] {

@@ -61,38 +61,40 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     app.open_extension_section("Permissions")?;
     app.press_ready(RECORDS_GRANT)?;
     app.press_ready("Open extension page")?;
-    app.wait_for("text:请授权读取今日汇总。可在扩展权限中更改授权。")?;
+    app.wait_for(
+        "text:Allow reading today's summary. You can change this in extension permissions.",
+    )?;
     app.press_ready("label:Back")?;
     app.open_extension_section("Permissions")?;
     app.press_ready(TODAY_GRANT)?;
     back_to_today(&mut app)?;
-    app.wait_for("text:从第一条记录开始")?;
-    app.wait_for("text:尚未记录饮食")?;
-    app.wait_for("text:尚未记录体重。")?;
+    app.wait_for("text:Start with your first record")?;
+    app.wait_for("text:No meals yet")?;
+    app.wait_for("text:No weight logged yet.")?;
     assert!(!app.shows("text:未连接"));
-    assert!(!app.screen().matches("text:今日支出")?);
+    assert!(!app.screen().matches("text:Spent today")?);
     ready(&mut app, "new-entry")?;
     app.wait_for("label:Message")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:从第一条记录开始")?;
+    app.wait_for("text:Start with your first record")?;
     ready(&mut app, "log-weight")?;
     app.wait_for("Save weight")?;
     assert!(stored_weights(dir.path()).is_empty());
     app.press_ready("label:Back")?;
-    app.wait_for("text:从第一条记录开始")?;
+    app.wait_for("text:Start with your first record")?;
     ready(&mut app, "calorie-goal")?;
     app.wait_for("label:Daily calorie goal")?;
     app.clear_ready("label:Daily calorie goal")?;
     app.type_ready("label:Daily calorie goal", "1800")?;
     app.press_ready("Save")?;
-    app.wait_for("text:每日目标 1800 kcal")?;
+    app.wait_for("text:Goal 1,800")?;
     assert_eq!(
         serde_json::from_str::<Value>(&storage.entries()["settings.v1"]).unwrap()["goal_kcal"],
         1800.0
     );
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
-    app.wait_for("text:从第一条记录开始")?;
+    app.wait_for("text:Start with your first record")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r
             .get::<_, i64>(0))
@@ -280,22 +282,22 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     back_to_today(&mut app)?;
     app.wait_for("label:2026-12-05")?;
     app.wait_for("text:500 kcal")?;
-    app.wait_for("text:距目标 1300 kcal")?;
+    app.wait_for("text:1,300 to go")?;
     app.wait_for("text:¥74.04")?;
     app.wait_for("text:HK$12.34")?;
-    app.wait_for("label:最近体重 · 2026-12-04")?;
+    app.wait_for("label:Latest weight · 2026-12-04")?;
     app.wait_for("text:70.5 kg")?;
-    app.wait_for("text:体脂率")?;
+    app.wait_for("text:Body fat")?;
     app.wait_for("text:25.0%")?;
-    app.wait_for("text:7时0分")?;
+    app.wait_for("text:7h 0m")?;
     app.wait_for("text:1,800 kcal")?;
     assert!(!app.shows("text:49 bpm"));
     assert!(!app.shows("text:1,234"));
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-garmin"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
-    assert!(!app.shows("text:身体电量"));
-    app.wait_for("text:待确认 · 1 项")?;
+    assert!(!app.shows("text:Body Battery"));
+    app.wait_for("text:To confirm · 1")?;
     app.wait_for("text:Pending lunch")?;
     assert!(
         !app.screen()
@@ -303,10 +305,10 @@ export function Contribution(props){const value=data(props);return view(()=>{con
             .iter()
             .any(|text| text.contains("private tail"))
     );
-    app.wait_for("可生成上周解读")?;
+    app.wait_for("Last week's reading is ready to generate")?;
     app.wait_for("text:Foreign Today · 2026-12-05 · denied")?;
     app.wait_for("咖啡 +1 杯")?;
-    app.wait_for("text:/^请授权读取今日记录/")?;
+    app.wait_for("text:/^Allow reading today's records/")?;
     assert!(!app.shows("Expense today-7"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());
     // The Records provider independently authorizes Today's spending route
@@ -328,9 +330,9 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
-    app.wait_for("text:共 10 条记录")?;
-    app.wait_for("text:另有 4 条记录")?;
-    app.wait_for("Expense today-7")?;
+    // Today summarizes its records in one row plus the latest; Records owns the list.
+    app.wait_for("text:Today's records · 10")?;
+    app.wait_for("id:extension-action-latest-record")?;
     assert!(!app.shows("Yesterday only"));
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large Today text", |e| e.font_scale = 1.3)?;
@@ -338,7 +340,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         "text:500 kcal",
         "text:¥74.04",
         "text:70.5 kg",
-        "text:7时0分",
+        "text:7h 0m",
         "text:1,800 kcal",
         "id:extension-action-body",
         "text:25.0%",
@@ -362,15 +364,17 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("Yesterday only"));
     app.press_ready("label:Back")?;
     app.wait_for("id:native-today-overview")?;
-    app.wait_for("text:另有 4 条记录")?;
-    ready(&mut app, "record-0")?;
+    app.wait_for("text:Today's records · 10")?;
+    ready(&mut app, "all-today-records")?;
+    app.wait_for("id:native-records-record-day")?;
+    app.press_ready("Expense today-7")?;
     app.wait_for("text:Details")?;
     app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "14.20")?;
     app.press_ready("Save transaction")?;
-    app.wait_for("text:HK$14.20")?;
+    app.wait_for("text:−HK$14.20")?;
     assert_eq!(
         repository::transactions(&db)
             .unwrap()
@@ -383,6 +387,8 @@ export function Contribution(props){const value=data(props);return view(()=>{con
             .amount,
         -1420
     );
+    app.press_ready("label:Back")?;
+    app.wait_for("id:native-today-overview")?;
     tab::press(&mut app, "pane-today", "id:extension-action-body")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;
@@ -393,13 +399,13 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(network.requests().is_empty());
     // A linked device does not give the core tab implicit sync or device
     // navigation commands. Its recorded sleep and expenditure remain useful.
-    app.wait_for("text:7时0分")?;
+    app.wait_for("text:7h 0m")?;
     app.wait_for("text:1,800 kcal")?;
     assert!(!app.shows("id:extension-action-garmin"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty());
     ready(&mut app, "records")?;
-    app.wait_for("text:待确认 · 1 项")?;
+    app.wait_for("text:To confirm · 1")?;
     app.wait_for("id:extension-action-record-review-0")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r
@@ -422,7 +428,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("Saved 1 record")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Today")?;
-    app.wait_for("label:最近体重 · 2026-12-05")?;
+    app.wait_for("label:Latest weight · 2026-12-05")?;
     app.wait_for("text:69.0 kg")?;
     assert!(!app.screen().matches("id:extension-action-records")?);
     Ok(())

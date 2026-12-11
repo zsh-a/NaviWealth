@@ -53,7 +53,7 @@ test("record deletion refreshes the loaded native prefix without losing older ro
   }
   await app.press(deleteAction);
   await app.waitFor("task-sheet", { state: "gone" });
-  await app.waitFor("text:共 39 条记录");
+  await app.waitFor("text:Records: 39");
   expect(app.shows(deletion)).toBe(false);
   // A same-filter source revision should refresh the existing depth and
   // retain the reading location, even while the detail sheet covered it.

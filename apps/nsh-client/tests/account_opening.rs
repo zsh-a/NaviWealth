@@ -28,7 +28,7 @@ fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Resu
     app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
-    app.wait_for("text:设置起始余额")?;
+    app.wait_for("text:Set opening balance")?;
     // Check the interactive Button bounds, not its inner text/decoration slot.
     let screen = app.screen();
     let check = screen
@@ -118,7 +118,7 @@ fn existing_unclassified_account_can_set_its_purpose_without_renaming() -> Resul
     app.press_ready("label:Assets")?;
     app.wait_for("text:Metro")?;
     app.press_ready("text:Metro")?;
-    app.wait_for("text:资产账户 · CNY")?;
+    app.wait_for("text:Asset account · CNY")?;
     app.wait_for("id:extension-action-account-edit-account")?;
     app.press_ready("id:extension-action-account-edit-account")?;
     app.wait_for("label:Account name")?;
@@ -136,13 +136,13 @@ fn existing_unclassified_account_can_set_its_purpose_without_renaming() -> Resul
     app.wait_for("label:Account type, Digital wallet")?;
     app.press_ready("Save changes")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:电子钱包 · CNY")?;
+    app.wait_for("text:Digital wallet · CNY")?;
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Assets")?;
     app.wait_for("text:Metro")?;
     app.press_ready("text:Metro")?;
-    app.wait_for("text:电子钱包 · CNY")?;
+    app.wait_for("text:Digital wallet · CNY")?;
     assert!(repository::balance_checks(&db).unwrap().is_empty());
     assert!(repository::transactions(&db).unwrap().is_empty());
     Ok(())

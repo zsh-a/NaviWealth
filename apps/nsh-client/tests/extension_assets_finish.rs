@@ -116,9 +116,10 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
     app.wait_for("label:CNY 840.00")?;
+    action(&mut app, "toggle-trend")?;
     app.wait_for("id:extension-sparkline")?;
     action(&mut app, "hero-week")?;
-    app.wait_for("label:较 2026-11-29：CNY +40.00")?;
+    app.wait_for("label:vs 2026-11-29: CNY +40.00")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 840.00")?;
     action(&mut app, "hero-full-history")?;
@@ -133,9 +134,9 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     })?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Review")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "This week")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("text:11月30日 – 12月5日")?;
+    app.wait_for("text:Nov 30 – Dec 5")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-trend")?;
     app.wait_for("text:净资产历史")?;
@@ -146,7 +147,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     action(&mut app, "breakdown-back")?;
     app.wait_for("id:trend-inspector")?;
     let before = visible_chart(&mut app, "native-asset-history")?;
-    ready(&mut app, "label:期间: 全部")?;
+    ready(&mut app, "label:Period: All")?;
     app.wait_for("text:2024-01-01 — 2026-12-05")?;
     app.wait_for("id:extension-sparkline")?;
     let after_period = visible_chart(&mut app, "native-asset-history")?;
@@ -170,7 +171,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     action(&mut app, "history-gap-0")?;
     app.wait_for("text:2026-11-01 — 2026-11-14")?;
     app.press_ready("label:Back")?;
-    ready(&mut app, "label:期间: 今年以来")?;
+    ready(&mut app, "label:Period: Year to date")?;
     app.wait_for("text:2025-12-31 — 2026-12-05")?;
     assert!(!app.shows("id:extension-action-history-native"));
     app.press_ready("label:Back")?;

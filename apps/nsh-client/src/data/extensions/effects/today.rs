@@ -15,6 +15,8 @@ pub(super) struct TodaySnapshot {
     entries: Arc<Vec<navi_finance::journal::Transaction>>,
     summary: TodaySummary,
     reading_key: Option<String>,
+    /// Read on the reactive thread; `project` may run elsewhere.
+    monthly_budget: Option<i64>,
 }
 
 impl TodaySnapshot {
@@ -84,12 +86,14 @@ impl TodaySnapshot {
                     .map(|last| last.to_string()),
                 summary: garmin_summary,
             },
+            budget: None,
         };
         Self {
             day,
             entries,
             summary,
             reading_key,
+            monthly_budget: settings::monthly_budget(),
         }
     }
 
@@ -118,6 +122,7 @@ impl TodaySnapshot {
                 minor: amount.to_string(),
             })
             .collect();
+        self.summary.budget = today::budget_pace(&self.entries, self.day, self.monthly_budget);
         self.summary
     }
 }

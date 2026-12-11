@@ -1,13 +1,15 @@
 import { displayMoneyLabel } from "naviwealth-sdk/assets/money";
 import { Sparkline } from "naviwealth-sdk/assets/ui";
+import { civilDate } from "naviwealth-sdk/format";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignIcon, DesignText, palette, Surface, type Tone } from "naviwealth-sdk/ui";
-import { computed, fontScale, signal, View, windowSize } from "nsh";
+import { computed, fontScale, locale, signal, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { eventAmount } from "./event-format";
 import { chartMinor, money, short, weight } from "./format";
+import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { ReadingOverview } from "./reading";
@@ -19,7 +21,7 @@ type Open = (route: string, params?: Record<string, NaviExtension.Json>) => void
 const kcal = (value: number) => Math.round(value).toLocaleString("en-US");
 /** A CNY amount in whole yuan for compact captions (`¥378,881`). */
 const whole = (minor: string) => displayMoneyLabel(money(minor, "CNY")).replace(/\.\d+$/, "");
-const dayLabel = (day: string) => `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`;
+const dayLabel = (day: string) => civilDate(day, locale());
 
 /** A signed relative change, or null when there is no prior base. */
 function percent(current: bigint, previous: bigint): number | null {
@@ -35,7 +37,7 @@ function delta(value: number | null, unit: string, suffix: string): string | nul
     return null;
   }
   if (Math.abs(value) < 0.05) {
-    return `持平 ${suffix}`;
+    return tr("持平 %{suffix}", { suffix });
   }
   const amount = Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 1 });
   return `${value > 0 ? "▲" : "▼"} ${amount}${unit} ${suffix}`;
@@ -43,8 +45,10 @@ function delta(value: number | null, unit: string, suffix: string): string | nul
 
 function compareLabel(summary: Summary): string {
   const { period, back } = summary.selection;
-  const unit = period === "week" ? "周" : "月";
-  return back <= 1 ? `较上${unit}` : `较前一${unit}`;
+  if (period === "week") {
+    return back <= 1 ? tr("较上周") : tr("较前一周");
+  }
+  return back <= 1 ? tr("较上月") : tr("较前一月");
 }
 
 /** Daily bars scaled to the period's largest day; empty days as a flat track. */
@@ -94,10 +98,11 @@ function MetricCard(props: {
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const empty = () => props.value === "—";
   return (
     <Button
       testID={`extension-action-${props.action}`}
-      accessibilityLabel={[props.label, props.value, props.note, "查看明细"]
+      accessibilityLabel={[props.label, props.value, props.note, tr("查看明细")]
         .filter(Boolean)
         .join(" · ")}
       disabled={props.disabled}
@@ -115,14 +120,26 @@ function MetricCard(props: {
           <DesignIcon icon="chevron" size={13} tone="faint" />
         </View>
         <View testID={`review-metric-${props.id}`} style={{ gap: 6 }}>
-          <DesignText variant="figure" tone={props.valueTone}>
-            {props.value}
-          </DesignText>
-          <DesignText variant="caption" tone={props.noteTone ?? "muted"}>
-            {props.note ?? " "}
-          </DesignText>
+          {/* Nothing recorded: one quiet line in the same card (it stays
+              mounted across periods) instead of a dash and an empty chart. */}
+          {() =>
+            empty() ? (
+              <DesignText variant="subhead" tone="muted">
+                {tr("本期无记录")}
+              </DesignText>
+            ) : (
+              <>
+                <DesignText variant="figure" tone={props.valueTone}>
+                  {props.value}
+                </DesignText>
+                <DesignText variant="caption" tone={props.noteTone ?? "muted"}>
+                  {props.note ?? " "}
+                </DesignText>
+              </>
+            )
+          }
         </View>
-        {props.chart ?? <View style={{ height: 36 }} />}
+        {() => !empty() && (props.chart ?? <View style={{ height: 36 }} />)}
       </Surface>
     </Button>
   );
@@ -152,7 +169,7 @@ function financeCards(summary: Summary): Card[] {
     {
       id: "spending",
       action: "open-finance",
-      label: currency === "CNY" ? "支出" : `支出 · ${currency}`,
+      label: currency === "CNY" ? tr("支出") : tr("支出 · %{currency}", { currency }),
       value:
         spend && spend.current_records > 0
           ? displayMoneyLabel(money(spend.current_minor, currency))
@@ -160,7 +177,7 @@ function financeCards(summary: Summary): Card[] {
       note: spend
         ? spend.previous_records > 0
           ? delta(percent(BigInt(spend.current_minor), BigInt(spend.previous_minor)), "%", versus)
-          : `${versus.slice(1)}无记录`
+          : tr("对比期无记录")
         : null,
       chart: finance ? (
         <MiniBars values={finance.spending_daily.map((day) => chartMinor(day.minor))} />
@@ -171,17 +188,21 @@ function financeCards(summary: Summary): Card[] {
     {
       id: "net-worth",
       action: "open-net-worth",
-      label: "净资产变化",
+      label: tr("净资产变化"),
       value:
         worth?.status === "complete"
           ? `${change && change > 0n ? "+" : ""}${displayMoneyLabel(money(worth.change_minor, "CNY"))}`
           : worth?.status === "missing-rates"
-            ? "缺少汇率"
+            ? tr("缺少汇率")
             : "—",
-      valueTone: change === null || change === 0n ? "ink" : change > 0n ? "positive" : "danger",
+      valueTone: change === null || change === 0n ? "ink" : change > 0n ? "gain" : "loss",
       note:
         worth?.status === "complete"
-          ? delta(percent(BigInt(worth.end_minor), BigInt(worth.start_minor)), "%", "期初至期末")
+          ? delta(
+              percent(BigInt(worth.end_minor), BigInt(worth.start_minor)),
+              "%",
+              tr("期初至期末"),
+            )
           : null,
       chart:
         worth?.status === "complete" ? (
@@ -211,13 +232,13 @@ function healthCards(summary: Summary): Card[] {
     {
       id: "intake",
       action: "open-intake",
-      label: "日均摄入",
+      label: tr("日均摄入"),
       value: average === null ? "—" : `${kcal(average)} kcal`,
       note:
         average !== null && goal !== null
           ? average > goal
-            ? `高于目标 ${kcal(average - goal)}`
-            : `低于目标 ${kcal(goal - average)}`
+            ? tr("高于目标 %{v}", { v: kcal(average - goal) })
+            : tr("低于目标 %{v}", { v: kcal(goal - average) })
           : average !== null && previousAverage !== null
             ? delta(average - previousAverage, " kcal", versus)
             : null,
@@ -235,13 +256,13 @@ function healthCards(summary: Summary): Card[] {
     {
       id: "weight",
       action: "open-body",
-      label: "体重",
+      label: tr("体重"),
       value: lastWeight === null ? "—" : `${lastWeight.toFixed(1)} kg`,
-      note: trend === null ? null : `${weight(trend)} 本期趋势`,
+      note: trend === null ? null : tr("%{v} 本期趋势", { v: weight(trend) }),
       chart:
         weighed >= 2 ? (
           <Sparkline
-            label="本期体重"
+            label={tr("本期体重")}
             compact
             height={36}
             sparse
@@ -304,7 +325,7 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   const items: Highlight[] = [];
   const { finance, health, selection } = summary;
   const currency = selection.currency;
-  const versus = selection.period === "week" ? "上周" : "上月";
+  const versus = selection.period === "week" ? tr("上周") : tr("上月");
   const categories = finance?.spending.categories ?? [];
   const breakdown = () => open("finance-breakdown", { kind: "spending-categories", category: "" });
   const top = [...categories].sort((a, b) =>
@@ -313,8 +334,12 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   if (top && BigInt(top.current_minor) > 0n) {
     items.push({
       id: "top-category",
-      label: `最大支出 · ${top.name}`,
-      value: `${displayMoneyLabel(money(top.current_minor, currency))}（${versus} ${displayMoneyLabel(money(top.previous_minor, currency))}）`,
+      label: tr("最大支出 · %{name}", { name: top.name }),
+      value: tr("%{v}（%{versus} %{v1}）", {
+        v: displayMoneyLabel(money(top.current_minor, currency)),
+        versus,
+        v1: displayMoneyLabel(money(top.previous_minor, currency)),
+      }),
       onPress: breakdown,
     });
   }
@@ -328,7 +353,7 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   if (rise) {
     items.push({
       id: "rising-category",
-      label: `增加最多 · ${rise.category.name}`,
+      label: tr("增加最多 · %{name}", { name: rise.category.name }),
       value: `+${displayMoneyLabel(money(rise.change.toString(), currency))}`,
       onPress: breakdown,
     });
@@ -339,7 +364,7 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   if (peak?.kcal) {
     items.push({
       id: "peak-intake",
-      label: "摄入最高",
+      label: tr("摄入最高"),
       value: `${dayLabel(peak.day)} · ${kcal(peak.kcal)} kcal`,
       onPress: () => open("body"),
     });
@@ -350,11 +375,19 @@ function highlights(summary: Summary, open: Open): Highlight[] {
     const minutes = Math.round(sleep / 60);
     const change = priorSleep === null ? 0 : Math.round((sleep - priorSleep) / 60);
     const versusSleep =
-      change === 0 ? "" : `（${change > 0 ? "多" : "少"} ${Math.abs(change)} 分）`;
+      change === 0
+        ? ""
+        : change > 0
+          ? tr("（多 %{minutes} 分）", { minutes: change })
+          : tr("（少 %{minutes} 分）", { minutes: -change });
     items.push({
       id: "sleep",
-      label: "平均睡眠",
-      value: `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分${versusSleep}`,
+      label: tr("平均睡眠"),
+      value: tr("%{v} 小时 %{v1} 分%{versusSleep}", {
+        v: Math.floor(minutes / 60),
+        v1: minutes % 60,
+        versusSleep,
+      }),
       onPress: () => open("body"),
     });
   }
@@ -431,7 +464,7 @@ function Highlights(props: { summary: Summary; open: Open }) {
   const items = computed(() => highlights(props.summary, props.open));
   return () =>
     items().length ? (
-      <Section title="本期要点">
+      <Section title={tr("本期要点")}>
         <View>
           {items().map((item, index) => (
             <FactRow {...item} first={index === 0} />
@@ -450,12 +483,12 @@ function Journal(props: { summary: Summary; open: Open }) {
       {() =>
         props.summary.notes ? (
           <Section
-            title="笔记"
+            title={tr("笔记")}
             trailing={
               <LinkAction
                 id="open-notes"
-                label={note() ? "全部笔记" : "写下本期观察"}
-                text={note() ? "全部 ›" : "写一条 ›"}
+                label={note() ? tr("全部笔记") : tr("写下本期观察")}
+                text={note() ? tr("全部 ›") : tr("写一条 ›")}
                 onPress={() => props.open("notes")}
               />
             }
@@ -471,7 +504,7 @@ function Journal(props: { summary: Summary; open: Open }) {
               </View>
             ) : (
               <DesignText variant="subhead" tone="muted">
-                一句话记下这一期的观察。
+                {tr("一句话记下这一期的观察。")}
               </DesignText>
             )}
           </Section>
@@ -480,25 +513,35 @@ function Journal(props: { summary: Summary; open: Open }) {
       {() =>
         events().length ? (
           <Section
-            title="事件"
+            title={tr("事件")}
             trailing={
               <LinkAction
                 id="open-events"
-                label="全部事件"
-                text="全部 ›"
+                label={tr("全部事件")}
+                text={tr("全部 ›")}
                 onPress={() => props.open("events")}
               />
             }
           >
-            <DesignText variant="body">
-              {short(
-                events()
-                  .slice(0, 3)
-                  .map((item) => `${item.name} ${eventAmount(item.current, item.unit)}`)
-                  .join(" · "),
-                150,
-              )}
-            </DesignText>
+            {() => {
+              // Zero counts are noise in a summary; the full page keeps them.
+              const happened = events().filter((item) => Number(item.current) !== 0);
+              return happened.length ? (
+                <DesignText variant="body">
+                  {short(
+                    happened
+                      .slice(0, 3)
+                      .map((item) => `${item.name} ${eventAmount(item.current, item.unit)}`)
+                      .join(" · "),
+                    150,
+                  )}
+                </DesignText>
+              ) : (
+                <DesignText variant="subhead" tone="muted">
+                  {tr("本期没有事件记录。")}
+                </DesignText>
+              );
+            }}
           </Section>
         ) : null
       }

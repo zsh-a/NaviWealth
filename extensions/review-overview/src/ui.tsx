@@ -23,6 +23,7 @@ import {
 import { type Accessor, computed, locale, localeSettings, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
+import { tr } from "./i18n";
 
 export { ActionGroup, ContextHeader, Footnote, PageStack, SelectRow };
 export type RowItem = RowListItem;
@@ -217,7 +218,7 @@ export function Segments<T extends string>(props: {
       alignment={props.alignment}
       options={props.options.map((option) => ({
         ...option,
-        id: `${props.label === "期间" ? "period-" : ""}${option.value}`,
+        id: `${props.label === tr("期间") ? "period-" : ""}${option.value}`,
         accessibilityLabel: option.accessibilityLabel ?? `${props.label}: ${option.label}`,
       }))}
       selected={props.selected}
@@ -302,13 +303,17 @@ export function IntakeWeek(props: {
         }}
       >
         <Label small>
-          {selected() ? selected()?.day : "本期日均"} ·{" "}
+          {selected() ? selected()?.day : tr("本期日均")} ·{" "}
           {value() === null ? "—" : `${Math.round(value() ?? 0)} kcal`}
         </Label>
         {value() !== null && props.goal !== null && (
           <DesignText variant="subhead" tone={deviation(value() ?? 0) > 0 ? "caution" : "muted"}>
-            {deviation(value() ?? 0) > 0 ? "高于" : deviation(value() ?? 0) < 0 ? "低于" : "达到"}
-            目标 {Math.round(Math.abs(deviation(value() ?? 0)))} kcal
+            {deviation(value() ?? 0) > 0
+              ? tr("高于")
+              : deviation(value() ?? 0) < 0
+                ? tr("低于")
+                : tr("达到")}
+            {tr("目标 %{v} kcal", { v: Math.round(Math.abs(deviation(value() ?? 0))) })}
           </DesignText>
         )}
       </View>
@@ -330,7 +335,7 @@ export function IntakeWeek(props: {
                 ? `extension-action-day-${point.day}`
                 : undefined
             }
-            accessibilityLabel={`${point.day} · ${point.value === null ? "未记录摄入" : `${point.value} kcal`}${props.marks.includes(point.day) ? " · 有体重记录" : ""}`}
+            accessibilityLabel={`${point.day} · ${point.value === null ? tr("未记录摄入") : `${point.value} kcal`}${props.marks.includes(point.day) ? tr(" · 有体重记录") : ""}`}
             accessibilityState={{ selected: day() === point.day }}
             disabled={point.value === null && !props.marks.includes(point.day)}
             onPress={() => day.set(day() === point.day ? null : point.day)}
@@ -378,12 +383,12 @@ export function IntakeWeek(props: {
       </View>
       <Label small muted>
         {props.goal === null
-          ? "尚未设定热量目标 · 显示实际摄入"
-          : `目标 ${props.goal} kcal · 上方超出，下方低于`}
+          ? tr("尚未设定热量目标 · 显示实际摄入")
+          : tr("目标 %{goal} kcal · 上方超出，下方低于", { goal: props.goal })}
       </Label>
       {selected() && (
         <Row
-          title="查看当天记录"
+          title={tr("查看当天记录")}
           id="open-intake-day"
           subtitle={selected()?.day}
           onPress={() => {
@@ -428,8 +433,8 @@ export function Heatmap(props: {
       </Label>
       <View style={{ flexDirection: "row", gap: 4 }}>
         {(sunday()
-          ? ["日", "一", "二", "三", "四", "五", "六"]
-          : ["一", "二", "三", "四", "五", "六", "日"]
+          ? [tr("日"), tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六")]
+          : [tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六"), tr("日")]
         ).map((day) => (
           <View style={{ flex: 1, alignItems: "center" }}>
             <Label small muted>
@@ -450,7 +455,7 @@ export function Heatmap(props: {
                       ? `extension-action-${props.actionPrefix ?? "day"}-${point.day}`
                       : undefined
                   }
-                  accessibilityLabel={`${point.day} ${point.value === null ? "未记录" : `${point.value} ${props.unit}`}`}
+                  accessibilityLabel={`${point.day} ${point.value === null ? tr("未记录") : `${point.value} ${props.unit}`}`}
                   disabled={point.value === null && !props.marks?.includes(point.day)}
                   onPress={() => props.onDay(point.day)}
                   style={{
@@ -505,13 +510,13 @@ export function Heatmap(props: {
       {props.goal != null && (
         <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
           <DesignText tone="accent" variant="caption">
-            低于或达到目标
+            {tr("低于或达到目标")}
           </DesignText>
           <DesignText tone="caution" variant="caption">
-            高于目标
+            {tr("高于目标")}
           </DesignText>
           <Label small muted>
-            颜色越深偏差越大
+            {tr("颜色越深偏差越大")}
           </Label>
         </View>
       )}

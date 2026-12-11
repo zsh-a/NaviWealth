@@ -72,6 +72,10 @@ fn date(input: &str) -> Result<Date, String> {
 }
 
 fn comparison(scope: &Scope, today: Date) -> Result<Option<(Date, Date)>, String> {
+    // The overview's own day change (validated at the contract boundary).
+    if matches!(scope, Scope::Page | Scope::Tab { .. }) {
+        return Ok(None);
+    }
     let Scope::Feature { params, .. } = scope else {
         return Err("Expected asset history feature scope".into());
     };
@@ -508,7 +512,10 @@ pub(super) fn action(scope: &Scope, target: &AssetHistoryAction) -> Result<(), S
     match target {
         AssetHistoryAction::Refresh { period } => {
             let model = projection(scope, *period)?;
-            if matches!(period, AssetHistoryPeriod::Week | AssetHistoryPeriod::Month) {
+            if matches!(
+                period,
+                AssetHistoryPeriod::Day | AssetHistoryPeriod::Week | AssetHistoryPeriod::Month
+            ) {
                 return Err("Choose a longer history interval".into());
             }
             if let Some(first) = model.first {

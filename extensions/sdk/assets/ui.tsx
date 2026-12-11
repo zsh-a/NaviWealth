@@ -1,6 +1,7 @@
 import type { JSX } from "nsh";
 import { context, fontScale, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { tr } from "../copy";
 import type { NaviExtension } from "../index";
 import {
   Action,
@@ -27,33 +28,33 @@ export const ASSET_PERIODS: readonly {
   label: string;
   shortLabel: string;
 }[] = [
-  { value: "week", label: "近 7 天", shortLabel: "7天" },
-  { value: "month", label: "近 30 天", shortLabel: "30天" },
-  { value: "quarter", label: "近 90 天", shortLabel: "90天" },
-  { value: "year", label: "近 1 年", shortLabel: "1年" },
-  { value: "year-to-date", label: "今年以来", shortLabel: "今年" },
-  { value: "all", label: "全部", shortLabel: "全部" },
+  { value: "week", label: tr("近 7 天"), shortLabel: tr("7天") },
+  { value: "month", label: tr("近 30 天"), shortLabel: tr("30天") },
+  { value: "quarter", label: tr("近 90 天"), shortLabel: tr("90天") },
+  { value: "year", label: tr("近 1 年"), shortLabel: tr("1年") },
+  { value: "year-to-date", label: tr("今年以来"), shortLabel: tr("今年") },
+  { value: "all", label: tr("全部"), shortLabel: tr("全部") },
 ];
 
 export function formatValuationSource(source: string | null): string {
   switch (source) {
     case "manual":
-      return "手动录入";
+      return tr("手动录入");
     case "manual_retracted":
-      return "已撤回手动价";
+      return tr("已撤回手动价");
     case "base":
-      return "本位币";
+      return tr("本位币");
     case "cost":
-      return "按成本";
+      return tr("按成本");
     case "tencent":
     case "tencent:raw":
-      return "腾讯行情";
+      return tr("腾讯行情");
     case "frankfurter:ecb":
-      return "ECB 参考汇率";
+      return tr("ECB 参考汇率");
     case "dated":
-      return "来源未知";
+      return tr("来源未知");
     default:
-      return source ?? "来源未记录";
+      return source ?? tr("来源未记录");
   }
 }
 
@@ -514,7 +515,7 @@ export function SelectableTile(props: {
       testID={`extension-action-${props.action}`}
       accessibilityLabel={
         props.accessibilityLabel ??
-        `${props.title} ${props.value}${props.meta ? ` · ${props.meta}` : ""}${props.selected ? "（已选）" : ""}`
+        `${props.title} ${props.value}${props.meta ? ` · ${props.meta}` : ""}${props.selected ? tr("（已选）") : ""}`
       }
       selected={props.selected}
       disabled={props.disabled}
@@ -606,13 +607,17 @@ export function KeyValueGrid(props: { items: { label: string; value: string; ton
               color:
                 item.tone === "positive"
                   ? p().positive
-                  : item.tone === "danger"
-                    ? p().danger
-                    : item.tone === "caution"
-                      ? p().caution
-                      : item.tone === "muted"
-                        ? p().muted
-                        : p().ink,
+                  : item.tone === "gain"
+                    ? p().gain
+                    : item.tone === "loss"
+                      ? p().loss
+                      : item.tone === "danger"
+                        ? p().danger
+                        : item.tone === "caution"
+                          ? p().caution
+                          : item.tone === "muted"
+                            ? p().muted
+                            : p().ink,
             }}
           >
             {displayMoneyLabel(item.value)}

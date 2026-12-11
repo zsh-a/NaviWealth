@@ -5,6 +5,7 @@ import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 
 import type { AssetPages } from "./continuous";
+import { tr } from "./i18n";
 
 type Row = NaviExtension.AssetArchiveRow;
 
@@ -20,7 +21,7 @@ function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
           subtitle={`${row.purpose} · ${row.currency}`}
           value={
             row.balance_minor === null
-              ? "尚无确认余额"
+              ? tr("尚无确认余额")
               : formatNativeAmount(row.balance_minor, row.currency)
           }
         />
@@ -44,13 +45,13 @@ export function ArchivePage(props: {
 }): JSX.Element {
   const archived = () => props.data.kind === "archived-accounts";
   return (
-    <Section title={archived() ? "已停用账户" : "清仓持仓"}>
+    <Section title={archived() ? tr("已停用账户") : tr("清仓持仓")}>
       <ContinuousList
         items={props.list.items()}
         keyExtractor={(row) => `${row.type}:${row.id}`}
         resource={props.list}
         testID="archive"
-        empty={<Caption text={archived() ? "暂无已停用账户。" : "暂无清仓持仓。"} />}
+        empty={<Caption text={archived() ? tr("暂无已停用账户。") : tr("暂无清仓持仓。")} />}
       >
         {(row, index) => (
           <Stack gap={0}>

@@ -1,5 +1,6 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { short } from "./format";
+import { tr } from "./i18n";
 
 export function eventAmount(value: string, unit: string): string {
   return unit === "" ? value : `${value} ${short(unit, Math.max(1, 150 - [...value].length))}`;
@@ -22,11 +23,11 @@ export function originalValue(
 ): string {
   switch (value.type) {
     case "occurrence":
-      return "已记录";
+      return tr("已记录");
     case "scale":
       return `${value.value}/5`;
     case "duration":
-      return `${value.value} 分钟`;
+      return tr("%{value} 分钟", { value: value.value });
     case "quantity": {
       if (spec.type !== "quantity") {
         throw new Error("Quantity spec mismatch");
@@ -37,5 +38,5 @@ export function originalValue(
 }
 
 export function sleepMinutes(minutes: number): string {
-  return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
+  return tr("%{v} 小时 %{v1} 分", { v: Math.floor(minutes / 60), v1: minutes % 60 });
 }

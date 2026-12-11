@@ -20,6 +20,7 @@ import {
 } from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
 import { Button } from "nsh/base";
+import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import { ID } from "./queries";
 
@@ -32,7 +33,7 @@ function DraftRow(props: {
   const summary = row.summary;
   return (
     <View style={{ gap: 2, paddingVertical: 6 }}>
-      <DesignText variant="headline">{row.title || "待审核草稿"}</DesignText>
+      <DesignText variant="headline">{row.title || tr("待审核草稿")}</DesignText>
       <DesignText variant="caption" tone="muted">
         {[
           row.time?.slice(0, 5),
@@ -54,8 +55,8 @@ function DraftRow(props: {
       >
         {row.actions.includes("discard") && (
           <Action
-            label="放弃"
-            accessibilityLabel="放弃草稿"
+            label={tr("放弃")}
+            accessibilityLabel={tr("放弃草稿")}
             id={`record-discard-${props.index}`}
             run={() => props.run("discard")}
           />
@@ -63,7 +64,7 @@ function DraftRow(props: {
         {row.actions.includes("review") && (
           <Action
             primary
-            label="检查草稿"
+            label={tr("检查草稿")}
             id={`record-review-${props.index}`}
             run={() => props.run("review")}
           />
@@ -95,28 +96,28 @@ export function Drafts(props: {
                 style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }}
               />
               <View style={{ flexGrow: 1 }}>
-                <DesignText variant="headline">待确认 · {total()} 项</DesignText>
+                <DesignText variant="headline">{tr("待确认 · %{v} 项", { v: total() })}</DesignText>
               </View>
             </View>
             {statement() && (
               <ActionRow
-                label="账单审核"
-                subtitle="继续未完成的导入"
+                label={tr("账单审核")}
+                subtitle={tr("继续未完成的导入")}
                 id="resume-statement"
                 run={() => utility("statement-import")}
               />
             )}
             {receipts() > 0 && (
               <ActionRow
-                label={`支付凭证 · ${receipts()} 笔`}
-                subtitle={statement() ? "先完成当前账单审核" : "核对后入账"}
+                label={tr("支付凭证 · %{v} 笔", { v: receipts() })}
+                subtitle={statement() ? tr("先完成当前账单审核") : tr("核对后入账")}
                 id="review-receipts"
                 run={() => utility("review-receipts")}
               />
             )}
             {(drafts.total() ?? 0) > 0 && (
               <DesignText variant="caption" tone="muted">
-                AI 草稿 · {drafts.total()} 条
+                {tr("AI 草稿 · %{v} 条", { v: drafts.total() })}
               </DesignText>
             )}
             <ContinuousList
@@ -124,7 +125,7 @@ export function Drafts(props: {
               keyExtractor={(row) => row.record.id}
               resource={drafts}
               testID="drafts"
-              moreLabel="查看更多草稿"
+              moreLabel={tr("查看更多草稿")}
               estimatedItemSize={100}
             >
               {(row, index) => () => (
@@ -162,10 +163,14 @@ export function DateBand(props: {
   const label = () => dateLabel(props.day.day, props.current);
   const totals = () =>
     [
-      ...props.day.spending.map((item) => `净支出 ${displayAmount(item.minor, item.currency)}`),
-      props.day.kcal !== null ? `饮食 ${groupedKcal(props.day.kcal)} kcal` : null,
-      props.day.weight_kg !== null ? `体重 ${props.day.weight_kg} kg` : null,
-      props.day.garmin ? "有 Garmin 记录" : null,
+      ...props.day.spending.map((item) =>
+        tr("净支出 %{v}", { v: displayAmount(item.minor, item.currency) }),
+      ),
+      props.day.kcal !== null ? tr("饮食 %{v} kcal", { v: groupedKcal(props.day.kcal) }) : null,
+      props.day.weight_kg !== null
+        ? tr("体重 %{weight_kg} kg", { weight_kg: props.day.weight_kg })
+        : null,
+      props.day.garmin ? tr("有 Garmin 记录") : null,
     ].filter((value): value is string => value !== null);
   const p = palette();
   return (
@@ -203,8 +208,8 @@ export function DateBand(props: {
         </View>
         <DesignText variant="caption" tone="muted">
           {props.filtered
-            ? `当日符合筛选 ${props.day.records} 条 · 全日汇总`
-            : `${props.day.records} 条记录`}
+            ? tr("当日符合筛选 %{records} 条 · 全日汇总", { records: props.day.records })
+            : tr("%{records} 条记录", { records: props.day.records })}
         </DesignText>
       </View>
       {totals().length > 0 && (

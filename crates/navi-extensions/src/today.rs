@@ -32,6 +32,50 @@ pub struct TodaySummary {
     #[serde(deserialize_with = "required_nullable")]
     pub body: Option<TodayBody>,
     pub garmin: TodayWearable,
+    /// The optional monthly CNY budget's pace for today; absent without one.
+    #[serde(default)]
+    pub budget: Option<TodayBudget>,
+}
+
+/// Exact monthly-budget pacing, computed by the host in CNY minor units:
+/// what is left before today, spread evenly over the days left (today
+/// included). The allowance is negative once the month is overspent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TodayBudget {
+    pub monthly_minor: String,
+    pub spent_before_minor: String,
+    pub days_left: u32,
+    pub allowance_minor: String,
+}
+
+impl TodayBudget {
+    /// Spread the remaining budget over the days left; floor division keeps
+    /// the allowance from promising money the month does not have.
+    pub fn pace(monthly: i128, spent_before: i128, days_left: u32) -> Option<Self> {
+        if monthly <= 0 || days_left == 0 || days_left > 31 {
+            return None;
+        }
+        let left = monthly.checked_sub(spent_before)?;
+        Some(Self {
+            monthly_minor: monthly.to_string(),
+            spent_before_minor: spent_before.to_string(),
+            days_left,
+            allowance_minor: left.div_euclid(i128::from(days_left)).to_string(),
+        })
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let parse = |value: &str| value.parse::<i128>().ok();
+        let expected = match (parse(&self.monthly_minor), parse(&self.spent_before_minor)) {
+            (Some(monthly), Some(spent)) => Self::pace(monthly, spent, self.days_left),
+            _ => None,
+        };
+        if expected.as_ref() != Some(self) {
+            return Err("invalid Today budget pace".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,6 +126,8 @@ pub enum TodayAction {
     FavoriteMeals,
     Review,
     Settings,
+    /// Open the conversation and its photo picker at once.
+    NewPhoto,
 }
 
 pub(crate) fn today_scope(scope: &Scope) -> bool {
@@ -157,6 +203,9 @@ impl TodaySummary {
         {
             return Err("invalid Today body observation".into());
         }
+        if let Some(budget) = &self.budget {
+            budget.check()?;
+        }
         self.garmin.state.check()?;
         if self
             .garmin
@@ -199,6 +248,41 @@ mod tests {
 
     fn manifest() -> Manifest {
         Manifest::parse(r#"{"id":"today","name":"Today","version":"1","api":"3","slots":["today-cards","extension-page"],"page_tab":"today","permissions":["read-today"]}"#).unwrap()
+    }
+
+    #[test]
+    fn today_budget_spreads_what_is_left_and_rejects_altered_paces() {
+        let pace = TodayBudget::pace(300_000, 100_000, 21).unwrap();
+        assert_eq!(pace.allowance_minor, "9523");
+        // Overspent months floor toward the larger debt, never a rounded promise.
+        assert_eq!(
+            TodayBudget::pace(100_000, 100_001, 2)
+                .unwrap()
+                .allowance_minor,
+            "-1"
+        );
+        assert!(TodayBudget::pace(0, 0, 3).is_none());
+        assert!(TodayBudget::pace(1, 0, 0).is_none());
+        let mut good = summary();
+        good.budget = Some(pace.clone());
+        assert!(good.check("2026-12-06").is_ok());
+        for changed in [
+            TodayBudget {
+                allowance_minor: "9524".into(),
+                ..pace.clone()
+            },
+            TodayBudget {
+                days_left: 32,
+                ..pace.clone()
+            },
+            TodayBudget {
+                monthly_minor: "x".into(),
+                ..pace
+            },
+        ] {
+            good.budget = Some(changed);
+            assert!(good.check("2026-12-06").is_err());
+        }
     }
 
     #[test]

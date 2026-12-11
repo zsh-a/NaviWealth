@@ -17,22 +17,23 @@ import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { HistoryDisclosure } from "./detail";
+import { tr } from "./i18n";
 
 type Detail = NaviExtension.AccountDetailResult;
 type Account = NaviExtension.PortfolioAccount;
 export const ACCOUNT_PAGE_SIZE = 8;
 const PURPOSES: Record<NaviExtension.AccountPurpose, string> = {
-  cash: "现金",
-  bank: "银行账户",
-  wallet: "电子钱包",
-  brokerage: "证券资金",
-  credit: "消费信用",
-  loan: "借款",
+  cash: tr("现金"),
+  bank: tr("银行账户"),
+  wallet: tr("电子钱包"),
+  brokerage: tr("证券资金"),
+  credit: tr("消费信用"),
+  loan: tr("借款"),
 };
 const STATUS: Record<NaviExtension.AccountCheckRow["status"], string> = {
-  matched: "核对时相符",
-  adjusted: "已生成核对凭证",
-  unavailable: "原核对凭证不可用",
+  matched: tr("核对时相符"),
+  adjusted: tr("已生成核对凭证"),
+  unavailable: tr("原核对凭证不可用"),
 };
 
 function AccountSummary(props: { data: Detail }): JSX.Element {
@@ -40,36 +41,40 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
     const { account, change_30d_minor: change } = props.data;
     const { purpose } = account;
     const currency = account.currency;
-    const kind = account.kind === "asset" ? "资产账户" : "负债账户";
+    const kind = account.kind === "asset" ? tr("资产账户") : tr("负债账户");
     return (
       <Stack gap={8}>
         <Caption
-          text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? " · 已归档" : ""}`}
+          text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? tr(" · 已归档") : ""}`}
         />
         <MoneyMetric
           scale="display"
           minor={account.balance_minor}
           currency={currency}
-          label={account.kind === "liability" ? "负债余额" : "当前余额"}
+          label={account.kind === "liability" ? tr("负债余额") : tr("当前余额")}
           testID="asset-account-balance"
         />
-        {account.balance_minor === null ? <Caption text="未设置起始余额" /> : null}
+        {account.balance_minor === null ? <Caption text={tr("未设置起始余额")} /> : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
-          <Caption text="较 30 天前" />
+          <Caption text={tr("较 30 天前")} />
           <DesignText
             variant="callout"
             tone={
               change !== null && BigInt(change) > 0n
-                ? "positive"
+                ? "gain"
                 : change !== null && BigInt(change) < 0n
-                  ? "danger"
+                  ? "loss"
                   : "muted"
             }
           >
             {change === null ? "—" : displayAmount(change, currency, true)}
           </DesignText>
           <Caption
-            text={account.checked_day === null ? "尚未核对" : `${account.checked_day} 核对`}
+            text={
+              account.checked_day === null
+                ? tr("尚未核对")
+                : tr("%{checked_day} 核对", { checked_day: account.checked_day })
+            }
           />
         </View>
       </Stack>
@@ -83,12 +88,12 @@ function AccountActions(props: { data: Detail }) {
       <ActionPair
         primary={{
           icon: "check",
-          label: account().balance_minor === null ? "设置起始余额" : "核对余额",
+          label: account().balance_minor === null ? tr("设置起始余额") : tr("核对余额"),
           action: "account-check-balance",
         }}
         secondary={{
           icon: "pencil",
-          label: account().kind === "liability" ? "还款" : "记一笔",
+          label: account().kind === "liability" ? tr("还款") : tr("记一笔"),
           action: "account-record",
         }}
       />
@@ -104,22 +109,26 @@ function AccountFacts(props: {
     const { opening, account } = props.data;
     const latest = props.data.checks.offset === 0 ? props.data.checks.items[0] : undefined;
     return (
-      <Section title="信息">
+      <Section title={tr("信息")}>
         <Stack gap={0}>
           <Facts
             items={[
               {
-                title: "起始余额",
-                sub: opening === null ? "尚无独立起始余额记录" : opening.day,
+                title: tr("起始余额"),
+                sub: opening === null ? tr("尚无独立起始余额记录") : opening.day,
                 value: opening === null ? "—" : formatNativeAmount(opening.minor, account.currency),
               },
-              { title: "余额来源", value: `账本记录 · ${props.data.day}` },
+              { title: tr("余额来源"), value: tr("账本记录 · %{day}", { day: props.data.day }) },
             ]}
           />
           <Hairline />
           <HistoryDisclosure
-            title="余额核对历史"
-            subtitle={`${account.checked_day ?? "尚未核对"}${latest?.status === "matched" ? " · 相符" : ""} · ${props.data.checks.total} 次核对`}
+            title={tr("余额核对历史")}
+            subtitle={tr("%{v}%{v1} · %{total} 次核对", {
+              v: account.checked_day ?? tr("尚未核对"),
+              v1: latest?.status === "matched" ? tr(" · 相符") : "",
+              total: props.data.checks.total,
+            })}
             id="account-checks-toggle"
             expanded={props.checksOpen()}
             toggle={() => props.checksOpen.set(!props.checksOpen())}
@@ -132,7 +141,7 @@ function AccountFacts(props: {
               resource={props.checks}
               autoLoad={false}
               testID="account-checks"
-              empty={<Caption text="尚未保存余额核对。" />}
+              empty={<Caption text={tr("尚未保存余额核对。")} />}
             >
               {(row, index) => (
                 <Stack gap={0}>
@@ -145,7 +154,7 @@ function AccountFacts(props: {
           {!account.archived && props.data.can_backfill && (
             <>
               <Hairline />
-              <ActionRow label="补录起始余额" action="account-backfill-opening" />
+              <ActionRow label={tr("补录起始余额")} action="account-backfill-opening" />
             </>
           )}
         </Stack>
@@ -181,13 +190,18 @@ function Trend(props: { data: Detail }): JSX.Element {
   );
   const status = () =>
     unsafe()
-      ? "金额超出图形精确范围，以下保留每日完整金额。"
+      ? tr("金额超出图形精确范围，以下保留每日完整金额。")
       : observed().length === 0
-        ? "这段期间没有余额观测。"
+        ? tr("这段期间没有余额观测。")
         : null;
   return (
     <Stack gap={6}>
-      <InteractiveTrend label="近 30 天余额" points={points()} status={status()} compact={true} />
+      <InteractiveTrend
+        label={tr("近 30 天余额")}
+        points={points()}
+        status={status()}
+        compact={true}
+      />
       <If when={unsafe()}>
         {[trend().slice(0, 16), trend().slice(16)].map((points) => (
           <Facts
@@ -202,7 +216,7 @@ function Trend(props: { data: Detail }): JSX.Element {
         ))}
       </If>
       {observed().length > 0 && observed().length < trend().length && (
-        <Caption text="首个账本或核对记录之前的日期留空，不填零。" />
+        <Caption text={tr("首个账本或核对记录之前的日期留空，不填零。")} />
       )}
     </Stack>
   );
@@ -215,7 +229,7 @@ function TransactionRow(props: {
 }): JSX.Element {
   return () => {
     const { row, account, index } = props;
-    const label = row.title.replace(/[\r\n\t]/g, " ").trim() || "查看交易";
+    const label = row.title.replace(/[\r\n\t]/g, " ").trim() || tr("查看交易");
     return (
       <ActionRow
         label={label}
@@ -239,8 +253,8 @@ function CheckRow(props: {
     const actual = formatNativeAmount(row.actual_minor, account.currency);
     return correction ? (
       <ActionRow
-        label={`核对 · ${row.day}`}
-        subtitle={`实测余额 ${actual} · ${subtitle}`}
+        label={tr("核对 · %{day}", { day: row.day })}
+        subtitle={tr("实测余额 %{actual} · %{subtitle}", { actual, subtitle })}
         value={signedNativeAmount(correction.minor, account.currency)}
         action={`account-check-correction-${index}`}
         payload={{ id: correction.id, day: correction.day }}
@@ -268,14 +282,14 @@ export function AccountPage(props: {
       <AccountFacts data={data()} checksOpen={props.checksOpen} checks={props.checks} />
       <Contributions />
       <Hairline />
-      <Section title="账户交易记录">
-        <Caption text={`共 ${data().transactions.total} 笔交易`} />
+      <Section title={tr("账户交易记录")}>
+        <Caption text={tr("共 %{total} 笔交易", { total: data().transactions.total })} />
         <ContinuousList
           items={props.transactions.items()}
           keyExtractor={(row) => row.id}
           resource={props.transactions}
           testID="account-transactions"
-          empty={<Caption text="尚无交易。" />}
+          empty={<Caption text={tr("尚无交易。")} />}
         >
           {(row, index) => (
             <Stack gap={0}>

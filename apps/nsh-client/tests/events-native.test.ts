@@ -58,13 +58,13 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("label:Back");
     await app.press("label:Back");
     await app.waitFor("text:咖啡 +1 杯");
-    await reveal(app, "text:开始记录", 460);
+    await reveal(app, "text:Start recording", 460);
     await snap("quick-log");
     await app.press("text:咖啡 +1 杯");
     await app.waitFor("text:Logged · 咖啡 +1 杯");
     await snap("toast");
     await app.press("label:Records");
-    await app.press("label:记录类型: 事件");
+    await app.press("label:Record type: Event");
     await app.waitFor("text:咖啡");
     await app.press("text:咖啡");
     await app.waitFor("task-sheet >> text:Details");
@@ -72,7 +72,7 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:Review");
-    await choosePeriod(app, "本周");
+    await choosePeriod(app, "This week");
     await app.waitFor("id:extension-action-open-events");
     await reveal(app, "id:extension-action-open-finance", 600);
     await snap("review");

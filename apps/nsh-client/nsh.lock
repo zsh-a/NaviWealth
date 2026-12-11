@@ -16,6 +16,7 @@
         "naviwealth-sdk/contributions": "contributions.tsx",
         "naviwealth-sdk/dates": "dates.ts",
         "naviwealth-sdk/format": "format.ts",
+        "naviwealth-sdk/i18n": "i18n.ts",
         "naviwealth-sdk/measurements": "measurements.ts",
         "naviwealth-sdk/modules": "modules.tsx",
         "naviwealth-sdk/palette": "palette.ts",

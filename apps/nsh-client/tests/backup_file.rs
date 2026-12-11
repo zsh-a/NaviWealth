@@ -100,7 +100,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     // A fresh install: no WebDAV, no kept passphrase.
     let fresh = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(fresh.path()), Vec::new(), None);
-    app.wait_for("text:从第一条记录开始")?;
+    app.wait_for("text:Start with your first record")?;
     open_backup(&mut app)?;
     pick_backup(&mut app, file);
     app.press_ready("Restore from file…")?;

@@ -64,9 +64,9 @@ fn open_reading(app: &mut Headless) -> Result<(), String> {
 }
 
 fn type_question(app: &mut Headless, question: &str) -> Result<(), String> {
-    app.wait_for("label:问问这一期")?;
-    app.clear_ready("label:问问这一期")?;
-    app.type_ready("label:问问这一期", question)
+    app.wait_for("label:Ask about this period")?;
+    app.clear_ready("label:Ask about this period")?;
+    app.type_ready("label:Ask about this period", question)
 }
 
 #[test]
@@ -280,9 +280,9 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     app.press_ready("label:Review")?;
     open_reading(&mut app)?;
     app.wait_for("id:review-presented-period")?;
-    common::review::choose(&mut app, "本周")?;
-    app.wait_for("text:/^这一期仍在进行中/")?;
-    common::review::choose(&mut app, "上周")?;
+    common::review::choose(&mut app, "This week")?;
+    app.wait_for("text:/^This period is still in progress/")?;
+    common::review::choose(&mut app, "Last week")?;
     extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:No model account yet")?;
     app.wait_for("text:/.*MODEL-NONE.*/")?;
@@ -290,13 +290,13 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     app.wait_for("text:Model account")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:AI 回顾")?;
-    app.wait_for("label:问问这一期")?;
+    app.wait_for("label:Ask about this period")?;
     let last = *navi_health::review::period_days(navi_health::review::Period::Week, today(), 1)
         .last()
         .unwrap();
     let line = "x".repeat(190);
     let typed = format!("Note: {line}");
-    app.type_ready("label:问问这一期", &typed)?;
+    app.type_ready("label:Ask about this period", &typed)?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let kept_note = || {
         db.query_row(
@@ -325,8 +325,8 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     app.wait_until("the confirmed Review note is saved", GONE, |_| {
         kept_note().as_deref() == Some(line.as_str())
     })?;
-    app.clear_ready("label:问问这一期")?;
-    app.type_ready("label:问问这一期", "Why did dining drop?")?;
+    app.clear_ready("label:Ask about this period")?;
+    app.type_ready("label:Ask about this period", "Why did dining drop?")?;
     extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
     let draft = app
@@ -350,7 +350,7 @@ fn a_gateway_failure_returns_only_the_safe_status_without_retry() -> Result<(), 
     app.press_ready("label:Review")?;
     open_reading(&mut app)?;
     generate(&mut app)?;
-    app.wait_for("text:代码 HTTP 401")?;
+    app.wait_for("text:Code HTTP 401")?;
     assert_eq!(model.requests().len(), 1);
     assert!(!app.shows("private fixture credential contents"));
     Ok(())
@@ -395,7 +395,7 @@ fn month(back: i32) -> (Day, Day) {
 
 fn choose_previous_month(app: &mut Headless) -> Result<(), String> {
     app.wait_for("id:review-presented-period")?;
-    common::review::choose(app, "上月")?;
+    common::review::choose(app, "Last month")?;
     common::review::selected(app, "month-1")?;
     app.wait_for("id:review-metric-intake")
 }
@@ -409,14 +409,14 @@ fn overview_ask_entry_opens_an_unsent_scoped_question() -> Result<(), String> {
     app.press_ready("label:Review")?;
     choose_previous_month(&mut app)?;
     // One quiet entry replaces the overview's composer and suggestion chips.
-    assert!(!app.shows("label:问问这一期"));
+    assert!(!app.shows("label:Ask about this period"));
     assert!(!app.shows("id:extension-action-reading-suggestion-0"));
     extension_action(&mut app, "ask-period")?;
     app.wait_for("label:Message")?;
     let (from, to) = month(1);
     let (pf, pt) = month(2);
     let expected = format!(
-        "这一期有什么值得注意的？\n\nReview period: {from} to {to} (inclusive); previous comparison: {pf} to {pt}; spending currency: CNY."
+        "Anything notable this period?\n\nReview period: {from} to {to} (inclusive); previous comparison: {pf} to {pt}; spending currency: CNY."
     );
     assert_eq!(
         app.screen().input_text("label:Message")?,
@@ -468,7 +468,7 @@ fn historical_weight_strip_and_reading_use_the_same_seven_day_means() -> Result<
     app.wait_for("id:review-metric-weight >> text:/^−8.3 kg/")?;
     assert!(!app.shows("text:−10.0 kg"));
     extension_action(&mut app, "open-body")?;
-    app.wait_for("text:所选周期体重趋势变化")?;
+    app.wait_for("text:Weight trend change in this period")?;
     app.wait_for("text:−8.3 kg")?;
     app.press_ready("label:Back")?;
     open_reading(&mut app)?;
@@ -545,7 +545,7 @@ fn sparse_weight_does_not_become_a_first_last_change() -> Result<(), String> {
     app.press_ready("label:Review")?;
     choose_previous_month(&mut app)?;
     extension_action(&mut app, "open-body")?;
-    app.wait_for("text:所选周期体重趋势变化")?;
+    app.wait_for("text:Weight trend change in this period")?;
     app.wait_for("text:—")?;
     assert!(!app.shows("text:−5.0 kg"));
     Ok(())
@@ -587,7 +587,7 @@ fn a_historical_question_opens_a_new_unsent_draft_with_dates_and_currency() -> R
     app.press_ready("label:Review")?;
     choose_previous_month(&mut app)?;
     open_reading(&mut app)?;
-    app.press_ready("label:金额币种: USD")?;
+    app.press_ready("label:Currency: USD")?;
     type_question(&mut app, "What changed in spending?")?;
     extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
@@ -652,8 +652,8 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     app.press_ready("label:Review")?;
     open_reading(&mut app)?;
     app.wait_for("id:review-presented-period")?;
-    common::review::choose(&mut app, "本周")?;
-    app.wait_for("text:/^这一期仍在进行中/")?;
+    common::review::choose(&mut app, "This week")?;
+    app.wait_for("text:/^This period is still in progress/")?;
     type_question(&mut app, "How is my weight trending?")?;
     extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;
@@ -667,7 +667,7 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     assert!(model.requests().is_empty());
     app.press_ready("label:Back")?;
     app.wait_for("id:review-presented-period")?;
-    common::review::choose(&mut app, "上周")?;
+    common::review::choose(&mut app, "Last week")?;
     generate(&mut app)?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
     app.press_ready("text:How does this compare?")?;

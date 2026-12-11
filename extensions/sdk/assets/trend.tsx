@@ -1,5 +1,7 @@
-import { computed, effect, signal, View } from "nsh";
+import { computed, effect, locale, signal, View } from "nsh";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
+import { tr } from "../copy";
+import { civilDate } from "../format";
 import { Action, DesignText, palette } from "../ui";
 import { displayMoneyLabel } from "./money";
 
@@ -213,7 +215,7 @@ export function InteractiveTrend(props: InspectionProps) {
   // Keep the text line boxes (including their font-scaled height) when data
   // disappears, without painting a placeholder or moving the plot.
   const blank = "\u00a0";
-  const status = () => props.status ?? (empty() ? "暂无可用数据" : null);
+  const status = () => props.status ?? (empty() ? tr("暂无可用数据") : null);
   const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
   const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
   let origin: { x: number; y: number; locked: boolean } | null = null;
@@ -243,7 +245,7 @@ export function InteractiveTrend(props: InspectionProps) {
   const dateLabel = (day: string) => {
     const rows = model().rows;
     return rows[0]?.day.slice(0, 4) === rows.at(-1)?.day.slice(0, 4)
-      ? `${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`
+      ? civilDate(day, locale())
       : day;
   };
   const readout = (compact: boolean) => (
@@ -283,7 +285,7 @@ export function InteractiveTrend(props: InspectionProps) {
   const reset = () => (
     <Action
       id="trend-reset"
-      label="回到最新"
+      label={tr("回到最新")}
       variant="ghost"
       run={() => select(model().rows.length - 1)}
     />
@@ -309,7 +311,7 @@ export function InteractiveTrend(props: InspectionProps) {
           gap: 6,
         }}
       >
-        {extreme("最高", model().high?.amount)}
+        {extreme(tr("最高"), model().high?.amount)}
         {props.reference && (
           <DesignText tone="accent" variant="caption">
             {[props.reference.label, props.reference.amount].filter(Boolean).join(" · ")}
@@ -422,7 +424,7 @@ export function InteractiveTrend(props: InspectionProps) {
           }}
         />
       </View>
-      <View style={{ alignItems: "flex-start" }}>{extreme("最低", model().low?.amount)}</View>
+      <View style={{ alignItems: "flex-start" }}>{extreme(tr("最低"), model().low?.amount)}</View>
       <View
         style={{
           flexDirection: "row",

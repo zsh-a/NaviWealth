@@ -129,7 +129,9 @@ fn propose_records(extension: &str, records: &[Value]) -> Result<(), String> {
 fn today_action(target: TodayAction) -> Result<(), String> {
     let day = clock::today();
     match target {
-        TodayAction::NewEntry => nav::push(Route::Assistant),
+        TodayAction::NewEntry => {
+            crate::pages::assistant::open_to(crate::pages::assistant::Opening::Type)
+        }
         TodayAction::StatementImport => nav::push(Route::ReceiptReview),
         TodayAction::Records => {
             nav::truncate(0);
@@ -163,6 +165,9 @@ fn today_action(target: TodayAction) -> Result<(), String> {
             nav::select(nav::Tab::Review);
         }
         TodayAction::Settings => nav::push(Route::Settings),
+        TodayAction::NewPhoto => {
+            crate::pages::assistant::open_to(crate::pages::assistant::Opening::Photos)
+        }
     }
     Ok(())
 }
@@ -620,6 +625,10 @@ pub(super) fn command(
             crate::pages::record_actions::perform(record, *action)
         }
         Command::TodayAction { target } => today_action(*target),
+        Command::OpenSettings {} => {
+            nav::push(Route::Settings);
+            Ok(())
+        }
         Command::OpenIntegrationCredentials {} => {
             let owner = super::integrations::owner(extension)?;
             nav::push(Route::IntegrationCredentials(owner));

@@ -39,6 +39,8 @@ pub enum Icon {
     Bookmark,
     BookmarkFilled,
     List,
+    /// Overflow menu: three horizontal dots, never a list glyph.
+    More,
     Scale,
     Moon,
     Bolt,
@@ -144,6 +146,7 @@ impl Icon {
             Icon::List => {
                 r#"<path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" stroke-width="2.6"/>"#
             }
+            Icon::More => r#"<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="2.8"/>"#,
             Icon::Scale => {
                 r#"<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M8.3 10a5.2 5.2 0 0 1 7.4 0"/><path d="M12 10.2l1.6-2"/>"#
             }

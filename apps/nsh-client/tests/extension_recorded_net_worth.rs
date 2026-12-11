@@ -146,19 +146,19 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     app.wait_for("text:净资产历史")?;
-    app.press_ready("label:历史口径: 留存快照")?;
+    app.press_ready("label:History basis: Saved snapshots")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 1,622.70")?;
-    app.wait_for("text:/.*缺少汇率.*USD.*/")?;
-    app.press_ready("label:期间: 近 7 天")?;
+    app.wait_for("text:/.*Missing rates.*USD.*/")?;
+    app.press_ready("label:Period: Last 7 days")?;
     app.wait_for(&format!("text:{} — {}", today().plus_days(-6), today()))?;
-    app.wait_for_gone("text:/.*缺少汇率.*USD.*/", GONE)?;
-    app.press_ready("label:期间: 全部")?;
-    app.wait_for("text:/.*缺少汇率.*USD.*/")?;
-    let original = format!("留存于 {} 12:00 UTC", today().plus_days(-1));
+    app.wait_for_gone("text:/.*Missing rates.*USD.*/", GONE)?;
+    app.press_ready("label:Period: All")?;
+    app.wait_for("text:/.*Missing rates.*USD.*/")?;
+    let original = format!("Saved {} 12:00 UTC", today().plus_days(-1));
     app.wait_for(&original)?;
     app.press_ready(&format!("text:{original} >> nth=0"))?;
-    app.wait_for("text:快照明细")?;
+    app.wait_for("text:Snapshot details")?;
     action(&mut app, "balances-more")?;
     app.wait_for("text:Cash 08 original")?;
     assert!(!app.shows("text:Live renamed cash"));
@@ -179,7 +179,12 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
         if app.screen().matches("id:extension-action-snapshot-8")? {
             break;
         }
-        app.scroll("id:snapshots", nsh_core::geometry::Points(380.0))?;
+        if let Err(error) = app.scroll("id:snapshots", nsh_core::geometry::Points(380.0)) {
+            if !error.contains("cannot scroll by") {
+                return Err(error);
+            }
+            break;
+        }
     }
     app.wait_for("id:extension-action-snapshot-8")?;
     // The older rows remain in the same accumulated list; scroll until the
@@ -187,16 +192,16 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     common::tab::scroll_until(
         &mut app,
         "id:snapshots",
-        "label:/.*已知金额 CNY 910[.]35.*/",
+        "label:/.*Known amount CNY 910[.]35.*/",
         nsh_core::geometry::Points(380.0),
         8,
     )?;
-    let partial = format!("留存于 {} 12:00 UTC", today().plus_days(-20));
+    let partial = format!("Saved {} 12:00 UTC", today().plus_days(-20));
     app.press_ready(&partial)?;
-    app.wait_for("text:快照明细")?;
-    app.wait_for("text:已知金额")?;
+    app.wait_for("text:Snapshot details")?;
+    app.wait_for("text:Known amount")?;
     app.wait_for("label:CNY 910.35")?;
-    app.wait_for("text:/.*缺少汇率.*USD.*/")?;
+    app.wait_for("text:/.*Missing rates.*USD.*/")?;
     action(&mut app, "snapshot-back")?;
     app.wait_for(&partial)?;
     assert!(!app.shows("id:extension-action-native-detail"));
@@ -207,8 +212,8 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.press_ready("text:/^Read recorded net worth/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "hero-full-history")?;
-    app.press_ready("label:历史口径: 留存快照")?;
-    app.wait_for("text:需要读取净值快照权限")?;
+    app.press_ready("label:History basis: Saved snapshots")?;
+    app.wait_for("text:Needs permission to read net worth snapshots")?;
     assert!(!app.shows("id:extension-sparkline"));
     app.press_ready("label:Back")?;
     manager(&mut app)?;
@@ -217,7 +222,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.press_ready("text:/^Read recorded net worth/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "hero-full-history")?;
-    app.press_ready("label:历史口径: 留存快照")?;
+    app.press_ready("label:History basis: Saved snapshots")?;
     app.wait_for("id:extension-sparkline")?;
     Ok(())
 }

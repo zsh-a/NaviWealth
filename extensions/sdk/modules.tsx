@@ -2,6 +2,7 @@ import { NativePages } from "naviwealth/native";
 import type { Component } from "nsh";
 import { cleanup, ErrorBoundary, effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { tr } from "./copy";
 import type { NaviExtension } from "./index";
 import type { NativePageProps, PageScope } from "./runtime";
 
@@ -62,12 +63,12 @@ function loadModule(extension: string, id: string, scope: PageScope) {
 export function Recovery(props: { error: unknown; retry: () => void }) {
   return (
     <View style={{ gap: 8, paddingVertical: 12 }}>
-      <Text>无法打开扩展组件：{String(props.error)}</Text>
+      <Text>{tr("无法打开扩展组件：%{v}", { v: String(props.error) })}</Text>
       <Button onPress={props.retry}>
-        <Text>重试</Text>
+        <Text>{tr("重试")}</Text>
       </Button>
       <Button onPress={() => NativePages.settings()}>
-        <Text>设置</Text>
+        <Text>{tr("设置")}</Text>
       </Button>
     </View>
   );
@@ -110,7 +111,7 @@ export function RenderModule(props: {
         if (typeof view === "function") {
           loaded.set({ view });
         } else {
-          error.set(`扩展模块未导出 ${props.exportName} 组件`);
+          error.set(tr("扩展模块未导出 %{exportName} 组件", { exportName: props.exportName }));
         }
       },
       (problem) => {
@@ -146,7 +147,7 @@ export function RenderModule(props: {
     if (problem) {
       return <Recovery error={problem} retry={() => attempt.set(untracked(attempt) + 1)} />;
     }
-    return <Text>正在加载扩展…</Text>;
+    return <Text>{tr("正在加载扩展…")}</Text>;
   }
   return (
     <ErrorBoundary fallback={(error, reset) => <Recovery error={error} retry={reset} />}>

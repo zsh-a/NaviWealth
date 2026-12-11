@@ -472,6 +472,8 @@ export declare namespace NaviExtension {
     | { type: "valuation-action"; target: ValuationActionTarget }
     | { type: "asset-history-action"; target: AssetHistoryAction }
     | { type: "today-action"; target: TodayAction }
+    /** The shell's Settings page; tab providers only. */
+    | { type: "open-settings" }
     | { type: "open-integration-credentials" }
     | { type: "run-integration"; task: string; input: Storage }
     | { type: "stop-integration" }
@@ -809,7 +811,8 @@ export declare namespace NaviExtension {
     | "log-weight"
     | "favorite-meals"
     | "review"
-    | "settings";
+    | "settings"
+    | "new-photo";
   /** Native selected-day overview. Absent observations are explicit nulls. */
   type TodaySummary = {
     day: string;
@@ -844,6 +847,13 @@ export declare namespace NaviExtension {
       summary: WearableDayInput | null;
       last_sync_day: string | null;
     };
+    /** Monthly CNY budget pace for today (host-computed, exact minor units); absent without a budget. */
+    budget?: {
+      monthly_minor: string;
+      spent_before_minor: string;
+      days_left: number;
+      allowance_minor: string;
+    } | null;
   };
   // Read-only query results, produced by the owning native domain.
   /** Exact ledger-derived CNY net expense totals, including signed refunds.
@@ -1177,7 +1187,8 @@ export declare namespace NaviExtension {
     basis: "estimated";
     points: PortfolioHistoryPoint[];
   };
-  type AssetHistoryPeriod = HoldingPeriod | "comparison";
+  /** `day`: yesterday to today (the overview's change since yesterday). */
+  type AssetHistoryPeriod = HoldingPeriod | "comparison" | "day";
   type AssetHistoryGap = {
     kind: "missing-fx" | "unavailable";
     currency: string | null;

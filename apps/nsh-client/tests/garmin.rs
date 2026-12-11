@@ -64,7 +64,7 @@ fn absent_or_disabled_garmin_provider_keeps_history_and_never_syncs() -> Result<
         assert!(!app.shows("text:Data flow"));
         app.press_ready("label:Back")?;
         app.press_ready("label:Records")?;
-        app.wait_for("text:4321 步")?;
+        app.wait_for("text:4321 steps")?;
         assert!(network.requests().is_empty());
         assert_eq!(stored_secret(&storage).as_deref(), Some("GCDC-fixture-key"));
     }
@@ -92,7 +92,7 @@ fn write_grant_revocation_pauses_transport_but_allows_disconnect() -> Result<(),
     app.press_ready("label:Settings")?;
     app.press_ready("label:Garmin 健康")?;
     app.wait_for("id:extension-action-garmin-settings")?;
-    app.wait_for("text:已保存连接 · 未授权同步")?;
+    app.wait_for("text:Connection saved · sync not allowed")?;
     assert!(!app.shows("id:extension-action-garmin-sync"));
     assert!(!app.shows("id:extension-action-garmin-backfill"));
     app.press_ready("id:extension-action-garmin-settings")?;
@@ -162,7 +162,7 @@ fn revoking_management_discards_inflight_sync_and_disabling_hides_settings() -> 
     app.wait_for_gone("label:Garmin 健康", GONE)?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
-    app.wait_for("text:4321 步")?;
+    app.wait_for("text:4321 steps")?;
     assert_eq!(
         network
             .requests()
@@ -231,7 +231,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     app.wait_for("text:Connected")?;
     assert_eq!(stored_secret(&storage).as_deref(), Some("GCDC-test-key"));
     close_garmin_credentials(&mut app)?;
-    app.wait_for("text:7时32分")?;
+    app.wait_for("text:7h 32m")?;
     let requests = stub.requests();
     assert!(requests.iter().any(|r| r.method == "POST"));
     assert!(
@@ -256,7 +256,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
                 .any(|(n, v)| n.eq_ignore_ascii_case("authorization") && v == "Bearer aaa.bbb.ccc")
     }));
 
-    app.wait_for("id:garmin-metric-body_battery_high >> text:97 分")?;
+    app.wait_for("id:garmin-metric-body_battery_high >> text:97 pts")?;
     assert!(!app.shows("text:44 bpm"));
     // The rest of the day's Garmin data is one press away.
     app.wait_for("id:extension-action-garmin")?;
@@ -264,15 +264,15 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     app.wait_for("id:native-garmin-day")?;
     app.wait_for("text:44 bpm")?;
     app.wait_for("text:75 ms")?;
-    app.wait_for("id:garmin-metric-sleep_score >> text:89 分")?;
-    app.wait_for("id:garmin-metric-steps >> text:13,794 步")?;
+    app.wait_for("id:garmin-metric-sleep_score >> text:89 pts")?;
+    app.wait_for("id:garmin-metric-steps >> text:13,794 steps")?;
 
     app.wait_for("id:garmin-metric-burned_kcal >> text:2,314 kcal")?;
     app.wait_for("text:546 kcal")?;
     app.wait_for("text:1,768 kcal")?;
     app.press_ready("label:Back")?;
     review_body(&mut app)?;
-    app.wait_for("text:日均消耗")?;
+    app.wait_for("text:Daily burn")?;
     drop(app);
 
     // Kept: a restart within 30 minutes shows them without asking Garmin.
@@ -282,7 +282,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
         storage.entries().into_iter().collect(),
         Some(quiet.clone()),
     );
-    app.wait_for("text:7时32分")?;
+    app.wait_for("text:7h 32m")?;
     app.wait_for("text:2,314 kcal")?;
     assert!(quiet.requests().is_empty());
     Ok(())
@@ -515,8 +515,8 @@ fn garmin_backfills_ninety_days_in_chunks_and_keeps_review_history_after_disconn
     app.wait_for("id:native-garmin-dashboard")?;
     app.press_ready("label:Back")?;
     review_body(&mut app)?;
-    app.wait_for("text:恢复与消耗")?;
-    app.wait_for("text:日均消耗")?;
+    app.wait_for("text:Recovery and burn")?;
+    app.wait_for("text:Daily burn")?;
     Ok(())
 }
 
@@ -572,7 +572,7 @@ fn garmin_rate_limit_keeps_completed_chunk_and_surfaces_status() -> Result<(), S
     // Trigger 90-day backfill in the extension's Settings slot.
     app.press_ready("id:extension-action-garmin-backfill")?;
     app.press_ready("id:extension-action-garmin-backfill-90")?;
-    app.wait_for("text:Garmin 请求受限，请稍后重试。")?;
+    app.wait_for("text:Garmin is rate-limiting requests; try again later.")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let steps: u32 = db
         .query_row(
@@ -663,7 +663,7 @@ fn an_expired_link_opens_reconnect_from_status_and_keeps_its_history() -> Result
         2
     );
     app.press_ready("label:Back")?;
-    app.wait_for("text:/^最近同步 · /")?;
+    app.wait_for("text:/^Last synced · /")?;
     Ok(())
 }
 
@@ -731,9 +731,9 @@ fn optional_garmin_owns_date_sync_retry_and_preserves_stored_records() -> Result
     app.wait_for("id:garmin-today-contribution")?;
     tab::press(&mut app, "pane-today", "id:extension-action-garmin")?;
     app.wait_for("id:native-garmin-day")?;
-    app.wait_for("id:garmin-metric-steps >> text:1,234 步")?;
+    app.wait_for("id:garmin-metric-steps >> text:1,234 steps")?;
     app.press_ready("id:extension-action-garmin-day-prev")?;
-    app.wait_for("id:garmin-metric-steps >> text:4,321 步")?;
+    app.wait_for("id:garmin-metric-steps >> text:4,321 steps")?;
     assert!(
         network.requests().is_empty(),
         "reading any date must not start transport"
@@ -747,13 +747,13 @@ fn optional_garmin_owns_date_sync_retry_and_preserves_stored_records() -> Result
     let reply = held
         .recv_timeout(Duration::from_secs(3))
         .map_err(|_| "Garmin request not observed")?;
-    app.wait_for("text:/^正在同步/")?;
-    app.wait_for("id:garmin-metric-steps >> text:4,321 步")?;
+    app.wait_for("text:/^Syncing/")?;
+    app.wait_for("id:garmin-metric-steps >> text:4,321 steps")?;
     reply.send(raw(429, "Too Many Requests"));
-    app.wait_for("text:Garmin 请求受限，请稍后重试。")?;
-    app.wait_for("id:garmin-metric-steps >> text:4,321 步")?;
+    app.wait_for("text:Garmin is rate-limiting requests; try again later.")?;
+    app.wait_for("id:garmin-metric-steps >> text:4,321 steps")?;
     app.press_ready("id:extension-action-garmin-sync")?;
-    let rendered = app.wait_for("id:garmin-metric-steps >> text:8,888 步");
+    let rendered = app.wait_for("id:garmin-metric-steps >> text:8,888 steps");
     let stored_steps: u32 = db
         .query_row(
             "SELECT json_extract(body,'$.steps') FROM wearable_days WHERE source='garmin-health' AND day=?1",

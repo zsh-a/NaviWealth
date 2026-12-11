@@ -22,12 +22,13 @@ import type { JSX } from "nsh";
 import { computed, View } from "nsh";
 import type { ListRef } from "nsh/types";
 import type { AssetPages } from "./continuous";
+import { tr } from "./i18n";
 
 export type SnapshotPeriod = NaviExtension.HoldingPeriod;
 export const SNAPSHOT_PERIODS = ASSET_PERIODS;
 
 function missingLabel(currencies: string[]): string {
-  return `缺少汇率：${currencies.join("、")}`;
+  return tr("缺少汇率：%{v}", { v: currencies.join(tr("、")) });
 }
 
 /** Only chart geometry converts to numbers; the original cents remain exact. */
@@ -66,14 +67,14 @@ function SnapshotTrend(props: {
         {() =>
           props.data.latest === null ? (
             <Caption
-              text={props.data.days === 0 ? "本期间尚无留存快照。" : "本期间尚无完整观测。"}
+              text={props.data.days === 0 ? tr("本期间尚无留存快照。") : tr("本期间尚无完整观测。")}
             />
           ) : (
             <MoneyMetric
               minor={props.data.latest.net_minor}
               currency="CNY"
               scale="display"
-              caption={`最新完整观测 · ${props.data.latest.day}`}
+              caption={tr("最新完整观测 · %{day}", { day: props.data.latest.day })}
             />
           )
         }
@@ -84,21 +85,24 @@ function SnapshotTrend(props: {
             props.data.latest === null
               ? "—"
               : props.data.baseline === null
-                ? "期初观测缺少汇率，不计算期间变动。"
+                ? tr("期初观测缺少汇率，不计算期间变动。")
                 : props.data.change_minor === null
-                  ? "完整金额保留，期间变动超出可计算范围。"
-                  : `较 ${props.data.baseline.day}：${changeLabel(props.data.change_minor)}`
+                  ? tr("完整金额保留，期间变动超出可计算范围。")
+                  : tr("较 %{day}：%{v}", {
+                      day: props.data.baseline.day,
+                      v: changeLabel(props.data.change_minor),
+                    })
           }
         />
       </View>
       <InteractiveTrend
-        label="完整留存净值"
+        label={tr("完整留存净值")}
         points={safe() && points().length >= 2 ? points() : []}
         status={
           !safe()
-            ? "金额超出图表的安全精度，原始数值见下方完整记录。"
+            ? tr("金额超出图表的安全精度，原始数值见下方完整记录。")
             : points().length < 2
-              ? "完整留存不足，暂无法绘制趋势。"
+              ? tr("完整留存不足，暂无法绘制趋势。")
               : null
         }
         selectionKey={props.data.period}
@@ -108,7 +112,7 @@ function SnapshotTrend(props: {
       />
       <Choice
         controlKey="snapshot-period"
-        label="期间"
+        label={tr("期间")}
         value={props.requested}
         options={SNAPSHOT_PERIODS}
       />
@@ -123,11 +127,23 @@ function SnapshotTrend(props: {
       >
         <Caption text={`${props.data.from} — ${props.data.to}`} />
         <Caption
-          text={`${props.data.days} 日留存（${completeDays()} 日完整${props.data.gaps.total > 0 ? ` · ${props.data.gaps.total} 日缺汇率` : ""}）${props.pending ? " · 上次结果" : ""}`}
+          text={tr("%{days} 日留存（%{v} 日完整%{v1}）%{v2}", {
+            days: props.data.days,
+            v: completeDays(),
+            v1:
+              props.data.gaps.total > 0
+                ? tr(" · %{total} 日缺汇率", { total: props.data.gaps.total })
+                : "",
+            v2: props.pending ? tr(" · 上次结果") : "",
+          })}
         />
       </View>
       <If when={completeDays() > props.data.trend.length}>
-        <Caption text={`图表取 ${props.data.trend.length} 个完整代表日期（含首末）。`} />
+        <Caption
+          text={tr("图表取 %{length} 个完整代表日期（含首末）。", {
+            length: props.data.trend.length,
+          })}
+        />
       </If>
     </Section>
   );
@@ -140,9 +156,9 @@ function SnapshotGapDays(props: {
 }): JSX.Element {
   return (
     <If when={props.total > 0}>
-      <Section title="缺少汇率的日期">
+      <Section title={tr("缺少汇率的日期")}>
         {props.pending ? (
-          <Caption text="正在读取所选期间…" />
+          <Caption text={tr("正在读取所选期间…")} />
         ) : (
           <ContinuousList
             items={props.list.items()}
@@ -172,9 +188,9 @@ function SnapshotList(props: {
   pending: boolean;
 }): JSX.Element {
   return (
-    <Section title="快照记录">
+    <Section title={tr("快照记录")}>
       {props.pending ? (
-        <Caption text="正在读取所选期间…" />
+        <Caption text={tr("正在读取所选期间…")} />
       ) : (
         <ContinuousList
           items={props.list.items()}
@@ -182,7 +198,7 @@ function SnapshotList(props: {
           resource={props.list}
           testID="snapshots"
           ref={props.listRef}
-          empty={<Caption text="本期间暂无快照。" />}
+          empty={<Caption text={tr("本期间暂无快照。")} />}
         >
           {(row, index) => (
             <>
@@ -191,18 +207,22 @@ function SnapshotList(props: {
               </If>
               <ActionRow
                 label={row().day}
-                subtitle={`留存于 ${formatObservedTime(row().captured_at)}`}
+                subtitle={tr("留存于 %{v}", { v: formatObservedTime(row().captured_at) })}
                 value={formatNativeAmount(row().net_minor, "CNY")}
                 valueDetail={
                   row().missing_currencies.length > 0
-                    ? `已知金额 · ${missingLabel(row().missing_currencies)}`
+                    ? tr("已知金额 · %{v}", { v: missingLabel(row().missing_currencies) })
                     : undefined
                 }
                 valueDetailTone={row().missing_currencies.length > 0 ? "caution" : undefined}
                 action={`snapshot-${index()}`}
                 payload={{ id: row().id }}
                 disabled={props.pending}
-                accessibilityLabel={`留存于 ${row().captured_at} · ${row().missing_currencies.length > 0 ? "已知金额" : "净值"} ${formatNativeAmount(row().net_minor, "CNY")}`}
+                accessibilityLabel={tr("留存于 %{captured_at} · %{v} %{v1}", {
+                  captured_at: row().captured_at,
+                  v: row().missing_currencies.length > 0 ? tr("已知金额") : tr("净值"),
+                  v1: formatNativeAmount(row().net_minor, "CNY"),
+                })}
               />
             </>
           )}
@@ -234,19 +254,26 @@ function SnapshotHoldingRow(props: { row: NaviExtension.SnapshotHolding }): JSX.
   const row = () => props.row;
   const price = () => {
     const scaled = row().price_scaled;
-    return scaled === null ? "按成本计值" : `${row().currency} ${formatMillionths(scaled, true)}`;
+    return scaled === null
+      ? tr("按成本计值")
+      : `${row().currency} ${formatMillionths(scaled, true)}`;
   };
   return (
     <Stack gap={0}>
       <InfoRow
         label={row().name}
-        subtitle={`数量 ${formatMillionths(row().quantity_scaled, true)} · ${price()}（${formatValuationSource(row().source)}${row().price_day === null ? "" : ` · ${row().price_day}`}）`}
+        subtitle={tr("数量 %{v} · %{v1}（%{v2}%{v3}）", {
+          v: formatMillionths(row().quantity_scaled, true),
+          v1: price(),
+          v2: formatValuationSource(row().source),
+          v3: row().price_day === null ? "" : ` · ${row().price_day}`,
+        })}
         value={formatNativeAmount(row().value_minor, row().currency)}
       />
       <Facts
         items={[
           {
-            title: "成本",
+            title: tr("成本"),
             value: formatNativeAmount(row().cost_minor, row().currency),
           },
         ]}
@@ -257,21 +284,21 @@ function SnapshotHoldingRow(props: { row: NaviExtension.SnapshotHolding }): JSX.
 
 function SnapshotBalances(props: { list: AssetPages<NaviExtension.SnapshotBalance> }): JSX.Element {
   return (
-    <Section title="账户">
+    <Section title={tr("账户")}>
       <ContinuousList
         items={props.list.items()}
         keyExtractor={(row) => JSON.stringify([row.kind, row.currency, row.name])}
         resource={props.list}
         autoLoad={false}
         testID="balances"
-        empty={<Caption text="本次未留存账户余额。" />}
+        empty={<Caption text={tr("本次未留存账户余额。")} />}
       >
         {(row, index) => (
           <Stack gap={0}>
             {index() > 0 && <Hairline />}
             <InfoRow
               label={row().name}
-              subtitle={`${row().kind === "cash" ? "资金账户" : "负债"} · ${row().currency}`}
+              subtitle={`${row().kind === "cash" ? tr("资金账户") : tr("负债")} · ${row().currency}`}
               value={formatNativeAmount(row().native_minor, row().currency)}
             />
           </Stack>
@@ -283,14 +310,14 @@ function SnapshotBalances(props: { list: AssetPages<NaviExtension.SnapshotBalanc
 
 function SnapshotHoldings(props: { list: AssetPages<NaviExtension.SnapshotHolding> }): JSX.Element {
   return (
-    <Section title="持仓">
+    <Section title={tr("持仓")}>
       <ContinuousList
         items={props.list.items()}
         keyExtractor={(row) => row.id}
         resource={props.list}
         autoLoad={false}
         testID="holdings"
-        empty={<Caption text="本次未留存持仓。" />}
+        empty={<Caption text={tr("本次未留存持仓。")} />}
       >
         {(row, index) => (
           <Stack gap={0}>
@@ -309,9 +336,9 @@ function SnapshotRates(props: { rates: NaviExtension.SnapshotDetailResult["rates
   return () => {
     const { rates } = props;
     return (
-      <Section title="折算汇率">
+      <Section title={tr("折算汇率")}>
         {rates.length === 0 ? (
-          <Caption text="本次未留存折算汇率。" />
+          <Caption text={tr("本次未留存折算汇率。")} />
         ) : (
           <Stack gap={0}>
             {rates.map((rate, index) => (
@@ -339,24 +366,24 @@ export function SnapshotDetailView(props: {
   const partial = () => props.data.summary.missing_currencies.length > 0;
   return (
     <Stack gap={16}>
-      <InlineBack label="返回留存快照" action="snapshot-back" />
-      <Section title="快照明细">
-        <Caption text={`${props.data.summary.day} · 留存快照`} />
+      <InlineBack label={tr("返回留存快照")} action="snapshot-back" />
+      <Section title={tr("快照明细")}>
+        <Caption text={tr("%{day} · 留存快照", { day: props.data.summary.day })} />
         <MoneyMetric
           minor={props.data.summary.net_minor}
           currency="CNY"
-          label={partial() ? "已知金额" : "完整留存净值"}
-          caption={`留存于 ${formatObservedTime(props.data.summary.captured_at)}`}
+          label={partial() ? tr("已知金额") : tr("完整留存净值")}
+          caption={tr("留存于 %{v}", { v: formatObservedTime(props.data.summary.captured_at) })}
           scale="display"
         />
         <KeyValueGrid
           items={[
             {
-              label: partial() ? "已知资产" : "资产",
+              label: partial() ? tr("已知资产") : tr("资产"),
               value: formatNativeAmount(props.data.assets_minor, "CNY"),
             },
             {
-              label: partial() ? "已知负债" : "负债",
+              label: partial() ? tr("已知负债") : tr("负债"),
               value: formatNativeAmount(props.data.debt_minor, "CNY"),
             },
           ]}
@@ -367,7 +394,7 @@ export function SnapshotDetailView(props: {
             title={missingLabel(props.data.summary.missing_currencies)}
           />
         </If>
-        <Caption text="原始余额、估值和来源不随当前账本变动。" />
+        <Caption text={tr("原始余额、估值和来源不随当前账本变动。")} />
       </Section>
       <Hairline />
       <SnapshotBalances list={props.balances} />

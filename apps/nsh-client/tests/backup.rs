@@ -309,7 +309,7 @@ fn encrypted_backup_creates_the_folder_and_restores_on_a_fresh_install() -> Resu
     let dav = Dav::new();
     backed_up(&dav)?;
     let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", false);
-    app.wait_for("text:从第一条记录开始")?;
+    app.wait_for("text:Start with your first record")?;
     restore_latest(&mut app, &dav)?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     // The data it replaced was kept first, in the app's private storage.

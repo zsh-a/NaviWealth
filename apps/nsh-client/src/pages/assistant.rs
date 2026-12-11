@@ -151,6 +151,35 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
     });
 }
 
+/// What the conversation does as it opens from a capture entry.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Opening {
+    #[default]
+    Read,
+    /// Focus the composer: the shortest path to writing a record.
+    Type,
+    /// Open the photo picker straight away.
+    Photos,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct PendingOpening(Opening);
+
+/// Open the conversation for capture; the composer consumes the intent once.
+pub(crate) fn open_to(opening: Opening) {
+    global::<PendingOpening>().set(PendingOpening(opening));
+    nav::push(crate::nav::Route::Assistant);
+}
+
+fn take_opening() -> Opening {
+    let pending = global::<PendingOpening>();
+    let opening = pending.get_untracked().0;
+    if opening != Opening::Read {
+        pending.set(PendingOpening(Opening::Read));
+    }
+    opening
+}
+
 pub(super) fn title() -> &'static str {
     copy("Personal Agent", "个人助理")
 }
@@ -1302,6 +1331,19 @@ fn composer(
         }
     });
     let picking = signal(false);
+    match untracked(take_opening) {
+        Opening::Read => {}
+        Opening::Type => {
+            set_timeout(Duration::from_millis(320), move || composer_focus.focus());
+        }
+        Opening::Photos => {
+            set_timeout(Duration::from_millis(320), move || {
+                if !picking.get_untracked() {
+                    pick_photos(picking, error);
+                }
+            });
+        }
+    }
     let empty_input =
         move || input.with(|text| text.trim().is_empty()) && assistant::attachments().is_empty();
     let submit = move || {

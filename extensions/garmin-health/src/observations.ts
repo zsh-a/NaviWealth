@@ -1,20 +1,21 @@
 import { shiftDay } from "naviwealth-sdk/dates";
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { tr } from "./i18n";
 
 export type Day = Readonly<NaviExtension.WearableDayInput>;
 export type Range = { from: string; to: string };
 
 export const METRICS = [
-  { key: "sleep_seconds", label: "睡眠时长", unit: "" },
-  { key: "sleep_score", label: "睡眠评分", unit: "分" },
-  { key: "resting_hr", label: "静息心率", unit: "bpm" },
+  { key: "sleep_seconds", label: tr("睡眠时长"), unit: "" },
+  { key: "sleep_score", label: tr("睡眠评分"), unit: tr("分") },
+  { key: "resting_hr", label: tr("静息心率"), unit: "bpm" },
   { key: "hrv_ms", label: "HRV", unit: "ms" },
-  { key: "body_battery_high", label: "身体电量峰值", unit: "分" },
-  { key: "steps", label: "步数", unit: "步" },
-  { key: "stress_avg", label: "平均压力", unit: "分" },
-  { key: "burned_kcal", label: "总消耗", unit: "kcal" },
-  { key: "active_burned_kcal", label: "活动消耗", unit: "kcal" },
-  { key: "resting_burned_kcal", label: "静息消耗", unit: "kcal" },
+  { key: "body_battery_high", label: tr("身体电量峰值"), unit: tr("分") },
+  { key: "steps", label: tr("步数"), unit: tr("步") },
+  { key: "stress_avg", label: tr("平均压力"), unit: tr("分") },
+  { key: "burned_kcal", label: tr("总消耗"), unit: "kcal" },
+  { key: "active_burned_kcal", label: tr("活动消耗"), unit: "kcal" },
+  { key: "resting_burned_kcal", label: tr("静息消耗"), unit: "kcal" },
 ] as const;
 export type MetricSpec = (typeof METRICS)[number];
 export type MetricKey = MetricSpec["key"];
@@ -42,7 +43,10 @@ export function figure(spec: MetricSpec, value: number | undefined, average = fa
   }
   if (spec.key === "sleep_seconds") {
     const minutes = Math.round(value / 60);
-    return { value: `${Math.floor(minutes / 60)} 时 ${minutes % 60} 分`, unit: undefined };
+    return {
+      value: tr("%{v} 时 %{v1} 分", { v: Math.floor(minutes / 60), v1: minutes % 60 }),
+      unit: undefined,
+    };
   }
   const decimals =
     average &&

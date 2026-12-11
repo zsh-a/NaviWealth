@@ -1,7 +1,7 @@
 {
   "id": "subs",
   "name": "订阅追踪",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "api": "3",
   "slots": [
     "today-cards",

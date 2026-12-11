@@ -1,5 +1,6 @@
 import type { NativeData } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { tr } from "./i18n";
 
 // Monthly subscriptions are inferred from equal, 27–32 day charges.
 // Only an exact owned posting supplies an account identity.
@@ -45,7 +46,7 @@ export function hash(value: NaviExtension.Json): string {
   return h.toString(16);
 }
 export function accountName(account: string | null) {
-  return account ? account.slice(account.indexOf(":") + 1) : "账户未知";
+  return account ? account.slice(account.indexOf(":") + 1) : tr("账户未知");
 }
 export function metadataKey(name: string, minor: number) {
   return `subscription-${hash([name, minor])}`;

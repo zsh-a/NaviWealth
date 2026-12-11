@@ -243,7 +243,7 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
-    app.press_ready("text:4321 步")?;
+    app.press_ready("text:4321 steps")?;
     app.wait_for("id:native-garmin-day")?;
     Ok(())
 }

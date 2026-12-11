@@ -1,4 +1,5 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { tr } from "./i18n";
 import {
   accountName,
   dayNumber,
@@ -58,8 +59,11 @@ export function importCommitted(input: NaviExtension.HookInput): NaviExtension.H
     }
     const proposal: NaviExtension.HookSuggestion = {
       key: `account-change-${hash([old.name, old.minor, old.account, row.account, row.id])}`,
-      title: `${old.name} 换了扣款账户？`,
-      subtitle: `账单使用「${accountName(row.account)}」，之前连续扣款在「${accountName(old.account)}」`,
+      title: tr("%{name} 换了扣款账户？", { name: old.name }),
+      subtitle: tr("账单使用「%{v}」，之前连续扣款在「%{v1}」", {
+        v: accountName(row.account),
+        v1: accountName(old.account),
+      }),
       patch: [{ key, expected: previous, value }],
     };
     if (proposal.title.length > 160 || proposal.subtitle.length > 160) {

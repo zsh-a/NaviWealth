@@ -135,7 +135,7 @@ pub use source_task::{
     MAX_SOURCE_HITS, MAX_SOURCE_RESULT_BYTES, MAX_SOURCE_TASKS, SearchHit, SourceInput, SourceKind,
     SourceResult, SourceTask,
 };
-pub use today::{TodayAction, TodayBody, TodayNutrition, TodaySummary, TodayWearable};
+pub use today::{TodayAction, TodayBody, TodayBudget, TodayNutrition, TodaySummary, TodayWearable};
 pub use valuation::{
     HistoricalRateGap, HistoricalRatesResult, MAX_VALUATION_RATES_RESULT_BYTES, ValuationAction,
     ValuationAffected, ValuationBar, ValuationChange, ValuationChangesResult, ValuationCloseGroup,

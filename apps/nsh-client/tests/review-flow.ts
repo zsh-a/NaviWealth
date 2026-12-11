@@ -13,6 +13,10 @@ const NAMED: Record<string, Shown> = {
   上周: { unit: "week", back: 1 },
   本月: { unit: "month", back: 0 },
   上月: { unit: "month", back: 1 },
+  "This week": { unit: "week", back: 0 },
+  "Last week": { unit: "week", back: 1 },
+  "This month": { unit: "month", back: 0 },
+  "Last month": { unit: "month", back: 1 },
 };
 
 export function shownPeriod(app: App): Shown | null {
@@ -24,6 +28,10 @@ export function shownPeriod(app: App): Shown | null {
     const older = /^前 (\d+) (周|月)$/.exec(name);
     if (older) {
       return { unit: older[2] === "周" ? "week" : "month", back: Number(older[1]) };
+    }
+    const ago = /^(\d+) (weeks|months) ago$/.exec(name);
+    if (ago) {
+      return { unit: ago[2] === "weeks" ? "week" : "month", back: Number(ago[1]) };
     }
   }
   return null;

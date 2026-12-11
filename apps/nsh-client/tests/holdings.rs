@@ -86,14 +86,14 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     app.press_ready("label:Assets")?;
     app.wait_for("text:US$75.98")?;
     holding(&mut app, "Ultra QQQ")?;
-    app.wait_for("text:腾讯行情 · 11月17日")?;
+    app.wait_for("text:Tencent quote · Nov 17")?;
     assert!(!app.shows("text:/较早报价/"));
 
     // Beijing is still on November 18 when the New York market date advances.
     // Advance elapsed time across midnight, rather than changing only the wall
     // clock: the foreground date scheduler waits on monotonic deadlines.
     app.fast_forward(Duration::from_secs(3 * 3600 + 60))?;
-    app.wait_for("text:/腾讯行情 .*较早报价/")?;
+    app.wait_for("text:/Tencent quote .*Older quote/")?;
     Ok(())
 }
 
@@ -222,7 +222,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     app.press_ready("label:Assets")?;
     // Closed positions are a quiet link at the foot of the list, with their count; at a large
     // text size on a narrow screen it stays within the width.
-    app.wait_for("text:清仓记录（2）")?;
+    app.wait_for("text:Closed holdings (2)")?;
     app.set_viewport(Size::new(Points(320.0), Points(690.0)))?;
     app.set_environment("larger labels", |e| e.font_scale = 1.8)?;
     let bounds = app
@@ -232,7 +232,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
         .find(|n| {
             n.text
                 .as_ref()
-                .is_some_and(|t| t.text.text == "清仓记录（2）")
+                .is_some_and(|t| t.text.text == "Closed holdings (2)")
         })
         .expect("the closed positions link")
         .bounds;
@@ -256,7 +256,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     };
     assert!(top("Zeta") < top("Alpha"));
     app.press_ready("label:Back")?;
-    app.wait_for("text:清仓记录（2）")?;
+    app.wait_for("text:Closed holdings (2)")?;
     Ok(())
 }
 
@@ -395,7 +395,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
         80 * holdings::SCALE
     );
     app.press_ready("Undo")?;
-    app.wait_for("id:extension-action-holding-trade-0 >> text:卖出")?;
+    app.wait_for("id:extension-action-holding-trade-0 >> text:Sell")?;
     app.wait_for("id:extension-action-holding-trade-0 >> text:+¥200.00")?;
     app.wait_for("id:extension-action-holding-trade-1 >> text:−¥320.00")?;
     assert_eq!(
@@ -425,7 +425,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     app.press_ready("Unlink code")?;
     app.wait_for("Code unlinked")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("关联市场标的")?;
+    app.wait_for("Linked security")?;
     assert!(catalog::bindings(&db).unwrap().is_empty());
     Ok(())
 }

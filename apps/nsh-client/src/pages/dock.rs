@@ -42,12 +42,6 @@ fn travel() -> LayoutTransition {
     LayoutTransition::spring(Spring::new(400.0).damping_ratio(0.85))
 }
 
-/// The bar's height while compact: labels hidden while reading downward (V5).
-const COMPACT_BAR: f32 = 52.0;
-
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Compact(bool);
-
 /// Each mounted tab retains its own scroll reading. A hidden pane finishing
 /// a programmatic scroll must not move the active tab's dock or light field.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -57,35 +51,15 @@ pub(crate) fn scroll_offset(tab: Tab) -> f32 {
     global::<ScrollOffsets>().get().0[tab_index(tab)]
 }
 
-/// Whether the dock is compact (tracked).
-pub(crate) fn compact() -> bool {
-    global::<Compact>().get().0
-}
-
-/// A tab scroll's handler: the dock compacts while reading downward past the top and
-/// expands near the top or on any upward scroll.
+/// A tab scroll's handler: records the pane's reading position. The dock
+/// keeps its size and labels while reading; icons alone are ambiguous.
 pub(crate) fn follow_scroll(tab: Tab) -> impl Fn(&ScrollEvent) + 'static {
-    let last = stored(0.0_f32);
     move |event: &ScrollEvent| {
         let y = event.offset.y.0.max(0.0);
-        let delta = y - last.replace(y);
         let offsets = global::<ScrollOffsets>();
         let index = tab_index(tab);
         if offsets.get_untracked().0[index] != y {
             offsets.update(|offsets| offsets.0[index] = y);
-        }
-        if untracked(nav::tab) != tab {
-            return;
-        }
-        let next = if y < 40.0 || delta < -4.0 {
-            false
-        } else if delta > 4.0 && y > 80.0 {
-            true
-        } else {
-            return;
-        };
-        if global::<Compact>().get_untracked().0 != next {
-            global::<Compact>().set(Compact(next));
         }
     }
 }
@@ -160,14 +134,6 @@ pub(super) fn dock() -> impl IntoElement {
     // The bar's leading edge and width, in its row.
     let bar = stored((0.0_f32, 0.0_f32));
     let steer = stored(Steer::default());
-    // Another tab starts expanded.
-    effect(move || {
-        nav::tab();
-        if global::<Compact>().get_untracked().0 {
-            untracked(|| global::<Compact>().set(Compact(false)));
-        }
-    });
-
     view()
         .absolute()
         .left_0()
@@ -217,7 +183,7 @@ pub(super) fn dock() -> impl IntoElement {
                         .child(
                             tabs()
                                 .flex_row()
-                                .h(move || px(if compact() { COMPACT_BAR } else { BAR }))
+                                .h(px(BAR))
                                 .p(px(PAD))
                                 .test_id("floating-dock-bar")
                                 .style_with(material::dock_face)
@@ -234,10 +200,15 @@ pub(super) fn dock() -> impl IntoElement {
                     view()
                         .relative()
                         .child(
-                            IconBtn::new(Icon::Conversation, || super::assistant::title().into())
-                                .variant(Variant::Dock)
+                            // The capture entry: a solid action, not a chat glyph
+                            // that weighs the same as a tab. It opens the
+                            // conversation with the composer focused.
+                            IconBtn::new(Icon::Plus, || super::assistant::title().into())
+                                .variant(Variant::Primary)
                                 .side(ACTION_SIDE)
-                                .on_press(|| nav::push(crate::nav::Route::Assistant))
+                                .on_press(|| {
+                                    super::assistant::open_to(super::assistant::Opening::Type)
+                                })
                                 .test_id("floating-dock-agent"),
                         )
                         .child(when(has_activity, || {
@@ -359,7 +330,7 @@ fn tab_item(
         })
         .accessibility_label(move || Some(tab_name(tab_of).into()))
         .flex_1()
-        .h(move || px(if compact() { COMPACT_BAR } else { BAR } - 2.0 * PAD))
+        .h(px(BAR - 2.0 * PAD))
         .rounded_full()
         // The lens's target: the whole tab.
         .child(view().absolute().inset_0().element_ref(&target))
@@ -371,15 +342,12 @@ fn tab_item(
                 .gap(px(2.0))
                 .bind_scale(&magnify)
                 .child(icon(glyph, 19.0, tint))
-                .child(when(
-                    move || !compact(),
-                    move || {
-                        text(move || tab_name(tab_of))
-                            .typo(Type::Caption)
-                            .text_size(px(11.0))
-                            .text_color(tint)
-                    },
-                )),
+                .child(
+                    text(move || tab_name(tab_of))
+                        .typo(Type::Caption)
+                        .text_size(px(11.0))
+                        .text_color(tint),
+                ),
         )
 }
 

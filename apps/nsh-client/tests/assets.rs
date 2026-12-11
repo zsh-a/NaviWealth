@@ -156,9 +156,9 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     app.wait_for("Deactivate account")?;
     app.press_ready("Deactivate account")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:/已归档/")?;
+    app.wait_for("text:/Archived/")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:已归档账户（1）")?;
+    app.wait_for("text:Archived accounts (1)")?;
     drop(app);
     let (mut app, _) = start_in(
         Some(dir.path()),
@@ -167,15 +167,15 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     );
     app.press_ready("label:Assets")?;
     action(&mut app, "tool-archived-accounts")?;
-    app.wait_for("text:已停用账户")?;
+    app.wait_for("text:Inactive accounts")?;
     open_account(&mut app, "Reserve")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
     app.press_ready("Reactivate account")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:核对余额")?;
+    app.wait_for("text:Check balance")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:暂无已停用账户。")?;
+    app.wait_for("text:No inactive accounts.")?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("id:extension-action-tool-archived-accounts", GONE)?;
     app.wait_for("Reserve")?;
@@ -189,7 +189,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     cash(dir.path(), &["资产:Wallet"]);
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     create(&mut app, "Wallet", false)?;
-    app.wait_for("text:未设置起始余额")?;
+    app.wait_for("text:No opening balance set")?;
     drop(app);
     let (mut app, _) = start_in(
         Some(dir.path()),
@@ -197,10 +197,10 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
         None,
     );
     create(&mut app, "Wallet", false)?;
-    app.wait_for("text:未设置起始余额")?;
+    app.wait_for("text:No opening balance set")?;
     verify(&mut app, "0.00", false)?;
     app.wait_for("label:CNY 0.00")?;
-    app.wait_for("text:核对余额")?;
+    app.wait_for("text:Check balance")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 1);
     assert!(repository::transactions(&db).unwrap().is_empty());
@@ -211,7 +211,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:Wallet", GONE)?;
     action(&mut app, "tool-archived-accounts")?;
-    app.wait_for("text:已停用账户")?;
+    app.wait_for("text:Inactive accounts")?;
     app.wait_for("Wallet")?;
     app.wait_for("text:¥0.00")?;
     Ok(())
@@ -571,8 +571,8 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     action(&mut app, "overview-allocation-type")?;
     action(&mut app, "open-allocation")?;
     app.wait_for("label:CNY 10,000.00")?;
-    app.wait_for("text:缺少 HKD 汇率，相关资产未计入分布。")?;
-    app.wait_for("text:负债另计 CNY 1,500.00")?;
+    app.wait_for("text:Missing HKD rates; affected assets are left out of the allocation.")?;
+    app.wait_for("text:Liabilities counted separately: CNY 1,500.00")?;
     app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
     action(&mut app, "allocation-slice-0")?;
     app.wait_for("IBKR")?;

@@ -212,8 +212,8 @@ export function Contribution(props){
             .matches("id:extension-action-holding-prices-more")?
     );
     action(&mut app, "holding-prices-toggle")?;
-    app.press_ready("label:价格期间: 近 1 年")?;
-    app.wait_for("text:/本期共 100 个实际报价，图中抽样 90 点.*/")?;
+    app.press_ready("label:Price period: Last year")?;
+    app.wait_for("text:/Actual quotes in this period: 100; the chart samples 90 points.*/")?;
     common::tab::scroll_until(
         &mut app,
         "id:holding-trades",
@@ -342,7 +342,7 @@ export function Contribution(props){
     app.wait_for("Closed fund")?;
     app.press_ready("Closed fund")?;
     app.wait_for("id:native-assets-holding")?;
-    app.wait_for("text:累计实现收益")?;
+    app.wait_for("text:Total realized gain")?;
     app.wait_for("label:CNY +10.00")?;
     assert!(!app.shows("id:extension-action-holding-update-price"));
     Ok(())

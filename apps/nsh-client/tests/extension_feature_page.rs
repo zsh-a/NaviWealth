@@ -199,7 +199,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Assets")?;
-    app.wait_for("text:/^允许读取资产概览/")?;
+    app.wait_for("text:/^Allow reading the asset overview/")?;
     assert!(!app.shows("label:CNY 4,200.00"));
     manager(&mut app, "asset-overview", "资产概览")?;
     app.open_extension_section("Permissions")?;
@@ -211,7 +211,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Assets")?;
-    app.wait_for("text:可折算净资产")?;
+    app.wait_for("text:Convertible net worth")?;
     app.wait_for("label:CNY 4,200.00")?;
     assert!(!app.shows("id:extension-action-hero-week"));
     app.wait_for("text:/.*USD.*/")?;
@@ -220,7 +220,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
-    app.wait_for("id:extension-action-holding-0 >> text:/^成本估值/")?;
+    app.wait_for("id:extension-action-holding-0 >> text:/^Valued at cost/")?;
     app.wait_for("id:extension-action-holding-0 >> label:CNY 200.00")?;
     press_asset_action(&mut app, "id:extension-action-holding-0")?;
     app.wait_for("id:native-assets-holding")?;
@@ -387,7 +387,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         12,
     )?;
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
-    app.wait_for("text:可折算正资产")?;
+    app.wait_for("text:Convertible positive assets")?;
     app.wait_for("label:CNY 4,440.00")?;
     app.press_ready("id:extension-action-allocation-slice-0")?;
     app.wait_for("id:allocation")?;
@@ -421,7 +421,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     press_asset_action(&mut app, "id:extension-action-hero-full-history")?;
     // Unified net-worth history is bundled inside asset-overview.
     app.wait_for("text:净资产历史")?;
-    app.wait_for("id:extension-action-history-gap-0 >> text:缺少 USD 汇率")?;
+    app.wait_for("id:extension-action-history-gap-0 >> text:Missing USD rate")?;
     app.wait_for(&format!(
         "id:extension-action-history-gap-0 >> text:{first} — {}",
         first.tomorrow().unwrap()
@@ -435,7 +435,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         18,
     )?;
     app.wait_for("label:CNY 4,440.00")?;
-    press_asset_action(&mut app, "text:价格与汇率")?;
+    press_asset_action(&mut app, "text:Prices & rates")?;
     app.wait_for("text:价格与汇率")?;
     app.wait_for("text:USD → CNY")?;
     app.press_ready("label:Back")?;
@@ -449,7 +449,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Assets")?;
-    app.wait_for("text:/^允许读取资产概览/")?;
+    app.wait_for("text:/^Allow reading the asset overview/")?;
     assert!(!app.shows("Paging account 01"));
     assert!(!app.shows("价格与汇率"));
     assert!(!app.shows("id:extension-action-hero-full-history"));

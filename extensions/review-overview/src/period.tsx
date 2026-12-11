@@ -1,7 +1,9 @@
+import { chinese } from "naviwealth-sdk/i18n";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, IconAction, palette } from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
 import { Tab, Tabs } from "nsh/base";
+import { tr } from "./i18n";
 import { MAX_BACK, periodLabel, type Selection } from "./selection";
 
 type Summary = {
@@ -11,14 +13,25 @@ type Summary = {
 };
 
 /** `2026-11-30`–`2026-12-06` as 11月30日 – 12月6日; a whole month as 2026年11月. */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 export function rangeTitle(selection: Selection, span: NaviExtension.ReviewSpan): string {
   const [fy, fm, fd] = span.from.split("-").map(Number);
   const [ty, tm, td] = span.to.split("-").map(Number);
-  if (selection.period === "month") {
-    return `${fy}年${fm}月`;
+  const crossYear = fy !== ty;
+  if (chinese()) {
+    // i18n-ignore: the Chinese calendar format itself.
+    if (selection.period === "month") {
+      return `${fy}年${fm}月`;
+    }
+    // i18n-ignore
+    return `${crossYear ? `${fy}年` : ""}${fm}月${fd}日 – ${crossYear ? `${ty}年` : ""}${tm}月${td}日`;
   }
-  const year = fy !== ty ? `${fy}年` : "";
-  return `${year}${fm}月${fd}日 – ${fy !== ty ? `${ty}年` : ""}${tm}月${td}日`;
+  if (selection.period === "month") {
+    return `${MONTHS[fm - 1]} ${fy}`;
+  }
+  const end = fm === tm && !crossYear ? `${td}` : `${MONTHS[tm - 1]} ${td}`;
+  return `${MONTHS[fm - 1]} ${fd}${crossYear ? `, ${fy}` : ""} – ${end}${crossYear ? `, ${ty}` : ""}`;
 }
 
 /** A compact pill switch on NSH's Tabs: a sunken track holding a raised
@@ -97,8 +110,8 @@ export function Period(props: {
   const caption = () =>
     [
       periodLabel(props.summary?.selection ?? s()),
-      (props.summary?.selection ?? s()).back === 0 ? "进行中" : null,
-      props.pending ? (props.updating ? "更新中" : "更新未完成") : null,
+      (props.summary?.selection ?? s()).back === 0 ? tr("进行中") : null,
+      props.pending ? (props.updating ? tr("更新中") : tr("更新未完成")) : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -117,7 +130,7 @@ export function Period(props: {
         <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0 }}>
           <IconAction
             icon="back"
-            label="较早一期"
+            label={tr("较早一期")}
             id="older"
             disabled={s().back >= MAX_BACK}
             run={() => step(1)}
@@ -129,22 +142,24 @@ export function Period(props: {
             <DesignText variant="caption" tone={s().back === 0 ? "accent" : "muted"}>
               {caption()}
             </DesignText>
-            <DesignText variant="title">{title()}</DesignText>
+            <DesignText variant="title" fit>
+              {title()}
+            </DesignText>
           </View>
           <IconAction
             icon="chevron"
-            label="较近一期"
+            label={tr("较近一期")}
             id="newer"
             disabled={s().back === 0}
             run={() => step(-1)}
           />
         </View>
         <PillSwitch
-          label="期间"
+          label={tr("期间")}
           idPrefix="period"
           options={[
-            { value: "week", label: "周" },
-            { value: "month", label: "月" },
+            { value: "week", label: tr("周") },
+            { value: "month", label: tr("月") },
           ]}
           selected={s().period}
           onChange={(period) => props.onChange({ ...s(), period, back: 1 })}
@@ -157,7 +172,7 @@ export function Period(props: {
       )}
       {props.currencies && (
         <PillSwitch
-          label="金额币种"
+          label={tr("金额币种")}
           idPrefix="currency"
           options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
           selected={s().currency}

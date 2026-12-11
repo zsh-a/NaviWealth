@@ -26,6 +26,7 @@ import type { Accessor } from "nsh";
 import { batch, cleanup, computed, effect, signal, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ViewRef } from "nsh/types";
+import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
 import { type TimelineItem, type TimelineProjection, timelineItems } from "./timeline";
@@ -162,10 +163,10 @@ function Timeline(props: {
   }
   const activeFilters = () =>
     [
-      searchInput().trim() ? `搜索：${searchInput().trim()}` : null,
-      period() !== HISTORY_DAYS ? `近 ${period()} 天` : null,
-      end() && !focus ? `从 ${end()} 向前` : null,
-      weightsOnly() && kind() === "body" ? "仅有体重的日期" : null,
+      searchInput().trim() ? tr("搜索：%{v}", { v: searchInput().trim() }) : null,
+      period() !== HISTORY_DAYS ? tr("近 %{v} 天", { v: period() }) : null,
+      end() && !focus ? tr("从 %{v} 向前", { v: end() }) : null,
+      weightsOnly() && kind() === "body" ? tr("仅有体重的日期") : null,
     ].filter(Boolean);
   function resetFilters() {
     batch(() => {
@@ -205,7 +206,7 @@ function Timeline(props: {
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
       <IconAction
         icon="search"
-        label="搜索与筛选"
+        label={tr("搜索与筛选")}
         id="toggle-filters"
         run={() => {
           toolsOpen.set(false);
@@ -214,7 +215,7 @@ function Timeline(props: {
       />
       <IconAction
         icon="more"
-        label="更多记录操作"
+        label={tr("更多记录操作")}
         id="record-tools"
         run={() => {
           filterOpen.set(false);
@@ -223,7 +224,7 @@ function Timeline(props: {
       />
       <IconAction
         icon="calendar"
-        label="记录日历"
+        label={tr("记录日历")}
         id="open-calendar"
         disabled={!to()}
         run={() => {
@@ -237,6 +238,14 @@ function Timeline(props: {
           }
         }}
       />
+      {props.scope.type === "tab" && (
+        <IconAction
+          icon="settings"
+          label={tr("设置")}
+          id="settings"
+          run={() => props.run({ type: "open-settings" })}
+        />
+      )}
     </View>
   );
   const body = () => (
@@ -248,19 +257,19 @@ function Timeline(props: {
       />
       {props.error && <Note error>{props.error}</Note>}
       {clockError() && <Note error>{clockError()}</Note>}
-      {anchorError() && <Note error>暂时无法在时间线内定位日期，可以打开单日记录。</Note>}
+      {anchorError() && <Note error>{tr("暂时无法在时间线内定位日期，可以打开单日记录。")}</Note>}
       {toolsOpen() && (
         <View testID="extension-record-tools-panel">
           <Surface padding={10} gap={2} radius={18}>
             <Row>
               <Action
-                label="新增记录"
+                label={tr("新增记录")}
                 size="compact"
                 id="new-entry"
                 run={() => utility({ type: "new-entry" })}
               />
               <Action
-                label="导入账单"
+                label={tr("导入账单")}
                 size="compact"
                 id="statement-import"
                 run={() => utility({ type: "statement-import" })}
@@ -275,7 +284,7 @@ function Timeline(props: {
             <DesignText variant="headline">{to()}</DesignText>
             <Action
               label="‹"
-              accessibilityLabel="上一记录日"
+              accessibilityLabel={tr("上一记录日")}
               size="compact"
               disabled={!index()?.previous}
               id="focus-prev"
@@ -287,14 +296,14 @@ function Timeline(props: {
               }}
             />
             <Action
-              label="全部日期"
+              label={tr("全部日期")}
               size="compact"
               id="all-days"
               run={() => utility({ type: "all-days" })}
             />
             <Action
               label="›"
-              accessibilityLabel="下一记录日"
+              accessibilityLabel={tr("下一记录日")}
               size="compact"
               disabled={!index()?.next}
               id="focus-next"
@@ -309,18 +318,20 @@ function Timeline(props: {
         </View>
       )}
       <Tabs
-        label="记录类型"
+        label={tr("记录类型")}
         options={(["all", "transaction", "meal", "body", "event"] as Kind[]).map((k) => ({
           value: k,
           label:
             k === "all"
-              ? "全部"
+              ? tr("全部")
               : k === "body"
-                ? "身体"
+                ? tr("身体")
                 : k === "transaction"
-                  ? "收支"
+                  ? tr("收支")
                   : kindNames[k],
-          accessibilityLabel: `记录类型: ${k === "all" ? "全部" : k === "body" ? "身体" : kindNames[k]}`,
+          accessibilityLabel: tr("记录类型: %{v}", {
+            v: k === "all" ? tr("全部") : k === "body" ? tr("身体") : kindNames[k],
+          }),
           id: `kind-${k}`,
         }))}
         selected={kind() === "weight" || kind() === "garmin" ? "body" : kind()}
@@ -330,7 +341,7 @@ function Timeline(props: {
         <Row>
           {(["body", "weight", "garmin"] as Kind[]).map((k) => (
             <Action
-              label={k === "body" ? "全部身体" : kindNames[k as "weight" | "garmin"]}
+              label={k === "body" ? tr("全部身体") : kindNames[k as "weight" | "garmin"]}
               id={`body-${k}`}
               size="compact"
               selected={kind() === k}
@@ -339,7 +350,7 @@ function Timeline(props: {
           ))}
           {kind() === "body" && (
             <Action
-              label="仅有体重的日期"
+              label={tr("仅有体重的日期")}
               size="compact"
               selected={weightsOnly()}
               run={() => {
@@ -356,14 +367,19 @@ function Timeline(props: {
               {activeFilters().join(" · ")}
             </DesignText>
           </View>
-          <Action label="清除筛选" id="clear-record-filters" size="compact" run={resetFilters} />
+          <Action
+            label={tr("清除筛选")}
+            id="clear-record-filters"
+            size="compact"
+            run={resetFilters}
+          />
         </Row>
       )}
       {filterOpen() && (
-        <Section title="搜索与筛选">
+        <Section title={tr("搜索与筛选")}>
           <Input
-            accessibilityLabel="搜索记录"
-            placeholder="搜索记录"
+            accessibilityLabel={tr("搜索记录")}
+            placeholder={tr("搜索记录")}
             value={searchInput()}
             maxLength={120}
             onChange={(event) => changeSearch(event.value)}
@@ -385,7 +401,7 @@ function Timeline(props: {
               <Row>
                 {[HISTORY_DAYS, 7, 30, 90, 365].map((days) => (
                   <Action
-                    label={days === HISTORY_DAYS ? "全部日期" : `近 ${days} 天`}
+                    label={days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days })}
                     id={days === HISTORY_DAYS ? "period-all" : `period-${days}`}
                     size="compact"
                     selected={period() === days}
@@ -395,7 +411,7 @@ function Timeline(props: {
                   />
                 ))}
               </Row>
-              <Action label="回到今天" id="range-today" size="compact" run={returnToday} />
+              <Action label={tr("回到今天")} id="range-today" size="compact" run={returnToday} />
             </>
           )}
         </Section>
@@ -404,18 +420,20 @@ function Timeline(props: {
       {query.total() === 0 &&
         (focus || pending() === 0 || kind() !== "all" || !!search().trim()) && (
           <Surface padding={16} gap={12} radius={18}>
-            <DesignText variant="title">还没有记录</DesignText>
-            <Note>{focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}</Note>
+            <DesignText variant="title">{tr("还没有记录")}</DesignText>
+            <Note>
+              {focus ? tr("此日期没有符合筛选的记录。") : tr("所选区间与筛选条件下没有记录。")}
+            </Note>
             {empty() && !toolsOpen() && (
               <Row>
                 <Action
                   primary
-                  label="新增记录"
+                  label={tr("新增记录")}
                   id="new-entry"
                   run={() => utility({ type: "new-entry" })}
                 />
                 <Action
-                  label="导入账单"
+                  label={tr("导入账单")}
                   id="statement-import"
                   run={() => utility({ type: "statement-import" })}
                 />
@@ -424,7 +442,7 @@ function Timeline(props: {
           </Surface>
         )}
       {query.total() !== undefined && (query.total() !== 0 || (!focus && pending() === 0)) && (
-        <Note>共 {query.total()} 条记录</Note>
+        <Note>{tr("共 %{v} 条记录", { v: query.total() })}</Note>
       )}
       <View testID="extension-records-timeline" style={{ marginHorizontal: -p().gutter }}>
         <ContinuousList<TimelineItem>
@@ -434,14 +452,18 @@ function Timeline(props: {
           keyExtractor={(item) => item.key}
           stickyHeaderIndices={projection().headers}
           estimatedItemSize={64}
-          moreLabel="加载更早记录"
-          loadingLabel="正在加载更早记录…"
+          moreLabel={tr("加载更早记录")}
+          loadingLabel={tr("正在加载更早记录…")}
           endContent={
             <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
               <Note>
-                {focus || period() !== HISTORY_DAYS ? "已到所选日期范围末尾" : "已到最早记录"}
+                {focus || period() !== HISTORY_DAYS
+                  ? tr("已到所选日期范围末尾")
+                  : tr("已到最早记录")}
               </Note>
-              {!focus && <Action label="回到今天" id="records-return-today" run={returnToday} />}
+              {!focus && (
+                <Action label={tr("回到今天")} id="records-return-today" run={returnToday} />
+              )}
             </View>
           }
         >
@@ -482,7 +504,7 @@ function Timeline(props: {
     </>
   );
   return props.scope.type === "tab" ? (
-    <Screen title="记录" actions={toolbar()} testID="native-records-overview">
+    <Screen title={tr("记录")} actions={toolbar()} testID="native-records-overview">
       {body()}
     </Screen>
   ) : (
@@ -495,8 +517,8 @@ function Timeline(props: {
 
 export function Page(props: NativePageProps) {
   if (!props.granted.includes("read-records")) {
-    const message = <Note>允许读取记录后，才能查看已保存的记录和待确认草稿。</Note>;
-    return props.scope.type === "tab" ? <Screen title="记录">{message}</Screen> : message;
+    const message = <Note>{tr("允许读取记录后，才能查看已保存的记录和待确认草稿。")}</Note>;
+    return props.scope.type === "tab" ? <Screen title={tr("记录")}>{message}</Screen> : message;
   }
   const error = signal<string | null>(null);
   const active = () => props.active !== false;

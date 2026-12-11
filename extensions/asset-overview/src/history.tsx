@@ -8,19 +8,20 @@ import { Action, DesignText, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, View } from "nsh";
 import { Button } from "nsh/base";
+import { tr } from "./i18n";
 
 const PERIODS = [
-  { value: "week", label: "7天", days: 7 },
+  { value: "week", label: tr("7天"), days: 7 },
   // Match the native default comparison's civil-day endpoints.
-  { value: "month", label: "30天", days: 31 },
-  { value: "quarter", label: "90天", days: 90 },
-  { value: "year", label: "1年", days: 365 },
-  { value: "year-to-date", label: "今年", days: 366 },
+  { value: "month", label: tr("30天"), days: 31 },
+  { value: "quarter", label: tr("90天"), days: 90 },
+  { value: "year", label: tr("1年"), days: 365 },
+  { value: "year-to-date", label: tr("今年"), days: 366 },
 ] as const;
 export type HistoryPeriod = (typeof PERIODS)[number]["value"];
 const HERO_OPTIONS = [
   ...PERIODS.map((item) => ({ value: item.value, label: item.label, id: `hero-${item.value}` })),
-  { value: "all" as const, label: "全部 ›", id: "hero-full-history" },
+  { value: "all" as const, label: tr("全部 ›"), id: "hero-full-history" },
 ];
 export type HistoryPoint = { day: string; minor: string | null };
 export type PeriodComparison = {
@@ -94,7 +95,7 @@ export function Comparison(props: PeriodComparison) {
   const action = AssetActions();
   const tone = computed(() => {
     const amount = BigInt(props.value);
-    return amount > 0n ? "positive" : amount < 0n ? "danger" : "muted";
+    return amount > 0n ? "gain" : amount < 0n ? "loss" : "muted";
   });
   const percent = computed(() => percentChange(props.value, props.baseline));
   return (
@@ -118,8 +119,16 @@ export function Comparison(props: PeriodComparison) {
         <DesignText
           variant="subhead"
           tone={tone()}
-          accessibilityLabel={`较 ${props.from}：${signedNativeAmount(props.value, props.currency)}`}
-        >{`较 ${civilDate(props.from)}：${displayAmount(props.value, props.currency, true)}`}</DesignText>
+          accessibilityLabel={tr("较 %{from}：%{v}", {
+            from: props.from,
+            v: signedNativeAmount(props.value, props.currency),
+          })}
+        >
+          {tr("较 %{v}：%{v1}", {
+            v: civilDate(props.from),
+            v1: displayAmount(props.value, props.currency, true),
+          })}
+        </DesignText>
         {percent() && (
           <DesignText variant="caption" tone={tone()}>
             {percent()}
@@ -127,7 +136,7 @@ export function Comparison(props: PeriodComparison) {
         )}
       </View>
       <DesignText variant="caption" tone="muted">
-        {`${props.day.slice(5)} ›`}
+        {`${civilDate(props.day)} ›`}
       </DesignText>
     </Button>
   );
@@ -179,30 +188,30 @@ export function HistoryOverview(props: {
   const visiblePoints = computed(() => (chart().length >= 2 && safe() ? chart() : []));
   const status = () => {
     if (props.error) {
-      return visiblePoints().length > 0 ? "读取失败 · 保留上次结果" : props.error;
+      return visiblePoints().length > 0 ? tr("读取失败 · 保留上次结果") : props.error;
     }
     if (visiblePoints().length > 0) {
-      return observed().some((point) => point.minor === null) ? "缺失估值日期保留空缺。" : null;
+      return observed().some((point) => point.minor === null) ? tr("缺失估值日期保留空缺。") : null;
     }
     if (!safe()) {
-      return "金额超出图表的安全精度；资产历史保留完整金额。";
+      return tr("金额超出图表的安全精度；资产历史保留完整金额。");
     }
     if (props.loading) {
-      return "正在读取趋势…";
+      return tr("正在读取趋势…");
     }
-    return "本期间暂无完整估值。";
+    return tr("本期间暂无完整估值。");
   };
   return (
     <Stack testID="asset-hero-history">
       <View style={{ minHeight: 24, justifyContent: "center" }}>
         {() => {
           const value = comparison();
-          return value ? <Comparison {...value} /> : <Caption text="期间变动 —" />;
+          return value ? <Comparison {...value} /> : <Caption text={tr("期间变动 —")} />;
         }}
       </View>
       <View style={{ position: "relative" }}>
         <InteractiveTrend
-          label="净资产走势"
+          label={tr("净资产走势")}
           points={visiblePoints()}
           status={status()}
           compact={true}
@@ -210,7 +219,7 @@ export function HistoryOverview(props: {
         />
         <If when={!!props.error}>
           <View style={{ position: "absolute", right: 0, top: 0 }}>
-            <Action label="重试趋势" run={props.retry} variant="ghost" />
+            <Action label={tr("重试趋势")} run={props.retry} variant="ghost" />
           </View>
         </If>
       </View>

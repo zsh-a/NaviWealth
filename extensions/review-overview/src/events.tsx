@@ -5,6 +5,7 @@ import { ContinuousList, InfiniteContent } from "naviwealth-sdk/ui";
 import { batch, computed, signal, View } from "nsh";
 import { eventAmount, eventRef, originalValue, sameEvent, sleepMinutes } from "./event-format";
 import { chartMinor, short, span } from "./format";
+import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { type Feature, periodLabel, type Selection } from "./selection";
@@ -55,7 +56,7 @@ function EventSeries(props: {
       <Footnote>
         {[
           item().owner_name,
-          props.row.archived ? "已归档 · 可查看历史记录" : props.row.pinned ? "已固定" : "",
+          props.row.archived ? tr("已归档 · 可查看历史记录") : props.row.pinned ? tr("已固定") : "",
           item().unit,
         ]
           .filter(Boolean)
@@ -63,22 +64,22 @@ function EventSeries(props: {
       </Footnote>
       <Figure
         value={eventAmount(item().current, item().unit)}
-        caption={`本期 · 前期 ${eventAmount(item().previous, item().unit)}`}
+        caption={tr("本期 · 前期 %{v}", { v: eventAmount(item().previous, item().unit) })}
       />
       <If when={!monthly()}>
         <Trend
-          label="每日事件计数"
-          unit={short(item().unit.trim(), 12) || "次数"}
+          label={tr("每日事件计数")}
+          unit={short(item().unit.trim(), 12) || tr("次数")}
           points={safe() && days().length >= 2 ? points() : []}
-          status={safe() && days().length >= 2 ? null : "所选期间暂无可绘制的事件计数。"}
+          status={safe() && days().length >= 2 ? null : tr("所选期间暂无可绘制的事件计数。")}
           selectionKey={JSON.stringify([identity(), summary().selection])}
         />
       </If>
       {safe() && monthly() && (
         <Heatmap
-          label="月度事件分布"
+          label={tr("月度事件分布")}
           actionPrefix="event-day"
-          unit={short(item().unit.trim(), 12) || "次数"}
+          unit={short(item().unit.trim(), 12) || tr("次数")}
           points={points().map((point) => ({
             ...point,
             value: point.value === 0 ? null : point.value,
@@ -87,7 +88,7 @@ function EventSeries(props: {
           onDay={openRecords}
         />
       )}
-      {!safe() && <Footnote>计数超出图形精确范围，以下保留实际计数。</Footnote>}
+      {!safe() && <Footnote>{tr("计数超出图形精确范围，以下保留实际计数。")}</Footnote>}
       {observed().length ? (
         <Stack gap={6}>
           <Rows
@@ -98,20 +99,22 @@ function EventSeries(props: {
               onPress: monthly() && safe() ? undefined : () => openRecords(day.day),
             }))}
           />
-          {observed().length < days().length && <Footnote>其余日期没有该事件的记录。</Footnote>}
+          {observed().length < days().length && (
+            <Footnote>{tr("其余日期没有该事件的记录。")}</Footnote>
+          )}
         </Stack>
       ) : (
-        <Label muted>本期没有该事件的记录。</Label>
+        <Label muted>{tr("本期没有该事件的记录。")}</Label>
       )}
       <ActionGroup
         items={[
           {
-            title: "查看本期全部记录",
+            title: tr("查看本期全部记录"),
             id: "open-event-records",
             onPress: () => openRecords(),
           },
           {
-            title: "与睡眠记录关联",
+            title: tr("与睡眠记录关联"),
             id: "open-event-association",
             onPress: () =>
               openPage(props.run, "event-association", summary().selection, identity()),
@@ -150,7 +153,7 @@ export function EventsPage(props: PageProps) {
   }
   const compare = () => {
     const result = query.first();
-    return result ? `前期完整区间：${span(result.previous_full)}` : undefined;
+    return result ? tr("前期完整区间：%{v}", { v: span(result.previous_full) }) : undefined;
   };
   return (
     <PageStack>
@@ -171,10 +174,10 @@ export function EventsPage(props: PageProps) {
           };
           return (
             <PageStack>
-              <Panel title="事件类型">
+              <Panel title={tr("事件类型")}>
                 {rows().length ? (
                   <Stack gap={8}>
-                    <Footnote>共 {query.total()} 个类型</Footnote>
+                    <Footnote>{tr("共 %{v} 个类型", { v: query.total() })}</Footnote>
                     <ContinuousList
                       items={rows()}
                       keyExtractor={(row) => JSON.stringify([row.event.owner, row.event.kind])}
@@ -182,7 +185,7 @@ export function EventsPage(props: PageProps) {
                       autoLoad={false}
                       testID="event-kind-list"
                       estimatedItemSize={64}
-                      moreLabel="查看更多事件类型"
+                      moreLabel={tr("查看更多事件类型")}
                     >
                       {(item, index) => (
                         <View
@@ -204,7 +207,7 @@ export function EventsPage(props: PageProps) {
                     </ContinuousList>
                   </Stack>
                 ) : (
-                  <Label muted>所选期间没有可显示的事件类型。</Label>
+                  <Label muted>{tr("所选期间没有可显示的事件类型。")}</Label>
                 )}
               </Panel>
               <If when={!!chosen()}>
@@ -243,7 +246,7 @@ function EventRecords(
       />
       {rows().length ? (
         <Stack gap={8}>
-          <Footnote>共 {detail().page.total} 条记录</Footnote>
+          <Footnote>{tr("共 %{total} 条记录", { total: detail().page.total })}</Footnote>
           <ContinuousList
             items={rows()}
             keyExtractor={(row) => row.id}
@@ -275,7 +278,7 @@ function EventRecords(
           </ContinuousList>
         </Stack>
       ) : (
-        <Label muted>没有该事件的记录。</Label>
+        <Label muted>{tr("没有该事件的记录。")}</Label>
       )}
     </PageStack>
   );
@@ -291,30 +294,30 @@ function SleepAssociation(props: { summary: Detail; detail: Association }) {
   return (
     <PageStack>
       <ContextHeader
-        title={`${props.detail.name}与睡眠`}
+        title={tr("%{name}与睡眠", { name: props.detail.name })}
         meta={`${props.detail.owner_name} · ${periodLabel(props.summary.selection)} · ${span(props.summary.current)}`}
-        note="仅比较本期有睡眠时长记录的日期；未记录该事件不等于事件未发生。"
+        note={tr("仅比较本期有睡眠时长记录的日期；未记录该事件不等于事件未发生。")}
       />
       <Stack gap={8}>
         <Rows
           topHairline
           items={[
             {
-              title: "记录该事件的睡眠观测日",
-              sub: `${observed().logged_days} 天`,
+              title: tr("记录该事件的睡眠观测日"),
+              sub: tr("%{logged_days} 天", { logged_days: observed().logged_days }),
               value: minutes(true),
             },
             {
-              title: "未记录该事件的睡眠观测日",
-              sub: `${observed().other_days} 天`,
+              title: tr("未记录该事件的睡眠观测日"),
+              sub: tr("%{other_days} 天", { other_days: observed().other_days }),
               value: minutes(false),
             },
           ]}
         />
         <Footnote>
           {observed().status === "complete"
-            ? "以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。"
-            : "两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。"}
+            ? tr("以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。")
+            : tr("两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。")}
         </Footnote>
       </Stack>
     </PageStack>

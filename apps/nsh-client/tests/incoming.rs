@@ -126,7 +126,7 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
     assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
     assert!(navi_finance::import::store::active(&db).unwrap().is_none());
     app.press_ready("label:Records")?;
-    app.wait_for("text:待确认 · 1 项")?;
+    app.wait_for("text:To confirm · 1")?;
     app.press_ready("id:extension-action-review-receipts")?;
     app.wait_for("text:/^Pending receipts · /")?;
     let mut draft = navi_finance::import::store::active(&db).unwrap().unwrap();
@@ -153,7 +153,7 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
     let mut official = draft.report();
     official.rows[0].line = Some(3);
     official.rows[0].description = "示例餐厅 · 午餐 · 商户消费 · 零钱".into();
-    official.rows[0].item = Some("午餐".into());
+    official.rows[0].item = Some("Lunch".into());
     assert_eq!(
         import::prepare(&official, &draft.rules, &[entry])[0].status,
         import::Status::Duplicate

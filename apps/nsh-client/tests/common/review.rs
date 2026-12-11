@@ -16,23 +16,35 @@ pub fn selected(app: &mut Headless, key: &str) -> Result<(), String> {
     })
 }
 
-/// The period the header's caption names (`本周`, `上周`, `前 3 月`).
+/// The period the header's caption names, in either language (`本周`,
+/// `Last week`, `前 3 月`, `3 months ago`).
 fn shown(texts: Vec<&str>) -> Option<(&'static str, u32)> {
     texts.into_iter().find_map(|text| {
         let name = text.split(" · ").next()?;
         Some(match name {
-            "本周" => ("week", 0),
-            "上周" => ("week", 1),
-            "本月" => ("month", 0),
-            "上月" => ("month", 1),
+            "This week" | "本周" => ("week", 0),
+            "Last week" | "上周" => ("week", 1),
+            "This month" | "本月" => ("month", 0),
+            "Last month" | "上月" => ("month", 1),
             other => {
-                let (count, unit) = other.strip_prefix("前 ")?.split_once(' ')?;
-                let unit = match unit {
-                    "周" => "week",
-                    "月" => "month",
-                    _ => return None,
-                };
-                (unit, count.parse().ok()?)
+                if let Some((count, unit)) =
+                    other.strip_prefix("前 ").and_then(|r| r.split_once(' '))
+                {
+                    let unit = match unit {
+                        "周" => "week",
+                        "月" => "month",
+                        _ => return None,
+                    };
+                    (unit, count.parse().ok()?)
+                } else {
+                    let (count, unit) = other.strip_suffix(" ago")?.split_once(' ')?;
+                    let unit = match unit {
+                        "weeks" => "week",
+                        "months" => "month",
+                        _ => return None,
+                    };
+                    (unit, count.parse().ok()?)
+                }
             }
         })
     })
@@ -43,10 +55,10 @@ fn shown(texts: Vec<&str>) -> Option<(&'static str, u32)> {
 pub fn choose(app: &mut Headless, name: &str) -> Result<(), String> {
     use super::FlowActions;
     let target = match name {
-        "本周" => ("week", 0),
-        "上周" => ("week", 1),
-        "本月" => ("month", 0),
-        "上月" => ("month", 1),
+        "This week" | "本周" => ("week", 0),
+        "Last week" | "上周" => ("week", 1),
+        "This month" | "本月" => ("month", 0),
+        "Last month" | "上月" => ("month", 1),
         _ => return Err(format!("unknown Review period {name}")),
     };
     app.wait_for("id:review-presented-period")?;

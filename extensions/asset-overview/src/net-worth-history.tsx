@@ -21,6 +21,7 @@ import type { JSX } from "nsh";
 import { batch, computed, effect, signal, untracked, View } from "nsh";
 import type { ListRef } from "nsh/types";
 import type { AssetPages } from "./continuous";
+import { tr } from "./i18n";
 import {
   SNAPSHOT_PERIODS,
   SnapshotDetailView,
@@ -35,8 +36,8 @@ type HistoryPeriod = NaviExtension.AssetHistoryPeriod;
 type HistoryMode = "estimated" | "snapshots";
 
 const MODE_OPTIONS: readonly { value: HistoryMode; label: string }[] = [
-  { value: "estimated", label: "估算历史" },
-  { value: "snapshots", label: "留存快照" },
+  { value: "estimated", label: tr("估算历史") },
+  { value: "snapshots", label: tr("留存快照") },
 ];
 
 function money(minor: string | null): string {
@@ -66,8 +67,8 @@ function pointStatus(point: NaviExtension.PortfolioHistoryPoint): string {
     return money(point.net_minor);
   }
   return point.missing_currencies.length > 0
-    ? `缺少汇率：${point.missing_currencies.join("、")}`
-    : "无法估值";
+    ? tr("缺少汇率：%{v}", { v: point.missing_currencies.join(tr("、")) })
+    : tr("无法估值");
 }
 
 function EstimatedTrend(props: {
@@ -87,7 +88,7 @@ function EstimatedTrend(props: {
     }
   });
   const options = props.comparison
-    ? [...ASSET_PERIODS, { value: "comparison", label: "本次对比", shortLabel: "本期" }]
+    ? [...ASSET_PERIODS, { value: "comparison", label: tr("本次对比"), shortLabel: tr("本期") }]
     : ASSET_PERIODS;
   const complete = computed(() =>
     props.data.trend.map(({ day, net_minor }) => ({
@@ -108,9 +109,9 @@ function EstimatedTrend(props: {
   };
   const chartStatus = () =>
     !safe()
-      ? "金额超出图表的安全精度，原始金额见每日记录。"
+      ? tr("金额超出图表的安全精度，原始金额见每日记录。")
       : complete().length < 2
-        ? "完整估值不足，暂无法绘制趋势。"
+        ? tr("完整估值不足，暂无法绘制趋势。")
         : null;
   return (
     <Stack gap={10}>
@@ -121,10 +122,10 @@ function EstimatedTrend(props: {
               minor={props.data.latest.net_minor}
               currency="CNY"
               scale="display"
-              caption={`${props.data.latest.day} · ${props.data.latest.net_minor === null ? pointStatus(props.data.latest) : "期末估算净资产"}`}
+              caption={`${props.data.latest.day} · ${props.data.latest.net_minor === null ? pointStatus(props.data.latest) : tr("期末估算净资产")}`}
             />
           ) : (
-            <Caption text="本区间没有账本历史。" />
+            <Caption text={tr("本区间没有账本历史。")} />
           )
         }
       </View>
@@ -134,13 +135,16 @@ function EstimatedTrend(props: {
             props.data.latest === null
               ? "—"
               : props.data.change_minor === null || props.data.baseline === null
-                ? "期初或期末估值不完整，无法计算变化。"
-                : `较 ${props.data.baseline.day}：${change(props.data.change_minor)}`
+                ? tr("期初或期末估值不完整，无法计算变化。")
+                : tr("较 %{day}：%{v}", {
+                    day: props.data.baseline.day,
+                    v: change(props.data.change_minor),
+                  })
           }
         />
       </View>
       <InteractiveTrend
-        label="资产估算趋势"
+        label={tr("资产估算趋势")}
         points={chartPoints()}
         status={chartStatus()}
         selectionKey={props.data.period}
@@ -149,7 +153,12 @@ function EstimatedTrend(props: {
         sparse={true}
         connect_observed={true}
       />
-      <Choice controlKey="history-period" label="期间" value={props.requested} options={options} />
+      <Choice
+        controlKey="history-period"
+        label={tr("期间")}
+        value={props.requested}
+        options={options}
+      />
       <View
         style={{
           flexDirection: "row",
@@ -161,17 +170,23 @@ function EstimatedTrend(props: {
       >
         <Caption text={`${props.data.from} — ${props.data.to}`} />
         <Caption
-          text={`${props.data.complete_days}/${props.data.points.total} 日完整${props.pending ? " · 上次结果" : ""}`}
+          text={tr("%{complete_days}/%{total} 日完整%{v}", {
+            complete_days: props.data.complete_days,
+            total: props.data.points.total,
+            v: props.pending ? tr(" · 上次结果") : "",
+          })}
         />
       </View>
       <If when={props.data.complete_days > props.data.trend.length}>
-        <Caption text={`图表取 ${props.data.trend.length} 个代表日期（含首末）。`} />
+        <Caption
+          text={tr("图表取 %{length} 个代表日期（含首末）。", { length: props.data.trend.length })}
+        />
       </If>
       <Stack gap={0}>
         <If when={props.data.latest !== null}>
           <Hairline />
           <ActionRow
-            label="查看区间变化来源"
+            label={tr("查看区间变化来源")}
             subtitle={selectedDay()}
             action="history-breakdown"
             payload={{ end: selectedDay() ?? "" }}
@@ -186,7 +201,11 @@ function EstimatedTrend(props: {
           }
         >
           <Hairline />
-          <ActionRow label="请求此区间历史行情" action="history-refresh" disabled={props.pending} />
+          <ActionRow
+            label={tr("请求此区间历史行情")}
+            action="history-refresh"
+            disabled={props.pending}
+          />
         </If>
       </Stack>
     </Stack>
@@ -199,9 +218,9 @@ function EstimatedDaily(props: {
   pending: boolean;
 }): JSX.Element {
   return (
-    <Section title="每日估值">
+    <Section title={tr("每日估值")}>
       {props.pending ? (
-        <Caption text="正在读取所选期间…" />
+        <Caption text={tr("正在读取所选期间…")} />
       ) : (
         <ContinuousList
           items={props.list.items()}
@@ -209,7 +228,7 @@ function EstimatedDaily(props: {
           resource={props.list}
           testID="history-points"
           ref={props.listRef}
-          empty={<Caption text="本区间没有每日估值。" />}
+          empty={<Caption text={tr("本区间没有每日估值。")} />}
         >
           {(row, index) => (
             <Stack gap={0}>
@@ -219,7 +238,10 @@ function EstimatedDaily(props: {
                 value={row().net_minor === null ? undefined : pointStatus(row())}
                 subtitle={row().net_minor === null ? pointStatus(row()) : undefined}
                 action={`history-day-${index()}`}
-                accessibilityLabel={`查看 ${row().day} 变化来源 · ${pointStatus(row())}`}
+                accessibilityLabel={tr("查看 %{day} 变化来源 · %{v}", {
+                  day: row().day,
+                  v: pointStatus(row()),
+                })}
                 payload={{ end: row().day }}
                 disabled={props.pending}
               />
@@ -238,9 +260,9 @@ function EstimatedGaps(props: {
 }): JSX.Element {
   return (
     <If when={props.data.gaps.total > 0}>
-      <Section title="估值缺失区间">
+      <Section title={tr("估值缺失区间")}>
         {props.pending ? (
-          <Caption text="正在读取所选期间…" />
+          <Caption text={tr("正在读取所选期间…")} />
         ) : (
           <ContinuousList
             items={props.list.items()}
@@ -258,7 +280,7 @@ function EstimatedGaps(props: {
                   </If>
                   {gap().currency !== null ? (
                     <ActionRow
-                      label={`缺少 ${gap().currency} 汇率`}
+                      label={tr("缺少 %{currency} 汇率", { currency: gap().currency })}
                       subtitle={`${gap().from}${gap().from === gap().to ? "" : ` — ${gap().to}`}`}
                       action={`history-gap-${index()}`}
                       payload={{ currency: gap().currency, from: gap().from, to: gap().to }}
@@ -274,7 +296,7 @@ function EstimatedGaps(props: {
                       }}
                     >
                       <DesignText variant="body" tone="caution">
-                        无法估值
+                        {tr("无法估值")}
                       </DesignText>
                       <Caption
                         text={`${gap().from}${gap().from === gap().to ? "" : ` — ${gap().to}`}`}
@@ -312,8 +334,12 @@ function EstimatedHistoryView(props: {
       <Hairline />
       <EstimatedDaily list={props.points} pending={props.pending} listRef={props.listRef} />
       <Hairline />
-      <Section title="估值依据">
-        <Caption text="按历史账本、持仓、价格和汇率逐日重算；无行情时按成本估值。切至「留存快照」可查看当时实际留存记录。" />
+      <Section title={tr("估值依据")}>
+        <Caption
+          text={tr(
+            "按历史账本、持仓、价格和汇率逐日重算；无行情时按成本估值。切至「留存快照」可查看当时实际留存记录。",
+          )}
+        />
       </Section>
     </Stack>
   );
@@ -329,18 +355,18 @@ function BreakdownView(props: {
     return value === null
       ? []
       : [
-          { title: "收入", value: change(value.income_minor) },
-          { title: "支出", value: change(value.spending_minor) },
-          { title: "投资收益", value: change(value.investment_minor) },
-          { title: "期初录入", value: change(value.openings_minor) },
-          { title: "余额调整", value: change(value.adjustments_minor) },
-          { title: "汇率", value: change(value.exchange_minor) },
+          { title: tr("收入"), value: change(value.income_minor) },
+          { title: tr("支出"), value: change(value.spending_minor) },
+          { title: tr("投资收益"), value: change(value.investment_minor) },
+          { title: tr("期初录入"), value: change(value.openings_minor) },
+          { title: tr("余额调整"), value: change(value.adjustments_minor) },
+          { title: tr("汇率"), value: change(value.exchange_minor) },
         ];
   };
   return (
     <Stack gap={16}>
-      <InlineBack label="返回净资产历史" action="breakdown-back" />
-      <Section title="资产变化来源">
+      <InlineBack label={tr("返回净资产历史")} action="breakdown-back" />
+      <Section title={tr("资产变化来源")}>
         <Caption text={`${props.data.from} — ${props.data.to}`} />
         <If when={props.data.change_minor !== null}>
           <MoneyMetric
@@ -348,7 +374,7 @@ function BreakdownView(props: {
             currency="CNY"
             scale="display"
             signed={true}
-            label="净资产变化"
+            label={tr("净资产变化")}
             caption={`${money(props.data.start_minor)} → ${money(props.data.end_minor)}`}
           />
         </If>
@@ -356,16 +382,16 @@ function BreakdownView(props: {
           <Caption text={`${money(props.data.start_minor)} → ${money(props.data.end_minor)}`} />
         </If>
         <If when={props.data.status === "opening"}>
-          <Caption text="起始估值" />
+          <Caption text={tr("起始估值")} />
         </If>
         <If when={props.data.status === "missing-fx"}>
           <StatusBanner
             tone="caution"
-            title={`缺少汇率：${props.data.missing_currencies.join("、")}`}
+            title={tr("缺少汇率：%{v}", { v: props.data.missing_currencies.join(tr("、")) })}
           />
         </If>
         <If when={props.data.status === "unavailable"}>
-          <StatusBanner tone="muted" title="区间估值不完整" />
+          <StatusBanner tone="muted" title={tr("区间估值不完整")} />
         </If>
         <If when={props.data.contributions !== null}>
           <Facts items={contributions()} />
@@ -373,7 +399,7 @@ function BreakdownView(props: {
       </Section>
       <If when={props.data.details.total > 0}>
         <Hairline />
-        <Section title="变化明细">
+        <Section title={tr("变化明细")}>
           <ContinuousList
             items={props.details.items()}
             keyExtractor={(row, index) =>
@@ -722,7 +748,7 @@ export function NetWorthHistoryScreen(
       <If when={!inSubView()}>
         <Choice
           controlKey="net-worth-mode"
-          label="历史口径"
+          label={tr("历史口径")}
           value={mode()}
           options={MODE_OPTIONS}
         />
@@ -731,8 +757,8 @@ export function NetWorthHistoryScreen(
         <If when={!props.canEstimated}>
           <StatusBanner
             tone="muted"
-            title="需要读取完整资产估算历史权限"
-            detail="请在扩展管理中开启「读取完整资产估算历史」后查看重算趋势与变动来源。"
+            title={tr("需要读取完整资产估算历史权限")}
+            detail={tr("请在扩展管理中开启「读取完整资产估算历史」后查看重算趋势与变动来源。")}
           />
         </If>
         <If when={props.canEstimated && end() === null}>
@@ -764,8 +790,8 @@ export function NetWorthHistoryScreen(
         <If when={!props.canSnapshots}>
           <StatusBanner
             tone="muted"
-            title="需要读取净值快照权限"
-            detail="请在扩展管理中开启「读取净值快照」后查看原始留存记录。"
+            title={tr("需要读取净值快照权限")}
+            detail={tr("请在扩展管理中开启「读取净值快照」后查看原始留存记录。")}
           />
         </If>
         <If when={props.canSnapshots && selectedSnapshot() === null}>

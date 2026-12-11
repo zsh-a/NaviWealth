@@ -14,7 +14,7 @@ use super::{
     Lift, Typo,
     feedback::spinner,
     icons::{Icon, icon},
-    material::{dock_face, glass_control_face},
+    material::glass_control_face,
     theme::{Type, color, material, motion, shadow, size},
 };
 
@@ -34,9 +34,6 @@ pub enum Variant {
     Danger,
     /// Frosted glass over a photo.
     Glass,
-    /// The dock's own glass, its glyph in the accent: the home's capture
-    /// button beside the tab bar.
-    Dock,
 }
 
 impl Variant {
@@ -49,7 +46,6 @@ impl Variant {
             Variant::Ghost => AdaptiveColor::TRANSPARENT,
             Variant::Danger => p.danger_soft,
             Variant::Glass => p.media_scrim.opacity(material::MEDIA_OPACITY),
-            Variant::Dock => AdaptiveColor::TRANSPARENT,
         }
     }
 
@@ -61,7 +57,6 @@ impl Variant {
             Variant::Secondary => p.surface_2,
             Variant::Danger => p.danger_soft.map(|c| c.darken(0.05)),
             Variant::Glass => p.media_scrim.opacity(material::MEDIA_PRESSED_OPACITY),
-            Variant::Dock => AdaptiveColor::TRANSPARENT,
         }
     }
 
@@ -72,7 +67,6 @@ impl Variant {
             Variant::Tonal | Variant::Secondary | Variant::Ghost => p.ink,
             Variant::Danger => p.danger,
             Variant::Glass => p.on_media,
-            Variant::Dock => p.ink,
         }
     }
 
@@ -92,7 +86,6 @@ impl Variant {
                 .border(px(0.5))
                 .border_color(|| super::theme::active().line),
             Variant::Glass => element.backdrop_blur(px(18.0)),
-            Variant::Dock => dock_face(element),
             _ => element,
         }
     }
@@ -410,7 +403,7 @@ impl IconBtn {
                 press_motion(scale, false, motion::PRESS_SCALE_ICON);
             })
             .on_press(move || {
-                if matches!(variant, Variant::Primary | Variant::Dock) {
+                if matches!(variant, Variant::Primary) {
                     haptic(Haptic::Impact(HapticImpact::Light));
                 }
                 press();

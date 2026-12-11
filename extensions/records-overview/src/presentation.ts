@@ -4,6 +4,7 @@ import { locale } from "nsh";
 // Civil day strings are already projected in the owner's time zone. Do not
 // convert them through the device time zone or rely on QuickJS's Intl locale
 // support (which may fall back to English even for a Chinese app locale).
+// i18n-ignore: Chinese weekday glyphs for the zh date branch.
 export const weekdays = ["日", "一", "二", "三", "四", "五", "六"] as const;
 export const weekdaysEn = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const monthsEn = [

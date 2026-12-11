@@ -1015,11 +1015,11 @@ fn records_discard_is_confirmed_for_exact_conversation_draft_and_can_be_undone()
     app.press_ready("label:Threads")?;
     app.press_ready("text:New topic")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:待确认 · 1 项")?;
-    assert!(!app.shows("text:从第一条记录开始"));
+    app.wait_for("text:To confirm · 1")?;
+    assert!(!app.shows("text:Start with your first record"));
     app.press_ready("label:Records")?;
-    app.wait_for("text:待确认 · 1 项")?;
-    assert!(!app.shows("text:还没有记录"));
+    app.wait_for("text:To confirm · 1")?;
+    assert!(!app.shows("text:No records yet"));
     assert!(!app.shows("id:extension-action-new-entry"));
     app.answer_dialogs_myself();
     for answer in ["Cancel", "Discard"] {

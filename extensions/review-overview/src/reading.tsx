@@ -14,17 +14,18 @@ import {
 } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View } from "nsh";
 import { Input } from "nsh/base";
+import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { Action, Footnote, Label, PageStack, Panel, Resource, Row, Stack } from "./ui";
 
 const READING_PAGE_SIZE = 12;
-export const QUESTIONS = ["钱都花在哪了？", "睡眠和头疼有关吗？", "和上一期比呢？"];
+export const QUESTIONS = [tr("钱都花在哪了？"), tr("睡眠和头疼有关吗？"), tr("和上一期比呢？")];
 /** The overview's one entry into a scoped, unsent conversation. */
-const ASK_PERIOD = "这一期有什么值得注意的？";
+const ASK_PERIOD = tr("这一期有什么值得注意的？");
 function askError(question: string): string | null {
   const note = /^(记一下：|记一下:|记下：|Note:|note:)(.*)$/s.exec(question.trim());
-  return note && [...note[2].trim()].length > 280 ? "笔记最长 280 字，请缩短后再发送。" : null;
+  return note && [...note[2].trim()].length > 280 ? tr("笔记最长 280 字，请缩短后再发送。") : null;
 }
 
 type ReadingBlock = { index: number; row: NaviExtension.ReviewReadingRow };
@@ -53,12 +54,12 @@ function ReadingBlockView(props: {
         <Stack gap={4}>
           {row.role === "highlight" && (
             <DesignText variant="caption" tone="accent">
-              要点
+              {tr("要点")}
             </DesignText>
           )}
           {row.role === "note" && (
             <DesignText variant="caption" tone="muted">
-              补充说明
+              {tr("补充说明")}
             </DesignText>
           )}
           <DesignText
@@ -83,7 +84,7 @@ function ReadingBlockView(props: {
     return (
       <Row
         title={row.question}
-        subtitle="继续追问"
+        subtitle={tr("继续追问")}
         id={`reading-follow-up-${index}`}
         onPress={() => props.execute({ type: "follow-up", kind: row.kind, index: row.index })}
       />
@@ -123,18 +124,28 @@ function ReadingContent(props: {
     const status = props.status;
     switch (status.status) {
       case "empty":
-        return <Label>从记录一周开始。回顾会比较各期支出、摄入、体重与净资产变化。</Label>;
+        return <Label>{tr("从记录一周开始。回顾会比较各期支出、摄入、体重与净资产变化。")}</Label>;
       case "in-progress":
-        return <Label>这一期仍在进行中；结束后可生成解读，也可以查看上周或上月。</Label>;
+        return <Label>{tr("这一期仍在进行中；结束后可生成解读，也可以查看上周或上月。")}</Label>;
       case "preparing":
-        return <Label>正在准备扩展汇总数字…</Label>;
+        return <Label>{tr("正在准备扩展汇总数字…")}</Label>;
       case "idle":
+        // The overview card puts Generate in its header; only the disclosure stays.
+        if (props.compact) {
+          return (
+            <DesignText variant="caption" tone="muted">
+              {tr("只发送两期汇总数字；数字由应用计算。")}
+            </DesignText>
+          );
+        }
         return (
           <Stack gap={10}>
-            <DesignText variant="body">比较这一期与上一期，用几句话说清哪里变了。</DesignText>
+            <DesignText variant="body">
+              {tr("比较这一期与上一期，用几句话说清哪里变了。")}
+            </DesignText>
             <View style={{ alignItems: "flex-start" }}>
               <DesignAction
-                label="生成解读"
+                label={tr("生成解读")}
                 variant={props.compact ? "primary" : "tonal"}
                 size="compact"
                 leading={
@@ -150,18 +161,20 @@ function ReadingContent(props: {
             </View>
             <DesignText variant="caption" tone="muted">
               {props.compact
-                ? "只发送两期汇总数字；数字由应用计算。"
-                : "只发送所选期间与对比期的汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。"}
+                ? tr("只发送两期汇总数字；数字由应用计算。")
+                : tr(
+                    "只发送所选期间与对比期的汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。",
+                  )}
             </DesignText>
           </Stack>
         );
       case "running":
         return (
           <Stack>
-            <Label>正在解读所选期间…</Label>
+            <Label>{tr("正在解读所选期间…")}</Label>
             <View style={{ alignItems: "flex-start" }}>
               <Action
-                label="停止"
+                label={tr("停止")}
                 id="stop-reading"
                 onPress={() => props.execute({ type: "stop" })}
               />
@@ -177,11 +190,11 @@ function ReadingContent(props: {
             </Label>
             {!props.compact && (
               <Label small muted>
-                代码 {status.code}
+                {tr("代码 %{code}", { code: status.code })}
               </Label>
             )}
             <Action
-              label={status.setup ? "配置模型" : "重试"}
+              label={status.setup ? tr("配置模型") : tr("重试")}
               tonal
               id={status.setup ? "reading-model-settings" : "generate-reading"}
               onPress={() => props.execute({ type: status.setup ? "model-settings" : "generate" })}
@@ -216,13 +229,19 @@ function ReadingContent(props: {
               blocks().map((block) => <ReadingBlockView block={block} execute={props.execute} />)
             )}
             {props.compact && status.page.items.length < status.page.total && (
-              <Footnote>另有 {status.page.total - status.page.items.length} 项解读内容</Footnote>
+              <Footnote>
+                {tr("另有 %{v} 项解读内容", { v: status.page.total - status.page.items.length })}
+              </Footnote>
             )}
-            <Footnote>模型 · {status.by} · 数字来自你的记录，查看来源可核对应用计算依据。</Footnote>
+            <Footnote>
+              {tr("模型 · %{by} · 数字来自你的记录，查看来源可核对应用计算依据。", {
+                by: status.by,
+              })}
+            </Footnote>
             {!props.compact && (
               <View style={{ alignItems: "flex-start" }}>
                 <Action
-                  label="重新生成"
+                  label={tr("重新生成")}
                   quiet
                   size="compact"
                   id="generate-reading"
@@ -257,16 +276,27 @@ export function ReadingOverview(props: PageProps) {
   };
   const open = () => openPage(props.run, "reading", props.selection);
   const done = () => reading.data()?.status.status === "done";
+  const idle = () => reading.data()?.status.status === "idle";
   return (
-    <Surface kind="content" padding={16} radius={20} gap={12}>
+    <Surface kind="content" padding={16} radius={20} gap={idle() ? 6 : 12}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 28 }}>
         <DesignIcon icon="sparkle" tone="accent" size={16} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <DesignText variant="headline">本期解读</DesignText>
+          <DesignText variant="headline">{tr("本期解读")}</DesignText>
         </View>
+        {idle() && (
+          <DesignAction
+            label={tr("生成解读")}
+            variant="primary"
+            size="compact"
+            leading={<DesignIcon icon="sparkle" tone="onAction" size={15} />}
+            id="generate-reading"
+            run={() => execute({ type: "generate" })}
+          />
+        )}
         {done() && (
           <DesignAction
-            label="展开全文"
+            label={tr("展开全文")}
             variant="quiet"
             size="compact"
             id="open-reading"
@@ -277,10 +307,10 @@ export function ReadingOverview(props: PageProps) {
       <Resource {...reading}>
         {(result) => <ReadingContent compact status={result().status} execute={execute} />}
       </Resource>
-      <Hairline />
+      {!idle() && <Hairline />}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <DesignAction
-          label="问问这一期 →"
+          label={tr("问问这一期 →")}
           variant="quiet"
           size="compact"
           id="ask-period"
@@ -289,7 +319,7 @@ export function ReadingOverview(props: PageProps) {
         />
         {!done() && (
           <DesignAction
-            label="解读说明"
+            label={tr("解读说明")}
             variant="quiet"
             size="compact"
             id="open-reading"
@@ -343,11 +373,11 @@ function AskComposer(props: {
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 10 }}>
       <Input
         testID="extension-control-reading-question"
-        accessibilityLabel="问问这一期"
+        accessibilityLabel={tr("问问这一期")}
         value={question()}
         maxLength={400}
         multiline
-        placeholder="问问这一期，或记一下：…"
+        placeholder={tr("问问这一期，或记一下：…")}
         onChange={({ value }) => question.set(value)}
         style={{
           ...textStyle("body"),
@@ -364,7 +394,7 @@ function AskComposer(props: {
       <IconAction
         icon="send"
         variant="contrast"
-        label="发送问题或笔记"
+        label={tr("发送问题或笔记")}
         id="reading-ask"
         disabled={!ready()}
         run={() => {
@@ -423,7 +453,7 @@ export function ReadingPage(props: PageProps) {
         updating={reading.loading() && !reading.first()}
         onChange={selection.set}
       />
-      <Panel title="本期解读" glass>
+      <Panel title={tr("本期解读")} glass>
         <InfiniteContent
           query={reading}
           render={(value) => (
@@ -437,7 +467,7 @@ export function ReadingPage(props: PageProps) {
           disabled={!reading.first()}
         />
         <Footnote>
-          提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。
+          {tr("提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。")}
         </Footnote>
         <QuestionCapsules
           ask={(text) => execute({ type: "ask", question: text })}

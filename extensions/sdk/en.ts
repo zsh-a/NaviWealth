@@ -1,0 +1,123 @@
+/** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
+export const en: Readonly<Record<string, string>> = {
+  // 已记录
+  lxx2ou: "Logged",
+  // %{value} 分钟
+  dc5iag: "%{value} min",
+  // %{steps} 步
+  "10p8g88": "%{steps} steps",
+  // %{record_count} 条拟议记录
+  "1uwdvqa": "Proposed records: %{record_count}",
+  // 交易
+  "1bhml0g": "Transaction",
+  // 饮食
+  x7m46i: "Meal",
+  // 体重
+  shkpx9: "Weight",
+  // 事件
+  q8rrsk: "Event",
+  // 待审核草稿
+  "10j30wl": "Draft to review",
+  // 待确认
+  vlu9xm: "To confirm",
+  // 待补充
+  "1p334pa": "Needs details",
+  // 识别中
+  "5gx7hd": "Recognizing",
+  // 待重试
+  xsggsm: "Retry needed",
+  // 手动记录
+  "15opuk5": "Manual entry",
+  // 账单导入
+  "1l3rr6f": "Statement import",
+  // 投资记录
+  "1mkgkxv": "Investment record",
+  // 识别记录
+  "1m0zbd1": "Recognized record",
+  // 扩展记录
+  "1kuz3o4": "Extension record",
+  // 余额核对
+  "41nxv4": "Balance check",
+  // 来源未记录
+  fsmmhp: "Source not recorded",
+  // %{v} · %{food_count} 项食物
+  x0wwex: "%{v} · foods: %{food_count}",
+  // 早餐
+  kqo6d8: "Breakfast",
+  // 午餐
+  c0b06d: "Lunch",
+  // 晚餐
+  shlwfb: "Dinner",
+  // 加餐
+  gy29fh: "Snack",
+  // 体重记录
+  "1vfs6iu": "Weight entry",
+  // 日同步汇总
+  "1kj93s5": "Daily sync summary",
+  // 当前查询不可用
+  uh0w32: "This query is unavailable",
+  // 无法打开扩展组件：%{v}
+  "18t9fb8": "Can't open the extension component: %{v}",
+  // 重试
+  lswd2v: "Retry",
+  // 设置
+  "1vmubx9": "Settings",
+  // 扩展模块未导出 %{exportName} 组件
+  wtgxbd: "The extension module doesn't export %{exportName}",
+  // 正在加载扩展…
+  "10jie3z": "Loading extension…",
+  // 已选 ·
+  "1odlvn": "Selected · ",
+  // 正在读取…
+  "19m6zxj": "Reading…",
+  // 正在加载…
+  zw67ah: "Loading…",
+  // 加载更多
+  "1m9ljvo": "Load more",
+  // 暂无可用数据
+  kebtrm: "No data yet",
+  // 回到最新
+  "1uan0qz": "Back to latest",
+  // 最高
+  "187aoud": "High",
+  // 最低
+  bjd37n: "Low",
+  // 近 7 天
+  "1a30idy": "Last 7 days",
+  // 7天
+  "1b0f6z1": "7D",
+  // 近 30 天
+  "98mce4": "Last 30 days",
+  // 30天
+  q1kx3h: "30D",
+  // 近 90 天
+  "180r88y": "Last 90 days",
+  // 90天
+  "1j86z5r": "90D",
+  // 近 1 年
+  fnwbnf: "Last year",
+  // 1年
+  oj8ud4: "1Y",
+  // 今年以来
+  "16gtpjx": "Year to date",
+  // 今年
+  "1penkcr": "YTD",
+  // 全部
+  q6w6ul: "All",
+  // 手动录入
+  "1w3ffdw": "Manual",
+  // 已撤回手动价
+  ij1g2x: "Manual price withdrawn",
+  // 本位币
+  "1z0mnpl": "Base currency",
+  // 按成本
+  "1k02imo": "At cost",
+  // 腾讯行情
+  "1rxk4r9": "Tencent quote",
+  // ECB 参考汇率
+  gemue: "ECB reference rate",
+  // 来源未知
+  "1fvi1v5": "Unknown source",
+  // （已选）
+  kceapd: " (selected)",
+};

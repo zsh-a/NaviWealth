@@ -56,7 +56,7 @@ test("Native event review grants, consent and exact reading", async () => {
     await app.waitFor("text:Logged · 头疼 3/5");
     await app.waitFor("task-sheet", {state:"gone"});
     await app.press("label:Records");
-    await app.press("label:记录类型: 事件");
+    await app.press("label:Record type: Event");
     await app.press("text:头疼");
     await app.waitFor("text:AI review");
     await reveal(app, "text:Details", 230);

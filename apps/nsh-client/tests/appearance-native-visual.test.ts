@@ -43,6 +43,6 @@ test("Today device appearance and readable figures", async () => {
   await app.waitFor("text:1,720 kcal");
   await app.screenshot(".nsh/appearance-dark.png");
   await app.scroll("id:pane-today", 700);
-  await app.waitFor("text:配置模型账户");
+  await app.waitFor("text:Set up a model account");
   await app.screenshot(".nsh/appearance-bottom.png");
 }, 120000);

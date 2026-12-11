@@ -73,15 +73,15 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
     drop(app);
     seed_subscriptions(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:订阅")?;
+    app.wait_for("text:Subscriptions")?;
     app.wait_for("text:¥246.00")?;
-    app.wait_for("text:4 个订阅 · 每月")?;
+    app.wait_for("text:Subscriptions: 4 · per month")?;
     common::tab::press(
         &mut app,
         "pane-today",
         "id:extension-action-subscription-page",
     )?;
-    app.wait_for("text:订阅明细")?;
+    app.wait_for("text:Subscription details")?;
     app.wait_for("text:健身房月卡")?;
     Ok(())
 }
@@ -113,7 +113,7 @@ fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Re
     }
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:27 个订阅 · 每月")?;
+    app.wait_for("text:Subscriptions: 27 · per month")?;
     common::tab::press(
         &mut app,
         "pane-today",
@@ -130,7 +130,7 @@ fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Re
         {
             break;
         }
-        if app.scroll("订阅明细", Points(380.0)).is_err() {
+        if app.scroll("Subscription details", Points(380.0)).is_err() {
             break;
         }
     }
@@ -183,7 +183,7 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥44.00")?;
-    app.wait_for("text:Scoped renewal 预计 2 天后续费")?;
+    app.wait_for("text:Scoped renewal likely renews in 2 days")?;
     common::tab::press(&mut app, "pane-today", "Dismiss")?;
     // Dismissal persists in a host-owned table.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -196,31 +196,31 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
         .unwrap(),
         1
     );
-    assert!(!app.shows("text:Scoped renewal 预计 2 天后续费"));
+    assert!(!app.shows("text:Scoped renewal likely renews in 2 days"));
     app.wait_for("text:¥44.00")?;
     common::tab::press(
         &mut app,
         "pane-today",
         "id:extension-action-subscription-page",
     )?;
-    app.wait_for("text:订阅明细")?;
+    app.wait_for("text:Subscription details")?;
     assert!(!app.shows("id:extension-action-subscription-page"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Assets")?;
     app.scroll("text:Renewal card", nsh_core::geometry::Points(350.0))?;
     app.press_ready("text:Renewal card")?;
-    app.wait_for("text:订阅扣款")?;
-    app.wait_for("text:预计每月合计 ¥32.00")?;
+    app.wait_for("text:Subscription charges")?;
+    app.wait_for("text:About ¥32.00 a month")?;
     assert!(!app.shows("text:Other subscription"));
     app.press_ready("label:Back")?;
     app.wait_for("text:Other card")?;
     app.press_ready("text:Other card")?;
-    app.wait_for("text:预计每月合计 ¥12.00")?;
+    app.wait_for("text:About ¥12.00 a month")?;
     assert!(!app.shows("text:Scoped renewal"));
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥44.00")?;
-    assert!(!app.shows("text:Scoped renewal 预计 2 天后续费"));
+    assert!(!app.shows("text:Scoped renewal likely renews in 2 days"));
     Ok(())
 }
 
@@ -306,7 +306,7 @@ export function readFacts(data) {
     ))?;
     app.press_ready("label:Back")?;
     app.wait_for("id:review-presented-period")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "This week")?;
     app.wait_for(&format!("text:Scoped period {from} {days}"))?;
     assert!(!app.shows(&format!("text:Scoped period {prev_from} {prev_to}")));
     app.press_ready("label:Today")?;
@@ -542,7 +542,7 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
     extension_action(&mut app, "open-reading")?;
     generate_reading(&mut app)?;
     app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
-    app.wait_for("id:extension-action-reading-fact-1 >> text:订阅每月合计 · 订阅追踪")?;
+    app.wait_for("id:extension-action-reading-fact-1 >> text:Subscriptions per month · 订阅追踪")?;
     app.wait_for("id:extension-action-reading-fact-1 >> text:¥246.00")?;
     Ok(())
 }

@@ -49,10 +49,10 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
     expect(bar.clipped || agent.clipped).toBe(false);
     await app.screenshot(`.nsh/dock-floating-${colorScheme}-expanded.png`);
     await app.scroll("id:pane-records", 350);
-    await app.waitUntil(
-      () => (app.layout("id:floating-dock-bar")?.height ?? bar.height) < bar.height,
-    );
-    await app.screenshot(`.nsh/dock-floating-${colorScheme}-compact.png`);
+    // Reading down keeps the bar's size and its labels.
+    expect(app.layout("id:floating-dock-bar")?.height).toBe(bar.height);
+    expect(app.shows("text:Records")).toBe(true);
+    await app.screenshot(`.nsh/dock-floating-${colorScheme}-scrolled.png`);
     // The same pane appends more records and preserves bottom dock clearance.
     for (let step = 0; step < 20 && !app.shows("text:Dock meal 01"); step++) {
       await app.scroll("id:pane-records", 360);

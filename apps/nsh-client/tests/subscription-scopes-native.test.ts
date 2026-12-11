@@ -21,13 +21,13 @@ test("Subscription contributions and owner dismissal", async () => {
     });
     const snap = (name: string) => app.screenshot(`.nsh/v5-scoped-${colorScheme}-${name}.png`);
     await app.waitFor("text:¥44.00");
-    await app.waitFor("text:Renewal service 预计 2 天后续费");
-    await reveal(app,"text:订阅",colorScheme === "light" ? 380 : 620);
+    await app.waitFor("text:Renewal service likely renews in 2 days");
+    await reveal(app,"text:Subscriptions",colorScheme === "light" ? 380 : 620);
     await snap("suggestion");
     await app.press("text:Dismiss");
-    await app.waitFor("text:Renewal service 预计 2 天后续费", {state:"gone"});
+    await app.waitFor("text:Renewal service likely renews in 2 days", {state:"gone"});
     await app.press("id:extension-action-subscription-page");
-    await app.waitFor("text:订阅明细");
+    await app.waitFor("text:Subscription details");
     await snap("page");
     expect(app.shows("id:extension-action-subscription-page")).toBe(false);
     await app.waitFor("text:Renewal service");
@@ -38,8 +38,8 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.waitFor("id:extension-action-account-1 >> text:Renewal card");
     await reveal(app,"id:extension-action-account-1",500);
     await app.press("id:extension-action-account-1");
-    await app.waitFor("text:订阅扣款");
-    await reveal(app,"text:订阅扣款",360);
+    await app.waitFor("text:Subscription charges");
+    await reveal(app,"text:Subscription charges",360);
     await snap("account");
     await app.press("label:Back");
     await app.press("label:Today");
@@ -47,8 +47,8 @@ test("Subscription contributions and owner dismissal", async () => {
     await reveal(app,"text:Personal Agent",530);
     await app.press("text:Extensions");
     await app.press("text:订阅追踪");
-    await app.waitFor("text:订阅设置");
-    await reveal(app,"text:订阅设置",colorScheme === "light" ? 630 : 930);
+    await app.waitFor("text:Subscription settings");
+    await reveal(app,"text:Subscription settings",colorScheme === "light" ? 630 : 930);
     await snap("settings");
   }
 }, 180000);

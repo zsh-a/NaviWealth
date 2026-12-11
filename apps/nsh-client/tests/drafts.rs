@@ -22,7 +22,7 @@ fn leaving_while_reading_keeps_a_draft_to_confirm_later() -> Result<(), String> 
     app.press_ready("label:Send message")?;
     app.wait_for("text:Stop")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:尚未记录饮食")?;
+    app.wait_for("text:No meals yet")?;
     assert!(stored_meals(dir.path()).is_empty());
     app.press_ready("label:Records")?;
     app.wait_for("id:extension-action-record-review-0")?;

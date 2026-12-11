@@ -11,9 +11,9 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 }
 fn current_week(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    common::review::choose(app, "本周")?;
+    common::review::choose(app, "This week")?;
     common::review::selected(app, "week-0")?;
-    app.wait_for("text:/^本周 .*进行中/")
+    app.wait_for("text:/^This week .*In progress/")
 }
 fn open_note(app: &mut Headless) -> Result<(), String> {
     current_week(app)?;
@@ -27,12 +27,12 @@ fn weekly_intake_uses_logged_days_and_past_weeks_stay_empty() -> Result<(), Stri
     let (mut app, _) = start(pasta_today(), None);
     current_week(&mut app)?;
     action(&mut app, "open-body")?;
-    app.wait_for("text:300 kcal/日")?;
-    app.wait_for("text:/已记录日.*|本期 1 天/")?;
+    app.wait_for("text:300 kcal/day")?;
+    app.wait_for("text:/Daily average on logged days.*|This period: 1 d/")?;
     action(&mut app, "older")?;
-    app.wait_for("text:本期没有饮食或体重记录。")?;
+    app.wait_for("text:No meal or weight records this period.")?;
     action(&mut app, "newer")?;
-    app.wait_for("text:300 kcal/日")?;
+    app.wait_for("text:300 kcal/day")?;
     Ok(())
 }
 
@@ -41,8 +41,8 @@ fn first_use_review_never_displays_zero_intake() -> Result<(), String> {
     let (mut app, _) = start(vec![], None);
     current_week(&mut app)?;
     action(&mut app, "open-body")?;
-    app.wait_for("text:本期没有饮食或体重记录。")?;
-    assert!(!app.shows("text:0 kcal/日"));
+    app.wait_for("text:No meal or weight records this period.")?;
+    assert!(!app.shows("text:0 kcal/day"));
     Ok(())
 }
 
@@ -67,9 +67,9 @@ fn a_note_survives_restart_and_stays_with_its_day() -> Result<(), String> {
     current_week(&mut app)?;
     action(&mut app, "open-notes")?;
     app.wait_for("Dinner was lighter.")?;
-    common::review::choose(&mut app, "上周")?;
-    app.wait_for("text:本期还没有笔记。")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "Last week")?;
+    app.wait_for("text:No notes this period yet.")?;
+    common::review::choose(&mut app, "This week")?;
     app.wait_for("Dinner was lighter.")?;
     Ok(())
 }

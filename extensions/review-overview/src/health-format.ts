@@ -1,8 +1,9 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { measured } from "./format";
+import { tr } from "./i18n";
 
 export function intake(stats: NaviExtension.ReviewHealthStats): string {
-  return measured(stats.average?.kcal ?? null, "kcal/日");
+  return measured(stats.average?.kcal ?? null, tr("kcal/日"));
 }
 
 export function sleep(seconds: number | null): string {
@@ -10,7 +11,7 @@ export function sleep(seconds: number | null): string {
     return "—";
   }
   const minutes = Math.round(seconds / 60);
-  return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
+  return tr("%{v} 小时 %{v1} 分", { v: Math.floor(minutes / 60), v1: minutes % 60 });
 }
 
 export function chartable(points: { value: number | null }[]): boolean {

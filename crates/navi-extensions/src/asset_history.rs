@@ -20,6 +20,8 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AssetHistoryPeriod {
+    /// Yesterday's close to today: the Assets overview's "today" change.
+    Day,
     Week,
     Month,
     Quarter,
@@ -37,6 +39,7 @@ impl AssetHistoryPeriod {
         comparison: Option<(Date, Date)>,
     ) -> Option<(Date, Date)> {
         let period = match self {
+            Self::Day => return Some((today.yesterday().ok()?, today)),
             Self::Week => HoldingPeriod::Week,
             Self::Month => HoldingPeriod::Month,
             Self::Quarter => HoldingPeriod::Quarter,
@@ -705,6 +708,24 @@ mod tests {
     };
     use serde_json::json;
 
+    #[test]
+    fn the_day_period_spans_yesterday_to_today() {
+        let today = jiff::civil::date(2026, 12, 1);
+        assert_eq!(
+            AssetHistoryPeriod::Day.bounds(today, None, None),
+            Some((jiff::civil::date(2026, 11, 30), today))
+        );
+        assert_eq!(
+            serde_json::to_value(AssetHistoryPeriod::Day).unwrap(),
+            json!("day")
+        );
+        assert!(
+            AssetHistoryPeriod::Day
+                .check_day(today, None, jiff::civil::date(2026, 11, 29))
+                .is_err()
+        );
+    }
+
     fn manifest() -> Manifest {
         Manifest::parse(r#"{
             "id":"asset-test","name":"Asset Test","version":"1","api":"3",
@@ -778,6 +799,58 @@ mod tests {
         let mut manifest = self::manifest();
         manifest.page_tab = None;
         assert!(manifest.check().is_err());
+    }
+
+    #[test]
+    fn the_assets_tab_reads_only_its_own_change_since_yesterday() {
+        let manifest = manifest();
+        let grant = [Permission::ReadAssetHistory];
+        let tab = Scope::Tab {
+            tab: crate::PageTab::Assets,
+        };
+        let today = inputs(tab.clone()).today;
+        let breakdown = |period, end: &str| {
+            effect(Query::AssetHistoryBreakdown {
+                period,
+                end: end.into(),
+                page: page(),
+            })
+        };
+        let day = breakdown(AssetHistoryPeriod::Day, &today);
+        assert!(
+            day.check_context(&manifest, &grant, &inputs(tab.clone()), None)
+                .is_ok()
+        );
+        assert!(
+            day.check_context(&manifest, &grant, &inputs(Scope::Page), None)
+                .is_ok()
+        );
+        assert!(
+            day.check_context(
+                &manifest,
+                &[Permission::ReadPortfolio],
+                &inputs(tab.clone()),
+                None
+            )
+            .is_err()
+        );
+        assert!(
+            breakdown(AssetHistoryPeriod::Day, "2026-12-01")
+                .check_context(&manifest, &grant, &inputs(tab.clone()), None)
+                .is_err()
+        );
+        assert!(
+            breakdown(AssetHistoryPeriod::Week, &today)
+                .check_context(&manifest, &grant, &inputs(tab), None)
+                .is_err()
+        );
+        let records = Scope::Tab {
+            tab: crate::PageTab::Records,
+        };
+        assert!(
+            day.check_context(&manifest, &grant, &inputs(records), None)
+                .is_err()
+        );
     }
 
     #[test]

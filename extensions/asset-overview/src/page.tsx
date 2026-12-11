@@ -19,6 +19,7 @@ import {
   refreshSupported,
   TRADE_PAGE_SIZE,
 } from "./holding";
+import { tr } from "./i18n";
 import { NetWorthHistoryScreen } from "./net-worth-history";
 import { PortfolioPage } from "./portfolio";
 
@@ -96,7 +97,29 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     () => props.active !== false,
   );
   const historyPoints = computed(() => historyWindow(history.data(), period()));
+  // Change since yesterday, attributed by the same rules as Review.
+  const todayChange = useQuery<NaviExtension.AssetHistoryBreakdownResult>(
+    EXT,
+    () => props.scope,
+    () => {
+      const day = accounts.first()?.day;
+      return day && props.canHistory
+        ? {
+            type: "asset-history-breakdown",
+            period: "day",
+            end: day,
+            page: { offset: 0, limit: 1 },
+          }
+        : null;
+    },
+    () => props.active !== false,
+  );
+  const trendOpen = signal(false);
   function action(id: string, payload?: NaviExtension.Json) {
+    if (id === "settings") {
+      native.run({ type: "open-settings" });
+      return;
+    }
     const data = object(payload);
     const selected = historyAction(id);
     if (selected !== undefined) {
@@ -144,20 +167,29 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
   }
   return actionOwner(props, native.error, action, () => (
     <AssetScreen
-      title="资产"
+      title={tr("资产")}
       toolbar={[
         {
-          label: "新建账户",
+          label: tr("新建账户"),
           action: "tool-create-account",
           payload: { tool: "create-account" },
           icon: "plus",
         },
         {
-          label: "导入账单",
+          label: tr("导入账单"),
           action: "tool-statement-import",
           payload: { tool: "statement-import" },
           icon: "import",
         },
+        ...(props.scope.type === "tab"
+          ? [
+              {
+                label: tr("设置"),
+                action: "settings",
+                icon: "settings" as const,
+              },
+            ]
+          : []),
       ]}
     >
       <InfiniteContent
@@ -170,6 +202,9 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
             historyLoading={history.loading()}
             historyError={history.error()}
             historyRetry={history.retry}
+            todayChange={todayChange.data() ?? null}
+            trendOpen={trendOpen}
+            toggleTrend={() => trendOpen.set(!trendOpen())}
             accounts={accounts}
             holdings={holdings}
             debts={debts}
@@ -466,11 +501,11 @@ export function Page(props: NativePageProps): JSX.Element {
   }
   if (!props.granted.includes("read-portfolio")) {
     return props.scope.type === "tab" ? (
-      <Screen title="资产">
-        <Caption text="允许读取资产概览后，才能查看账户和持仓。" />
+      <Screen title={tr("资产")}>
+        <Caption text={tr("允许读取资产概览后，才能查看账户和持仓。")} />
       </Screen>
     ) : (
-      <Caption text="允许读取资产概览后，才能查看账户和持仓。" />
+      <Caption text={tr("允许读取资产概览后，才能查看账户和持仓。")} />
     );
   }
   if (scope.type !== "feature") {
@@ -507,6 +542,6 @@ export function Page(props: NativePageProps): JSX.Element {
     case "closed-holdings":
       return <Archive scope={props.scope} active={props.active} kind="closed-holdings" />;
     default:
-      return <Caption text="此资产页面不可用。" />;
+      return <Caption text={tr("此资产页面不可用。")} />;
   }
 }

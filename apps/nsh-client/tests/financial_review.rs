@@ -13,13 +13,8 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 
 fn current_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    common::review::choose(app, "本周")?;
-    app.wait_for("id:extension-action-open-finance")?;
-    app.scroll(
-        "id:extension-action-open-finance",
-        nsh_core::geometry::Points(300.0),
-    )?;
-    action(app, "open-finance")?;
+    common::review::choose(app, "This week")?;
+    common::review::press(app, "id:extension-action-open-finance")?;
     app.wait_for("id:extension-action-open-spending-categories")
 }
 
@@ -53,22 +48,22 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     app.wait_for("id:native-review-finance-breakdown")?;
     app.wait_for("text:CNY −31.50")?;
     assert!(!app.shows("text:Bus"));
-    app.press_ready("label:查看记录 · Lunch shop")?;
+    app.press_ready("label:Record · Lunch shop")?;
     app.press_ready("text:Edit")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "42.00")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     app.wait_for("text:CNY −42.00")?;
-    app.wait_for("label:查看记录 · Lunch shop")?;
+    app.wait_for("label:Record · Lunch shop")?;
     Ok(())
 }
 #[test]
 fn health_only_review_does_not_invent_financial_zero() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
     current_finance(&mut app)?;
-    app.wait_for("text:没有足够的资产记录。")?;
-    app.wait_for("text:前期 — · 本期 0 笔 / 前期 0 笔")?;
+    app.wait_for("text:Not enough asset records.")?;
+    app.wait_for("text:Previous — · records: 0 / 0")?;
     assert!(!app.shows("text:CNY 0.00"));
     Ok(())
 }
@@ -107,11 +102,11 @@ fn current_month_compares_only_elapsed_days() -> Result<(), String> {
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     current_finance(&mut app)?;
     app.wait_for("id:review-presented-period")?;
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     app.wait_for("id:extension-action-newer")?;
     action(&mut app, "newer")?;
-    app.wait_for("text:/^本月 · .*进行中$/")?;
-    app.wait_for("text:前期 — · 本期 1 笔 / 前期 0 笔")?;
+    app.wait_for("text:/^This month · .*In progress$/")?;
+    app.wait_for("text:Previous — · records: 1 / 0")?;
     Ok(())
 }
 
@@ -142,11 +137,11 @@ fn the_month_cash_flow_balances_income_spending_and_kept() -> Result<(), String>
     // A week links to the month view instead of drawing a partial flow.
     action(&mut app, "show-month-flow")?;
     app.wait_for("id:extension-sankey")?;
-    app.wait_for("text:收入 CNY 10,000.00 · 动用结余 CNY 0.00")?;
+    app.wait_for("text:Income CNY 10,000.00 · from savings CNY 0.00")?;
     for label in [
         "label:Salary · CNY 10,000.00",
         "label:Dining · CNY 1,200.00",
-        "label:留存 · CNY 8,800.00",
+        "label:Kept · CNY 8,800.00",
     ] {
         app.wait_for(label)?;
     }

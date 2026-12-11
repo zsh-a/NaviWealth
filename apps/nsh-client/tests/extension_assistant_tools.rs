@@ -365,7 +365,10 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     assert!(!advertised(&requests[6], BREAKDOWN));
     let denied: Value =
         serde_json::from_str(&result(&requests[7], "denied-subscriptions")).unwrap();
-    assert_eq!(denied["text"], "需要授权读取近期人民币交易。未查询订阅。");
+    assert_eq!(
+        denied["text"],
+        "Needs permission to read recent CNY transactions. Subscriptions were not checked."
+    );
     assert!(denied["facts"].as_array().unwrap().is_empty());
     for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
         manager(&mut app)?;
@@ -503,7 +506,7 @@ export function assistantTool({id,data}) {
     app.press_ready(format!("text:{GRANT}").as_str())?;
     leave_detail(&mut app)?;
     app.press_ready("label:Review")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "This week")?;
     app.wait_for("text:Review publication")?;
     ask(
         &mut app,

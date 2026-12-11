@@ -250,21 +250,36 @@ fn saved_memories_are_available_directly_from_settings_without_a_model() -> Resu
 }
 
 #[test]
-fn the_dock_compacts_while_reading_down_and_expands_on_the_way_back() -> Result<(), String> {
+fn the_dock_keeps_its_labels_and_height_across_tabs() -> Result<(), String> {
     use nsh_core::geometry::{Points, Size};
     let (mut app, _) = start(Vec::new(), None);
     app.set_viewport(Size::new(Points(390.0), Points(560.0)))?;
     app.press_ready("label:Review")?;
     app.wait_for("text:Today")?;
     app.wait_for("id:review-presented-period")?;
-    app.scroll("id:review-presented-period", Points(240.0))?;
-    app.wait_for_gone("text:Today", GONE)?;
-    assert!(
-        app.screen().enabled("label:Today").is_ok(),
-        "the tab keeps its name for assistive technology"
-    );
-    app.scroll("id:review-presented-period", Points(-240.0))?;
-    app.wait_for("text:Today")?;
+    let before = app.screen().layout("id:floating-dock-bar")?.expect("dock");
+    // The former compact state hid these on scroll; dock-native.test.ts
+    // scrolls a long Records pane and checks the same.
+    app.press_ready("label:Records")?;
+    app.wait_for("id:pane-records")?;
+    for name in ["Today", "Records", "Assets", "Review"] {
+        app.wait_for(&format!("text:{name}"))?;
+    }
+    let after = app.screen().layout("id:floating-dock-bar")?.expect("dock");
+    assert_eq!(before.bounds.size.height, after.bounds.size.height);
+    Ok(())
+}
+
+#[test]
+fn every_tab_header_opens_settings() -> Result<(), String> {
+    let (mut app, _) = start(Vec::new(), None);
+    for tab in ["Today", "Records", "Assets", "Review"] {
+        app.press_ready(&format!("label:{tab}"))?;
+        app.press_ready("label:Settings")?;
+        app.wait_for("label:/^Appearance, /")?;
+        app.press_ready("label:Back")?;
+        app.wait_for_gone("label:/^Appearance, /", GONE)?;
+    }
     Ok(())
 }
 

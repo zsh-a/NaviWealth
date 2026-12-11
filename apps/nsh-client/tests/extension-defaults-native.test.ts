@@ -47,7 +47,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       host: { params: { testMode: true } },
     });
     await app.waitFor("id:native-today-overview");
-    await app.waitFor("text:今天");
+    await app.waitFor("text:Today");
     await app.waitFor("text:Meal today 13");
     expect(app.shows("Use default page")).toBe(false);
     await app.press("label:Records");
@@ -77,20 +77,20 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     expect(app.shows(`id:date-mark-${yesterday}`)).toBe(true);
     expect(app.shows("task-actions >> text:/^Choose /")).toBe(false);
     await app.press(`id:date-${yesterday}`);
-    await app.waitFor(`text:从 ${yesterday} 向前`);
+    await app.waitFor(`text:From ${yesterday} back`);
     await app.waitFor("text:Meal yesterday 13");
     await app.press("id:extension-action-clear-record-filters");
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("label:Assets");
     await app.waitFor("id:native-assets-overview");
-    await app.waitFor("text:资产");
+    await app.waitFor("text:Assets");
     await app.waitFor("id:extension-action-tool-create-account");
     await app.waitFor("id:pane-records", { state: "gone" });
     await app.press("label:Review");
     await app.waitFor("id:native-review-overview");
     await app.waitFor("id:pane-assets", { state: "gone" });
-    await choosePeriod(app, "本周");
-    await app.waitFor("text:/本周.*进行中/");
+    await choosePeriod(app, "This week");
+    await app.waitFor("text:/This week.*In progress/");
     expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
     await app.back();
     await app.waitFor("id:pane-today");

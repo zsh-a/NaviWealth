@@ -1,6 +1,7 @@
 import { NativePages } from "naviwealth/native";
 import type { Accessor } from "nsh";
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
+import { tr } from "./copy";
 import type { NaviExtension } from "./index";
 import { LatestRead } from "./query-queue";
 import {
@@ -310,7 +311,7 @@ function useQueryResource<T>(
         return connection?.message ?? null;
       }
       if (observedRevision()?.startsWith("unavailable:")) {
-        return "当前查询不可用";
+        return tr("当前查询不可用");
       }
       return error?.key === current?.key ? (error?.message ?? null) : null;
     }),

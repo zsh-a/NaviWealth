@@ -2,8 +2,10 @@ import type { NativePageProps, QueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, DesignText, Note, ResourceState, Row } from "naviwealth-sdk/ui";
 import { signal, View } from "nsh";
+import { failureLabel } from "./failure";
+import { tr } from "./i18n";
 import type { Range } from "./observations";
-import { failureLabel, rangeCovered, readState } from "./protocol";
+import { rangeCovered, readState } from "./protocol";
 import { type Actions, canConnect, canManage } from "./runtime";
 
 export function statusLabel(status: NaviExtension.IntegrationStatus): string {
@@ -12,13 +14,18 @@ export function statusLabel(status: NaviExtension.IntegrationStatus): string {
   }
   if (status.running) {
     const progress = status.progress;
-    return progress ? `正在同步 · ${progress.completed} / ${progress.total}` : "正在同步…";
+    return progress
+      ? tr("正在同步 · %{completed} / %{total}", {
+          completed: progress.completed,
+          total: progress.total,
+        })
+      : tr("正在同步…");
   }
   if (!status.connected) {
-    return "未连接 · 保留已有历史";
+    return tr("未连接 · 保留已有历史");
   }
   const day = readState(status.state).last_sync_day;
-  return day ? `最近同步 · ${day}` : "已连接 · 等待首次同步";
+  return day ? tr("最近同步 · %{day}", { day }) : tr("已连接 · 等待首次同步");
 }
 
 export function Connection(props: {
@@ -40,7 +47,7 @@ export function Connection(props: {
       return "";
     }
     if (value.connected && !managed()) {
-      return "已保存连接 · 未授权同步";
+      return tr("已保存连接 · 未授权同步");
     }
     return statusLabel(value);
   };
@@ -70,15 +77,15 @@ export function Connection(props: {
               </DesignText>
               <Note>
                 {rangeCovered(props.range, props.today, readState(status()?.state))
-                  ? "所选日期已覆盖"
-                  : "所选日期尚未完整同步"}
+                  ? tr("所选日期已覆盖")
+                  : tr("所选日期尚未完整同步")}
               </Note>
               <If when={connectable()}>
                 <Row>
                   <If when={canSync()}>
                     <Action
                       id="garmin-sync"
-                      label={status()?.error ? "重试同步" : "同步所选日期"}
+                      label={status()?.error ? tr("重试同步") : tr("同步所选日期")}
                       variant="tonal"
                       size="compact"
                       disabled={props.actions.pending()}
@@ -88,7 +95,7 @@ export function Connection(props: {
                   <If when={props.backfill && managed() && syncing()}>
                     <Action
                       id="garmin-stop"
-                      label="停止同步"
+                      label={tr("停止同步")}
                       size="compact"
                       disabled={props.actions.pending()}
                       run={() => props.actions.run({ type: "stop-integration" })}
@@ -96,7 +103,7 @@ export function Connection(props: {
                   </If>
                   <Action
                     id="garmin-settings"
-                    label={status()?.connected ? "连接设置" : "连接 Garmin"}
+                    label={status()?.connected ? tr("连接设置") : tr("连接 Garmin")}
                     size="compact"
                     run={openSettings}
                     disabled={props.actions.pending()}
@@ -129,7 +136,7 @@ export function Connection(props: {
                 <If when={canSync()}>
                   <Action
                     id="garmin-sync"
-                    label={status()?.error ? "重试同步" : "同步"}
+                    label={status()?.error ? tr("重试同步") : tr("同步")}
                     variant="quiet"
                     size="compact"
                     disabled={props.actions.pending()}
@@ -139,7 +146,7 @@ export function Connection(props: {
                 <If when={!status()?.connected || rejected()}>
                   <Action
                     id="garmin-settings"
-                    label={status()?.connected ? "连接设置" : "连接 Garmin"}
+                    label={status()?.connected ? tr("连接设置") : tr("连接 Garmin")}
                     variant="quiet"
                     size="compact"
                     run={openSettings}
@@ -153,7 +160,7 @@ export function Connection(props: {
         <If when={props.backfill && managed() && status()?.connected && !syncing() && !rejected()}>
           <View style={{ alignItems: "flex-start" }}>
             <Action
-              label={expanded() ? "收起历史补全" : "补全历史数据"}
+              label={expanded() ? tr("收起历史补全") : tr("补全历史数据")}
               variant="quiet"
               size="compact"
               id="garmin-backfill"
@@ -161,10 +168,10 @@ export function Connection(props: {
             />
           </View>
           <If when={expanded()}>
-            <Note>分批同步更早日期，已保存的观测不会被清除。</Note>
+            <Note>{tr("分批同步更早日期，已保存的观测不会被清除。")}</Note>
             <Row>
               <Action
-                label="近 90 天"
+                label={tr("近 90 天")}
                 id="garmin-backfill-90"
                 variant="tonal"
                 size="compact"
@@ -178,7 +185,7 @@ export function Connection(props: {
                 }
               />
               <Action
-                label="近一年"
+                label={tr("近一年")}
                 id="garmin-backfill-365"
                 variant="ghost"
                 size="compact"
@@ -196,7 +203,7 @@ export function Connection(props: {
         </If>
       </If>
       <If when={!managed() && !props.compact}>
-        <Note>如需同步，请授权扩展连接服务并写入健康观测。</Note>
+        <Note>{tr("如需同步，请授权扩展连接服务并写入健康观测。")}</Note>
       </If>
       <ResourceState resource={props.status} />
     </View>

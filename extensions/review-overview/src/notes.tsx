@@ -2,6 +2,7 @@ import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DateField } from "naviwealth-sdk/ui";
 import { batch, computed, fontScale, signal, View } from "nsh";
+import { tr } from "./i18n";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
@@ -49,7 +50,7 @@ export function NotesPage(props: PageProps) {
           };
           return (
             <PageStack>
-              <Panel title="写下本期观察">
+              <Panel title={tr("写下本期观察")}>
                 <View
                   style={{
                     flexDirection: fontScale() > 1.2 ? "column" : "row",
@@ -59,7 +60,7 @@ export function NotesPage(props: PageProps) {
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <DateField
-                      label="笔记日期"
+                      label={tr("笔记日期")}
                       testID="extension-control-note-day"
                       value={day()}
                       earliest={summary().current.from}
@@ -71,8 +72,8 @@ export function NotesPage(props: PageProps) {
                   <Action
                     label={
                       items().some((item) => item.day === day())
-                        ? "编辑所选日期笔记"
-                        : "添加所选日期笔记"
+                        ? tr("编辑所选日期笔记")
+                        : tr("添加所选日期笔记")
                     }
                     id="edit-note"
                     tonal
@@ -80,10 +81,10 @@ export function NotesPage(props: PageProps) {
                   />
                 </View>
               </Panel>
-              <Panel title="本期笔记">
+              <Panel title={tr("本期笔记")}>
                 {items().length ? (
                   <Stack gap={8}>
-                    <Footnote>共 {items().length} 条笔记</Footnote>
+                    <Footnote>{tr("共 %{length} 条笔记", { length: items().length })}</Footnote>
                     <ContinuousList
                       items={items()}
                       keyExtractor={(item) => item.day}
@@ -95,7 +96,7 @@ export function NotesPage(props: PageProps) {
                             {
                               title: item().text,
                               sub: item().day,
-                              accessibilityLabel: `编辑 ${item().day} 笔记`,
+                              accessibilityLabel: tr("编辑 %{day} 笔记", { day: item().day }),
                               id: `edit-note-${i()}`,
                               onPress: () => edit(item().day),
                             },
@@ -106,7 +107,7 @@ export function NotesPage(props: PageProps) {
                     </ContinuousList>
                   </Stack>
                 ) : (
-                  <Label muted>本期还没有笔记。</Label>
+                  <Label muted>{tr("本期还没有笔记。")}</Label>
                 )}
               </Panel>
             </PageStack>

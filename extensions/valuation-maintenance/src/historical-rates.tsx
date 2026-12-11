@@ -13,6 +13,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { sourceLabel, statusNotice } from "./common";
+import { tr } from "./i18n";
 
 type History = NaviExtension.HistoricalRatesResult;
 
@@ -53,8 +54,10 @@ export function HistoricalRatesPage(props: {
           props.data.missing !== null ? (
             <StatusBanner
               tone="caution"
-              title={`缺少汇率 · ${dateRange(props.data.missing.from, props.data.missing.to)}`}
-              detail="补录后将重新计入该区间净资产估值。"
+              title={tr("缺少汇率 · %{v}", {
+                v: dateRange(props.data.missing.from, props.data.missing.to),
+              })}
+              detail={tr("补录后将重新计入该区间净资产估值。")}
             />
           ) : null
         }
@@ -66,7 +69,7 @@ export function HistoricalRatesPage(props: {
         </If>
         <ActionPair
           primary={{
-            label: "手动补录汇率",
+            label: tr("手动补录汇率"),
             action: "edit-historical-rate",
             icon: "pencil",
             payload: { day: props.data.missing?.from ?? props.data.from },
@@ -74,7 +77,7 @@ export function HistoricalRatesPage(props: {
           secondary={
             props.data.status?.state !== "loading"
               ? {
-                  label: "重试获取",
+                  label: tr("重试获取"),
                   action: "retry-historical-rate",
                   icon: "chart",
                 }
@@ -87,17 +90,17 @@ export function HistoricalRatesPage(props: {
           <>
             <Hairline />
             <ContextRate
-              title="期初汇率"
+              title={tr("期初汇率")}
               rate={props.data.opening}
-              description="区间开始前最近一次留存，作为期初折算基准。"
+              description={tr("区间开始前最近一次留存，作为期初折算基准。")}
             />
           </>
         ) : null
       }
       <Hairline />
-      <Section title="区间内实际汇率记录">
+      <Section title={tr("区间内实际汇率记录")}>
         <If when={props.data.rates.total > 0}>
-          <Caption text={`共 ${props.data.rates.total} 个汇率`} />
+          <Caption text={tr("共 %{total} 个汇率", { total: props.data.rates.total })} />
         </If>
         <ContinuousList
           items={props.resource.items()}
@@ -110,12 +113,12 @@ export function HistoricalRatesPage(props: {
             <Caption
               text={
                 props.data.opening === null
-                  ? "区间内暂无可用汇率。"
-                  : "区间内没有新汇率记录，沿用期初汇率。"
+                  ? tr("区间内暂无可用汇率。")
+                  : tr("区间内没有新汇率记录，沿用期初汇率。")
               }
             />
           }
-          moreLabel="加载更多汇率"
+          moreLabel={tr("加载更多汇率")}
         >
           {(rate, index) => (
             <Stack gap={0}>
@@ -128,7 +131,10 @@ export function HistoricalRatesPage(props: {
                 value={formatMillionths(rate().rate_scaled)}
                 action={`edit-historical-rate-${index()}`}
                 payload={{ day: rate().day }}
-                accessibilityLabel={`编辑 ${rate().day} 汇率 ${formatMillionths(rate().rate_scaled)}`}
+                accessibilityLabel={tr("编辑 %{day} 汇率 %{v}", {
+                  day: rate().day,
+                  v: formatMillionths(rate().rate_scaled),
+                })}
               />
             </Stack>
           )}
@@ -139,9 +145,9 @@ export function HistoricalRatesPage(props: {
           <>
             <Hairline />
             <ContextRate
-              title="下一条汇率记录"
+              title={tr("下一条汇率记录")}
               rate={props.data.next}
-              description="区间结束后的第一条留存，仅作参考，不用于区间估值。"
+              description={tr("区间结束后的第一条留存，仅作参考，不用于区间估值。")}
             />
           </>
         ) : null

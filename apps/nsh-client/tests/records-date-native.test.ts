@@ -46,7 +46,7 @@ test("Records uses one marked native date sheet and a retained timeline date anc
     await app.screenshot(`.nsh/records-date-${colorScheme}.png`);
     await app.press("task-body-scroll >> text:Yesterday");
     await app.waitFor("id:task-sheet", { state: "gone" });
-    await app.waitFor(`text:从 ${yesterday} 向前`);
+    await app.waitFor(`text:From ${yesterday} back`);
     await app.waitFor("text:Calendar lunch");
     await app.screenshot(`.nsh/records-focus-${colorScheme}.png`);
     await app.press("id:extension-action-clear-record-filters");

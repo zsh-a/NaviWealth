@@ -107,27 +107,27 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
     app.press_ready("label:Review")?;
     common::review::selected(&mut app, "week-1")?;
-    app.wait_for("text:11月23日 – 11月29日")?;
+    app.wait_for("text:Nov 23 – 29")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     action(&mut app, "open-fx-usd")?;
     app.wait_for("text:历史汇率")?;
     app.wait_for("text:2026-11-22 — 2026-11-29")?;
-    app.wait_for("text:缺少汇率 · 2026-11-22 — 2026-11-29")?;
-    app.wait_for("text:下一条汇率记录")?;
+    app.wait_for("text:Missing rate · 2026-11-22 — 2026-11-29")?;
+    app.wait_for("text:Next rate record")?;
     app.wait_for("text:7.123456")?;
     assert!(!app.shows("text:HKD → CNY"));
     assert!(!app.shows("id:extension-action-edit-historical-rate-0"));
     assert!(!app.shows("id:extension-action-native-detail"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
-    common::review::choose(&mut app, "本周")?;
+    common::review::choose(&mut app, "This week")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("text:11月30日 – 12月5日")?;
+    app.wait_for("text:Nov 30 – Dec 5")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-fx-usd")?;
     app.wait_for("text:2026-11-29 — 2026-12-05")?;
-    app.wait_for("text:缺少汇率 · 2026-11-29 — 2026-12-02")?;
+    app.wait_for("text:Missing rate · 2026-11-29 — 2026-12-02")?;
     action(&mut app, "edit-historical-rate")?;
     app.wait_for("label:Exchange rate")?;
     assert_eq!(app.screen().input_text("label:Exchange rate")?, Some(""));
@@ -139,7 +139,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.wait_for("label:Exchange rate")?;
     app.press_ready("task-header >> label:Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:缺少汇率 · 2026-11-29 — 2026-12-02")?;
+    app.wait_for("text:Missing rate · 2026-11-29 — 2026-12-02")?;
     assert!(
         currency::rate_in(
             &currency::rates(&db).unwrap(),
@@ -166,17 +166,17 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
         7_000_001
     );
     app.press_ready("label:Back")?;
-    app.wait_for("text:净资产变化（CNY）")?;
+    app.wait_for("text:Net worth change (CNY)")?;
     app.wait_for_gone("id:extension-action-open-fx-usd", GONE)?;
     app.press_ready("label:Back")?;
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     common::review::selected(&mut app, "month-1")?;
-    app.wait_for("text:2026年11月")?;
+    app.wait_for("text:Nov 2026")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-fx-hkd")?;
     app.wait_for("text:2026-10-31 — 2026-11-30")?;
-    app.wait_for("text:缺少汇率 · 2026-10-31 — 2026-11-04")?;
-    app.wait_for("text:共 12 个汇率")?;
+    app.wait_for("text:Missing rate · 2026-10-31 — 2026-11-04")?;
+    app.wait_for("text:Rates: 12")?;
     app.wait_for("id:historical-rates")?;
     // Scroll the page's viewport rather than replacing the visible batch.
     for _ in 0..15 {
@@ -207,19 +207,19 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.press_ready("text:/^Read valuation records/")?;
     back_to_home(&mut app)?;
     app.press_ready("label:Review")?;
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     common::review::selected(&mut app, "month-1")?;
-    app.wait_for("text:2026年11月")?;
+    app.wait_for("text:Nov 2026")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-fx-hkd")?;
     app.wait_for("id:provider-unavailable")?;
-    assert!(!app.shows("text:缺少汇率 · 2026-10-31 — 2026-11-04"));
+    assert!(!app.shows("text:Missing rate · 2026-10-31 — 2026-11-04"));
     app.press_ready("Manage extension")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read valuation records/")?;
     app.press_ready("label:Back")?;
     app.press_ready("Try again")?;
     app.wait_for("text:2026-10-31 — 2026-11-30")?;
-    app.wait_for("text:缺少汇率 · 2026-10-31 — 2026-11-04")?;
+    app.wait_for("text:Missing rate · 2026-10-31 — 2026-11-04")?;
     Ok(())
 }

@@ -38,17 +38,17 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("label:Review");
   await app.waitFor("id:native-review-overview");
   await app.waitFor("id:extension-action-open-body");
-  await choosePeriod(app, "本周");
-  await app.waitFor("text:/本周.*进行中/");
+  await choosePeriod(app, "This week");
+  await app.waitFor("text:/This week.*In progress/");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
   await app.press("id:extension-action-open-body");
   await app.waitFor("id:native-review-body");
-  await app.waitFor("text:饮食与摄入");
-  await app.waitFor("text:300 kcal/日");
+  await app.waitFor("text:Meals and intake");
+  await app.waitFor("text:300 kcal/day");
   await app.waitFor("id:extension-action-day-2026-12-04");
   expect(app.shows("id:extension-action-day-2026-11-24")).toBe(false);
-  expect(app.shows("label:金额币种: CNY")).toBe(false);
+  expect(app.shows("label:Currency: CNY")).toBe(false);
   await app.press("id:extension-action-day-2026-12-04");
   await app.waitFor("text:2026-12-04 · 300 kcal");
   await app.press("id:extension-action-open-intake-day");
@@ -57,37 +57,42 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("id:native-review-body");
   await app.press("id:extension-action-open-body-trends");
   await app.waitFor("id:native-review-body-trends");
-  await app.waitFor("text:体重与体脂趋势");
-  await app.waitFor("label:趋势窗口: 近 90 天");
-  await app.press("label:趋势窗口: 近 90 天");
+  await app.waitFor("text:Weight and body fat trends");
+  await app.waitFor("label:Trend window: Last 90 days");
+  await app.press("label:Trend window: Last 90 days");
   await app.waitFor("text:2026-09-07 — 2026-12-05");
   await app.back();
-  await app.waitFor("text:300 kcal/日");
+  await app.waitFor("text:300 kcal/day");
   await app.back();
-  await app.waitFor("text:/本周.*进行中/");
+  await app.waitFor("text:/This week.*In progress/");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.press("label:Today");
   await app.press("label:Review");
-  await app.waitFor("text:/本周.*进行中/");
+  await app.waitFor("text:/This week.*In progress/");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
   await app.press("id:extension-action-open-finance");
   await app.waitFor("id:native-review-finance");
-  await app.waitFor("text:已记录支出");
-  await app.waitFor("text:资金流向");
+  await app.waitFor("text:Recorded spending");
+  await app.waitFor("text:Cash flow");
   await app.back();
-  await app.waitFor("text:/本周.*进行中/");
+  await app.waitFor("text:/This week.*In progress/");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
-  // The detail rows follow the reading; bring them above the floating dock.
-  await app.scroll("id:pane-review", 80);
+  // The detail rows follow the reading; bring them above the floating dock
+  // when the short report does not already fit.
+  try {
+    await app.scroll("id:pane-review", 80);
+  } catch (error) {
+    if (!String(error).includes("cannot scroll by")) throw error;
+  }
   await app.press("id:extension-action-open-notes");
   await app.waitFor("id:native-review-notes");
-  await app.waitFor("text:本期笔记");
+  await app.waitFor("text:Notes this period");
   await app.waitFor("id:extension-action-edit-note");
   await app.back();
   await app.press("id:extension-action-open-reading");
   await app.waitFor("id:native-review-reading");
   await app.waitFor("id:extension-control-reading-question");
-  await app.type("id:extension-control-reading-question", "和上一期比呢？");
+  await app.type("id:extension-control-reading-question", "How does it compare with last period?");
   await app.waitFor("id:extension-action-reading-ask");
 }, 120000);

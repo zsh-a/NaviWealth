@@ -59,6 +59,9 @@ impl Design {
             "actionPressed": hex(p.action_pressed),
             "onAction": hex(p.on_action),
             "positive": hex(p.positive),
+            // Market direction follows the mainland convention: red rises, green falls.
+            "gain": hex(p.danger),
+            "loss": hex(p.positive),
             "scrim": hex(p.scrim),
             "group": hex(p.group),
             "glassTop": hex(p.group),
@@ -168,7 +171,7 @@ pub fn DesignGlyph(props: DesignGlyphProps) -> impl IntoElement {
             "clock" => Icon::Watch,
             "sparkle" => Icon::Bolt,
             "send" => Icon::Send,
-            "more" => Icon::List,
+            "more" => Icon::More,
             "photo" => Icon::Photo,
             "check" => Icon::Check,
             "pencil" => Icon::Pencil,

@@ -64,6 +64,7 @@ pub(super) fn sources(query: &Query) -> u32 {
                 | EVENTS
                 | READING
                 | MODEL
+                | BUDGET
         }
         Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
         Query::ValuationRates { .. } => FINANCIAL | PRICES,

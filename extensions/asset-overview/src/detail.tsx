@@ -1,6 +1,7 @@
 import { DesignText } from "naviwealth-sdk/ui";
 import { View } from "nsh";
 import { Button } from "nsh/base";
+import { tr } from "./i18n";
 
 /** Related history stays available without expanding every observation on arrival. */
 export function HistoryDisclosure(props: {
@@ -33,7 +34,7 @@ export function HistoryDisclosure(props: {
         </DesignText>
       </View>
       <DesignText variant="caption" tone="muted">
-        {props.expanded ? "收起" : "展开"}
+        {props.expanded ? tr("收起") : tr("展开")}
       </DesignText>
     </Button>
   );

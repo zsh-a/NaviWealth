@@ -30,8 +30,14 @@ fn today_provider_preserves_measurement_date_and_trend() -> Result<(), String> {
                 e.locale_settings = LocaleSettings::of(locale);
             })?;
             app.wait_for("text:70.0 kg")?;
-            app.wait_for(&format!("label:最近体重 · {day}"))?;
-            app.wait_for("text:−0.7 kg")?;
+            // Extension copy follows the shown language, like native text.
+            let (latest, trend) = if tag == "en" {
+                ("Latest weight", "7d −0.7 kg")
+            } else {
+                ("最近体重", "7 天 −0.7 kg")
+            };
+            app.wait_for(&format!("label:{latest} · {day}"))?;
+            app.wait_for(&format!("text:{trend}"))?;
         }
     }
     Ok(())

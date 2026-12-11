@@ -23,6 +23,10 @@ export interface Palette {
   actionPressed: string;
   onAction: string;
   positive: string;
+  /** A rise in price, value or P&L (red, mainland convention). */
+  gain: string;
+  /** A fall in price, value or P&L (green). */
+  loss: string;
   scrim: string;
   group: string;
   positiveSoft: string;
@@ -64,7 +68,15 @@ const paletteKeys = {
 } satisfies Record<
   Exclude<
     keyof Palette,
-    "theme" | "sheetRadius" | "cardRadius" | "gutter" | "cardInset" | "touch" | "allocation"
+    | "theme"
+    | "sheetRadius"
+    | "cardRadius"
+    | "gutter"
+    | "cardInset"
+    | "touch"
+    | "allocation"
+    | "gain"
+    | "loss"
   >,
   true
 >;
@@ -90,5 +102,10 @@ export function readPalette(dark: boolean): Palette {
   if (!isPalette(value)) {
     throw new Error("invalid_scale_palette");
   }
-  return value;
+  // Hosts before the market-direction roles: rise red, fall green.
+  return {
+    ...value,
+    gain: typeof value.gain === "string" ? value.gain : value.danger,
+    loss: typeof value.loss === "string" ? value.loss : value.positive,
+  };
 }

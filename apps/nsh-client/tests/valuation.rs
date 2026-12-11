@@ -41,7 +41,7 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
 }
 
 fn period(app: &mut Headless, option: &str) -> Result<(), String> {
-    let selector = format!("label:期间: {option}");
+    let selector = format!("label:Period: {option}");
     app.wait_for(&selector)?;
     app.press_ready(&selector)
 }
@@ -98,38 +98,38 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     let mut app = start_on(dir.path(), january);
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    period(&mut app, "今年以来")?;
-    app.wait_for("text:较 2025-12-31：CNY +3.00")?;
+    period(&mut app, "Year to date")?;
+    app.wait_for("text:vs 2025-12-31: CNY +3.00")?;
     app.wait_for("text:2025-12-31 — 2026-01-01")?;
     drop(app);
 
     let mut app = start_on(dir.path(), march);
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    period(&mut app, "今年以来")?;
-    app.wait_for("text:较 2025-12-31：CNY +10.00")?;
+    period(&mut app, "Year to date")?;
+    app.wait_for("text:vs 2025-12-31: CNY +10.00")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
-    app.press_ready("label:历史口径: 留存快照")?;
-    period(&mut app, "今年以来")?;
+    app.press_ready("label:History basis: Saved snapshots")?;
+    period(&mut app, "Year to date")?;
     // No snapshot was taken on December 31. Start the recorded change on
     // January 1; both the list and the chart exclude the actual Dec 30 capture.
-    app.wait_for("text:较 2026-01-01：CNY +7.00")?;
-    app.wait_for("text:/^留存于 2026-01-01/")?;
-    assert!(!app.shows("text:/^留存于 2025-12-3/"));
+    app.wait_for("text:vs 2026-01-01: CNY +7.00")?;
+    app.wait_for("text:/^Saved 2026-01-01/")?;
+    assert!(!app.shows("text:/^Saved 2025-12-3/"));
     let snapshot_chart = visible_chart(&mut app, "native-snapshot-history")?;
-    period(&mut app, "近 1 年")?;
-    app.wait_for("text:/^留存于 2025-12-30/")?;
-    assert!(!app.shows("text:/^留存于 2024/"));
+    period(&mut app, "Last year")?;
+    app.wait_for("text:/^Saved 2025-12-30/")?;
+    assert!(!app.shows("text:/^Saved 2024/"));
     let year_chart = visible_chart(&mut app, "native-snapshot-history")?;
     assert_eq!(year_chart.id, snapshot_chart.id);
     assert_eq!(year_chart.bounds.size, snapshot_chart.bounds.size);
-    period(&mut app, "全部")?;
-    app.wait_for("text:/^留存于 2024-12-15/")?;
+    period(&mut app, "All")?;
+    app.wait_for("text:/^Saved 2024-12-15/")?;
     assert_eq!(
         visible_chart(&mut app, "native-snapshot-history")?.id,
         snapshot_chart.id
     );
-    app.press_ready("label:历史口径: 估算历史")?;
+    app.press_ready("label:History basis: Estimated history")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
     Ok(())
 }
@@ -145,8 +145,8 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     let mut app = start_on(dir.path(), march);
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    period(&mut app, "今年以来")?;
-    app.wait_for("text:较 2026-03-12：CNY 0.00")?;
+    period(&mut app, "Year to date")?;
+    app.wait_for("text:vs 2026-03-12: CNY 0.00")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:2026-03-12 — 2026-03-16")?;
     app.wait_for("text:CNY 100.00 → CNY 100.00")?;
@@ -181,27 +181,27 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     let mut app = start_on(dir.path(), march);
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    period(&mut app, "今年以来")?;
-    app.wait_for("text:较 2026-03-12：CNY +14.00")?;
+    period(&mut app, "Year to date")?;
+    app.wait_for("text:vs 2026-03-12: CNY +14.00")?;
     app.wait_for("text:2025-12-31 — 2026-03-16")?;
-    app.wait_for("id:extension-action-history-gap-0 >> text:缺少 USD 汇率")?;
+    app.wait_for("id:extension-action-history-gap-0 >> text:Missing USD rate")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:2025-12-31 — 2026-03-11")?;
     action(&mut app, "history-gap-0")?;
     app.wait_for("2025-12-31 — 2026-03-11")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:较 2026-03-12：CNY +14.00")?;
+    app.wait_for("text:vs 2026-03-12: CNY +14.00")?;
     // Missing days are explicit rows, not fabricated chart values.
     app.wait_for("id:extension-action-history-day-5 >> text:2026-03-11")?;
-    app.wait_for("id:extension-action-history-day-5 >> text:缺少汇率：USD")?;
+    app.wait_for("id:extension-action-history-day-5 >> text:Missing rates: USD")?;
     action(&mut app, "history-day-5")?;
-    app.wait_for("text:区间估值不完整")?;
+    app.wait_for("text:Incomplete valuation in this range")?;
     action(&mut app, "breakdown-back")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:2026-03-12 — 2026-03-16")?;
     app.wait_for("text:CNY 700.00 → CNY 714.00")?;
     app.wait_for("label:CNY +14.00")?;
     action(&mut app, "breakdown-back")?;
-    app.wait_for("text:较 2026-03-12：CNY +14.00")?;
+    app.wait_for("text:vs 2026-03-12: CNY +14.00")?;
     Ok(())
 }
 
@@ -222,13 +222,13 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for("text:/^按历史账本、持仓、价格和汇率逐日重算/")?;
-    app.press_ready("label:历史口径: 留存快照")?;
-    app.wait_for("text:/^留存于 /")?;
+    app.wait_for("text:/^Recalculated day by day/")?;
+    app.press_ready("label:History basis: Saved snapshots")?;
+    app.wait_for("text:/^Saved /")?;
     assert!(!app.shows("Record current valuation"));
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    app.press_ready("label:历史口径: 估算历史")?;
-    app.press_ready("label:历史口径: 留存快照")?;
+    app.press_ready("label:History basis: Estimated history")?;
+    app.press_ready("label:History basis: Saved snapshots")?;
     assert_eq!(navi_finance::valuation::load(&c).unwrap().len(), 1);
     drop(app);
     for _ in 0..30 {
@@ -241,7 +241,7 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     );
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    app.press_ready("label:历史口径: 留存快照")?;
+    app.press_ready("label:History basis: Saved snapshots")?;
     app.wait_for("id:snapshots")?;
     for _ in 0..16 {
         if app.screen().matches("id:extension-action-snapshot-30")? {
@@ -252,7 +252,7 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.wait_for("id:extension-action-snapshot-30")?;
     app.wait_for("id:extension-action-snapshot-0")?;
     action(&mut app, "snapshot-30")?;
-    app.wait_for("text:快照明细")?;
+    app.wait_for("text:Snapshot details")?;
     app.wait_for("text:¥100.00")?;
     app.wait_for("text:¥0.00")?;
     Ok(())
@@ -362,7 +362,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     app.wait_for("text:7.1")?;
     app.wait_for("text:7.200015")?;
     let rate_chart = visible_chart(&mut app, "native-valuation-rates")?;
-    period(&mut app, "近 7 天")?;
+    period(&mut app, "Last 7 days")?;
     app.wait_for_gone("text:7.200015", GONE)?;
     app.wait_for("text:7.1")?;
     let sparse_chart = visible_chart(&mut app, "native-valuation-rates")?;
@@ -371,7 +371,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
         "one-point window remounted chart"
     );
     assert_eq!(sparse_chart.bounds.size, rate_chart.bounds.size);
-    period(&mut app, "全部")?;
+    period(&mut app, "All")?;
     app.wait_for("text:7.200015")?;
     assert_eq!(
         visible_chart(&mut app, "native-valuation-rates")?.id,
@@ -386,23 +386,23 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
             .is_some_and(|node| node.selected)
     })?;
     app.wait_for("text:0.912345")?;
-    app.wait_for("text:1 HKD 兑人民币")?;
+    app.wait_for("text:1 HKD in CNY")?;
     assert_eq!(
         visible_chart(&mut app, "native-valuation-rates")?.id,
         rate_chart.id
     );
-    app.press_ready("label:维护内容: 收盘价版本")?;
+    app.press_ready("label:Maintenance: Close versions")?;
     app.wait_for(&format!("510300.SH · {day}"))?;
     action(&mut app, "close-group-0")?;
-    app.wait_for("text:收盘价历史版本")?;
+    app.wait_for("text:Close price versions")?;
     for amount in ["¥4", "¥5", "¥6"] {
         app.wait_for(&format!("text:{amount}"))?;
     }
-    app.wait_for("text:腾讯行情")?;
-    app.wait_for("label:维护内容: 估值变动")?;
-    app.press_ready("label:维护内容: 估值变动")?;
+    app.wait_for("text:Tencent quote")?;
+    app.wait_for("label:Maintenance: Valuation changes")?;
+    app.press_ready("label:Maintenance: Valuation changes")?;
     app.wait_for("text:CNY 7.1 / USD")?;
-    app.wait_for(&format!("text:/^{day} · 手动录入 · .+/"))?;
+    app.wait_for(&format!("text:/^{day} · Manual · .+/"))?;
     Ok(())
 }
 
@@ -458,11 +458,11 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
         nsh_core::geometry::Points(650.0),
     )?;
     app.press_ready("id:extension-action-holding-0")?;
-    app.wait_for("text:成本估值")?;
+    app.wait_for("text:Valued at cost")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
     action(&mut app, "hero-full-history")?;
-    let warning = "id:extension-action-history-gap-0 >> text:缺少 USD 汇率";
+    let warning = "id:extension-action-history-gap-0 >> text:Missing USD rate";
     let range = format!(
         "id:extension-action-history-gap-0 >> text:{missing_day} — {}",
         today().plus_days(-8).0
@@ -476,15 +476,15 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     app.press_ready("label:Back")?;
     app.wait_for(warning)?;
     app.wait_for(&range)?;
-    period(&mut app, "近 7 天")?;
+    period(&mut app, "Last 7 days")?;
     app.wait_for_gone(warning, GONE)?;
     app.wait_for_gone(&range, GONE)?;
     app.wait_for("id:native-asset-history >> label:CNY 7.00")?;
-    app.press_ready("label:历史口径: 留存快照")?;
-    app.wait_for("text:缺少汇率：USD")?;
-    app.wait_for("text:/.*已知金额.*/")?;
-    period(&mut app, "近 7 天")?;
-    app.wait_for_gone("text:缺少汇率：USD", GONE)?;
+    app.press_ready("label:History basis: Saved snapshots")?;
+    app.wait_for("text:Missing rates: USD")?;
+    app.wait_for("text:/.*Known amount.*/")?;
+    period(&mut app, "Last 7 days")?;
+    app.wait_for_gone("text:Missing rates: USD", GONE)?;
     Ok(())
 }
 
@@ -530,8 +530,8 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     let mut app = restart();
     app.press_ready("label:Assets")?;
     let baseline = today().plus_days(-30);
-    let comparison = format!("text:较 {baseline}：CNY +95.00");
-    let overview_comparison = format!("label:较 {baseline}：CNY +95.00");
+    let comparison = format!("text:vs {baseline}: CNY +95.00");
+    let overview_comparison = format!("label:vs {baseline}: CNY +95.00");
     app.wait_for(&overview_comparison)?;
     action(&mut app, "hero-comparison")?;
     app.wait_for(&comparison)?;
@@ -539,9 +539,9 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:CNY 100.00 → CNY 195.00")?;
     action(&mut app, "breakdown-back")?;
-    period(&mut app, "近 30 天")?;
+    period(&mut app, "Last 30 days")?;
     app.wait_for_gone(&comparison, GONE)?;
-    period(&mut app, "全部")?;
+    period(&mut app, "All")?;
     app.wait_for(&comparison)?;
 
     drop(app);
@@ -554,13 +554,13 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:CNY 105.00 → CNY 200.00")?;
     action(&mut app, "breakdown-back")?;
-    period(&mut app, "近 7 天")?;
+    period(&mut app, "Last 7 days")?;
     app.wait_for_gone(&comparison, GONE)?;
-    period(&mut app, "本次对比")?;
+    period(&mut app, "This comparison")?;
     app.wait_for(&comparison)?;
-    app.press_ready("label:历史口径: 留存快照")?;
-    app.wait_for("text:快照记录")?;
-    app.press_ready("label:历史口径: 估算历史")?;
+    app.press_ready("label:History basis: Saved snapshots")?;
+    app.wait_for("text:Snapshot records")?;
+    app.press_ready("label:History basis: Estimated history")?;
     app.wait_for(&comparison)?;
     Ok(())
 }

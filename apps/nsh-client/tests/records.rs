@@ -43,7 +43,7 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     app.wait_for_gone("task-sheet", GONE)?;
 
     // Today keeps only today's meal.
-    app.wait_for("text:共 1 条记录")?;
+    app.wait_for("text:Today's records · 1")?;
     let kept = stored_meals(dir.path());
     let rice = kept
         .iter()
@@ -52,11 +52,11 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     assert_eq!(rice["day"], yesterday.to_string());
 
     app.press_ready("label:Records")?;
-    app.wait_for("text:饮食 300 kcal")?;
+    app.wait_for("text:Meals 300 kcal")?;
     app.wait_for(&format!(
         "id:extension-timeline-day-{yesterday} >> text:/Yesterday$/"
     ))?;
-    app.wait_for("text:饮食 260 kcal")?;
+    app.wait_for("text:Meals 260 kcal")?;
     app.wait_for("Rice")?;
     Ok(())
 }
@@ -97,25 +97,25 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Records")?;
-    app.wait_for("text:共 3 条记录")?;
-    app.press_ready("label:记录类型: 身体")?;
+    app.wait_for("text:Records: 3")?;
+    app.press_ready("label:Record type: Body")?;
     app.wait_for("Weight")?;
-    record(&mut app, "Weight")?;
+    record(&mut app, "text:Weight entry")?;
     app.wait_for("text:76.9%")?;
     app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:共 3 条记录")?;
-    app.press_ready("text:仅有体重的日期")?;
-    app.wait_for("text:共 2 条记录")?;
-    assert!(!app.shows("text:6500 步"));
-    app.press_ready("text:仅有体重的日期")?;
-    app.wait_for("text:共 3 条记录")?;
+    app.wait_for("text:Records: 3")?;
+    app.press_ready("text:Days with weight only")?;
+    app.wait_for("text:Records: 2")?;
+    assert!(!app.shows("text:6500 steps"));
+    app.press_ready("text:Days with weight only")?;
+    app.wait_for("text:Records: 3")?;
     action(&mut app, "open-calendar")?;
     if d2.0.month() != today.0.month() {
         app.press_ready("label:Previous month")?;
     }
     app.press_ready(&format!("id:date-{d2}"))?;
-    app.wait_for(&format!("text:从 {d2} 向前"))?;
+    app.wait_for(&format!("text:From {d2} back"))?;
     action(&mut app, "record-0")?;
     app.wait_for("text:6,500")?;
     // A phone without Garmin Health still opens an exact read-only receipt.
@@ -124,7 +124,7 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.wait_for_gone("task-sheet", GONE)?;
     action(&mut app, "clear-record-filters")?;
     action(&mut app, "body-garmin")?;
-    app.wait_for("text:9200 步")?;
+    app.wait_for("text:9200 steps")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:9,200")?;
     app.press_ready("label:Close")?;
@@ -155,8 +155,8 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
     meals.push(older);
     let (mut app, _) = start(vec![("meals.v1".into(), encode_meals(&meals))], None);
     app.press_ready("label:Records")?;
-    app.wait_for("text:共 49 条记录")?;
-    app.press_ready("label:记录类型: 饮食")?;
+    app.wait_for("text:Records: 49")?;
+    app.press_ready("label:Record type: Meal")?;
     app.wait_for("Lunch 47")?;
     let day_band = format!("id:extension-timeline-day-{}", template.day);
     app.wait_for(&day_band)?;
@@ -232,11 +232,11 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
     })?;
     action(&mut app, "toggle-filters")?;
     action(&mut app, "period-30")?;
-    app.wait_for("text:共 48 条记录")?;
-    app.type_ready("label:搜索记录", "Older lunch")?;
-    app.wait_for("text:所选区间与筛选条件下没有记录。")?;
+    app.wait_for("text:Records: 48")?;
+    app.type_ready("label:Search records", "Older lunch")?;
+    app.wait_for("text:No records match this range and filters.")?;
     action(&mut app, "period-all")?;
-    app.wait_for("text:共 1 条记录")?;
+    app.wait_for("text:Records: 1")?;
     app.wait_for("Older lunch")?;
     assert!(!app.shows("Lunch 47"));
     Ok(())
@@ -246,7 +246,7 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
 fn records_empty_state_opens_unified_conversation() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Records")?;
-    app.wait_for("text:所选区间与筛选条件下没有记录。")?;
+    app.wait_for("text:No records match this range and filters.")?;
     action(&mut app, "new-entry")?;
     app.wait_for("What can I help with?")?;
     Ok(())
@@ -367,12 +367,12 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
         "day band: {band:?}"
     );
     for label in [
-        "text:净支出 ¥123,456,789.00",
-        "text:净支出 HK$123,456,789.00",
-        "text:净支出 US$123,456,789.00",
-        "text:饮食 300 kcal",
-        "text:体重 70 kg",
-        "text:有 Garmin 记录",
+        "text:Net spent ¥123,456,789.00",
+        "text:Net spent HK$123,456,789.00",
+        "text:Net spent US$123,456,789.00",
+        "text:Meals 300 kcal",
+        "text:Weight 70 kg",
+        "text:Garmin data",
     ] {
         app.wait_for(label)?;
         let layout = app.screen().layout(label)?.expect("exact total layout");

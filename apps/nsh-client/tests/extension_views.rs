@@ -99,7 +99,7 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
         "review-sections",
     )?;
     app.press_ready("label:Review")?;
-    common::review::choose(&mut app, "上月")?;
+    common::review::choose(&mut app, "Last month")?;
     app.wait_for("text:Contribution 2026-11-01 — 2026-11-30 · 0")?;
     common::review::press(&mut app, "Open contributor settings")?;
     app.wait_for("text:Contributor settings · 0")?;
@@ -117,7 +117,7 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
     app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected period summaries/")?;
     app.press_ready("Open extension page")?;
-    app.wait_for("text:请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。")?;
+    app.wait_for("text:Allow reading the review summary in extension permissions to see this period's records.")?;
     assert!(!app.shows("text:Open contributor settings"));
     assert_owned_setting(&db, "review-contributor", "review-overview");
     Ok(())

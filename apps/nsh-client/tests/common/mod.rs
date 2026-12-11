@@ -741,7 +741,7 @@ pub fn seed_accounts(
 /// design does); its controls step to other weeks and months.
 pub fn review_body(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    review::choose(app, "本周")?;
+    review::choose(app, "This week")?;
     review::press(app, "id:extension-action-open-body")?;
     app.wait_for("text:身体详情")
 }
@@ -749,7 +749,7 @@ pub fn review_body(app: &mut Headless) -> Result<(), String> {
 /// Opens Review's Finance page for the week in progress.
 pub fn review_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
-    review::choose(app, "本周")?;
+    review::choose(app, "This week")?;
     review::press(app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")
 }

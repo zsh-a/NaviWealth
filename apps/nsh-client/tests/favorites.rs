@@ -50,14 +50,14 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     // The meal goes; the favorite stays.
     app.press_sheet_action("label:Delete meal")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:尚未记录饮食")?;
+    app.wait_for("text:No meals yet")?;
 
     app.press_ready("id:extension-action-favorite-meals")?;
     app.wait_for("text:Favorites")?;
     app.wait_for("text:Edit")?;
     app.press_ready(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
-    app.wait_for("text:1 餐饮食记录")?;
+    app.wait_for("text:Meals: 1")?;
     let meals = stored_meals(dir.path());
     assert_eq!(meals.len(), 1);
     assert_ne!(meals[0]["id"], "m1", "a new meal");
@@ -69,7 +69,7 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     );
 
     app.press_ready("Undo")?;
-    app.wait_for("text:尚未记录饮食")?;
+    app.wait_for("text:No meals yet")?;
     assert!(stored_meals(dir.path()).is_empty());
     drop(app);
 
@@ -162,7 +162,7 @@ fn logging_a_favorite_rolls_back_the_meal_when_last_use_cannot_commit() -> Resul
     app.press_ready(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
     app.conversation_home()?;
-    app.wait_for("text:2 餐饮食记录")?;
+    app.wait_for("text:Meals: 2")?;
     assert_eq!(stored_meals(dir.path()).len(), 2);
     Ok(())
 }

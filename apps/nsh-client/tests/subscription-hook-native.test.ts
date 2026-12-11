@@ -23,19 +23,19 @@ test("V5 subscription account-move proposal", async () => {
     if (colorScheme === "dark") {
       await app.press("Undo import");
       await app.press("label:Today");
-      await app.waitFor("text:订阅");
-      expect(app.shows("text:Apple Music 换了扣款账户？")).toBe(false);
+      await app.waitFor("text:Subscriptions");
+      expect(app.shows("text:Did Apple Music change its payment account?")).toBe(false);
       return;
     }
     await app.press("Done");
     await app.press("label:Today");
-    await app.waitFor("text:Apple Music 换了扣款账户？");
-    await app.scroll("text:Apple Music 换了扣款账户？", 350);
+    await app.waitFor("text:Did Apple Music change its payment account?");
+    await app.scroll("text:Did Apple Music change its payment account?", 350);
     await snap("suggestion");
     await app.press("text:Update");
-    await app.waitFor("text:Apple Music 换了扣款账户？", {state:"gone"});
+    await app.waitFor("text:Did Apple Music change its payment account?", {state:"gone"});
     await app.press("id:extension-action-subscription-page");
-    await app.waitFor("text:订阅明细");
+    await app.waitFor("text:Subscription details");
     await app.waitFor("text:New wallet");
     await snap("updated");
   }

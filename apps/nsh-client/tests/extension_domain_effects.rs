@@ -337,7 +337,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Records")?;
-    app.wait_for("text:/^允许读取记录后/")?;
+    app.wait_for("text:/^Allow reading records/")?;
     assert!(!app.shows("Ledger item 09"));
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
@@ -349,14 +349,14 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     }
     app.press_ready("label:Records")?;
     app.wait_for("Ledger item 09")?;
-    app.wait_for("text:共 13 条记录")?;
-    app.wait_for("text:待确认 · 1 项")?;
-    app.wait_for("text:13 条记录")?;
-    app.wait_for("text:净支出 ¥98.72")?;
-    app.wait_for("text:净支出 HK$12.34")?;
-    app.wait_for("text:饮食 130 kcal")?;
-    app.wait_for("text:体重 70.5 kg")?;
-    app.wait_for("text:有 Garmin 记录")?;
+    app.wait_for("text:Records: 13")?;
+    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Records: 13")?;
+    app.wait_for("text:Net spent ¥98.72")?;
+    app.wait_for("text:Net spent HK$12.34")?;
+    app.wait_for("text:Meals 130 kcal")?;
+    app.wait_for("text:Weight 70.5 kg")?;
+    app.wait_for("text:Garmin data")?;
     assert!(
         !app.screen()
             .texts()
@@ -369,7 +369,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     for _ in 0..12 {
         for (found, selector) in seen
             .iter_mut()
-            .zip(["Record lunch", "text:4321 步", "咖啡"])
+            .zip(["Record lunch", "text:4321 steps", "咖啡"])
         {
             *found |= app
                 .screen()
@@ -392,19 +392,19 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
         "visible mixed rows: {:?}",
         app.screen().texts()
     );
-    app.wait_for("text:13 条记录")?;
-    app.wait_for("text:净支出 ¥98.72")?;
-    app.wait_for("text:净支出 HK$12.34")?;
+    app.wait_for("text:Records: 13")?;
+    app.wait_for("text:Net spent ¥98.72")?;
+    app.wait_for("text:Net spent HK$12.34")?;
     app.press_ready("label:Records")?;
-    app.press_ready("label:记录类型: 交易")?;
+    app.press_ready("label:Record type: Transaction")?;
     app.wait_for("Ledger item 09")?;
-    app.wait_for("text:共 9 条记录")?;
-    app.wait_for("text:待确认 · 1 项")?;
+    app.wait_for("text:Records: 9")?;
+    app.wait_for("text:To confirm · 1")?;
     app.press_ready("id:extension-action-toggle-filters")?;
-    app.type_ready("label:搜索记录", "Search note 09")?;
-    app.wait_for("text:共 1 条记录")?;
-    app.wait_for("text:当日符合筛选 1 条 · 全日汇总")?;
-    app.wait_for("text:待确认 · 1 项")?;
+    app.type_ready("label:Search records", "Search note 09")?;
+    app.wait_for("text:Records: 1")?;
+    app.wait_for("text:Matching today: 1 · whole-day totals")?;
+    app.wait_for("text:To confirm · 1")?;
     app.press_ready("Ledger item 09")?;
     app.wait_for("task-sheet >> text:Details")?;
     app.press_ready("task-sheet >> text:Edit")?;
@@ -454,12 +454,15 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     assert_eq!(repository::transactions(&db).unwrap().len(), 8);
     app.press_ready("Undo")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
-    app.wait_for("label:搜索记录")?;
-    app.clear_ready("label:搜索记录")?;
-    app.wait_for("text:共 9 条记录")?;
-    app.wait_for("text:待确认 · 1 项")?;
+    app.wait_for("label:Search records")?;
+    app.clear_ready("label:Search records")?;
+    app.wait_for("text:Records: 9")?;
+    app.wait_for("text:To confirm · 1")?;
     // Pending drafts are pinned regardless of the active transaction filter.
-    assert!(!app.screen().matches("label:记录类型: 待审核草稿")?);
+    assert!(
+        !app.screen()
+            .matches("label:Record type: Drafts to review")?
+    );
     app.wait_until("draft review available", GONE, |screen| {
         screen
             .enabled("id:extension-action-record-review-0")
@@ -596,8 +599,8 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
         e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("UTC").unwrap();
     })?;
     app.press_ready("label:Records")?;
-    app.wait_for("text:共 4 条记录")?;
-    app.wait_for("text:待确认 · 5 项")?;
+    app.wait_for("text:Records: 4")?;
+    app.wait_for("text:To confirm · 5")?;
     assert_eq!(
         app.screen().count("id:extension-action-record-review-0")?,
         1
@@ -612,15 +615,15 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("label:Records")?;
     app.wait_for("id:extension-action-record-review-1")?;
     app.wait_for_gone("id:extension-action-drafts-more", GONE)?;
-    app.press_ready("label:记录类型: 身体")?;
-    app.wait_for("text:共 3 条记录")?;
-    app.wait_for("text:6789 步")?;
-    app.press_ready("text:仅有体重的日期")?;
-    app.wait_for("text:共 2 条记录")?;
-    app.wait_for("text:体重 70.5 kg")?;
-    app.wait_for("text:有 Garmin 记录")?;
-    assert!(!app.screen().matches("text:6789 步")?);
-    app.wait_for("text:待确认 · 5 项")?;
+    app.press_ready("label:Record type: Body")?;
+    app.wait_for("text:Records: 3")?;
+    app.wait_for("text:6789 steps")?;
+    app.press_ready("text:Days with weight only")?;
+    app.wait_for("text:Records: 2")?;
+    app.wait_for("text:Weight 70.5 kg")?;
+    app.wait_for("text:Garmin data")?;
+    assert!(!app.screen().matches("text:6789 steps")?);
+    app.wait_for("text:To confirm · 5")?;
 
     app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("task-sheet")?;
@@ -647,27 +650,27 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     // Navigation writes nothing: pressing an enabled day goes there at once.
     assert!(!app.screen().matches("task-actions >> text:/^Choose /")?);
     app.press_ready("id:date-2026-12-02")?;
-    app.wait_for("text:/从 2026-12-02 向前/")?;
+    app.wait_for("text:/From 2026-12-02 back/")?;
     assert!(!app.shows("id:native-records-record-day"));
-    app.wait_for("text:待确认 · 5 项")?;
+    app.wait_for("text:To confirm · 5")?;
     // The Body filter survives the jump; the empty selected day leads into the
     // previous recorded day, on the same retained continuous timeline.
-    app.wait_for("text:共 2 条记录")?;
+    app.wait_for("text:Records: 2")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:1 Dec")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:Tue")?;
-    app.wait_for("text:体重 70.5 kg")?;
-    app.wait_for("text:有 Garmin 记录")?;
+    app.wait_for("text:Weight 70.5 kg")?;
+    app.wait_for("text:Garmin data")?;
     app.press_ready("id:extension-action-clear-record-filters")?;
-    app.wait_for("text:共 3 条记录")?;
-    app.wait_for("text:6789 步")?;
+    app.wait_for("text:Records: 3")?;
+    app.wait_for("text:6789 steps")?;
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());
-    app.press_ready("label:记录类型: 全部")?;
+    app.press_ready("label:Record type: All")?;
     app.press_ready("id:extension-action-open-calendar")?;
     app.press_ready("id:date-2026-12-05")?;
     app.wait_for("Calendar expense")?;
-    app.wait_for("text:净支出 ¥4.50")?;
+    app.wait_for("text:Net spent ¥4.50")?;
     app.press_ready("id:extension-action-clear-record-filters")?;
     app.wait_for("id:native-records-overview")?;
     app.press_ready("id:extension-action-toggle-filters")?;
