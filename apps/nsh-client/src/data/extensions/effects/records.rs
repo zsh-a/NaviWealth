@@ -54,6 +54,8 @@ pub(in crate::data::extensions) struct RecordSnapshot {
     today: Day,
     kinds: Vec<RecordType>,
     day_index: bool,
+    receipt_count: u32,
+    statement_pending: bool,
     garmin: Option<GarminIndex>,
 }
 
@@ -485,6 +487,18 @@ pub(super) fn snapshot_for(
         today,
         kinds: spec.kinds.clone(),
         day_index: spec.day_index,
+        receipt_count: if spec.day_index
+            && has(RecordType::Draft)
+            && spec.kinds.contains(&RecordType::Transaction)
+        {
+            crate::data::statement_import::receipt_count() as u32
+        } else {
+            0
+        },
+        statement_pending: spec.day_index
+            && has(RecordType::Draft)
+            && spec.kinds.contains(&RecordType::Transaction)
+            && crate::data::statement_import::statement_pending(),
         garmin: (spec.day_index && has(RecordType::Garmin)).then(GarminIndex::current),
     })
 }
@@ -800,6 +814,8 @@ impl RecordSnapshot {
 
     pub(super) fn pending_drafts(&self, page: &PageRequest) -> Result<PendingDraftsResult, String> {
         Ok(PendingDraftsResult {
+            receipt_count: self.receipt_count,
+            statement_pending: self.statement_pending,
             page: project_page(
                 self.prepare_drafts(page, &Cancellation::default())?,
                 &self.zone,
@@ -871,6 +887,7 @@ pub(super) async fn native_query(
 ) -> Result<serde_json::Value, String> {
     use navi_extensions::Query;
     let zone = snapshot.zone.clone();
+    let (receipt_count, statement_pending) = (snapshot.receipt_count, snapshot.statement_pending);
     enum Prepared {
         Records(PreparedRecords),
         Detail(SelectedRecord),
@@ -927,6 +944,8 @@ pub(super) async fn native_query(
         Prepared::Detail(row) => serde_json::to_value(row.project(&zone)),
         Prepared::Days(days) => serde_json::to_value(days),
         Prepared::Drafts(page) => serde_json::to_value(PendingDraftsResult {
+            receipt_count,
+            statement_pending,
             page: project_page(page, &zone),
         }),
     }
@@ -1436,6 +1455,8 @@ mod tests {
             today,
             kinds: vec![RecordType::Transaction],
             day_index: true,
+            receipt_count: 0,
+            statement_pending: false,
             garmin: None,
         };
         let copied = snapshot.clone();

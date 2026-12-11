@@ -26,6 +26,8 @@ struct Request {
     latest: Day,
     filter: RecordFocus,
     origin: Scope,
+    extension: String,
+    timeline: bool,
     active: Rc<dyn Fn() -> bool>,
 }
 
@@ -49,6 +51,25 @@ fn mounted() -> Option<Host> {
     global::<Mounted>().get_untracked().0
 }
 
+#[derive(Clone, Default, PartialEq)]
+struct Anchor {
+    revision: u64,
+    value: Option<serde_json::Value>,
+}
+
+pub(crate) fn anchor() -> Option<serde_json::Value> {
+    global::<Anchor>().with(|state| state.value.clone())
+}
+
+fn select_anchor(extension: &str, day: Day, filter: RecordFocus) {
+    global::<Anchor>().update(|state| {
+        state.revision += 1;
+        state.value = Some(serde_json::json!({
+            "revision":state.revision,"extension":extension,"day":day.to_string(),"filter":filter,
+        }));
+    });
+}
+
 pub(crate) fn is_open() -> bool {
     mounted().is_some_and(|host| host.request.with(Option::is_some))
 }
@@ -58,6 +79,7 @@ pub(crate) fn open(
     origin: &Scope,
     day: &str,
     filter: RecordFocus,
+    timeline: bool,
     active: impl Fn() -> bool + 'static,
 ) -> Result<(), String> {
     let owner = extensions::get(extension).ok_or("Records extension unavailable")?;
@@ -97,6 +119,8 @@ pub(crate) fn open(
             latest,
             filter,
             origin: origin.clone(),
+            extension: extension.into(),
+            timeline,
             active: Rc::new(active),
         }));
         host.open.set(true);
@@ -198,6 +222,8 @@ pub(crate) fn host() -> impl IntoElement {
                             copy("Records date is no longer available", "记录日期已不可用"),
                             None,
                         );
+                    } else if request.timeline {
+                        select_anchor(&request.extension, day, request.filter);
                     } else {
                         if matches!(&request.origin, Scope::Feature { route, .. } if route == "record-day")
                         {

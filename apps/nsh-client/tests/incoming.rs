@@ -125,6 +125,8 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
     assert!(navi_finance::import::store::active(&db).unwrap().is_none());
+    app.press_ready("label:Records")?;
+    app.wait_for("text:待确认 · 1 项")?;
     app.press_ready("id:extension-action-review-receipts")?;
     app.wait_for("text:/^Pending receipts · /")?;
     let mut draft = navi_finance::import::store::active(&db).unwrap().unwrap();

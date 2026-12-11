@@ -18,6 +18,40 @@ use crate::{
     domain::capture::Status,
 };
 
+/// Native recycled rows for the Agent's already-loaded indexes. The same row
+/// contract is used for topics, pending actions, tasks and saved memories.
+pub(super) fn continuous_rows<T, K, R>(
+    items: impl Fn() -> Vec<T> + 'static,
+    key: impl Fn(&T) -> K + 'static,
+    row: impl Fn(ReadSignal<T>, ReadSignal<usize>) -> R + 'static,
+) -> nsh_core::element::List
+where
+    T: Clone + PartialEq + 'static,
+    K: std::hash::Hash,
+    R: IntoElement,
+{
+    let items = computed(items);
+    let render = Rc::new(row);
+    nsh_core::element::list(
+        move || items.with(Vec::len),
+        move |at| {
+            let render = render.clone();
+            let value = computed(move || items.with(|rows| rows.get(at.index()).cloned()));
+            dynamic(move || {
+                value.get().map(|item| {
+                    let index = at.index();
+                    untracked(|| {
+                        render(signal(item).read_only(), signal(index).read_only()).into_element()
+                    })
+                })
+            })
+        },
+    )
+    .keys(move || items.with(|rows| rows.iter().map(&key).collect::<Vec<_>>()))
+    .viewport(nsh_core::ListViewport::Parent)
+    .estimated_item_size(px(72.0))
+}
+
 #[derive(Default, PartialEq, Eq)]
 struct Structure {
     session: Option<String>,

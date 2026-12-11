@@ -187,10 +187,19 @@ pub fn receipt_count() -> usize {
     global::<PendingReceipts>().with(|value| value.0)
 }
 
+/// A saved file import awaiting confirmation is one pending task, independent
+/// of the queued individual payment receipts.
+pub fn statement_pending() -> bool {
+    current().is_some_and(|draft| !draft.receipt_batch) || legacy_draft().is_some()
+}
+
 fn publish_receipt_count(count: usize) {
     if untracked(receipt_count) != count {
         global::<PendingReceipts>().set(PendingReceipts(count));
         global::<Generation>().update(|g| g.0 += 1);
+        if count == 0 {
+            super::accessibility::clear_reminder();
+        }
     }
 }
 
@@ -366,6 +375,12 @@ pub(crate) async fn enqueue_receipt_traced(
         );
     }
     let (report, _lease) = parsed?;
+    let source = match report.provider.key() {
+        "wechat" => Some("wechat"),
+        "alipay" => Some("alipay"),
+        "bank-sms" => Some("bank-sms"),
+        _ => None,
+    };
     let inserted = db::with(|c| -> Result<_, repository::Error> {
         let added = receipts::enqueue_traced(c, &report, trace)?;
         Ok((added, receipts::count(c)?))
@@ -381,7 +396,7 @@ pub(crate) async fn enqueue_receipt_traced(
                 },
                 _,
             )) => {
-                diagnostics::receipt_duplicate(trace, *rule, related_trace.as_deref());
+                diagnostics::receipt_duplicate(trace, *rule, related_trace.as_deref(), source);
             }
             result => {
                 let (outcome, reason) = if result.is_ok() {
@@ -397,7 +412,7 @@ pub(crate) async fn enqueue_receipt_traced(
                     trace,
                     None,
                     None,
-                    None,
+                    source,
                 );
             }
         }

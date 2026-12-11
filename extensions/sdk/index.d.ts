@@ -805,6 +805,7 @@ export declare namespace NaviExtension {
     | "calorie-goal"
     | "body"
     | "log-weight"
+    | "favorite-meals"
     | "review"
     | "settings";
   /** Native selected-day overview. Absent observations are explicit nulls. */
@@ -814,6 +815,8 @@ export declare namespace NaviExtension {
     pending_count: number;
     pending_names: string[];
     receipt_count: number;
+    statement_pending: boolean;
+    has_favorites: boolean;
     review_ready: boolean;
     account_ready: boolean;
     ledger_present: boolean;
@@ -1307,11 +1310,15 @@ export declare namespace NaviExtension {
     index?: RecordIndex;
   };
   type RecordDaysResult = { from: string; to: string; kinds: RecordType[]; index: RecordIndex };
-  type PendingDraftsResult = { page: Page<RecordRow> };
+  type PendingDraftsResult = {
+    page: Page<RecordRow>;
+    receipt_count: number;
+    statement_pending: boolean;
+  };
   type RecordUtilityTarget =
-    | { type: "new-entry" | "statement-import" | "all-days" }
+    | { type: "new-entry" | "statement-import" | "review-receipts" | "all-days" }
     | {
-        type: "choose-day";
+        type: "choose-day" | "choose-timeline-day";
         day: string;
         filter: "all" | "transaction" | "meal" | "body" | "weight" | "garmin" | "event";
       };

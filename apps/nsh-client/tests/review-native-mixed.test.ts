@@ -38,7 +38,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("id:native-review-overview");
   await app.waitFor("id:extension-action-open-body");
   await app.press("id:extension-action-period-week-0");
-  await app.waitFor("id:extension-action-period-week-0 >> text:/进行中/");
+  await app.waitFor("text:/本周.*进行中/");
   expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
   await app.waitFor("id:review-metric-intake >> text:300");
   await app.press("id:extension-action-open-body");
@@ -63,11 +63,11 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.back();
   await app.waitFor("text:300 kcal/日");
   await app.back();
-  await app.waitFor("id:extension-action-period-week-0 >> text:/进行中/");
+  await app.waitFor("text:/本周.*进行中/");
   expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
   await app.press("label:Today");
   await app.press("label:Review");
-  await app.waitFor("id:extension-action-period-week-0 >> text:/进行中/");
+  await app.waitFor("text:/本周.*进行中/");
   expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
   await app.waitFor("id:review-metric-intake >> text:300");
   await app.press("id:extension-action-open-finance");
@@ -75,7 +75,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:已记录支出");
   await app.waitFor("text:资金流向");
   await app.back();
-  await app.waitFor("id:extension-action-period-week-0 >> text:/进行中/");
+  await app.waitFor("text:/本周.*进行中/");
   expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
   await app.press("id:extension-action-open-notes");
   await app.waitFor("id:native-review-notes");

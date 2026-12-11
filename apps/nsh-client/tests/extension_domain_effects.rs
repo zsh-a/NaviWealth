@@ -350,7 +350,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.press_ready("label:Records")?;
     app.wait_for("Ledger item 09")?;
     app.wait_for("text:共 13 条记录")?;
-    app.wait_for("text:共 1 条待审核草稿")?;
+    app.wait_for("text:待确认 · 1 项")?;
     app.wait_for("text:13 条记录")?;
     app.wait_for("text:净支出 ¥98.72")?;
     app.wait_for("text:净支出 HK$12.34")?;
@@ -399,12 +399,12 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.press_ready("label:记录类型: 交易")?;
     app.wait_for("Ledger item 09")?;
     app.wait_for("text:共 9 条记录")?;
-    app.wait_for("text:共 1 条待审核草稿")?;
+    app.wait_for("text:待确认 · 1 项")?;
     app.press_ready("id:extension-action-toggle-filters")?;
     app.type_ready("label:搜索记录", "Search note 09")?;
     app.wait_for("text:共 1 条记录")?;
     app.wait_for("text:当日符合筛选 1 条 · 全日汇总")?;
-    app.wait_for("text:共 1 条待审核草稿")?;
+    app.wait_for("text:待确认 · 1 项")?;
     app.press_ready("Ledger item 09")?;
     app.wait_for("task-sheet >> text:Details")?;
     app.press_ready("task-sheet >> text:Edit")?;
@@ -457,7 +457,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.wait_for("label:搜索记录")?;
     app.clear_ready("label:搜索记录")?;
     app.wait_for("text:共 9 条记录")?;
-    app.wait_for("text:共 1 条待审核草稿")?;
+    app.wait_for("text:待确认 · 1 项")?;
     // Pending drafts are pinned regardless of the active transaction filter.
     assert!(!app.screen().matches("label:记录类型: 待审核草稿")?);
     app.wait_until("draft review available", GONE, |screen| {
@@ -597,13 +597,19 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     })?;
     app.press_ready("label:Records")?;
     app.wait_for("text:共 4 条记录")?;
-    app.wait_for("text:共 5 条待审核草稿")?;
+    app.wait_for("text:待确认 · 5 项")?;
     assert_eq!(
         app.screen().count("id:extension-action-record-review-0")?,
         1
     );
-    app.press_ready("id:extension-action-drafts-more")?;
-    app.wait_for("id:extension-action-record-review-4")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:pane-records",
+        "id:extension-action-record-review-4",
+        Points(250.0),
+        6,
+    )?;
+    app.press_ready("label:Records")?;
     app.wait_for("id:extension-action-record-review-1")?;
     app.wait_for_gone("id:extension-action-drafts-more", GONE)?;
     app.press_ready("label:记录类型: 身体")?;
@@ -614,7 +620,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:体重 70.5 kg")?;
     app.wait_for("text:有 Garmin 记录")?;
     assert!(!app.screen().matches("text:6789 步")?);
-    app.wait_for("text:共 5 条待审核草稿")?;
+    app.wait_for("text:待确认 · 5 项")?;
 
     app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("task-sheet")?;
@@ -642,33 +648,30 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     assert!(app.screen().matches("id:task-sheet")?);
     assert!(!app.screen().matches("id:native-records-record-day")?);
     app.press_ready("task-actions >> text:/^Choose /")?;
-    app.wait_for("text:记录日期")?;
-    app.wait_for("text:此日期没有符合筛选的记录。")?;
-    assert!(!app.shows("text:共 5 条待审核草稿"));
-    // The Body filter survives the date picker.
-    app.press_ready("id:extension-action-focus-prev")?;
+    app.wait_for("text:/从 2026-12-02 向前/")?;
+    assert!(!app.shows("id:native-records-record-day"));
+    app.wait_for("text:待确认 · 5 项")?;
+    // The Body filter survives the jump; the empty selected day leads into the
+    // previous recorded day, on the same retained continuous timeline.
     app.wait_for("text:共 2 条记录")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:1 Dec")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:Tue")?;
     app.wait_for("text:体重 70.5 kg")?;
     app.wait_for("text:有 Garmin 记录")?;
-    app.press_ready("id:extension-action-focus-next")?;
-    app.wait_for("text:共 1 条记录")?;
+    app.press_ready("id:extension-action-clear-record-filters")?;
+    app.wait_for("text:共 3 条记录")?;
     app.wait_for("text:6789 步")?;
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());
-    // A second date choice from a focused day replaces that focus; Back
-    // returns to the retained main timeline rather than stacking calendars.
     app.press_ready("label:记录类型: 全部")?;
     app.press_ready("id:extension-action-open-calendar")?;
     app.press_ready("id:date-2026-12-05")?;
     app.press_ready("task-actions >> text:/^Choose /")?;
     app.wait_for("Calendar expense")?;
     app.wait_for("text:净支出 ¥4.50")?;
-    app.press_ready("label:Back")?;
+    app.press_ready("id:extension-action-clear-record-filters")?;
     app.wait_for("id:native-records-overview")?;
-    app.wait_for("id:extension-action-toggle-filters")?;
     app.press_ready("id:extension-action-toggle-filters")?;
     app.wait_for("id:extension-action-period-30")?;
 

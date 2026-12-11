@@ -213,15 +213,27 @@ function PriceTrend(props: {
   };
   return (
     <Stack gap={8}>
-      <InteractiveTrend
-        label="单位价格走势"
-        points={chart()}
-        status={status()}
-        selectionKey={props.data.period}
-        compact={true}
-        connect_observed={true}
-        sparse={true}
-      />
+      <If
+        when={!props.loading && !props.previous && chart().length < 2}
+        else={
+          <InteractiveTrend
+            label="单位价格走势"
+            points={chart()}
+            status={status()}
+            selectionKey={props.data.period}
+            compact={true}
+            connect_observed={true}
+            sparse={true}
+          />
+        }
+      >
+        <View style={{ gap: 8 }}>
+          <Caption text={status() ?? "本期暂无报价"} />
+          {props.data.holding.binding !== null && (
+            <ActionRow label="刷新本期价格" action="holding-refresh-prices" />
+          )}
+        </View>
+      </If>
       <Choice controlKey="holding-period" label="价格期间" value={props.period} options={PERIODS} />
     </Stack>
   );

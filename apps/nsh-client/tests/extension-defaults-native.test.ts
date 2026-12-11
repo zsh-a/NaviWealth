@@ -78,9 +78,9 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     expect(app.shows("id:task-sheet")).toBe(true);
     expect(app.shows("id:native-records-record-day")).toBe(false);
     await app.press("task-actions >> text:/^Choose /");
-    await app.waitFor("id:native-records-record-day");
+    await app.waitFor(`text:从 ${yesterday} 向前`);
     await app.waitFor("text:Meal yesterday 13");
-    await app.back();
+    await app.press("id:extension-action-clear-record-filters");
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("label:Assets");
     await app.waitFor("id:native-assets-overview");
@@ -92,7 +92,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("id:extension-action-period-week-0");
     await app.waitFor("id:pane-assets", { state: "gone" });
     await app.press("id:extension-action-period-week-0");
-    await app.waitFor("id:extension-action-period-week-0 >> text:/进行中/");
+    await app.waitFor("text:/本周.*进行中/");
     expect(app.accessibility("id:extension-action-period-week-0")?.selected).toBe(true);
     await app.back();
     await app.waitFor("id:pane-today");

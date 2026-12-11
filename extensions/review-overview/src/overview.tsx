@@ -1,16 +1,21 @@
 import { displayMoneyLabel } from "naviwealth-sdk/assets/money";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Hairline, Metric } from "naviwealth-sdk/ui";
+import { DesignIcon, Hairline, Metric } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View, windowSize } from "nsh";
+import { Button } from "nsh/base";
 import { eventAmount } from "./event-format";
-import { flowAmount, measured, short, signedMoney, weight } from "./format";
+import { flowAmount, short, signedMoney, weight } from "./format";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { ReadingOverview } from "./reading";
-import { PageStack, Panel, Resource, Rows } from "./ui";
+import { PageStack, Panel, Resource, Rows, Segments } from "./ui";
 
-function Figures(props: { summary: NaviExtension.ReviewSummary }) {
+function Figures(props: {
+  summary: NaviExtension.ReviewSummary;
+  open: (route: string) => void;
+  setCurrency: (currency: NaviExtension.ReviewSelection["currency"]) => void;
+}) {
   const change = computed(() => {
     const worth = props.summary.finance?.net_worth;
     return worth?.status === "complete" ? worth.change_minor : null;
@@ -47,6 +52,16 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
       },
     ];
   });
+  const budgetCaption = () => {
+    const finance = props.summary.finance;
+    if (!finance?.budget_minor || BigInt(finance.budget_minor) <= 0n) {
+      return undefined;
+    }
+    const budget = BigInt(finance.budget_minor);
+    const total = BigInt(finance.spending.current_minor);
+    const used = total > 0n ? (total * 100n + budget / 2n) / budget : 0n;
+    return `预算 ${used}%`;
+  };
   // A 2×2 figure grid gives the four review metrics a clear typographic anchor
   // on phones; narrow widths, large accessibility scales, or long exact amounts
   // fall back to a single column instead of clipping.
@@ -56,7 +71,7 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
     if (
       scale > 1.25 ||
       width < 260 ||
-      values().some((item) => [...item.value].length * 10.5 * scale > (width - 16) / 2)
+      values().some((item) => [...item.value].length * 10.5 * scale > (width - 16) / 2 - 20)
     ) {
       return 1;
     }
@@ -80,11 +95,27 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
                 const index = row * columns() + i;
                 const item = () => values()[index];
                 return (
-                  <View style={{ flex: 1, minWidth: 0 }}>
+                  <Button
+                    testID={`extension-action-${item().id === "spending" ? "open-finance" : item().id === "weight" ? "open-body" : `open-${item().id}`}`}
+                    accessibilityLabel={`${item().label} · ${item().value} · 查看明细`}
+                    disabled={index < 2 ? !props.summary.finance : !props.summary.health}
+                    onPress={() => props.open(index < 2 ? "finance" : "body")}
+                    activeStyle={{ opacity: 0.7 }}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      flexDirection: "row",
+                      alignItems: "flex-start",
+                      gap: 4,
+                      backgroundColor: "transparent",
+                      minHeight: 48,
+                    }}
+                  >
                     <Metric
                       label={item().label}
                       value={item().value}
                       scale="tile"
+                      caption={item().id === "spending" ? budgetCaption() : undefined}
                       tone={
                         item().id === "net-worth" && change() !== null
                           ? BigInt(change() ?? "0") > 0n
@@ -96,10 +127,22 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
                       }
                       testID={`review-metric-${item().id}`}
                     />
-                  </View>
+                    {(index < 2 ? props.summary.finance : props.summary.health) && (
+                      <DesignIcon icon="chevron" size={14} tone="muted" />
+                    )}
+                  </Button>
                 );
               })}
             </View>
+            {row === Math.ceil(2 / columns()) - 1 && props.summary.finance && (
+              <Segments
+                label="金额币种"
+                alignment="start"
+                selected={props.summary.selection.currency}
+                options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
+                onChange={props.setCurrency}
+              />
+            )}
           </View>
         ))
       }
@@ -107,52 +150,10 @@ function Figures(props: { summary: NaviExtension.ReviewSummary }) {
   );
 }
 
-function financeSummary(
-  finance: NaviExtension.ReviewFinance,
-  selection: NaviExtension.ReviewSelection,
-): string {
-  if (!finance.spending.current_records) {
-    return "本期没有支出记录";
-  }
-  const spending = `支出 ${displayMoneyLabel(flowAmount(finance.spending.current_minor, finance.spending.current_records, selection.currency))}`;
-  if (finance.budget_minor !== null && BigInt(finance.budget_minor) > 0n) {
-    const budget = BigInt(finance.budget_minor);
-    const total = BigInt(finance.spending.current_minor);
-    const used = total > 0n ? (total * 100n + budget / 2n) / budget : 0n;
-    return `${spending} · 预算 ${used}%`;
-  }
-  return spending;
-}
-
-function bodySummary(health: NaviExtension.ReviewHealth): string {
-  const stats = health.current;
-  const observations = [
-    stats.weight_change_kg !== null ? `体重 ${weight(stats.weight_change_kg)}` : null,
-    stats.average ? `日均 ${measured(stats.average.kcal, "kcal")}` : null,
-  ].filter(Boolean);
-  return observations.length ? observations.join(" · ") : "本期暂无体重变化或摄入汇总";
-}
-
 function Topics(props: { summary: NaviExtension.ReviewSummary; open: (route: string) => void }) {
   const rows = computed(() => {
-    const { finance, health, events, notes, selection } = props.summary;
+    const { events, notes } = props.summary;
     const rows: { title: string; sub: string; id: string; onPress: () => void }[] = [];
-    if (finance) {
-      rows.push({
-        title: "财务",
-        sub: financeSummary(finance, selection),
-        id: "open-finance",
-        onPress: () => props.open("finance"),
-      });
-    }
-    if (health) {
-      rows.push({
-        title: "身体",
-        sub: bodySummary(health),
-        id: "open-body",
-        onPress: () => props.open("body"),
-      });
-    }
     if (events) {
       rows.push({
         title: "事件",
@@ -203,7 +204,6 @@ export function Overview(props: PageProps) {
     <PageStack>
       <Period
         overview
-        currencies
         selection={selection()}
         summary={summary.display()}
         pending={summary.previous()}
@@ -213,7 +213,12 @@ export function Overview(props: PageProps) {
       <Resource {...summary}>
         {(value) => (
           <PageStack>
-            <Figures summary={value()} />
+            <Figures
+              summary={value()}
+              open={(route) => openPage(props.run, route, value().selection)}
+              setCurrency={(currency) => selection.set({ ...selection(), currency })}
+            />
+            <ReadingOverview {...props} active={props.active} selection={value().selection} />
             <Topics
               summary={value()}
               open={(route) => openPage(props.run, route, value().selection)}
@@ -222,11 +227,6 @@ export function Overview(props: PageProps) {
           </PageStack>
         )}
       </Resource>
-      <ReadingOverview
-        {...props}
-        active={props.active}
-        selection={summary.display()?.selection ?? selection()}
-      />
     </PageStack>
   );
 }

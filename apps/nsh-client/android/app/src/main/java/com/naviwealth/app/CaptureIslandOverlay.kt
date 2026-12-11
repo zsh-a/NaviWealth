@@ -58,7 +58,8 @@ internal class CaptureIslandOverlay(private val service: AccessibilityService) {
 
     private fun showOnMain(receipt: PaymentScreenExtractor.ExtractedReceipt): String? {
         val wm = windowManager ?: return "manager_unavailable"
-        removeCurrentView()
+        // The visible banner is a spool reminder, not a second transaction decision.
+        if (currentView != null) return null
 
         val banner = buildBannerView(receipt)
         val bannerWidth = (service.resources.displayMetrics.widthPixels - dp(32f))

@@ -266,6 +266,8 @@ pub struct RecordWearableStatus {
 #[serde(deny_unknown_fields)]
 pub struct PendingDraftsResult {
     pub page: Page<RecordRow>,
+    pub receipt_count: u32,
+    pub statement_pending: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,8 +302,10 @@ impl RecordFocus {
 pub enum RecordUtility {
     NewEntry,
     StatementImport,
+    ReviewReceipts,
     AllDays,
     ChooseDay { day: String, filter: RecordFocus },
+    ChooseTimelineDay { day: String, filter: RecordFocus },
 }
 
 pub(crate) fn valid_kinds(kinds: &[RecordType]) -> bool {
@@ -511,13 +515,15 @@ impl RecordUtility {
     pub(crate) fn check(&self, spec: &RecordReadSpec) -> Result<(), String> {
         spec.check_day_index()?;
         match self {
-            Self::ChooseDay { day, filter }
+            Self::ChooseDay { day, filter } | Self::ChooseTimelineDay { day, filter }
                 if civil(day).is_none()
                     || !filter.kinds().iter().all(|kind| spec.kinds.contains(kind)) =>
             {
                 Err("date picker needs a valid day and declared record kinds".into())
             }
-            Self::StatementImport if !spec.kinds.contains(&RecordType::Transaction) => {
+            Self::StatementImport | Self::ReviewReceipts
+                if !spec.kinds.contains(&RecordType::Transaction) =>
+            {
                 Err("statement import requires transaction records".into())
             }
             _ => Ok(()),
@@ -987,7 +993,7 @@ pub(crate) mod tests {
     #[test]
     fn pending_drafts_page_only_accepts_metadata_and_stable_native_order() {
         let mut result: PendingDraftsResult = serde_json::from_value(
-            json!({"page":{"offset":0,"limit":16,"total":1,"items":[draft()]}}),
+            json!({"page":{"offset":0,"limit":16,"total":1,"items":[draft()]},"receipt_count":0,"statement_pending":false}),
         )
         .unwrap();
         assert!(result.check().is_ok());
@@ -1162,7 +1168,7 @@ pub(crate) mod tests {
         let pending_event = Interaction::QueryResult {
             id: "drafts".into(),
             query: QueryKind::PendingDrafts,
-            value: json!({"page":{"offset":0,"limit":16,"total":1,"items":[draft()]}}),
+            value: json!({"page":{"offset":0,"limit":16,"total":1,"items":[draft()]},"receipt_count":0,"statement_pending":false}),
         };
         assert!(
             pending_event
@@ -1191,6 +1197,7 @@ pub(crate) mod tests {
         for target in [
             RecordUtility::NewEntry,
             RecordUtility::StatementImport,
+            RecordUtility::ReviewReceipts,
             RecordUtility::AllDays,
             RecordUtility::ChooseDay {
                 day: "2026-12-05".into(),

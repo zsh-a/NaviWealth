@@ -1015,10 +1015,10 @@ fn records_discard_is_confirmed_for_exact_conversation_draft_and_can_be_undone()
     app.press_ready("label:Threads")?;
     app.press_ready("text:New topic")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:1 条待确认")?;
+    app.wait_for("text:待确认 · 1 项")?;
     assert!(!app.shows("text:从第一条记录开始"));
     app.press_ready("label:Records")?;
-    app.wait_for("text:共 1 条待审核草稿")?;
+    app.wait_for("text:待确认 · 1 项")?;
     assert!(!app.shows("text:还没有记录"));
     assert!(!app.shows("id:extension-action-new-entry"));
     app.answer_dialogs_myself();

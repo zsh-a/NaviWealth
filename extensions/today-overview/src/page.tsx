@@ -1,6 +1,12 @@
 import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
 import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
-import { civilDate, kindNames, recordValue } from "naviwealth-sdk/format";
+import {
+  civilDate,
+  kindNames,
+  recordDisplayValues,
+  recordSubtitle,
+  recordValue,
+} from "naviwealth-sdk/format";
 import { command, type NativePageProps, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
@@ -309,7 +315,7 @@ export function Page(props: NativePageProps) {
             type: "records",
             from: s.day,
             to: s.day,
-            kinds: ["transaction", "meal", "event"],
+            kinds: ["transaction", "meal", "weight", "garmin", "event"],
             search: null,
             weights_only: false,
             page: { offset: 0, limit: PAGE_SIZE },
@@ -337,51 +343,69 @@ export function Page(props: NativePageProps) {
             <DesignText variant="subhead" tone="muted" accessibilityLabel={s.day}>
               {civilDate(s.day, locale(), true)}
             </DesignText>
-            {s.pending_count > 0 && (
-              <Surface padding={16} gap={4}>
-                <ActionRow
-                  label={`${s.pending_count} 条待确认`}
-                  subtitle={[s.pending_names.join("、"), "确认后才写入"]
-                    .filter(Boolean)
-                    .join(" · ")}
-                  leading={<DesignIcon icon="photo" size={19} tone="muted" />}
-                  id="records"
-                  run={() => action("records")}
-                />
+            {s.pending_count + s.receipt_count + Number(s.statement_pending) > 0 && (
+              <Surface padding={12} gap={4}>
+                <DesignText variant="headline">
+                  待确认 · {s.pending_count + s.receipt_count + Number(s.statement_pending)} 项
+                </DesignText>
+                {s.statement_pending && (
+                  <ActionRow
+                    label="账单审核"
+                    subtitle="继续未完成的导入"
+                    id="resume-statement"
+                    run={() => action("statement-import")}
+                  />
+                )}
+                {s.receipt_count > 0 && (
+                  <ActionRow
+                    label={`支付凭证 · ${s.receipt_count} 笔`}
+                    subtitle={s.statement_pending ? "先完成当前账单审核" : "核对后入账"}
+                    id="review-receipts"
+                    run={() => action("statement-import")}
+                  />
+                )}
+                {s.pending_count > 0 && (
+                  <ActionRow
+                    label={`AI 草稿 · ${s.pending_count} 条`}
+                    subtitle={s.pending_names.join("、") || "确认后才写入"}
+                    id="records"
+                    run={() => action("records")}
+                  />
+                )}
               </Surface>
             )}
-            {s.receipt_count > 0 && (
-              <Surface padding={16} gap={4}>
-                <ActionRow
-                  label={`${s.receipt_count} 笔支付待确认`}
-                  subtitle="核对后入账"
-                  leading={<DesignIcon icon="import" size={19} tone="muted" />}
-                  id="review-receipts"
-                  run={() => action("statement-import")}
-                />
-              </Surface>
-            )}
-            {s.first_use && s.pending_count === 0 && !s.receipt_count && (
+            {s.first_use && s.pending_count === 0 && !s.receipt_count && !s.statement_pending && (
               <Section glass title="从第一条记录开始">
                 <Note>说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。</Note>
                 <Action primary label="开始记录" id="new-entry" run={() => action("new-entry")} />
               </Section>
             )}
+            <TodaySuggestions extension={ID} scope={props.scope} />
+            <Glance summary={s} action={action} />
+            {s.has_favorites && (
+              <View style={{ alignItems: "flex-start" }}>
+                <Action
+                  label="收藏餐食"
+                  id="favorite-meals"
+                  size="compact"
+                  leading={<DesignIcon icon="meal" size={15} tone="accent" />}
+                  run={() => action("favorite-meals")}
+                />
+              </View>
+            )}
+            <Body summary={s} action={action} />
             {s.review_ready && !s.first_use && (
               <View style={{ gap: 4 }}>
                 <ActionRow
-                  label="上周回顾已就绪"
+                  label="可生成上周解读"
                   leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
-                  subtitle="查看上周记录的变化与解读。"
+                  subtitle="查看上周记录，按需生成解读。"
                   id="review"
                   run={() => action("review")}
                 />
                 <Hairline />
               </View>
             )}
-            <TodaySuggestions extension={ID} scope={props.scope} />
-            <Glance summary={s} action={action} />
-            <Body summary={s} action={action} />
             <Contribution
               kind="today"
               extension={ID}
@@ -408,16 +432,10 @@ export function Page(props: NativePageProps) {
                             {index > 0 && <Hairline />}
                             <ActionRow
                               label={row.title || kindNames[row.record.kind]}
-                              subtitle={[row.time, kindNames[row.record.kind]]
+                              subtitle={[row.time?.slice(0, 5), recordSubtitle(row)]
                                 .filter(Boolean)
                                 .join(" · ")}
-                              value={
-                                row.summary.type === "transaction"
-                                  ? row.summary.postings
-                                      .map((p) => displayAmount(p.minor, p.currency))
-                                      .join(" · ")
-                                  : recordValue(row)
-                              }
+                              value={recordDisplayValues(row).join(" · ")}
                               accessibilityLabel={`${row.title || kindNames[row.record.kind]} · ${recordValue(row)}`}
                               id={`record-${index}`}
                               disabled={!row.actions.includes("open")}
@@ -433,10 +451,14 @@ export function Page(props: NativePageProps) {
                         ))}
                       </View>
                       {page.total === 0 && <Note>今日尚无记录。</Note>}
-                      {page.total > page.items.length && (
+                      {page.total > 0 && (
                         <ActionRow
                           label="查看今日全部记录"
-                          subtitle={`另有 ${page.total - page.items.length} 条记录`}
+                          subtitle={
+                            page.total > page.items.length
+                              ? `另有 ${page.total - page.items.length} 条记录`
+                              : undefined
+                          }
                           id="all-today-records"
                           run={() => action("day-records")}
                         />

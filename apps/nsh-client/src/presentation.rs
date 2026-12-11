@@ -17,6 +17,7 @@ pub(crate) enum Task {
     WeightGoal,
     SearchSettings,
     ModelPicker,
+    FavoriteMeals,
     Budget,
     Account {
         id: String,
@@ -173,6 +174,7 @@ pub(crate) fn host() -> impl IntoElement {
             let closed = move || finish(serial);
             match frame.task {
                 Task::Goal => quick_edit::goal_sheet(closed).into_element(),
+                Task::FavoriteMeals => crate::pages::favorite_sheet(closed).into_element(),
                 Task::ModelPicker => {
                     crate::pages::model_picker::picker_sheet(closed).into_element()
                 }

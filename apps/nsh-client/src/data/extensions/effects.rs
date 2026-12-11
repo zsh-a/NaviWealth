@@ -134,6 +134,7 @@ fn today_action(target: TodayAction) -> Result<(), String> {
         TodayAction::Records => {
             nav::truncate(0);
             nav::select(nav::Tab::Records);
+            nav::retap(nav::Tab::Records);
         }
         TodayAction::DayRecords => nav::open_records_day(day, nav::RecordsFocus::All),
         TodayAction::Spending => {
@@ -154,6 +155,9 @@ fn today_action(target: TodayAction) -> Result<(), String> {
             )?;
         }
         TodayAction::LogWeight => crate::pages::today::log_weight(),
+        TodayAction::FavoriteMeals => {
+            crate::presentation::present(crate::presentation::Task::FavoriteMeals)
+        }
         TodayAction::Review => {
             nav::truncate(0);
             nav::select(nav::Tab::Review);
@@ -629,12 +633,18 @@ pub(super) fn command(
             match target {
                 RecordUtility::NewEntry => nav::push(Route::Assistant),
                 RecordUtility::StatementImport => nav::push(Route::StatementImport),
+                RecordUtility::ReviewReceipts => nav::push(Route::ReceiptReview),
                 RecordUtility::AllDays => {
                     nav::truncate(0);
                     nav::select(nav::Tab::Records);
                 }
                 RecordUtility::ChooseDay { day, filter } => {
-                    crate::pages::records_jump::open(extension, scope, day, *filter, active)?;
+                    crate::pages::records_jump::open(
+                        extension, scope, day, *filter, false, active,
+                    )?;
+                }
+                RecordUtility::ChooseTimelineDay { day, filter } => {
+                    crate::pages::records_jump::open(extension, scope, day, *filter, true, active)?;
                 }
             }
             Ok(())

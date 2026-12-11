@@ -980,6 +980,7 @@ impl NativePages {
             json!({
                 "tab": providers::from_tab(nav::tab()),
                 "home": routes.is_empty(),
+                "records_anchor": crate::pages::records_jump::anchor(),
                 "providers": {
                     "today": native_provider(Key::Today),
                     "records": native_provider(Key::Records),

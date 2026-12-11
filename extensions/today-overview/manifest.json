@@ -1,7 +1,7 @@
 {
   "id": "today-overview",
   "name": "今日总览",
-  "version": "2.1.22",
+  "version": "2.1.25",
   "api": "3",
   "slots": [
     "extension-page"
@@ -19,6 +19,8 @@
       "kinds": [
         "transaction",
         "meal",
+        "weight",
+        "garmin",
         "event"
       ]
     }

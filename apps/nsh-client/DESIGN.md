@@ -144,7 +144,7 @@ architecture for ownership and recovery rules.
 - **No hidden gestures.** Every action is a visible control; nothing
   depends on a long press.
 - **Today shows today:** the extension owns the header and Settings action. A
-  localized civil date, pending confirmations and review readiness lead to a
+  localized civil date and a shared pending-work group lead to a
   flat glance with intake as a Display figure and exact spending beside it.
   Units are smaller inline spans on the figure's line height; they never
   shorten the figure's native text box. Narrow widths and increased text
@@ -159,13 +159,11 @@ architecture for ownership and recovery rules.
   shows a concise status and opens the dated health detail. A dedicated
   dashboard owns trends, exact measurements and synchronization controls. Weight, body and scale actions open the native
   workflows. Today suggestions precede the glance; quick logs and scoped
-  contributions follow the body metrics. A six-row Today preview links to
-  the exact day for the complete timeline; setup remains below. Missing observations
+  contributions follow the body metrics. Favorite meals open the same native quick-log sheet as the Agent. Review availability follows the daily figures. A six-row Today preview uses the same record values and subtitles as Records, includes all confirmed kinds and links to the exact day for the complete timeline; setup remains below. Missing observations
   never become zeroes; weight composition belongs to the measurement day.
   Large text reflows metrics and actions without losing exact amounts.
 - **Drafts:** text/image inputs and recognition results are kept on device,
-  pinned on Today and atop Records from one shared source. The Records queue
-  expands cumulatively on demand. Drafts can be left,
+  shown alongside queued payment receipts and an unfinished statement import in a single pending-work group on Today and atop Records. Each type keeps its own review and commit boundary. The Records queue expands automatically while scrolling. Drafts can be left,
   reopened, corrected in a sentence, retried, confirmed or discarded with
   Undo. Confirmation consumes the draft and writes all its records together.
   A draft never contributes to totals. Recognized food nutrition remains an
@@ -180,12 +178,10 @@ architecture for ownership and recovery rules.
   and exact value with explicit review and discard actions. Meals render their real saved photo
   when the scoped native photo component can resolve it. Money retains each
   signed native currency. Body filters include weight, Garmin or both and
-  can restrict to weighed days. The search panel exposes a date range of
-  all accessible history by default or 7/30/90/365 days. Scrolling
+  can restrict to weighed days. The search and filter panel exposes all accessible history by default or 7/30/90/365 days. Active filters remain visible when the panel closes and can be cleared in one action. Scrolling
   automatically appends bounded batches of records, keeping one heading per
   date and preserving the visible position. The calendar shows local
-  record-day marks, empty dates and disabled future dates. Confirmation opens the exact day once, preserving the filter;
-  adjacent saved-day navigation and All days return to the source timeline.
+  record-day marks, empty dates and disabled future dates. From the Records tab, confirmation anchors its existing continuous timeline at the chosen day and retains the filters; Clear filters returns to the latest records. Exact-day deep links from other surfaces keep their focused-day inspector and adjacent-day navigation.
   Saved Garmin observations open the optional feature or native read-only receipt.
   Synchronization remains an explicit action in the Garmin feature. Drafts never contribute to confirmed totals.
 - **Assets:** net worth leads, flat on the canvas, followed by the dated
@@ -242,7 +238,7 @@ architecture for ownership and recovery rules.
   the original receipt for the remaining details. A single dated price has
   a compact value and source line; unlinked single-price
   holdings omit empty chart period controls.
-  Two or more dated prices enable the flat canvas chart. A linked market and code opens
+  Two or more dated prices enable the flat canvas chart. A settled period with insufficient quotes uses a compact status and keeps range/price actions available; a loading selection preserves the preceding plot. A linked market and code opens
   the listing picker, and the top-bar pencil opens Edit holding to rename the security
   or unlink its catalog code with confirmation while preserving trades and manual prices.
   Open holdings (linked or unlinked) can record a dated manual price override or withdraw
@@ -289,14 +285,10 @@ architecture for ownership and recovery rules.
   have a discard guard. Opening and adjustment entries open a readable
   summary linked to the account; corrections go through another balance check.
 - **Review:** a calendar week (Monday first in Chinese and ISO locales) or
-  month. The V5 overview opens on the last complete week. The three period
-  choices expose the current week, previous week and previous month with their
-  actual dates; an earlier period selected in a detail page or receipt stays
-  visible and selected in its corresponding slot. In-progress dates end at
-  today, and the status wraps below the date instead of abbreviating it.
+  month. The V5 overview opens on the last complete week. Four compact period choices expose this week, last week, this month and last month; a single selected-period date range and adjacent-period actions replace duplicated date labels. In-progress dates end at today. Earlier periods remain selectable.
   The overview shows recorded spending, net-worth change, seven-day trend
   weight change and average intake on a flat row (two rows at larger text
-  scales), then the consented reading and contextual ask bar. Partial periods
+  scales), each item opens its financial or body detail directly. Spending currency sits with the financial figures. The consented reading and contextual ask bar follow the figures, then event and note details. Partial periods
   compare matching elapsed days; missing observations never imply a zero or
   an invented comparison. The selected dates and currency accompany questions.
   Finance and Body open their own pages with a Week / Month selector and
@@ -874,8 +866,7 @@ Statement files enter through the import action on Records.
 This opens a full review page rather than recognition: account
 mapping, selected rows, possible duplicates, corrections and skipped-line reasons
 stay on device through restart. Only confirmation posts selected entries, with
-mapping rules saved together. The fixed footer shows the selected count; long
-reviews reveal rows in batches of 50. A changed journal requires review again.
+mapping rules saved together. The fixed footer shows the selected count; long reviews recycle native rows continuously. A single payment receipt omits batch controls when they are unnecessary. A changed journal requires review again.
 All, Needs attention and Possible duplicates filters show their counts and keep
 row selection stable. The fixed footer also names the unresolved count and,
 when filtered, says that all selected rows will be imported, including hidden

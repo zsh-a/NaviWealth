@@ -52,12 +52,11 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:尚未记录饮食")?;
 
-    open_favorites(&mut app)?;
+    app.press_ready("id:extension-action-favorite-meals")?;
     app.wait_for("text:Favorites")?;
     app.wait_for("text:Edit")?;
     app.press_ready(TILE)?;
     app.wait_for("Logged Tomato pasta")?;
-    app.conversation_home()?;
     app.wait_for("text:1 餐饮食记录")?;
     let meals = stored_meals(dir.path());
     assert_eq!(meals.len(), 1);

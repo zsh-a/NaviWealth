@@ -66,6 +66,8 @@ impl TodaySnapshot {
             pending_names,
             receipt_count: u32::try_from(crate::data::statement_import::receipt_count())
                 .unwrap_or(u32::MAX),
+            statement_pending: crate::data::statement_import::statement_pending(),
+            has_favorites: crate::data::favorites::any(),
             review_ready,
             account_ready,
             ledger_present: !entries.is_empty(),

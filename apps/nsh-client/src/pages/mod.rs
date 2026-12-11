@@ -4,6 +4,7 @@
 pub(crate) mod assets;
 pub(crate) mod assistant;
 mod capture;
+pub(crate) use capture::favorites::favorite_sheet;
 pub(crate) use capture::receipt;
 pub(crate) mod detail_kit;
 mod dock;

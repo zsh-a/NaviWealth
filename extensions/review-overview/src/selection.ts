@@ -112,6 +112,7 @@ export function periodOptions(selection: Selection): { value: string; label: str
   const options = [
     { value: "week-0", label: "本周" },
     { value: "week-1", label: "上周" },
+    { value: "month-0", label: "本月" },
     { value: "month-1", label: "上月" },
   ];
   if (!options.some((option) => option.value === periodKey(selection))) {

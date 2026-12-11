@@ -4,7 +4,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use super::{settings::entry_list_row, settings_kit};
 use crate::{
-    data::{accessibility, payment_notices, sms_capture, statement_import},
+    data::{accessibility, clock, diagnostics, payment_notices, sms_capture, statement_import},
     i18n::catalog::copy,
     nav::{self, Route},
     ui::{
@@ -222,6 +222,110 @@ fn channel(
         .child(recovery)
 }
 
+fn recent_receipts() -> impl IntoElement {
+    let recent = signal(None::<Result<Vec<diagnostics::Event>, ()>>);
+    let load = move || {
+        spawn(async move {
+            let result = diagnostics::query(Some("payment.ingest"), None, None, 100)
+                .await
+                .map(|query| {
+                    query
+                        .events
+                        .into_iter()
+                        .filter(|event| {
+                            event.event == "queue.inserted"
+                                || (event.event == "parse.finished" && event.outcome == "failed")
+                        })
+                        .take(5)
+                        .collect()
+                });
+            recent.try_set(Some(result));
+        });
+    };
+    load();
+    settings_kit::section(
+        || copy("Recent receipt results", "最近凭证处理"),
+        card()
+            .p(px(space::CARD))
+            .gap_2()
+            .child(dynamic(move || match recent.get() {
+                None => text(copy("Reading results…", "正在读取…"))
+                    .typo(Type::Body)
+                    .text_color(color::muted())
+                    .into_element(),
+                Some(Err(())) => text(copy(
+                    "Could not read recent results.",
+                    "暂时无法读取最近结果。",
+                ))
+                .typo(Type::Body)
+                .text_color(color::muted())
+                .into_element(),
+                Some(Ok(events)) if events.is_empty() => {
+                    text(copy("No receipt results yet.", "还没有凭证处理结果。"))
+                        .typo(Type::Body)
+                        .text_color(color::muted())
+                        .into_element()
+                }
+                Some(Ok(events)) => {
+                    let mut list = view().gap_2();
+                    for (index, event) in events.into_iter().enumerate() {
+                        let time = clock::zoned(event.ts_ms);
+                        let source = match event.source.as_deref() {
+                            Some("wechat") => copy("WeChat Pay", "微信支付"),
+                            Some("alipay") => copy("Alipay", "支付宝"),
+                            Some("bank-sms") => copy("Bank SMS", "银行短信"),
+                            _ => copy("Payment receipt", "支付凭证"),
+                        };
+                        let (label, tone) = match event.outcome.as_str() {
+                            "success" => {
+                                (copy("Queued for review", "已加入待确认"), color::positive())
+                            }
+                            "duplicate" => (copy("Duplicate ignored", "已去重"), color::muted()),
+                            _ => (copy("Needs attention", "处理失败"), color::caution()),
+                        };
+                        if index > 0 {
+                            list = list.child(hairline(0.0));
+                        }
+                        list = list.child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .flex_wrap()
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .gap_1()
+                                        .child(
+                                            text(source).typo(Type::Body).text_color(color::ink()),
+                                        )
+                                        .child(
+                                            text(format!(
+                                                "{} {:02}:{:02}",
+                                                time.date(),
+                                                time.hour(),
+                                                time.minute()
+                                            ))
+                                            .typo(Type::Caption)
+                                            .text_color(color::muted()),
+                                        ),
+                                )
+                                .child(text(label).typo(Type::Subhead).text_color(tone)),
+                        );
+                    }
+                    list.into_element()
+                }
+            }))
+            .child(
+                Btn::ghost()
+                    .size(Size::Small)
+                    .label(|| copy("Refresh results", "刷新结果").into())
+                    .on_press(load),
+            ),
+    )
+}
+
 pub fn auto_capture_page() -> NavPage {
     accessibility::refresh_status();
     sms_capture::refresh_status();
@@ -259,6 +363,7 @@ pub fn auto_capture_page() -> NavPage {
                             copy("Applies only when payment screen capture is enabled.", "开启支付页面采集后才会生效。")
                         })))
             }))
+            .child(when(|| overview().available > 0, recent_receipts))
             .child(settings_kit::section(|| copy("Review & troubleshoot", "确认与排查"),
                 card().overflow_hidden()
                     .child(when(|| statement_import::receipt_count() > 0, || view().child(entry_list_row(

@@ -113,7 +113,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     app.wait_for("text:咖啡")?;
     action(&mut app, "open-calendar")?;
     app.press_ready("task-actions >> text:/^Choose /")?;
-    app.wait_for("id:extension-action-all-days")?;
+    app.wait_for("id:extension-action-clear-record-filters")?;
     app.wait_for("text:咖啡")?;
     drop(app);
     // The enable switch hides the contribution without losing its local record.

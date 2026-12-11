@@ -34,6 +34,7 @@ class PaymentAccessibilityService : AccessibilityService() {
     companion object {
         const val EXTRA_OPEN_RECEIPTS = "com.naviwealth.app.OPEN_RECEIPTS"
         private const val CHANNEL_ID = "naviwealth_auto_receipts_v2"
+        internal const val RECEIPT_NOTIFICATION_ID = 4108
         private const val CHANNEL_NAME = "自动记账采集"
         private const val DIAGNOSTICS_MODULE = "payment.accessibility"
         private const val EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
@@ -302,7 +303,7 @@ class PaymentAccessibilityService : AccessibilityService() {
                     islandOverlay.show(extracted) { error ->
                         trace(request, "reminder.overlay", if (error == null) "success" else "failed", error)
                     }
-                    val failure = postCaptureNotification(extracted)
+                    val failure = postCaptureNotification()
                     trace(request, "reminder.posted", if (failure == null) "success" else "skipped", failure)
                 } else {
                     trace(request, "reminder.posted", "skipped", "disabled")
@@ -392,7 +393,7 @@ class PaymentAccessibilityService : AccessibilityService() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun postCaptureNotification(receipt: PaymentScreenExtractor.ExtractedReceipt): String? {
+    private fun postCaptureNotification(): String? {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -407,25 +408,21 @@ class PaymentAccessibilityService : AccessibilityService() {
         }
         val pendingIntent = PendingIntent.getActivity(
             this,
-            receipt.reference.hashCode(),
+            RECEIPT_NOTIFICATION_ID,
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val detail = if (!receipt.payee.isNullOrEmpty()) {
-            "${receipt.payee} · ${receipt.amountText}"
-        } else {
-            "${receipt.heading} · ${receipt.amountText}"
-        }
         val iconRes = applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.stat_notify_sync
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(iconRes)
-            .setContentTitle("已自动采集 1 笔支付")
-            .setContentText("$detail（点击审核入账）")
+            .setContentTitle("支付凭证待核对")
+            .setContentText("打开 NaviWealth 查看待确认记录")
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
         return try {
-            manager.notify(receipt.reference.hashCode(), notification)
+            manager.notify(RECEIPT_NOTIFICATION_ID, notification)
             null
         } catch (_: SecurityException) {
             "permission_denied"

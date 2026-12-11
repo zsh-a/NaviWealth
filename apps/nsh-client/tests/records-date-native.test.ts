@@ -6,7 +6,7 @@ const civilDay = (back: number) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 
-test("Records uses one marked native date sheet and one confirmed day page", async () => {
+test("Records uses one marked native date sheet and a retained timeline date anchor", async () => {
   const yesterday = civilDay(1);
   for (const colorScheme of ["light", "dark"] as const) {
     const day = yesterday;
@@ -48,10 +48,10 @@ test("Records uses one marked native date sheet and one confirmed day page", asy
     await app.screenshot(`.nsh/records-date-${colorScheme}.png`);
     await app.press("task-actions >> text:/^Choose /");
     await app.waitFor("id:task-sheet", { state: "gone" });
-    await app.waitFor("id:native-records-record-day");
+    await app.waitFor(`text:从 ${yesterday} 向前`);
     await app.waitFor("text:Calendar lunch");
     await app.screenshot(`.nsh/records-focus-${colorScheme}.png`);
-    await app.back();
+    await app.press("id:extension-action-clear-record-filters");
     await app.waitFor("id:native-records-overview");
     expect(app.shows("id:native-records-record-day")).toBe(false);
   }

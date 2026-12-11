@@ -348,6 +348,15 @@ impl Interaction {
                         let result: PendingDraftsResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
                         result.check()?;
+                        if (result.receipt_count > 0 || result.statement_pending)
+                            && !manifest.inputs.records.as_ref().is_some_and(|spec| {
+                                spec.kinds.contains(&crate::RecordType::Transaction)
+                            })
+                        {
+                            return Err(
+                                "pending payment status requires transaction records".into()
+                            );
+                        }
                         for row in &result.page.items {
                             check_record_ref(manifest, inputs, &row.record)?;
                         }
@@ -1948,7 +1957,19 @@ impl Command {
             }
             Command::RecordUtility { target } => {
                 let (first, last) = record_range(manifest, inputs)?;
-                if let RecordUtility::ChooseDay { day, .. } = target {
+                if matches!(target, RecordUtility::ChooseTimelineDay { .. })
+                    && !matches!(
+                        inputs.scope,
+                        Scope::Tab {
+                            tab: crate::PageTab::Records
+                        }
+                    )
+                {
+                    return Err("timeline date selection requires the Records tab".into());
+                }
+                if let RecordUtility::ChooseDay { day, .. }
+                | RecordUtility::ChooseTimelineDay { day, .. } = target
+                {
                     let date = civil(day).ok_or("invalid picker date")?;
                     if date < first || date > last {
                         return Err("date picker exceeds granted records dates".into());

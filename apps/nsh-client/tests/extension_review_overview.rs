@@ -15,8 +15,8 @@ use nsh_core::platform::{Locale, LocaleSettings};
 
 const DEFAULT_WEEK: &str = "text:上周 · 2026-11-23 — 2026-11-29";
 const MONTH: &str = "text:上月 · 2026-11-01 — 2026-11-30";
-const DEFAULT_WEEK_TAB: &str = "id:extension-action-period-week-1 >> text:11月23日—29日";
-const MONTH_TAB: &str = "id:extension-action-period-month-1 >> text:11月1日—30日";
+const DEFAULT_WEEK_TAB: &str = "text:上周 · 2026-11-23 — 2026-11-29";
+const MONTH_TAB: &str = "text:上月 · 2026-11-01 — 2026-11-30";
 const GRANT: &str = "text:/^Read selected period summaries/";
 const NOTE: &str = "Walked after dinner.";
 
@@ -394,7 +394,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     app.wait_for("text:−0.8 kg")?;
-    app.wait_for("text:体重 −0.8 kg · 日均 500 kcal")?;
+    app.wait_for("id:review-metric-weight >> text:−0.8 kg")?;
+    app.wait_for("id:review-metric-intake >> text:500")?;
     app.wait_for("text:/^咖啡 2 杯/")?;
     app.wait_for(&format!("text:{NOTE}"))?;
 
@@ -432,8 +433,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     let before = visible_node(&app, "native-review-overview", "review-metric-spending")?;
     ready(&mut app, "label:期间: 本周")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
-    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · CNY")?;
+    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
     let after = visible_node(&app, "native-review-overview", "review-metric-spending")?;
     assert_eq!(
         before.id, after.id,
@@ -443,7 +443,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:对比期间：2026-11-23 — 2026-11-28")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
+    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
     assert!(!app.shows(&format!("text:{NOTE}")));
     app.set_environment("normal text", |environment| environment.font_scale = 1.0)?;
     app.set_viewport(Size::new(Points(390.0), Points(844.0)))?;
@@ -456,8 +456,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         ready(&mut app, "id:extension-action-older")?;
     }
     common::review::selected(&mut app, "week-4")?;
-    app.wait_for("id:extension-action-period-week-4 >> text:11月2日—8日")?;
-    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08 · CNY")?;
+    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
@@ -470,7 +469,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-flow-reset")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-4")?;
-    app.wait_for("id:extension-action-period-week-4 >> text:11月2日—8日")?;
+    app.wait_for("text:前 4 周 · 2026-11-02 — 2026-11-08")?;
 
     ready(&mut app, "label:期间: 上月")?;
     common::review::selected(&mut app, "month-1")?;
@@ -478,7 +477,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:review-metric-spending >> text:¥200.55")?;
     ready(&mut app, "id:extension-action-older")?;
     common::review::selected(&mut app, "month-2")?;
-    app.wait_for("id:extension-action-period-month-2 >> text:10月1日—31日")?;
+    app.wait_for("text:前 2 月 · 2026-10-01 — 2026-10-31")?;
     ready(&mut app, "id:extension-action-newer")?;
     common::review::selected(&mut app, "month-1")?;
     app.wait_for(MONTH_TAB)?;
@@ -1063,7 +1062,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.wait_for(MONTH_TAB)?;
     ready(&mut app, "id:extension-action-newer")?;
     common::review::selected(&mut app, "month-0")?;
-    app.wait_for("id:extension-action-period-month-0 >> text:进行中 · 12月1—5日")?;
+    app.wait_for("text:本月 · 2026-12-01 — 2026-12-05 · 进行中")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:财务详情")?;
     app.wait_for("text:已超预算 CNY 50.00")?;

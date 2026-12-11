@@ -147,6 +147,7 @@ pub(crate) fn receipt_duplicate(
     trace: Option<&str>,
     rule: navi_finance::import::receipts::DuplicateRule,
     related_trace: Option<&str>,
+    source: Option<&'static str>,
 ) {
     let mut details = json!({"match_rule": rule.code()});
     if let Some(id) = related_trace.filter(|id| valid_trace(id)) {
@@ -160,7 +161,7 @@ pub(crate) fn receipt_duplicate(
         trace,
         None,
         None,
-        None,
+        source,
         details,
     );
 }

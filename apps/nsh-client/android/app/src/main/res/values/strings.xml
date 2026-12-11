@@ -3,7 +3,7 @@
     <string name="accessibility_service_label">NaviWealth 自动记账</string>
     <string name="payment_notification_service_label">NaviWealth 支付通知记账</string>
     <string name="accessibility_service_description">仅在本地识别微信支付与支付宝的支付成功或账单详情页面，自动将交易加入 NaviWealth 待确认队列，不上传任何屏幕内容。</string>
-    <string name="capture_island_title">已采集 · %1$s</string>
+    <string name="capture_island_title">待核对 · %1$s</string>
     <string name="capture_island_subtitle">%1$s · %2$s</string>
     <string name="capture_island_action">审核</string>
 </resources>

@@ -116,15 +116,14 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     }
     app.press_ready(&format!("id:date-{d2}"))?;
     app.press_ready("task-actions >> text:/^Choose /")?;
-    app.wait_for("text:记录日期")?;
+    app.wait_for(&format!("text:从 {d2} 向前"))?;
     action(&mut app, "record-0")?;
     app.wait_for("text:6,500")?;
     // A phone without Garmin Health still opens an exact read-only receipt.
-    // Adjacent record days are navigated by the owning Records provider.
+    // Clearing the anchor returns to the complete timeline.
     app.press_ready("label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    action(&mut app, "focus-next")?;
-    app.wait_for(&format!("text:{d1}"))?;
+    action(&mut app, "clear-record-filters")?;
     action(&mut app, "body-garmin")?;
     app.wait_for("text:9200 步")?;
     action(&mut app, "record-0")?;
@@ -183,10 +182,16 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
     // several native pages and the older date lies outside the old 30-day range.
     let mut checked_middle = false;
     for _ in 0..28 {
-        if app
-            .screen()
+        let screen = app.screen();
+        let dock = screen.layout("id:floating-dock-bar")?;
+        if screen
             .layout("id:extension-action-record-48")?
-            .is_some_and(|row| !row.clipped)
+            .is_some_and(|row| {
+                !row.clipped
+                    && dock.as_ref().is_none_or(|dock| {
+                        row.bounds.origin.y.0 + row.bounds.size.height.0 <= dock.bounds.origin.y.0
+                    })
+            })
         {
             break;
         }

@@ -19,6 +19,10 @@ use serde_json::{Value, json};
 
 use super::{diagnostics, statement_import, tasks};
 
+// The host delivers oldest files first. Serialize drains and a reminder tap
+// so review cannot open while its captured receipt is still being parsed.
+static DRAIN: LazyLock<futures::lock::Mutex<()>> = LazyLock::new(|| futures::lock::Mutex::new(()));
+
 /// App-private spool folder shared with `AccessibilityReceiptSpool.DIR`.
 pub const AUTO_FOLDER: &str = "naviwealth-auto-receipts";
 /// Maximum size of one spooled canonical receipt file.
@@ -167,17 +171,16 @@ pub fn listen() {
         }
     });
     on_host_event("accessibility.openReceipts", |_| {
-        global::<PendingEvent>().set(PendingEvent(Some(Event::OpenReceipts)));
+        tasks::spawn_app(async {
+            let _drain = DRAIN.lock().await;
+            global::<PendingEvent>().set(PendingEvent(Some(Event::OpenReceipts)));
+        });
     });
     refresh_status();
     drain();
 }
 
 async fn ingest_batch(batch: ReceiptBatch) -> usize {
-    // The host delivers oldest files first; overlapping drains must not reorder
-    // observations while the signed parser is awaiting its result.
-    static DRAIN: LazyLock<futures::lock::Mutex<()>> =
-        LazyLock::new(|| futures::lock::Mutex::new(()));
     let _drain = DRAIN.lock().await;
     let mut added = 0usize;
     for file in batch.files.into_iter().take(MAX_FILES_PER_BATCH) {
@@ -230,7 +233,18 @@ async fn ingest_batch(batch: ReceiptBatch) -> usize {
             Err(_) => {}
         }
     }
+    if statement_import::receipt_count() == 0 {
+        clear_reminder();
+    }
     added
+}
+
+pub(super) fn clear_reminder() {
+    if cfg!(target_os = "android") {
+        tasks::spawn_app(async {
+            let _ = host_call("accessibility.clearReminder", Value::Null).await;
+        });
+    }
 }
 
 /// Queries the Android host for current Accessibility service and config state.

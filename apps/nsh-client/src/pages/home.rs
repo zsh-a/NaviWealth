@@ -162,7 +162,7 @@ fn open_shared(sheets: Sheets) {
                     let message = if count == 1 {
                         crate::i18n::catalog::copy(
                             "Captured 1 payment receipt for review",
-                            "已自动采集 1 笔支付，可在今日审核入账",
+                            "已自动采集 1 笔支付，可在记录中确认入账",
                         )
                         .to_owned()
                     } else {
@@ -171,7 +171,7 @@ fn open_shared(sheets: Sheets) {
                             crate::i18n::catalog::copy("Captured", "已自动采集"),
                             crate::i18n::catalog::copy(
                                 "payment receipts for review",
-                                "笔支付，可在今日审核入账"
+                                "笔支付，可在记录中确认入账"
                             )
                         )
                     };
@@ -181,7 +181,14 @@ fn open_shared(sheets: Sheets) {
                     if crate::data::statement_import::receipt_count() > 0 {
                         nav::push(Route::ReceiptReview);
                     } else {
-                        nav::select(Tab::Today);
+                        nav::select(Tab::Records);
+                        show_toast(
+                            crate::i18n::catalog::copy(
+                                "No new pending payments",
+                                "暂无新的待确认支付凭证",
+                            ),
+                            None,
+                        );
                     }
                 }
             }

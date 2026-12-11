@@ -14,7 +14,7 @@ use crate::{
         feedback::{Tone, badge, empty_state},
         field::{field, text_input},
         icon,
-        segmented::{Segment, pill_segmented},
+        segmented::{Segment, segmented},
         sheet::{SheetMode, retained, sheet_back, sheet_header, task_sheet},
         space,
         surface::{card, hairline, row_button},
@@ -79,8 +79,6 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
     let receipt = signal(None::<Receipt>);
     let error = signal(None::<String>);
     let busy = signal(false);
-    let shown = signal(50usize);
-    let shown_issues = signal(50usize);
     let filter = signal(ReviewFilter::All);
     let opened = RefCell::new((None::<Rc<statement::Report>>, BTreeSet::new()));
     effect(move || {
@@ -171,14 +169,21 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
             nav::pop();
         }
     };
+    let page_title = move || {
+        if data::current().map_or(receipts_first, |draft| draft.receipt_batch) {
+            tr::copy("Confirm payments", "确认记账")
+        } else {
+            tr::title()
+        }
+    };
     nav_page()
-        .title(|| SharedString::from(tr::title()))
+        .title(move || SharedString::from(page_title()))
         .header_visible(false)
         .status_bar(status_bar)
         .pop_on_back(false)
         .on_back_press(back)
         .child(crate::ui::surface::viewport()
-            .child(top_bar(|| tr::title().into(), back, None))
+            .child(top_bar(move || page_title().into(), back, None))
             .child(scroll().flex_1().min_h(px(0.0)).keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                 .child(view().px(px(space::GUTTER)).pt_3().pb_6().gap_4()
                     .child(when(move || error.get().is_some(), move || error_message(error)))
@@ -187,7 +192,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                             return receipt_body(saved, receipt, error).into_element();
                         }
                         if let Some(draft) = data::current() {
-                            return review_body(draft, filter, shown, shown_issues, open_panel, error).into_element();
+                            return review_body(draft, filter, open_panel, error).into_element();
                         }
                         if let Some(legacy) = data::legacy_draft() {
                             return legacy_body(&legacy.name, busy, error).into_element();
@@ -215,23 +220,31 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         });
                     };
                     let is_receipt_batch = data::current().is_some_and(|draft| draft.receipt_batch);
+                    let rows = data::rows();
+                    let single = is_receipt_batch && rows.len() == 1;
+                    let required = if single && count == 0 {
+                        match rows[0].status {
+                            Status::NeedsAccount => Some((Panel::Method(rows[0].method.clone()), tr::copy("Choose payment account", "选择付款账户"))),
+                            Status::NeedsAttention => Some((Panel::Row(0), tr::copy("Review payment", "核对交易"))),
+                            Status::PossibleDuplicate => Some((Panel::Row(0), tr::copy("Review possible duplicate", "核对疑似重复"))),
+                            _ => None,
+                        }
+                    } else { None };
+                    let primary_label = if let Some((_, label)) = &required { (*label).to_owned() }
+                        else if single { tr::copy("Confirm payment", "确认记账").into() }
+                        else { format!("{} {count}", if is_receipt_batch { tr::copy("Import", "确认记账") } else { tr::copy("Import", "导入") }) };
+                    let can_confirm = count > 0 || required.is_some();
                     task_footer(view().gap_2().test_id("import-summary")
-                            .child(view().flex_row().flex_wrap().items_center().gap_2()
+                            .child((!single).then(|| view().flex_row().flex_wrap().items_center().gap_2()
                                 .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::ink()))
-                                .child(summary_lines(&summary).into_element()))
-                            .child((pending > 0).then(|| text(format!("{pending} {}", tr::copy("need a payment mapping or correction and are not selected.", "条需映射付款方式或补充类型，尚未选中。"))).typo(Type::Caption).text_color(color::caution())))
+                                .child(summary_lines(&summary).into_element())))
+                            .child((!single && pending > 0).then(|| text(format!("{pending} {}", tr::copy("need a payment mapping or correction and are not selected.", "条需映射付款方式或补充类型，尚未选中。"))).typo(Type::Caption).text_color(color::caution())))
                             .child(view().flex_row().gap_2().items_center()
                                 .child(Btn::ghost().label(|| tr::copy("Discard", "放弃").into()).on_press(discard))
-                                .child(view().flex_1().child(Btn::primary().label(move || {
-                                    let verb = if is_receipt_batch {
-                                        tr::copy("Import", "确认记账")
-                                    } else {
-                                        tr::copy("Import", "导入")
-                                    };
-                                    format!("{verb} {count}").into()
-                                })
-                                    .disabled(move || count == 0 || busy.get())
+                                .child(view().flex_1().child(Btn::primary().label(move || primary_label.clone().into())
+                                    .disabled(move || !can_confirm || busy.get())
                                     .on_press(move || {
+                                        if let Some((panel, _)) = &required { open_panel(panel.clone()); return; }
                                         let Some(draft) = data::current() else { return };
                                         error.set(None);
                                         if draft.receipt_batch {
@@ -673,8 +686,6 @@ fn row_amount(c: &Candidate) -> String {
 fn review_body(
     draft: Rc<Draft>,
     filter: Signal<ReviewFilter>,
-    shown: Signal<usize>,
-    shown_issues: Signal<usize>,
     open_panel: impl Fn(Panel) + Copy + 'static,
     error: Signal<Option<String>>,
 ) -> impl IntoElement {
@@ -692,6 +703,7 @@ fn review_body(
         .count();
     let total = report.candidates;
     let skipped = report.issues.len();
+    let single_receipt = draft.receipt_batch && rows.len() == 1;
     let provider = &report.provider;
     let subtitle = if draft.receipt_batch {
         let queued = data::receipt_count();
@@ -725,7 +737,38 @@ fn review_body(
         )
         .into(),
     };
-    let mut body = view().gap_4().child(
+    let header = if single_receipt {
+        let row = &rows[0];
+        let source = match provider.key() {
+            "wechat" => tr::copy("WeChat Pay", "微信支付").to_owned(),
+            "alipay" => tr::copy("Alipay", "支付宝").to_owned(),
+            _ => provider_title(provider),
+        };
+        view()
+            .gap_1()
+            .child(
+                text(row_name(row))
+                    .typo(Type::Title)
+                    .text_color(color::ink()),
+            )
+            .child(
+                text(row_amount(row))
+                    .typo(Type::Lead)
+                    .tabular_nums()
+                    .text_color(color::ink()),
+            )
+            .child(
+                text(format!("{source} · {}", row_date(row)))
+                    .typo(Type::Caption)
+                    .text_color(color::muted()),
+            )
+            .child(
+                text(subtitle)
+                    .typo(Type::Caption)
+                    .text_color(color::muted()),
+            )
+            .into_element()
+    } else {
         view()
             .gap_1()
             .child(detail_kit::identity(
@@ -737,8 +780,10 @@ fn review_body(
                 text(header_note)
                     .typo(Type::Caption)
                     .text_color(color::muted()),
-            ),
-    );
+            )
+            .into_element()
+    };
+    let mut body = view().gap_4().child(header);
     let methods: BTreeSet<_> = rows
         .iter()
         .filter(|c| c.status != Status::Duplicate)
@@ -827,9 +872,13 @@ fn review_body(
                     .child(icon(Icon::ChevronRight, 14.0, color::faint())),
             );
         }
-        if unmapped_count > 0 {
+        if unmapped_count > 0 || single_receipt {
             body = body.child(detail_kit::group(
-                tr::copy("Payment methods", "付款方式"),
+                if single_receipt {
+                    tr::copy("Payment account", "付款账户")
+                } else {
+                    tr::copy("Payment methods", "付款方式")
+                },
                 list,
             ));
         } else {
@@ -884,108 +933,111 @@ fn review_body(
             format!("{} {skipped}", tr::copy("Skipped", "忽略")).into()
         }));
     }
-    let mut transactions = view().gap_2().child(
-        text(tr::copy("Transactions", "交易"))
-            .typo(Type::Headline)
-            .text_color(color::ink()),
-    );
-    if filter_segments.len() > 1 {
-        transactions = transactions.child(pill_segmented(
+    let mut transactions = view().gap_2();
+    if !single_receipt {
+        transactions = transactions.child(
+            text(tr::copy("Transactions", "交易"))
+                .typo(Type::Headline)
+                .text_color(color::ink()),
+        );
+    }
+    if !single_receipt && filter_segments.len() > 1 {
+        transactions = transactions.child(segmented(
             filter_segments,
             move || filter.get(),
             move |next| {
                 filter.set(next);
-                shown.set(50);
-                shown_issues.set(50);
             },
         ));
     }
-    let row_count = rows
-        .iter()
-        .filter(|c| current_filter.matches(c.status))
-        .count();
+    let indices: Rc<Vec<usize>> = Rc::new(
+        rows.iter()
+            .enumerate()
+            .filter(|(_, c)| single_receipt || current_filter.matches(c.status))
+            .map(|(i, _)| i)
+            .collect(),
+    );
     let show_issues = matches!(current_filter, ReviewFilter::All | ReviewFilter::Skipped);
-    let mut list = view();
-    let mut has_rows = false;
-    for (i, c) in rows
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| current_filter.matches(c.status))
-        .take(shown.get())
-    {
-        if has_rows {
-            list = list.child(hairline(0.0));
-        }
-        has_rows = true;
-        list = list.child(review_row(
-            i,
-            c.clone(),
-            &draft,
-            provider,
-            open_panel,
-            error,
-        ));
-    }
-    if row_count > shown.get() {
-        list = list.child(
-            Btn::secondary()
-                .label(|| tr::copy("Show 50 more rows", "再显示 50 条").into())
-                .on_press(move || shown.update(|n| *n += 50)),
-        );
-    }
-    if show_issues {
-        for issue in report.issues.iter().take(shown_issues.get()) {
-            if has_rows {
-                list = list.child(hairline(0.0));
-            }
-            has_rows = true;
-            list = list.child(
-                view()
-                    .min_h(px(compact::ROW))
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .py_2()
-                    .child(view().w(px(44.0)).items_center().child(icon(
-                        Icon::Minus,
-                        18.0,
-                        color::faint(),
-                    )))
-                    .child(
-                        view()
-                            .flex_1()
-                            .gap_1()
-                            .child(
-                                text(format!("{} {}", tr::copy("Line", "第"), issue.line))
-                                    .typo(Type::Headline)
-                                    .text_color(color::muted()),
-                            )
-                            .child(
-                                text(issue_reason(issue.code))
-                                    .typo(Type::Caption)
-                                    .text_color(color::muted()),
-                            ),
-                    )
-                    .child(badge(tr::copy("Skipped", "忽略"), Tone::Neutral, None)),
-            );
-        }
-        if skipped > shown_issues.get() {
-            list = list.child(
-                Btn::secondary()
-                    .label(|| tr::copy("Show 50 more skipped lines", "再显示 50 条忽略行").into())
-                    .on_press(move || shown_issues.update(|n| *n += 50)),
-            );
-        }
-    }
-    if !has_rows {
-        list = list.child(
+    let issue_count = if show_issues { report.issues.len() } else { 0 };
+    let row_count = indices.len();
+    let count = row_count + issue_count;
+    if count == 0 {
+        transactions = transactions.child(
             text(tr::copy("No records in this view.", "当前筛选下没有记录。"))
                 .typo(Type::Body)
                 .text_color(color::muted())
                 .py_4(),
         );
+    } else {
+        let keys = indices.clone();
+        let report = report.clone();
+        let list = nsh_core::element::list(
+            move || count,
+            move |at| {
+                let indices = indices.clone();
+                let report = report.clone();
+                let rows = rows.clone();
+                let draft = draft.clone();
+                dynamic(move || {
+                    let index = at.index();
+                    let cell = if let Some(&i) = indices.get(index) {
+                        review_row(
+                            i,
+                            rows[i].clone(),
+                            &draft,
+                            &report.provider,
+                            single_receipt,
+                            open_panel,
+                            error,
+                        )
+                        .into_element()
+                    } else if let Some(issue) = report.issues.get(index.saturating_sub(row_count)) {
+                        view()
+                            .min_h(px(compact::ROW))
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .py_2()
+                            .child(view().w(px(44.0)).items_center().child(icon(
+                                Icon::Minus,
+                                18.0,
+                                color::faint(),
+                            )))
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .gap_1()
+                                    .child(
+                                        text(format!("{} {}", tr::copy("Line", "第"), issue.line))
+                                            .typo(Type::Headline)
+                                            .text_color(color::muted()),
+                                    )
+                                    .child(
+                                        text(issue_reason(issue.code))
+                                            .typo(Type::Caption)
+                                            .text_color(color::muted()),
+                                    ),
+                            )
+                            .child(badge(tr::copy("Skipped", "忽略"), Tone::Neutral, None))
+                            .into_element()
+                    } else {
+                        view().into_element()
+                    };
+                    view().child((index > 0).then(|| hairline(0.0))).child(cell)
+                })
+            },
+        )
+        .keys(move || {
+            keys.iter()
+                .map(|i| format!("row:{i}"))
+                .chain((0..issue_count).map(|i| format!("issue:{i}")))
+                .collect::<Vec<_>>()
+        })
+        .key("statement-review-rows")
+        .estimated_item_size(px(72.0))
+        .viewport(nsh_core::ListViewport::Parent);
+        transactions = transactions.child(card().px_2().py_1().child(list));
     }
-    transactions = transactions.child(card().px_2().py_1().child(list));
     if duplicates > 0 && matches!(current_filter, ReviewFilter::Duplicates | ReviewFilter::All) {
         transactions = transactions.child(text(tr::copy("Possible duplicates match an amount on the same account within a day. Review the existing records before selecting them.", "同一账户相隔一天以内的相同金额为疑似重复。选中前请核对已有记录。")).typo(Type::Caption).text_color(color::muted()));
     }
@@ -1018,6 +1070,7 @@ fn review_row(
     c: Candidate,
     draft: &Draft,
     provider: &Provider,
+    single_receipt: bool,
     open_panel: impl Fn(Panel) + Copy + 'static,
     error: Signal<Option<String>>,
 ) -> impl IntoElement {
@@ -1045,6 +1098,37 @@ fn review_row(
         Kind::NeedsDirection => tr::attention().into(),
         _ => super::finance::category_label(&c.category),
     };
+    if single_receipt && status != Status::PossibleDuplicate && (selected || !selectable) {
+        return view().test_id(&format!("import-row-{i}")).child(
+            compact::row(move || open_panel(Panel::Row(i)))
+                .disabled(move || status == Status::Duplicate)
+                .accessibility_label(move || {
+                    Some(format!("{} {name}", tr::copy("Review", "核对")).into())
+                })
+                .px_1()
+                .child(
+                    view()
+                        .flex_1()
+                        .gap_1()
+                        .child(
+                            text(tr::copy("Category & details", "分类与详情"))
+                                .typo(Type::Headline)
+                                .text_color(color::ink()),
+                        )
+                        .child(
+                            text(category)
+                                .typo(Type::Caption)
+                                .text_color(color::muted()),
+                        ),
+                )
+                .child(
+                    status_tag
+                        .filter(|_| status != Status::NeedsAccount)
+                        .map(|(label, tone)| badge(label, tone, None)),
+                )
+                .child(icon(Icon::ChevronRight, 14.0, color::faint())),
+        );
+    }
     let meta =
         if draft.receipt_batch && status == Status::Duplicate {
             draft.journal.iter().find(|entry| matches!(
@@ -1084,43 +1168,46 @@ fn review_row(
         .items_start()
         .gap_1()
         .child(
-            checkbox()
-                .checked(move || selected)
-                .disabled(move || !selectable)
-                .accessibility_label(move || {
-                    Some(format!("{} {select_name}", tr::copy("Select", "选择")).into())
-                })
-                .on_change(move |next: &bool| {
-                    if status == Status::PossibleDuplicate && *next && !selected {
-                        open_panel(Panel::Row(i));
-                    } else {
-                        haptic(Haptic::Selection);
-                        fail(
-                            error,
-                            data::update(|d| {
-                                d.selected.insert(i, *next);
-                            }),
-                        );
-                    }
-                })
-                .w(px(44.0))
-                .min_h(px(compact::ROW))
-                .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .indicator_style(|s| {
-                    s.size(px(23.0))
-                        .rounded_full()
-                        .border(px(1.5))
-                        .border_color(color::line_strong())
+            (!single_receipt || status == Status::PossibleDuplicate || (selectable && !selected))
+                .then(move || {
+                    checkbox()
+                        .checked(move || selected)
+                        .disabled(move || !selectable)
+                        .accessibility_label(move || {
+                            Some(format!("{} {select_name}", tr::copy("Select", "选择")).into())
+                        })
+                        .on_change(move |next: &bool| {
+                            if status == Status::PossibleDuplicate && *next && !selected {
+                                open_panel(Panel::Row(i));
+                            } else {
+                                haptic(Haptic::Selection);
+                                fail(
+                                    error,
+                                    data::update(|d| {
+                                        d.selected.insert(i, *next);
+                                    }),
+                                );
+                            }
+                        })
+                        .w(px(44.0))
+                        .min_h(px(compact::ROW))
                         .items_center()
                         .justify_center()
-                        .checked(|s| s.bg(color::action()).border_color(color::action()))
-                })
-                .indicator(when(
-                    move || selected,
-                    || icon(Icon::Check, 15.0, color::on_action()),
-                )),
+                        .flex_shrink_0()
+                        .indicator_style(|s| {
+                            s.size(px(23.0))
+                                .rounded_full()
+                                .border(px(1.5))
+                                .border_color(color::line_strong())
+                                .items_center()
+                                .justify_center()
+                                .checked(|s| s.bg(color::action()).border_color(color::action()))
+                        })
+                        .indicator(when(
+                            move || selected,
+                            || icon(Icon::Check, 15.0, color::on_action()),
+                        ))
+                }),
         )
         .child(
             row_button(move || open_panel(Panel::Row(i)))
@@ -1418,6 +1505,8 @@ fn edit_panel(
                 facts.push((
                     if c.row.is_payment_notice() {
                         tr::copy("Local notice ID", "本地通知编号")
+                    } else if reference.starts_with("auto-") {
+                        tr::copy("Local receipt ID", "本地凭证编号")
                     } else {
                         tr::copy("Transaction reference", "交易单号")
                     }
@@ -1426,7 +1515,11 @@ fn edit_panel(
                 ));
             }
             body = body.child(detail_kit::facts(
-                tr::copy("Statement row", "账单记录"),
+                if d.receipt_batch {
+                    tr::copy("New receipt", "本次凭证")
+                } else {
+                    tr::copy("Statement row", "账单记录")
+                },
                 facts,
             ));
             if crate::data::extensions::enrich_available() {
@@ -1517,8 +1610,57 @@ fn edit_panel(
                 if !matches.is_empty() {
                     body = body.child(detail_kit::group(tr::copy("Existing records", "已有的记录"), list))
                         .child(text(tr::copy("Same own account, amount and day or neighbouring day. Select Import anyway only if these are different transactions.", "同一自有账户、相同金额、相隔一天以内。确认不是同一笔后再选择仍然导入。")).typo(Type::Subhead).text_color(color::muted()));
-                } else if provider.key() == "bank-sms" {
-                    body = body.child(text(tr::copy("Another SMS receipt in this batch has the same account, amount and date. Confirm that these are different purchases before selecting both.", "本批次另有同账户、同金额、同日期的短信凭证。确认是不同消费后再同时选择导入。")).typo(Type::Subhead).text_color(color::muted()));
+                }
+                let other_receipts: Vec<_> = data::rows()
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, candidate)| {
+                        *index != i && candidate.status == Status::PossibleDuplicate
+                    })
+                    .filter_map(|(_, candidate)| candidate.transaction.clone())
+                    .collect();
+                let related: Vec<_> = matching_kept(t, &other_receipts).collect();
+                if !related.is_empty() {
+                    let mut comparisons = view();
+                    for (index, entry) in related.into_iter().enumerate() {
+                        if index > 0 {
+                            comparisons = comparisons.child(hairline(0.0));
+                        }
+                        let amounts = entry
+                            .own_postings()
+                            .map(|posting| {
+                                format!(
+                                    "{} {}",
+                                    selected_account_label(&posting.account),
+                                    crate::ui::currency::signed(
+                                        posting.amount,
+                                        posting.account.currency()
+                                    )
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        comparisons = comparisons.child(
+                            view()
+                                .py_2()
+                                .gap_1()
+                                .child(
+                                    text(entry.payee.clone())
+                                        .typo(Type::Headline)
+                                        .text_color(color::ink()),
+                                )
+                                .child(
+                                    text(entry.at.to_string())
+                                        .typo(Type::Caption)
+                                        .text_color(color::muted()),
+                                )
+                                .child(text(amounts).typo(Type::Body).text_color(color::ink())),
+                        );
+                    }
+                    body = body.child(detail_kit::group(
+                        tr::copy("Other pending receipts", "同批待确认凭证"),
+                        comparisons,
+                    ));
                 }
             }
             let mut types = view().flex_row().flex_wrap().gap_2();

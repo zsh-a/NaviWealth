@@ -135,7 +135,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.press_ready("label:Review")?;
     ready(&mut app, "label:期间: 本周")?;
     common::review::selected(&mut app, "week-0")?;
-    app.wait_for("id:extension-action-period-week-0 >> text:进行中 · 11/30—12/5")?;
+    app.wait_for("text:本周 · 2026-11-30 — 2026-12-05 · 进行中")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-trend")?;
     app.wait_for("text:净资产历史")?;

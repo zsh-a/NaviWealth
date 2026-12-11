@@ -258,7 +258,7 @@ fn editor(
                                     .min_h(px(44.0)),
                             )
                             .child(
-                                Btn::tonal()
+                                Btn::ghost()
                                     .size(Size::Small)
                                     .label(|| copy("Modify this record", "修改这条记录").into())
                                     .disabled(assistant::busy)

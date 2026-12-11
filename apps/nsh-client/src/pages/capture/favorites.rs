@@ -79,6 +79,49 @@ pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
     })
 }
 
+/// Shared quick-log sheet, whether opened from Today or the Agent composer.
+pub(in crate::pages) fn sheet(open: Signal<bool>) -> impl IntoElement {
+    use crate::i18n::catalog::copy;
+    use crate::ui::Btn;
+    crate::ui::sheet::bottom_sheet(
+        move || open.get(),
+        move || open.set(false),
+        view()
+            .relative()
+            .min_h(px(160.0))
+            .justify_between()
+            .gap_3()
+            .child(
+                when(favorites::any, move || {
+                    favorites_row(move || open.set(false))
+                })
+                .otherwise(|| {
+                    text(copy(
+                        "Save a meal as a favorite from its details, then log it again here.",
+                        "在餐食详情中收藏，之后就能在这里快速记录。",
+                    ))
+                    .typo(Type::Body)
+                    .text_color(color::muted())
+                }),
+            )
+            .child(
+                Btn::ghost()
+                    .label(|| s().close.into())
+                    .on_press(move || open.set(false)),
+            )
+            .child(crate::ui::toast::toast_view(|| 52.0)),
+    )
+}
+
+pub(crate) fn favorite_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
+    let open = signal(true);
+    crate::ui::sheet::retained_after_close(
+        move || open.get().then_some(()),
+        move |_| sheet(open).into_element(),
+        closed,
+    )
+}
+
 fn tile(
     favorite: Favorite,
     close: impl Fn() + Copy + 'static,

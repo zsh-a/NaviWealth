@@ -104,7 +104,6 @@ pub(super) fn directory(
 ) -> impl IntoElement {
     let thread_scroll = use_context::<super::ThreadScroll>().expect("conversation scroll context");
     let threads = computed(assistant::thread_list);
-    let shown = signal(40usize);
     let query = signal(String::new());
     let submitted = signal(String::new());
     let hits = signal(Vec::new());
@@ -373,13 +372,12 @@ pub(super) fn directory(
                                                 .text_color(color::muted())
                                         },
                                     ))
-                                    .child(each(
+                                    .child(super::thread_view::continuous_rows(
                                         move || {
                                             threads.with(|items| {
                                                 items
                                                     .iter()
                                                     .filter(|t| !t.main)
-                                                    .take(shown.get())
                                                     .cloned()
                                                     .collect::<Vec<_>>()
                                             })
@@ -392,20 +390,6 @@ pub(super) fn directory(
                                                     || hairline(0.0),
                                                 ))
                                                 .child(thread_row(thread, panel, error))
-                                        },
-                                    ))
-                                    .child(when(
-                                        move || {
-                                            threads.with(|items| {
-                                                items.iter().filter(|t| !t.main).count()
-                                            }) > shown.get()
-                                        },
-                                        move || {
-                                            Btn::ghost()
-                                                .label(|| {
-                                                    copy("Show more topics", "显示更多专题").into()
-                                                })
-                                                .on_press(move || shown.update(|n| *n += 40))
                                         },
                                     )),
                             )
@@ -538,7 +522,6 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
         }
     };
     let items = signal(items);
-    let shown = signal(40usize);
     scroll().flex_1().child(
         view()
             .px(px(space::GUTTER))
@@ -553,10 +536,8 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
                         .text_color(color::muted())
                 },
             ))
-            .child(each(
-                move || {
-                    items.with(|rows| rows.iter().take(shown.get()).cloned().collect::<Vec<_>>())
-                },
+            .child(super::thread_view::continuous_rows(
+                move || items.get(),
                 |item| (item.segment_id.clone(), item.id.clone()),
                 move |item, index| {
                     let item = item.get_untracked();
@@ -595,14 +576,6 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
                                 color::muted(),
                             )),
                         )
-                },
-            ))
-            .child(when(
-                move || items.with(Vec::len) > shown.get(),
-                move || {
-                    Btn::ghost()
-                        .label(|| copy("Show more pending items", "显示更多待处理内容").into())
-                        .on_press(move || shown.update(|n| *n += 40))
                 },
             )),
     )

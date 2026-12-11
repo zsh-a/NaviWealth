@@ -1,10 +1,17 @@
 import { RecordPhoto } from "naviwealth/native";
 import { displayAmount } from "naviwealth-sdk/assets/money";
-import { kindNames, recordValue } from "naviwealth-sdk/format";
+import {
+  draftStatus,
+  kindNames,
+  recordDisplayValues,
+  recordSubtitle,
+  recordValue,
+} from "naviwealth-sdk/format";
 import type { InfiniteQueryResource, PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
+  ActionRow,
   ContinuousList,
   DesignText,
   InfiniteContent,
@@ -13,7 +20,7 @@ import {
 } from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
 import { Button } from "nsh/base";
-import { dateLabel, draftStatus, ownTransfer, recordSubtitle } from "./presentation";
+import { dateLabel } from "./presentation";
 import { ID } from "./queries";
 
 function DraftRow(props: {
@@ -72,25 +79,50 @@ export function Drafts(props: {
 }) {
   const p = palette();
   const drafts = props.resource;
+  const receipts = () => drafts.pages()[0]?.receipt_count ?? 0;
+  const statement = () => drafts.pages()[0]?.statement_pending ?? false;
+  const total = () => (drafts.total() ?? 0) + receipts() + (statement() ? 1 : 0);
+  const utility = (type: "review-receipts" | "statement-import") =>
+    props.run({ type: "record-utility", target: { type } });
   return (
     <InfiniteContent
       query={drafts}
       render={() => (
-        <If when={(drafts.total() ?? 0) > 0}>
+        <If when={total() > 0}>
           <Surface padding={16} gap={8} radius={18}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <View
                 style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }}
               />
               <View style={{ flexGrow: 1 }}>
-                <DesignText variant="headline">共 {drafts.total()} 条待审核草稿</DesignText>
+                <DesignText variant="headline">待确认 · {total()} 项</DesignText>
               </View>
             </View>
+            {statement() && (
+              <ActionRow
+                label="账单审核"
+                subtitle="继续未完成的导入"
+                id="resume-statement"
+                run={() => utility("statement-import")}
+              />
+            )}
+            {receipts() > 0 && (
+              <ActionRow
+                label={`支付凭证 · ${receipts()} 笔`}
+                subtitle={statement() ? "先完成当前账单审核" : "核对后入账"}
+                id="review-receipts"
+                run={() => utility("review-receipts")}
+              />
+            )}
+            {(drafts.total() ?? 0) > 0 && (
+              <DesignText variant="caption" tone="muted">
+                AI 草稿 · {drafts.total()} 条
+              </DesignText>
+            )}
             <ContinuousList
               items={drafts.items()}
               keyExtractor={(row) => row.record.id}
               resource={drafts}
-              autoLoad={false}
               testID="drafts"
               moreLabel="查看更多草稿"
               estimatedItemSize={100}
@@ -207,16 +239,7 @@ export function TimelineRow(props: {
   const p = palette();
   const large = () => fontScale() > 1.2;
   const timeWidth = () => Math.min(88, 44 * Math.max(1, fontScale()));
-  const values = () => {
-    const s = props.row.summary;
-    if (s.type !== "transaction") {
-      return [recordValue(props.row)];
-    }
-    const transfer = ownTransfer(s.postings);
-    return transfer
-      ? [displayAmount(transfer.minor, transfer.currency)]
-      : s.postings.map((posting) => displayAmount(posting.minor, posting.currency));
-  };
+  const values = () => recordDisplayValues(props.row);
   return (
     <View style={{ flexDirection: "row", gap: 8, alignItems: "stretch" }}>
       <View style={{ width: timeWidth(), paddingTop: 13, flexShrink: 0 }}>

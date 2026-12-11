@@ -34,6 +34,7 @@ const INTEGRATION_STATUS: u32 = 1 << 21;
 const WEARABLE_OWN_DATA: u32 = 1 << 22;
 const WEARABLE_COVERAGE: u32 = 1 << 23;
 const WEIGHT_GOAL: u32 = 1 << 24;
+const FAVORITES: u32 = 1 << 25;
 const WEARABLE: u32 = WEARABLE_DATA | WEARABLE_STATUS | WEARABLE_COVERAGE;
 
 const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
@@ -59,6 +60,7 @@ pub(super) fn sources(query: &Query) -> u32 {
                 | BODY
                 | WEARABLE_STATUS
                 | DRAFTS
+                | FAVORITES
                 | EVENTS
                 | READING
                 | MODEL
@@ -284,6 +286,9 @@ pub(super) fn revision(set: u32) -> Memo<u64> {
             }
             if let Some(model) = model {
                 model.get();
+            }
+            if has(FAVORITES) {
+                crate::data::favorites::any();
             }
             if has(DRAFTS) {
                 capture::observe_changes();

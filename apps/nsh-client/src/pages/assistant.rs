@@ -1717,34 +1717,7 @@ fn composer(
                         })),
                 ),
         )
-        .child(crate::ui::sheet::bottom_sheet(
-            move || favorites.get(),
-            move || favorites.set(false),
-            view()
-                .relative()
-                .min_h(px(160.0))
-                .justify_between()
-                .gap_3()
-                .child(
-                    when(crate::data::favorites::any, move || {
-                        super::capture::favorites::favorites_row(move || favorites.set(false))
-                    })
-                    .otherwise(|| {
-                        text(copy(
-                            "Save a meal as a favorite from its details, then log it again here.",
-                            "在餐食详情中收藏，之后就能在这里快速记录。",
-                        ))
-                        .typo(Type::Body)
-                        .text_color(color::muted())
-                    }),
-                )
-                .child(
-                    Btn::ghost()
-                        .label(|| s().close.into())
-                        .on_press(move || favorites.set(false)),
-                )
-                .child(crate::ui::toast::toast_view(|| 52.0)),
-        ))
+        .child(super::capture::favorites::sheet(favorites))
 }
 
 static NEXT_PHOTO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -2269,7 +2242,6 @@ fn memory_list(
     open: Signal<bool>,
 ) -> impl IntoElement {
     let saved = computed(assistant::memories);
-    let shown = signal(50usize);
     let has_draft = move || editing.get().is_some() || input.with(|text| !text.is_empty());
     view()
         .gap_4()
@@ -2295,8 +2267,8 @@ fn memory_list(
                 .child(when(
                     move || saved.with(|items| !items.is_empty()),
                     move || {
-                        card().overflow_hidden().child(each(
-                            move || saved.with(|items| items.iter().take(shown.get()).cloned().collect::<Vec<_>>()),
+                        card().overflow_hidden().child(thread_view::continuous_rows(
+                            move || saved.get(),
                             |memory| memory.id.clone(),
                             move |memory, index| {
                                 view()
@@ -2380,11 +2352,6 @@ fn memory_list(
                                             ),
                                     )
                             },
-                        )).child(when(
-                            move || saved.with(Vec::len) > shown.get(),
-                            move || Btn::ghost()
-                                .label(|| copy("Show more memories", "显示更多记忆").into())
-                                .on_press(move || shown.update(|n| *n += 50)),
                         ))
                     },
                 ))

@@ -233,9 +233,7 @@ pending receipt, its opaque trace ID, never the amount, merchant or order number
 The pending queue retains the opaque ID across restart
 and backup/restore (schema 64); review preparation/opening, explicit discard,
 ledger commit, record-state refresh and undo follow the same trace.
-Page-capture reminder delivery is separate from
-receipt insertion; notification and SMS sources currently queue without a
-local reminder and record that outcome. Correlation uses the random diagnostic
+Page-capture reminders use one outstanding local notification rather than one notification per observation; the native overlay does not restart while already visible. The receipt queue owns the actual result, clears the reminder after its pending items are consumed, and reports recent success, duplicate and failure outcomes in Auto-capture settings. Notification and SMS sources queue without a local reminder. Correlation uses the random diagnostic
 ID, not an order number or business hash.
 
 ## Payment notification receipts

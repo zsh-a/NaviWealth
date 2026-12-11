@@ -295,15 +295,15 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("id:extension-action-garmin"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(!app.shows("text:身体电量"));
-    app.wait_for("text:1 条待确认")?;
-    app.wait_for("text:/^Pending lunch · 确认后才写入/")?;
+    app.wait_for("text:待确认 · 1 项")?;
+    app.wait_for("text:Pending lunch")?;
     assert!(
         !app.screen()
             .texts()
             .iter()
             .any(|text| text.contains("private tail"))
     );
-    app.wait_for("上周回顾已就绪")?;
+    app.wait_for("可生成上周解读")?;
     app.wait_for("text:Foreign Today · 2026-12-05 · denied")?;
     app.wait_for("咖啡 +1 杯")?;
     app.wait_for("text:/^请授权读取今日记录/")?;
@@ -328,8 +328,8 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
-    app.wait_for("text:共 9 条记录")?;
-    app.wait_for("text:另有 3 条记录")?;
+    app.wait_for("text:共 10 条记录")?;
+    app.wait_for("text:另有 4 条记录")?;
     app.wait_for("Expense today-7")?;
     assert!(!app.shows("Yesterday only"));
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
@@ -362,7 +362,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("Yesterday only"));
     app.press_ready("label:Back")?;
     app.wait_for("id:native-today-overview")?;
-    app.wait_for("text:另有 3 条记录")?;
+    app.wait_for("text:另有 4 条记录")?;
     ready(&mut app, "record-0")?;
     app.wait_for("text:Details")?;
     app.press_ready("task-sheet >> text:Edit")?;
@@ -399,7 +399,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty());
     ready(&mut app, "records")?;
-    app.wait_for("text:共 1 条待审核草稿")?;
+    app.wait_for("text:待确认 · 1 项")?;
     app.wait_for("id:extension-action-record-review-0")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r

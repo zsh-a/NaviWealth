@@ -18,10 +18,10 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     expect(app.layout("task-actions >> text:/^选择 /")?.clipped).toBe(false);
     await snap("records");
     await app.press("text:/^选择 /");
-    await app.waitFor("id:native-records-record-day");
-    await app.waitFor("text:全部日期");
+    await app.waitFor("id:extension-action-clear-record-filters");
+    await app.waitFor("id:native-records-overview");
     await snap("records-day");
-    await app.press("text:全部日期");
+    await app.press("id:extension-action-clear-record-filters");
     await app.press("text:Groceries");
     await app.press("task-sheet >> text:编辑");
     await app.press("task-sheet >> label:日期");

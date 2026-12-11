@@ -1059,6 +1059,7 @@ pub fn home_opened(finance: Signal<Option<String>>) {
                     },
                     &day,
                     navi_extensions::RecordFocus::All,
+                    true,
                     || true,
                 );
             });

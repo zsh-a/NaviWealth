@@ -1,3 +1,4 @@
+import { NativePages } from "naviwealth/native";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { kindNames } from "naviwealth-sdk/format";
 import {
@@ -21,7 +22,8 @@ import {
   Surface,
   Tabs,
 } from "naviwealth-sdk/ui";
-import { cleanup, computed, signal, View } from "nsh";
+import type { Accessor } from "nsh";
+import { batch, cleanup, computed, effect, signal, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ViewRef } from "nsh/types";
 import { dateLabel } from "./presentation";
@@ -58,7 +60,18 @@ function Timeline(props: {
   const to = () => end() ?? current();
   const from = () => {
     const day = to();
-    return day ? (focus ? day : shiftDay(day, 1 - period())) : undefined;
+    if (!day) {
+      return undefined;
+    }
+    if (focus) {
+      return day;
+    }
+    const earliest = current() ? shiftDay(current(), 1 - HISTORY_DAYS) : day;
+    const requested = shiftDay(day, 1 - period());
+    if (requested < earliest) {
+      return earliest;
+    }
+    return requested;
   };
   const searchInput = signal("");
   const search = signal("");
@@ -114,6 +127,57 @@ function Timeline(props: {
     end.set(undefined);
     top?.reveal({ vertical: "start", animated: false });
   }
+  const anchorError = signal<string | null>(null);
+  let anchorRevision = 0;
+  if (!focus) {
+    type Anchor = { revision: number; extension: string; day: string; filter: Kind };
+    const navigation = signal<Accessor<{ records_anchor?: Anchor }> | null>(null);
+    let live = true;
+    cleanup(() => {
+      live = false;
+    });
+    void NativePages.navigation().then(
+      (value) => {
+        if (live) {
+          navigation.set(value as Accessor<{ records_anchor?: Anchor }>);
+        }
+      },
+      (problem) => {
+        if (live) {
+          anchorError.set(String(problem));
+        }
+      },
+    );
+    effect(() => {
+      const anchor = navigation()?.()?.records_anchor;
+      if (anchor && anchor.extension === ID && anchor.revision !== anchorRevision) {
+        anchorRevision = anchor.revision;
+        batch(() => {
+          kind.set(anchor.filter);
+          end.set(anchor.day);
+        });
+        top?.reveal({ vertical: "start", animated: false });
+      }
+    });
+  }
+  const activeFilters = () =>
+    [
+      searchInput().trim() ? `搜索：${searchInput().trim()}` : null,
+      period() !== HISTORY_DAYS ? `近 ${period()} 天` : null,
+      end() && !focus ? `从 ${end()} 向前` : null,
+      weightsOnly() && kind() === "body" ? "仅有体重的日期" : null,
+    ].filter(Boolean);
+  function resetFilters() {
+    batch(() => {
+      changeSearch("");
+      search.set("");
+      period.set(HISTORY_DAYS);
+      weightsOnly.set(false);
+      if (!focus) {
+        end.set(undefined);
+      }
+    });
+  }
   // Warm tabs retain their scroll view and the List anchors its first visible
   // key across append and source revision changes.
   function select(value: Kind) {
@@ -131,18 +195,17 @@ function Timeline(props: {
     toolsOpen.set(false);
     props.run({ type: "record-utility", target });
   }
+  const pending = () =>
+    (drafts.total() ?? 0) +
+    (drafts.pages()[0]?.receipt_count ?? 0) +
+    Number(drafts.pages()[0]?.statement_pending ?? false);
   const empty = () =>
-    !focus && drafts.total() === 0 && query.total() === 0 && kind() === "all" && !search().trim();
+    !focus && pending() === 0 && query.total() === 0 && kind() === "all" && !search().trim();
   const toolbar = () => (
-    <View
-      ref={(node) => {
-        top = node;
-      }}
-      style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
-    >
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
       <IconAction
-        icon="filter"
-        label="记录筛选"
+        icon="search"
+        label="搜索与筛选"
         id="toggle-filters"
         run={() => {
           toolsOpen.set(false);
@@ -166,7 +229,11 @@ function Timeline(props: {
         run={() => {
           const day = to();
           if (day) {
-            utility({ type: "choose-day", day, filter: kind() });
+            utility({
+              type: focus || anchorError() ? "choose-day" : "choose-timeline-day",
+              day,
+              filter: kind(),
+            });
           }
         }}
       />
@@ -174,8 +241,14 @@ function Timeline(props: {
   );
   const body = () => (
     <>
+      <View
+        ref={(node) => {
+          top = node;
+        }}
+      />
       {props.error && <Note error>{props.error}</Note>}
       {clockError() && <Note error>{clockError()}</Note>}
+      {anchorError() && <Note error>暂时无法在时间线内定位日期，可以打开单日记录。</Note>}
       {toolsOpen() && (
         <View testID="extension-record-tools-panel">
           <Surface padding={10} gap={2} radius={18}>
@@ -276,8 +349,34 @@ function Timeline(props: {
           )}
         </Row>
       )}
+      {activeFilters().length > 0 && (
+        <Row>
+          <View style={{ flex: 1 }}>
+            <DesignText variant="caption" tone="accent">
+              {activeFilters().join(" · ")}
+            </DesignText>
+          </View>
+          <Action label="清除筛选" id="clear-record-filters" size="compact" run={resetFilters} />
+        </Row>
+      )}
       {filterOpen() && (
-        <Section title="记录筛选">
+        <Section title="搜索与筛选">
+          <Input
+            accessibilityLabel="搜索记录"
+            placeholder="搜索记录"
+            value={searchInput()}
+            maxLength={120}
+            onChange={(event) => changeSearch(event.value)}
+            style={{
+              minHeight: p().touch,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 0.5,
+              borderColor: p().line,
+              color: p().ink,
+            }}
+          />
           {!focus && (
             <>
               <Note>
@@ -299,27 +398,11 @@ function Timeline(props: {
               <Action label="回到今天" id="range-today" size="compact" run={returnToday} />
             </>
           )}
-          <Input
-            accessibilityLabel="搜索记录"
-            placeholder="搜索记录"
-            value={searchInput()}
-            maxLength={120}
-            onChange={(event) => changeSearch(event.value)}
-            style={{
-              minHeight: p().touch,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              borderRadius: 12,
-              borderWidth: 0.5,
-              borderColor: p().line,
-              color: p().ink,
-            }}
-          />
         </Section>
       )}
       {!focus && <Drafts resource={drafts} run={props.run} />}
       {query.total() === 0 &&
-        (focus || drafts.total() === 0 || kind() !== "all" || !!search().trim()) && (
+        (focus || pending() === 0 || kind() !== "all" || !!search().trim()) && (
           <Surface padding={16} gap={12} radius={18}>
             <DesignText variant="title">还没有记录</DesignText>
             <Note>{focus ? "此日期没有符合筛选的记录。" : "所选区间与筛选条件下没有记录。"}</Note>
@@ -340,7 +423,7 @@ function Timeline(props: {
             )}
           </Surface>
         )}
-      {query.total() !== undefined && (query.total() !== 0 || (!focus && drafts.total() === 0)) && (
+      {query.total() !== undefined && (query.total() !== 0 || (!focus && pending() === 0)) && (
         <Note>共 {query.total()} 条记录</Note>
       )}
       <View testID="extension-records-timeline" style={{ marginHorizontal: -p().gutter }}>

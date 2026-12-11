@@ -17,6 +17,10 @@ pub struct TodaySummary {
     pub pending_names: Vec<String>,
     #[serde(default)]
     pub receipt_count: u32,
+    #[serde(default)]
+    pub statement_pending: bool,
+    #[serde(default)]
+    pub has_favorites: bool,
     pub review_ready: bool,
     pub account_ready: bool,
     pub ledger_present: bool,
@@ -75,6 +79,7 @@ pub enum TodayAction {
     CalorieGoal,
     Body,
     LogWeight,
+    FavoriteMeals,
     Review,
     Settings,
 }

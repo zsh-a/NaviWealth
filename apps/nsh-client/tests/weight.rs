@@ -304,9 +304,9 @@ fn longest_weight_never_squeezes_health_summary_at_narrow_width_or_large_text() 
     for scale in [1.0, 1.3, 1.8] {
         app.set_viewport(Size::new(Points(320.0), Points(1000.0)))?;
         app.set_environment("font scale", |e| e.font_scale = scale)?;
-        app.wait_for("text:400.0 kg")?;
+        app.wait_for("id:extension-action-body >> text:400.0 kg")?;
         for selector in [
-            "text:400.0 kg",
+            "id:extension-action-body >> text:400.0 kg",
             "text:7时32分",
             "text:2,314 kcal",
             "id:extension-action-log-weight",

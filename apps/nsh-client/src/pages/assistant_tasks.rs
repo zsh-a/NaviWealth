@@ -190,99 +190,98 @@ fn list(selected: Signal<Option<TaskSummary>>, error: Signal<Option<String>>) ->
                         .text_color(color::muted())
                 },
             ))
-            .child(each(
-                move || rows.get(),
-                |task| task.id.clone(),
-                move |task, index| {
-                    view()
-                        .child(when(move || index.get() > 0, || hairline(0.0)))
-                        .child(
-                            row_button(move || selected.set(Some(task.get_untracked())))
-                                .test_id(&format!("assistant-task-{}", index.get_untracked()))
-                                .px_0()
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .gap_1()
-                                        .child(
-                                            text(move || task.get().title)
-                                                .typo(Type::Body)
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(color::ink())
-                                                .number_of_lines(2),
-                                        )
-                                        .child(
-                                            text(move || {
-                                                let task = task.get();
-                                                let name = threads
-                                                    .with(|rows| {
-                                                        rows.iter()
-                                                            .find(|t| t.id == task.thread_id)
-                                                            .map(|t| {
-                                                                if t.main {
-                                                                    title().into()
-                                                                } else {
-                                                                    t.title.clone()
-                                                                }
-                                                            })
-                                                    })
-                                                    .unwrap_or_else(|| title().into());
-                                                format!(
-                                                    "{name} · {}",
-                                                    s().short_date(clock::day_of(
-                                                        task.updated_at_ms
-                                                    ))
-                                                )
-                                            })
-                                            .typo(Type::Caption)
-                                            .text_color(color::muted()),
-                                        )
-                                        .child(when(
-                                            move || task.with(|t| t.pending_count > 0),
-                                            move || {
+            .child(
+                super::thread_view::continuous_rows(
+                    move || rows.get(),
+                    |task| task.id.clone(),
+                    move |task, index| {
+                        view()
+                            .child(when(move || index.get() > 0, || hairline(0.0)))
+                            .child(
+                                row_button(move || selected.set(Some(task.get_untracked())))
+                                    .test_id(&format!("assistant-task-{}", index.get_untracked()))
+                                    .px_0()
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .gap_1()
+                                            .child(
+                                                text(move || task.get().title)
+                                                    .typo(Type::Body)
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(color::ink())
+                                                    .number_of_lines(2),
+                                            )
+                                            .child(
                                                 text(move || {
-                                                    let count = task.get().pending_count;
-                                                    if crate::i18n::s().lang
-                                                        == crate::domain::recognition::Lang::Zh
-                                                    {
-                                                        format!("{count} 条待处理")
-                                                    } else {
-                                                        format!("{count} pending")
-                                                    }
+                                                    let task = task.get();
+                                                    let name = threads
+                                                        .with(|rows| {
+                                                            rows.iter()
+                                                                .find(|t| t.id == task.thread_id)
+                                                                .map(|t| {
+                                                                    if t.main {
+                                                                        title().into()
+                                                                    } else {
+                                                                        t.title.clone()
+                                                                    }
+                                                                })
+                                                        })
+                                                        .unwrap_or_else(|| title().into());
+                                                    format!(
+                                                        "{name} · {}",
+                                                        s().short_date(clock::day_of(
+                                                            task.updated_at_ms
+                                                        ))
+                                                    )
                                                 })
                                                 .typo(Type::Caption)
-                                                .text_color(color::caution())
-                                            },
-                                        )),
-                                )
-                                .child(
-                                    view().items_end().gap_1().child(
-                                        text(move || task.with(|t| task_status(&t.status).0))
-                                            .typo(Type::Caption)
-                                            .text_color(move || {
-                                                task.with(|t| task_status(&t.status).1)
-                                            }),
-                                    ),
-                                )
-                                .child(icon(Icon::ChevronRight, 16.0, color::muted())),
-                        )
-                },
-            ))
+                                                .text_color(color::muted()),
+                                            )
+                                            .child(when(
+                                                move || task.with(|t| t.pending_count > 0),
+                                                move || {
+                                                    text(move || {
+                                                        let count = task.get().pending_count;
+                                                        if crate::i18n::s().lang
+                                                            == crate::domain::recognition::Lang::Zh
+                                                        {
+                                                            format!("{count} 条待处理")
+                                                        } else {
+                                                            format!("{count} pending")
+                                                        }
+                                                    })
+                                                    .typo(Type::Caption)
+                                                    .text_color(color::caution())
+                                                },
+                                            )),
+                                    )
+                                    .child(
+                                        view().items_end().gap_1().child(
+                                            text(move || task.with(|t| task_status(&t.status).0))
+                                                .typo(Type::Caption)
+                                                .text_color(move || {
+                                                    task.with(|t| task_status(&t.status).1)
+                                                }),
+                                        ),
+                                    )
+                                    .child(icon(Icon::ChevronRight, 16.0, color::muted())),
+                            )
+                    },
+                )
+                .on_load_more(move || {
+                    if !failed.get_untracked() {
+                        load();
+                    }
+                }),
+            )
             .child(when(move || loading.get(), loading_row))
             .child(when(
                 move || !loading.get() && failed.get(),
                 move || {
                     Btn::ghost()
                         .label(|| copy("Retry", "重试").into())
-                        .on_press(load)
-                },
-            ))
-            .child(when(
-                move || !loading.get() && !failed.get() && more.get(),
-                move || {
-                    Btn::ghost()
-                        .label(|| copy("Show more tasks", "显示更多任务").into())
                         .on_press(load)
                 },
             )),
@@ -298,7 +297,6 @@ fn detail(
     let artifacts = signal(Vec::<TaskArtifact>::new());
     let loading = signal(true);
     let loaded = signal(false);
-    let shown = signal(40usize);
     let retry = signal(0u64);
     let task_id = task.id.clone();
     effect(move || {
@@ -424,79 +422,81 @@ fn detail(
             .child(when(
                 move || !artifacts.with(Vec::is_empty),
                 move || {
-                    card().overflow_hidden().child(each(
-                        move || {
-                            artifacts.with(|rows| {
-                                rows.iter().take(shown.get()).cloned().collect::<Vec<_>>()
-                            })
-                        },
-                        |artifact| artifact.id.clone(),
-                        move |artifact, index| {
-                            view()
-                                .child(when(
-                                    move || index.get() > 0,
-                                    || inset_hairline(46.0, space::CARD),
-                                ))
-                                .child(
-                                    row_button(move || {
-                                        thread_directory::open(
-                                            assistant::open_task_artifact(
-                                                &artifact.get_untracked(),
-                                            ),
-                                            panel,
-                                            error,
-                                            thread,
-                                        )
-                                    })
-                                    .test_id(&artifact.with_untracked(|a| {
-                                        format!(
-                                            "assistant-task-artifact-{:?}-{}",
-                                            a.kind, a.source_id
-                                        )
-                                    }))
-                                    .disabled(move || {
-                                        assistant::busy()
-                                            || artifact
-                                                .with(|a| a.status == ArtifactStatus::Unavailable)
-                                    })
-                                    .child(dynamic(move || {
-                                        icon(
-                                            artifact_glyph(&artifact.get().kind),
-                                            18.0,
-                                            color::muted(),
-                                        )
-                                        .into_element()
-                                    }))
-                                    .child(
-                                        view()
-                                            .flex_1()
-                                            .min_w(px(0.0))
-                                            .gap_1()
-                                            .child(
-                                                text(move || artifact.get().label)
-                                                    .typo(Type::Body)
-                                                    .text_color(color::ink()),
-                                            )
-                                            .child(
-                                                text(move || {
-                                                    artifact.with(|a| artifact_status(&a.status).0)
-                                                })
-                                                .typo(Type::Caption)
-                                                .text_color(move || {
-                                                    artifact.with(|a| artifact_status(&a.status).1)
-                                                }),
-                                            ),
-                                    )
+                    card()
+                        .overflow_hidden()
+                        .child(super::thread_view::continuous_rows(
+                            move || artifacts.get(),
+                            |artifact| artifact.id.clone(),
+                            move |artifact, index| {
+                                view()
                                     .child(when(
-                                        move || {
-                                            artifact
-                                                .with(|a| a.status != ArtifactStatus::Unavailable)
-                                        },
-                                        || icon(Icon::ChevronRight, 16.0, color::muted()),
-                                    )),
-                                )
-                        },
-                    ))
+                                        move || index.get() > 0,
+                                        || inset_hairline(46.0, space::CARD),
+                                    ))
+                                    .child(
+                                        row_button(move || {
+                                            thread_directory::open(
+                                                assistant::open_task_artifact(
+                                                    &artifact.get_untracked(),
+                                                ),
+                                                panel,
+                                                error,
+                                                thread,
+                                            )
+                                        })
+                                        .test_id(&artifact.with_untracked(|a| {
+                                            format!(
+                                                "assistant-task-artifact-{:?}-{}",
+                                                a.kind, a.source_id
+                                            )
+                                        }))
+                                        .disabled(move || {
+                                            assistant::busy()
+                                                || artifact.with(|a| {
+                                                    a.status == ArtifactStatus::Unavailable
+                                                })
+                                        })
+                                        .child(dynamic(move || {
+                                            icon(
+                                                artifact_glyph(&artifact.get().kind),
+                                                18.0,
+                                                color::muted(),
+                                            )
+                                            .into_element()
+                                        }))
+                                        .child(
+                                            view()
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .gap_1()
+                                                .child(
+                                                    text(move || artifact.get().label)
+                                                        .typo(Type::Body)
+                                                        .text_color(color::ink()),
+                                                )
+                                                .child(
+                                                    text(move || {
+                                                        artifact
+                                                            .with(|a| artifact_status(&a.status).0)
+                                                    })
+                                                    .typo(Type::Caption)
+                                                    .text_color(move || {
+                                                        artifact
+                                                            .with(|a| artifact_status(&a.status).1)
+                                                    }),
+                                                ),
+                                        )
+                                        .child(when(
+                                            move || {
+                                                artifact.with(|a| {
+                                                    a.status != ArtifactStatus::Unavailable
+                                                })
+                                            },
+                                            || icon(Icon::ChevronRight, 16.0, color::muted()),
+                                        )),
+                                    )
+                            },
+                        ))
                 },
             ))
             .child(when(move || loading.get(), loading_row))
@@ -506,14 +506,6 @@ fn detail(
                     Btn::ghost()
                         .label(|| copy("Retry", "重试").into())
                         .on_press(move || retry.update(|n| *n += 1))
-                },
-            ))
-            .child(when(
-                move || artifacts.with(Vec::len) > shown.get(),
-                move || {
-                    Btn::ghost()
-                        .label(|| copy("Show more results", "显示更多结果").into())
-                        .on_press(move || shown.update(|n| *n += 40))
                 },
             )),
     )

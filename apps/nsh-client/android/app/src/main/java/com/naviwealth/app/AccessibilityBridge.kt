@@ -2,6 +2,7 @@ package com.naviwealth.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -54,6 +55,13 @@ internal class AccessibilityBridge(private val activity: Activity, private val n
         nsh.handle("accessibility.drain") { _, reply ->
             val count = drainPending()
             reply.resolve(mapOf("count" to count))
+        }
+        nsh.handle("accessibility.clearReminder") { _, reply ->
+            if (spool.pendingFiles().isEmpty()) {
+                activity.getSystemService(NotificationManager::class.java)
+                    ?.cancel(PaymentAccessibilityService.RECEIPT_NOTIFICATION_ID)
+            }
+            reply.resolve(true)
         }
         PaymentAccessibilityService.onReceiptSpooled = {
             if (!destroyed) {
