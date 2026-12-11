@@ -234,7 +234,12 @@ mod tests {
         let old = registry_snapshot::previous_review_fixture();
         let next = Package::parse(examples::REVIEW_OVERVIEW).unwrap();
         assert_eq!(old.manifest.version, "2.1.19");
-        assert_eq!(next.manifest.version, "2.1.22");
+        assert!(registry_snapshot::retired_review(&old));
+        assert!(!registry_snapshot::retired_review(&next));
+        assert!(
+            semver::Version::parse(&next.manifest.version).unwrap()
+                >= semver::Version::new(2, 1, 21)
+        );
         let body = old.encode().unwrap();
         db.execute(
             "INSERT INTO ext_packages VALUES('review-overview',?1)",
