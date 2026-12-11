@@ -625,9 +625,9 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("task-sheet")?;
     app.wait_for("id:date-2026-12-01")?;
-    assert!(app.screen().matches("label:2026-12-01, Has records")?);
-    assert!(app.screen().matches("label:2026-12-02")?);
-    assert!(!app.screen().enabled("id:date-2026-12-06")?);
+    assert!(app.screen().matches("id:date-mark-2026-12-01")?);
+    assert!(!app.screen().matches("id:date-mark-2026-12-02")?);
+    assert!(!app.screen().enabled("label:2026-12-06")?);
     assert!(network.requests().is_empty(), "{:?}", network.requests());
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large calendar text", |e| e.font_scale = 1.3)?;

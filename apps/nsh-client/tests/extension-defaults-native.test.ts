@@ -73,7 +73,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       await app.press("label:Previous month");
     }
     await app.waitFor(`id:date-${yesterday}`);
-    expect(app.shows(`label:${yesterday}, Has records`)).toBe(true);
+    expect(app.shows(`id:date-mark-${yesterday}`)).toBe(true);
     expect(app.shows("task-actions >> text:/^Choose /")).toBe(false);
     await app.press(`id:date-${yesterday}`);
     await app.waitFor(`text:从 ${yesterday} 向前`);

@@ -369,7 +369,7 @@ architecture for ownership and recovery rules.
   weight-only saving. Saved body metrics show their own model; body-fat charts
   never join observations from different algorithms.
   Body profile asks for an actual birth date using the shared calendar with
-  year navigation or ISO date entry. The calendar confirms the chosen birth date
+  its year view or ISO date entry. The calendar confirms the chosen birth date
   before saving; cancel never changes the profile. Age is computed on the current local day; previous
   entered ages are labelled legacy and never converted to invented birthdays.
   The daily calorie goal and goal weight expand in place. Garmin shows its
@@ -751,11 +751,13 @@ share the quiet `SUNKEN`/`FAINT` disabled state of primary buttons. Account deta
 food portions and chart ranges use an accent fill on the current value. Portion
 shortcuts wrap in groups of three when space is tight. Pushed pages use
 tonal `ToolbarIcon` header controls and a leading title. Meal controls use glass over a photo. The shared date picker
-(`ui/date_picker.rs`) uses the local week-start preference, 44 pt day targets,
-accent today/selection, quiet record-day dots, date-naming confirmation, and
-caller-owned bounds. Review retains a separate calendar heat visualization
-(`pages/review_calendar.rs`) with direct links to recorded days. Both use the
-same calendar-month enumeration.
+(`ui/date_picker.rs`) is NSH's unstyled `nsh_base::calendar` drawn in the
+app's tokens: the calendar owns month/year views, keyboard navigation and each
+day's ISO screen-reader label; the app draws 44 pt day targets, accent
+today/selection and quiet record-day dots (computed across the whole allowed
+range, since the calendar turns months itself), maps caller-owned bounds to its
+disabled-day matcher and year range, and keeps date-naming confirmation. Review retains a separate calendar heat visualization
+(`pages/review_calendar.rs`) with direct links to recorded days.
 
 Button feedback is restrained: buttons and chips press to 98%, icon buttons
 to 96%. Primary buttons lose their sheen and settle to `shadow::CONTACT`

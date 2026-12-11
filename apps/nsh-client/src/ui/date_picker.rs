@@ -1,4 +1,7 @@
 //! One local-date chooser for draft edits, profile dates and record search.
+//! The month grid is NSH's own unstyled `Calendar` (keyboard navigation,
+//! month and year views, ISO-dated day labels for screen readers); this module
+//! draws its items in the app's tokens and owns limits, marks and confirmation.
 //! Browsing and pressing days only change the picker; confirmation is the
 //! single boundary at which its caller receives a date. A navigation-only
 //! chooser ([`Limits::immediate`]) writes nothing, so pressing an enabled day
@@ -6,27 +9,31 @@
 
 use std::{collections::BTreeSet, rc::Rc};
 
+use chrono::{Datelike, NaiveDate};
+use nsh_base::{CalendarEntry, CalendarItemKind, CalendarMonth, Date, Matcher, YearRange};
 use nsh_core::prelude::*;
 
 use crate::{
     data::clock,
     domain::{meal::Day, review::WeekStart},
     i18n::{catalog::copy, s},
-    ui::{Btn, Icon, IconBtn, Type, Typo, color, icon},
+    ui::{Btn, Icon, Type, Typo, color, icon},
 };
 
 const CELL: f32 = 44.0;
 
+/// The selected day, plus the month shown while nothing is selected. A
+/// selected value always turns the calendar to its own month.
 #[derive(Clone, Copy)]
 pub struct Picker {
-    pub month: Signal<Day>,
+    anchor: Signal<Day>,
     selected: Signal<Option<Day>>,
 }
 
 impl Picker {
     pub fn new(value: Option<Day>, anchor: Day) -> Self {
         Self {
-            month: signal(Day(value.unwrap_or(anchor).0.first_of_month())),
+            anchor: signal(value.unwrap_or(anchor)),
             selected: signal(value),
         }
     }
@@ -34,8 +41,7 @@ impl Picker {
     pub fn reset(self, value: Option<Day>, anchor: Day) {
         batch(|| {
             self.selected.set(value);
-            self.month
-                .set(Day(value.unwrap_or(anchor).0.first_of_month()));
+            self.anchor.set(value.unwrap_or(anchor));
         });
     }
 
@@ -76,38 +82,29 @@ impl Limits {
             && self.allowed.as_ref().is_none_or(|allowed| allowed(day))
     }
 
-    fn step(&self, month: Day, months: i32) -> Day {
-        let next = month
-            .0
-            .checked_add(jiff::Span::new().months(months))
-            .map(Day)
-            .unwrap_or(month);
-        let next = if let Some(min) = self.earliest {
-            next.max(Day(min.0.first_of_month()))
-        } else {
-            next
-        };
-        if let Some(max) = self.last() {
-            next.min(Day(max.0.first_of_month()))
-        } else {
-            next
-        }
+    /// The calendar's year view pages only through years with a choosable day.
+    fn years(&self) -> Option<YearRange> {
+        let first = self.earliest?.0.year();
+        let last = self.last()?.0.year();
+        Some(YearRange::new(i32::from(first), i32::from(last) + 1))
     }
 }
 
-/// Actual calendar month, including its future days. Nothing is inferred about
-/// whether a day has a record; the caller supplies marks from local evidence.
-pub fn month_days(anchor: Day) -> impl Iterator<Item = Day> {
-    let first = anchor.0.first_of_month();
-    (0..i32::from(first.last_of_month().day())).map(move |n| Day(first).plus_days(n))
+fn naive(day: Day) -> NaiveDate {
+    NaiveDate::from_ymd_opt(
+        i32::from(day.0.year()),
+        day.0.month() as u32,
+        day.0.day() as u32,
+    )
+    .expect("a civil date is a valid chrono date")
 }
 
-fn week_offset(day: Day, start: WeekStart) -> usize {
-    let monday = day.0.weekday().to_monday_zero_offset() as usize;
-    match start {
-        WeekStart::Monday => monday,
-        WeekStart::Sunday => (monday + 1) % 7,
-    }
+fn civil(date: NaiveDate) -> Day {
+    Day(jiff::civil::date(
+        date.year() as i16,
+        date.month() as i8,
+        date.day() as i8,
+    ))
 }
 
 fn confirm_label(day: Day, include_year: bool) -> String {
@@ -273,67 +270,7 @@ fn body(
                     .into_element()
             })
         }))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .child(
-                    limits
-                        .year_nav
-                        .then(|| step_button(state, limits.clone(), -12)),
-                )
-                .child(step_button(state, limits.clone(), -1))
-                .child(
-                    text(move || s().month_name(state.month.get()))
-                        .flex_1()
-                        .text_center()
-                        .typo(Type::Headline)
-                        .tabular_nums()
-                        .text_color(color::ink()),
-                )
-                .child(step_button(state, limits.clone(), 1))
-                .child(limits.year_nav.then(|| step_button(state, limits, 12))),
-        )
-        .child(dynamic(move || {
-            let month = state.month.get();
-            let start = s().week_start();
-            let first = week_offset(month, start);
-            let days: Vec<_> = month_days(month).collect();
-            let count = (first + days.len()).div_ceil(7) * 7;
-            let marked = marks.map(|m| m.get()).unwrap_or_default();
-            let today = clock::today();
-            view()
-                .gap_1()
-                .child(view().flex_row().children((0..7).map(|n| {
-                    let monday = Day(jiff::civil::date(2026, 11, 2));
-                    let day = monday.plus_days(n - if start == WeekStart::Sunday { 1 } else { 0 });
-                    text(s().weekday_short(day))
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .text_center()
-                        .number_of_lines(1)
-                        .typo(Type::Caption)
-                        .text_color(color::muted())
-                })))
-                .children((0..count / 7).map(|week| {
-                    view().flex_row().children((0..7).map(|column| {
-                        let index = week * 7 + column;
-                        let day = index.checked_sub(first).and_then(|i| days.get(i)).copied();
-                        match day {
-                            Some(day) => cell(
-                                day,
-                                today,
-                                state,
-                                grid_limits.accepts(day),
-                                marked.contains(&day),
-                                pick.clone(),
-                            ),
-                            None => view().flex_1().min_w(px(0.0)).h(px(CELL)).into_element(),
-                        }
-                    }))
-                }))
-                .into_element()
-        }))
+        .child(month_grid(state, grid_limits, marks, pick))
         .child(marks.map(|_| {
             view()
                 .flex_row()
@@ -380,131 +317,235 @@ fn actions(state: Picker, limits: Limits, confirm: impl Fn(Day) + 'static) -> im
     )
 }
 
-fn step_button(state: Picker, limits: Rc<Limits>, months: i32) -> AnyElement {
-    let previous = months < 0;
-    let year = months.abs() == 12;
-    let icon_kind = if previous {
-        Icon::ChevronLeft
-    } else {
-        Icon::ChevronRight
-    };
-    let disabled = limits.clone();
-    if year {
-        // The two chevrons are the same glyph used by month navigation.
-        nsh_base::button()
-            .accessibility_label(move || {
-                Some(
-                    if previous {
-                        copy("Previous year", "上一年")
-                    } else {
-                        copy("Next year", "下一年")
-                    }
-                    .into(),
-                )
-            })
-            .disabled(move || disabled.step(state.month.get(), months) == state.month.get())
-            .on_press(move || {
-                state
-                    .month
-                    .set(limits.step(state.month.get_untracked(), months))
-            })
-            .size(px(CELL))
-            .flex_row()
+/// NSH's `Calendar` with the app's tokens. The calendar owns month and year
+/// navigation, keyboard focus and each day's ISO label; this draws every
+/// item from what it is and the app's own selection, limits and marks.
+fn month_grid(
+    state: Picker,
+    limits: Rc<Limits>,
+    marks: Option<Memo<BTreeSet<Day>>>,
+    pick: Option<Rc<dyn Fn(Day)>>,
+) -> impl IntoElement {
+    let matcher_limits = limits.clone();
+    let change_limits = limits.clone();
+    let mut grid = nsh_base::calendar()
+        .first_day_of_week(match s().week_start() {
+            WeekStart::Monday => 1,
+            WeekStart::Sunday => 0,
+        })
+        .value(move || Date::Single(state.selected.get().map(naive)))
+        .default_month(CalendarMonth(naive(state.anchor.get_untracked())))
+        .disabled_matcher(Matcher::Custom(Rc::new(move |date: &NaiveDate| {
+            !matcher_limits.accepts(civil(*date))
+        })))
+        .previous_accessibility_label(s().previous_month)
+        .next_accessibility_label(s().next_month)
+        .header_class("flex-row items-center justify-between")
+        .item_class(
+            "items-center justify-center rounded-full disabled:opacity-35 focus-visible:outline-2",
+        )
+        .render_item(move |entry: &CalendarEntry| item(entry, state, marks))
+        .on_change(move |value: &Date| {
+            let Date::Single(Some(date)) = *value else {
+                return;
+            };
+            let day = civil(date);
+            if !change_limits.accepts(day) {
+                return;
+            }
+            state.select(day);
+            if let Some(pick) = &pick {
+                pick(day);
+            }
+        });
+    if let Some(years) = limits.years() {
+        grid = grid.year_range(years);
+    }
+    grid
+}
+
+fn item(entry: &CalendarEntry, state: Picker, marks: Option<Memo<BTreeSet<Day>>>) -> AnyElement {
+    let label = |value: String, role: Type| {
+        view()
+            .min_h(px(CELL))
+            .px_2()
             .items_center()
             .justify_center()
-            .rounded_full()
-            .active(|s| s.bg(color::sunken()))
-            .disabled_style(|s| s.opacity(0.35))
-            .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
-            .child(icon(icon_kind, 13.0, color::ink()))
-            .child(icon(icon_kind, 13.0, color::ink()))
+            .child(
+                text(value)
+                    .typo(role)
+                    .tabular_nums()
+                    .number_of_lines(1)
+                    .text_color(color::ink()),
+            )
             .into_element()
-    } else {
-        IconBtn::new(icon_kind, move || {
-            if previous {
-                s().previous_month
-            } else {
-                s().next_month
-            }
-            .into()
-        })
-        .disabled(move || disabled.step(state.month.get(), months) == state.month.get())
-        .on_press(move || {
-            state
-                .month
-                .set(limits.step(state.month.get_untracked(), months))
-        })
-        .into_element()
+    };
+    match entry.kind {
+        CalendarItemKind::Previous | CalendarItemKind::Next => view()
+            .size(px(CELL))
+            .items_center()
+            .justify_center()
+            .child(icon(
+                if entry.kind == CalendarItemKind::Previous {
+                    Icon::ChevronLeft
+                } else {
+                    Icon::ChevronRight
+                },
+                20.0,
+                color::ink(),
+            ))
+            .into_element(),
+        CalendarItemKind::MonthToggle => label(month_label(entry.value), Type::Headline),
+        CalendarItemKind::YearToggle => label(year_label(entry.value), Type::Headline),
+        // The month and year views mark the selected date's month and year
+        // (or the month the picker opened on), in the same accent as a day.
+        CalendarItemKind::Month => {
+            let (year, month) = (entry.year, entry.value);
+            choice(month_label(month), move || {
+                let day = state.selected.get().unwrap_or_else(|| state.anchor.get());
+                i32::from(day.0.year()) == year && i32::from(day.0.month()) == month
+            })
+        }
+        CalendarItemKind::Year => {
+            let year = entry.value;
+            choice(year.to_string(), move || {
+                let day = state.selected.get().unwrap_or_else(|| state.anchor.get());
+                i32::from(day.0.year()) == year
+            })
+        }
+        CalendarItemKind::Weekday => {
+            // `value` counts from Sunday; 2026-11-01 was a Sunday.
+            let day = Day(jiff::civil::date(2026, 11, 1)).plus_days(entry.value);
+            text(s().weekday_short(day))
+                .min_h(px(24.0))
+                .text_center()
+                .number_of_lines(1)
+                .typo(Type::Caption)
+                .text_color(color::muted())
+                .into_element()
+        }
+        CalendarItemKind::Day => {
+            let Some(day) = entry
+                .date
+                .as_deref()
+                .and_then(|iso| iso.parse::<Day>().ok())
+            else {
+                return view().into_element();
+            };
+            day_item(day, entry.today, entry.outside, state, marks)
+        }
     }
 }
 
-fn cell(
+fn choice(value: String, current: impl Fn() -> bool + Copy + 'static) -> AnyElement {
+    view()
+        .min_h(px(CELL))
+        .px_3()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(move || {
+            if current() {
+                color::action()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
+        .child(
+            text(value)
+                .typo(Type::Body)
+                .tabular_nums()
+                .number_of_lines(1)
+                .style_when(current, |s| s.font_weight(FontWeight::SEMIBOLD))
+                .text_color(move || {
+                    if current() {
+                        color::on_action()
+                    } else {
+                        color::ink()
+                    }
+                }),
+        )
+        .into_element()
+}
+
+fn month_label(month: i32) -> String {
+    let date = jiff::civil::date(2026, month.clamp(1, 12) as i8, 1);
+    if s().lang == crate::domain::recognition::Lang::Zh {
+        format!("{month}月")
+    } else {
+        date.strftime("%B").to_string()
+    }
+}
+
+fn year_label(year: i32) -> String {
+    if s().lang == crate::domain::recognition::Lang::Zh {
+        format!("{year}年")
+    } else {
+        year.to_string()
+    }
+}
+
+fn day_item(
     day: Day,
-    today: Day,
+    today: bool,
+    outside: bool,
     state: Picker,
-    enabled: bool,
-    marked: bool,
-    pick: Option<Rc<dyn Fn(Day)>>,
+    marks: Option<Memo<BTreeSet<Day>>>,
 ) -> AnyElement {
     let selected = move || state.selected.get() == Some(day);
+    let marked = move || marks.is_some_and(|marks| marks.with(|set| set.contains(&day)));
     let ink = move || {
-        if !enabled {
-            color::faint()
-        } else if selected() {
+        if selected() {
             color::on_action()
-        } else if day == today {
+        } else if outside {
+            color::faint()
+        } else if today {
             color::accent_ink()
         } else {
             color::ink()
         }
     };
-    nsh_base::toggle()
-        .pressed(selected)
-        .disabled(!enabled)
-        .accessibility_label(move || {
-            Some(
-                if marked {
-                    format!("{day}, {}", copy("Has records", "有记录"))
-                } else {
-                    day.to_string()
-                }
-                .into(),
-            )
-        })
+    view()
         .test_id(&format!("date-{day}"))
-        .on_change(move |_: &bool| {
-            state.select(day);
-            if let Some(pick) = &pick {
-                pick(day);
-            }
-        })
-        .flex_1()
-        .min_w(px(0.0))
+        .w(px(CELL))
         .h(px(CELL))
         .items_center()
         .justify_center()
         .rounded_full()
-        .pressed_style(|s| s.bg(color::action()))
-        .active(|s| s.opacity(0.72))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+        .bg(move || {
+            if selected() {
+                color::action()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            }
+        })
         .child(
             text(day.0.day().to_string())
                 .typo(Type::Body)
                 .tabular_nums()
                 .style_when(
-                    move || selected() || day == today,
+                    move || selected() || today,
                     |s| s.font_weight(FontWeight::SEMIBOLD),
                 )
                 .text_color(ink),
         )
-        .child(view().size(px(4.0)).rounded_full().bg(move || {
-            if !marked {
-                AdaptiveColor::TRANSPARENT
-            } else if selected() {
-                color::on_action()
+        // Screen readers hear the calendar's ISO day label; the record mark
+        // is visual, and its own test id exists only while it is shown.
+        .child(dynamic(move || {
+            let dot = view().size(px(4.0)).rounded_full();
+            Some(if marked() && !outside {
+                dot.test_id(&format!("date-mark-{day}"))
+                    .bg(move || {
+                        if selected() {
+                            color::on_action()
+                        } else {
+                            color::muted()
+                        }
+                    })
+                    .into_element()
             } else {
-                color::muted()
-            }
+                dot.into_element()
+            })
         }))
         .into_element()
 }
@@ -586,18 +627,17 @@ mod tests {
     }
 
     #[test]
-    fn month_math_respects_locale_and_leap_years() {
-        assert_eq!(month_days(day("2020-02-10")).count(), 29);
-        assert_eq!(month_days(day("2021-02-10")).count(), 28);
-        assert_eq!(week_offset(day("2020-11-01"), WeekStart::Monday), 6);
-        assert_eq!(week_offset(day("2020-11-01"), WeekStart::Sunday), 0);
+    fn calendar_dates_convert_exactly_and_years_follow_limits() {
+        for value in ["2020-02-29", "2019-01-01", "2026-12-31"] {
+            assert_eq!(civil(naive(day(value))), day(value));
+        }
         let limits = Limits {
             earliest: Some(day("2019-01-01")),
             latest: Some(day("2020-11-04")),
             ..Default::default()
         };
-        assert_eq!(limits.step(day("2020-11-01"), 1), day("2020-11-01"));
-        assert_eq!(limits.step(day("2019-05-01"), -12), day("2019-01-01"));
+        assert_eq!(limits.years(), Some(YearRange::new(2019, 2021)));
+        assert_eq!(Limits::default().years(), None);
     }
 
     #[test]
@@ -606,15 +646,22 @@ mod tests {
         use nsh_testing::Headless;
         let mut app = Headless::start(EngineConfig::new(Root::of::<Fixture>())).unwrap();
         app.wait_for("id:date-2020-11-02")?;
-        assert!(app.screen().enabled("id:date-2020-11-02")?);
-        assert!(!app.screen().enabled("id:date-2020-11-05")?);
+        // The calendar's day items carry ISO labels and their disabled state.
+        assert!(app.screen().enabled("label:2020-11-02")?);
+        assert!(!app.screen().enabled("label:2020-11-05")?);
+        assert!(app.screen().matches("id:date-mark-2020-11-02")?);
+        assert!(!app.screen().matches("id:date-mark-2020-11-03")?);
         let bounds = app.screen().layout("id:date-2020-11-02")?.unwrap().bounds;
         assert!(bounds.size.height.0 >= 44.0 && bounds.size.width.0 >= 44.0);
         app.press("id:date-2020-11-02")?;
         app.wait_for("text:Choose Nov 2, 2020")?;
         assert!(app.screen().matches("text:Accepted None")?);
-        app.press("label:Previous year")?;
-        app.wait_for("text:November 2019")?;
+        // The year view pages only through the limited years.
+        app.press("text:2020")?;
+        app.wait_for("text:2019")?;
+        assert!(!app.screen().matches("text:2021")?);
+        app.press("text:2019")?;
+        app.wait_for("id:date-2019-11-01")?;
         app.press("id:date-2019-11-01")?;
         app.press("text:Choose Nov 1, 2019")?;
         app.wait_for("text:Accepted Some(\"2019-11-01\")")?;

@@ -154,10 +154,9 @@ pub(crate) fn host() -> impl IntoElement {
             let kinds = request.filter.kinds();
             let earliest = request.earliest;
             let latest = request.latest;
+            // The calendar turns months on its own, so mark every choosable day.
             let marks = computed(move || {
-                let month = state.month.get();
-                let last = Day(month.0.last_of_month()).min(latest);
-                let first = month.max(earliest);
+                let (first, last) = (earliest, latest);
                 let mut marked = BTreeSet::new();
                 if kinds.contains(&RecordType::Transaction) {
                     marked.extend(

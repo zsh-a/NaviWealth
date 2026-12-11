@@ -55,30 +55,6 @@ impl Strings {
         }
     }
 
-    /// A month's name (`November 2026`, `2026年11月`).
-    pub fn month_name(&self, day: Day) -> String {
-        const MONTHS: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-        let date = day.0;
-        if self.zh() {
-            format!("{}年{}月", date.year(), date.month())
-        } else {
-            format!("{} {}", MONTHS[date.month() as usize - 1], date.year())
-        }
-    }
-
     /// After a favorite is logged.
     pub fn logged(&self, name: &str) -> String {
         if self.zh() {

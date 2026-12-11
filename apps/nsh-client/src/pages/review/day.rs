@@ -47,7 +47,7 @@ pub fn day_chip(draft: Draft) -> impl IntoElement {
 
 /// A date choice stays local until confirmed; saving the meal is separate.
 pub fn day_sheet(draft: Draft) -> impl IntoElement {
-    use crate::ui::date_picker::{Limits, Picker, month_days, sheet};
+    use crate::ui::date_picker::{Limits, Picker, sheet};
     // This content can outlive a closed sheet, so start from the draft on open.
     let today = clock::today();
     let state = Picker::new(Some(draft.day.get_untracked()), today);
@@ -56,10 +56,14 @@ pub fn day_sheet(draft: Draft) -> impl IntoElement {
             state.reset(Some(draft.day.get_untracked()), clock::today());
         }
     });
+    // The calendar turns months on its own, so mark every logged day so far.
     let marks = computed(move || {
-        month_days(state.month.get())
-            .filter(|&day| day <= clock::today() && crate::data::meals::summary(day).meals > 0)
-            .collect::<std::collections::BTreeSet<_>>()
+        let today = clock::today();
+        crate::data::meals::record_days(
+            crate::domain::meal::Day(jiff::civil::date(1970, 1, 1)),
+            today,
+        )
+        .collect::<std::collections::BTreeSet<_>>()
     });
     sheet(
         draft.choosing_day,

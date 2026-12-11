@@ -34,11 +34,15 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     await app.press("label:设置");
     await app.press("label:/^身体资料与健康目标/");
     await app.press("label:选择出生日期");
-    await app.waitFor("label:上一年");
-    await app.press("label:上一年");
-    const month = app.texts().find(t => /^\d{4}年\d+月$/.test(t));
-    if (!month) throw new Error("Birth month was not shown");
-    const [, year, number] = month.match(/^(\d{4})年(\d+)月$/)!;
+    // The calendar's year toggle opens its year view; pick the year before.
+    await app.waitFor("text:/^\\d{4}年$/");
+    const shownYear = app.texts().find(t => /^\d{4}年$/.test(t));
+    const shownMonth = app.texts().find(t => /^\d+月$/.test(t));
+    if (!shownYear || !shownMonth) throw new Error("Birth month was not shown");
+    const year = String(Number(shownYear.slice(0, 4)) - 1);
+    const number = shownMonth.slice(0, -1);
+    await app.press(`text:${shownYear}`);
+    await app.press(`text:${year}`);
     const chosen = `${year}-${number.padStart(2, "0")}-01`;
     await app.press(`id:date-${chosen}`);
     const confirm = `task-actions >> text:选择 ${year}年${number}月1日`;

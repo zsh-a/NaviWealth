@@ -133,8 +133,8 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     assert_eq!(app.screen().input_text("label:Exchange rate")?, Some(""));
     app.press_ready("text:Sunday, November 29")?;
     app.wait_for("id:date-2026-11-28")?;
-    assert!(!app.screen().enabled("id:date-2026-11-28")?);
-    assert!(app.screen().enabled("id:date-2026-11-29")?);
+    assert!(!app.screen().enabled("label:2026-11-28")?);
+    assert!(app.screen().enabled("label:2026-11-29")?);
     app.press_ready("task-header >> label:Back")?;
     app.wait_for("label:Exchange rate")?;
     app.press_ready("task-header >> label:Cancel")?;
