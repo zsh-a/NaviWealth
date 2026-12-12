@@ -546,7 +546,8 @@ fn source_message(
         connection
             .query_row(
                 "SELECT json_extract(body,'$.id') FROM assistant_messages WHERE session_id=?1
-          AND json_extract(body,'$.id')=?2 AND json_extract(body,'$.role')='assistant'
+          AND json_extract(body,'$.id')=?2 AND (json_extract(body,'$.role')='assistant'
+                 OR json_type(body,'$.exhibit')='object')
           AND (trim(json_extract(body,'$.text'))<>'' OR json_array_length(body,'$.images')>0)",
                 params![segment, source],
                 |r| r.get(0),
@@ -733,6 +734,20 @@ fn artifact_status(
     source: &str,
     resolved: Option<&str>,
 ) -> Result<ArtifactStatus, String> {
+    if kind == ArtifactKind::Response {
+        let state:Option<i64>=connection.query_row(
+            "SELECT CASE WHEN json_type(body,'$.exhibit.Edit.committed') = 'null' THEN -1
+                    ELSE json_array_length(body,'$.exhibit.Edit.committed') END FROM assistant_messages
+            WHERE session_id=?1 AND json_extract(body,'$.id')=?2 AND json_type(body,'$.exhibit.Edit')='object'",
+            params![segment,source],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+        if let Some(value) = state {
+            return Ok(match value {
+                -1 => ArtifactStatus::Pending,
+                0 => ArtifactStatus::Dismissed,
+                _ => ArtifactStatus::Completed,
+            });
+        }
+    }
     if kind == ArtifactKind::Capture {
         let draft: bool = connection
             .query_row(
@@ -877,6 +892,9 @@ pub fn list_tasks_page(
         SELECT a.task_id,COUNT(*) AS count,MAX(a.kind='question') AS question
         FROM assistant_artifacts a JOIN selected t ON t.id=a.task_id
         WHERE (a.kind='capture' AND EXISTS(SELECT 1 FROM capture_drafts d WHERE d.id=a.source_id))
+          OR (a.kind='response' AND EXISTS(SELECT 1 FROM assistant_messages m
+              WHERE m.session_id=a.segment_id AND json_extract(m.body,'$.id')=a.source_id
+              AND json_type(m.body,'$.exhibit.Edit.committed')='null'))
           OR (a.kind IN ('question','memory_proposal','record_proposal','extension_proposal')
               AND EXISTS(SELECT 1 FROM assistant_proposals p WHERE p.session_id=a.segment_id
               AND json_extract(p.body,'$.id')=a.source_id

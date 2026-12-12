@@ -495,6 +495,11 @@ async fn execute_query(
     } else {
         Priority::Interactive
     };
+    let lens = if matches!(scope, Scope::Tab { .. }) && !force {
+        crate::data::assistant::studio::Lens::from_query(id, &query)
+    } else {
+        None
+    };
     let result = execute_query_for(
         extension.clone(),
         scope.clone(),
@@ -506,6 +511,9 @@ async fn execute_query(
     .await?;
     if visual_extension(id, &scope).as_ref() != Ok(&extension) {
         return Err("extension page changed while the query was running".into());
+    }
+    if let Some(lens) = lens {
+        lens.remember();
     }
     Ok(result)
 }

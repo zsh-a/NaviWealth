@@ -726,6 +726,21 @@ fn replace_purpose(
     }
 }
 
+/// A committed category edit never changes dates, own accounts or balances.
+pub(super) fn publish_categories(updates: Vec<Transaction>) {
+    update(|ledger| {
+        for entry in Arc::make_mut(&mut ledger.transactions) {
+            if let Some(next) = updates.iter().find(|next| next.id == entry.id) {
+                entry.clone_from(next);
+            }
+        }
+    });
+    super::extensions::emissions::record(
+        navi_extensions::ConfirmedRecordKind::Transaction,
+        move || updates.iter().all(|t| transactions_snapshot().contains(t)),
+    );
+}
+
 pub fn save(entry: Transaction) -> Result<(), String> {
     let started = Instant::now();
     db::with(|c| repository::save(c, &entry))

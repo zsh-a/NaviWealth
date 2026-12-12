@@ -257,7 +257,13 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
         .expect("memory tool result");
     let content: Value = serde_json::from_str(tool_result["content"].as_str().unwrap()).unwrap();
     assert_eq!(content["memories"][0]["text"], "Prefer vegetarian lunches.");
-    assert_eq!(records(dir.path(), "assistant_sessions").len(), 2);
+    let sessions = records(dir.path(), "assistant_sessions");
+    assert_eq!(sessions.len(), 2);
+    assert!(
+        sessions
+            .iter()
+            .any(|s| s["messages"][0]["recalled"] == json!([memories[0]["id"]]))
+    );
     Ok(())
 }
 
@@ -1095,5 +1101,146 @@ fn records_discard_is_confirmed_for_exact_conversation_draft_and_can_be_undone()
     assert_eq!(provider.requests().len(), 1);
     app.press_ready("id:extension-action-record-review-0")?;
     app.wait_for("Confirm and save")?;
+    Ok(())
+}
+
+#[test]
+fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    for (id, amount) in [("coffee-1", 2500), ("coffee-2", 1300)] {
+        let entry = Entry {
+            id: id.into(),
+            at: today().0.at(11, 10, 0, 0),
+            payee: "Coffee".into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(entry, &cash, &defaults::expense("餐饮"), amount).unwrap(),
+        )
+        .unwrap();
+    }
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "group",
+            "analyze_records",
+            json!({"group":"merchant","period":"month","currency":"CNY"}),
+        ),
+        Reply::Text("Coffee was the top merchant.\nWrong amount 1234."),
+        Reply::Tool(
+            "categorize",
+            "propose_reclassification",
+            json!({"ids":["coffee-1","coffee-2"],"category":defaults::expense("购物").as_str()}),
+        ),
+        Reply::Text("Check the proposed changes."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Show spending by merchant.")?;
+    app.wait_for("id:assistant-report")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(!app.shows("text:/Wrong amount/"));
+    let chat = &records(dir.path(), "assistant_sessions")[0];
+    assert_eq!(chat["messages"][0]["lens"]["source"], "today");
+    let report = chat["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| m["exhibit"].get("Report"))
+        .unwrap();
+    assert_eq!(report["now"]["value"], 3800);
+    assert_eq!(report["groups"][0]["now"]["count"], 2);
+    send(&mut app, "Categorize both as shopping.")?;
+    app.wait_for("text:Confirm changes (2)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let totals = || {
+        repository::transactions(&db)
+            .unwrap()
+            .iter()
+            .map(|t| t.amount_in(&defaults::expense("购物")))
+            .sum::<i64>()
+    };
+    assert_eq!(totals(), 0);
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Categories updated")?;
+    assert_eq!(totals(), 3800);
+    assert_eq!(provider.requests().len(), 4);
+    Ok(())
+}
+
+#[test]
+fn review_steps_only_advance_on_request_across_restart() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "review",
+            "propose_review_plan",
+            json!({"title":"Coffee review","steps":["merchant","day"],"period":"week","currency":"CNY","exclude":""}),
+        ),
+        Reply::Text("The plan is ready."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Plan a two-step spending review.")?;
+    app.wait_for("text:The plan is ready.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let progress = || -> (i64, i64) {
+        db.query_row("SELECT json_extract(body,'$.workspace.plan.done'),
+           (SELECT count(*) FROM assistant_messages WHERE json_type(body,'$.exhibit.Report')='object')
+           FROM assistant_composers WHERE json_type(body,'$.workspace.plan')='object'",
+           [], |row|Ok((row.get(0)?,row.get(1)?))).unwrap()
+    };
+    assert_eq!(progress(), (0, 0));
+    app.press_ready("id:assistant-scope")?;
+    app.press_ready("id:advance-review")?;
+    app.wait_for("id:assistant-report")?;
+    assert_eq!(progress(), (1, 1));
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("id:assistant-scope")?;
+    app.wait_for("id:advance-review")?;
+    assert_eq!(progress(), (1, 1));
+    app.press_ready("id:advance-review")?;
+    app.wait_for("text:Daily spending")?;
+    assert_eq!(progress(), (2, 2));
+    app.press_ready("id:assistant-scope")?;
+    app.press_ready("text:Save routine")?;
+    app.wait_for("label:Remove routine")?;
+    app.scroll("id:settings-scroll", nsh_core::geometry::Points(1200.0))?;
+    app.answer_dialogs_myself();
+    for answer in ["Cancel", "Delete"] {
+        let dialogs = app.screen().dialogs().len();
+        app.press_ready("label:Remove routine")?;
+        app.wait_until("routine confirmation", GONE, |s| {
+            s.dialogs().len() > dialogs
+        })?;
+        app.answer_dialog(nsh_testing::DialogAnswer::Press(answer.into()))?;
+    }
+    app.wait_for_gone("label:Remove routine", GONE)?;
+    assert_eq!(progress(), (2, 2));
+    assert_eq!(provider.requests().len(), 2);
     Ok(())
 }

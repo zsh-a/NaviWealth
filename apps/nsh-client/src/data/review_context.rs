@@ -55,6 +55,20 @@ impl Context {
         })
     }
 
+    pub(crate) fn lens(self) -> super::assistant::studio::Lens {
+        use super::assistant_analysis::Span;
+        super::assistant::studio::Lens {
+            source: "review".into(),
+            label: copy("Review", "回顾").into(),
+            current: Some(Span {
+                from: self.from,
+                to: self.to,
+            }),
+            previous: self.before.map(|(from, to)| Span { from, to }),
+            currency: Some(self.currency),
+            selection: self.question("").trim().into(),
+        }
+    }
     pub(crate) fn question(self, question: &str) -> String {
         let Self {
             from,

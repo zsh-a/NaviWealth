@@ -209,7 +209,12 @@ pub fn DesignNotices(props: DesignNoticesProps) -> impl IntoElement {
         .child(crate::ui::feedback::offline_notice())
         .child(when(
             move || props.today.get(),
-            super::extension_surfaces::foreground_cards,
+            || {
+                view()
+                    .gap_2()
+                    .child(super::extension_surfaces::foreground_cards())
+                    .child(crate::pages::assistant::studio::today_notice())
+            },
         ))
 }
 

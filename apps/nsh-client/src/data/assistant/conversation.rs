@@ -100,11 +100,19 @@ fn edit_composer(
         session.updated_at_ms = change.updated_at_ms;
         session.composer = change.draft.text;
         session.composer_day = change.draft.day;
+        session.workspace = change.draft.workspace;
         session.attachments = change.draft.attachments;
         session.editing_capture = change.draft.editing_capture;
         session.editing_extension = change.draft.editing_extension;
     });
     Ok(())
+}
+
+pub(super) fn workspace(edit: impl FnOnce(&mut super::studio::Workspace)) -> Result<(), String> {
+    edit_composer(false, |change| {
+        edit(&mut change.draft.workspace);
+        Ok(true)
+    })
 }
 
 pub fn set_composer_day(day: Option<Day>) -> Result<(), String> {

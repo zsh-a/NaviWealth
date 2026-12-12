@@ -262,7 +262,14 @@ pub(super) fn action(id: &str, action: &AccountAction) -> Result<(), String> {
             if account.kind() == navi_finance::account::AccountKind::Liabilities {
                 crate::pages::assets::open_repay_account(account);
             } else {
-                crate::pages::assistant::ask(&format!("{} ", account.name()));
+                crate::pages::assistant::ask_context(
+                    format!("{} ", account.name()),
+                    crate::data::assistant::studio::Lens::object(
+                        "account",
+                        account.name().into(),
+                        account.to_string(),
+                    ),
+                )?;
             }
         }
         AccountAction::OpenTransaction {

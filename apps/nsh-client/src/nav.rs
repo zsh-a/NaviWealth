@@ -31,6 +31,7 @@ pub enum Route {
     ModelProfileEdit(Option<String>),
     AppearanceSettings,
     UpdateSettings,
+    AssistantStudio,
     /// Confirmed local assistant memories.
     SavedMemories,
     /// Credentials for a current authorized external integration.

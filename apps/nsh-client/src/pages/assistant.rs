@@ -3,6 +3,9 @@
 
 use std::time::Duration;
 
+#[path = "assistant_studio.rs"]
+pub(crate) mod studio;
+use assistant::studio as work;
 #[path = "assistant_tasks.rs"]
 mod task_directory;
 #[path = "assistant_directory.rs"]
@@ -76,8 +79,8 @@ pub fn ask(prefill: &str) {
 
 /// Open an explicit question with its originating context, preserving any
 /// different unsent conversation in history. Only Send starts the model.
-pub fn ask_context(prefill: String) -> Result<(), String> {
-    assistant::prefill_question(prefill)?;
+pub fn ask_context(prefill: String, lens: work::Lens) -> Result<(), String> {
+    work::attach(lens, prefill)?;
     nav::push(Route::Assistant);
     Ok(())
 }
@@ -117,6 +120,19 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
     if let Some(day) = day {
         lines.insert(0, record_date_label(day));
     }
+    let workspace = work::workspace();
+    if let Some(lens) = &workspace.lens {
+        lines.insert(0, lens.title());
+    }
+    if workspace.pause_memory {
+        lines.push(
+            copy(
+                "Saved memory search off; thread history remains.",
+                "已暂停检索记忆，仍会使用本主题的对话历史。",
+            )
+            .into(),
+        );
+    }
     asking.set(true);
     let answer = alert_dialog()
         .title(copy("Send this message?", "发送这条消息？"))
@@ -134,6 +150,7 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
         if matches!(choice.as_deref(), Some("quiet" | "send"))
             && (crate::data::settings::ready_account() != destination
                 || assistant::selected_thread().as_ref() != Some(&id)
+                || work::workspace() != workspace
                 || assistant::composer_day() != day
                 || input.get_untracked() != typed)
         {
@@ -173,6 +190,9 @@ struct PendingOpening(Opening);
 
 /// Open the conversation for capture; the composer consumes the intent once.
 pub(crate) fn open_to(opening: Opening) {
+    if let Err(err) = work::attach_page() {
+        crate::ui::toast::show_toast(err, None);
+    }
     global::<PendingOpening>().set(PendingOpening(opening));
     nav::push(crate::nav::Route::Assistant);
 }
@@ -971,6 +991,16 @@ fn empty(
             },
         ))
         .child(when(
+            move || !drafting() && !dated() && room() >= 275.,
+            || {
+                view().w_full().child(local_action(
+                    Icon::Chart,
+                    copy("Local analysis & plans", "本地分析与复盘"),
+                    studio::open,
+                ))
+            },
+        ))
+        .child(when(
             || !assistant::ready(),
             move || {
                 view()
@@ -1307,6 +1337,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
             },
         ))
         .child(body)
+        .child(studio::content(message))
         // The run belongs to the submitted owner message or retry marker.
         // Display it after the request, before the separately indexed reply.
         .child(when(
@@ -1775,6 +1806,15 @@ fn composer(
                                 .style_when(stacked, |s| s.flex_col())
                                 .gap_1()
                                 .child(tile(
+                                    Icon::Chart,
+                                    || copy("Analysis", "分析"),
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        studio::open();
+                                    }),
+                                ))
+                                .child(tile(
                                     Icon::Photo,
                                     || copy("Add photos", "添加照片"),
                                     Some(std::rc::Rc::new(move || {
@@ -1836,6 +1876,7 @@ fn composer(
                 .transition_colors()
                 .duration(motion::FAST)
                 .focus_within(|s| s.border_color(|| color::accent().opacity(0.6)))
+                .child(studio::context_bar(error))
                 .child(when(
                     || assistant::composer_day().is_some(),
                     move || record_date(error),
@@ -2569,116 +2610,186 @@ fn memory_list(
     let has_draft = move || editing.get().is_some() || input.with(|text| !text.is_empty());
     view()
         .gap_4()
-                .child(text(|| copy(
-                    "These notes can be recalled in any conversation. Save only what you want the assistant to remember.",
-                    "这些内容可在不同对话中被检索。只保存你希望助手记住的信息。",
-                )).typo(Type::Subhead).text_color(color::muted()))
-                .child(view()
-                    .gap_2().items_start()
-                    .style_when(move || !saved.with(Vec::is_empty) && window().width.0 >= 340.0 && font_scale() <= 1.2,
-                        |v| v.flex_row().items_center().justify_between())
-                    .child(text(move || if saved.with(Vec::is_empty) { copy("No saved memories.", "还没有保存的记忆。").to_owned() } else { format!("{} {}", saved.with(Vec::len), copy("saved", "条已保存")) })
-                        .typo(Type::Headline).text_color(move || if saved.with(Vec::is_empty) { color::muted() } else { color::ink() }))
-                    .child(Btn::tonal()
-                        .icon(Icon::Plus)
-                        .label(move || if has_draft() { copy("Resume draft", "继续草稿") } else { copy("Add memory", "添加记忆") }.into())
-                        .disabled(assistant::busy)
-                        .on_press(move || open.set(true))))
-                .child(when(move || has_draft() && !open.get(), || text(|| copy(
-                    "Resume or discard your draft before editing another memory.",
-                    "继续或放弃草稿后即可编辑其他记忆。",
-                )).typo(Type::Caption).text_color(color::muted())))
-                .child(when(
-                    move || saved.with(|items| !items.is_empty()),
+        .child(
+            text(|| {
+                copy(
+                    "Choose where each memory can be recalled and when it expires.",
+                    "点每条记忆旁的设置，选择适用的主题与有效期。",
+                )
+            })
+            .typo(Type::Subhead)
+            .text_color(color::muted()),
+        )
+        .child(
+            view()
+                .gap_2()
+                .items_start()
+                .style_when(
                     move || {
-                        card().overflow_hidden().child(thread_view::continuous_rows(
-                            move || saved.get(),
-                            |memory| memory.id.clone(),
-                            move |memory, index| {
+                        !saved.with(Vec::is_empty)
+                            && window().width.0 >= 340.0
+                            && font_scale() <= 1.2
+                    },
+                    |v| v.flex_row().items_center().justify_between(),
+                )
+                .child(
+                    text(move || {
+                        if saved.with(Vec::is_empty) {
+                            copy("No saved memories.", "还没有保存的记忆。").to_owned()
+                        } else {
+                            format!("{} {}", saved.with(Vec::len), copy("saved", "条已保存"))
+                        }
+                    })
+                    .typo(Type::Headline)
+                    .text_color(move || {
+                        if saved.with(Vec::is_empty) {
+                            color::muted()
+                        } else {
+                            color::ink()
+                        }
+                    }),
+                )
+                .child(
+                    Btn::tonal()
+                        .icon(Icon::Plus)
+                        .label(move || {
+                            if has_draft() {
+                                copy("Resume draft", "继续草稿")
+                            } else {
+                                copy("Add memory", "添加记忆")
+                            }
+                            .into()
+                        })
+                        .disabled(assistant::busy)
+                        .on_press(move || open.set(true)),
+                ),
+        )
+        .child(when(
+            move || has_draft() && !open.get(),
+            || {
+                text(|| {
+                    copy(
+                        "Resume or discard your draft before editing another memory.",
+                        "继续或放弃草稿后即可编辑其他记忆。",
+                    )
+                })
+                .typo(Type::Caption)
+                .text_color(color::muted())
+            },
+        ))
+        .child(when(
+            move || saved.with(|items| !items.is_empty()),
+            move || {
+                card().overflow_hidden().child(thread_view::continuous_rows(
+                    move || saved.get(),
+                    |memory| memory.id.clone(),
+                    move |memory, index| {
+                        view()
+                            .child(when(move || index.get() > 0, || hairline(space::CARD)))
+                            .child(
                                 view()
-                                    .child(when(
-                                        move || index.get() > 0,
-                                        || hairline(space::CARD),
-                                    ))
+                                    .flex_row()
+                                    .items_start()
+                                    .gap_2()
+                                    .pl(px(space::CARD))
+                                    .pr_2()
+                                    .py_3()
                                     .child(
                                         view()
-                                            .flex_row()
-                                            .items_start()
-                                            .gap_2()
-                                            .pl(px(space::CARD))
-                                            .pr_2()
-                                            .py_3()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .gap(px(3.0))
+                                            .pt_2()
                                             .child(
-                                                view()
-                                                    .flex_1()
-                                                    .min_w(px(0.0))
-                                                    .gap(px(3.0))
-                                                    .pt_2()
-                                                    .child(
-                                                        text(move || memory.get().text)
-                                                            .typo(Type::Body)
-                                                            .text_color(color::body()),
-                                                    )
-                                                    .child(
-                                                        text(move || {
-                                                            let m = memory.get();
-                                                            let date = s().short_date(
-                                                                clock::day_of(m.updated_at_ms),
-                                                            );
-                                                            let source = m
-                                                                .source_session
-                                                                .as_deref()
-                                                                .and_then(assistant::thread_title_for_segment)
-                                                                .filter(|t| !t.trim().is_empty());
-                                                            match source {
-                                                                Some(title) => format!(
-                                                                    "{date} · {} {title}",
-                                                                    copy("From", "来自")
-                                                                ),
-                                                                None => format!(
-                                                                    "{date} · {}",
-                                                                    copy("Manual", "手动添加")
-                                                                ),
-                                                            }
-                                                        })
-                                                        .typo(Type::Caption)
-                                                        .tabular_nums()
-                                                        .text_color(color::muted())
-                                                        .number_of_lines(1),
-                                                    ),
+                                                text(move || memory.get().text)
+                                                    .typo(Type::Body)
+                                                    .text_color(color::body()),
                                             )
                                             .child(
-                                                IconBtn::new(Icon::Pencil, || {
-                                                    copy("Edit memory", "编辑记忆").into()
-                                                })
-                                                .on_press(move || {
-                                                    let memory = memory.get_untracked();
-                                                    input.set(memory.text);
-                                                    editing.set(Some(memory.id));
-                                                    open.set(true);
-                                                })
-                                                .disabled(move || assistant::busy() || has_draft()),
+                                                text(move || studio::memory_scope(&memory.get()))
+                                                    .typo(Type::Caption)
+                                                    .text_color(color::accent_ink()),
                                             )
                                             .child(
-                                                IconBtn::new(Icon::Trash, || {
-                                                    copy("Delete memory", "删除记忆").into()
+                                                text(move || {
+                                                    let m = memory.get();
+                                                    let date = s()
+                                                        .short_date(clock::day_of(m.updated_at_ms));
+                                                    let source = m
+                                                        .source_session
+                                                        .as_deref()
+                                                        .and_then(
+                                                            assistant::thread_title_for_segment,
+                                                        )
+                                                        .filter(|t| !t.trim().is_empty());
+                                                    match source {
+                                                        Some(title) => format!(
+                                                            "{date} · {} {title}",
+                                                            copy("From", "来自")
+                                                        ),
+                                                        None => format!(
+                                                            "{date} · {}",
+                                                            copy("Manual", "手动添加")
+                                                        ),
+                                                    }
                                                 })
-                                                .on_press(move || {
-                                                    let memory = memory.get_untracked();
-                                                    delete_confirmation(
-                                                        copy("Delete this memory?", "删除这条记忆？"),
-                                                        memory.text,
-                                                        move || assistant::delete_memory(&memory.id),
-                                                        error,
-                                                    );
-                                                })
-                                                .disabled(move || assistant::busy() || editing.with(|id| id.as_deref() == Some(memory.get().id.as_str()))),
+                                                .typo(Type::Caption)
+                                                .tabular_nums()
+                                                .text_color(color::muted())
+                                                .number_of_lines(1),
                                             ),
                                     )
-                            },
-                        ))
+                                    .child(
+                                        IconBtn::new(Icon::Sliders, || {
+                                            copy("Recall settings", "使用范围").into()
+                                        })
+                                        .disabled(assistant::busy)
+                                        .on_press(
+                                            move || {
+                                                studio::memory_policy(memory.get_untracked(), error)
+                                            },
+                                        ),
+                                    )
+                                    .child(
+                                        IconBtn::new(Icon::Pencil, || {
+                                            copy("Edit memory", "编辑记忆").into()
+                                        })
+                                        .on_press(move || {
+                                            let memory = memory.get_untracked();
+                                            input.set(memory.text);
+                                            editing.set(Some(memory.id));
+                                            open.set(true);
+                                        })
+                                        .disabled(move || assistant::busy() || has_draft()),
+                                    )
+                                    .child(
+                                        IconBtn::new(Icon::Trash, || {
+                                            copy("Delete memory", "删除记忆").into()
+                                        })
+                                        .on_press(move || {
+                                            let memory = memory.get_untracked();
+                                            delete_confirmation(
+                                                copy("Delete this memory?", "删除这条记忆？"),
+                                                memory.text,
+                                                move || assistant::delete_memory(&memory.id),
+                                                error,
+                                            );
+                                        })
+                                        .disabled(
+                                            move || {
+                                                assistant::busy()
+                                                    || editing.with(|id| {
+                                                        id.as_deref()
+                                                            == Some(memory.get().id.as_str())
+                                                    })
+                                            },
+                                        ),
+                                    ),
+                            )
                     },
                 ))
+            },
+        ))
 }
 
 fn delete_confirmation(

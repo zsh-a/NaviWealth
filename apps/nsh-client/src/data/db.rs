@@ -3541,6 +3541,18 @@ mod tests {
         let source = navi_storage::memory(MIGRATIONS).unwrap();
         let mut chat = assistant_session("source-chat");
         summarize_chat(&mut chat);
+        chat.workspace.pause_memory = true;
+        use super::super::assistant::studio::{Dimension, Plan};
+        chat.workspace.plan = Some(Plan {
+            title: "Weekly review".into(),
+            steps: vec![Dimension::Category, Dimension::Sleep],
+            period: "week".into(),
+            currency: navi_finance::currency::Currency::CNY,
+            exclude: String::new(),
+            anchor: Some("2026-11-27".parse().unwrap()),
+            done: 1,
+        });
+
         chat.pending.push(assistant::PendingAction {
             id: "structured-proposal".into(),
             kind: assistant::PendingKind::Records {
@@ -3554,6 +3566,8 @@ mod tests {
         let memory = assistant::Memory {
             id: "memory-1".into(),
             text: "Vegetarian".into(),
+            thread: Some(assistant::MAIN_THREAD_ID.into()),
+            through: Some("2026-12-03".parse().unwrap()),
             source_session: Some(chat.id.clone()),
             updated_at_ms: 3,
         };
@@ -3727,6 +3741,8 @@ mod tests {
         let memory = assistant::Memory {
             id: "kept-memory".into(),
             text: "Vegetarian".into(),
+            thread: None,
+            through: None,
             source_session: None,
             updated_at_ms: 3,
         };

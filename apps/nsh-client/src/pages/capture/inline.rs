@@ -238,66 +238,106 @@ fn editor(
         .child(when(
             move || choosing.get().is_none(),
             move || {
-                view().gap_2().child(hairline(0.0)).child(
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .style_when(
-                            || {
-                                let threshold = if s().lang == crate::domain::recognition::Lang::Zh
-                                {
-                                    312.0
-                                } else {
-                                    370.0
-                                };
-                                window().width.0 / font_scale() < threshold
-                            },
-                            |s| s.flex_col(),
-                        )
-                        .child(
-                            Btn::ghost()
-                                .size(Size::Small)
-                                .label(|| copy("Edit in chat", "用对话修改").into())
-                                .disabled(assistant::busy)
-                                .on_press(move || {
-                                    error.set(
-                                        assistant::edit_capture(&draft.get_untracked().id).err(),
-                                    )
-                                })
-                                .px_2()
-                                .min_h(px(48.0)),
-                        )
-                        .child(
-                            Btn::primary()
-                                .size(Size::Small)
-                                .label(move || {
-                                    let count = draft.with(|d| d.records.len());
-                                    if count > 1 {
-                                        format!(
-                                            "{} ({count})",
-                                            copy("Confirm and save", "确认保存")
-                                        )
-                                        .into()
-                                    } else {
-                                        copy("Confirm and save", "确认保存").into()
-                                    }
-                                })
-                                .disabled(move || {
-                                    assistant::busy()
-                                        || draft.with(|d| {
-                                            d.needs_day_choice(requested.get())
-                                                || !capture::ready(d)
+                view()
+                    .gap_2()
+                    .child(dynamic(move || {
+                        let hits = draft.with(|d| assistant::studio::duplicate(&d.records));
+                        (!hits.is_empty()).then(|| {
+                            view()
+                                .gap_1()
+                                .child(
+                                    text(copy(
+                                        "Possible duplicate · check before saving",
+                                        "疑似重复，请先核对已有记录",
+                                    ))
+                                    .typo(Type::Callout)
+                                    .text_color(color::caution()),
+                                )
+                                .children(hits.into_iter().map(|t| {
+                                    let label = format!(
+                                        "{} · {} · {}",
+                                        t.at.date(),
+                                        crate::data::record_labels::transaction_title(&t),
+                                        t.own_postings()
+                                            .next()
+                                            .map(|p| crate::domain::money_format::format(
+                                                p.amount,
+                                                p.account.currency()
+                                            ))
+                                            .unwrap_or_default()
+                                    );
+                                    Btn::ghost()
+                                        .size(Size::Small)
+                                        .label(move || label.clone().into())
+                                        .on_press(move || {
+                                            crate::pages::finance::open_record(t.id.clone())
                                         })
-                                })
-                                .on_press(move || {
-                                    error.set(
-                                        assistant::confirm_capture(&draft.get_untracked()).err(),
-                                    )
-                                })
-                                .flex_grow(1.0)
-                                .min_h(px(48.0)),
-                        ),
-                )
+                                }))
+                        })
+                    }))
+                    .child(hairline(0.0))
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_2()
+                            .style_when(
+                                || {
+                                    let threshold =
+                                        if s().lang == crate::domain::recognition::Lang::Zh {
+                                            312.0
+                                        } else {
+                                            370.0
+                                        };
+                                    window().width.0 / font_scale() < threshold
+                                },
+                                |s| s.flex_col(),
+                            )
+                            .child(
+                                Btn::ghost()
+                                    .size(Size::Small)
+                                    .label(|| copy("Edit in chat", "用对话修改").into())
+                                    .disabled(assistant::busy)
+                                    .on_press(move || {
+                                        error.set(
+                                            assistant::edit_capture(&draft.get_untracked().id)
+                                                .err(),
+                                        )
+                                    })
+                                    .px_2()
+                                    .min_h(px(48.0)),
+                            )
+                            .child(
+                                Btn::primary()
+                                    .size(Size::Small)
+                                    .label(move || {
+                                        let count = draft.with(|d| d.records.len());
+                                        if count > 1 {
+                                            format!(
+                                                "{} ({count})",
+                                                copy("Confirm and save", "确认保存")
+                                            )
+                                            .into()
+                                        } else {
+                                            copy("Confirm and save", "确认保存").into()
+                                        }
+                                    })
+                                    .disabled(move || {
+                                        assistant::busy()
+                                            || draft.with(|d| {
+                                                d.needs_day_choice(requested.get())
+                                                    || !capture::ready(d)
+                                            })
+                                    })
+                                    .on_press(move || {
+                                        error.set(
+                                            assistant::confirm_capture(&draft.get_untracked())
+                                                .err(),
+                                        )
+                                    })
+                                    .flex_grow(1.0)
+                                    .min_h(px(48.0)),
+                            ),
+                    )
             },
         ))
 }

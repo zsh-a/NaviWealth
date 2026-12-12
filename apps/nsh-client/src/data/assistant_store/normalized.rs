@@ -48,6 +48,8 @@ pub(in crate::data) struct Composer {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day: Option<Day>,
+    #[serde(default)]
+    pub workspace: crate::data::assistant::studio::Workspace,
     pub attachments: Vec<String>,
     pub editing_capture: Option<String>,
     pub editing_extension: Option<String>,
@@ -58,6 +60,7 @@ impl Composer {
         Self {
             text: session.composer.clone(),
             day: session.composer_day,
+            workspace: session.workspace.clone(),
             attachments: session.attachments.clone(),
             editing_capture: session.editing_capture.clone(),
             editing_extension: session.editing_extension.clone(),
@@ -65,6 +68,7 @@ impl Composer {
     }
 
     fn check(&self, connection: &Connection, id: &str) -> Result<(), String> {
+        self.workspace.check()?;
         if self.text.chars().count() > 8000
             || !valid_images(&self.attachments)
             || self
@@ -300,6 +304,7 @@ fn hydrate(connection: &Connection, header: SessionHeader) -> Result<Session, St
         context_summary: run.context_summary,
         composer: composer.text,
         composer_day: composer.day,
+        workspace: composer.workspace,
         attachments: composer.attachments,
         editing_capture: composer.editing_capture,
         editing_extension: composer.editing_extension,

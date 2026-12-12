@@ -135,6 +135,25 @@ pub(super) fn body(
                 .text_color(color::muted()),
         )
         .child(detail_kit::group(copy("Details", "详情"), divided(facts)))
+        .child(linked_fact(
+            copy("Ask about this entry", "问问这笔记录").into(),
+            String::new(),
+            {
+                let lens = crate::data::assistant::studio::Lens::object(
+                    "transaction",
+                    format!("{} · {}", entry.at.date(), transaction_title(&entry)),
+                    entry.id.clone(),
+                );
+                move || {
+                    open.set(None);
+                    if let Err(err) =
+                        crate::pages::assistant::ask_context(String::new(), lens.clone())
+                    {
+                        crate::ui::toast::show_toast(err, None);
+                    }
+                }
+            },
+        ))
         .child(record_extensions(entry.id.clone(), open, panel))
         .child((!related.is_empty()).then(|| {
             detail_kit::group(

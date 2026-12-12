@@ -84,10 +84,10 @@ pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
     })())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Span {
-    from: Day,
-    to: Day,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Span {
+    pub from: Day,
+    pub to: Day,
 }
 impl Span {
     fn days(self) -> i32 {
@@ -102,9 +102,9 @@ impl Span {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Spans {
-    current: Span,
-    previous: Span,
+pub(crate) struct Spans {
+    pub current: Span,
+    pub previous: Span,
     basis: &'static str,
 }
 
@@ -116,7 +116,7 @@ fn shift(day: Day, days: i32) -> Result<Day, String> {
 }
 
 impl Spans {
-    fn parse(args: &Value, today: Day, week_start: WeekStart) -> Result<Self, String> {
+    pub(crate) fn parse(args: &Value, today: Day, week_start: WeekStart) -> Result<Self, String> {
         let object = args.as_object().ok_or("invalid_tool_arguments")?;
         if object
             .keys()

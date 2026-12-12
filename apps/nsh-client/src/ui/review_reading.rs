@@ -17,7 +17,7 @@ pub(crate) fn ask_question(context: Option<Context>, question: &str) -> Result<(
         )
         .to_owned()
     })?;
-    crate::pages::assistant::ask_context(context.question(question))
+    crate::pages::assistant::ask_context(context.question(question), context.lens())
 }
 
 pub(crate) fn show_fact(fact: &Fact) {

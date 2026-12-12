@@ -40,6 +40,7 @@ pub fn shell(native_slots: crate::native_slots::NativeSlots) -> impl IntoElement
                         let page = match route {
                             Route::EditMeal(id) => edit_meal_page(&id),
                             Route::Assistant => crate::pages::assistant::page(),
+                            Route::AssistantStudio => crate::pages::assistant::studio::page(),
                             Route::SavedMemories => crate::pages::assistant::memories_page(),
                             Route::Settings => settings_page(),
                             Route::BodyProfile => body_profile_page(),

@@ -214,6 +214,11 @@ WITH refs AS (
     SELECT m.thread_id,m.session_id,r.id,
         ROW_NUMBER() OVER(PARTITION BY m.thread_id,r.id ORDER BY m.ordinal DESC) AS rank
     FROM refs r JOIN assistant_thread_segments m ON m.session_id=r.session_id
+), edits AS (
+    SELECT t.thread_id,a.segment_id AS session_id,a.message_id AS id,a.label
+    FROM assistant_artifacts a JOIN assistant_tasks t ON t.id=a.task_id
+    JOIN assistant_messages m ON m.session_id=a.segment_id AND json_extract(m.body,'$.id')=a.message_id
+    WHERE a.kind='response' AND json_type(m.body,'$.exhibit.Edit.committed')='null'
 ), unsent AS (
     SELECT m.thread_id,m.session_id,c.body
     FROM assistant_composers c
@@ -243,6 +248,9 @@ pub fn pending_items(connection: &Connection) -> Result<Vec<PendingItem>, String
             COALESCE(NULLIF(trim(json_extract(d.body,'$.input')),''),s.title),s.updated_at_ms
         FROM captures c JOIN capture_drafts d ON d.id=c.id
         JOIN assistant_sessions s ON s.id=c.session_id WHERE c.rank=1
+        UNION ALL
+        SELECT e.thread_id,e.session_id,e.id,e.label,s.updated_at_ms
+        FROM edits e JOIN assistant_sessions s ON s.id=e.session_id
         UNION ALL
         SELECT u.thread_id,u.session_id,u.session_id,
             COALESCE(NULLIF(trim(json_extract(u.body,'$.text')),''),s.title),s.updated_at_ms
@@ -275,6 +283,7 @@ pub fn threads(connection: &Connection) -> Result<Vec<ThreadSummary>, String> {
             SELECT m.thread_id FROM assistant_proposals p
                 JOIN assistant_thread_segments m ON m.session_id=p.session_id
             UNION ALL SELECT thread_id FROM captures WHERE rank=1
+            UNION ALL SELECT thread_id FROM edits
             UNION ALL SELECT thread_id FROM unsent
         ) GROUP BY thread_id
     ), bounds AS (
@@ -586,6 +595,8 @@ mod tests {
         let memory = Memory {
             id: "owner-memory".into(),
             text: "Approved memory".into(),
+            thread: None,
+            through: None,
             source_session: Some(older.id.clone()),
             updated_at_ms: 7,
         };

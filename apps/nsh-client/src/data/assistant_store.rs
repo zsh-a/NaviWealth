@@ -520,6 +520,12 @@ pub struct Message {
     pub id: String,
     pub role: Role,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens: Option<super::assistant::studio::Lens>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recalled: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exhibit: Option<Box<super::assistant::studio::Exhibit>>,
     /// Default for this owner turn, independent of when the message was sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record_day: Option<Day>,
@@ -596,6 +602,11 @@ pub struct Session {
     pub composer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composer_day: Option<Day>,
+    #[serde(
+        default,
+        skip_serializing_if = "super::assistant::studio::Workspace::empty"
+    )]
+    pub workspace: super::assistant::studio::Workspace,
     #[serde(default)]
     pub attachments: Vec<String>,
     #[serde(default)]
@@ -736,6 +747,10 @@ pub struct Memory {
     /// Provenance, not a foreign key: deleting a chat does not silently forget
     /// a separately approved fact. The owner can delete memories explicitly.
     pub source_session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<Day>,
     pub updated_at_ms: i64,
 }
 
@@ -823,6 +838,16 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
 
 fn valid_message_shape(message: &Message) -> bool {
     !(!valid_id(&message.id)
+        || message.recalled.len() > 40
+        || message.recalled.iter().any(|id| !valid_id(id))
+        || message
+            .lens
+            .as_ref()
+            .is_some_and(|v| message.role != Role::User || !v.valid())
+        || message
+            .exhibit
+            .as_ref()
+            .is_some_and(|v| message.role != Role::Tool || !v.valid())
         || (message.record_day.is_some() && message.role != Role::User)
         || message.text.len() > MAX_TEXT_BYTES
         || message.archived_steps.len() > MAX_RUN_STEPS
@@ -881,6 +906,7 @@ fn validate_session(session: &Session) -> Result<(), String> {
     let mut ids = HashSet::new();
     let mut outcome_ids = HashSet::new();
     let mut record_ids = HashSet::new();
+    session.workspace.check()?;
     if !valid_id(&session.id)
         || session.title.trim().is_empty()
         || session.title.len() > 512
@@ -981,6 +1007,10 @@ fn validate_memory(memory: &Memory) -> Result<(), String> {
     if !valid_id(&memory.id)
         || memory.text.trim().is_empty()
         || memory.text.len() > 8 * 1024
+        || memory
+            .thread
+            .as_ref()
+            .is_some_and(|v| v.is_empty() || v.len() > 256)
         || memory.updated_at_ms < 0
         || memory
             .source_session
@@ -1542,6 +1572,8 @@ mod tests {
         let fact = Memory {
             id: "memory-1".into(),
             text: "Prefer vegetarian meals".into(),
+            thread: None,
+            through: None,
             source_session: Some(chat.id.clone()),
             updated_at_ms: 3,
         };
@@ -1822,6 +1854,8 @@ mod tests {
                 &Memory {
                     id: "proposal-1".into(),
                     text: "Vegetarian".into(),
+                    thread: None,
+                    through: None,
                     source_session: Some(chat.id.clone()),
                     updated_at_ms: 3,
                 },

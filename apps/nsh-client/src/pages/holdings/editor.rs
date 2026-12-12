@@ -1200,6 +1200,7 @@ pub(crate) fn add_trade_host() -> AnyElement {
 
                 let security_id = security.id.clone();
                 let security_name_for_ai = security.name.clone();
+                let security_for_ai=security.id.clone();
                 let actions = view()
                     .gap_2()
                     .child(
@@ -1255,7 +1256,7 @@ pub(crate) fn add_trade_host() -> AnyElement {
                             .on_press(move || {
                                 dismiss_keyboard();
                                 close_now();
-                                crate::pages::assistant::ask(&format!("{security_name_for_ai} "));
+                                if let Err(reason)=crate::pages::assistant::ask_context(format!("{security_name_for_ai} "),crate::data::assistant::studio::Lens::object("holding",security_name_for_ai.clone(),security_for_ai.clone())){show_toast(reason,None);}
                             }),
                     );
 
