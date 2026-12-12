@@ -13,7 +13,7 @@ CLIENT_PREFIXES = (
 CLIENT_FILES = {
     "rust-toolchain.toml", ".cargo/config.toml", ".github/workflows/nsh-client.yml",
     ".github/workflows/nsh-checks.yml", ".github/workflows/extension-store.yml",
-    "tool/check.sh", "tool/release.sh", "tool/release.py", "tool/publish-nsh-release.sh",
+    "tool/check.sh", "tool/assistant-eval.py", "tool/release.sh", "tool/release.py", "tool/publish-nsh-release.sh",
     "tool/ci-plan.py", "tool/build-extensions.mjs", "tool/build-extension-store.mjs",
     "tool/build-native-extension.mjs", "tool/build-extension-test-fixtures.mjs",
     "tool/build-native-test-app.mjs", "tool/extension-dev.mjs",

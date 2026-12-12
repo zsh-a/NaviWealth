@@ -2,66 +2,62 @@
 //! own record models, calculations and validated repositories; this app owns
 //! device adapters, reactive UI and explicitly confirmed cross-domain writes.
 
-mod data;
-pub mod domain;
+mod app;
+mod extension_host;
+pub mod features;
 mod i18n;
-mod native_slots;
-mod nav;
-mod pages;
-mod presentation;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-mod preview;
+pub mod infrastructure;
+mod platform;
 mod shell;
 mod ui;
 
 use nsh_core::prelude::*;
 
 use crate::{
-    data::{
-        backup, body_metrics, capture, clock, db, favorites, finance, meals, notes, photos,
-        settings, tasks, updates, wearable, weights,
-    },
+    app::{ready_content, start_data},
+    features::settings::preferences as settings,
     i18n::s,
+    infrastructure::tasks,
+    platform::updates,
     ui::{Type, Typo, color, space},
 };
-
 /// The app's UI set (`nsh.json` `"rust"`).
 #[native_module("naviwealth/native")]
 fn native(registry: &mut Registry) {
     registry
         .assets(assets!())
         .register::<App>()
-        .register::<ui::extension_surfaces::NativeContribution>()
-        .register::<ui::extension_surfaces::RecordPhoto>()
+        .register::<crate::features::extensions::ui::extension_surfaces::NativeContribution>()
+        .register::<crate::features::extensions::ui::extension_surfaces::RecordPhoto>()
         .register::<ui::design::DesignSurface>()
         .register::<ui::design::DesignGlyph>()
-        .register::<ui::design::DesignNotices>()
+        .register::<shell::notices::DesignNotices>()
         .register::<ui::design::DesignDateField>()
         .module::<ui::design::Design>()
-        .module::<data::extensions::hardware::Hardware>()
-        .module::<data::extensions::measurements::Measurements>()
+        .module::<crate::extension_host::bridge::hardware::Hardware>()
+        .module::<crate::extension_host::bridge::measurements::Measurements>()
         .module::<updates::Updates>()
-        .setup(data::extensions::native_pages::register_module_source)
-        .module::<data::extensions::native_pages::NativePages>();
+        .setup(crate::extension_host::bridge::native_pages::register_module_source)
+        .module::<crate::extension_host::bridge::native_pages::NativePages>();
 }
 
 /// For headless tests: no quotes or exchange rates from the public
 /// providers, whose transport the engine's stub network cannot intercept.
 #[doc(hidden)]
 pub fn disable_live_market_data() {
-    data::market::disable_live();
+    crate::features::finance::market::disable_live();
 }
 
 /// Route bounded model requests through the supplied NSH network (headless fixtures).
 #[doc(hidden)]
 pub fn use_host_model_transport() {
-    data::vision::use_host_model_transport();
+    crate::features::models::vision::use_host_model_transport();
 }
 
 /// Route fixed public-search requests through the supplied NSH test network.
 #[doc(hidden)]
 pub fn use_host_public_search_transport() {
-    data::assistant::use_host_public_search_transport();
+    crate::features::assistant::use_host_public_search_transport();
 }
 
 /// The optional capabilities supplied by the mixed TSX entry.
@@ -104,7 +100,7 @@ pub struct AppProps {
 /// the navigation stack on the canvas.
 #[component]
 pub fn App(props: AppProps) -> impl IntoElement {
-    let native_slots = native_slots::NativeSlots {
+    let native_slots = crate::shell::native_slots::NativeSlots {
         today: props.today_page.get(),
         records: props.records_page.get(),
         assets: props.assets_page.get(),
@@ -182,7 +178,9 @@ pub fn App(props: AppProps) -> impl IntoElement {
                                 busy.set(true);
                                 error.set(false);
                                 spawn(async move {
-                                    error.set(data::diagnostics::export().await.is_err());
+                                    error.set(
+                                        crate::infrastructure::diagnostics::export().await.is_err(),
+                                    );
                                     busy.set(false);
                                 });
                             }),
@@ -203,100 +201,6 @@ pub fn App(props: AppProps) -> impl IntoElement {
             }))
             .into_element(),
         Some(Ok(())) => untracked(|| ready_content(native_slots)),
-    })
-    .into_element()
-}
-
-/// Open and validate the local snapshot before exposing actionable UI. Heavy
-/// reads execute off the engine; only committed mirrors are published here.
-async fn start_data(_test_mode: bool) -> Result<(), String> {
-    let seed = data_dir().map(|dir| dir.join("catalog-seed.ndjson"));
-    let (ledger, catalog, extensions) = db::initialize(move |c| {
-        let ledger = finance::read_ledger(c)?;
-        let seed = seed.and_then(|path| std::fs::read_to_string(path).ok());
-        let catalog = data::catalog::read_catalog(c, seed)?;
-        Ok((ledger, catalog, data::extensions::read_startup(c)))
-    })
-    .await?;
-    finance::publish_loaded(ledger);
-    data::catalog::publish_loaded(catalog);
-    data::assistant::migrate_pending_meals()?;
-    // Capture must be published before conversation migration adopts old
-    // drafts. The other stores in each group are independent, with at most
-    // three WAL readers running together and no actionable UI yet.
-    futures::try_join!(
-        capture::load_async(),
-        data::statement_import::load_async(),
-        data::market::load_async(),
-    )?;
-    futures::try_join!(
-        meals::load_async(),
-        favorites::load_async(),
-        data::assistant::load_async(),
-    )?;
-    futures::try_join!(
-        notes::load_async(),
-        weights::load_async(),
-        body_metrics::load_async(),
-    )?;
-    wearable::load_async().await?;
-    updates::load();
-    backup::load();
-    data::extensions::load_startup(extensions);
-    #[cfg(all(debug_assertions, target_os = "linux"))]
-    if _test_mode {
-        preview::install_dev_package().await?;
-    }
-    Ok(())
-}
-
-fn ready_content(native_slots: native_slots::NativeSlots) -> AnyElement {
-    // One foreground trigger per service. Linking a device or configuring
-    // backup no longer competes with a duplicate initial lifecycle request.
-    data::extensions::integrations::observe_lifecycle();
-    data::extensions::measurements::watch();
-    clock::start();
-    let backing_up = computed(backup::automatic_enabled);
-    effect(move || {
-        if backing_up.get()
-            && lifecycle() == nsh_core::platform::Lifecycle::Active
-            && network().online()
-        {
-            tasks::spawn_app(async {
-                let _ = backup::backup_now(false).await;
-            });
-        }
-    });
-    data::incoming::listen();
-    data::accessibility::listen();
-    data::sms_capture::listen();
-    data::payment_notices::listen();
-    data::diagnostics::watch_mode();
-    data::keyboard::track();
-    photos::sweep_orphans();
-    #[cfg(target_os = "android")]
-    spawn(data::backup_file::sweep_exports());
-    data::market::start();
-    effect(|| {
-        if lifecycle() == nsh_core::platform::Lifecycle::Active && network().online() {
-            updates::check(false);
-        }
-    });
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    preview::apply();
-    // Screens capture theme colors while they are built; a new theme
-    // rebuilds the shell. Navigation lives in globals, so the open route stays.
-    let theme = computed(settings::theme);
-    dynamic(move || {
-        let _ = theme.get();
-        untracked(|| {
-            view()
-                .flex_1()
-                .bg(color::canvas())
-                .text_color(color::body())
-                .child(shell::shell(native_slots))
-                .into_element()
-        })
     })
     .into_element()
 }

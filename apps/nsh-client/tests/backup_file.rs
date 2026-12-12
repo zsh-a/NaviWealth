@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use naviwealth_app::domain::{backup, backup_bundle::Bundle};
+use naviwealth_app::infrastructure::backup::{bundle::Bundle, format as backup};
 
 const PASSPHRASE: &str = "correct horse battery";
 const KEPT: &str = "secret.backup-passphrase.v1";
@@ -220,7 +220,7 @@ fn a_new_passphrase_needs_matching_confirmation_and_explicit_save() -> Result<()
     assert!(backup::open(&bytes, PASSPHRASE).is_ok());
     assert_eq!(
         backup::open(&bytes, new_key),
-        Err(naviwealth_app::domain::backup::BackupError::WrongPassphrase)
+        Err(naviwealth_app::infrastructure::backup::format::BackupError::WrongPassphrase)
     );
     app.press_ready("label:/^Backup passphrase, /")?;
     app.type_ready("label:Backup passphrase", new_key)?;

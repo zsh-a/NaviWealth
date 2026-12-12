@@ -6,7 +6,7 @@ use nsh_base::{ButtonElement, OpenChangeReason, SheetEvent, button, sheet};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
-use crate::presentation::ModalRole;
+use crate::shell::presentation::ModalRole;
 
 #[derive(Clone)]
 struct Lifecycle {
@@ -269,7 +269,7 @@ fn task_sheet_for(
     let body_ref = element_ref();
     let record = use_context::<RecordScroll>().is_some();
     let restore = if record {
-        crate::presentation::take_record_scroll()
+        crate::shell::presentation::take_record_scroll()
     } else {
         None
     };
@@ -311,7 +311,7 @@ fn task_sheet_for(
                 .element_ref(&body_ref)
                 .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
                     if record && mode() == SheetMode::Detail && !restoring.get_untracked() {
-                        crate::presentation::record_scroll(event.offset.y.0);
+                        crate::shell::presentation::record_scroll(event.offset.y.0);
                     }
                 })
                 .flex_shrink(1.0)
@@ -398,7 +398,7 @@ fn shell_with_height(
     let opened = lifecycle.as_ref().map(|l| l.opened);
     let open = Rc::new(open);
     let requested = open.clone();
-    let lease = crate::presentation::modal_lease(role);
+    let lease = crate::shell::presentation::modal_lease(role);
     let native_open = Rc::new(std::cell::Cell::new(false));
     let tracked_flag = native_open.clone();
     let tracked_lease = lease.clone();

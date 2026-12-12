@@ -29,7 +29,7 @@
 
 ## Current Code Roots
 
-- `apps/nsh-client/`: NSH mixed client, native shell, capability adapters, Android BLE/share host and headless/mixed tests.
+- `apps/nsh-client/`: NSH mixed client. `src/features/` groups native workflows and UI, `src/shell/` owns navigation and `src/extension_host/` runs package capabilities.
 - `crates/navi-finance/`: Double-entry ledger, holdings, attribution and securities catalog truth.
 - `crates/navi-health/`: Meals, favorites, validated repositories, nutrition, weight/review calculations, body-composition models and source-tagged wearable observations.
 - `crates/navi-storage/`: Neutral SQLite migrations, snapshots and atomic table replacement.

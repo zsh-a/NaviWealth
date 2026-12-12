@@ -1,0 +1,157 @@
+pub const SCHEMA: &str = "
+CREATE TABLE assistant_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE INDEX assistant_sessions_updated ON assistant_sessions(updated_at_ms DESC, id);
+CREATE TABLE assistant_memories (
+    id TEXT PRIMARY KEY NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    body TEXT NOT NULL
+);";
+
+/// Split the legacy chat body once; all active readers and writers use the
+/// normalized tables. Foreign-key deletion keeps session children atomic.
+pub const NORMALIZED_SCHEMA: &str = "
+ALTER TABLE assistant_sessions RENAME TO assistant_sessions_legacy;
+DROP INDEX assistant_sessions_updated;
+CREATE TABLE assistant_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    created_at_ms INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stored_bytes INTEGER NOT NULL CHECK(stored_bytes >= 0)
+);
+CREATE INDEX assistant_sessions_updated ON assistant_sessions(updated_at_ms DESC, id);
+CREATE TABLE assistant_composers (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id)
+);
+CREATE TABLE assistant_runs (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id)
+);
+CREATE TABLE assistant_messages (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_history (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_proposals (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_outcomes (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_record_actions (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL CHECK(position >= 0),
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, position)
+);
+CREATE TABLE assistant_prior_attempts (
+    session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY(session_id, message_id)
+);
+INSERT INTO assistant_sessions
+SELECT CASE WHEN json_type(body)='object'
+    AND json_extract(body,'$.id')=id
+    AND json_extract(body,'$.updated_at_ms')=updated_at_ms
+    AND json_type(body,'$.messages')='array'
+    AND json_type(body,'$.history')='array'
+    AND NOT EXISTS(SELECT 1 FROM json_each(body)
+      WHERE key NOT IN ('id','title','created_at_ms','updated_at_ms','messages','history',
+       'status','model_target','pending','action_outcomes','composer','attachments',
+       'editing_capture','editing_extension','record_actions','prior_attempts','context_summary'))
+    AND NOT EXISTS(SELECT 1 FROM json_each(body)
+      WHERE key IN ('pending','action_outcomes','record_actions','attachments') AND type<>'array')
+    AND NOT EXISTS(SELECT 1 FROM json_each(body)
+      WHERE key IN ('prior_attempts') AND type<>'object')
+    THEN id ELSE NULL END, updated_at_ms,
+    json_extract(body,'$.created_at_ms'),json_extract(body,'$.title'),
+    json_extract(body,'$.status'),0 FROM assistant_sessions_legacy;
+INSERT INTO assistant_composers SELECT id,json_object(
+    'text',COALESCE(json_extract(body,'$.composer'),''),
+    'attachments',json(COALESCE(json_extract(body,'$.attachments'),'[]')),
+    'editing_capture',json_extract(body,'$.editing_capture'),
+    'editing_extension',json_extract(body,'$.editing_extension'))
+FROM assistant_sessions_legacy;
+INSERT INTO assistant_runs SELECT id,json_object(
+    'model_target',json_extract(body,'$.model_target'),
+    'context_summary',json(json_extract(body,'$.context_summary')))
+FROM assistant_sessions_legacy;
+INSERT INTO assistant_messages SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.messages') j;
+INSERT INTO assistant_history SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.history') j;
+INSERT INTO assistant_proposals SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.pending') j;
+INSERT INTO assistant_outcomes SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.action_outcomes') j;
+INSERT INTO assistant_record_actions SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.record_actions') j;
+INSERT INTO assistant_prior_attempts SELECT s.id,j.key,j.value
+FROM assistant_sessions_legacy s,json_each(s.body,'$.prior_attempts') j;
+UPDATE assistant_sessions SET stored_bytes=length(CAST(id AS BLOB))+length(CAST(title AS BLOB))
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_composers WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_runs WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_messages WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_history WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_proposals WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_outcomes WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_record_actions WHERE session_id=assistant_sessions.id),0)
++ COALESCE((SELECT SUM(length(CAST(body AS BLOB))) FROM assistant_prior_attempts WHERE session_id=assistant_sessions.id),0);
+CREATE INDEX assistant_messages_capture ON assistant_messages(json_extract(body,'$.capture_id'));
+CREATE INDEX assistant_composers_capture ON assistant_composers(json_extract(body,'$.editing_capture'));
+CREATE INDEX assistant_proposals_kind ON assistant_proposals(json_extract(body,'$.kind.kind'));
+DROP TABLE assistant_sessions_legacy;
+";
+
+pub const TABLES: &[(&str, &str)] = &[
+    ("assistant_threads", "id"),
+    (
+        "assistant_sessions",
+        "id, updated_at_ms, created_at_ms, title, status, stored_bytes",
+    ),
+    ("assistant_thread_segments", "thread_id,session_id,ordinal"),
+    ("assistant_composers", "session_id, body"),
+    ("assistant_runs", "session_id, body"),
+    ("assistant_messages", "session_id, position, body"),
+    ("assistant_history", "session_id, position, body"),
+    ("assistant_proposals", "session_id, position, body"),
+    ("assistant_outcomes", "session_id, position, body"),
+    ("assistant_record_actions", "session_id, position, body"),
+    ("assistant_prior_attempts", "session_id, message_id, body"),
+    ("assistant_memories", "id, updated_at_ms, body"),
+    (
+        "assistant_tasks",
+        "id,thread_id,title,status,created_at_ms,updated_at_ms",
+    ),
+    ("assistant_turns", "segment_id,id,task_id,created_at_ms"),
+    (
+        "assistant_run_attempts",
+        "id,segment_id,turn_id,message_id,ordinal,status,started_at_ms,finished_at_ms",
+    ),
+    (
+        "assistant_artifacts",
+        "id,task_id,run_id,segment_id,message_id,kind,source_id,label,created_at_ms,resolved_status",
+    ),
+];

@@ -16,22 +16,33 @@ The client provides the native shell (four fixed semantic tabs, floating glass d
 ```text
 apps/nsh-client/
   src/
-    domain/     cross-domain capture/proposal composition, review reading & backup models
-    data/       SQLite db/migrations, reactive stores, query runtime, photo media cache,
-                assistant runtime adapters, extension host adapters, WebDAV/file backup,
-                market/catalog/update schedulers, generic BLE & measurement transactions
-    ui/         Porcelain & Ink design tokens, native materials, sheets, charts, toasts,
-                host-owned contextual extension surfaces
-    pages/      home shell, dock, Personal Agent & directory/tasks, Settings,
-                Extension Manager/Store, statement review, saved-record editors & recovery
-    i18n/       English and Chinese copy
-    preview.rs  desktop-only synthetic preview seeding (compiled out on phones)
+    app/              startup, foreground services and desktop preview
+    shell/            routes, native actions, presentation, dock and retained slots
+    features/         assistant, capture, finance, health, records, review, import,
+                      extensions, models, backup and settings; each owns its ui/
+    extension_host/   registry, runtime, queries, effects, capabilities and NSH bridge
+    infrastructure/   SQLite lifecycle, backup formats, photos, TLS, diagnostics and tasks
+    platform/         incoming shares, capture services, keyboard and system updates
+    ui/               shared components, materials, typography, motion and tokens
+    i18n/             English and Chinese copy, failure messages and formatting
   App.tsx       mixed entry mounting the Rust shell, extension pages & BLE bridge
   tsx/
     extensions/ host TSX module linker (Pages.tsx) and generic BLE bridge (BleTransport.ts)
   android/      app-owned Kotlin/Gradle foreground BLE & incoming-share host
   tests/        Rust headless flows (nsh-testing) and mixed TSX acceptance flows
 ```
+
+The shell translates validated actions into native screens. For example, the
+assistant resolves a saved card to a typed destination; only its UI decides how
+to present that destination. Business modules do not import page components.
+The app supplies market visibility to the quote scheduler, so it never needs
+to interpret the route stack.
+
+Use `features/assistant/model.rs` for conversation state and `persistence/`
+for SQLite access. The SDK and extension host share a typed contract; host
+queries produce data, while `effects/commands.rs` handles owner actions.
+The host coordinates ordered migrations and atomic restore under
+`infrastructure/database/`; domain repositories still own row validation.
 
 ## Development Commands
 
@@ -45,16 +56,16 @@ cargo test --locked --test headless capture::                # focused native fl
 cargo test --locked --test extension_flows extension_review_overview::
 
 npm ci --ignore-scripts --no-audit
-npm run format:check                                        # checks App.tsx, tsx/, tests/*.test.ts
+npm run format:check                                        # checks App.tsx, tsx/, tests/ui/*.test.ts
 nsh check                                                   # mixed TSX/native bridge type check
 node ../../tool/build-native-test-app.mjs                   # rebuild compiled test bundle after App.tsx/tsx changes
 
 nsh run                                                     # desktop GTK window (phone-sized)
 nsh run --target android                                    # generic dev host (no BLE handlers)
-NW_PREVIEW=afu-wl-scale nsh test tests/scale-mixed.test.ts  # mixed BLE/scale flow with fixtures
-nsh test tests/share-mixed.test.ts                          # Android incoming share flow
-nsh test tests/extension-defaults-native.test.ts            # default bundled extension providers
-nsh test tests/extension-store-native.test.ts               # Store native flow
+NW_PREVIEW=afu-wl-scale nsh test tests/ui/scale-mixed.test.ts  # mixed BLE/scale flow with fixtures
+nsh test tests/ui/share-mixed.test.ts                          # Android incoming share flow
+nsh test tests/ui/extension-defaults-native.test.ts            # default bundled extension providers
+nsh test tests/ui/extension-store-native.test.ts               # Store native flow
 ```
 
 App-owned Android host builds (from repository root):
@@ -70,7 +81,7 @@ bash tool/build-nsh-android-host.sh release   # unsigned production arm64 APK
 
 ## Desktop Previews
 
-`src/preview.rs` (desktop-only) seeds synthetic state into a fresh data directory so views can be inspected or tested without real credentials:
+`src/app/preview.rs` (desktop-only) seeds synthetic state into a fresh data directory so views can be inspected or tested without real credentials:
 
 ```sh
 XDG_DATA_HOME=$(mktemp -d) \
@@ -90,14 +101,14 @@ Built against [NSH 0.9.0](https://github.com/longbridge/nsh/tree/v0.9.0). Contro
 
 | Area | Official NSH API | App-Specific Contract Retained |
 |---|---|---|
-| Toasts (`src/ui/toast.rs`) | `ToastManager`, `ToastStack`, `Toast` | Single toast, 4.5 s Undo across sheets without timer reset, retiring View on new task |
+| Toasts (`src/ui/toast/mod.rs`) | `ToastManager`, `ToastStack`, `Toast` | Single toast, 4.5 s Undo across sheets without timer reset, retiring View on new task |
 | Choice chips & pickers (`src/ui/button.rs`, extensions) | `Toggle`/`ToggleGroup`, `Radio`/`RadioGroup` | Controlled selection, Rust `Memo` as TSX `Accessor` for measurement algorithm preference |
-| Month calendars & date picker (`src/ui/date_picker.rs`, `src/pages/review_calendar.rs`) | `Calendar`, `Sheet`, `Button` | Heat shading, record/weight marks, locale week start, exact caller bounds |
+| Month calendars & date picker (`src/ui/date_picker.rs`) | `Calendar`, `Sheet`, `Button` | Heat shading, record/weight marks, locale week start, exact caller bounds |
 | Disclosures & segmented controls | `Collapsible`, `Button.expanded`, `Tabs`/`Tab` | App-owned state and accessibility labels |
 | Sheet keyboard lift (`src/ui/sheet.rs`) | `Sheet` Android keyboard inset | Planned sheet height and fixed actions without resizing |
-| Backup export (`src/data/backup_file.rs`) | `nsh-extra::share` | Sealed `NWBK` file handoff and desktop save dialog fallback |
-| Incoming Android shares (`src/data/incoming.rs`) | `on_host_event` | Batched text + up to 4 images (`IncomingShare.kt`) staged into unsent draft or statement review |
-| App update checks (`App.tsx`, `src/data/updates.rs`) | `nsh/updater.checkForUpdate()` | Daily/manual checks, cached result, exact repository/tag validation before opening link |
+| Backup export (`src/features/backup/backup_file.rs`) | `nsh-extra::share` | Sealed `NWBK` file handoff and desktop save dialog fallback |
+| Incoming Android shares (`src/platform/incoming.rs`) | `on_host_event` | Batched text + up to 4 images (`IncomingShare.kt`) staged into unsent draft or statement review |
+| App update checks (`App.tsx`, `src/platform/updates.rs`) | `nsh/updater.checkForUpdate()` | Daily/manual checks, cached result, exact repository/tag validation before opening link |
 
 **Deliberate native adapters (outside NSH 0.9.0 defaults):**
 - **Generic BLE transport:** App-owned Kotlin host (`android/`) since NSH 0.9.0 has no BLE API.

@@ -1,0 +1,940 @@
+//! SQLite-backed import drafts; signals change only after successful writes.
+use crate::{
+    features::finance::ledger as finance,
+    infrastructure::{database as db, diagnostics},
+};
+use navi_finance::{
+    import::{
+        Status, Summary, receipts,
+        store::{self, Draft, LegacyDraft, Receipt, StoredDraft},
+    },
+    repository,
+    statement::{self, CanonicalSource, Provider},
+};
+use nsh_core::prelude::*;
+use std::{collections::BTreeSet, rc::Rc};
+/// The available statement reader choices. Automatic and the three explicit
+/// source choices dispatch to the same signed offline package; all other
+/// imports are opt-in file choices in their own parser namespaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reader {
+    Automatic,
+    Alipay,
+    Wechat,
+    Cmb,
+    Extension {
+        id: String,
+        name: String,
+        version: String,
+        suffixes: Vec<String>,
+    },
+}
+
+impl Reader {
+    pub fn suffixes(&self) -> Vec<String> {
+        let formats = match self {
+            Self::Automatic => &["csv", "xlsx", "txt"][..],
+            Self::Alipay => &["csv"],
+            Self::Wechat => &["xlsx", "csv"],
+            Self::Cmb => &["txt"],
+            Self::Extension { suffixes, .. } => return suffixes.clone(),
+        };
+        formats.iter().map(|suffix| (*suffix).to_owned()).collect()
+    }
+
+    /// Apply the reader's actual parser limit before the native picker reads bytes.
+    pub fn max_file_bytes(&self) -> usize {
+        match self {
+            Self::Extension { .. } => navi_extensions::importer::MAX_IMPORT_FILE_BYTES + 3,
+            _ => navi_finance::statement::MAX_FILE_BYTES,
+        }
+    }
+
+    fn expected_source(&self) -> Option<navi_extensions::ImportSource> {
+        use navi_extensions::ImportSource;
+        match self {
+            Self::Alipay => Some(ImportSource::Alipay),
+            Self::Wechat => Some(ImportSource::Wechat),
+            Self::Cmb => Some(ImportSource::CmbCredit),
+            _ => None,
+        }
+    }
+
+    fn is_canonical(&self) -> bool {
+        !matches!(self, Self::Extension { .. })
+    }
+}
+
+pub fn canonical_available() -> bool {
+    crate::extension_host::canonical_statement_importer().is_some()
+}
+
+pub fn readers() -> Vec<Reader> {
+    let mut readers = if canonical_available() {
+        vec![
+            Reader::Automatic,
+            Reader::Alipay,
+            Reader::Wechat,
+            Reader::Cmb,
+        ]
+    } else {
+        Vec::new()
+    };
+    readers.extend(
+        crate::extension_host::importers()
+            .into_iter()
+            .filter_map(|ext| {
+                let manifest = ext.manifest();
+                if manifest.id == crate::extension_host::registry::providers::STATEMENT_IMPORTERS {
+                    return None;
+                }
+                Some(Reader::Extension {
+                    id: manifest.id.clone(),
+                    name: manifest.name.clone(),
+                    version: manifest.version.clone(),
+                    suffixes: manifest.importer.as_ref()?.extensions.clone(),
+                })
+            }),
+    );
+    readers
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum OpenFailure {
+    #[error("resume or discard the current import first")]
+    Busy,
+    #[error("unreadable statement file")]
+    Unreadable,
+    #[error("statement exceeds the reader size limit")]
+    TooLarge,
+    #[error("bundled statement importer is unavailable")]
+    ImporterUnavailable,
+    #[error("statement is not from the selected reader")]
+    ReaderMismatch,
+    #[error("the selected extension importer could not read the file")]
+    ExtensionFailed,
+    #[error("cannot store statement draft")]
+    Storage,
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct State {
+    draft: Option<Rc<Draft>>,
+    legacy: Option<Rc<LegacyDraft>>,
+    report: Option<Rc<navi_finance::statement::Report>>,
+    rows: Rc<Vec<navi_finance::import::Candidate>>,
+    selected: Summary,
+}
+impl State {
+    fn from_stored(stored: Option<StoredDraft>) -> Self {
+        match stored {
+            Some(StoredDraft::Ready(draft)) => Self::new(Some(*draft)),
+            Some(StoredDraft::Legacy(legacy)) => Self {
+                legacy: Some(Rc::new(legacy)),
+                ..Default::default()
+            },
+            None => Self::default(),
+        }
+    }
+
+    fn new(draft: Option<Draft>) -> Self {
+        let report = draft.as_ref().map(Draft::report);
+        let rows = draft
+            .as_ref()
+            .zip(report.as_ref())
+            .map(|(d, r)| d.review_report(r))
+            .unwrap_or_default();
+        Self::from_parts(draft.map(Rc::new), report.map(Rc::new), Rc::new(rows))
+    }
+
+    fn from_parts(
+        draft: Option<Rc<Draft>>,
+        report: Option<Rc<navi_finance::statement::Report>>,
+        rows: Rc<Vec<navi_finance::import::Candidate>>,
+    ) -> Self {
+        let selected = draft.as_ref().map_or_else(Summary::default, |draft| {
+            Summary::from_entries(
+                rows.iter()
+                    .enumerate()
+                    .filter(|(i, c)| draft.is_selected(*i, c))
+                    .filter_map(|(_, c)| c.transaction.as_ref()),
+            )
+        });
+        Self {
+            draft,
+            legacy: None,
+            report,
+            rows,
+            selected,
+        }
+    }
+}
+fn state() -> Signal<State> {
+    global::<State>()
+}
+#[derive(Clone, Default, PartialEq)]
+struct Generation(u64);
+
+pub(crate) fn generation() -> u64 {
+    global::<Generation>().with(|g| g.0)
+}
+
+fn publish_state(next: State) {
+    global::<Generation>().update(|g| g.0 += 1);
+    state().set(next);
+}
+#[derive(Clone, Default, PartialEq)]
+struct PendingReceipts(usize);
+
+pub fn receipt_count() -> usize {
+    global::<PendingReceipts>().with(|value| value.0)
+}
+
+/// A saved file import awaiting confirmation is one pending task, independent
+/// of the queued individual payment receipts.
+pub fn statement_pending() -> bool {
+    current().is_some_and(|draft| !draft.receipt_batch) || legacy_draft().is_some()
+}
+
+fn publish_receipt_count(count: usize) {
+    if untracked(receipt_count) != count {
+        global::<PendingReceipts>().set(PendingReceipts(count));
+        global::<Generation>().update(|g| g.0 += 1);
+        if count == 0 {
+            crate::platform::accessibility::clear_reminder();
+        }
+    }
+}
+
+fn refresh_receipts() -> Result<(), String> {
+    let count = db::with(receipts::count)
+        .ok_or("database unavailable")?
+        .map_err(|error| error.to_string())?;
+    publish_receipt_count(count);
+    Ok(())
+}
+pub fn has_draft() -> bool {
+    state().with(|s| s.draft.is_some() || s.legacy.is_some())
+}
+pub fn current() -> Option<Rc<Draft>> {
+    state().with(|s| s.draft.clone())
+}
+pub fn legacy_draft() -> Option<Rc<LegacyDraft>> {
+    state().with(|s| s.legacy.clone())
+}
+pub fn report() -> Option<Rc<navi_finance::statement::Report>> {
+    state().with(|s| s.report.clone())
+}
+pub fn rows() -> Rc<Vec<navi_finance::import::Candidate>> {
+    state().with(|s| s.rows.clone())
+}
+pub fn selected_summary() -> Summary {
+    state().with(|s| s.selected.clone())
+}
+pub fn load() -> Result<(), String> {
+    let stored = db::with(store::load)
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
+    publish_state(State::from_stored(stored));
+    refresh_receipts()
+}
+
+pub(crate) async fn load_async() -> Result<(), String> {
+    let (next, count) = db::read(|c| {
+        let stored = store::load(c).map_err(|e| e.to_string())?;
+        let (draft, legacy) = match stored {
+            Some(StoredDraft::Ready(draft)) => (Some(*draft), None),
+            Some(StoredDraft::Legacy(legacy)) => (None, Some(legacy)),
+            None => (None, None),
+        };
+        let report = draft.as_ref().map(Draft::report);
+        let rows = draft
+            .as_ref()
+            .zip(report.as_ref())
+            .map(|(draft, report)| draft.review_report(report))
+            .unwrap_or_default();
+        let count = receipts::count(c).map_err(|error| error.to_string())?;
+        Ok(((draft, legacy, report, rows), count))
+    })
+    .await?;
+    let (draft, legacy, report, rows) = next;
+    let mut next = State::from_parts(draft.map(Rc::new), report.map(Rc::new), Rc::new(rows));
+    next.legacy = legacy.map(Rc::new);
+    publish_state(next);
+    publish_receipt_count(count);
+    Ok(())
+}
+
+pub(crate) fn publish_review(draft: Draft) {
+    publish_state(State::new(Some(draft)));
+}
+pub async fn open_file(name: String, bytes: Vec<u8>) -> Result<(), OpenFailure> {
+    // Only the exact bundled automatic reader receives an explicitly shared
+    // statement. Arbitrary installed parsers never receive shared files.
+    open_reader(Reader::Automatic, name, bytes).await
+}
+
+pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result<(), OpenFailure> {
+    if untracked(has_draft) {
+        return Err(OpenFailure::Busy);
+    }
+    prepare_reader(reader, name, StatementInput::File(bytes), None).await
+}
+
+/// Explicit recovery of the retained raw draft. The old review indexes never
+/// travel into a newly parsed report; committed rules and journal stay intact.
+pub async fn reparse_legacy() -> Result<(), OpenFailure> {
+    let legacy = untracked(legacy_draft).ok_or(OpenFailure::Busy)?;
+    prepare_reader(
+        Reader::Automatic,
+        legacy.name.clone(),
+        StatementInput::Retained(legacy.text.clone()),
+        Some(legacy),
+    )
+    .await
+}
+
+async fn prepare_reader(
+    reader: Reader,
+    name: String,
+    input: StatementInput,
+    legacy: Option<Rc<LegacyDraft>>,
+) -> Result<(), OpenFailure> {
+    let (report, lease) = parse_reader(reader, name.clone(), input).await?;
+    // Snapshot the complete ledger and mapping rules off the event loop.
+    let (rules, journal) = db::read(|c| {
+        Ok((
+            repository::rules(c).map_err(|e| e.to_string())?,
+            repository::transactions(c).map_err(|e| e.to_string())?,
+        ))
+    })
+    .await
+    .map_err(|_| OpenFailure::Storage)?;
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let result = store::read_parsed(&name, report, rules, journal)
+            .map_err(|_| OpenFailure::ExtensionFailed);
+        let _ = send.send(result);
+    });
+    let mut prepared = receive.await.map_err(|_| OpenFailure::ExtensionFailed)??;
+    if !lease.current() {
+        return Err(OpenFailure::ExtensionFailed);
+    }
+    db::with(|c| match &legacy {
+        Some(legacy) => store::replace_legacy(c, legacy, &mut prepared),
+        None => store::keep_prepared(c, &mut prepared),
+    })
+    .ok_or(OpenFailure::Storage)?
+    .map_err(|_| {
+        if untracked(has_draft) {
+            OpenFailure::Busy
+        } else {
+            OpenFailure::Storage
+        }
+    })?;
+    publish_state(State::from_parts(
+        Some(Rc::new(prepared.draft)),
+        Some(Rc::new(prepared.report)),
+        Rc::new(prepared.rows),
+    ));
+    Ok(())
+}
+
+/// Explicitly supplied receipt text uses the same signed parser, but may be
+/// staged while an ordinary import is open. No records are written here.
+pub async fn enqueue_receipt(text: &str) -> Result<bool, OpenFailure> {
+    let trace = diagnostics::new_trace();
+    enqueue_receipt_traced(text, Some(&trace)).await
+}
+
+pub(crate) async fn enqueue_receipt_traced(
+    text: &str,
+    trace: Option<&str>,
+) -> Result<bool, OpenFailure> {
+    let trace = trace.filter(|id| diagnostics::valid_trace(id));
+    let parsed = parse_reader(
+        Reader::Automatic,
+        "payment-receipt.txt".into(),
+        StatementInput::File(text.as_bytes().to_vec()),
+    )
+    .await
+    .and_then(|(report, lease)| {
+        if lease.current() {
+            Ok((report, lease))
+        } else {
+            Err(OpenFailure::ExtensionFailed)
+        }
+    });
+    if trace.is_some() {
+        crate::infrastructure::diagnostics::emit(
+            "payment.ingest",
+            "parse.finished",
+            if parsed.is_ok() { "success" } else { "failed" },
+            parsed.is_err().then_some("parser_failed"),
+            trace,
+            None,
+            None,
+            None,
+        );
+    }
+    let (report, _lease) = parsed?;
+    let source = match report.provider.key() {
+        "wechat" => Some("wechat"),
+        "alipay" => Some("alipay"),
+        "bank-sms" => Some("bank-sms"),
+        _ => None,
+    };
+    let inserted = db::with(|c| -> Result<_, repository::Error> {
+        let added = receipts::enqueue_traced(c, &report, trace)?;
+        Ok((added, receipts::count(c)?))
+    })
+    .ok_or(OpenFailure::Storage)
+    .and_then(|result| result.map_err(|_| OpenFailure::Storage));
+    if trace.is_some() {
+        match &inserted {
+            Ok((
+                receipts::EnqueueOutcome::Duplicate {
+                    rule,
+                    related_trace,
+                },
+                _,
+            )) => {
+                diagnostics::receipt_duplicate(trace, *rule, related_trace.as_deref(), source);
+            }
+            result => {
+                let (outcome, reason) = if result.is_ok() {
+                    ("success", None)
+                } else {
+                    ("failed", Some("enqueue_failed"))
+                };
+                diagnostics::emit(
+                    "payment.ingest",
+                    "queue.inserted",
+                    outcome,
+                    reason,
+                    trace,
+                    None,
+                    None,
+                    source,
+                );
+            }
+        }
+    }
+    let (added, count) = inserted?;
+    publish_receipt_count(count);
+    Ok(added.inserted())
+}
+
+fn traces_for<'a>(
+    provider: &Provider,
+    rows: impl IntoIterator<Item = &'a statement::Row>,
+) -> Vec<String> {
+    // Diagnostics cannot interrupt the review if metadata is unavailable.
+    db::with(|c| receipts::trace_ids(c, provider, rows))
+        .and_then(Result::ok)
+        .unwrap_or_default()
+}
+
+fn receipt_event<'a>(
+    event: &'static str,
+    outcome: &'static str,
+    reason: Option<&'static str>,
+    traces: impl IntoIterator<Item = &'a str>,
+    known_receipt_review: bool,
+) {
+    let mut traces = traces.into_iter().peekable();
+    if traces.peek().is_none() && known_receipt_review {
+        diagnostics::emit(
+            "payment.ingest",
+            event,
+            outcome,
+            reason,
+            None,
+            None,
+            None,
+            None,
+        );
+    }
+    for trace in traces {
+        diagnostics::emit(
+            "payment.ingest",
+            event,
+            outcome,
+            reason,
+            Some(trace),
+            None,
+            None,
+            None,
+        );
+    }
+}
+
+/// Called by the mounted review page, once per receipt in its visible draft.
+pub(crate) fn review_opened(report: &statement::Report, seen: &mut BTreeSet<String>) {
+    for trace in traces_for(&report.provider, &report.rows) {
+        if seen.insert(trace.clone()) {
+            receipt_event("review.opened", "success", None, [trace.as_str()], false);
+        }
+    }
+}
+
+async fn prepare_receipt_review() -> Result<store::Prepared, String> {
+    let result = db::read(|c| store::prepare_receipts(c).map_err(|error| error.to_string()))
+        .await
+        .and_then(|prepared| prepared.ok_or_else(|| "no pending receipts".into()));
+    if result.is_err() {
+        diagnostics::emit(
+            "payment.ingest",
+            "review.prepared",
+            "failed",
+            Some("review_failed"),
+            None,
+            None,
+            None,
+            None,
+        );
+    }
+    result
+}
+
+fn publish_receipt_review(
+    prepared: store::Prepared,
+    saved: Result<(), String>,
+    previous: Option<&statement::Report>,
+) -> Result<(), String> {
+    let rows: Vec<_> = prepared
+        .report
+        .rows
+        .iter()
+        .filter(|row| {
+            saved.is_err()
+                || !previous.is_some_and(|old| {
+                    old.provider == prepared.report.provider
+                        && old
+                            .rows
+                            .iter()
+                            .any(|before| before.reference == row.reference)
+                })
+        })
+        .collect();
+    let traces = traces_for(&prepared.report.provider, rows.iter().copied());
+    receipt_event(
+        "review.prepared",
+        if saved.is_ok() { "success" } else { "failed" },
+        saved.is_err().then_some("review_failed"),
+        traces.iter().map(String::as_str),
+        !rows.is_empty(),
+    );
+    saved?;
+    publish_state(State::from_parts(
+        Some(Rc::new(prepared.draft)),
+        Some(Rc::new(prepared.report)),
+        Rc::new(prepared.rows),
+    ));
+    Ok(())
+}
+
+pub async fn open_receipt_batch() -> Result<(), String> {
+    if untracked(has_draft) {
+        return Err("resume current review first".into());
+    }
+    let mut prepared = prepare_receipt_review().await?;
+    let saved = db::with(|c| store::keep_prepared(c, &mut prepared))
+        .ok_or_else(|| "database unavailable".to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    publish_receipt_review(prepared, saved, None)
+}
+
+/// Opens a fresh receipt batch, or refreshes an unmodified open receipt batch
+/// when newer receipts have arrived in `finance_receipt_queue`.
+pub async fn refresh_receipt_batch() -> Result<(), String> {
+    if untracked(legacy_draft).is_some() {
+        receipt_event("review.prepared", "skipped", Some("review_busy"), [], true);
+        return Ok(());
+    }
+    if let Some(existing) = untracked(current) {
+        let unmodified = existing.receipt_batch
+            && existing.selected.is_empty()
+            && existing.corrections.is_empty()
+            && existing.payee_overrides.is_empty()
+            && existing.pending_purposes.is_empty()
+            && existing.rules == existing.baseline_rules;
+        if !unmodified {
+            receipt_event("review.prepared", "skipped", Some("review_busy"), [], true);
+            return Ok(());
+        }
+        let current_len = untracked(report).map_or(0, |r| r.rows.len());
+        let mut prepared = prepare_receipt_review().await?;
+        if prepared.report.rows.len() <= current_len && prepared.report == existing.report() {
+            return Ok(());
+        }
+        let saved = db::with(|c| store::replace_prepared_receipts(c, &mut prepared, &existing))
+            .ok_or_else(|| "database unavailable".to_string())
+            .and_then(|result| result.map_err(|error| error.to_string()));
+        return publish_receipt_review(prepared, saved, Some(&existing.report()));
+    }
+    open_receipt_batch().await
+}
+
+enum StatementInput {
+    File(Vec<u8>),
+    Retained(String),
+}
+
+async fn parse_reader(
+    reader: Reader,
+    name: String,
+    input: StatementInput,
+) -> Result<
+    (
+        statement::Report,
+        crate::extension_host::StatementParserLease,
+    ),
+    OpenFailure,
+> {
+    if matches!(&input, StatementInput::File(bytes) if bytes.len() > reader.max_file_bytes()) {
+        return Err(OpenFailure::TooLarge);
+    }
+    let canonical = reader.is_canonical();
+    let source = reader.expected_source();
+    let (id, parser_name, version, suffixes) = match reader {
+        Reader::Extension {
+            id,
+            name,
+            version,
+            suffixes,
+        } => (id, name, version, suffixes),
+        _ => {
+            let owner = crate::extension_host::canonical_statement_importer()
+                .ok_or(OpenFailure::ImporterUnavailable)?;
+            let manifest = owner.manifest();
+            (
+                manifest.id.clone(),
+                manifest.name.clone(),
+                manifest.version.clone(),
+                manifest
+                    .importer
+                    .as_ref()
+                    .expect("canonical importer spec")
+                    .extensions
+                    .clone(),
+            )
+        }
+    };
+    let max_decoded = if canonical {
+        navi_extensions::importer::BUNDLED_IMPORT_FILE_BYTES
+    } else {
+        navi_extensions::importer::MAX_IMPORT_FILE_BYTES
+    };
+    let file_name = name.clone();
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let result = match input {
+            StatementInput::Retained(text) if text.len() <= max_decoded => Ok(text),
+            StatementInput::Retained(_) => Err(OpenFailure::TooLarge),
+            StatementInput::File(bytes) if bytes.starts_with(b"%PDF") => {
+                Err(OpenFailure::Unreadable)
+            }
+            StatementInput::File(bytes) => {
+                statement::decode_bounded(&bytes, max_decoded).map_err(|error| match error {
+                    statement::StatementError::TooLarge => OpenFailure::TooLarge,
+                    _ => OpenFailure::Unreadable,
+                })
+            }
+        }
+        .and_then(|text| {
+            let file = navi_extensions::ImportFile {
+                name: file_name,
+                text,
+                source,
+            };
+            file.check_for(
+                &navi_extensions::ImporterSpec {
+                    extensions: suffixes,
+                },
+                canonical,
+            )
+            .map_err(|_| OpenFailure::Unreadable)?;
+            Ok(file)
+        });
+        let _ = send.send(result);
+    });
+    let file = receive.await.map_err(|_| OpenFailure::Unreadable)??;
+    let (output, lease) = crate::extension_host::parse_statement(&id, &version, file, canonical)
+        .await
+        .map_err(|_| OpenFailure::ExtensionFailed)?;
+    if source.is_some_and(|expected| Some(expected) != output.source) {
+        return Err(OpenFailure::ReaderMismatch);
+    }
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(external_report(&id, parser_name, version, output));
+    });
+    let report = receive.await.map_err(|_| OpenFailure::ExtensionFailed)??;
+    Ok((report, lease))
+}
+
+fn external_report(
+    id: &str,
+    name: String,
+    version: String,
+    output: navi_extensions::ImportReport,
+) -> Result<navi_finance::statement::Report, OpenFailure> {
+    use navi_extensions::{ImportIssueCode, ImportKind, ImportSource};
+    let parser = match output.source {
+        Some(source) => statement::ExtensionProvider::canonical(
+            id,
+            name,
+            version,
+            match source {
+                ImportSource::Alipay => CanonicalSource::Alipay,
+                ImportSource::Wechat => CanonicalSource::Wechat,
+                ImportSource::CmbCredit => CanonicalSource::CmbCredit,
+                ImportSource::BankSms => CanonicalSource::BankSms,
+                ImportSource::Generic => CanonicalSource::Generic,
+            },
+        ),
+        None => statement::ExtensionProvider::new(id, name, version),
+    }
+    .map_err(|_| OpenFailure::ExtensionFailed)?;
+    let mut rows = Vec::with_capacity(output.rows.len());
+    for row in output.rows {
+        let (at, has_time) = row.at().map_err(|_| OpenFailure::ExtensionFailed)?;
+        let amount = row.amount().map_err(|_| OpenFailure::ExtensionFailed)?;
+        let description = row.description.unwrap_or_else(|| {
+            [&row.payee, &row.item, &row.payment_method]
+                .into_iter()
+                .filter_map(|part| part.as_deref())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        });
+        rows.push(statement::Row {
+            line: Some(row.line),
+            at,
+            has_time,
+            amount,
+            description: if description.is_empty() {
+                "未命名交易".into()
+            } else {
+                description
+            },
+            currency: row.currency,
+            payee: row.payee,
+            item: row.item,
+            payment_method: row.payment_method,
+            provider_type: row.provider_type,
+            reference: row.reference,
+            category_hint: row.category_hint,
+            kind: match row.kind {
+                ImportKind::Expense => statement::Kind::Expense,
+                ImportKind::Income => statement::Kind::Income,
+                ImportKind::Refund => statement::Kind::Refund,
+                ImportKind::TransferIn => statement::Kind::TransferIn,
+                ImportKind::TransferOut => statement::Kind::TransferOut,
+                ImportKind::NeedsDirection => statement::Kind::NeedsDirection,
+            },
+        });
+    }
+    let issues = output
+        .issues
+        .into_iter()
+        .map(|issue| statement::Issue {
+            line: issue.line,
+            code: match issue.code {
+                ImportIssueCode::InvalidDate => statement::IssueCode::InvalidDate,
+                ImportIssueCode::IgnoredStatus => statement::IssueCode::IgnoredStatus,
+                ImportIssueCode::UnsupportedDirection => statement::IssueCode::UnsupportedDirection,
+                ImportIssueCode::InvalidAmount => statement::IssueCode::InvalidAmount,
+                ImportIssueCode::ZeroAmount => statement::IssueCode::ZeroAmount,
+                ImportIssueCode::MalformedRow => statement::IssueCode::MalformedRow,
+            },
+        })
+        .collect();
+    Ok(statement::Report {
+        provider: Provider::Extension(parser),
+        rows,
+        issues,
+        candidates: output.candidate_count,
+    })
+}
+
+pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
+    let previous = untracked(|| state().get());
+    let old = previous.draft.as_ref().ok_or("no import draft")?;
+    let mut draft = (**old).clone();
+    edit(&mut draft);
+    draft.prune_pending_purposes();
+    let report = previous.report;
+    let rows = if old.rules == draft.rules
+        && old.corrections == draft.corrections
+        && old.payee_overrides == draft.payee_overrides
+        && old.journal == draft.journal
+    {
+        previous.rows
+    } else {
+        let rows = draft.review_report(report.as_ref().ok_or("missing import report")?);
+        // A new duplicate (or changed duplicate evidence) needs another
+        // deliberate selection; a stored toggle must not silently override it.
+        for (i, (before, after)) in previous.rows.iter().zip(&rows).enumerate() {
+            if !matches!(after.status, Status::New | Status::PossibleDuplicate)
+                || (after.status == Status::PossibleDuplicate
+                    && (before.status != after.status || before.transaction != after.transaction))
+            {
+                draft.selected.remove(&i);
+            }
+        }
+        Rc::new(rows)
+    };
+    db::with(|c| store::save(c, &draft))
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
+    publish_state(State::from_parts(Some(Rc::new(draft)), report, rows));
+    Ok(())
+}
+pub fn discard() -> Result<(), String> {
+    let review = untracked(current).filter(|draft| draft.receipt_batch);
+    let attempted = review
+        .as_ref()
+        .map(|draft| {
+            let report = draft.report();
+            traces_for(&report.provider, &report.rows)
+        })
+        .unwrap_or_default();
+    let result = db::with(store::discard_traced)
+        .ok_or_else(|| "database unavailable".to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    let discarded = result.inspect_err(|_| {
+        receipt_event(
+            "review.discarded",
+            "failed",
+            Some("discard_failed"),
+            attempted.iter().map(String::as_str),
+            review.is_some(),
+        )
+    })?;
+    receipt_event(
+        "review.discarded",
+        "success",
+        None,
+        discarded.iter().map(String::as_str),
+        review.is_some(),
+    );
+    publish_state(State::new(None));
+    refresh_receipts()
+}
+/// A stale review is retained and refreshed; the owner must confirm again.
+pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
+    let draft = untracked(current).ok_or("no import draft")?;
+    if !std::ptr::eq(draft.as_ref(), expected) && draft.as_ref() != expected {
+        if expected.receipt_batch {
+            diagnostics::emit(
+                "payment.ingest",
+                "ledger.committed",
+                "skipped",
+                Some("review_stale"),
+                None,
+                None,
+                None,
+                None,
+            );
+        }
+        return Ok(None);
+    }
+    let attempted = if draft.receipt_batch {
+        let report = untracked(report).expect("receipt review has report");
+        let rows = untracked(rows);
+        traces_for(
+            &report.provider,
+            rows.iter()
+                .enumerate()
+                .filter(|(i, row)| draft.is_selected(*i, row))
+                .map(|(_, row)| &row.row),
+        )
+    } else {
+        Vec::new()
+    };
+    let result = db::with(|c| store::confirm(c, &draft))
+        .ok_or_else(|| "database unavailable".to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    let result = result.inspect_err(|_| {
+        receipt_event(
+            "ledger.committed",
+            "failed",
+            Some("commit_failed"),
+            attempted.iter().map(String::as_str),
+            draft.receipt_batch,
+        );
+    })?;
+    if result.is_none() {
+        receipt_event(
+            "ledger.committed",
+            "skipped",
+            Some("review_stale"),
+            attempted.iter().map(String::as_str),
+            draft.receipt_batch,
+        );
+        let mut draft = (*draft).clone();
+        db::with(|c| -> Result<(), repository::Error> {
+            draft.refresh(c)?;
+            store::save(c, &draft)
+        })
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
+        publish_state(State::new(Some(draft)));
+    } else if let Some(receipt) = result.as_ref() {
+        receipt_event(
+            "ledger.committed",
+            "success",
+            None,
+            receipt.trace_ids(),
+            draft.receipt_batch,
+        );
+        let reflected = batch(|| {
+            publish_state(State::new(None));
+            finance::reflect_import(receipt.entries(), true)
+        });
+        let refreshed = refresh_receipts();
+        let success = reflected && refreshed.is_ok();
+        receipt_event(
+            "records.refreshed",
+            if success { "success" } else { "failed" },
+            (!success).then_some("refresh_failed"),
+            receipt.trace_ids(),
+            draft.receipt_batch,
+        );
+        refreshed?;
+        {
+            crate::extension_host::after_commit(receipt, &draft.journal);
+            crate::extension_host::runtime::emissions::imported(receipt);
+        }
+    }
+    Ok(result)
+}
+
+/// Remove only the unchanged rows from this receipt. No preferences or
+/// account definitions are reverted, even when later records use them.
+pub fn undo(receipt: &Receipt) -> Result<(), String> {
+    let undone = db::with(|c| store::undo(c, receipt))
+        .ok_or_else(|| "database unavailable".to_string())
+        .and_then(|result| result.map_err(|error| error.to_string()));
+    receipt_event(
+        "ledger.undone",
+        if undone.is_ok() { "success" } else { "failed" },
+        undone.is_err().then_some("undo_failed"),
+        receipt.trace_ids(),
+        false,
+    );
+    undone?;
+    crate::extension_host::cancel_undo(receipt);
+    let reflected = finance::reflect_import(receipt.entries(), false);
+    let refreshed = refresh_receipts();
+    let success = reflected && refreshed.is_ok();
+    receipt_event(
+        "records.refreshed",
+        if success { "success" } else { "failed" },
+        (!success).then_some("refresh_failed"),
+        receipt.trace_ids(),
+        false,
+    );
+    refreshed
+}

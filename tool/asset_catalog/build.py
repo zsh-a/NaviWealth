@@ -25,7 +25,7 @@ Usage:
 
 The output format and tokenisation rules are implemented by the
 ``finance`` catalog parser bundled via
-``apps/nsh-client/src/data/catalog.rs``.
+``apps/nsh-client/src/features/finance/catalog.rs``.
 The header line carries ``version`` + a deterministic FNV-1a checksum
 over the canonicalised entry list.
 """

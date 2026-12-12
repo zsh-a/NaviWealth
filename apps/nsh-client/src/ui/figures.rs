@@ -10,7 +10,8 @@ use super::{
     Typo,
     theme::{Type, color, motion},
 };
-use crate::domain::{format, nutrition::Nutrients};
+use crate::i18n::format;
+use navi_health::nutrition::Nutrients;
 
 /// A number that eases from what it showed to each new `value`; it jumps
 /// with reduced motion.

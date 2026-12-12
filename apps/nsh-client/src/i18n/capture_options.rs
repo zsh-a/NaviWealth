@@ -1,5 +1,5 @@
 use super::s;
-use crate::domain::recognition::Lang;
+use navi_health::recognition::Lang;
 
 pub(crate) struct Copy {
     pub context: &'static str,

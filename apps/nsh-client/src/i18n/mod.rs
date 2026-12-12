@@ -8,6 +8,7 @@ pub(crate) mod capture_options;
 pub(crate) mod catalog;
 mod en;
 pub(crate) mod incoming;
+pub(crate) mod model_failure;
 pub(crate) mod net_worth;
 mod phrases;
 pub(crate) mod statement_import;
@@ -15,7 +16,7 @@ mod zh;
 
 use nsh_core::prelude::*;
 
-use crate::domain::{format, meal::Day, nutrition::ExtraNutrients, recognition::Lang};
+use navi_health::{meal::Day, nutrition::ExtraNutrients, recognition::Lang};
 
 /// Every string of the interface.
 pub struct Strings {
@@ -585,3 +586,6 @@ mod tests {
         );
     }
 }
+
+pub(crate) mod format;
+pub(crate) mod money_format;

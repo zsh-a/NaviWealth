@@ -14,7 +14,7 @@ import java.security.MessageDigest
  */
 internal class AccessibilityReceiptSpool(private val folder: File) {
     companion object {
-        /** Must match `AUTO_FOLDER` in `src/data/accessibility.rs`. */
+        /** Must match `AUTO_FOLDER` in `src/platform/accessibility.rs`. */
         const val DIR = "naviwealth-auto-receipts"
         const val MAX_FILES = 200
         const val MAX_BYTES = 4096

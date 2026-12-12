@@ -7,7 +7,7 @@ search table. This directory holds everything needed to bake and publish
 that bundle.
 
 The runtime side is the `navi-finance` catalog parser, consumed by
-[`apps/nsh-client/src/data/catalog.rs`](../../apps/nsh-client/src/data/catalog.rs) —
+[`apps/nsh-client/src/features/finance/catalog.rs`](../../apps/nsh-client/src/features/finance/catalog.rs) —
 this README is for the build pipeline only.
 
 ## Layout

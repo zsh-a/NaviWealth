@@ -38,6 +38,9 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(PLAN.classify(["rust-toolchain.toml"])["domain"])
         self.assertTrue(PLAN.classify([".github/workflows/nsh-client.yml"])["client"])
 
+    def test_replay_driver_checks_client(self):
+        self.assertTrue(PLAN.classify(["tool/assistant-eval.py"])["client"])
+
     def test_full_and_missing_base(self):
         with tempfile.TemporaryDirectory() as directory:
             def git(*args):

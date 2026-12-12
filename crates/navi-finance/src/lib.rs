@@ -1,7 +1,7 @@
 //! NaviWealth's money truth, shared by every client: a double-entry journal
 //! in account currency minor units and the balances, spending and net worth derived
-//! from it; statement parsing for Alipay, WeChat Pay and CMB credit cards;
-//! and the import that turns statement rows into balanced transactions.
+//! from it. Statement extensions parse files; this crate validates their rows
+//! and turns confirmed imports into balanced transactions.
 //! Domain calculations are pure Rust; the repository owns confirmed SQLite writes.
 
 /// The SHA-256 of `bytes` as lowercase hex — the integrity-fingerprint

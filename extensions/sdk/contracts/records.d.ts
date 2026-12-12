@@ -1,0 +1,93 @@
+import type { Page } from "./commands";
+import type { WearableDayInput } from "./health";
+import type { ReviewGarminState } from "./review";
+import type { CurrencyCode, EventValue, RecordKind } from "./scope";
+
+// User-visible timeline rows. Drafts disclose status/count, not their transcript.
+export type RecordType = "transaction" | "meal" | "weight" | "garmin" | "event" | "draft";
+export type RecordRef = { kind: RecordType; id: string; day: string };
+export type RecordAction = "open" | "edit" | "delete" | "review" | "discard";
+export type RecordOrigin =
+  | { kind: "manual" | "balance-check" | "unknown"; detail: null; version: null }
+  | { kind: "statement"; detail: string | null; version: null }
+  | { kind: "investment"; detail: string; version: null }
+  | { kind: "recognition"; detail: string | null; version: string | null }
+  | { kind: "extension"; detail: string; version: string };
+export type DraftRecordStatus = "editing" | "analyzing" | "ready" | "failed";
+/** Signed own-account posting in exact native minor units. Category/equity postings are omitted. */
+export type RecordPosting = { account: string; currency: CurrencyCode; minor: string };
+export type RecordSummary =
+  | {
+      type: "transaction";
+      postings: RecordPosting[];
+      posting_count: number;
+      source: RecordOrigin;
+    }
+  | {
+      type: "meal";
+      slot: "breakfast" | "lunch" | "dinner" | "snack";
+      kcal: number;
+      food_count: number;
+      has_photo: boolean;
+      source: RecordOrigin;
+    }
+  | { type: "weight"; kg: number }
+  | { type: "garmin"; summary: WearableDayInput }
+  | { type: "event"; owner: string; kind: RecordKind; value: EventValue }
+  | { type: "draft"; status: DraftRecordStatus; record_count: number };
+export type RecordRow = {
+  record: RecordRef;
+  time: string | null;
+  title: string;
+  summary: RecordSummary;
+  actions: RecordAction[];
+};
+export type RecordDay = {
+  day: string;
+  records: number;
+  spending: { currency: CurrencyCode; minor: string }[];
+  kcal: number | null;
+  weight_kg: number | null;
+  garmin: boolean;
+};
+export type RecordWearableStatus = {
+  connected: boolean;
+  covered: boolean;
+  sync_supported: boolean;
+  state: ReviewGarminState;
+  earlier: { from: string; to: string } | null;
+};
+export type RecordIndex = {
+  days: RecordDay[];
+  previous: string | null;
+  next: string | null;
+  garmin: RecordWearableStatus | null;
+};
+export type RecordsResult = {
+  from: string;
+  to: string;
+  kinds: RecordType[];
+  page: Page<RecordRow>;
+  index?: RecordIndex;
+};
+export type RecordDaysResult = {
+  from: string;
+  to: string;
+  kinds: RecordType[];
+  index: RecordIndex;
+};
+export type PendingDraftsResult = {
+  page: Page<RecordRow>;
+  receipt_count: number;
+  statement_pending: boolean;
+};
+export type RecordUtilityTarget =
+  | { type: "new-entry-on"; day: string }
+  | { type: "new-entry" | "statement-import" | "review-receipts" | "all-days" }
+  | {
+      type: "choose-day" | "choose-timeline-day";
+      day: string;
+      filter: "all" | "transaction" | "meal" | "body" | "weight" | "garmin" | "event";
+    };
+/** Inclusive manifest window ending today, kinds explicitly granted to the package. */
+export type RecordReadSpec = { days: number; kinds: RecordType[]; day_index?: boolean };

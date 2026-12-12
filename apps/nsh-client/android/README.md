@@ -123,7 +123,7 @@ mime}]}`). NSH queues the event until the Rust app subscribes, including when
 the share launched the app. Rust reads only plain files directly inside that
 folder, removes each copy, and opens images and ordinary text as an unsent
 capture draft, a statement file in its review, or explicitly shared supported
-payment receipts in the local pending queue (`src/data/incoming.rs`). No remote
+payment receipts in the local pending queue (`src/platform/incoming.rs`). No remote
 model call, ledger write or upload happens without the owner's confirmation.
 There is no host call to whitelist.
 
@@ -174,7 +174,7 @@ unpaid states and unrelated screens, and writes normalized receipt text
 atomically to app-private `files/naviwealth-auto-receipts/` via
 `AccessibilityReceiptSpool` (idempotent SHA-256 filenames, capped at 200 files
 / 4 KiB of receipt text each, plus an opaque trace header). Raw screen text is never persisted or uploaded. `AccessibilityBridge`
-drains spooled files into Rust (`src/data/accessibility.rs`), which validates
+drains spooled files into Rust (`src/platform/accessibility.rs`), which validates
 paths, removes each copy and enqueues valid receipts into `finance_receipt_queue`
 for explicit owner review and confirmation. An optional quiet local notification
 opens the pending receipt review directly.

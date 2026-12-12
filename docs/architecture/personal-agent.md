@@ -24,19 +24,19 @@ The pinned `rpi-harness` always pulls `rpi-tools` (including shell/file and broa
 |---|---|
 | Model resolution, native Agent loop & shared bounded provider request | `crates/navi-assistant/src/provider.rs`, `runner.rs`, `request.rs` |
 | Source-bound context compaction & projection | `crates/navi-assistant/src/compaction.rs` |
-| Reactive orchestration, consent, cancellation & proposals | `apps/nsh-client/src/data/assistant.rs` |
-| Read-only local tools & memory/record proposals | `apps/nsh-client/src/data/assistant_tools.rs` |
-| Page context, native reports, local routines & category changes | `apps/nsh-client/src/data/assistant/studio.rs`, `apps/nsh-client/src/data/assistant/studio/changes.rs`, `apps/nsh-client/src/pages/assistant_studio.rs` |
-| Foreground insights and feedback | `apps/nsh-client/src/data/assistant/studio/insights.rs`, `apps/nsh-client/src/pages/assistant_insights.rs` |
-| Per-turn source selection and prompt budget | `apps/nsh-client/src/data/assistant/context.rs`, `apps/nsh-client/src/pages/assistant_context.rs` |
-| Approved memory retrieval | `apps/nsh-client/src/data/assistant/recall.rs` |
-| Complete-period finance & health aggregate tools | `apps/nsh-client/src/data/assistant_analysis.rs` |
-| Extension capability registry for active turns | `apps/nsh-client/src/data/assistant_extension.rs`, `apps/nsh-client/src/data/extensions/assistant_tool.rs` |
-| Durable composer, attachments, questions & inline cards | `apps/nsh-client/src/data/assistant/conversation.rs` |
-| Structured record proposal & capture validation | `apps/nsh-client/src/domain/record_proposal.rs`, `apps/nsh-client/src/domain/capture.rs` |
-| Optional Brave Search & bounded public-page fetch | `apps/nsh-client/src/data/assistant_web.rs` |
-| Normalized threads, segments, messages, replay & memories | `apps/nsh-client/src/data/assistant_store.rs`, `apps/nsh-client/src/data/assistant_store/` |
-| Conversation, Threads directory, tasks & trace UI | `apps/nsh-client/src/pages/assistant.rs`, `apps/nsh-client/src/pages/assistant_*.rs` |
+| Reactive orchestration, consent, cancellation & proposals | `apps/nsh-client/src/features/assistant/mod.rs`, `apps/nsh-client/src/features/assistant/approvals.rs` |
+| Read-only local tools & memory/record proposals | `apps/nsh-client/src/features/assistant/tools.rs` |
+| Page context, native reports, local routines & category changes | `apps/nsh-client/src/features/assistant/studio/mod.rs`, `apps/nsh-client/src/features/assistant/studio/changes.rs`, `apps/nsh-client/src/features/assistant/ui/studio/mod.rs` |
+| Foreground insights and feedback | `apps/nsh-client/src/features/assistant/studio/insights/mod.rs`, `apps/nsh-client/src/features/assistant/ui/studio/insights.rs` |
+| Per-turn source selection and prompt budget | `apps/nsh-client/src/features/assistant/context.rs`, `apps/nsh-client/src/features/assistant/ui/compose/sources.rs` |
+| Approved memory retrieval | `apps/nsh-client/src/features/assistant/recall/mod.rs` |
+| Complete-period finance & health aggregate tools | `apps/nsh-client/src/features/assistant/reports.rs` |
+| Extension capability registry for active turns | `apps/nsh-client/src/features/assistant/extension_drafts.rs`, `apps/nsh-client/src/extension_host/capabilities/assistant_tool.rs` |
+| Durable composer, attachments, questions & inline cards | `apps/nsh-client/src/features/assistant/conversation.rs` |
+| Structured record proposal & capture validation | `apps/nsh-client/src/features/capture/record_proposal.rs`, `apps/nsh-client/src/features/capture/model.rs` |
+| Optional Brave Search & bounded public-page fetch | `apps/nsh-client/src/features/assistant/search.rs` |
+| Normalized threads, segments, messages, replay & memories | `apps/nsh-client/src/features/assistant/model.rs`, `apps/nsh-client/src/features/assistant/persistence/` |
+| Conversation, Threads directory, tasks & trace UI | `apps/nsh-client/src/features/assistant/ui/`, `apps/nsh-client/src/features/assistant/directory.rs` |
 
 ## Persistent Threads & Bounded Context Segments
 
@@ -109,7 +109,7 @@ Only host-registered tools are exposed to a run—no arbitrary SQL, filesystem o
 
 Review readings (`data::vision::read_review`) and model connection tests use `navi-assistant`'s text-only single-turn API (`recognition::complete`: 1 request, no retries, no tool execution/images/history, 32 MB input / 100 KB decoded output bounds). Structured `emit_result` is an output envelope, not an executed tool. The terminal result includes the native model identity and provider-reported usage.
 
-- Review readings send only app-computed period summary facts (`data/review_facts.rs`, never raw records, notes or photos) after explicit destination consent.
+- Review readings send only app-computed period summary facts (`features/review/review_facts.rs`, never raw records, notes or photos) after explicit destination consent.
 - `domain::review_reading` rejects any reply containing digits or uncited fact IDs (`READING-NUMBER`, `READING-FACT`, `READING-SHAPE`); every displayed figure is filled in by the host.
 
 ## Failure Diagnostics
@@ -129,9 +129,17 @@ reply content enters [operational diagnostics](data-runtime.md#operational-diagn
 
 ## Local evaluation
 
-From `apps/nsh-client/`, run `rtk cargo test --locked --test headless -- assistant_eval::` for repeatable multi-turn scenarios. The loopback provider supplies tool requests; native UI and SQLite assertions cover inherited filters, exact totals, a source change across restart, step recovery, chained and conditional reviews, cross-thread reuse without replay, local insight controls across restart and owner-confirmed memory cleanup. Run `rtk cargo test --locked --lib -- data::assistant::studio::insights data::assistant::recall` to check exact amounts, sparse and paired observations, feedback dates, retrieval and overlap handling. These tests exercise the host contract, not a live model’s ability to select the right tool.
+From `apps/nsh-client/`, run `rtk cargo test --locked --test headless -- assistant_eval::` for repeatable multi-turn scenarios. The loopback provider supplies tool requests; native UI and SQLite assertions cover inherited filters, exact totals, a source change across restart, step recovery, chained and conditional reviews, cross-thread reuse without replay, local insight controls across restart and owner-confirmed memory cleanup. Run `rtk cargo test --locked --lib -- features::assistant::studio::insights features::assistant::recall` to check exact amounts, sparse and paired observations, feedback dates, retrieval and overlap handling. These tests exercise the host contract, not a live model’s ability to select the right tool.
 
 Run `rtk cargo test --locked --lib -- bilingual_retrieval_baseline --nocapture` to measure retrieval on 48 Chinese and English queries with a single relevant memory, 12 unrelated queries and hidden and expired distractors. Inspect Recall@1, Recall@5, abstention and extraneous automatic suggestions separately. This fixed development set measures regressions, not performance on unseen owner data.
+
+### Spending selection
+
+`crates/navi-finance/src/review/scope.rs` selects expense postings by currency,
+date and account. Text filters search both the stored account path and its
+English alias regardless of the interface language. A drill-down excludes
+the same largest transaction as its parent before narrowing to a merchant
+or category. Display labels remain local to the client.
 
 ### Repeatable scenario runs
 
@@ -160,7 +168,7 @@ Elapsed time covers the model loop, including host tools. First text is the firs
 |---|---|---|
 | Provider protocols, Agent loop or compaction | `crates/navi-assistant/` | Loopback HTTP/SSE fixtures (Anthropic, OpenAI Chat/Responses), compaction, cancellation & redaction tests |
 | Meal prompts, photo consent or schema parsing | `crates/navi-health/src/recognition.rs` | Health recognition contract tests |
-| Reports, plans and saved memory | `apps/nsh-client/src/data/assistant/studio.rs`, `apps/nsh-client/src/data/assistant/memory.rs` | `tests/assistant_eval.rs`, retrieval and snapshot tests |
-| Threads, tasks, receipts or inline cards | `apps/nsh-client/src/data/assistant/conversation.rs`, `apps/nsh-client/src/data/assistant_store.rs` | `tests/assistant_flow.rs`, `tests/capture.rs`, `tests/responses.rs`, backup/restore tests |
-| Extension agent contexts or `propose_extension` | `apps/nsh-client/src/data/assistant_extension.rs`, `crates/navi-extensions/src/agent_context.rs` | Grant gating, schema validation, revocation & no-replay tests |
-| Review reading fact filling & validation | `apps/nsh-client/src/domain/review_reading.rs`, `apps/nsh-client/src/data/review_facts.rs` | Fact-citation & no-digit validation tests |
+| Reports, plans and saved memory | `apps/nsh-client/src/features/assistant/studio/mod.rs`, `apps/nsh-client/src/features/assistant/memory.rs` | `tests/assistant/assistant_eval.rs`, retrieval and snapshot tests |
+| Threads, tasks, receipts or inline cards | `apps/nsh-client/src/features/assistant/conversation.rs`, `apps/nsh-client/src/features/assistant/persistence/mod.rs` | `tests/assistant/assistant_flow.rs`, `tests/recording/capture.rs`, `tests/assistant/responses.rs`, backup/restore tests |
+| Extension agent contexts or `propose_extension` | `apps/nsh-client/src/features/assistant/extension_drafts.rs`, `crates/navi-extensions/src/agent_context.rs` | Grant gating, schema validation, revocation & no-replay tests |
+| Review reading fact filling & validation | `apps/nsh-client/src/features/review/reading.rs`, `apps/nsh-client/src/features/review/review_facts.rs` | Fact-citation & no-digit validation tests |

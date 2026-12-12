@@ -197,7 +197,7 @@ behavior.
 
 ### Navigation and motion
 
-The [dock](src/pages/dock.rs) holds Today, Records, Assets and Review in one native tab list. Keep all four 19 pt glyphs and 12 pt labels visible while scrolling. The bar starts at 56 pt, grows with the text scale, and sits 14 pt above the safe area, with a 10 pt gap to the 52 pt primary pencil. The pencil opens Personal Agent with the composer focused. Settings remains a corner action on every tab.
+The [dock](src/shell/dock.rs) holds Today, Records, Assets and Review in one native tab list. Keep all four 19 pt glyphs and 12 pt labels visible while scrolling. The bar starts at 56 pt, grows with the text scale, and sits 14 pt above the safe area, with a 10 pt gap to the 52 pt primary pencil. The pencil opens Personal Agent with the composer focused. Settings remains a corner action on every tab.
 
 A drag moves the lens within each tab. Each boundary crossing gives one tick and a horizontal spring impulse proportional to finger speed. The optical layer settles even if the finger stops mid-drag. Release commits the destination. Taps and keyboard selection remain native. Re-tapping the active tab returns to the top. Retain each tab’s scroll position and exclude hidden pages from touch and accessibility during the 120 ms exit and 180 ms entrance. Back dismisses the current task first; on Records it clears local context before returning to Today.
 

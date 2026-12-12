@@ -52,7 +52,7 @@ npm --prefix extensions run check          # Biome, types, tooling tests & insta
 node tool/extension-dev.mjs preview extensions/garmin-health --seed garmin-health --watch
 ```
 
-For `apps/nsh-client/` mixed TSX files (`App.tsx`, `tsx/`, `tests/*.test.ts`):
+For `apps/nsh-client/` mixed TSX files (`App.tsx`, `tsx/`, `tests/ui/*.test.ts`):
 
 ```bash
 npm ci --prefix apps/nsh-client --ignore-scripts --no-audit
@@ -103,8 +103,11 @@ Known pitfalls:
 
 The native client links the shared app into five integration test binaries:
 `headless`, `extension_flows`, `backup_file`, `extension_export`, and
-`extension_store`. Add new flow files as modules of `tests/headless.rs` or
-`tests/extension_flows.rs`, rather than adding another standalone test target.
+`extension_store`. Register each Rust flow in its group’s `mod.rs`. The `assistant`,
+`recording`, `health`, `ledger` and `shell` groups belong to `headless`;
+`packages` belongs to `extension_flows`. Mixed TSX flows live in `tests/ui/`.
+The docs CI phase also checks group registration and dependency boundaries
+(`python3 -m unittest tool.tests.test_architecture`).
 The share-backed flows and signed Store checks retain separate processes.
 From `apps/nsh-client/`, run a single flow module with
 `cargo test --locked --test headless capture::` or

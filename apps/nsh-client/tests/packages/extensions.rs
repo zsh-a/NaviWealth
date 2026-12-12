@@ -1,0 +1,864 @@
+//! Native extensions on NSH: the installed 订阅追踪 runs over a grant-filtered
+//! ledger projection and contributes a Today card; a revoked grant
+//! (persisted) keeps it away.
+use crate::common;
+use common::*;
+use navi_finance::{
+    account::{Account, defaults},
+    currency::Currency,
+    journal, repository,
+};
+
+/// Four monthly subscriptions (30 days apart) and one-off spending, in the last 90 days.
+fn seed_subscriptions(dir: &std::path::Path) {
+    install_optional_fixtures(dir, &[OptionalFixture::Subscriptions]);
+    let db = rusqlite::Connection::open(database_in(dir)).unwrap();
+    let card = Account::parse("资产:Checking").unwrap();
+    let mut n = 0;
+    let mut spend = |days_ago: i32, payee: &str, minor: i64| {
+        n += 1;
+        let entry = journal::Entry {
+            id: format!("seed-{n}"),
+            at: today().plus_days(-days_ago).0.at(9, 0, 0, 0),
+            payee: payee.into(),
+            note: String::new(),
+            source: journal::Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(entry, &card, &defaults::other_expense(), minor).unwrap(),
+        )
+        .unwrap();
+    };
+    for (payee, minor) in [
+        ("健身房月卡", 19900),
+        ("Apple Music", 1100),
+        ("iCloud+ 200GB", 2100),
+        ("网易云音乐", 1500),
+    ] {
+        spend(61, payee, minor);
+        spend(31, payee, minor);
+    }
+    spend(1, "健身房月卡", 19900);
+    spend(20, "盒马鲜生", 15630);
+    spend(12, "盒马鲜生", 8820);
+    // API v2's minor units are CNY. Repeated USD expenses must not
+    // become fictitious yuan subscription charges.
+    for days in [61, 31] {
+        let entry = journal::Entry {
+            id: format!("foreign-{days}"),
+            at: today().plus_days(-days).0.at(9, 0, 0, 0),
+            payee: "Foreign subscription".into(),
+            note: String::new(),
+            source: journal::Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(
+                entry,
+                &card.in_currency(Currency::USD),
+                &defaults::other_expense().in_currency(Currency::USD),
+                1200,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_subscriptions(dir.path());
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:Subscriptions")?;
+    app.wait_for("text:¥246.00")?;
+    app.wait_for("text:Subscriptions: 4 · per month")?;
+    common::tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-subscription-page",
+    )?;
+    app.wait_for("text:Subscription details")?;
+    app.wait_for("text:健身房月卡")?;
+    Ok(())
+}
+
+#[test]
+fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Result<(), String> {
+    use nsh_core::geometry::Points;
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let card = Account::parse("资产:Subscription list").unwrap();
+    for index in 1..=27 {
+        for days_ago in [31, 1] {
+            let entry = journal::Entry {
+                id: format!("long-subs-{index}-{days_ago}"),
+                at: today().plus_days(-days_ago).0.at(9, 0, 0, 0),
+                payee: format!("Subscription {index:02}"),
+                note: String::new(),
+                source: journal::Source::Manual,
+            };
+            repository::save(
+                &db,
+                &journal::spend(entry, &card, &defaults::other_expense(), index * 100).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:Subscriptions: 27 · per month")?;
+    common::tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-subscription-page",
+    )?;
+    app.wait_for("Subscription 27")?;
+    // The lowest-priced rows become visible when scrolling, not only in the count.
+    assert!(!app.screen().matches("text:/显示前 24 项/")?);
+    for _ in 0..16 {
+        if app
+            .screen()
+            .layout("Subscription 01")?
+            .is_some_and(|row| !row.clipped)
+        {
+            break;
+        }
+        if app.scroll("Subscription details", Points(380.0)).is_err() {
+            break;
+        }
+    }
+    assert!(
+        app.screen()
+            .layout("Subscription 01")?
+            .is_some_and(|row| !row.clipped)
+    );
+    Ok(())
+}
+
+#[test]
+fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_postings()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let due = today().0.checked_add(jiff::Span::new().days(2)).unwrap();
+    let card = Account::parse("资产:Renewal card").unwrap();
+    let other = Account::parse("资产:Other card").unwrap();
+    for (account, payee, minor) in [
+        (&card, "Scoped renewal", 3200),
+        (&other, "Other subscription", 1200),
+    ] {
+        for months in [1, 2] {
+            let expected = if payee == "Scoped renewal" {
+                due
+            } else {
+                due.checked_add(jiff::Span::new().days(6)).unwrap()
+            };
+            let day = expected
+                .checked_sub(jiff::Span::new().months(months))
+                .unwrap();
+            let entry = journal::Entry {
+                id: format!("{payee}-{months}"),
+                at: day.at(9, 0, 0, 0),
+                payee: payee.into(),
+                note: String::new(),
+                source: journal::Source::Manual,
+            };
+            repository::save(
+                &db,
+                &journal::spend(entry, account, &defaults::other_expense(), minor).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:¥44.00")?;
+    app.wait_for("text:Scoped renewal likely renews in 2 days")?;
+    common::tab::press(&mut app, "pane-today", "Dismiss")?;
+    // Dismissal persists in a host-owned table.
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_dismissals WHERE ext='subs'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    assert!(!app.shows("text:Scoped renewal likely renews in 2 days"));
+    app.wait_for("text:¥44.00")?;
+    common::tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-subscription-page",
+    )?;
+    app.wait_for("text:Subscription details")?;
+    assert!(!app.shows("id:extension-action-subscription-page"));
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Assets")?;
+    common::tab::press(&mut app, "pane-assets", "text:Renewal card")?;
+    app.wait_for("text:Subscription charges")?;
+    app.wait_for("text:About ¥32.00 a month")?;
+    assert!(!app.shows("text:Other subscription"));
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Other card")?;
+    app.press_ready("text:Other card")?;
+    app.wait_for("text:About ¥12.00 a month")?;
+    assert!(!app.shows("text:Scoped renewal"));
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:¥44.00")?;
+    assert!(!app.shows("text:Scoped renewal likely renews in 2 days"));
+    Ok(())
+}
+
+#[test]
+fn multi_slot_native_reads_preserve_private_storage_and_review_uses_selected_period()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_subscriptions(dir.path());
+    let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{"type":"tool_use","id":"scoped-reading","name":"emit_result","input":{"reading":[{"text":"Scoped count: ","fact":null},{"text":null,"fact":"ext:scoped-test.selected"}],"highlights":[],"questions":[]}}]});
+    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network(200, reply)));
+    let package = json!({"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"3","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
+        "script":r#"import { element,insert } from "nsh:rt";
+export function Contribution({scope,granted}) {
+    const label=element("text");
+    if(scope.type==="today"){insert(label,()=>"Scoped card");return label;}
+    if(!granted.includes("read-finance")) return null;
+    insert(label,()=>"Scoped period "+scope.from+" "+scope.to);
+    return label;
+}
+export function readSuggestions(data) {
+    return [{key:"one",title:"Scoped suggestion",subtitle:"Based on granted data"}];
+}
+export function readFacts(data) {
+    if(data.scope.type!=="review"||!data.transactions)return [];
+    return [{id:"selected",label:"Scoped rows",value:data.transactions.length,unit:"count"}];
+}
+"#});
+    // Passive native rendering does not mutate private preferences.
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "INSERT INTO ext_storage VALUES('scoped-test','{\"a\":7,\"b\":9}')",
+        [],
+    )
+    .unwrap();
+    pick_extension_source(&mut app, "scoped.nshpkg", package.to_string().as_bytes());
+    open_extensions(&mut app)?;
+    app.press_ready("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press_ready("Install and enable")?;
+    app.wait_for("text:Scoped test")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Scoped card")?;
+    app.wait_for("text:Scoped suggestion")?;
+    let storage: String = db
+        .query_row(
+            "SELECT body FROM ext_storage WHERE ext='scoped-test'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&storage).unwrap(),
+        json!({"a":7,"b":9})
+    );
+    app.press_ready("label:Review")?;
+    app.wait_for("text:/^Scoped period /")?;
+    let days = crate::common::today();
+    let from = days.plus_days(-i32::from(
+        (days.0.weekday().to_monday_zero_offset() + 1) % 7,
+    ));
+    let prev_from = from.plus_days(-7);
+    let prev_to = from.plus_days(-1);
+    app.wait_for(&format!("text:Scoped period {prev_from} {prev_to}"))?;
+    let expected = repository::transactions(&db)
+        .unwrap()
+        .iter()
+        .filter(|t| {
+            t.at.date() >= prev_from.0
+                && t.at.date() <= prev_to.0
+                && t.own_postings()
+                    .any(|p| p.account.currency() == Currency::CNY)
+        })
+        .count();
+    common::review::press(&mut app, "id:extension-action-open-reading")?;
+    generate_reading(&mut app)?;
+    app.wait_for(&format!("text:Scoped count: {expected}"))?;
+    app.wait_for("id:extension-action-reading-fact-1 >> text:Scoped rows · Scoped test")?;
+    app.wait_for(&format!(
+        "id:extension-action-reading-fact-1 >> text:{expected}"
+    ))?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:review-presented-period")?;
+    common::review::choose(&mut app, "This week")?;
+    app.wait_for(&format!("text:Scoped period {from} {days}"))?;
+    assert!(!app.shows(&format!("text:Scoped period {prev_from} {prev_to}")));
+    app.press_ready("label:Today")?;
+    app.wait_for("text:Scoped card")?;
+    open_extensions(&mut app)?;
+    app.press_ready("text:Scoped test")?;
+    app.open_extension_section("Permissions")?;
+    app.press_ready("text:Read CNY transactions (recent days only)")?;
+    for _ in 0..3 {
+        app.press_ready("label:Back")?;
+    }
+    app.press_ready("label:Review")?;
+    app.wait(Duration::from_millis(250))?;
+    assert!(!app.shows("text:/^Scoped period /"));
+    Ok(())
+}
+
+#[test]
+fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Result<(), String> {
+    use navi_finance::holdings::{self, store};
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let fund = holdings::Security::new("exact-fund", "Exact ETF").unwrap();
+    store::add_trade(
+        &db,
+        Some(&fund),
+        &holdings::Trade {
+            id: "opening".into(),
+            security: fund.id.clone(),
+            at: today().0.at(9, 0, 0, 0),
+            kind: holdings::Kind::Opening,
+            quantity: 1234567,
+            price: 4125000,
+            amount: 0,
+            fee: 0,
+            cash: None,
+        },
+        today().0,
+    )
+    .unwrap();
+    let account = Account::parse("资产:Cash").unwrap();
+    repository::save(
+        &db,
+        &journal::spend(
+            journal::Entry {
+                id: "exact-money".into(),
+                at: today().0.at(12, 0, 0, 0),
+                payee: "Core expense".into(),
+                note: String::new(),
+                source: journal::Source::Manual,
+            },
+            &account,
+            &defaults::other_expense(),
+            3150,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    pick_extension_source(
+        &mut app,
+        "scopes.nshpkg",
+        include_bytes!("../fixtures/extensions/scoped-object-probe.json"),
+    );
+    open_extensions(&mut app)?;
+    app.press_ready("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press_ready("Install and enable")?;
+    app.wait_for("text:Scoped object probe")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("Core expense")?;
+    app.press_ready("Core expense")?;
+    app.wait_for("text:Confirmed expense")?;
+    app.wait_for("text:CNY minor units: -3150")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("label:Assets")?;
+    common::tab::press(&mut app, "pane-assets", "Exact ETF")?;
+    app.wait_for("text:Position snapshot")?;
+    app.wait_for("text:Quantity (millionths): 1234567")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Today")?;
+    open_extensions(&mut app)?;
+    app.press_ready("text:Scoped object probe")?;
+    app.open_extension_section("Permissions")?;
+    app.press_ready("text:Read selected holding position")?;
+    for _ in 0..3 {
+        app.press_ready("label:Back")?;
+    }
+    app.press_ready("label:Assets")?;
+    common::tab::press(&mut app, "pane-assets", "Exact ETF")?;
+    app.wait(Duration::from_millis(250))?;
+    assert!(!app.shows("text:Position snapshot"));
+    Ok(())
+}
+
+#[test]
+fn a_revoked_read_finance_grant_keeps_the_card_away_across_restarts() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_subscriptions(dir.path());
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:¥246.00")?;
+    drop(app);
+    // The owner revoked the grant (as the extension page will write it).
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute(
+        "UPDATE ext_grants SET granted=0 WHERE ext='subs' AND permission='read-finance'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("label:Today")?;
+    app.wait(std::time::Duration::from_millis(500))?;
+    assert!(
+        !app.shows("text:¥246.00"),
+        "no snapshot of transactions without the grant, so no card"
+    );
+    Ok(())
+}
+
+#[test]
+fn without_subscriptions_there_is_no_card() -> Result<(), String> {
+    let (mut app, _) = start(Vec::new(), None);
+    app.wait_for("label:Today")?;
+    app.wait(std::time::Duration::from_millis(500))?;
+    assert!(!app.shows("id:extension-action-subscription-page"));
+    Ok(())
+}
+
+#[test]
+fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_subscriptions(dir.path());
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:¥246.00")?;
+    app.press_ready("label:Settings")?;
+    let granted = |ext: &str, permission: &str| {
+        let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+        db.query_row(
+            "SELECT granted FROM ext_grants WHERE ext=?1 AND permission=?2",
+            [ext, permission],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    };
+    assert!(granted("subs", "read-finance") && granted("subs", "publish-facts"));
+    app.wait_for("text:8/8 running")?;
+    app.scroll("text:Personal Agent", nsh_core::geometry::Points(500.0))?;
+    assert!(!app.shows("text:Data flow"));
+    app.press_ready("text:Extensions")?;
+    app.wait_for("id:extension-subs")?;
+    app.press_ready("text:订阅追踪")?;
+    app.open_extension_section("Permissions")?;
+    app.wait_for("text:Read CNY transactions (recent days only)")?;
+    app.wait_for("text:Publish figures for the Review reading")?;
+    app.press_ready("label:Back")?;
+    // Off: its card leaves at once; the unrelated event extension stays granted.
+    app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
+    app.press_ready("text:通用事件")?;
+    app.open_extension_section("Permissions")?;
+    app.wait_for("text:Add own event records (only when tapped)")?;
+    app.wait_for("text:Publish figures for the Review reading")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    assert!(granted("events", "write-events") && granted("events", "publish-facts"));
+    app.wait_for("text:7/8 running")?;
+    app.press_ready("label:Back")?;
+    app.wait_for_gone("text:¥246.00", GONE)?;
+    // On again, but without reading transactions: it has nothing to show.
+    app.open_extension_manager()?;
+    app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
+    app.press_ready("text:订阅追踪")?;
+    app.wait_for("text:Permissions")?;
+    app.open_extension_section("Permissions")?;
+    app.press_ready("text:Read CNY transactions (recent days only)")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait(std::time::Duration::from_millis(500))?;
+    assert!(!app.shows("text:¥246.00"));
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let granted: bool = db
+        .query_row(
+            "SELECT granted FROM ext_grants WHERE ext='subs' AND permission='read-finance'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!granted, "the revocation is kept");
+    let facts: bool = db
+        .query_row(
+            "SELECT granted FROM ext_grants WHERE ext='subs' AND permission='publish-facts'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(facts, "unrelated grant remains enabled");
+    drop(db);
+    open_extensions(&mut app)?;
+    app.press_ready("text:订阅追踪")?;
+    app.open_extension_section("Permissions")?;
+    app.press_ready("text:Read CNY transactions (recent days only)")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:¥246.00")?;
+    Ok(())
+}
+
+#[test]
+fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    drop(app);
+    seed_subscriptions(dir.path());
+    let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{
+        "type":"tool_use","id":"reading-ext","name":"emit_result",
+        "input":{"reading":[{"text":"Subscriptions come to ","fact":null},
+            {"text":null,"fact":"ext:subs.monthly"},{"text":" a month.","fact":null}],
+            "highlights":[],"questions":[]}}]});
+    let model = network(200, reply);
+    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    app.wait_for("text:¥246.00")?;
+    app.press_ready("label:Review")?;
+    extension_action(&mut app, "open-reading")?;
+    generate_reading(&mut app)?;
+    app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
+    app.wait_for("id:extension-action-reading-fact-1 >> text:Subscriptions per month · 订阅追踪")?;
+    app.wait_for("id:extension-action-reading-fact-1 >> text:¥246.00")?;
+    Ok(())
+}
+
+fn extension_action(app: &mut Headless, action: &str) -> Result<(), String> {
+    let selector = format!("id:extension-action-{action}");
+    app.press_ready(&selector)
+}
+
+fn generate_reading(app: &mut Headless) -> Result<(), String> {
+    // The extension action finishes asynchronously. Answer the native
+    // consent only after the dialog actually opens.
+    app.answer_dialogs_myself();
+    let dialogs = app.screen().dialogs().len();
+    extension_action(app, "generate-reading")?;
+    app.wait_until("native Review confirmation", GONE, |screen| {
+        screen.dialogs().len() > dialogs
+    })?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))
+}
+
+fn open_extensions(app: &mut Headless) -> Result<(), String> {
+    app.open_extension_manager()?;
+    Ok(())
+}
+
+#[test]
+fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    open_extensions(&mut app)?;
+    app.press_ready("Create with AI")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Create an extension that ")
+    );
+    app.clear_ready("label:Message")?;
+    app.type_ready("label:Message", "A weekly coffee analysis")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("Create with AI")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("A weekly coffee analysis")
+    );
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_packages WHERE body IS NOT NULL",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        navi_extensions::examples::BUILT_INS.len() as i64
+    );
+    Ok(())
+}
+
+#[test]
+fn picked_package_requires_metadata_review_then_owner_preference_persists() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let package = json!({"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"3","slots":["today-cards","settings"]},
+        "script":r#"import { element,append,text,component } from "nsh:rt";
+import { Button } from "nsh/base";
+import { NativePages } from "naviwealth/native";
+export function Contribution({extension,scope}) {
+    const label=element("text");
+    if(scope.type==="settings"){
+        append(label,text("Save preference"));
+        return component(Button,{onPress:()=>NativePages.setPreference(extension,scope,"n",1,null),get children(){return label}});
+    }
+    append(label,text("Example extension output"));
+    return label;
+}"#});
+    let bytes = package.to_string().into_bytes();
+    pick_extension_source(&mut app, "example.nshpkg", &bytes);
+    open_extensions(&mut app)?;
+    app.press_ready("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    assert!(!app.shows("text:Example extension output"));
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM ext_packages WHERE ext='local-test'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    app.press_ready("Install and enable")?;
+    app.wait_for("text:Local example")?;
+    app.press_ready("text:Local example")?;
+    app.press_ready("text:Save preference")?;
+    app.wait_until("native preference committed", GONE, |_| {
+        db.query_row(
+            "SELECT body FROM ext_storage WHERE ext='local-test'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .is_ok_and(|body| body == r#"{"n":1}"#)
+    })?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Example extension output")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT body FROM ext_storage WHERE ext='local-test'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "{\"n\":1}"
+    );
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:Example extension output")?;
+    open_extensions(&mut app)?;
+    app.press_ready("text:Local example")?;
+    app.open_extension_section("Package & versions")?;
+    app.wait_for("text:Compatibility and tests")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.press_ready("Uninstall extension")?;
+    app.wait_for_gone("text:Local example", GONE)?;
+    assert_eq!(
+        db.query_row(
+            "SELECT body FROM ext_storage WHERE ext='local-test'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "{\"n\":1}"
+    );
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait(Duration::from_millis(300))?;
+    assert!(!app.shows("text:Example extension output"));
+    Ok(())
+}
+
+#[test]
+fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_ledger()
+-> Result<(), String> {
+    use naviwealth_app::infrastructure::backup::{bundle::Bundle, format as backup};
+    let source = tempfile::tempdir().unwrap();
+    install_optional_fixtures(source.path(), &[OptionalFixture::Subscriptions]);
+    let (app, _) = start_in(Some(source.path()), Vec::new(), None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(source.path())).unwrap();
+    let body = json!({
+        "manifest":{"id":"recovered","name":"Recovered package","version":"2.0.0","api":"3","slots":["today-cards"]},
+        "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Recovered counter '+(source()().data?.storage.n??0) : 'Loading');return label;}"
+    }).to_string();
+    let active = navi_extensions::Package::from_source_json(body.as_bytes())
+        .unwrap()
+        .encode()
+        .unwrap();
+    db.execute("INSERT INTO ext_packages VALUES('recovered',?1)", [&active])
+        .unwrap();
+    db.execute(
+        "INSERT INTO ext_versions VALUES('recovered','1.0.0',?1,1)",
+        [
+            navi_extensions::Package::from_source_json(body.replace("2.0.0", "1.0.0").as_bytes())
+                .unwrap()
+                .encode()
+                .unwrap(),
+        ],
+    )
+    .unwrap();
+    db.execute_batch(
+        "INSERT INTO ext_state VALUES('recovered',1);
+        INSERT INTO ext_storage VALUES('recovered','{\"n\":7}');
+        INSERT INTO ext_dismissals VALUES('subs','renewal-fixture',1);
+        UPDATE ext_grants SET granted=0 WHERE ext='subs' AND permission='read-finance';",
+    )
+    .unwrap();
+    let schema = db
+        .pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+        .unwrap();
+    let database = navi_storage::snapshot(&db, &source.path().join("backup.sqlite")).unwrap();
+    let passphrase = "extension backup test";
+    let sealed = backup::seal(
+        &Bundle {
+            database,
+            photos: vec![],
+        },
+        passphrase,
+        schema,
+        42,
+    )
+    .unwrap();
+
+    let target = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(target.path()), Vec::new(), None);
+    drop(app);
+    seed_subscriptions(target.path());
+    let (mut app, _) = start_in(Some(target.path()), Vec::new(), None);
+    app.wait_for("text:¥246.00")?;
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Backup & restore, /")?;
+    app.on_pick(move |_| {
+        vec![PickedFile::new(
+            "extensions.nwbk",
+            "application/octet-stream",
+            ImageData::new(sealed.clone()),
+        )]
+    });
+    app.press_ready("Restore from file…")?;
+    app.type_ready("label:Restore passphrase", passphrase)?;
+    app.press_ready("text:Verify backup")?;
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
+    app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Recovered counter 7")?;
+    assert!(!app.shows("text:¥246.00"));
+    let db = rusqlite::Connection::open(database_in(target.path())).unwrap();
+    assert_eq!(
+        db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
+            .unwrap(),
+        schema
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT version FROM ext_versions WHERE ext='recovered'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "1.0.0"
+    );
+    assert_eq!(
+        db.query_row("SELECT key FROM ext_dismissals WHERE ext='subs'", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "renewal-fixture"
+    );
+    Ok(())
+}
+
+#[test]
+fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(), String> {
+    use nsh_testing::DialogAnswer;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let package = json!({
+        "manifest": {"id":"water","name":"Water logging","version":"1","api":"3","slots":[],"permissions":["write-events","publish-facts"],
+            "record_kinds":[{"id":"glass","name":"Water glass","value":{"type":"quantity","unit":"glasses","step":2},"pinned":true}]},
+        "script":""
+    });
+    let pick = |app: &mut Headless, package: Value| {
+        let bytes = package.to_string().into_bytes();
+        pick_extension_source(app, "water.nshpkg", &bytes);
+    };
+    let signed =
+        navi_extensions::Package::from_source_json(package.to_string().as_bytes()).unwrap();
+    pick_signed_extension(&mut app, "water.nshpkg", signed.bytes(), signed.root());
+    open_extensions(&mut app)?;
+    app.press_ready("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.wait_for("text:Water glass")?;
+    app.press_ready("Install and enable")?;
+    app.wait_for("text:Water logging")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("Water glass +2 glasses")?;
+    app.press_ready("text:Water glass +2 glasses")?;
+    app.wait_for("text:Logged · Water glass +2 glasses")?;
+    app.wait_for("text:Water glass")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let record_count = || {
+        db.query_row(
+            "SELECT count(*) FROM ext_events WHERE ext='water'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(record_count(), 1);
+
+    open_extensions(&mut app)?;
+    app.press_ready("text:Water logging")?;
+    app.open_extension_section("Permissions")?;
+    app.press_ready("text:Add own event records (only when tapped)")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Water glass")?;
+    assert!(!app.shows("text:Water glass +2 glasses"));
+    assert_eq!(record_count(), 1);
+
+    open_extensions(&mut app)?;
+    app.press_ready("text:Water logging")?;
+    app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
+    app.press_ready("Uninstall extension")?;
+    app.wait_for_gone("text:Water logging", GONE)?;
+    assert_eq!(record_count(), 1);
+
+    let mut incompatible = package.clone();
+    incompatible["manifest"]["record_kinds"][0]["value"]["unit"] = json!("ml");
+    pick(&mut app, incompatible);
+    app.press_ready("Import from file")?;
+    app.wait_for("text:record kind conflicts with retained data")?;
+    assert_eq!(record_count(), 1);
+    pick_signed_extension(&mut app, "water.nshpkg", signed.bytes(), signed.root());
+    app.press_ready("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press_ready("Install and enable")?;
+    app.wait_for("text:Water logging")?;
+    app.press_ready("text:Water logging")?;
+    app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
+    app.press_ready("Uninstall extension")?;
+    app.wait_for_gone("text:Water logging", GONE)?;
+    assert_eq!(record_count(), 0);
+    Ok(())
+}

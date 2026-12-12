@@ -34,7 +34,7 @@ Feature Extensions (extensions/, installed .nshpkg revisions)
 Versioned Extension SDK (extensions/sdk/ — naviwealth-sdk nshm)
   UI/Design primitives, useQuery/useExtensionData, commands, BLE, measurements
                   |
-Extension Host & Contracts (crates/navi-extensions/ + app src/data/extensions/)
+Extension Host & Contracts (crates/navi-extensions/ + app src/extension_host/)
   Manifest & signature verification, grants & pair grants, module staging,
   scope/revision freshness, query scheduler, effect dispatch, audit
                   |
@@ -66,11 +66,11 @@ The four semantic tabs (**Today**, **Records**, **Assets**, **Review**), Persona
 - **Semantic provider registry (`extension.providers.v3`):** Tracks the owner-selected provider for each of the four tabs (`today-overview`, `records-overview`, `asset-overview`, `review-overview`) plus standalone feature families (`valuation-maintenance`, `garmin-health`), as well as semantic sub-entries (`records-day`, `account-detail`, `holding-detail`, `archived-accounts`, `closed-holdings`, `asset-history`, `asset-history-at`, `asset-changes`, `net-worth-snapshots`, `snapshot-detail`, `historical-rate`, `garmin-day`).
 - **Recovery without duplicate pages:** If an owner-selected alternative becomes unavailable, the registry falls back to the canonical first-party provider when installed and authorized. Missing optional Store providers open a native recovery surface offering installation and resuming the exact route after approval; disabled/revoked core providers open extension management and permission review. Only out-of-window Records dates keep a narrow native exact-day inspector.
 - **Scoped contributions:** Packages may declare `today-cards`, `review-sections`, `account-details`, `holding-details`, `record-details` or `settings` slots. The native Settings index derives its extension rows dynamically from enabled, ready packages declaring `settings`.
-- **Feature routes & native tasks:** Packages declare typed `routes` (up to 16 routes, max 8 active extension stack frames). An optional `title_en` localizes a route. A declared `toolbar` may request Search and More; these actions and a calendar jump on `records-day` reach the mounted frame as revisioned input, not a route replacement. Native editing/confirmation overlays (account, holding, FX, goal, budget, record editors) present via [`apps/nsh-client/src/presentation.rs`](../../apps/nsh-client/src/presentation.rs) over the invoking page and release their lease on close without pushing blank stack frames. Arbitrary extension-declared sheet routes remain a roadmap item.
+- **Feature routes & native tasks:** Packages declare typed `routes` (up to 16 routes, max 8 active extension stack frames). An optional `title_en` localizes a route. A declared `toolbar` may request Search and More; these actions and a calendar jump on `records-day` reach the mounted frame as revisioned input, not a route replacement. Native editing/confirmation overlays (account, holding, FX, goal, budget, record editors) present via [`apps/nsh-client/src/shell/presentation.rs`](../../apps/nsh-client/src/shell/presentation.rs) over the invoking page and release their lease on close without pushing blank stack frames. Arbitrary extension-declared sheet routes remain a roadmap item.
 
 ## Capability Families
 
-Exact TypeScript wire types live in [`extensions/sdk/index.d.ts`](../../extensions/sdk/index.d.ts); Rust validation lives in [`crates/navi-extensions/src/`](../../crates/navi-extensions/src/).
+Exact TypeScript wire types live in [`extensions/sdk/contracts/`](../../extensions/sdk/contracts/); Rust validation lives in [`crates/navi-extensions/src/`](../../crates/navi-extensions/src/).
 
 ### 1. UI, Design & Reactive Observations
 - Extensions use ordinary NSH TSX with signals, `Design` tokens (`DesignSurface`, `DesignGlyph`, Porcelain & Ink palette/typography from [`apps/nsh-client/DESIGN.md`](../../apps/nsh-client/DESIGN.md)), shared chart primitives (`InteractiveTrend`, `Sparkline`), SDK controls built on NSH's own components (`Tabs`, and `DateField`, which opens the native date sheet through `DesignDateField`) and host-scoped `RecordPhoto` (resolves saved meal images natively without exposing paths or bytes).
@@ -82,12 +82,12 @@ Exact TypeScript wire types live in [`extensions/sdk/index.d.ts`](../../extensio
   - **Today & Records:** `today-summary` (`read-today`), `records` / `record` / `record-days` / `pending-drafts` (`read-records`, optional `day_index`). Today counts each saved expense or refund once in `spending_count`, regardless of split postings or currencies, independently of the recent-record page. The pending query also returns counts for unconfirmed payment receipts and an active file-import flag when transaction and draft kinds are granted; native review remains the only write boundary. Calendar selection can anchor the mounted Records timeline or move its single-day view without replacing the page. “All days” returns to the timeline and clears its date range and cutoff while keeping its search and record type. From that view, `record-utility` → `new-entry-on` opens a local draft for a day inside the granted window.
   - **Assets & Valuation:** `portfolio`, `portfolio-allocation`, `asset-archive` (`read-portfolio`), `account-detail` (`read-account-details`), `holding-detail` (`read-holding-details`), `portfolio-history` (`read-portfolio-history`), `asset-history` / `asset-history-breakdown` (`read-asset-history`; the Assets tab provider may read only its own `day` breakdown ending today), `valuation-rates` / `valuation-closes` / `valuation-close-versions` / `valuation-changes` / `historical-rates` (`read-valuation-records`), `snapshot-history` / `snapshot-detail` (`read-valuation-snapshots`). Full history can request an exact `cursor` observation independently of the sampled trend. A change detail frame can explain only its selected endpoints, and a snapshot detail frame can read only its selected identity. Allocation excludes negative cash balances and reports their exact totals by original currency in `negative_balances`.
   - **Review & Health:** `review-summary`, `review-finance-detail`, `review-body-detail`, `review-event-detail`, `review-reading` (`read-review` with granular section/detail flags), `health` (`read-health-series`), `spending`. In `review-summary`, `finance.spending_daily[].minor` is null on unrecorded dates; signed minor-unit strings include real net-zero days when refunds offset spending. A `spending-day` target opens transactions for the selected observed day.
-- Queries run asynchronously through [`query_runtime.rs`](../../apps/nsh-client/src/data/extensions/query_runtime.rs) with immutable committed snapshots, revision tracking, deduplication, cancellation and fresh grant revalidation (see [Data Runtime](data-runtime.md)). Queries never write data or trigger network fetches.
+- Queries run asynchronously through [`query_runtime.rs`](../../apps/nsh-client/src/extension_host/queries/query_runtime.rs) with immutable committed snapshots, revision tracking, deduplication, cancellation and fresh grant revalidation (see [Data Runtime](data-runtime.md)). Queries never write data or trigger network fetches.
 
 ### 3. Scoped Commands & Draft Proposals
 - Commands require an active, visible owner interaction (covered/hidden pages cannot authorize commands).
 - Navigation and object-action commands (`open-page`, `record-action`, `record-utility`, `today-action`, `open-account`, `open-holding`, `open-asset-tool`, `account-action`, `holding-action`, `asset-history-action`, `valuation-action`, `open-review-*`, `review-reading`) validate exact target identity and delegate writes to native confirmation workflows. `open-settings` opens the shell's Settings from a tab provider's corner action and reads or writes nothing.
-- `propose-records` (`propose-records` grant + manifest `draft_kinds`) validates 1–10 records through the shared [record proposal parser](../../apps/nsh-client/src/domain/record_proposal.rs) and creates an ordinary editable card in the conversation with `Source::Extension` provenance; final confirmation and guarded Undo remain native.
+- `propose-records` (`propose-records` grant + manifest `draft_kinds`) validates 1–10 records through the shared [record proposal parser](../../apps/nsh-client/src/features/capture/record_proposal.rs) and creates an ordinary editable card in the conversation with `Source::Extension` provenance; final confirmation and guarded Undo remain native.
 
 ### 4. Private State, Typed Tables & Shared Events
 Three distinct state lifetimes apply:
@@ -114,7 +114,7 @@ Three distinct state lifetimes apply:
 
 ### 8. Generic BLE Hardware & Measured Records
 - Hardware packages declare reviewed GATT profiles (service, write and notify UUIDs plus optional advertisement prefixes) under default-off `use-ble`.
-- Android (`apps/nsh-client/android/`) and [`hardware.rs`](../../apps/nsh-client/src/data/extensions/hardware.rs) provide generic foreground BLE permission, scan, connect, write and notify sessions bound to an active owner lease—no vendor or packet logic lives in Kotlin or Rust. Backgrounding or losing scope closes the session.
+- Android (`apps/nsh-client/android/`) and [`hardware.rs`](../../apps/nsh-client/src/extension_host/bridge/hardware.rs) provide generic foreground BLE permission, scan, connect, write and notify sessions bound to an active owner lease—no vendor or packet logic lives in Kotlin or Rust. Backgrounding or losing scope closes the session.
 - Under separate `write-measurement-drafts`, the package submits normalized weight (grams) and optional impedance (ohms) via `naviwealth-sdk/measurements`. The host freezes the body profile, computes versioned composition estimates, rotates confirmation tokens and commits atomically on explicit owner approval (schema 62).
 - **Reference implementation:** `afu-wl-scale` owns device identification, packet/checksum decoding, initialization and measurement UI in TypeScript.
 
@@ -144,10 +144,10 @@ Three distinct state lifetimes apply:
 |---|---|
 | Manifest, package & capability schemas | `crates/navi-extensions/src/` |
 | Bundled/Store installer inventory | `crates/navi-extensions/src/examples.rs`, `extensions/store-metadata.json` |
-| Host capability adapters & Store client | `apps/nsh-client/src/data/extensions/` |
+| Host capability adapters & Store client | `apps/nsh-client/src/extension_host/` |
 | Host TSX loader & BLE JS bridge | `apps/nsh-client/tsx/extensions/Pages.tsx`, `apps/nsh-client/tsx/extensions/BleTransport.ts` |
-| Host contextual UI surfaces & manager | `apps/nsh-client/src/ui/extension_surfaces.rs`, `apps/nsh-client/src/pages/extensions_page.rs` |
-| Shared SDK & type declarations | `extensions/sdk/` (`index.d.ts`, `nsh.json`, `runtime.ts`, `ui.tsx`, `ble.ts`, `measurements.ts`) |
+| Host contextual UI surfaces & manager | `apps/nsh-client/src/features/extensions/ui/extension_surfaces/mod.rs`, `apps/nsh-client/src/features/extensions/ui/manager/mod.rs` |
+| Shared SDK & type declarations | `extensions/sdk/` (`contracts/`, `nsh.json`, `runtime.ts`, `ui/`, `ble.ts`, `measurements.ts`) |
 | Build, sign, Store & local dev tools | `tool/build-native-extension.mjs`, `tool/build-extensions.mjs`, `tool/build-extension-store.mjs`, `tool/extension-dev.mjs` |
 
 ## Completion Criteria

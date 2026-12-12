@@ -2,20 +2,16 @@
 //! components and the layout primitives, never restyling a control
 //! themselves. A look a feature needs becomes a variant here first.
 
-pub mod account_purpose;
 pub mod button;
 pub mod compact;
 pub mod confirm;
-pub mod currency;
 pub mod date_picker;
 pub mod design;
-pub mod extension_surfaces;
 pub mod feedback;
 pub mod field;
 pub mod figures;
 pub mod icons;
 pub mod material;
-pub(crate) mod review_reading;
 pub mod segmented;
 pub mod sheet;
 pub mod surface;

@@ -1,5 +1,6 @@
 //! Import copy kept alongside the flow rather than expanding the global dictionary.
-use crate::{domain::recognition::Lang, i18n::s};
+use crate::i18n::s;
+use navi_health::recognition::Lang;
 pub fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
 }

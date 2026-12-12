@@ -1,7 +1,7 @@
 //! English copy.
 
 use super::Strings;
-use crate::domain::recognition::Lang;
+use navi_health::recognition::Lang;
 
 pub(super) static STRINGS: Strings = Strings {
     lang: Lang::En,

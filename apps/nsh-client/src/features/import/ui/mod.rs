@@ -1,0 +1,577 @@
+//! Structured files never use recognition. Review is durable and explicit.
+use crate::{
+    features::{
+        finance::{
+            ledger as finance,
+            ui::transactions::{
+                account_option_with_purpose, purpose_field, selected_account_label,
+            },
+        },
+        import::statement_import as data,
+    },
+    i18n::{s, statement_import as tr},
+    infrastructure::{clock, tasks},
+    shell::{
+        components::{
+            detail_kit,
+            parts::{status_bar, task_footer, top_bar},
+        },
+        nav,
+    },
+    ui::{
+        Btn, Icon, Type, Typo, color, compact,
+        confirm::destructive,
+        feedback::{Tone, badge, empty_state},
+        field::{field, text_input},
+        icon,
+        segmented::{Segment, segmented},
+        sheet::{SheetMode, retained, sheet_back, sheet_header, task_sheet},
+        space,
+        surface::{card, hairline, row_button},
+        toggle::switch_row,
+    },
+};
+use navi_finance::{
+    account::{Account, AccountKind, AccountPurpose, defaults},
+    currency::Currency,
+    import::{
+        Candidate, Status, Summary, matching_kept,
+        store::{Correction, Draft, Receipt},
+    },
+    statement::{self, Kind, Provider},
+};
+use navi_health::meal::Day;
+use nsh_base::{checkbox, collapsible, nav_page};
+use nsh_core::{Haptic, element::NavPage, prelude::*};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+
+#[derive(Clone, PartialEq)]
+enum Panel {
+    Method(String),
+    Row(usize),
+    Other(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReviewFilter {
+    All,
+    Attention,
+    Duplicates,
+    Skipped,
+}
+
+impl ReviewFilter {
+    fn matches(self, status: Status) -> bool {
+        match self {
+            Self::All => true,
+            Self::Attention => matches!(status, Status::NeedsAccount | Status::NeedsAttention),
+            Self::Duplicates => matches!(status, Status::Duplicate | Status::PossibleDuplicate),
+            Self::Skipped => false,
+        }
+    }
+}
+
+/// Take the first unresolved action when nothing can be imported yet.
+/// Opening a possible match never selects it; the owner reviews the evidence.
+fn next_review(rows: &[Candidate]) -> Option<(Panel, &'static str)> {
+    let (index, row) = rows
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, row)| match row.status {
+            Status::NeedsAccount => 0,
+            Status::NeedsAttention => 1,
+            Status::PossibleDuplicate => 2,
+            _ => 3,
+        })?;
+    match row.status {
+        Status::NeedsAccount => Some((
+            Panel::Method(row.method.clone()),
+            tr::copy("Choose payment account", "选择付款账户"),
+        )),
+        Status::NeedsAttention => Some((Panel::Row(index), tr::copy("Review payment", "核对交易"))),
+        Status::PossibleDuplicate => Some((
+            Panel::Row(index),
+            tr::copy("Review possible duplicate", "核对疑似重复"),
+        )),
+        _ => None,
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct Confirmation {
+    draft: Rc<Draft>,
+    summary: Summary,
+    outside_filter: usize,
+}
+
+/// The source of the confirmed batch owns the receipt and undo wording,
+/// even when the review was opened from a different entry point.
+#[derive(PartialEq)]
+struct SavedBatch {
+    saved: Receipt,
+    payments: bool,
+}
+
+fn fail(error: Signal<Option<String>>, result: Result<(), String>) {
+    if result.is_err() {
+        error.set(Some(tr::failed().into()));
+    }
+}
+
+pub fn statement_import_page(receipts_first: bool) -> NavPage {
+    let panel = signal(None::<Panel>);
+    let confirmation = signal(None::<Confirmation>);
+    let receipt = signal(None::<Rc<SavedBatch>>);
+    let error = signal(None::<String>);
+    let busy = signal(false);
+    let filter = signal(ReviewFilter::All);
+    let opened = RefCell::new((None::<Rc<statement::Report>>, BTreeSet::new()));
+    effect(move || {
+        let report = data::current()
+            .filter(|draft| draft.receipt_batch)
+            .and_then(|_| data::report());
+        let mut opened = opened.borrow_mut();
+        if let Some(report) = report {
+            if opened
+                .0
+                .as_ref()
+                .is_none_or(|old| !Rc::ptr_eq(old, &report))
+            {
+                data::review_opened(&report, &mut opened.1);
+                opened.0 = Some(report);
+            }
+        } else {
+            opened.0 = None;
+            opened.1.clear();
+        }
+    });
+    let review_receipts = move || {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        tasks::spawn_app(async move {
+            if data::refresh_receipt_batch().await.is_err() {
+                error.try_set(Some(tr::failed().into()));
+            }
+            busy.try_set(false);
+        });
+    };
+    if receipts_first && untracked(data::receipt_count) > 0 {
+        review_receipts();
+    }
+    let open_panel = move |next| {
+        error.set(None);
+        panel.set(Some(next));
+    };
+    let close_panel = move || panel.set(None);
+    let back_panel = move || {
+        if let Some(Panel::Other(index)) = panel.get_untracked() {
+            panel.set(Some(Panel::Row(index)));
+        } else {
+            close_panel();
+        }
+    };
+    let pick = move |reader: data::Reader| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        error.set(None);
+        tasks::spawn_app(async move {
+            let request = nsh_core::picker::FilePickRequest::default()
+                .max_size(reader.max_file_bytes() as u64)
+                .filter(nsh_core::file_dialog::FileFilter::new(
+                    "Statement",
+                    reader.suffixes(),
+                ));
+            let files = pick_files(request).await;
+            if let Some(file) = files.first() {
+                if file.status != nsh_core::picker::PickedStatus::Read {
+                    error.try_set(Some(
+                        tr::copy(
+                            "The statement file exceeds the reader's size limit.",
+                            "账单文件超出解析器允许的大小。",
+                        )
+                        .into(),
+                    ));
+                } else if let Err(failure) =
+                    data::open_reader(reader, file.name.clone(), file.data.bytes().to_vec()).await
+                {
+                    error.try_set(Some(open_error(failure).into()));
+                }
+            }
+            busy.try_set(false);
+        });
+    };
+    let back = move || {
+        if confirmation.get_untracked().is_some() {
+            confirmation.set(None);
+        } else if panel.get_untracked().is_some() {
+            back_panel();
+        } else if !busy.get_untracked() {
+            nav::pop();
+        }
+    };
+    let page_title = move || {
+        if let Some(payments) = receipt.with(|batch| batch.as_ref().map(|r| r.payments)) {
+            if payments {
+                tr::copy("Payment summary", "记账结果")
+            } else {
+                tr::copy("Import summary", "导入结果")
+            }
+        } else if data::current().map_or(receipts_first, |draft| draft.receipt_batch) {
+            tr::copy("Confirm payments", "确认记账")
+        } else {
+            tr::title()
+        }
+    };
+    nav_page()
+        .title(move || SharedString::from(page_title()))
+        .header_visible(false)
+        .status_bar(status_bar)
+        .pop_on_back(false)
+        .on_back_press(back)
+        .child(crate::ui::surface::viewport()
+            .child(top_bar(move || page_title().into(), back, None))
+            .child(crate::ui::surface::form_scroll().flex_1().min_h(px(0.0))
+                .child(view().px(px(space::GUTTER)).pt_3().pb_6().gap_4()
+                    .child(when(move || error.get().is_some(), move || error_message(error)))
+                    .child(dynamic(move || {
+                        if let Some(saved) = receipt.get() {
+                            return receipt_body(saved, receipt, error).into_element();
+                        }
+                        if let Some(draft) = data::current() {
+                            return review_body(draft, filter, open_panel, error).into_element();
+                        }
+                        if let Some(legacy) = data::legacy_draft() {
+                            return legacy_body(&legacy.name, busy, error).into_element();
+                        }
+                        entry_body(pick, busy, review_receipts).into_element()
+                    }))))
+            .child(when(move || data::current().is_some() && receipt.get().is_none(), move || {
+                dynamic(move || {
+                    let summary = data::selected_summary();
+                    let rows = data::rows();
+                    let pending = rows.iter().filter(|c| ReviewFilter::Attention.matches(c.status)).count();
+                    let count = summary.count;
+                    let discard = move || {
+                        tasks::spawn_app(async move {
+                            if destructive(
+                                tr::copy("Discard import?", "放弃导入？"),
+                                tr::copy("No transactions have been saved. The draft and its unconfirmed mappings will be removed.", "尚未记账。将删除草稿和未确认的账户关联。"),
+                                s().cancel,
+                                tr::copy("Discard", "放弃"),
+                            ).await {
+                                match data::discard() {
+                                    Ok(()) => nav::pop(),
+                                    Err(_) => error.set(Some(tr::failed().into())),
+                                }
+                            }
+                        });
+                    };
+                    let is_receipt_batch = data::current().is_some_and(|draft| draft.receipt_batch);
+                    let single = is_receipt_batch && rows.len() == 1;
+                    let required = if count == 0 { next_review(&rows) } else { None };
+                    let primary_label = if let Some((_, label)) = &required { (*label).to_owned() }
+                        else if count == 0 && rows.iter().all(|c| c.status == Status::Duplicate) {
+                            tr::copy("No new transactions", "没有新交易").into()
+                        }
+                        else if count == 0 { tr::copy("Select transactions", "请选择交易").into() }
+                        else if single { tr::copy("Confirm payment", "确认记账").into() }
+                        else { tr::count_label(if is_receipt_batch { tr::copy("Confirm", "确认记账") } else { tr::copy("Import", "导入") }, count) };
+                    let can_confirm = count > 0 || required.is_some();
+                    task_footer(view().gap_2().test_id("import-summary")
+                            .child((!single && count > 0).then(|| view().flex_row().flex_wrap().items_center().gap_2()
+                                .child(text(tr::count_label(tr::copy("Selected", "已选"), count)).typo(Type::Headline).tabular_nums().text_color(color::ink()))
+                                .child(summary_lines(&summary).into_element())))
+                            .child((!single && pending > 0).then(|| text(tr::pending(pending, count > 0)).typo(Type::Caption).text_color(color::caution())))
+                            .child(view().flex_row().gap_2().items_center()
+                                .child(Btn::ghost().label(|| tr::copy("Discard", "放弃").into()).on_press(discard))
+                                .child(view().flex_1().child(Btn::primary().label(move || primary_label.clone().into())
+                                    .disabled(move || !can_confirm || busy.get())
+                                    .on_press(move || {
+                                        if let Some((panel, _)) = &required { open_panel(panel.clone()); return; }
+                                        let Some(draft) = data::current() else { return };
+                                        error.set(None);
+                                        if draft.receipt_batch {
+                                            match data::confirm(&draft) {
+                                                Ok(Some(saved)) => {
+                                                    let remaining = untracked(data::receipt_count);
+                                                    if remaining > 0 {
+                                                        let saved_count = saved.summary().count;
+                                                        crate::ui::toast::show_toast(
+                                                            format!(
+                                                                "{} {saved_count} · {} {remaining}",
+                                                                tr::copy("Saved", "已记账"),
+                                                                tr::copy("next pending", "继续审核剩余")
+                                                            ),
+                                                            None,
+                                                        );
+                                                        filter.set(ReviewFilter::All);
+                                                        review_receipts();
+                                                    } else {
+                                                        receipt.set(Some(Rc::new(SavedBatch { saved, payments: true })));
+                                                    }
+                                                }
+                                                Ok(None) => error.set(Some(tr::stale().into())),
+                                                Err(_) => error.set(Some(tr::failed().into())),
+                                            }
+                                        } else {
+                                            let outside_filter = data::rows().iter().enumerate().filter(|(i,c)| draft.is_selected(*i,c) && !filter.get_untracked().matches(c.status)).count();
+                                            confirmation.set(Some(Confirmation { draft, summary: data::selected_summary(), outside_filter }));
+                                        }
+                                    }))))
+                        )
+                    .into_element()
+                })
+            }))
+            .child(retained(move || panel.get(), move |p| {
+                let editing = matches!(p, Panel::Method(_) | Panel::Other(_));
+                let title_panel = p.clone();
+                let body_panel = p.clone();
+                let nested_back = match p {
+                    Panel::Other(index) => Some(sheet_back(|| s().back.into(), move || panel.set(Some(Panel::Row(index))))),
+                    _ => None,
+                };
+                task_sheet(move || panel.get().is_some(), back_panel,
+                    move || if editing { SheetMode::Editor } else { SheetMode::Detail },
+                    view().flex_row().items_center().gap_2().child(nested_back)
+                    .child(sheet_header(move || match &title_panel {
+                        Panel::Method(method) => method.clone().into(),
+                        Panel::Other(_) => tr::other().into(),
+                        Panel::Row(i) => data::rows().get(*i).map(row_name).unwrap_or_default().into(),
+                    }, None, || s().close.into(), close_panel).flex_1()),
+                    view().gap_3().child(when(move || error.get().is_some(), move || error_message(error)))
+                        .child(dynamic(move || edit_panel(body_panel.clone(), panel, error).into_element())),
+                    dynamic(move || panel_actions(p.clone(), panel, error).into_element()),
+                ).into_element()
+            }))
+            .child(retained(move || confirmation.get(), move |review| {
+                let close = move || confirmation.set(None);
+                let count = review.summary.count;
+                let summary = review.summary.clone();
+                let accounts = summary.accounts.iter().map(selected_account_label).collect::<Vec<_>>().join(" · ");
+                let outside_filter = review.outside_filter;
+                task_sheet(move || confirmation.get().is_some(), close, || SheetMode::Compact,
+                    sheet_header(move || tr::confirm_title(count).into(), None, || s().close.into(), close),
+                    view().gap_4()
+                        .child(card().p_3().child(summary_lines(&summary)))
+                        .child(detail_kit::facts(tr::copy("Affected accounts", "写入账户"), vec![(tr::copy("Accounts", "账户").into(), accounts)]))
+                        .child((outside_filter > 0).then(|| text(format!("{} {outside_filter} {}", tr::copy("Includes", "包括"), tr::copy("selected records outside this filter.", "条当前筛选外的已选记录。"))).typo(Type::Body).text_color(color::caution())))
+                    .child(text(tr::copy("Only selected records will be saved. You can undo the entire batch.", "仅写入已选记录，导入后可整批撤销。")).typo(Type::Subhead).text_color(color::muted())),
+                    Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press(move || {
+                            match data::confirm(&review.draft) {
+                                Ok(Some(saved)) => {
+                                    receipt.set(Some(Rc::new(SavedBatch { saved, payments: false })));
+                                    error.set(None);
+                                    close();
+                                }
+                                Ok(None) => { error.set(Some(tr::stale().into())); close(); }
+                                Err(_) => { error.set(Some(tr::failed().into())); close(); }
+                            }
+                        }),
+                ).into_element()
+            })))
+}
+
+mod source;
+use source::*;
+fn error_message(error: Signal<Option<String>>) -> impl IntoElement {
+    text(move || error.get().unwrap_or_default())
+        .typo(Type::Body)
+        .text_color(color::danger())
+}
+
+/// The compact selection footer and the final receipt use the same exact,
+/// per-currency totals. A transfer has no income or expense.
+fn totals(summary: &Summary) -> impl Iterator<Item = (&'static str, String)> + '_ {
+    summary.amounts.iter().flat_map(|(&currency, totals)| {
+        [
+            (tr::copy("Spending", "支出"), totals.spending),
+            (tr::copy("Income", "收入"), totals.income),
+        ]
+        .into_iter()
+        .filter(|(_, value)| *value != 0)
+        .map(move |(label, value)| {
+            (
+                label,
+                crate::features::finance::ui::currency::format_wide(value, currency),
+            )
+        })
+    })
+}
+
+fn summary_lines(summary: &Summary) -> impl IntoElement {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .gap_x(px(8.0))
+        .gap_y(px(4.0))
+        .children(totals(summary).map(|(label, amount)| {
+            text(format!("{label} {amount}"))
+                .typo(Type::Caption)
+                .tabular_nums()
+                .text_color(color::body())
+        }))
+        .child((summary.transfers > 0).then(|| {
+            text(format!(
+                "{} {}",
+                summary.transfers,
+                tr::copy("transfers (not income or spending)", "笔转账（不计入收支）")
+            ))
+            .typo(Type::Caption)
+            .text_color(color::muted())
+        }))
+}
+
+fn receipt_body(
+    batch: Rc<SavedBatch>,
+    receipt: Signal<Option<Rc<SavedBatch>>>,
+    error: Signal<Option<String>>,
+) -> impl IntoElement {
+    let saved = &batch.saved;
+    let summary = saved.summary();
+    let payments = batch.payments;
+    let context = if payments {
+        match saved.entries() {
+            [entry] => [
+                entry.payee.clone(),
+                s().axis_date(Day(entry.at.date()), true),
+            ]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+            _ => tr::copy("Payment receipts", "支付凭证").into(),
+        }
+    } else {
+        saved.name.clone()
+    };
+    let accounts = summary
+        .accounts
+        .iter()
+        .map(selected_account_label)
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let note = if payments {
+        tr::copy(
+            "Undo returns these receipts to pending review and keeps your linked accounts.",
+            "撤销后，凭证会回到待确认列表，已关联的账户保留。",
+        )
+    } else {
+        tr::copy(
+            "Only the selected transactions were saved. Undo keeps your accounts and payment mappings.",
+            "只写入了已选交易。撤销后会保留账户和付款方式的关联。",
+        )
+    };
+    let undo = if payments {
+        tr::copy("Undo", "撤销记账")
+    } else {
+        tr::copy("Undo import", "撤销这次导入")
+    };
+    view()
+        .gap_4()
+        .child(detail_kit::identity(Icon::Check, tr::saved(summary.count), context))
+        .child(card().px_4().py_2()
+            .children(totals(&summary).map(|(label, amount)| detail_kit::fact(label, amount)))
+            .child((summary.transfers > 0).then(|| detail_kit::fact(tr::copy("Transfers", "转账笔数"), summary.transfers.to_string())))
+            .child((!accounts.is_empty()).then(|| detail_kit::fact(tr::copy("Accounts", "写入账户"), accounts))))
+        .child(text(note).typo(Type::Subhead).text_color(color::muted()))
+        .child(view().flex_row().gap_2().style_when(|| font_scale() > 1.2, |s| s.flex_col())
+            .child(view().flex_1().child(Btn::secondary().label(move || undo.into()).on_press(move || match data::undo(&batch.saved) {
+                Ok(()) => {
+                    receipt.set(None);
+                    crate::ui::toast::show_toast(if payments {
+                        tr::copy("Receipts returned to pending review", "凭证已退回待确认")
+                    } else {tr::copy("Import undone", "已撤销这次导入")}, None);
+                    nav::pop();
+                }
+                Err(_) => error.set(Some(tr::copy("The records changed or could not be removed. No records were removed.", "记录已变更或无法删除，未撤销任何记录。").into())),
+            })))
+            .child(view().flex_1().child(Btn::primary().label(|| tr::copy("Done", "完成").into()).on_press(nav::pop))))
+}
+
+fn provider_title(provider: &Provider) -> String {
+    match provider.key() {
+        "alipay" => tr::copy("Alipay statement", "支付宝账单"),
+        "wechat" => tr::copy("WeChat Pay statement", "微信支付账单"),
+        "cmb-credit" => tr::copy("CMB credit card statement", "招行信用卡账单"),
+        "bank-sms" => tr::copy("Bank SMS receipts", "银行短信凭证"),
+        "generic" => tr::title(),
+        _ => match provider {
+            Provider::Extension(parser) => return parser.name.clone(),
+            _ => unreachable!("canonical provider key"),
+        },
+    }
+    .into()
+}
+
+fn mapped_account(draft: &Draft, provider: &Provider, method: &str) -> Option<Account> {
+    draft.rules.resolve_method(provider, method)
+}
+
+fn method_purpose(provider: &Provider, method: &str) -> Option<AccountPurpose> {
+    if provider.key() == "cmb-credit" || method.contains("信用卡") || method.contains("花呗") {
+        Some(AccountPurpose::Credit)
+    } else if method.contains("储蓄卡") || method.contains("借记卡") {
+        Some(AccountPurpose::Bank)
+    } else if matches!(method, "余额" | "零钱") {
+        Some(AccountPurpose::Wallet)
+    } else {
+        None
+    }
+}
+
+fn row_name(c: &Candidate) -> String {
+    c.row
+        .payee
+        .clone()
+        .unwrap_or_else(|| c.row.description.clone())
+}
+
+fn row_date(c: &Candidate, full: bool) -> String {
+    let day = Day(c.row.at.date());
+    let date = s().axis_date(day, full || day.0.year() != clock::today().0.year());
+    if c.row.has_time {
+        format!(
+            "{date} {}",
+            clock::clock_time(c.row.at.hour() as u8, c.row.at.minute() as u8)
+        )
+    } else {
+        date
+    }
+}
+
+fn row_amount(c: &Candidate) -> String {
+    let signed = match c.row.kind {
+        Kind::Expense | Kind::TransferOut => -i128::from(c.row.amount).abs(),
+        Kind::Income | Kind::Refund | Kind::TransferIn => i128::from(c.row.amount).abs(),
+        Kind::NeedsDirection => i128::from(c.row.amount),
+    };
+    Currency::parse(&c.row.currency).map_or_else(
+        || {
+            format!(
+                "{} {}{}.{:02}",
+                c.row.currency,
+                if signed < 0 { "−" } else { "" },
+                signed.unsigned_abs() / 100,
+                signed.unsigned_abs() % 100
+            )
+        },
+        |currency| {
+            let amount = crate::features::finance::ui::currency::format_wide(signed, currency);
+            if signed > 0 {
+                format!("+{amount}")
+            } else {
+                amount
+            }
+        },
+    )
+}
+
+mod review;
+use review::*;
+mod editor;
+use editor::*;

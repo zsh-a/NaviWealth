@@ -10,7 +10,7 @@ validates the committed NDJSON with the release gate, then writes into
   (mtime 0). The name is content-addressed so a client holding an older
   manifest never downloads mismatched bytes while assets are being swapped.
 * ``catalog-manifest.json`` — the metadata the NSH client parses on device
-  (``apps/nsh-client/src/data/catalog.rs``). Bump ``MANIFEST_SCHEMA`` when
+  (``apps/nsh-client/src/features/finance/catalog.rs``). Bump ``MANIFEST_SCHEMA`` when
   the manifest fields change; clients that do not recognise the schema keep
   the catalog they already have.
 """

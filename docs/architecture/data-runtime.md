@@ -8,7 +8,10 @@ The runtime does not replace finance or health domain invariants.
 
 ## Database, committed state and startup
 
-`apps/nsh-client/src/data/db.rs` owns the local connection and migrations.
+`apps/nsh-client/src/infrastructure/database/` owns the local connection.
+`migrations.rs` defines the schema order; `snapshot.rs` prepares exports.
+`restore.rs` coordinates namespace preservation, photo remapping and
+validation on a scratch copy before atomic replacement.
 Opening, migrating and preparing the initial ledger and catalog run on a
 worker. Other large initial reads and read-only SQL projections use
 the asynchronous `db::read` boundary: a read-only connection and one WAL
@@ -50,7 +53,7 @@ surfaces consume the same calculations, identities and record labels.
 
 ## Query runtime
 
-`data/extensions/query_sources.rs` maps typed queries to their committed
+`extension_host/queries/query_sources.rs` maps typed queries to their committed
 source dependencies. A finite set of shared native revision accessors provides
 the data version; record dependencies also follow the requested record kinds.
 Query-specific resource subscriptions do not observe unrelated package grants.
@@ -64,7 +67,7 @@ unrelated health projections. Integration status queries retain their own packag
 Audit-only activity is separate from extension data revisions, so a successful
 read-only service call cannot invalidate its own result.
 
-`data/extensions/query_runtime.rs` owns the shared query queue. It allows
+`extension_host/queries/query_runtime.rs` owns the shared query queue. It allows
 three running jobs and up to 64 pending distinct jobs. Interactive requests
 outrank visible-page and background requests; at most two running jobs may
 be non-interactive and at most one may be background. This reserves capacity
@@ -89,7 +92,7 @@ once every ten seconds, reporting occurrences and maximum observed duration.
 
 ## Operational diagnostics
 
-The native client's `data/diagnostics.rs` defines the Rust adapter for the
+The native client's `infrastructure/diagnostics/mod.rs` defines the Rust adapter for the
 Android-owned local structured event recorder. Android services emit to the
 same recorder even while the mixed runtime is absent; Rust emits through
 `diagnostics.record` and uses explicit random trace IDs for asynchronous
@@ -164,7 +167,7 @@ Live glass remains active.
 
 ## Automatic foreground services
 
-`data/tasks.rs` provides a separate admission queue for automatic quote/rate
+`infrastructure/tasks.rs` provides a separate admission queue for automatic quote/rate
 refreshes, extension foreground integrations, scheduled backup and update
 checks. At most two services run simultaneously, including at most one
 maintenance task (backup or updates). Refresh work takes precedence and
@@ -212,7 +215,7 @@ includes the normalized child tables and validates their relationships.
 
 ## Media and mounted pages
 
-`data/photos/media.rs` owns per-image resources, up to two simultaneous
+`infrastructure/photos/media.rs` owns per-image resources, up to two simultaneous
 decode jobs, a shared 24 MiB decoded-pixel warm LRU, and independent
 invalidation by photo identity and display size. Mounted image leases and
 platform-side textures are outside the warm-cache budget. Thumbnail,

@@ -16,21 +16,23 @@ impl Design {
     /// Saved app appearance, including changes made from Rust Settings. The
     /// mixed root applies it to NSH's script environment as well as the host.
     pub fn appearance(_cx: &mut ModuleCx) -> Memo<String> {
-        computed(|| match crate::data::settings::appearance() {
-            crate::data::settings::Appearance::System => "system".into(),
-            crate::data::settings::Appearance::Light => "light".into(),
-            crate::data::settings::Appearance::Dark => "dark".into(),
-        })
+        computed(
+            || match crate::features::settings::preferences::appearance() {
+                crate::features::settings::preferences::Appearance::System => "system".into(),
+                crate::features::settings::preferences::Appearance::Light => "light".into(),
+                crate::features::settings::preferences::Appearance::Dark => "dark".into(),
+            },
+        )
     }
 
     /// Saved built-in color theme ID (tracked across Rust Settings changes).
     pub fn theme(_cx: &mut ModuleCx) -> Memo<String> {
-        computed(|| crate::data::settings::theme().id().into())
+        computed(|| crate::features::settings::preferences::theme().id().into())
     }
 
     /// Resolve adaptive colors once for the active theme and appearance.
     pub fn palette(dark: bool) -> Value {
-        let active = crate::data::settings::theme_snapshot();
+        let active = crate::features::settings::preferences::theme_snapshot();
         let p = theme::palette_for(active);
         let hex = |role: AdaptiveColor| {
             let color = if dark { role.dark } else { role.light };
@@ -194,28 +196,6 @@ pub fn DesignGlyph(props: DesignGlyphProps) -> impl IntoElement {
         };
         icon(glyph, props.size.get(), tint).into_element()
     })
-}
-
-/// Host notices are placed by the extension's Screen, below its header.
-#[derive(Clone, PartialEq, Props)]
-pub struct DesignNoticesProps {
-    pub today: Prop<bool>,
-}
-
-#[component]
-pub fn DesignNotices(props: DesignNoticesProps) -> impl IntoElement {
-    view()
-        .gap_2()
-        .child(crate::ui::feedback::offline_notice())
-        .child(when(
-            move || props.today.get(),
-            || {
-                view()
-                    .gap_2()
-                    .child(super::extension_surfaces::foreground_cards())
-                    .child(crate::pages::assistant::studio::today_notice())
-            },
-        ))
 }
 
 /// A date field for extension forms: the trigger shows the localized day and

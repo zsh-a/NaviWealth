@@ -1,0 +1,70 @@
+import { expect, open, test } from "nsh/test";
+
+const day = "2026-12-07";
+// Enough saved records to exercise the real scroll viewport after the
+// compact Today refactor. Their total is still 1,720 kcal.
+const meals = Array.from({ length: 8 }, (_, index) => ({
+  id: `appearance-meal-${index}`,
+  day,
+  logged_at_ms: Date.parse(`${day}T05:00:00Z`) + index * 60 * 60 * 1000,
+  slot: "lunch",
+  title: `Meal ${index + 1}`,
+  foods: [
+    {
+      id: 1,
+      name: "Pasta",
+      grams: 430 / 8,
+      per_100g: { kcal: 400, protein: 10, carbs: 75, fat: 7 },
+      source: { kind: "manual" },
+    },
+  ],
+}));
+
+test("saved appearance drives the native shell and installed extension text together", async () => {
+  const app = await open("../..", {
+    locale: "en-US",
+    colorScheme: "dark",
+    clock: { time: Date.parse(`${day}T12:30:00Z`) },
+    storage: {
+      "settings.v1": JSON.stringify({ appearance: "Light" }),
+      "meals.v1": JSON.stringify({ version: 1, meals }),
+    },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  await app.waitFor("text:1,720 kcal");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#171a21ff");
+  const figure = app.layout("text:1,720 kcal")!;
+  // Single-metric intake uses the Report figure (38 pt on a 46 pt line), never shortened.
+  expect(figure.height >= 46).toBe(true);
+  expect(figure.clipped).toBe(false);
+  await app.press("label:Settings");
+  await app.press("label:/^Appearance, /");
+  await app.press("text:Dark");
+  await app.back();
+  await app.back();
+  await app.waitFor("text:1,720 kcal");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#f1f3f7ff");
+  await app.press("label:Settings");
+  await app.press("label:/^Appearance, /");
+  await app.press("text:Match system");
+  await app.back();
+  await app.back();
+  await app.setColorScheme("light");
+  await app.waitFor("text:1,720 kcal");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#171a21ff");
+  const goal = app.layout("id:extension-action-calorie-goal")!;
+  expect(goal.clipped).toBe(false);
+  expect(goal.y).toBeLessThan(app.layout("id:extension-action-latest-record")!.y);
+  // Scroll to the last row when Today is taller than the viewport.
+  try {
+    await app.scroll("id:pane-today", 700);
+  } catch (error) {
+    if (!String(error).includes("cannot scroll by")) throw error;
+  }
+  await app.waitFor("id:extension-action-earlier-record");
+  const last = app.layout("id:extension-action-earlier-record")!;
+  const dock = app.layout("label:Personal Agent")!;
+  expect(last.clipped).toBe(false);
+  expect(last.y + last.height < dock.y).toBe(true);
+});

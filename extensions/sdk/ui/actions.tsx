@@ -1,0 +1,493 @@
+import { DesignDateField } from "naviwealth/native";
+import { fontScale, reduceMotion, Text, View, windowSize } from "nsh";
+import { Button } from "nsh/base";
+import type { JSX } from "nsh/types";
+import { tr } from "../copy";
+import { Surface } from "./layout";
+import {
+  type ActionSize,
+  DesignIcon,
+  DesignText,
+  type IconName,
+  palette,
+  type Tone,
+  textStyle,
+  toneColor,
+  type Variant,
+} from "./primitives";
+
+type ActionProps = {
+  label: string;
+  accessibilityLabel?: string;
+  id?: string;
+  run: () => void;
+  selected?: boolean;
+  disabled?: boolean;
+  primary?: boolean;
+  variant?: Variant;
+  size?: ActionSize;
+  leading?: JSX.Element;
+};
+export function Action(props: ActionProps) {
+  const p = palette();
+  const selectedChip = () =>
+    props.variant === undefined && !props.primary && props.selected === true;
+  const variant = (): Variant =>
+    props.variant ?? (props.primary ? "primary" : props.selected ? "tonal" : "ghost");
+  const size = (): ActionSize =>
+    props.size ?? (selectedChip() || variant() === "quiet" ? "compact" : "regular");
+  const textRole = () => (size() === "compact" ? "subhead" : "callout");
+  const textTone = (): Tone => {
+    if (props.disabled) {
+      return "faint";
+    }
+    if (selectedChip() || variant() === "quiet") {
+      return "accent";
+    }
+    return variant() === "primary" ? "onAction" : "ink";
+  };
+  const pillHeight = () => {
+    const v = variant();
+    if (size() === "compact") {
+      return v === "primary" ? 34 : 32;
+    }
+    return v === "primary" ? 50 : v === "ghost" || v === "quiet" ? 38 : 44;
+  };
+  const pillPaddingX = () => {
+    const v = variant();
+    if (v === "quiet") {
+      return 4;
+    }
+    if (v === "ghost") {
+      return size() === "compact" ? 8 : 12;
+    }
+    return size() === "compact" ? 12 : 16;
+  };
+  const pillBackground = () => {
+    const v = variant();
+    if (props.disabled) {
+      return v === "ghost" || v === "quiet" ? "transparent" : p().well;
+    }
+    if (selectedChip()) {
+      return p().accentSoft;
+    }
+    if (v === "primary") {
+      return p().action;
+    }
+    if (v === "tonal") {
+      return p().surface2;
+    }
+    return "transparent";
+  };
+  const face = () => (
+    <View
+      style={{
+        flexDirection: "row",
+        gap: size() === "compact" ? 5 : 6,
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: pillHeight(),
+        paddingHorizontal: pillPaddingX(),
+        paddingVertical: size() === "compact" ? 4 : 6,
+        borderRadius: selectedChip() || size() === "compact" ? 999 : 15,
+        backgroundColor: variant() === "glass" ? "transparent" : pillBackground(),
+        borderWidth: variant() === "tonal" && !selectedChip() && !props.disabled ? 0.5 : 0,
+        borderColor: p().line,
+      }}
+    >
+      {props.leading}
+      <Text
+        style={{
+          ...textStyle(textRole()),
+          fontWeight: variant() === "primary" ? 600 : 500,
+          textAlign: "center",
+          flexShrink: 1,
+          color: toneColor(p(), textTone()),
+        }}
+      >
+        {props.label}
+      </Text>
+    </View>
+  );
+  return (
+    <Button
+      testID={props.id ? `extension-action-${props.id}` : undefined}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      disabled={props.disabled}
+      onPress={props.run}
+      style={{
+        minHeight: p().touch,
+        justifyContent: "center",
+        backgroundColor: "transparent",
+        transitionProperty: "transform",
+        transitionDuration: reduceMotion() ? 0 : 120,
+      }}
+      activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.98 }] }}
+    >
+      {variant() === "glass" ? (
+        <Surface kind="control" padding={0} gap={0} radius={999}>
+          {face()}
+        </Surface>
+      ) : (
+        face()
+      )}
+    </Button>
+  );
+}
+
+export function IconAction(props: {
+  icon: IconName;
+  label: string;
+  id?: string;
+  run: () => void;
+  disabled?: boolean;
+  variant?: Variant | "contrast";
+}) {
+  const p = palette();
+  const glyph = () => (
+    <View
+      style={{
+        width: p().touch,
+        height: p().touch,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <DesignIcon
+        icon={props.icon}
+        size={22}
+        tone={
+          props.variant === "contrast"
+            ? "canvas"
+            : props.disabled
+              ? "faint"
+              : props.variant === "primary"
+                ? "onAction"
+                : props.variant === "tonal"
+                  ? "accent"
+                  : "ink"
+        }
+      />
+    </View>
+  );
+  return (
+    <Button
+      accessibilityLabel={props.label}
+      testID={props.id ? `extension-action-${props.id}` : undefined}
+      disabled={props.disabled}
+      onPress={props.run}
+      activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.96 }] }}
+      style={{
+        transitionProperty: "transform",
+        transitionDuration: reduceMotion() ? 0 : 120,
+        width: p().touch,
+        height: p().touch,
+        borderRadius: p().touch / 2,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: props.variant === "contrast" && props.disabled ? 0.45 : 1,
+        backgroundColor:
+          props.variant === "contrast"
+            ? p().ink
+            : props.variant === "primary"
+              ? p().action
+              : props.variant === "tonal"
+                ? p().accentSoft
+                : "transparent",
+      }}
+    >
+      {props.variant === "glass" ? (
+        <Surface kind="control" padding={0} radius={p().touch / 2}>
+          {glyph()}
+        </Surface>
+      ) : (
+        glyph()
+      )}
+    </Button>
+  );
+}
+
+// Let a long amount or localized state take the full line instead of
+// breaking a currency or unit inside the trailing 46% column.
+function stackValue(value?: string, detail?: string) {
+  const chars = Math.max(value?.length ?? 0, detail?.length ?? 0);
+  return fontScale() > 1.2 || chars * 8 * fontScale() > (windowSize().width - 76) * 0.46;
+}
+
+/** Shared compact list anatomy: one touch target, optional identity, description and trailing evidence. */
+export function ActionRow(props: {
+  label: string;
+  subtitle?: string;
+  value?: string;
+  valueDetail?: string;
+  valueAccessibilityLabel?: string;
+  valueTone?: Tone;
+  valueDetailTone?: Tone;
+  accessibilityLabel?: string;
+  id?: string;
+  run: () => void;
+  disabled?: boolean;
+  leading?: JSX.Element;
+}) {
+  const large = () => stackValue(props.value, props.valueDetail);
+  return (
+    <Button
+      testID={props.id ? `extension-action-${props.id}` : undefined}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      onPress={props.run}
+      disabled={props.disabled}
+      activeStyle={{ opacity: 0.65 }}
+      style={{
+        minHeight: props.subtitle || props.valueDetail ? 56 : 48,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingVertical: 6,
+        backgroundColor: "transparent",
+      }}
+    >
+      {props.leading}
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          gap: large() ? 5 : 10,
+          flexDirection: large() ? "column" : "row",
+          alignItems: large() ? "stretch" : "center",
+        }}
+      >
+        <View style={{ flex: large() ? undefined : 1, minWidth: 0, gap: 2 }}>
+          <DesignText variant="body" tone={props.disabled ? "muted" : "ink"}>
+            {props.label}
+          </DesignText>
+          {props.subtitle && (
+            <DesignText variant="caption" tone="muted">
+              {props.subtitle}
+            </DesignText>
+          )}
+        </View>
+        {(props.value || props.valueDetail) && (
+          <View
+            style={{
+              maxWidth: large() ? "100%" : "47%",
+              minWidth: 0,
+              flexShrink: 1,
+              alignItems: large() ? "flex-start" : "flex-end",
+              gap: 2,
+            }}
+          >
+            {props.value && (
+              <DesignText
+                variant="callout"
+                tone={props.valueTone}
+                numeric
+                accessibilityLabel={props.valueAccessibilityLabel}
+              >
+                {props.value}
+              </DesignText>
+            )}
+            {props.valueDetail && (
+              <DesignText variant="caption" tone={props.valueDetailTone ?? "muted"}>
+                {props.valueDetail}
+              </DesignText>
+            )}
+          </View>
+        )}
+      </View>
+      {!props.disabled && <DesignIcon icon="chevron" size={15} tone="muted" />}
+    </Button>
+  );
+}
+
+export type RowListItem = {
+  title: string;
+  sub?: string;
+  value?: string;
+  valueTone?: Tone;
+  accessibilityLabel?: string;
+  id?: string;
+  onPress?: () => void;
+};
+
+/** Hairlined list of action or read-only rows with zero outer gap drift. */
+export function RowList(props: { items: RowListItem[]; topHairline?: boolean }) {
+  const p = palette();
+  return (
+    <View style={{ gap: 0 }}>
+      {props.items.map((item, index) => (
+        <View
+          style={{
+            borderTopWidth: index === 0 && !props.topHairline ? 0 : 0.5,
+            borderColor: p().line,
+          }}
+        >
+          {item.onPress ? (
+            <ActionRow
+              label={item.title}
+              subtitle={item.sub}
+              value={item.value}
+              valueTone={item.valueTone}
+              accessibilityLabel={item.accessibilityLabel}
+              id={item.id}
+              run={item.onPress}
+            />
+          ) : (
+            <InfoRow
+              label={item.title}
+              subtitle={item.sub}
+              value={item.value}
+              valueTone={item.valueTone}
+              accessibilityLabel={
+                item.accessibilityLabel ?? [item.title, item.value].filter(Boolean).join(", ")
+              }
+            />
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Related drill-down actions at the foot of a chapter, separated by one hairline. */
+export function ActionGroup(props: { items: RowListItem[] }) {
+  return props.items.length ? <RowList items={props.items} topHairline /> : null;
+}
+
+/** In-page selection row without a drill-down chevron. */
+export function SelectRow(props: {
+  title: string;
+  subtitle?: string;
+  value?: string;
+  selected: boolean;
+  id?: string;
+  onPress: () => void;
+}) {
+  const p = palette();
+  return (
+    <Button
+      testID={props.id ? `extension-action-${props.id}` : undefined}
+      accessibilityLabel={`${props.selected ? tr("已选 · ") : ""}${props.title}${props.subtitle ? ` · ${props.subtitle}` : ""}`}
+      accessibilityState={{ selected: props.selected }}
+      onPress={props.onPress}
+      activeStyle={{ opacity: 0.68 }}
+      style={{
+        minHeight: p().touch,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingVertical: 8,
+        backgroundColor: "transparent",
+      }}
+    >
+      <View
+        style={{
+          width: 6,
+          height: 6,
+          borderRadius: 3,
+          backgroundColor: props.selected ? p().accent : "transparent",
+        }}
+      />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <DesignText
+          variant={props.selected ? "callout" : "body"}
+          tone={props.selected ? "accent" : "ink"}
+        >
+          {props.title}
+        </DesignText>
+        {props.subtitle && (
+          <DesignText variant="caption" tone="muted">
+            {props.subtitle}
+          </DesignText>
+        )}
+      </View>
+      {props.value && (
+        <DesignText variant="callout" tone={props.selected ? "accent" : "ink"}>
+          {props.value}
+        </DesignText>
+      )}
+    </Button>
+  );
+}
+
+/** A date field that opens the app's one native date sheet. `immediate`
+ * picks which day to look at; leave it off for a date that will be saved,
+ * which keeps the sheet's explicit confirmation. */
+export function DateField(props: {
+  label: string;
+  value: string;
+  onChange: (day: string) => void;
+  earliest?: string | null;
+  latest?: string | null;
+  noFuture?: boolean;
+  immediate?: boolean;
+  testID?: string;
+}) {
+  return (
+    <DesignDateField
+      testID={props.testID}
+      label={props.label}
+      value={props.value}
+      earliest={props.earliest}
+      latest={props.latest}
+      noFuture={props.noFuture ?? false}
+      immediate={props.immediate ?? false}
+      onChange={({ value }) => props.onChange(value)}
+    />
+  );
+}
+
+/** A read-only row: a label (and subtitle) leading, an optional value
+ * trailing in tabular figures. Large text stacks the value under the label.
+ * Pressable rows use `ActionRow`; both share the same rhythm. */
+export function InfoRow(props: {
+  label: string;
+  subtitle?: string;
+  value?: string;
+  valueTone?: Tone;
+  valueAccessibilityLabel?: string;
+  accessibilityLabel?: string;
+  testID?: string;
+}) {
+  const stacked = () => stackValue(props.value);
+  return (
+    <View
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      style={{
+        minHeight: 44,
+        paddingVertical: 8,
+        flexDirection: stacked() ? "column" : "row",
+        justifyContent: "space-between",
+        alignItems: stacked() ? "stretch" : "center",
+        gap: stacked() ? 3 : 10,
+      }}
+    >
+      <View style={{ flex: stacked() ? undefined : 1, gap: 3, minWidth: 0 }}>
+        <DesignText variant="body">{props.label}</DesignText>
+        {props.subtitle && (
+          <DesignText variant="subhead" tone="muted">
+            {props.subtitle}
+          </DesignText>
+        )}
+      </View>
+      {props.value !== undefined && (
+        <View
+          style={{
+            flexShrink: 0,
+            maxWidth: stacked() ? "100%" : "46%",
+            alignItems: stacked() ? "flex-start" : "flex-end",
+          }}
+        >
+          <DesignText
+            variant="body"
+            tone={props.valueTone}
+            numeric
+            accessibilityLabel={props.valueAccessibilityLabel ?? props.value}
+          >
+            {props.value}
+          </DesignText>
+        </View>
+      )}
+    </View>
+  );
+}

@@ -27,10 +27,11 @@ function repository(t) {
   copyFileSync(checker, join(cwd, "tool/check.sh"));
   write(".gitignore", "ignored/\n");
   write("crates/navi-health/tests/body.rs", "old");
-  write("apps/nsh-client/tests/headless.rs", "mod responses;\n");
+  write("apps/nsh-client/tests/headless.rs", "mod assistant;\n");
+  write("apps/nsh-client/tests/assistant/mod.rs", "mod responses;\n");
   write("apps/nsh-client/tests/extension_flows.rs", "mod extension_pairs;\n");
-  write("apps/nsh-client/tests/responses.rs", "old");
-  write("apps/nsh-client/tests/scale-mixed.test.ts", "old");
+  write("apps/nsh-client/tests/assistant/responses.rs", "old");
+  write("apps/nsh-client/tests/ui/scale-mixed.test.ts", "old");
   write("apps/nsh-client/android/app/Host.kt", "old");
   git("add", ".");
   git("commit", "-qm", "baseline");
@@ -45,18 +46,18 @@ test("scope includes commits, staged, working and untracked files without full m
   write("crates/navi-health/tests/body.rs", "committed");
   git("add", ".");
   git("commit", "-qm", "health fixture");
-  write("apps/nsh-client/tests/responses.rs", "staged");
-  git("add", "apps/nsh-client/tests/responses.rs");
-  write("apps/nsh-client/tests/responses.rs", "old"); // staged reversal
+  write("apps/nsh-client/tests/assistant/responses.rs", "staged");
+  git("add", "apps/nsh-client/tests/assistant/responses.rs");
+  write("apps/nsh-client/tests/assistant/responses.rs", "old"); // staged reversal
   write("apps/nsh-client/android/app/Host.kt", "unstaged");
-  write("apps/nsh-client/tests/scale-mixed.test.ts", "changed");
+  write("apps/nsh-client/tests/ui/scale-mixed.test.ts", "changed");
   write("crates/navi-finance/tests/with spaces.rs", "untracked");
   write("ignored/extensions/test.ts", "ignored");
   const result = plan();
   assert.match(result, /cd crates\/navi-health && cargo test --locked/);
   assert.match(result, /cd crates\/navi-finance && cargo test --locked/);
   assert.match(result, /cargo test --locked responses::/);
-  assert.match(result, /NW_PREVIEW=afu-wl-scale nsh test tests\/scale-mixed.test.ts/);
+  assert.match(result, /NW_PREVIEW=afu-wl-scale nsh test tests\/ui\/scale-mixed.test.ts/);
   assert.match(result, /gradlew -p apps\/nsh-client\/android testReleaseUnitTest lintRelease/);
   assert.doesNotMatch(result, /cargo test --locked --no-fail-fast/);
   assert.doesNotMatch(result, /nsh test tests\/extension-store-native.test.ts/);
@@ -95,12 +96,12 @@ test("focused and CI modes do not depend on changed paths", (t) => {
 
 test("source edits keep feedback bounded while native declarations check TSX freshness", (t) => {
   const { write, plan } = repository(t);
-  write("apps/nsh-client/src/pages/settings_model.rs", "new source");
+  write("apps/nsh-client/src/features/settings/ui/model.rs", "new source");
   let result = plan();
   assert.match(result, /cargo test --locked --lib/);
   assert.doesNotMatch(result, /cargo test --locked --no-fail-fast|nsh test |build-native-test-app/);
   write("apps/nsh-client/src/lib.rs", "changed native exports");
-  write("apps/nsh-client/tests/responses.rs", "changed flow");
+  write("apps/nsh-client/tests/assistant/responses.rs", "changed flow");
   result = plan();
   assert.match(result, /nsh check/);
   assert.match(result, /node tool\/build-native-test-app.mjs --check/);
@@ -121,4 +122,11 @@ test("documentation and workflow tooling changes avoid application builds", (t) 
   assert.match(result, /node --test tool\/tests\/check-script.test.mjs/);
   assert.match(result, /python3 -m unittest discover/);
   assert.doesNotMatch(result, /cargo |nsh |npm /);
+});
+
+test("assistant runner changes replay locally without calling a live model", (t) => {
+  const { write, plan } = repository(t);
+  write("tool/assistant-eval.py", "changed driver");
+  assert.match(plan(), /assistant-eval\.py replay/);
+  assert.match(plan("--ci", "rust-headless"), /assistant-eval\.py replay/);
 });

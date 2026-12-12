@@ -51,7 +51,10 @@ extensions/                 11 个第一方 TypeScript/TSX 扩展源码（6 核�
 third_party/nsh-engine/     固定版本 NSH 0.9.0 引擎（含原生模块源码解析补丁）
 third_party/market-data-rs/ 行情 SDK（腾讯源）
 tool/asset_catalog/         证券目录源 CSV 与构建、校验、发布管线
+design/                     交互原型与历史设计资料；当前规范见 apps/nsh-client/DESIGN.md
 ```
+
+客户端按功能组织：[应用入口与宿主边界](apps/nsh-client/README.md#shell-responsibilities--layout)。新增用户功能优先使用签名扩展；领域计算留在 Rust，原生宿主负责权限、确认与恢复。
 
 ## 快速开始
 

@@ -10,7 +10,7 @@ use nsh_core::{
     geometry::px,
 };
 
-use crate::data::settings::{self, Theme};
+use crate::features::settings::{preferences as settings, preferences::Theme};
 
 /// Complete semantic color palette for a built-in theme (light & dark).
 #[derive(Clone, Copy)]
@@ -77,12 +77,12 @@ pub struct LightFields {
 }
 
 impl LightFields {
-    pub const fn for_tab(&self, tab: crate::nav::Tab) -> (AdaptiveColor, AdaptiveColor) {
+    pub const fn for_tab(&self, tab: crate::shell::nav::Tab) -> (AdaptiveColor, AdaptiveColor) {
         match tab {
-            crate::nav::Tab::Today => self.today,
-            crate::nav::Tab::Records => self.records,
-            crate::nav::Tab::Assets => self.assets,
-            crate::nav::Tab::Review => self.review,
+            crate::shell::nav::Tab::Today => self.today,
+            crate::shell::nav::Tab::Records => self.records,
+            crate::shell::nav::Tab::Assets => self.assets,
+            crate::shell::nav::Tab::Review => self.review,
         }
     }
 }
@@ -652,7 +652,7 @@ pub mod color {
     use super::{AdaptiveColor, ThemePalette, palette_for};
 
     fn p() -> &'static ThemePalette {
-        palette_for(crate::data::settings::theme_snapshot())
+        palette_for(crate::features::settings::preferences::theme_snapshot())
     }
 
     pub fn canvas() -> AdaptiveColor {
@@ -1016,7 +1016,7 @@ mod tests {
 
     #[test]
     fn dock_labels_remain_readable_on_extreme_backdrops() {
-        for theme in crate::data::settings::Theme::ALL {
+        for theme in crate::features::settings::preferences::Theme::ALL {
             let p = super::palette_for(theme);
             for dark in [false, true] {
                 for behind in [0x000000ff, 0xffffffff] {
@@ -1082,7 +1082,7 @@ mod tests {
 
     #[test]
     fn shared_reading_and_action_colors_have_text_contrast() {
-        for theme in crate::data::settings::Theme::ALL {
+        for theme in crate::features::settings::preferences::Theme::ALL {
             let p = super::palette_for(theme);
             let pairs = [
                 ("ink", p.ink),

@@ -4,7 +4,7 @@ Developer guide for authoring, checking, previewing and packaging TypeScript/TSX
 
 - **Architecture & boundaries:** [`docs/architecture/extension-platform.md`](../docs/architecture/extension-platform.md)
 - **Query/cache lifecycle:** [`docs/architecture/data-runtime.md`](../docs/architecture/data-runtime.md)
-- **Exact TypeScript API & wire types:** [`sdk/index.d.ts`](sdk/index.d.ts)
+- **TypeScript API:** [`sdk/index.d.ts`](sdk/index.d.ts) exports the [capability contracts](sdk/contracts/) as `NaviExtension`.
 - **Design system:** [`apps/nsh-client/DESIGN.md`](../apps/nsh-client/DESIGN.md)
 - **Rust validation contracts:** [`crates/navi-extensions/src/`](../crates/navi-extensions/src/)
 
@@ -153,7 +153,7 @@ not a paging resource. Analysis period controls remain independent.
 
 ## Specialized Capabilities
 
-Full request/response types live in [`sdk/index.d.ts`](sdk/index.d.ts):
+Full request/response types live in [`sdk/contracts/`](sdk/contracts/):
 
 - **Typed private tables (`private_data`):** Versioned declarative schemas (max 16 tables, 32 fields/table, 8 composite logical indexes, 2,048 rows, 1 MiB/namespace, 3 KiB/row). Read via `private-rows` query; mutate via `private-transaction` (1–32 ops, atomic on owner action). Declare non-destructive migrations for schema upgrades.
 - **Consent tasks:** `NativePages.requestModel` (`model-tasks`), `NativePages.requestFile` (`file-tasks`, returns UTF-8 `{name, text}` only) and `NativePages.requestSource` (`source-tasks`, allowlisted Brave Search) each enforce native per-call consent and stale-scope rejection.

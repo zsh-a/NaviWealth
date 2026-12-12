@@ -35,6 +35,7 @@ assets/catalog/
 
 # Local agent tool state (not committed)
 .impeccable/
+/output/ui-prototypes/
 .zcode/
 
 .codegraph

@@ -97,9 +97,9 @@ extension_check() {
 }
 mixed_test() {
   local file="$1"
-  if [[ "$file" == tests/scale-mixed.test.ts ]]; then
+  if [[ "$file" == tests/ui/scale-mixed.test.ts ]]; then
     run_in "$app" env NW_PREVIEW=afu-wl-scale nsh test "$file"
-  elif [[ "$file" == tests/*-mixed.test.ts || "$file" == tests/extension-defaults-native.test.ts || "$file" == tests/extension-store-native.test.ts ]]; then
+  elif [[ "$file" == tests/ui/*-mixed.test.ts || "$file" == tests/ui/extension-defaults-native.test.ts || "$file" == tests/ui/extension-store-native.test.ts ]]; then
     run_in "$app" nsh test "$file"
   else
     # Other native tests are rendered desktop flows (screenshots, real input).
@@ -108,7 +108,7 @@ mixed_test() {
 }
 mixed_all() {
   local file
-  for file in "$app"/tests/*-mixed.test.ts "$app"/tests/extension-defaults-native.test.ts "$app"/tests/extension-store-native.test.ts; do
+  for file in "$app"/tests/ui/*-mixed.test.ts "$app"/tests/ui/extension-defaults-native.test.ts "$app"/tests/ui/extension-store-native.test.ts; do
     mixed_test "${file#"$app/"}"
   done
 }
@@ -131,7 +131,9 @@ run_phase() {
       # package is library-only, so there are no binary unit-test targets.
       run_in "$app" cargo test --locked --no-fail-fast --lib --test backup_file --test extension_export --test extension_store
       run_in "$app" cargo test --locked --doc ;;
-    rust-headless) run_in "$app" cargo test --locked --test headless ;;
+    rust-headless)
+      run_in "$app" cargo test --locked --test headless
+      run python3 tool/assistant-eval.py replay ;;
     rust-extensions) run_in "$app" cargo test --locked --test extension_flows ;;
     extensions) extension_check; fixture_check ;;
     mixed) run_in "$app" nsh check; mixed_all ;;
@@ -204,7 +206,7 @@ changed_paths() {
 changed_checks() {
   local path crate module file
   local -a paths=()
-  local app_rust=false app_static=false app_ts=false fixture=false extension=false android=false catalog=false tooling=false
+  local app_rust=false app_static=false app_ts=false fixture=false extension=false android=false catalog=false tooling=false replay=false
   local -A touched_crates=() touched_tests=() touched_rust_tests=()
   changed_paths
   for path in "${paths[@]}"; do
@@ -228,10 +230,12 @@ changed_checks() {
       third_party/ppocr-v6-tiny/*) touched_crates[navi-ocr]=1; app_rust=true ;;
       third_party/nsh-engine/*|third_party/market-data-rs/*) app_rust=true; app_ts=true; fixture=true ;;
       "$app"/android/*|tool/build-nsh-android-host.sh) android=true ;;
+      tool/assistant-eval.py|"$app"/tests/assistant/assistant_benchmark.rs) replay=true ;;
+      "$app"/tests/fixtures/agent_*.rs) replay=true; app_rust=true ;;
       tool/sign-nsh-apk.sh) tooling=true ;;
       "$app"/App.tsx|"$app"/tsx/*|tool/build-native-test-app.mjs)
         app_ts=true; fixture=true; app_rust=true ;;
-      "$app"/tests/*-mixed.test.ts|"$app"/tests/*-native.test.ts)
+      "$app"/tests/ui/*-mixed.test.ts|"$app"/tests/ui/*-native.test.ts)
         app_ts=true
         file="${path#"$app/"}"
         [[ -f "$path" ]] && touched_tests[$file]=1 ;;
@@ -243,15 +247,15 @@ changed_checks() {
         case "$module" in
           headless|extension_flows|backup_file|extension_export|extension_store) touched_rust_tests[$module]=1 ;;
           *) # Match registered module names, not substrings of test bodies.
-            if [[ "$path" == "$app/tests/$module.rs" ]] && [[ -f "$path" ]] &&
-              grep -Fxq "mod $module;" "$app/tests/headless.rs" "$app/tests/extension_flows.rs"; then
+            if [[ -f "$path" && "$module" != mod ]] &&
+              grep -Fxq "mod $module;" "${path%/*}/mod.rs" 2>/dev/null; then
               touched_rust_tests["$module::"]=1
             else app_rust=true; fi ;;
         esac ;;
       "$app"/tests/*.ts) app_ts=true ;;
       "$app"/package*.json|"$app"/nsh.json|"$app"/theme.json) app_ts=true; fixture=true ;;
       # Native module declarations consumed by App.tsx and the shared SDK.
-      "$app"/src/lib.rs|"$app"/src/ui/design.rs|"$app"/src/ui/extension_surfaces.rs|"$app"/src/data/updates.rs|"$app"/src/data/extensions/hardware.rs|"$app"/src/data/extensions/measurements.rs|"$app"/src/data/extensions/native_pages.rs|"$app"/src/data/extensions/foreground.rs)
+      "$app"/src/lib.rs|"$app"/src/shell/notices.rs|"$app"/src/ui/design.rs|"$app"/src/features/extensions/ui/extension_surfaces/mod.rs|"$app"/src/platform/updates.rs|"$app"/src/extension_host/bridge/hardware.rs|"$app"/src/extension_host/bridge/measurements.rs|"$app"/src/extension_host/bridge/native_pages.rs|"$app"/src/extension_host/runtime/foreground.rs)
         app_rust=true; app_ts=true; fixture=true ;;
       "$app"/Cargo.toml|"$app"/Cargo.lock) app_rust=true; app_ts=true; fixture=true ;;
       "$app"/*) app_rust=true ;;
@@ -279,6 +283,7 @@ changed_checks() {
     done
   fi
   for file in "${!touched_tests[@]}"; do mixed_test "$file"; done
+  if $replay; then run python3 tool/assistant-eval.py replay; fi
   if $android; then run_phase android-host; fi
 }
 

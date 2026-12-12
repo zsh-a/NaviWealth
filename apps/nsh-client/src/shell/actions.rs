@@ -1,0 +1,98 @@
+//! Native destinations for typed host actions. Callers validate scope before dispatch.
+use super::nav::{self, Route};
+use crate::{
+    extension_host::EventRecord,
+    features::finance::ui::{assets, holdings},
+    infrastructure::clock,
+};
+use navi_extensions::{RecordAction, RecordRef, RecordType, TodayAction};
+use navi_finance::account::Account;
+
+pub(crate) enum Open {
+    Event(Box<EventRecord>),
+    NewAsset,
+    NewAccount,
+    Trade(String),
+    BodyProfile,
+}
+
+impl Open {
+    pub(crate) fn present(self) {
+        match self {
+            Self::Event(record) => {
+                crate::features::extensions::ui::extension_surfaces::event_detail(*record)
+            }
+            Self::NewAsset => assets::ask_to_add(),
+            Self::NewAccount => assets::open_create_account(),
+            Self::Trade(id) => holdings::open_add_trade(id),
+            Self::BodyProfile => crate::features::settings::ui::body::open_body_profile(),
+        }
+    }
+}
+
+pub(crate) fn record_for_account(account: Account) -> Result<(), String> {
+    if account.kind() == navi_finance::account::AccountKind::Liabilities {
+        crate::features::finance::ui::assets::open_repay_account(account);
+    } else {
+        crate::features::assistant::ui::ask_context(
+            format!("{} ", account.name()),
+            crate::features::assistant::studio::Lens::object(
+                "account",
+                account.name().into(),
+                account.to_string(),
+            ),
+        )?;
+    }
+    Ok(())
+}
+/// Fixed-purpose Today actions reuse the native workflow owners. No script
+/// supplies dates, credentials, amounts or commits a record.
+pub(crate) fn today_action(target: TodayAction) -> Result<(), String> {
+    let day = clock::today();
+    match target {
+        TodayAction::NewEntry => {
+            crate::features::assistant::ui::open_to(crate::features::assistant::ui::Opening::Type)
+        }
+        TodayAction::StatementImport => nav::push(Route::ReceiptReview),
+        TodayAction::StatementFile => nav::push(Route::StatementImport),
+        TodayAction::ModelSettings => nav::push(Route::ModelSettings),
+        TodayAction::Records => {
+            nav::truncate(0);
+            nav::select(nav::Tab::Records);
+            nav::retap(nav::Tab::Records);
+        }
+        TodayAction::DayRecords => nav::open_records_day(day, nav::RecordsFocus::All),
+        TodayAction::Spending => {
+            nav::open_records_day(day, nav::RecordsFocus::Transactions);
+        }
+        TodayAction::CalorieGoal => {
+            crate::shell::presentation::present(crate::shell::presentation::Task::Goal)
+        }
+        TodayAction::Body => {
+            let day = crate::features::review::today_projection::latest_body_day(day)
+                .ok_or("No recorded weight to open")?
+                .to_string();
+            crate::shell::record_actions::perform(
+                &RecordRef {
+                    kind: RecordType::Weight,
+                    id: day.clone(),
+                    day,
+                },
+                RecordAction::Open,
+            )?;
+        }
+        TodayAction::LogWeight => crate::features::health::ui::today::log_weight(),
+        TodayAction::FavoriteMeals => {
+            crate::shell::presentation::present(crate::shell::presentation::Task::FavoriteMeals)
+        }
+        TodayAction::Review => {
+            nav::truncate(0);
+            nav::select(nav::Tab::Review);
+        }
+        TodayAction::Settings => nav::push(Route::Settings),
+        TodayAction::NewPhoto => {
+            crate::features::assistant::ui::open_to(crate::features::assistant::ui::Opening::Photos)
+        }
+    }
+    Ok(())
+}

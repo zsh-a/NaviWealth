@@ -16,6 +16,7 @@ context for a task.
 | NSH client (shell, adapters, Android host) | `apps/nsh-client/` | Rust, TSX, Kotlin |
 | Finance (ledger, holdings, catalog) | `crates/navi-finance/` | Rust |
 | Health (meals, nutrition, wearable observations) | `crates/navi-health/` | Rust |
+| Local receipt OCR | `crates/navi-ocr/` | Rust |
 | Neutral SQLite infrastructure | `crates/navi-storage/` | Rust |
 | Personal Agent & bounded LLM runtime | `crates/navi-assistant/` | Rust, pi-rust |
 | App extensions (manifest, signed pkg, contracts) | `crates/navi-extensions/` | Rust |
@@ -31,11 +32,15 @@ NSH client layout:
 ```text
 apps/nsh-client/
   src/
-    domain/   cross-domain capture/proposal composition, review reading & backup models
-    data/     SQLite, reactive stores, query runtime, photo cache, assistant & extension adapters, generic BLE
-    ui/       Glass & Iris tokens/components over nsh-base, host extension surfaces
-    pages/    home shell, dock, Personal Agent & directory/tasks, Settings, Extension Manager/Store, editors & recovery
-    i18n/     English and Chinese copy
+    app/              startup, foreground services and desktop preview
+    shell/            routes, native actions, presentation, dock and retained slots
+    features/         assistant, capture, finance, health, records, review, import,
+                      extensions, models, backup and settings; each owns its ui/
+    extension_host/   registry, runtime, queries, effects, capabilities and NSH bridge
+    infrastructure/   SQLite lifecycle, backup formats, photos, TLS, diagnostics and tasks
+    platform/         incoming shares, capture services, keyboard and system updates
+    ui/               shared components, materials, typography, motion and tokens
+    i18n/             English and Chinese copy, failure messages and formatting
   App.tsx     mixed entry mounting the Rust shell, extension pages & BLE bridge
   tsx/        extension TSX module linker (`Pages.tsx`) and generic BLE bridge (`BleTransport.ts`)
   android/    app-owned Kotlin/Gradle foreground BLE & incoming-share host
@@ -95,7 +100,7 @@ rtk cargo test --manifest-path <crate>/Cargo.toml --locked
 ```
 
 Run for `apps/nsh-client`, `crates/navi-finance`, `crates/navi-health`,
-`crates/navi-storage`, `crates/navi-assistant` and `crates/navi-extensions`.
+`crates/navi-storage`, `crates/navi-assistant`, `crates/navi-extensions` and `crates/navi-ocr`.
 Prefer `./tool/check.sh` for changed-scope local verification, `--plan` to
 inspect commands, `--full` for the complete local non-release gates, and
 `--ci PHASE` to reproduce a CI failure. CI runs the required suites in parallel
@@ -103,8 +108,8 @@ once per candidate; explicit APK release commits also build and sign Android.
 
 Before a full local NSH client verification or release build, run
 `bash tool/clean-nsh-build-cache.sh` to reclaim accumulated app/host dev builds
-when the target reaches 80 GiB. Register new Rust flow tests as modules of
-`tests/headless.rs` or `tests/extension_flows.rs`; use module-name filters for
+when the target reaches 80 GiB. Register new Rust flows in their test group’s `mod.rs`
+(`tests/packages/` for extension flows, otherwise the corresponding headless group); use module-name filters for
 focused testing. Keep app version/build numbers stable during development;
 bump them only when preparing an actual tagged release (see
 `docs/operations/branch-protection.md`).
@@ -186,7 +191,7 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
   emulator topology is in `docs/development/local-development.md`.
 - NSH generates `.nsh/` and `target/` inside `apps/nsh-client/`; both are
   gitignored. Pass a single test file to `nsh test` (e.g.,
-  `NW_PREVIEW=afu-wl-scale nsh test tests/scale-mixed.test.ts` from
+  `NW_PREVIEW=afu-wl-scale nsh test tests/ui/scale-mixed.test.ts` from
   `apps/nsh-client/`) to avoid re-running `cargo test`.
 
 ## Documentation Index

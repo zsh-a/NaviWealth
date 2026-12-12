@@ -1,7 +1,7 @@
 //! Phrases built from values: drafts, favorites, weights and the review.
 
 use super::Strings;
-use crate::domain::meal::Day;
+use navi_health::meal::Day;
 
 impl Strings {
     /// A chart-axis day (`Oct 23`, `10月23日`), with its year when asked
@@ -42,8 +42,8 @@ impl Strings {
     }
 
     /// Chinese uses Monday; other locales follow the platform, ISO by default.
-    pub fn week_start(&self) -> crate::domain::review::WeekStart {
-        use crate::domain::review::WeekStart;
+    pub fn week_start(&self) -> navi_health::review::WeekStart {
+        use navi_health::review::WeekStart;
         if !self.zh()
             && nsh_core::prelude::locale().region().is_some()
             && nsh_core::prelude::locale_settings().first_day_of_week
@@ -128,7 +128,8 @@ impl Strings {
 
 #[cfg(test)]
 mod tests {
-    use crate::{domain::recognition::Lang, i18n::strings};
+    use crate::i18n::strings;
+    use navi_health::recognition::Lang;
 
     #[test]
     fn vital_captions_are_compact_in_both_languages() {

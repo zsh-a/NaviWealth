@@ -1,0 +1,54 @@
+import { expect, open, test } from "nsh/test";
+import type { App } from "nsh/test";
+
+async function reveal(app: App, selector: string, distance: number) {
+  try {
+    await app.scroll(selector, distance);
+  } catch (error) {
+    if (!String(error).includes("cannot scroll by")) throw error;
+  }
+}
+
+// NW_PREVIEW=subscription-scopes nsh test --target linux tests/ui/subscription-scopes-native.test.ts
+// Subscription contributions against actual synthetic ledger values.
+test("Subscription contributions and owner dismissal", async () => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    const app = await open("../..", {
+      locale: "en-US",
+      width: colorScheme === "light" ? 390 : 360,
+      height: colorScheme === "light" ? 844 : 640,
+      colorScheme, reducedMotion: true, network: {}, host: {params:{testMode:true}},
+    });
+    const snap = (name: string) => app.screenshot(`.nsh/v5-scoped-${colorScheme}-${name}.png`);
+    await app.waitFor("text:¥44.00");
+    await app.waitFor("text:Renewal service likely renews in 2 days");
+    await reveal(app,"text:Subscriptions",colorScheme === "light" ? 380 : 620);
+    await snap("suggestion");
+    await app.press("text:Dismiss");
+    await app.waitFor("text:Renewal service likely renews in 2 days", {state:"gone"});
+    await app.press("id:extension-action-subscription-page");
+    await app.waitFor("text:Subscription details");
+    await snap("page");
+    expect(app.shows("id:extension-action-subscription-page")).toBe(false);
+    await app.waitFor("text:Renewal service");
+    await app.waitFor("text:Other subscription");
+    await app.press("id:extension-action-d7");
+    await app.press("label:Back");
+    await app.press("label:Assets");
+    await app.waitFor("id:extension-action-account-1 >> text:Renewal card");
+    await reveal(app,"id:extension-action-account-1",500);
+    await app.press("id:extension-action-account-1");
+    await app.waitFor("text:Subscription charges");
+    await reveal(app,"text:Subscription charges",360);
+    await snap("account");
+    await app.press("label:Back");
+    await app.press("label:Today");
+    await app.press("label:Settings");
+    await reveal(app,"text:Personal Agent",530);
+    await app.press("text:Extensions");
+    await app.press("text:订阅追踪");
+    await app.waitFor("text:Subscription settings");
+    await reveal(app,"text:Subscription settings",colorScheme === "light" ? 630 : 930);
+    await snap("settings");
+  }
+}, 180000);

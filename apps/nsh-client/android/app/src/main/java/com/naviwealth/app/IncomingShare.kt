@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
  */
 internal class IncomingShare(private val activity: Activity, private val nsh: NshView) {
     companion object {
-        /** Must match `FOLDER` in `src/data/incoming.rs`. */
+        /** Must match `FOLDER` in `src/platform/incoming.rs`. */
         const val DIR = "naviwealth-incoming"
         private const val MAX_FILES = 4
         private const val MAX_BYTES = 25L * 1024 * 1024

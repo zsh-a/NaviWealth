@@ -14,11 +14,11 @@ use nsh_base::{CalendarEntry, CalendarItemKind, CalendarMonth, Date, Matcher, Ye
 use nsh_core::prelude::*;
 
 use crate::{
-    data::clock,
-    domain::{meal::Day, review::WeekStart},
     i18n::{catalog::copy, s},
+    infrastructure::clock,
     ui::{Btn, Icon, Type, Typo, color, icon},
 };
+use navi_health::{meal::Day, review::WeekStart};
 
 const CELL: f32 = 44.0;
 
@@ -111,7 +111,7 @@ fn civil(date: NaiveDate) -> Day {
 
 fn confirm_label(day: Day, include_year: bool) -> String {
     let year = include_year || day.0.year() != clock::today().0.year();
-    if s().lang == crate::domain::recognition::Lang::Zh {
+    if s().lang == navi_health::recognition::Lang::Zh {
         if year {
             format!(
                 "选择 {}年{}月{}日",
@@ -543,7 +543,7 @@ fn choice(value: String, current: impl Fn() -> bool + Copy + 'static) -> AnyElem
 
 fn month_label(month: i32) -> String {
     let date = jiff::civil::date(2026, month.clamp(1, 12) as i8, 1);
-    if s().lang == crate::domain::recognition::Lang::Zh {
+    if s().lang == navi_health::recognition::Lang::Zh {
         format!("{month}月")
     } else {
         date.strftime("%B").to_string()
@@ -551,7 +551,7 @@ fn month_label(month: i32) -> String {
 }
 
 fn year_label(year: i32) -> String {
-    if s().lang == crate::domain::recognition::Lang::Zh {
+    if s().lang == navi_health::recognition::Lang::Zh {
         format!("{year}年")
     } else {
         year.to_string()

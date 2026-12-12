@@ -35,7 +35,7 @@ pub(crate) fn viewport_with_field(field: impl IntoElement) -> View {
 }
 
 /// One fixed palette, composited by the home during a tab transition.
-pub(crate) fn light_field_for(tab: crate::nav::Tab) -> View {
+pub(crate) fn light_field_for(tab: crate::shell::nav::Tab) -> View {
     light_field_using(move || super::theme::active_fields().for_tab(tab))
 }
 
@@ -54,7 +54,8 @@ fn light_field_using(palette: impl Fn() -> (AdaptiveColor, AdaptiveColor) + 'sta
             (1.04, 0.82, 0.70, 0.34, l1, 0.35, 0.72),
         ];
         let mut p = Painter::new();
-        if crate::data::settings::theme() == crate::data::settings::Theme::Iris
+        if crate::features::settings::preferences::theme()
+            == crate::features::settings::preferences::Theme::Iris
             || w <= 0.0
             || h <= 0.0
         {

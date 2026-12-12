@@ -1,7 +1,7 @@
 //! Recorded spending, derived exclusively from expense postings.
-use crate::currency::Currency;
 use crate::{
     account::AccountKind,
+    currency::Currency,
     journal::Transaction,
     money::{self, Minor},
 };
@@ -9,6 +9,7 @@ use jiff::civil::Date;
 use std::collections::BTreeMap;
 
 pub mod drivers;
+pub mod scope;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spending {

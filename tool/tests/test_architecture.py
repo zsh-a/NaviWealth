@@ -1,0 +1,43 @@
+"""Check dependency direction and test discovery after client module moves."""
+from pathlib import Path
+import re
+import tomllib
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = ROOT / "apps/nsh-client"
+
+
+class ArchitectureTests(unittest.TestCase):
+    def test_domain_dependencies_are_neutral(self):
+        for name in ("navi-finance", "navi-health", "navi-storage"):
+            manifest = ROOT / "crates" / name / "Cargo.toml"
+            package = tomllib.loads(manifest.read_text())
+            for alias, dependency in package["dependencies"].items():
+                if isinstance(dependency, dict) and "path" in dependency:
+                    with self.subTest(crate=name, dependency=alias):
+                        self.assertEqual((manifest.parent / dependency["path"]).resolve(),
+                                         ROOT / "crates/navi-storage")
+
+    def test_business_modules_do_not_open_pages(self):
+        # Test probes may mount screens to observe native behavior.
+        for area in ("features", "infrastructure", "platform"):
+            for path in (APP / "src" / area).rglob("*.rs"):
+                if "ui" in path.parts or path.name in {"ui.rs", "tests.rs"}:
+                    continue
+                code = path.read_text().partition("#[cfg(test)]\nmod tests {")[0]
+                with self.subTest(source=path.relative_to(APP)):
+                    self.assertNotRegex(code, r"\b(?:shell|ui)::|::(?:shell|ui)\b")
+
+    def test_flow_groups_are_linked(self):
+        tests = APP / "tests"
+        for group in tests.glob("*/mod.rs"):
+            if group.parent.name == "common":
+                continue
+            with self.subTest(group=group.parent.name):
+                binary = "extension_flows" if group.parent.name == "packages" else "headless"
+                self.assertIn(f"mod {group.parent.name};", (tests / f"{binary}.rs").read_text())
+                linked = set(re.findall(r"^mod (\w+);", group.read_text(), re.M))
+                files = {p.stem for p in group.parent.glob("*.rs") if p != group}
+                self.assertEqual(linked, files)

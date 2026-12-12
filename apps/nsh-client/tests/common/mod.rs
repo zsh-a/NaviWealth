@@ -10,7 +10,7 @@ pub use std::{
 };
 
 pub use image::{ImageFormat, RgbImage};
-pub use naviwealth_app::domain::{
+pub use navi_health::{
     meal::{Day, Meal, MealSlot, encode_meals},
     nutrition::{ExtraNutrients, Food, FoodSource, Nutrients},
 };
