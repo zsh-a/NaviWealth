@@ -33,11 +33,13 @@ jobs:
       client: ${{ steps.plan.outputs.client }}
       domain: ${{ steps.plan.outputs.domain }}
       android_host: ${{ steps.plan.outputs.android_host }}
+      scope: ${{ steps.plan.outputs.scope }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - name: Resolve exact commit and release metadata
         id: plan
         env:
@@ -54,63 +56,81 @@ jobs:
           fi
           printf 'tag=%s\nandroid=%s\n' "$tag" "$android" >> "$GITHUB_OUTPUT"
           if [[ "$android" == true || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            scope=$(python3 tool/ci-plan.py --full)
+            echo "scope=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+            scope=$(python3 tool/ci/plan.py --full)
           else
-            scope=$(python3 tool/ci-plan.py --base "$DIFF_BASE")
+            echo "scope=$GITHUB_REF" >> "$GITHUB_OUTPUT"
+            scope=$(python3 tool/ci/plan.py --base "$DIFF_BASE")
           fi
           printf '%s\n' "$scope" >> "$GITHUB_OUTPUT"
           printf 'Commit: `%s`\n\nRelease: `%s`\n\nAndroid: `%s`\n' "$GITHUB_SHA" "${tag:-none}" "$android" >> "$GITHUB_STEP_SUMMARY"
           printf '\n```\n%s\ndocumentation=true\n```\n' "$scope" >> "$GITHUB_STEP_SUMMARY"
 
-  # Cancel superseded checks by suite, not by workflow. A docs-only push must
-  # not cancel the prior commit's still-running Rust checks. Release checks
-  # are isolated by SHA so ordinary development cannot cancel a release.
+  # A new PR/push supersedes only matching matrix entries. Releases and
+  # dispatches are isolated by run ID, including a full Store validation.
   client:
     needs: plan
-    if: needs.plan.outputs.client == 'true'
-    concurrency:
-      group: nsh-client-check-${{ needs.plan.outputs.android == 'true' && github.sha || github.ref }}
-      cancel-in-progress: true
+    if: needs.plan.outputs.client != '[]'
     uses: ./.github/workflows/nsh-checks.yml
+    with:
+      phases: ${{ needs.plan.outputs.client }}
+      scope: ${{ needs.plan.outputs.scope }}
 
   domain:
     needs: plan
-    if: needs.plan.outputs.domain == 'true'
+    if: needs.plan.outputs.domain != '[]'
+    name: ${{ matrix.crate }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: ${{ fromJSON(needs.plan.outputs.domain) }}
     concurrency:
-      group: nsh-domain-check-${{ needs.plan.outputs.android == 'true' && github.sha || github.ref }}
+      group: nsh-domain-${{ matrix.crate }}-${{ needs.plan.outputs.scope }}
       cancel-in-progress: true
-    uses: ./.github/workflows/crates.yml
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/${{ matrix.crate }}
+      - name: Format, lint and test
+        env:
+          CRATE: ${{ matrix.crate }}
+        run: bash tool/check.sh --rust "$CRATE"
 
   documentation:
     needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     concurrency:
-      group: nsh-docs-check-${{ needs.plan.outputs.android == 'true' && github.sha || github.ref }}
+      group: nsh-docs-${{ needs.plan.outputs.scope }}
       cancel-in-progress: true
-    uses: ./.github/workflows/docs.yml
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Documentation and workflow tooling
+        run: bash tool/check.sh --ci docs
 
   android-host:
     name: Android host checks
     needs: plan
     if: needs.plan.outputs.android_host == 'true' && needs.plan.outputs.android != 'true'
     concurrency:
-      group: nsh-host-check-${{ github.ref }}
+      group: nsh-host-${{ needs.plan.outputs.scope }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: ./.github/actions/setup-android
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Install Android SDK and pinned NSH CLI
-        run: |
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" --install "platforms;android-35" "build-tools;$ANDROID_BUILD_TOOLS_VERSION" > /dev/null
-          curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          mode: host
+      - uses: ./.github/actions/setup-nsh
       - name: Android unit tests and release lint
         run: bash tool/check.sh --ci android-host
 
@@ -120,32 +140,17 @@ jobs:
     name: Package and check Android (arm64-v8a)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    defaults:
-      run:
-        working-directory: apps/nsh-client
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nsh-client/target
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: s
-      CARGO_PROFILE_RELEASE_LTO: thin
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/nsh-build-setup
+      - uses: ./.github/actions/setup-rust
         with:
-          cache-key: android-release
-          cache-all-crates: 'true'
-      - uses: actions/setup-java@v6
+          profile: android-runner
+      - uses: ./.github/actions/setup-nsh
+      - uses: ./.github/actions/setup-android
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v6
-      - name: Android SDK platform, build tools and NDK
-        run: |
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          ndk_version="$ANDROID_NDK_VERSION"
-          yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" --install "platforms;android-35" "build-tools;$ANDROID_BUILD_TOOLS_VERSION" "ndk;$ndk_version" > /dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk_version" >> "$GITHUB_ENV"
+          mode: package
       - name: Package the mixed app in the Android BLE host
         env:
           NW_EXTENSION_STORE_PUBLIC_KEY: ${{ vars.EXTENSION_STORE_PUBLIC_KEY }}
@@ -161,13 +166,14 @@ jobs:
           except (KeyError, ValueError) as exc:
               raise SystemExit("Configure EXTENSION_STORE_PUBLIC_KEY (base64 raw Ed25519 public key) before release") from exc
           PYTHON
-          bash ../../tool/build-nsh-android-host.sh release
+          bash tool/build-nsh-android-host.sh release
       - uses: actions/upload-artifact@v4
         with:
           name: intermediate-unsigned-arm64-v8a
           path: apps/nsh-client/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           overwrite: true
+          compression-level: 0
           retention-days: 14
 
   sign:
@@ -177,15 +183,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: ./.github/actions/setup-android
         with:
-          distribution: temurin
-          java-version: '17'
-      - name: Install Android build tools
-        run: |
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" --install "build-tools;$ANDROID_BUILD_TOOLS_VERSION" > /dev/null
+          mode: sign
       - uses: actions/download-artifact@v8
         with:
           name: intermediate-unsigned-arm64-v8a
@@ -229,6 +229,7 @@ jobs:
           path: ${{ runner.temp }}/release-apk/NaviWealth.apk
           if-no-files-found: error
           overwrite: true
+          compression-level: 0
           retention-days: 14
 
   publish:
@@ -250,10 +251,7 @@ jobs:
         with:
           name: naviwealth-release-arm64-v8a
           path: artifact
-      - name: Install pinned NSH CLI for its official update manifest
-        run: |
-          curl -fsSL "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
-          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-nsh
       - name: Verify intent, create tag and publish exact signed artifact
         env:
           GH_TOKEN: ${{ github.token }}

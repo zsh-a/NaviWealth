@@ -1,0 +1,9 @@
+name: Install NSH
+description: Install the pinned CLI for mixed tests, Android and update manifests.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        curl -fsSL --retry 3 "https://github.com/longbridge/nsh/releases/download/${NSH_VERSION}/install.sh" | sh
+        echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"

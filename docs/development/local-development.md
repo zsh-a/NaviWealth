@@ -22,14 +22,19 @@ Run from the repository root:
 ./tool/check.sh --plan                   # show the changed-scope commands
 ./tool/check.sh                          # relevant local checks
 ./tool/check.sh --rust navi-finance trade # focused crate tests + fmt/Clippy
-./tool/check.sh --ci rust-headless        # reproduce a CI phase
+./tool/check.sh --ci rust-assistant       # Assistant and shell flows
+./tool/check.sh --ci rust-business        # remaining native flows
+./tool/check.sh --ci agent-replay         # 450 synthetic cases, no live model
 ./tool/check.sh --full                   # complete local gates (no APK assembly)
 ```
 
 The default compares the local branch with its `origin/main` merge base,
 including staged, unstaged and untracked changes; on clean, up-to-date `main`
 it checks the last commit. Use `--base REF` to review another range. It performs
-quick checks and targeted tests; CI always exercises all required suites.
+quick checks and targeted tests. For the same input paths, CI uses the same
+[planner](../../tool/ci/plan.py) to select whole jobs. To inspect CI selection
+for commits only, run `python3 tool/ci/plan.py --base origin/main`. A missing
+CI base runs all checks; an invalid explicit local base stops with an error.
 The checker reports exact commands and never regenerates committed installers or
 fixtures silently. Use the package/build commands below to refresh those inputs.
 The verification and release tooling uses Bash, Python 3.11+, Node.js 24, Git
@@ -64,7 +69,7 @@ See [Extension Development](../../extensions/README.md) and [`apps/nsh-client/RE
 
 ## Linux & Android System Prerequisites
 
-- **Linux desktop host (GTK/headless tests):** Clang/libclang, GTK 4 and GStreamer development packages (Ubuntu: `clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev`).
+- **Linux:** Clang/libclang for Rust and headless tests. For the rendered desktop host also install GTK 4 and GStreamer development packages (Ubuntu: `clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev`).
 - **Android packaging:** JDK 17, Android SDK, NDK and NSH 0.9.0 CLI matching the pinned versions in `.github/workflows/nsh-client.yml`.
 
 ### NSH Android Debugging from WSL2 (Emulator on Windows)
@@ -106,6 +111,11 @@ The native client links the shared app into five integration test binaries:
 `extension_store`. Register each Rust flow in its group’s `mod.rs`. The `assistant`,
 `recording`, `health`, `ledger` and `shell` groups belong to `headless`;
 `packages` belongs to `extension_flows`. Mixed TSX flows live in `tests/ui/`.
+The local `--ci rust-headless` aggregate runs the whole binary and Agent replay.
+CI instead runs `rust-assistant` (Assistant and shell), `rust-business` (its
+complement) and `agent-replay` in parallel. The replay driver runs only the
+ignored benchmark groups and rejects missing or duplicate cases. Use
+`--ci rust-extensions` for the separate package flows.
 The docs CI phase also checks group registration and dependency boundaries
 (`python3 -m unittest tool.tests.test_architecture`).
 The share-backed flows and signed Store checks retain separate processes.

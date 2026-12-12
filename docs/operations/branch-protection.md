@@ -5,24 +5,34 @@
 ## One CI and Release Pipeline
 
 `.github/workflows/nsh-client.yml` (**nsh client**) is the single entry for
-pushes to `main`, pull requests and explicit APK release commits. The plan job
-uses the event's base commit to select whole relevant suites; an unavailable
-base runs all suites. Documentation runs on every change. Only obsolete runs
-of the same ordinary suite are canceled; release runs are isolated by commit SHA.
+pushes to `main`, pull requests and explicit APK release commits. The
+[shared planner](../../tool/ci/plan.py) compares the event base to the candidate,
+including both paths of a rename. Missing bases, manual dispatches, release
+commits and changes to the pipeline itself select every relevant job.
+A later push cancels only the same phase or crate on the same ref. Explicit
+release, manual and Store runs have separate concurrency groups per run.
 
-| Suite | When | Checks |
-|---|---|---|
-| Client (`nsh-checks.yml`) | Client, domain, extensions, shared build inputs | Static checks and core Rust tests; parallel headless and extension flow tests; extension package/fixture freshness, mixed TSX and signed Store tests |
-| Domain (`crates.yml`) | Domain crates, OCR models or shared Rust configuration | `fmt`, strict Clippy and `--locked` tests for all six domain workspaces |
-| Documentation (`docs.yml`) | Every push/PR | Link/path checks and release/check tooling regression tests |
-| Android host | Android host changes without an APK build | Pinned NSH Java runtime, JVM tests and strict release lint |
-| Android packaging | Explicit release or manual main-branch Android build | Full ARM64 cross-compilation, JVM tests, lint and unsigned APK assembly |
+| Changes | Checks |
+|---|---|
+| Every push or PR, including Markdown within workspaces | Documentation links and paths, architecture rules, release and CI tooling tests |
+| Client or domain implementation, extensions or shared Rust inputs | Full client matrix in `nsh-checks.yml` |
+| Individual Rust integration tests | Formatting, all-target Clippy and the owning flow group; shared helpers select all groups |
+| Agent evaluation driver only | Local replay of 450 synthetic cases, never a live model |
+| TSX tests or extension tooling tests | Client formatting, extension tooling and installer freshness, NSH types and mixed flows |
+| Domain workspace | Format, strict Clippy and locked tests for the affected crate. Storage changes also test finance and health; shared Rust settings select all six |
+| Android host, app metadata or icon | JVM tests and release lint; APK packaging includes both and replaces the separate host job |
 
-A release runs all required suites on the exact candidate commit in parallel
-with Android packaging. There is no second full CI run for a pushed tag.
-`nsh-checks.yml`, `crates.yml` and `docs.yml` are reusable workflows; the
-independent Extension Store continues to call the same client validation.
-The rolling securities catalog workflow remains independent.
+The full client matrix runs six jobs in parallel: core (including signed Store
+installation), Assistant and shell flows, remaining business flows, extension
+flows, Agent replay, and mixed TSX with package validation. Rust jobs restore
+one shared dependency cache; only core saves it. Mixed TSX and Android use
+separate caches. Only jobs using the NSH CLI install it.
+
+An explicit release or manual Android build on `main` builds ARM64 alongside
+the full client, domain and documentation checks. Signing waits for all four.
+Pushing the release tag does not trigger a second validation. The independent
+Extension Store uses the same complete client matrix. The rolling securities
+catalog workflow remains independent.
 
 Local verification: `./tool/check.sh --plan` lists the affected checks;
 `./tool/check.sh` runs the quick local checks, `./tool/check.sh --full` runs

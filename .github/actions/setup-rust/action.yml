@@ -1,0 +1,47 @@
+name: Client Rust setup
+description: Install the pinned host compiler, prepare QuickJS bindgen and restore one target cache.
+inputs:
+  profile:
+    description: Client cache family (checks-client, checks-tsx or android-runner).
+    default: checks-client
+  save-cache:
+    description: Only one job per family writes caches on main.
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust and native build dependencies
+      shell: bash
+      working-directory: .
+      env:
+        PROFILE: ${{ inputs.profile }}
+      run: |
+        rustup toolchain install
+        # Use the root pin without implicitly downloading the two emulator/device
+        # targets from the client toolchain file on every Linux runner.
+        toolchain=$(rustup show active-toolchain | cut -d' ' -f1)
+        echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+        if [[ "$PROFILE" == android-runner ]]; then
+          rustup target add --toolchain "$toolchain" aarch64-linux-android
+        fi
+        packages=()
+        command -v clang >/dev/null || packages+=(clang)
+        if ! ldconfig -p | grep -E 'libclang(-[0-9]+)?\.so' >/dev/null; then
+          packages+=(libclang-dev)
+        fi
+        if [[ "$PROFILE" == checks-tsx ]]; then
+          # The NSH-generated dev workspace otherwise optimizes all dependencies.
+          printf '\n[profile.dev.package."*"]\nopt-level = 0\n' >> apps/nsh-client/.cargo/config.toml
+        fi
+        if (( ${#packages[@]} )); then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+        fi
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: apps/nsh-client
+        shared-key: ${{ inputs.profile }}
+        env-vars: NSH_VERSION ANDROID_NDK_VERSION
+        cache-all-crates: ${{ inputs.profile != 'checks-client' }}
+        save-if: ${{ github.ref == 'refs/heads/main' && inputs.save-cache == 'true' }}

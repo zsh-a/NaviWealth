@@ -1,5 +1,8 @@
-"""The pipeline routes whole suites and never drops checks on a missing base."""
+"""Incremental checks select whole owners; incomplete diffs fail closed."""
 import importlib.util
+import json
+import re
+import tomllib
 from pathlib import Path
 import subprocess
 import sys
@@ -7,39 +10,73 @@ import tempfile
 import unittest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "ci-plan.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "ci/plan.py"
 SPEC = importlib.util.spec_from_file_location("ci_plan", SCRIPT)
 PLAN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PLAN)
 
 
 class PlanTests(unittest.TestCase):
-    def test_documentation_only(self):
-        self.assertEqual(PLAN.classify(["docs/operations/branch-protection.md", "README.md"]), {
-            "client": False, "domain": False, "android_host": False,
+    def test_workspace_prose_does_not_compile(self):
+        paths = ["docs/operations/branch-protection.md", "README.md", "extensions/README.md",
+                 "apps/nsh-client/README.md", "apps/nsh-client/android/README.md",
+                 "crates/navi-finance/README.md"]
+        self.assertEqual(PLAN.classify(paths).outputs(), {
+            "client": [], "domain": [], "android_host": False,
         })
 
-    def test_domain_change_checks_client_integration(self):
-        self.assertEqual(PLAN.classify(["crates/navi-finance/src/ledger.rs"]), {
-            "client": True, "domain": True, "android_host": False,
-        })
-        self.assertTrue(PLAN.classify(["third_party/ppocr-v6-tiny/model.bin"])["domain"])
+    def test_domain_transitive_dependents_and_integration(self):
+        finance = PLAN.classify(["crates/navi-finance/src/ledger.rs"])
+        self.assertEqual(finance.domain, {"navi-finance"})
+        self.assertEqual(finance.client, set(PLAN.CLIENT))
+        self.assertEqual(PLAN.classify(["crates/navi-storage/src/lib.rs"]).domain,
+                         {"navi-storage", "navi-finance", "navi-health"})
+        self.assertEqual(PLAN.classify(["third_party/ppocr-v6-tiny/model.bin"]).domain, {"navi-ocr"})
+        self.assertEqual(PLAN.classify(["third_party/potion-zh-en/model.safetensors"]).domain, set())
+        self.assertEqual(PLAN.classify(["crates/navi-health/tests/body.rs"]).client, set())
+        self.assertIn("rust-business", PLAN.classify(["crates/navi-ocr/tests/fixtures/receipt.png"]).client)
+        self.assertIn("core", PLAN.classify(["tool/asset_catalog/tests/fixtures/catalog-sample.ndjson"]).client)
 
-    def test_memory_model_only_requires_client(self):
-        self.assertEqual(PLAN.classify(["third_party/potion-zh-en/model.safetensors"]), {
-            "client": True, "domain": False, "android_host": False,
-        })
+    def test_client_test_ownership(self):
+        cases = {
+            "assistant/responses.rs": {"rust-static", "rust-assistant"},
+            "shell/backup.rs": {"rust-static", "rust-assistant"},
+            "ledger/test.rs": {"rust-static", "rust-business"},
+            "recording/incoming.rs": {"rust-static", "rust-business"},
+            "packages/extensions.rs": {"rust-static", "rust-extensions"},
+            "ui/scale-mixed.test.ts": {"mixed"},
+            "common/provider.rs": set(PLAN.CLIENT),
+            "fixtures/agent_recall.rs": {"core", "rust-assistant", "agent-replay"},
+            "assistant/assistant_benchmark.rs": {"rust-static", "rust-assistant", "agent-replay"},
+        }
+        for path, expected in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(set(PLAN.classify(["apps/nsh-client/tests/" + path]).outputs()["client"]), expected)
+        union = PLAN.classify(["apps/nsh-client/tests/shell/mod.rs", "apps/nsh-client/tests/ledger/mod.rs"])
+        self.assertEqual(set(union.outputs()["client"]), {"rust-static", "rust-assistant", "rust-business"})
 
-    def test_android_and_shared_tooling(self):
-        self.assertEqual(PLAN.classify(["apps/nsh-client/android/app/Host.kt"]), {
-            "client": False, "domain": False, "android_host": True,
-        })
-        self.assertTrue(PLAN.classify(["tool/build-native-test-app.mjs"])["client"])
-        self.assertTrue(PLAN.classify(["rust-toolchain.toml"])["domain"])
-        self.assertTrue(PLAN.classify([".github/workflows/nsh-client.yml"])["client"])
+    def test_workflow_inputs_and_tools(self):
+        self.assertEqual(PLAN.classify(["tool/assistant-eval.py"]).client, {"agent-replay"})
+        self.assertEqual(PLAN.classify(["tool/tests/extension-i18n.test.mjs"]).client, {"mixed"})
+        self.assertEqual(PLAN.classify(["tool/build-native-test-app.mjs"]).client, set(PLAN.CLIENT))
+        self.assertTrue(PLAN.classify(["apps/nsh-client/nsh.json"]).android_host)
+        self.assertEqual(PLAN.classify(["rust-toolchain.toml"]).domain, set(PLAN.CRATES))
+        for path in ("tool/ci/check.py", "tool/check.sh", ".github/actions/setup-rust/action.yml",
+                     ".github/workflows/nsh-client.yml"):
+            self.assertEqual(PLAN.classify([path]).outputs(), PLAN.classify(None).outputs())
 
-    def test_replay_driver_checks_client(self):
-        self.assertTrue(PLAN.classify(["tool/assistant-eval.py"])["client"])
+    def test_full_store_and_rust_inputs_match_the_repository(self):
+        root = SCRIPT.parents[2]
+        workflow = (root / ".github/workflows/nsh-checks.yml").read_text()
+        phases = re.search(r"default: '(\[.*\])'", workflow).group(1)
+        self.assertEqual(json.loads(phases), list(PLAN.CLIENT))
+        toolchains = [tomllib.loads((root / path / "rust-toolchain.toml").read_text())["toolchain"]
+                      for path in (".", PLAN.APP)]
+        self.assertEqual(toolchains[0]["channel"], toolchains[1]["channel"])
+        self.assertEqual({p.parent.name for p in root.glob("crates/*/Cargo.toml")}, set(PLAN.CRATES))
+        manifest = json.loads((root / "extensions/package.json").read_text())
+        for path in re.findall(r"\.\./(tool/tests/[^ ]+\.mjs)", manifest["scripts"]["test:tooling"]):
+            self.assertIn("mixed", PLAN.classify([path]).client, path)
 
     def test_full_and_missing_base(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -63,10 +100,14 @@ class PlanTests(unittest.TestCase):
             git("add", ".")
             git("commit", "-qm", "host")
             self.assertEqual(route("--base", base), {
-                "client": "false", "domain": "false", "android_host": "true",
+                "client": "[]", "domain": "[]", "android_host": "true",
             })
             for args in [("--full",), ("--base", "0" * 40), ("--base", "missing")]:
-                self.assertEqual(route(*args), dict.fromkeys(("client", "domain", "android_host"), "true"))
+                actual = {k: json.loads(v) for k, v in route(*args).items()}
+                self.assertEqual(actual, PLAN.classify(None).outputs())
+                self.assertTrue(actual["android_host"])
+                self.assertEqual(actual["client"], list(PLAN.CLIENT))
+                self.assertEqual(actual["domain"], list(PLAN.CRATES))
 
 
 if __name__ == "__main__":

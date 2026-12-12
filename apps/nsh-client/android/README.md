@@ -61,9 +61,13 @@ libraries directly from the APK.
 NSH 0.9.0 analyzes the mixed entry and selects release runner features rather
 than building its full default runtime. Keep `plot` in `nsh.json` because
 extension bundles loaded after startup use it; JS, SVG and the updater are
-selected by the entry. The Android build script applies size optimization
-(`opt-level = "s"`, Thin LTO, one codegen unit) to NSH's generated release
-workspace, retaining unwind behavior and NSH's separate crash symbols.
+selected by the entry. NSH packages the native library with the generated
+`runner` profile, which overrides Cargo's release settings. The Android build
+script sets `opt-level = "s"`, Thin LTO and eight codegen units on that profile
+so LLVM can work in parallel. This favors faster builds at the cost of a
+larger extracted library; measure both the compressed APK and the installed
+library when tuning. Unwind behavior and NSH's separate crash symbols remain
+unchanged.
 
 ## Hardware contract
 

@@ -1,0 +1,37 @@
+name: Android setup
+description: Prepare the JDK and only the SDK components required by this job.
+inputs:
+  mode:
+    description: host, package or sign.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: gradle/actions/setup-gradle@v6
+      if: inputs.mode != 'sign'
+    - name: Install missing Android components
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        packages=()
+        if [[ ! -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION/apksigner" ]]; then
+          packages+=("build-tools;$ANDROID_BUILD_TOOLS_VERSION")
+        fi
+        if [[ "$MODE" != sign && ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+          packages+=("platforms;android-35")
+        fi
+        if [[ "$MODE" == package ]]; then
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          [[ -f "$ndk/source.properties" ]] || packages+=("ndk;$ANDROID_NDK_VERSION")
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+        fi
+        if (( ${#packages[@]} )); then
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "${packages[@]}"
+        fi

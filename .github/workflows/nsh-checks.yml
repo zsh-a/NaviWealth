@@ -1,9 +1,16 @@
 name: NSH checks
 
-# Reusable validation for the client and the independent Extension Store.
-# The caller owns triggering and concurrency; each CI phase is also runnable locally.
 on:
   workflow_call:
+    inputs:
+      phases:
+        description: JSON matrix; the independent Store always uses the complete default.
+        type: string
+        default: '["core","rust-assistant","rust-business","rust-extensions","agent-replay","mixed"]'
+      scope:
+        description: Supersede only the same phase on an ordinary branch build.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -13,66 +20,59 @@ env:
   NSH_VERSION: v0.9.0
 
 jobs:
-  core:
-    name: Static checks and Rust core
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: apps/nsh-client/package-lock.json
-      - run: npm ci --prefix apps/nsh-client --ignore-scripts --no-audit
-      - name: TypeScript formatting
-        run: bash tool/check.sh --ci app-format
-      - uses: ./.github/actions/nsh-build-setup
-        with:
-          cache-key: checks-client
-      - name: Rust formatting
-        run: bash tool/check.sh --ci rust-fmt
-      - name: Clippy
-        run: bash tool/check.sh --ci clippy
-      - name: Core Rust tests
-        run: bash tool/check.sh --ci rust-core
-
-  flows:
-    name: Rust ${{ matrix.phase }}
+  check:
+    name: ${{ matrix.phase }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        phase: [rust-headless, rust-extensions]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/nsh-build-setup
-        with:
-          cache-key: checks-client
-          save-cache: 'false'
-      - name: Run ${{ matrix.phase }}
-        run: bash tool/check.sh --ci "${{ matrix.phase }}"
-
-  mixed:
-    name: Extensions, mixed TSX and signed Store
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+        phase: ${{ fromJSON(inputs.phases) }}
+    concurrency:
+      group: nsh-client-${{ matrix.phase }}-${{ inputs.scope || github.run_id }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
+        if: matrix.phase == 'mixed'
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: extensions/package-lock.json
-      - run: npm ci --prefix extensions --ignore-scripts --no-audit
-      - uses: ./.github/actions/nsh-build-setup
+          cache-dependency-path: |
+            apps/nsh-client/package-lock.json
+            extensions/package-lock.json
+      - name: Check client formatting
+        if: matrix.phase == 'mixed'
+        run: |
+          npm ci --prefix apps/nsh-client --ignore-scripts --no-audit
+          bash tool/check.sh --ci app-format
+          npm ci --prefix extensions --ignore-scripts --no-audit
+      - uses: ./.github/actions/setup-rust
         with:
-          cache-key: checks-tsx
-          cache-all-crates: 'true'
+          profile: ${{ matrix.phase == 'mixed' && 'checks-tsx' || 'checks-client' }}
+          save-cache: ${{ matrix.phase == 'core' || matrix.phase == 'mixed' }}
+      - name: Rust formatting and Clippy
+        if: matrix.phase == 'core'
+        run: bash tool/check.sh --ci rust-static
+      - name: Core Rust tests
+        if: matrix.phase == 'core'
+        run: bash tool/check.sh --ci rust-core
+      - name: Signed Store installation
+        if: matrix.phase == 'core'
+        run: bash tool/check.sh --ci store
+      - name: Run ${{ matrix.phase }}
+        if: matrix.phase != 'core' && matrix.phase != 'mixed'
+        env:
+          PHASE: ${{ matrix.phase }}
+        run: bash tool/check.sh --ci "$PHASE"
+      - uses: ./.github/actions/setup-nsh
+        if: matrix.phase == 'mixed'
       - name: Extension packages and generated fixtures
+        if: matrix.phase == 'mixed'
+        env:
+          # The Rust package inspector and NSH runners reuse the same target.
+          CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nsh-client/target
         run: bash tool/check.sh --ci extensions
       - name: TSX types and mixed flows
+        if: matrix.phase == 'mixed'
         run: bash tool/check.sh --ci mixed
-      - name: Signed Store installation
-        run: bash tool/check.sh --ci store
