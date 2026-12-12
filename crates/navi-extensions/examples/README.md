@@ -6,26 +6,7 @@ These `.nshpkg` artifacts and `roots.json` are generated from the TypeScript pac
 - Package contracts are verified by [`examples.rs`](../src/examples.rs) (`cargo test --manifest-path crates/navi-extensions/Cargo.toml --locked`).
 - Capability test fixtures live separately under `apps/nsh-client/tests/fixtures/extensions/`.
 
-## Bundled Core Installers (6 — embedded in APK)
-
-| Artifact | Purpose |
-|---|---|
-| `today-overview.nshpkg` | Default Today tab provider |
-| `records-overview.nshpkg` | Default Records tab provider |
-| `asset-overview.nshpkg` | Default Assets tab provider (portfolio, allocation, object details, archives, unified estimated history & snapshots) |
-| `review-overview.nshpkg` | Default Review tab provider (finance, body, events, notes, AI reading) |
-| `valuation-maintenance.nshpkg` | Default Prices & Rates and historical FX provider |
-| `statement-importers.nshpkg` | Offline bundled Alipay, WeChat Pay, CMB and generic statement parser |
-
-## Optional Store Installers (5 — distributed via Extension Store)
-
-| Artifact | Purpose |
-|---|---|
-| `events.nshpkg` | Metadata-only General events kinds (coffee, supplements, symptoms, etc.) |
-| `subs.nshpkg` | Recurring subscription tracking, Today suggestions and post-import hook |
-| `ccb-import.nshpkg` | China Construction Bank UTF-8 CSV statement reader |
-| `garmin-health.nshpkg` | Garmin Personal API integration, dashboard, dated detail and sync |
-| `afu-wl-scale.nshpkg` | AFU-WL Bluetooth scale protocol, measurement workflow and settings |
+See the [package inventory](../../../extensions/README.md#maintained-packages--extension-store) for distribution and roles. `BUILT_INS` in [examples.rs](../src/examples.rs) determines which packages ship in the APK. The [offline catalog](../../../extensions/store-offline.json) describes optional installers.
 
 ## CCB Sample Fixture (`ccb-statement.csv`)
 

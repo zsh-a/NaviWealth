@@ -1,48 +1,66 @@
 # NaviWealth
 
-> Local-first personal finance and health app for one Android phone. The
-> client is NSH 0.9.0 (Rust native shell & capability host, signed TypeScript/TSX
-> feature extensions, Kotlin Android BLE & incoming-share host); business truth
-> lives in `navi-finance` and `navi-health`. Local-only: no backend, no sync, no
-> account system; passphrase-encrypted `NWBK` backups. AI requests go directly to
-> user-owned LLM profiles via pinned pi-rust in `navi-assistant`, powering a
-> unified Personal Agent (permanent Main + topical threads, rolling bounded
-> contexts with source-bound summaries, inline editable record cards with atomic
-> confirmation, approved memories, optional Brave Search and granted extension
-> capabilities).
+> NaviWealth is a local-first finance and health app for one Android phone. A Rust shell hosts signed TSX features. Ledger and health calculations run locally; AI requests go to owner-configured models.
 
-## Essential Docs
+## 使用指南
 
-- [Documentation Index](docs/index.md): Human and AI entry point for the docs tree.
-- [Agent Guide](AGENTS.md): Build commands, architecture rules and coding conventions for AI agents.
-- [Agent Task Map](docs/agent-map.md): Task-to-SSOT router.
-- [Product Scope](docs/product/product-scope.md): What the NSH client builds and deliberately omits.
-- [NSH Client Roadmap](docs/roadmap/roadmap-nsh.md): Delivered baseline and active open acceptance gates.
-- [Personal Local Scope](docs/architecture/personal-local-scope.md): Personal, local-only privacy and security ADR.
-- [Extension Platform Architecture](docs/architecture/extension-platform.md): Extension-first layer boundaries, trust model, capabilities, integrations, BLE, unified import and Store distribution.
-- [Personal Agent Architecture](docs/architecture/personal-agent.md): pi-rust runtime, persistent threads, context compaction, tasks/artifacts, image evidence, tools and Review readings.
-- [Local Data and Resource Runtime](docs/architecture/data-runtime.md): SQLite worker reads, committed state, shared query queue, normalized conversations and media lifecycle.
-- [Extension Development](extensions/README.md): TypeScript/TSX authoring, `naviwealth-sdk`, local preview and packaging guide.
-- [NSH Native Client](apps/nsh-client/README.md): Client layout, commands, desktop previews, NSH 0.9.0 reuse and encrypted backups.
-- [Local Development](docs/development/local-development.md): Rust toolchains, crate checks and WSL2 Android debugging.
-- [Branch Protection & Releases](docs/operations/branch-protection.md): Unified CI, ./tool/check.sh, ./tool/release.sh, Extension Store publishing and APK release policy.
+- [第一次使用](docs/guides/getting-started.md)：安装、导入账单、记录第一笔支出。
+- [个人助理](docs/guides/personal-agent.md)：选择模型、核对记录卡、管理记忆、离线复盘。
+- [备份与换机](docs/guides/backup-restore.md)：保存照片、配置 WebDAV、预演恢复。
+- [扩展与设备](docs/guides/extensions.md)：安装账单解析器、连接 Garmin 或体脂秤、管理权限。
 
-## Current Code Roots
+## Product and design
 
-- `apps/nsh-client/`: NSH mixed client. `src/features/` groups native workflows and UI, `src/shell/` owns navigation and `src/extension_host/` runs package capabilities.
-- `crates/navi-finance/`: Double-entry ledger, holdings, attribution and securities catalog truth.
-- `crates/navi-health/`: Meals, favorites, validated repositories, nutrition, weight/review calculations, body-composition models and source-tagged wearable observations.
-- `crates/navi-storage/`: Neutral SQLite migrations, snapshots and atomic table replacement.
-- `crates/navi-assistant/`: Pinned pi-rust model resolution, native Agent loop, shared bounded provider requests and source-bound compaction.
-- `crates/navi-extensions/`: Extension manifests, signed `.nshpkg` verification and typed capability contracts.
-- `crates/navi-ocr/`: Bounded offline receipt recognition with RustO! and embedded PP-OCRv6 Tiny models.
-- `extensions/`: 11 first-party TypeScript/TSX packages (6 core bundled + 5 curated optional Store packages) and shared `naviwealth-sdk` nshm.
-- `third_party/nsh-engine/`: Pinned NSH 0.9.0 engine with native module source resolver.
-- `third_party/market-data-rs/`: Market-data SDK (Tencent quotes).
-- `tool/asset_catalog/`: Securities catalog source CSVs and bake/publish pipeline.
+- [Product scope](docs/product/scope.md): Supported workflows, deliberately excluded features and record types.
+- [Roadmap](docs/product/roadmap.md): Open acceptance gates and conditions for adding capabilities.
+- [Design brief](apps/nsh-client/PRODUCT.md): Audience, priorities and product voice.
+- [Design system](apps/nsh-client/DESIGN.md): Porcelain & Ink, glass surfaces, navigation, motion and accessibility.
 
-## Documentation Policy
+## Architecture
 
-Each topic has one authoritative SSOT; code declarations and tests own exact
-inventories. Superseded documents are removed rather than archived. Retired
-Flutter-era code and documents remain reachable at the `flutter-final` tag.
+- [System overview](docs/architecture/overview.md): Where to put a change and how reads, writes, installations and restores cross layers.
+- [Local-first policy](docs/architecture/local-first.md): Private storage, exports, consent and network destinations.
+- [Data runtime](docs/architecture/data-runtime.md): SQLite lifecycle, queries, caches, media and diagnostics.
+- [Extension platform](docs/architecture/extension-platform.md): Trust, permissions, provider routing and host capabilities.
+- [Android hardware](docs/architecture/android/hardware.md): Foreground BLE transport, permission and session lifecycle.
+- [Android capture](docs/architecture/android/capture.md): Shares, local receipt OCR, accessibility, notifications and SMS.
+- [Android diagnostics](docs/architecture/android/diagnostics.md): Trace history, retention and export.
+
+## Personal Agent
+
+- [Conversation lifecycle](docs/architecture/agent/overview.md): From Send to receipt, persistence and code ownership.
+- [Runtime](docs/architecture/agent/runtime.md): pi-rust, model consent, cancellation, error handling and Review readings.
+- [Context](docs/architecture/agent/context.md): Threads, source selection, compaction and image evidence.
+- [Memory](docs/architecture/agent/memory.md): Approval, scope, local retrieval and expiry.
+- [Tools](docs/architecture/agent/tools.md): Drafts, skills, reports, review plans, web and extensions.
+- [Rust runtime API](crates/navi-assistant/README.md): Standalone provider and loop contracts.
+
+## Development
+
+- [Local setup](docs/development/setup.md): Rust workspaces, NSH, Android and WSL2.
+- [NSH client](apps/nsh-client/README.md): Feature layout, desktop previews, native adapters and backup format.
+- [Android build](apps/nsh-client/android/README.md): App-owned Kotlin host, Gradle and packaging.
+- [Extension quickstart](extensions/README.md): Build, sign and preview a package; bundled and optional inventory.
+- [SDK patterns](docs/development/extension-sdk.md): Queries, lists, contributions, grants and integration examples.
+- [Installer artifacts](crates/navi-extensions/examples/README.md): Regeneration and CCB reference import.
+- [Securities catalog](tool/asset_catalog/README.md): Source data, baking, validation and publication.
+- [Third-party sources](third_party/README.md): Pinned engine, market SDK, OCR and embedding models.
+
+## Verification
+
+- [Test strategy](docs/testing/strategy.md): Pick a local check, register flows and run emulator tests.
+- [Agent evaluation](docs/testing/agent-evaluation.md): Local replay, retrieval baseline and opt-in live runs.
+- [Device acceptance](docs/testing/device-acceptance.md): Procedures for the signed phone build and real-model quality.
+- [Android history](docs/testing/android-evidence.md): Observations by host and transport version.
+- [OCR comparison](crates/navi-ocr/RESULTS.md): Historical prototype measurements and limitations.
+- [Extension probes](apps/nsh-client/tests/fixtures/extensions/README.md): Synthetic contract tests.
+- [Statement fixtures](extensions/statement-importers/tests/fixtures/README.md): Redacted parser examples and review corpus.
+
+## Operations and contributing
+
+- [CI policy](docs/operations/ci.md): Branches, change selection, checks and concurrency.
+- [Release operations](docs/operations/release.md): Signing, APK publication, retries and independent Store releases.
+- [Maintenance](docs/operations/maintenance.md): Documentation changes, screenshots and retired services.
+- [Task map](docs/agent-map.md): Feature-specific code paths and minimum checks.
+- [Contributor instructions](AGENTS.md): Repository conventions, build rules and authorization.
+- [Project home](README.md): Download the APK or report an issue.

@@ -3,7 +3,7 @@
 Historical evaluation retained after retiring the comparison code. The
 original experiment, fixtures and reproduction commands are archived in Git at
 commit `3ff46fbb1818f0ee62c03a7c9c14d3904f3e9501` under
-[`tool/ocr-probe/`](https://github.com/zsh-a/NaviWealth/tree/3ff46fbb1818f0ee62c03a7c9c14d3904f3e9501/tool/ocr-probe).
+[the former OCR probe directory](https://github.com/zsh-a/NaviWealth/tree/3ff46fbb1818f0ee62c03a7c9c14d3904f3e9501/tool/ocr-probe).
 The former Android baseline used PaddleOCR v3.7.0, ONNX Runtime Android
 1.21.1, OpenCV 4.12.0 and coroutines 1.9.0; its
 [source provenance](https://github.com/zsh-a/NaviWealth/blob/3ff46fbb1818f0ee62c03a7c9c14d3904f3e9501/third_party/paddleocr-android/VENDORED.md)
@@ -155,7 +155,7 @@ all 12 candidate and parser outcomes, with the same two raw-text differences
 as on the host. This establishes Android execution of the bounded recognizer;
 no performance comparison was made during concurrent app building.
 
-Historical local raw evidence under the former `tool/ocr-probe/` directory:
+Historical local raw evidence under the former OCR probe directory:
 `out/summary.json`, `out/android-summary.json`,
 `out/baseline-summary.json`, and the five `*-scored.json` files derived from
 the corresponding JSONL records. The separate production runs are recorded

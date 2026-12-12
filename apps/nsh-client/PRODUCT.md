@@ -8,7 +8,7 @@ android
 
 ## Users and purpose
 
-One owner records meals and purchases on a phone, checks balances and reviews each week. Money, nutrition and body observations share one local timeline. Read [product scope](../../docs/product/product-scope.md) for supported workflows and [roadmap](../../docs/roadmap/roadmap-nsh.md) for physical-device gates.
+One owner records meals and purchases on a phone, checks balances and reviews each week. Money, nutrition and body observations share one local timeline. Read [product scope](../../docs/product/scope.md) for supported workflows and [roadmap](../../docs/product/roadmap.md) for physical-device gates.
 
 ## Product principles
 

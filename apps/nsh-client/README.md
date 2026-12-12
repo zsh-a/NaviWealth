@@ -2,9 +2,9 @@
 
 Engineering guide for NaviWealth's native shell on [NSH](https://github.com/longbridge/nsh) **0.9.0**.
 
-- **Product behavior:** [`docs/product/product-scope.md`](../../docs/product/product-scope.md)
+- **Product behavior:** [`docs/product/scope.md`](../../docs/product/scope.md)
 - **Extension platform & host contracts:** [`docs/architecture/extension-platform.md`](../../docs/architecture/extension-platform.md)
-- **Personal Agent & conversation runtime:** [`docs/architecture/personal-agent.md`](../../docs/architecture/personal-agent.md)
+- **Personal Agent & conversation runtime:** [`docs/architecture/agent/overview.md`](../../docs/architecture/agent/overview.md)
 - **Data, query queue & media runtime:** [`docs/architecture/data-runtime.md`](../../docs/architecture/data-runtime.md)
 - **Visual language & motion standards:** [`DESIGN.md`](DESIGN.md)
 - **Android BLE & share host:** [`android/README.md`](android/README.md)
@@ -75,9 +75,9 @@ bash tool/build-nsh-android-host.sh debug     # side-by-side com.naviwealth.app.
 bash tool/build-nsh-android-host.sh release   # unsigned production arm64 APK
 ```
 
-- WSL2 + Windows emulator debugging setup: see [Local Development](../../docs/development/local-development.md#nsh-android-debugging-from-wsl2-emulator-on-windows).
-- Native flow registration and build-cache cleanup: see [NSH test and build cache](../../docs/development/local-development.md#nsh-test-and-build-cache).
-- Release signing (`tool/sign-nsh-apk.sh`) and `latest.json` updater manifest: see [Branch Protection & Releases](../../docs/operations/branch-protection.md#nsh-android-releases). Runtime diagnostics are available in the regular APK.
+- WSL2 + Windows emulator debugging setup: see [Local Development](../../docs/development/setup.md#nsh-android-debugging-from-wsl2-emulator-on-windows).
+- Native flow registration and build-cache cleanup: see [Flow registration](../../docs/testing/strategy.md#flow-registration) and [build cache](../../docs/development/setup.md#nsh-test-and-build-cache).
+- Release signing (`tool/sign-nsh-apk.sh`) and `latest.json` updater manifest: see [Release operations](../../docs/operations/release.md#nsh-android-releases). Runtime diagnostics are available in the regular APK.
 
 ## Desktop Previews
 

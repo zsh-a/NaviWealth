@@ -10,7 +10,10 @@ opt-in native module source resolver for independently installed pages.
 [ppocr-v6-tiny](ppocr-v6-tiny/VENDORED.md) contains the pinned ONNX models
 and recognition dictionary embedded by [`navi-ocr`](../crates/navi-ocr/).
 
-AI recognition and the general assistant use pi-rust through
+[potion-zh-en](potion-zh-en/VENDORED.md) supplies the local Model2Vec subset
+for [approved memory retrieval](../docs/architecture/agent/memory.md).
+
+Model-assisted recognition and the general assistant use pi-rust through
 [`navi-assistant`](../crates/navi-assistant/Cargo.toml). Cargo pins the upstream
 revision and resolves it through the committed lockfiles; there is no runtime
 submodule to initialize or update.

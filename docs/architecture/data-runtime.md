@@ -99,7 +99,7 @@ same recorder even while the mixed runtime is absent; Rust emits through
 operations. The host validates a closed event vocabulary before writing it.
 The diagnostics reader, level filtering, temporary detailed recording and
 user-initiated JSONL export are described in the
-[Android host guide](../../apps/nsh-client/android/README.md#local-diagnostics-and-trace-history).
+[Android diagnostics guide](android/diagnostics.md).
 
 The recorder is distinct from SQLite business data and extension permission
 audit history. A pending payment receipt carries only its opaque diagnostic
@@ -115,6 +115,8 @@ sample in the same owner-controlled detailed runtime mode. Existing NSH developm
 for engine debugging; arbitrary log text is not collected into the owner's
 export. Neither diagnosis nor its failure may affect business authorization,
 transactions or network scheduling.
+
+## Record projections and display state
 
 Record browsing indexes each authorized record kind by immutable source
 identity, date/time and stable ID. A merged index supports normalized search,
@@ -135,6 +137,8 @@ scope, installed revision, grant or dependency authorization removes the
 old projection immediately. Native requests and delivery remain independently
 validated. Successful publication batches the result and loading state.
 
+### Paging and continuous lists
+
 The SDK's `useInfiniteQuery` accumulates bounded pages for one exact query
 subject and selected collection, including nested or independently paged
 fields, without replacing the displayed prefix on append. A source revision
@@ -147,6 +151,8 @@ Today shows a bounded preview linking to the exact day. Records uses one
 sticky header per date. Paged reads can address the full declared history window (up to
 3,660 civil days) while returning at most 16 rows; calendar reads remain
 limited to 42 days. Explicit date filters bound the timeline.
+
+### Chart continuity
 
 `QueryContent` mounts a result subtree once while an authorized display exists
 and hands children a reactive accessor. Pending feedback belongs in the
@@ -163,7 +169,6 @@ resources. Source revisions invalidate the historical series; changing the
 period does not dispatch a native query or replace other page sections.
 Holding detail, estimated history, saved net worth, valuation maintenance
 and Review use the same presentation lifecycle for asynchronous variants.
-Live glass remains active.
 
 ## Automatic foreground services
 
@@ -202,7 +207,7 @@ deadline only while foreground and online.
 
 ## Durable conversation
 
-`assistant_store` uses schema 56 normalized tables: session headers,
+`apps/nsh-client/src/features/assistant/persistence/` uses normalized tables introduced in schema 56: session headers,
 composers, messages, replay history, run metadata, proposals, outcomes,
 record actions and prior attempts. The historical JSON body is consumed
 by a one-time migration; the runtime does not maintain a second live copy.
@@ -240,4 +245,4 @@ consistency, normalized storage migration, backup/restore, cache limits and
 source invalidation, large transcript and record fixtures, both themes and
 native Android navigation. Debug emulator frame timing is comparative
 evidence; it does not replace physical-device performance and signed-upgrade
-acceptance in the [roadmap](../roadmap/roadmap-nsh.md).
+acceptance in the [roadmap](../product/roadmap.md).

@@ -1,0 +1,32 @@
+# Local-first data policy
+
+NaviWealth serves one owner on one Android phone. There is no NaviWealth account, backend, automatic cross-device sync or cloud relay. Desktop builds are for development and tests. The retired Flutter client and Sync v3 are archived at `flutter-final`; there is no one-time importer.
+
+## Storage and export
+
+The live SQLite database is **not encrypted by the app**. It relies on Android's private app directory and OS protections, without SQLCipher or Keystore. NSH KV is a 5 MiB preferences store. Credentials and the backup passphrase stay in private storage and are excluded from backups.
+
+- **Device backups:** `NWBK` files use Argon2id and XChaCha20-Poly1305. They include signed packages, roots, grants, audits and private extension data. The owner selects a file destination or HTTPS WebDAV folder. Daily foreground backups omit photos. See [backup scope](../../apps/nsh-client/README.md#encrypted-backups-nwbk--photo-lifecycle).
+- **Explicit exports:** Readable extension data and exported diagnostic reports are separate from encrypted backups. Treat the destination as a recipient of that data.
+- **Continuity:** Losing the device without a usable backup and its passphrase loses local records. Reconsider sync only if multi-device use becomes a real requirement and receives a new architecture decision.
+
+## What can leave the phone?
+
+| Operation | Local work | Recipient and payload |
+|---|---|---|
+| Conversation | Thread storage, context selection, tool execution, memory retrieval and confirmation | The [selected model endpoint](agent/runtime.md) can receive submitted text/images, bounded history, account context, recalled memories and relevant tool results after destination consent. This includes model-assisted summarization. |
+| Review reading | Period calculations and figure insertion | The selected model receives summary facts after consent, not raw entries, notes or photos. |
+| Receipt capture | Offline OCR on an explicitly shared image; local parsers for supported payments | Automatic capture makes no model or network request. An unsent image or text draft can later be sent by the owner. |
+| Public research | Validate and bound requests | Optional Brave Search receives queries using the owner's key. Fetching a public page contacts its publisher. |
+| Markets and distribution | Offline catalog search, package verification | Tencent and Frankfurter serve market requests. GitHub serves catalog, update and Store assets. Update checks can run daily; installation is manual. |
+| Integrations and devices | Host mediates credentials, permissions and measurement review | Approved integrations contact declared HTTPS origins, e.g. Garmin. Bluetooth profiles communicate with the selected nearby device. |
+
+## Enforced boundaries
+
+- Only owner-configured models are eligible. No background agent, shell/file tooling or dynamic pi-rust plugin loading. Restart and restore never replay tools. Saving a proposed memory or record requires explicit confirmation.
+- [Signed packages](extension-platform.md) share the NSH runtime. They contain a manifest and optional module source, not native binaries. Trust the publisher before installing. The Store is a signed static catalog, not a backend.
+- `source-tasks` use allowlisted adapters with per-call consent. Integration origins are exact, credentials host-isolated, redirects disabled and leases single-flight. `run-integration` defaults off; writing source-tagged observations additionally requires `write-health-observations`.
+- `use-ble` requires a reviewed GATT profile. Android handles permissions and foreground transport. `write-measurement-drafts` lets the host validate evidence for review, not silently save it.
+- [Payment capture](android/capture.md) is opt-in per channel. Accessibility, receive-SMS and notification access are separate Android grants. Automatic SMS and notification handling reads no history, retains no raw messages and sends no SMS. Only supported completed payments become normalized evidence for review. Manual sharing works without those grants.
+
+See [product scope](../product/scope.md) for supported workflows and [architecture](overview.md) for ownership of domain and storage invariants.

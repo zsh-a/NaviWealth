@@ -1,22 +1,10 @@
-# NaviWealth Product Scope (NSH Client)
-
-Status: active product SSOT for the NSH client (revised 2026-12-12).
-
-## Document Contract
-
-Owns what NaviWealth is for, which user-facing features exist, and which are deliberately excluded.
-- [Personal Local Scope](../architecture/personal-local-scope.md) owns the device, privacy and local-only policy.
-- [Extension Platform](../architecture/extension-platform.md) owns the extension-first architecture and capability boundaries.
-- [Personal Agent](../architecture/personal-agent.md) owns the conversation, thread, task and LLM runtime design.
-- [NSH Roadmap](../roadmap/roadmap-nsh.md) owns remaining delivery and physical-device acceptance gates.
-
-The retired Flutter client's feature inventory (`flutter-final` tag) is not a parity target.
-
-## Promise
+# Product scope
 
 > Record what I spend and eat with almost no effort, see what I own, and review each week how things are going.
 
 The primary user is the owner, on one Android phone. There is no onboarding, account system, product analytics or demand study. Scope is judged by whether the owner uses a feature every day or every week.
+
+See [open acceptance gates](roadmap.md), [data policy](../architecture/local-first.md) and [architecture](../architecture/overview.md). The retired Flutter client (`flutter-final`) is not a parity target.
 
 ## Rules For Every Feature
 
@@ -25,29 +13,46 @@ The primary user is the owner, on one Android phone. There is no onboarding, acc
 3. **One Personal Agent entry.** One persistent conversation combines text/image recording, general assistance, clarifying questions, research and explicitly approved memories. Record cards stay editable inline. New drafts and selected expense category changes require explicit confirmation and leave durable receipts. Guarded Undo is available during the same app session. Runs stay bounded and cancellable; no named-agent fleet or background daemon.
 4. **Derive everything derivable.** Net worth, positions, monthly balance and averages are computed from truth, never manually maintained as truth.
 5. **Record discipline.** Adding a new kind of record requires removing one or a written reason.
-6. **Device-local data.** Business data stays in device SQLite. Only passphrase-encrypted backups leave the sandbox to an owner-picked file or WebDAV folder.
+6. **Device-local storage.** The authoritative records live in SQLite on the phone. Device backups are passphrase-encrypted. Network features and explicit exports follow the [data policy](../architecture/local-first.md#what-can-leave-the-phone).
 7. **Extension-first by default.** New user-facing features are authored as independent signed TypeScript extensions using the shared SDK. The native shell owns the four fixed tabs, Personal Agent, Settings, extension management, confirmation, domain truth and recovery.
 
 ## Tabs
 
-| Tab | Answers | Contents |
-|---|---|---|
-| **Today** | What happened today? | Today only (history lives in Records): pending drafts first, model setup and direct file import for first use without a model, a persistent capture bar (text or photo into the Personal Agent), paired spending and intake figures with transaction and meal counts, daily pace, monthly budget balance and optional nutrition details, latest dated weight/body metrics with Garmin energy and sleep when available, extension quick-log/suggestion cards, and a full-day count linking to all of today's records plus up to three recent entries for correction, omitting a weigh-in already shown above |
-| **Records** | What did I record? | Continuous date-ordered timeline of transactions, meals, body records (weight, composition, Garmin summaries) and extension events; pending drafts pinned independently on top; persistent kind filters above dated sections, search by text and period, and calendar navigation including empty days; the single-day view supports stepping through recorded dates and adding an entry for the selected date |
-| **Assets** | What do I own? | Net worth with asset/debt totals when there is debt, today's change since yesterday split into market moves, income/spending and other (same attribution as Review), a trend with at least two complete valuations and an inspected date retained in full history, separately dated current balances, positive-asset breakdown with a ribbon for multiple groups, cash accounts, open holdings (with quantity, cost, market value and P&L), debts and links to inactive accounts, valuation source and closed positions |
-| **Review** | How did this week / month go? | One period header (dates, ‹ › steps, week/month), a daily chart switchable between recorded spending, intake and weight with the same day linked to details and records, linked net-worth change and metric details, comparisons and coverage, missing days distinguished from measured zero, exact period highlights, then an optional AI reading, spending vs previous period and optional monthly budget, monthly cash-flow Sankey, exact net-worth attribution, intake/weight/body-fat/Garmin trends, events and dated personal notes |
+### Today — What happened today?
+
+Show pending drafts first. On first use, offer model setup and direct file import without a model. Keep the text/photo capture bar available. History lives in Records.
+
+- Pair spending and intake with counts, daily pace, monthly budget balance and optional nutrition details.
+- Show the latest dated weight and body metrics, Garmin energy and sleep when available, and extension quick-log or suggestion cards.
+- Link the full-day count to all of today's records. Offer up to three recent entries for correction, omitting a weigh-in already shown above.
+
+### Records — What did I record?
+
+Pin pending drafts independently of the continuous timeline of transactions, meals, body records (weight, composition and Garmin summaries) and extension events. Keep kind filters above dated sections. Search by text and period or open a calendar date, including empty days. The day view steps through recorded dates and supports adding an entry for the selected day.
+
+### Assets — What do I own?
+
+Show net worth, with separate asset and debt totals when there is debt. Attribute today's change since yesterday to market moves, income/spending and other effects using the same calculations as Review. Two complete valuations unlock a trend. Preserve the inspected date in full history.
+
+Show separately dated balances, a positive-asset breakdown with a ribbon for multiple groups, cash accounts, open holdings (quantity, cost, market value and P&L), debts and links to inactive accounts, valuation source and closed positions.
+
+### Review — How did this week or month go?
+
+Use one period header with dates, previous/next and a week/month switch. The chart switches between daily spending, intake and weight. The selected day links to details and records. Show net-worth change, metric details, comparisons, coverage and exact period highlights. Distinguish missing observations from measured zero.
+
+Follow with an optional model reading, spending against the previous period and optional monthly budget, monthly cash-flow Sankey, exact net-worth attribution, intake, weight, body fat and Garmin trends, events and dated personal notes.
 
 The four bundled first-party extensions (`today-overview`, `records-overview`, `asset-overview`, `review-overview`) provide tab content by default. Owners may select an installed alternative in extension management; unavailable providers route to native recovery without keeping duplicate native business pages.
 
 ## Interaction Model
 
 - **Personal Agent & Threads:** A single capture button beside the dock opens the Personal Agent with the composer focused (Today's capture bar also offers a direct photo entry). **Main** is permanent; the **Threads** directory manages explicit topical threads, local transcript search, submitted tasks, pending actions and saved memories. Earlier messages page smoothly across context boundaries.
-- **No manual entry forms (2026-12-05):** Text/images in the composer (up to 4 photos, including Android shares) and statement imports are the way new records enter. Missing details produce 1–3 structured questions with tap-first options; record proposals render as inline editable cards naming every blocker before **Confirm and save** unlocks. Saved records remain viewable and editable in dedicated detail/edit sheets with explicit Save and guarded Undo.
+- **Capture:** Use the composer (up to four photos, including Android shares) for conversational entry. Statement imports, payment review, dedicated controls and device integrations also work independently of a model. Missing details produce 1–3 structured questions with tap-first options; record proposals render as inline editable cards naming every blocker before **Confirm and save** unlocks. Saved records remain viewable and editable in dedicated detail/edit sheets with explicit Save and guarded Undo.
 - **No hidden gestures:** Every action is a visible control; nothing depends on a long press. An unsent draft survives a trip to model setup. Ordinary settings apply immediately with inline validation; credentials (model account, web search, WebDAV, backup passphrase, integration secrets) save only via explicit validated Save.
 - **Status-first Settings:** Leads with failures or permissions that need attention. Optional setup and backup reminders stay by their controls. Sections: **Records & goals** (receipt capture, body profile, goals, monthly budget), **Personal Agent** (model, web search, memories and send confirmation), **Extensions & devices** (management and ready Settings-slot providers) and **General** (appearance, backup, diagnostics, version and updates). Simple edits use a sheet; privacy disclosures live beside relevant controls.
 - **AI-native Review:** The owner explicitly triggers a consented reading using period summary figures only (never raw records or photos). The model writes prose and selects highlights but never emits a number—every figure is filled by the host from domain facts and links to its calculation. There is no rule-written fallback; missing model/network states name the cause and fix.
 
-## Kept Features
+## Supported workflows
 
 ### Personal Agent (General Assistant)
 
@@ -62,11 +67,11 @@ The four bundled first-party extensions (`today-overview`, `records-overview`, `
 - Drafts inert extension packages for explicit owner review; never installs, enables, grants or selects providers autonomously.
 - Persists threads, context segments, source-bound summaries, linked drafts, receipts and approved memories in SQLite and encrypted backups (excluding credentials). Restart/restore never replays tools.
 
-See [Personal Agent Architecture](../architecture/personal-agent.md) for runtime contracts.
+See [Personal Agent Architecture](../architecture/agent/overview.md) for runtime contracts.
 
 ### Extension Platform
 
-- **Distribution:** Six core packages ship embedded with the app (`today-overview`, `records-overview`, `asset-overview`, `review-overview`, `valuation-maintenance`, `statement-importers`). Five curated optional first-party packages ship via the Ed25519-signed **Extension Store** on GitHub Releases (`events`, `subs`, `ccb-import`, `garmin-health`, `afu-wl-scale`). Synthetic demos are test-only fixtures, not distributed products.
+- **Distribution:** The four tabs, valuation maintenance and basic statement import ship with the APK. See the [package list](../../extensions/README.md#maintained-packages--extension-store) for built-in and optional providers.
 - **Capabilities & trust:** Packages declare slots (`extension-page`, `page_tab`, `today-cards`, `review-sections`, `account-details`, `holding-details`, `record-details`, `settings`), semantic entry points, typed queries/commands, preferences, versioned private tables, foreground event observers, read-only cross-package services (with explicit pair grants), importers/enrichers, assistant capabilities, consent-mediated model/file/source tasks, declared-origin HTTPS integrations and generic BLE profiles. Modules run as trusted code in the shared NSH runtime; review never executes code, grants are revocable, disabling retains data, and updates/rollbacks protect persisted schemas.
 - **General events (written reason under Rule 5):** Optional `events` extension lets the owner log recurring occurrences not covered by finance or health (coffee, supplements, symptoms, haircuts) with minimal typed fields (occurrence, quantity+unit, 1–5 scale, duration) to answer weekly recall, frequency and observational sleep co-occurrence (≥ 2 days per side, never causal claims). No tags, relations, streaks or free-form schemas.
 
@@ -111,7 +116,7 @@ See [Extension Platform Architecture](../architecture/extension-platform.md) for
 | Sync v3, accounts/login, backend dependency | Local-only with encrypted backups |
 | Domain opt-in, `DomainPack` registry, command palette, Life signals | Replaced by four fixed tabs + Extension Platform |
 | Multi-axis portfolio analytics / rebalance targets | Replaced by concise positive-asset allocation view |
-| Broker statement import for trades | Low frequency; spoken AI trade proposals suffice |
+| Broker statement import for trades | Low frequency; conversational trade proposals suffice |
 | One-time Flutter data import | Flutter retired via archive export only |
 | Web, iOS, Flutter client & Sync backend | Android-only NSH client (`flutter-final` tag holds archive) |
 

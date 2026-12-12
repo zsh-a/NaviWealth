@@ -1,47 +1,14 @@
 # Extension Platform Architecture
 
-Status: active architecture and runtime reference (revised 2026-12-08).
-
-## Document Contract
-
-This document is the single architectural SSOT for NaviWealth's extension-first platform: layer boundaries, module trust model, semantic provider routing, capability families, external integrations, generic BLE hardware, unified statement import, Store distribution and completion criteria.
-
-- [Product Scope](../product/product-scope.md#extension-platform) owns which user-facing features and packages are in scope.
-- [Personal Local Scope](personal-local-scope.md) owns the local-only, privacy and security policy.
-- [Local Data and Resource Runtime](data-runtime.md) owns SQLite reads, query queuing, caching and media lifecycle.
-- [Personal Agent](personal-agent.md) owns conversation threads, AI proposals and active-agent capability invocation.
-- [`extensions/sdk/index.d.ts`](../../extensions/sdk/index.d.ts) and [`crates/navi-extensions/src/`](../../crates/navi-extensions/src/) are the executable authority for exact wire types, limits and manifest schemas.
-- [Extension Development](../../extensions/README.md) is the developer tutorial and authoring workflow.
-- [NSH Roadmap](../roadmap/roadmap-nsh.md) owns remaining physical-device and capability gates.
-
-## Core Decision
-
 New user-facing features default to independent signed TypeScript/TSX packages running in NSH's shared application runtime (`api: "3"`). Bundled and owner-installed packages share the exact same SDK (`naviwealth-sdk`), signed `.nshpkg` format, module linker and capability checks.
 
 **Architecture rule:** Author UI, feature composition, derived analysis, statement parsers and vendor device/API protocols as TypeScript extensions. The extension runtime is an unconditional part of the NSH client. Keep Rust focused on authoritative domain truth (`navi-finance`, `navi-health`), neutral storage (`navi-storage`), reusable typed host capabilities, credential/permission isolation, atomic confirmation/Undo and native recovery. Do not restore retired duplicate native business pages or add feature-specific Rust pages when the SDK can express them.
 
+[SDK patterns](../development/extension-sdk.md) · [Package authoring](../../extensions/README.md) · [Data policy](local-first.md) · [Query runtime](data-runtime.md#query-runtime) · [Agent tools](agent/tools.md#web-and-extension-tools)
+
 ## Layer And Ownership Model
 
-```text
-Native App Shell (apps/nsh-client/)
-  Four fixed tabs, Personal Agent, Settings, Extension Manager & Store,
-  navigation chrome, confirmation dialogs, credential forms, native recovery
-                  |
-Feature Extensions (extensions/, installed .nshpkg revisions)
-  6 core bundled | 5 curated Store | owner file-imported | AI-drafted
-  Pages, scoped contributions, non-visual handlers, integrations, BLE flows
-                  |
-Versioned Extension SDK (extensions/sdk/ — naviwealth-sdk nshm)
-  UI/Design primitives, useQuery/useExtensionData, commands, BLE, measurements
-                  |
-Extension Host & Contracts (crates/navi-extensions/ + app src/extension_host/)
-  Manifest & signature verification, grants & pair grants, module staging,
-  scope/revision freshness, query scheduler, effect dispatch, audit
-                  |
-Native Capability Providers (Rust crates & Android host)
-  navi-finance | navi-health | navi-storage | navi-assistant
-  SQLite, Android BLE/share adapters, clock, TLS transport, encrypted backups
-```
+See the [architecture overview](overview.md) for the path from a module to the Android host and domain crates.
 
 | Layer | Owns | Does not own |
 |---|---|---|
@@ -55,7 +22,7 @@ Native Capability Providers (Rust crates & Android host)
 
 - **One module linker, no secondary VM:** There is no secondary extension QuickJS kernel, WebView, JSON view renderer or native binary plugin loader. The [native builder](../../tool/build-native-extension.mjs) compiles each package into a standalone ES module and signs it with its business manifest (`extension.json`) using NSH's binary `.nshpkg` format (caps: 256 KiB package, 128 KiB compiled script; metadata-only packages such as `events` have empty script).
 - **Engine integration:** The [pinned NSH engine patch](../../third_party/nsh-engine/VENDORED.md) stages approved module source for the standard ES importer. [`apps/nsh-client/tsx/extensions/Pages.tsx`](../../apps/nsh-client/tsx/extensions/Pages.tsx) and [`extensions/sdk/modules.tsx`](../../extensions/sdk/modules.tsx) mount `Page` and `Contribution` components and dispatch named non-visual exports (`readFacts`, `readSuggestions`, `onImportCommitted`, `assistantTool`, `onForegroundEvent`, `callService`, `parseStatement`, `enrichStatement`, `integrationTask`).
-- **SDK 5:** Review composition and spending-category detail use the signed `review-overview` routes and typed finance detail queries. The obsolete native `open-review` and `open-review-category` commands and native Review renderer have retired; native record/note edits and explicit confirmation remain host-owned. The built-in Review 2.1.21 cutover follows the existing signed bundle update transaction without changing grants or owner choices. Incompatible prior official revisions remain authenticated history, not runnable rollback targets.
+- **SDK 5:** Review composition and spending-category detail use the signed `review-overview` routes and typed finance detail queries. The obsolete native `open-review` and `open-review-category` commands and native Review renderer have retired; native record/note edits and explicit confirmation remain host-owned. Bundled Review upgrades follow the existing signed bundle update transaction without changing grants or owner choices. Incompatible prior official revisions remain authenticated history, not runnable rollback targets.
 - **Trust boundary:** Installed modules share the main NSH JavaScript/native runtime and are **not** isolated by an instruction/memory sandbox. Signing proves integrity and publisher identity; capability APIs enforce manifest scopes, grants and data bounds, but owners must only install trusted code. Metadata review never executes package code.
 - **Persistence & cutover:** SQLite and encrypted backups store `{root, package}` (verification public key + exact signed bytes) alongside grants, version history, private namespaces and audit logs. Schema 59 retired unsigned installers; active core slots re-seed from signed built-ins while preserving business records, private namespaces and explicit uninstall markers.
 
@@ -102,7 +69,7 @@ Three distinct state lifetimes apply:
 
 ### 6. Consent-Mediated AI, File & Source Tasks
 - **Standalone model tasks (`model-tasks`):** `requestModel` shows native consent disclosing exact prompt, scalar input/output schema and configured destination, runs one bounded text-only `navi-assistant` call and records a durable conversation receipt.
-- **Active assistant capabilities (`assistant-tools`):** Packages may expose read-only `assistantTool` handlers, canonical `agent_contexts` (reusing host bounded queries) and opt-in `model_tasks` (`agent: true`) to the active Personal Agent turn (see [Personal Agent](personal-agent.md#tools-web-research--extension-capabilities)).
+- **Active assistant capabilities (`assistant-tools`):** Packages may expose read-only `assistantTool` handlers, canonical `agent_contexts` (reusing host bounded queries) and opt-in `model_tasks` (`agent: true`) to the active Personal Agent turn (see [Personal Agent](agent/tools.md#web-and-extension-tools)).
 - **File tasks (`file-tasks`):** `requestFile` runs native review before the system picker and returns bounded validated UTF-8 `{name, text}` only (no path or handle).
 - **Source tasks (`source-tasks`):** `requestSource` uses allowlisted native adapters (currently configured Brave Search) with per-call consent and returns up to 5 unverified public leads.
 
@@ -129,10 +96,7 @@ Three distinct state lifetimes apply:
 
 ## Packaging & Extension Store Distribution
 
-| Tier | Count | Packages | Distribution |
-|---|---|---|---|
-| Core bundled | 6 | `today-overview`, `records-overview`, `asset-overview`, `review-overview`, `valuation-maintenance`, `statement-importers` | Embedded in the APK (`BUILT_INS` in [`examples.rs`](../../crates/navi-extensions/src/examples.rs)); seeded on fresh install with declared default read/import grants |
-| Curated Store (optional) | 5 | `events`, `subs`, `ccb-import`, `garmin-health`, `afu-wl-scale` | Downloaded on owner action from the rolling `extension-store` GitHub prerelease; require explicit review & grants |
+[Bundled packages](../../extensions/README.md#bundled-with-the-apk) are embedded via `BUILT_INS` in [examples.rs](../../crates/navi-extensions/src/examples.rs) and seeded with declared default read/import grants. [Optional packages](../../extensions/README.md#optional-store-packages) require an owner download and explicit grant review. See [publishing](../operations/release.md#extension-store-publishing) for the signing and upload order.
 
 - **Signed Store catalog (format 2):** Publishes immutable `.nshpkg` assets and an Ed25519-signed `catalog.json` pinning package ID, version, host API, minimum app version, public verification root, size and SHA-256 digest. The client pins the Store's public key at build time (`NW_EXTENSION_STORE_PUBLIC_KEY`).
 - **Offline metadata vs execution trust:** `extensions/store-offline.json` supplies browsable offline descriptions only. Builds without a valid Store key offer file import instead of refresh, install or update requests. Downloads verify both the remote catalog signature and the `.nshpkg` signature before review. Guided dependency installs review each package and pair grant individually.
@@ -157,4 +121,4 @@ The extension-first transition closes when:
 1. All in-scope user-facing areas run on first-party packages through the public SDK without duplicate native business pages or a privileged private SDK.
 2. Independent packages can be authored, checked, previewed and installed without an APK rebuild whenever needed host capabilities already exist.
 3. Capability contracts enforce exact domain truth, authorization, cancellation, stale-result rejection, atomic migration/restore and safe native recovery.
-4. Physical Android device acceptance passes for startup latency, memory/frame pacing, light/dark themes, large text, reduced motion, BLE/integration lifecycle, large statement parsing and signed in-place upgrades (tracked in [roadmap](../roadmap/roadmap-nsh.md)).
+4. Physical Android device acceptance passes for startup latency, memory/frame pacing, light/dark themes, large text, reduced motion, BLE/integration lifecycle, large statement parsing and signed in-place upgrades (tracked in [roadmap](../product/roadmap.md)).

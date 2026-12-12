@@ -1,51 +1,11 @@
 # NaviWealth Agent Guide
 
-NaviWealth is a local-first personal finance and health app for one Android
-phone. The client is NSH (Rust shell + TypeScript/TSX extensions + Kotlin BLE/share host)
-in `apps/nsh-client/`; business truth lives in `crates/navi-finance/` and
-`crates/navi-health/`. The Flutter client and Sync v3 backend retired on
-2026-11-15 and are archived at the `flutter-final` git tag. Read
-`docs/product/product-scope.md` and `docs/roadmap/roadmap-nsh.md` before
-planning work. Start with `docs/agent-map.md` to load the smallest authoritative
-context for a task.
-
-## Repository Map
-
-| Area | Path | Language |
-|---|---|---|
-| NSH client (shell, adapters, Android host) | `apps/nsh-client/` | Rust, TSX, Kotlin |
-| Finance (ledger, holdings, catalog) | `crates/navi-finance/` | Rust |
-| Health (meals, nutrition, wearable observations) | `crates/navi-health/` | Rust |
-| Local receipt OCR | `crates/navi-ocr/` | Rust |
-| Neutral SQLite infrastructure | `crates/navi-storage/` | Rust |
-| Personal Agent & bounded LLM runtime | `crates/navi-assistant/` | Rust, pi-rust |
-| App extensions (manifest, signed pkg, contracts) | `crates/navi-extensions/` | Rust |
-| First-party extensions & shared `naviwealth-sdk` | `extensions/` | TypeScript, TSX |
-| Pinned NSH engine patch | `third_party/nsh-engine/` | Rust |
-| Market data SDK (Tencent) | `third_party/market-data-rs/` | Rust |
-| Catalog source CSVs & build/publish pipeline | `tool/asset_catalog/` | CSV, Python |
-| Project docs | `docs/` | Markdown |
-| CI/CD | `.github/workflows/` | GitHub Actions |
-
-NSH client layout:
-
-```text
-apps/nsh-client/
-  src/
-    app/              startup, foreground services and desktop preview
-    shell/            routes, native actions, presentation, dock and retained slots
-    features/         assistant, capture, finance, health, records, review, import,
-                      extensions, models, backup and settings; each owns its ui/
-    extension_host/   registry, runtime, queries, effects, capabilities and NSH bridge
-    infrastructure/   SQLite lifecycle, backup formats, photos, TLS, diagnostics and tasks
-    platform/         incoming shares, capture services, keyboard and system updates
-    ui/               shared components, materials, typography, motion and tokens
-    i18n/             English and Chinese copy, failure messages and formatting
-  App.tsx     mixed entry mounting the Rust shell, extension pages & BLE bridge
-  tsx/        extension TSX module linker (`Pages.tsx`) and generic BLE bridge (`BleTransport.ts`)
-  android/    app-owned Kotlin/Gradle foreground BLE & incoming-share host
-  tests/      headless Rust flows (`nsh-testing`) and mixed TSX acceptance flows
-```
+NaviWealth is a local-first finance and health app for one Android phone.
+Start with [task routing](docs/agent-map.md). Read [product scope](docs/product/scope.md)
+and the [roadmap](docs/product/roadmap.md) before planning. See the
+[architecture overview](docs/architecture/overview.md) and [client layout](apps/nsh-client/README.md#shell-responsibilities--layout)
+for ownership and [the index](docs/index.md) for all guides. Flutter and Sync v3
+retired on 2026-11-15 and remain at the `flutter-final` tag.
 
 ## Architecture Rules
 
@@ -59,22 +19,19 @@ apps/nsh-client/
 - New user-facing features default to independent signed TypeScript/TSX
   extensions per `docs/architecture/extension-platform.md`. Bundled and
   installed packages share `naviwealth-sdk`, the signed `.nshpkg` format and the
-  NSH module linker. Six core packages are bundled (`today-overview`,
-  `records-overview`, `asset-overview`, `review-overview`,
-  `valuation-maintenance`, `statement-importers`); five curated optional
-  packages (`events`, `subs`, `ccb-import`, `garmin-health`, `afu-wl-scale`)
-  ship via the signed Extension Store. Do not restore retired duplicate native pages. Add Rust code only for
+  NSH module linker. See the [package inventory](extensions/README.md#maintained-packages--extension-store).
+  Do not restore retired duplicate native pages. Add Rust code only for
   reusable host capabilities, domain rules, device/system adapters, permission
   and confirmation boundaries, or essential shell/recovery interactions.
 - Local-only: no Sync, no login, no NaviWealth backend. Business data lives in
   plain SQLite (`rusqlite`, bundled) in the app's private directory (no
   SQLCipher, no Keystore); NSH KV is a 5 MiB preferences store. Only exported
-  `NWBK` backups are passphrase-encrypted (`docs/architecture/personal-local-scope.md`).
-- Scope follows `docs/product/product-scope.md`: personal use, four fixed tabs,
+  `NWBK` backups are passphrase-encrypted (`docs/architecture/local-first.md`).
+- Scope follows `docs/product/scope.md`: personal use, four fixed tabs,
   unified Personal Agent (permanent Main + topical threads). Do not port removed
   Flutter features (KnowledgeOS, ExecutionOS, seven named agents, legacy Memory
   Runtime, FIRE, options, rebalance, Runway, broker statement import).
-- AI is device-only against user-owned LLM profiles (`docs/architecture/personal-agent.md`).
+- AI orchestration is local; inference uses owner-authorized LLM endpoints (`docs/architecture/agent/overview.md`).
   Model resolution and provider protocols live in pinned pi-rust
   (`rpi-runtime` / `rpi-ai` / `rpi-agent`) through
   `navi-assistant`; Review readings and connection tests use a single bounded
@@ -112,7 +69,7 @@ when the target reaches 80 GiB. Register new Rust flows in their test group’s 
 (`tests/packages/` for extension flows, otherwise the corresponding headless group); use module-name filters for
 focused testing. Keep app version/build numbers stable during development;
 bump them only when preparing an actual tagged release (see
-`docs/operations/branch-protection.md`).
+`docs/operations/release.md`).
 
 Extensions (`extensions/README.md`):
 
@@ -134,7 +91,7 @@ Securities catalog and docs:
 ./tool/build-asset-catalog.sh                  # stub bake from committed CSVs
 python3 -m pytest tool/asset_catalog/tests
 python3 -m tool.asset_catalog.validate_release
-node tool/check-docs.mjs                       # first-party documentation link/path check
+node tool/check-docs.mjs                       # documentation links, images, headings and index
 node --test tool/tests/check-docs.test.mjs     # document checker regressions
 ```
 
@@ -142,7 +99,7 @@ Release only on explicit user request: from clean `main`, run
 `./tool/release.sh` (optional `--version X.Y.Z` and `--notes TEXT`). It prepares
 and pushes the version/fixture commit; unified CI alone signs, tags and publishes.
 Use the printed SHA to inspect the run or retry failed jobs. See
-`docs/operations/branch-protection.md`.
+`docs/operations/release.md`.
 
 ## Search Workflow
 
@@ -167,7 +124,8 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
   each currency.
 - Documentation: update the owning SSOT (see `docs/agent-map.md`); run
   `node tool/check-docs.mjs` after doc changes; keep `README.md` and
-  `llms.txt` consistent with the docs tree.
+  `llms.txt` consistent with the docs tree. Generate the latter from `docs/index.md`
+  with `node tool/check-docs.mjs --write`.
 
 ## Testing Rules
 
@@ -178,7 +136,7 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
   conversation, review, extensions, BLE/scale, backup and atomic restore
   (malformed backups must never touch current data).
 - Physical Android device evidence (TLS, BLE, IME/Back, performance, signed
-  in-place upgrade) is tracked separately in `docs/roadmap/roadmap-nsh.md`;
+  in-place upgrade) is tracked separately in `docs/product/roadmap.md`;
   headless or emulator checks never close a physical-device gate.
 
 ## Environment
@@ -188,27 +146,11 @@ Use `rg` for exact strings, comments, config literals, and generated-file checks
   of argv); Extension Store signing uses `EXTENSION_STORE_SIGNING_KEY` and
   `EXTENSION_STORE_PUBLIC_KEY`.
 - Local development defaults: pinned nightly per workspace; WSL2 + Windows
-  emulator topology is in `docs/development/local-development.md`.
+  emulator topology is in `docs/development/setup.md`.
 - NSH generates `.nsh/` and `target/` inside `apps/nsh-client/`; both are
   gitignored. Pass a single test file to `nsh test` (e.g.,
   `NW_PREVIEW=afu-wl-scale nsh test tests/ui/scale-mixed.test.ts` from
   `apps/nsh-client/`) to avoid re-running `cargo test`.
-
-## Documentation Index
-
-| Doc | Use |
-|---|---|
-| `docs/agent-map.md` | Task → SSOT router |
-| `docs/product/product-scope.md` | Product scope SSOT |
-| `docs/roadmap/roadmap-nsh.md` | Active open gates & operating rules |
-| `docs/architecture/personal-local-scope.md` | Personal, local-only scope policy |
-| `docs/architecture/extension-platform.md` | Extension-first architecture, capabilities, Store, BLE & integrations |
-| `docs/architecture/personal-agent.md` | Personal Agent runtime, threads, tasks, tools & diagnostics |
-| `docs/architecture/data-runtime.md` | Local SQLite, query queue, caches & media runtime |
-| `docs/development/local-development.md` | Local setup and Android debugging |
-| `docs/operations/branch-protection.md` | CI checks, Extension Store & APK release policy |
-| `extensions/README.md` | Extension authoring, SDK & local preview guide |
-| `tool/asset_catalog/README.md` | Securities catalog pipeline |
 
 <!-- headroom:rtk-instructions -->
 # RTK (Rust Token Killer) - Token-Optimized Commands
