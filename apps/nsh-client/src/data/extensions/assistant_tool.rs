@@ -200,6 +200,12 @@ impl RegisteredTools {
         }
     }
 
+    /// Skills may request published facts or a granted, read-only context.
+    /// Never route a skill to a model provider or a general extension action.
+    pub(crate) fn context_name(name: &str) -> bool {
+        name == FACTS_TOOL || name.starts_with(CONTEXT_PREFIX)
+    }
+
     pub fn specs(&self) -> Vec<ToolSpec> {
         let mut tools = self
             .bindings

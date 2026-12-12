@@ -66,7 +66,7 @@ impl AgentTool for HostTool {
         let result = result.map_err(|error| AgentError::tool(safe_tool_error(&error)))?;
         let text =
             serde_json::to_string(&result).map_err(|_| AgentError::tool("assistant_tool"))?;
-        if text.len() > 64_000 {
+        if text.len() > crate::MAX_TOOL_RESULT_BYTES {
             return Err(AgentError::tool("assistant_tool_result_limit"));
         }
         let mut result = AgentToolResult::text(text);
@@ -241,7 +241,7 @@ async fn execute_input(
     {
         return Err("assistant_prompt_limit".into());
     }
-    if tools.len() > 32
+    if tools.len() > crate::MAX_TOOLS
         || limits.max_turns == 0
         || limits.max_turns > 32
         || limits.timeout.is_zero()

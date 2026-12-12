@@ -22,6 +22,43 @@ fn display(kind: Kind, value: i64, zh: bool) -> String {
     }
 }
 
+fn median(mut values: Vec<i64>) -> i64 {
+    values.sort_unstable();
+    let mid = values.len() / 2;
+    (values[mid] + values[(values.len() - 1) / 2]) / 2
+}
+
+/// Compare each recent observation with its own weekday, not a mixture
+/// of working days and weekends. One unusual day cannot drive the notice.
+fn typical_shift(prior: &Series, recent: &Series) -> Option<(usize, i64, i64)> {
+    let mut shifts = Vec::new();
+    let mut spread = Vec::new();
+    for (day, value) in recent {
+        let sample = prior
+            .iter()
+            .filter(|(date, _)| date.0.weekday() == day.0.weekday())
+            .map(|(_, v)| *v)
+            .collect::<Vec<_>>();
+        if sample.len() < 2 {
+            continue;
+        }
+        let baseline = median(sample.clone());
+        shifts.push(*value - baseline);
+        spread.extend(sample.into_iter().map(|v| (v - baseline).abs()));
+    }
+    (shifts.len() >= 3).then(|| (shifts.len(), median(shifts), median(spread)))
+}
+
+fn material(kind: Kind, old: i64, delta: i64) -> bool {
+    match kind {
+        Kind::Sleep => delta <= -1800,
+        Kind::Weight => delta.abs() >= 8,
+        Kind::Steps => delta <= -1000 && -delta * 4 >= old,
+        Kind::Protein => delta.abs() >= 100 && delta.abs() * 5 >= old,
+        _ => delta.abs() >= 200 && delta.abs() * 5 >= old,
+    }
+}
+
 impl Snapshot {
     pub(super) fn health(&self, out: &mut Overview, daily: &BTreeMap<Day, Daily>) {
         let end = self.today.plus_days(-1);
@@ -75,15 +112,20 @@ impl Snapshot {
                 .map(|v| format!(" · {} {}", say("goal", "目标"), fmt(v)))
                 .unwrap_or_default();
             if prior.len() >= 7 {
-                out.profile.push(format!(
-                    "{label} · {} · n={}{}",
-                    fmt(mean(&prior, kind)),
-                    prior.len(),
-                    suffix
+                out.profile.push((
+                    kind,
+                    format!(
+                        "{label} · {} · n={}{}",
+                        fmt(mean(&prior, kind)),
+                        prior.len(),
+                        suffix
+                    ),
                 ));
             } else if let Some(g) = goal {
-                out.profile
-                    .push(format!("{label} · {} {}", say("goal", "目标"), fmt(g)));
+                out.profile.push((
+                    kind,
+                    format!("{label} · {} {}", say("goal", "目标"), fmt(g)),
+                ));
             }
             if recent.is_empty()
                 && prior.len() >= 14
@@ -112,16 +154,33 @@ impl Snapshot {
             }
             let now = mean(&recent, kind);
             let old = mean(&prior, kind);
-            let changed = match kind {
-                Kind::Sleep => old - now >= 1800,
-                Kind::Weight => (now - old).abs() >= 8,
-                Kind::Steps => old - now >= 1000 && now * 4 <= old * 3,
-                Kind::Protein => (now - old).abs() >= 100 && (now - old).abs() * 5 >= old,
-                _ => (now - old).abs() >= 200 && (now - old).abs() * 5 >= old,
-            };
-            if !changed {
+            if !material(kind, old, now - old) {
                 continue;
             }
+            let matched = typical_shift(&prior, &recent);
+            let persistent = matched.is_some_and(|(_, shift, noise)| {
+                shift.signum() == (now - old).signum()
+                    && material(kind, old, shift)
+                    && shift.abs() >= noise * 2
+            });
+            let confidence = match matched {
+                Some((days, shift, noise)) => {
+                    let sign = if shift < 0 { "−" } else { "+" };
+                    format!(
+                        "{} {days} · {} {sign}{} · {} {}",
+                        say("Matched weekdays", "同星期匹配天数"),
+                        say("Median shift", "变化中位数"),
+                        fmt(shift.abs()),
+                        say("Typical variation", "日常波动"),
+                        fmt(noise)
+                    )
+                }
+                None => say(
+                    "Too few matching weekdays for a Today notice",
+                    "可匹配的同星期记录不足，仅供查看",
+                )
+                .into(),
+            };
             let bonus = if goal.is_some_and(|g| (now - g).abs() > (old - g).abs()) {
                 12
             } else {
@@ -134,7 +193,7 @@ impl Snapshot {
             request.previous.from = end.plus_days(-34);
             out.findings.push(Finding {
                 kind,
-                priority: priority + bonus,
+                priority: if persistent { priority + bonus } else { 0 },
                 title: format!("{label} · {} → {}", fmt(old), fmt(now)),
                 detail: format!(
                     "{}{}",
@@ -142,7 +201,7 @@ impl Snapshot {
                     suffix
                 ),
                 basis: format!(
-                    "{} – {end} · {} {} / {}",
+                    "{} – {end} · {} {} / {}\n{confidence}",
                     end.plus_days(-34),
                     say("Days logged", "记录天数"),
                     prior.len(),
@@ -214,14 +273,11 @@ impl Snapshot {
                 rows.iter().map(|(d, _)| daily[d].spending).sum::<i128>() / rows.len() as i128
             };
             let mut detail = format!("{} / {} · n={}/{}", fmt(a), fmt(b), base.len(), group.len());
+            let mut notable = (a - b).abs() >= minimum;
             if kind == Kind::Weekend {
                 let (x, y) = (spend(&base), spend(&group));
-                if (a - b).abs() < minimum && (x - y).abs() < 3000 {
-                    continue;
-                }
+                notable |= (x - y).abs() >= 3000;
                 detail = format!("{} / {} · {detail}", money(x), money(y));
-            } else if (a - b).abs() < minimum {
-                continue;
             }
             let mut evidence = Vec::new();
             for (is_group, part) in [(false, &base), (true, &group)] {
@@ -250,7 +306,7 @@ impl Snapshot {
             let method = match kind {
                 Kind::ActivitySleep => format!(
                     "{} {} {}",
-                    say("Split at median", "按步数中位数"),
+                    say("Split at upper median", "按步数上中位数"),
                     steps[steps.len() / 2].1,
                     say("steps, paired with next morning", "分组，配对次日睡眠")
                 ),
@@ -267,7 +323,7 @@ impl Snapshot {
             };
             out.findings.push(Finding {
                 kind,
-                priority: 61,
+                priority: if notable { 61 } else { 0 },
                 title: heading.into(),
                 detail,
                 basis: format!(

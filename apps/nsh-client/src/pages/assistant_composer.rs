@@ -1,16 +1,26 @@
 //! Composer, attachment staging and send consent.
 use super::*;
+use assistant::context::{Preview, Selection};
+#[path = "assistant_context.rs"]
+mod sources;
 
 /// With asking before sending on (V5), shows exactly what this message sends — its text, how many
 /// photos, the local context the assistant may add, and where it goes — and offers to stop asking
 /// for the rest of this conversation. Nothing is sent before an answer.
-fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking: Signal<bool>) {
+fn check_then_send(
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+    asking: Signal<bool>,
+    preview: Signal<Preview>,
+    chosen: Preview,
+) {
+    let selection = chosen.selection();
     let Some(id) = assistant::selected_thread() else {
-        send(input, error);
+        send(input, error, selection);
         return;
     };
     if !crate::data::settings::asks_before_send_in(&id) {
-        send(input, error);
+        send(input, error, selection);
         return;
     }
     let destination = crate::data::settings::ready_account();
@@ -40,7 +50,10 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
     if let Some(lens) = &workspace.lens {
         lines.insert(0, lens.title());
     }
-    if workspace.pause_memory {
+    for item in chosen.selected() {
+        lines.push(format!("{} · {}", item.label, item.text));
+    }
+    if workspace.pause_memory || chosen.search_off() {
         lines.push(
             copy(
                 "Saved memory search off; thread history remains.",
@@ -67,6 +80,7 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
             && (crate::data::settings::ready_account() != destination
                 || assistant::selected_thread().as_ref() != Some(&id)
                 || work::workspace() != workspace
+                || preview.get_untracked().selection() != selection
                 || assistant::composer_day() != day
                 || input.get_untracked() != typed)
         {
@@ -82,9 +96,9 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
         match choice.as_deref() {
             Some("quiet") => {
                 crate::data::settings::stop_asking_in(&id);
-                send(input, error);
+                send(input, error, selection);
             }
-            Some("send") => send(input, error),
+            Some("send") => send(input, error, selection),
             _ => {}
         }
     });
@@ -209,6 +223,7 @@ pub(super) fn composer(
             });
         }
     }
+    let preview = use_context::<Signal<Preview>>().expect("turn context");
     let empty_input = move || !has_composer_content(input);
     let submit = move || {
         if !assistant::ready()
@@ -219,19 +234,21 @@ pub(super) fn composer(
         {
             return;
         }
+        let chosen = preview.get_untracked();
         if assistant::consented() {
-            check_then_send(input, error, asking);
+            check_then_send(input, error, asking, preview, chosen);
             return;
         }
         let destination = crate::data::settings::ready_account();
         let thread = assistant::selected_thread();
+        let original = input.get_untracked();
         asking.set(true);
         let target = assistant::target();
         let answer = alert_dialog()
             .title(copy("Send to your configured model?", "将内容发送给这个模型？"))
             .description(format!("{target}\n\n{}", copy(
-                "Your messages, attached photos, and local account and category names go to the model account shown above. Depending on your settings and request, it may also receive bounded earlier messages from this thread, recent records, favorites, approved memories and tool query results. Search queries go to Brave Search; opened pages are fetched directly. Records and proposed memories are saved only after your confirmation. This choice is remembered for this model account.",
-                "消息、附加照片以及本地账户和分类名称会发送给上方你配置的模型账户。按你的设置或任务需要，还可能附带同一主题中的部分历史消息、近期记录、常吃餐食、已确认的记忆及工具查询结果。搜索词会发送给 Brave Search，网页会直接访问。记录和建议的记忆需经你确认后保存。此选择仅对当前模型账户生效。"
+                "Your messages, attached photos, and local account and category names go to the model account shown above. Depending on your settings and request, it may also receive bounded earlier messages from this thread, recent records, favorites, approved memories, observations you select and tool query results. Search queries go to Brave Search; opened pages are fetched directly. Records and proposed memories are saved only after your confirmation. This choice is remembered for this model account.",
+                "消息、附加照片以及本地账户和分类名称会发送给上方你配置的模型账户。按你的设置或任务需要，还可能附带同一主题中的部分历史消息、近期记录、常吃餐食、已确认的记忆、你勾选的洞察及工具查询结果。搜索词会发送给 Brave Search，网页会直接访问。记录和建议的记忆需经你确认后保存。此选择仅对当前模型账户生效。"
             )))
             .cancel("cancel", s().cancel)
             .action("send", copy("Agree and send", "同意并发送"))
@@ -244,6 +261,7 @@ pub(super) fn composer(
             if accepted {
                 if crate::data::settings::ready_account() != destination
                     || assistant::selected_thread() != thread
+                    || input.get_untracked() != original
                 {
                     error.set(Some(
                         copy(
@@ -255,7 +273,11 @@ pub(super) fn composer(
                     return;
                 }
                 match assistant::grant_consent() {
-                    Ok(()) => check_then_send(input, error, asking),
+                    Ok(()) => {
+                        let mut reviewed = preview.get_untracked();
+                        reviewed.items.retain(|item| chosen.items.contains(item));
+                        check_then_send(input, error, asking, preview, reviewed);
+                    }
                     Err(problem) => error.set(Some(problem)),
                 }
             }
@@ -495,6 +517,7 @@ pub(super) fn composer(
                 .duration(motion::FAST)
                 .focus_within(|s| s.border_color(|| color::accent().opacity(0.6)))
                 .child(studio::context_bar(error))
+                .child(sources::bar(preview))
                 .child(when(
                     || assistant::composer_day().is_some(),
                     move || record_date(error),
@@ -758,7 +781,7 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>) {
     });
 }
 
-fn send(input: Signal<String>, error: Signal<Option<String>>) {
+fn send(input: Signal<String>, error: Signal<Option<String>>, selection: Selection) {
     let text = input.get_untracked();
     // If an unresolved question card already has staged option choices, submit
     // them together with the typed answer instead of silently bypassing them.
@@ -770,7 +793,7 @@ fn send(input: Signal<String>, error: Signal<Option<String>>) {
             _ => None,
         })
     }) {
-        match assistant::answer_questions(&pending_id, answers, text) {
+        match assistant::answer_questions(&pending_id, answers, text, selection) {
             Ok(()) => {
                 input.set(String::new());
                 error.set(None);
@@ -780,7 +803,7 @@ fn send(input: Signal<String>, error: Signal<Option<String>>) {
         }
         return;
     }
-    match assistant::send(text) {
+    match assistant::send(text, selection) {
         Ok(()) => {
             input.set(String::new());
             error.set(None);

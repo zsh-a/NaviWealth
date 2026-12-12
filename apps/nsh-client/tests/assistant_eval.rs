@@ -347,8 +347,7 @@ fn skipped_condition_and_reused_routine_never_replay_a_report() -> Result<(), St
     )?;
     app.wait_for("text:Conditional review ready.")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.press_ready("id:assistant-scope")?;
-    app.press_ready("id:advance-review")?;
+    app.press_ready("id:continue-in-thread")?;
     app.wait_for("id:assistant-report")?;
     app.press_ready("id:assistant-scope")?;
     app.press_ready("id:skip-review")?;
@@ -359,7 +358,7 @@ fn skipped_condition_and_reused_routine_never_replay_a_report() -> Result<(), St
     app.press_ready("label:Threads")?;
     app.press_ready("text:New topic")?;
     app.press_ready("text:Local analysis & plans")?;
-    app.scroll("id:settings-scroll", nsh_core::geometry::Points(1100.0))?;
+    app.press_ready("text:Plans")?;
     app.press_ready("text:Use a routine from another thread")?;
     app.press_ready("id:reuse-routine")?;
     app.press_ready("id:assistant-scope")?;
@@ -400,7 +399,7 @@ fn local_insights_can_be_disabled_and_restored_without_a_model() -> Result<(), S
     assert_eq!(report["now"]["value"], 6720);
     assert_eq!(report["before"]["value"], 16128);
     app.press_ready("id:assistant-scope")?;
-    app.press_ready("id:insight-profile")?;
+    app.press_ready("text:Insights")?;
     app.press_ready("text:Disable local insights")?;
     app.wait_for("text:Enable local insights")?;
     drop(app);
@@ -411,8 +410,8 @@ fn local_insights_can_be_disabled_and_restored_without_a_model() -> Result<(), S
     );
     app.press_ready("label:Personal Agent")?;
     app.press_ready("id:assistant-scope")?;
+    app.press_ready("text:Insights")?;
     app.wait_for("text:Local insights off")?;
-    app.press_ready("id:insight-profile")?;
     app.press_ready("text:Enable local insights")?;
     app.wait_for("text:Show on Today again")?;
     app.press_ready("text:Show on Today again")?;
@@ -450,5 +449,410 @@ fn memory_cleanup_waits_for_the_owners_choice() -> Result<(), String> {
     let saved = records(dir.path(), "assistant_memories");
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0]["text"], "My monthly coffee budget is 300.");
+    Ok(())
+}
+
+#[test]
+fn turn_context_respects_deselection_and_requires_opt_in_for_private_baselines()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Provider::new(vec![
+        Reply::Text("First answer."),
+        Reply::Text("Second answer."),
+    ]);
+    let meals = (1..=35)
+        .map(|i| {
+            let mut meal = food_meal(
+                &format!("Lunch {i}"),
+                if i <= 7 { 300. } else { 180. },
+                Nutrients::new(320., 10., 45., 11.),
+            );
+            meal.day = today().plus_days(-i);
+            meal
+        })
+        .collect::<Vec<_>>();
+    let mut entries = provider.account();
+    entries.extend(meal_entries(&meals));
+    let (mut app, storage) = start_in(Some(dir.path()), entries, None);
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Saved memories")?;
+    app.press_ready("text:Add memory")?;
+    app.type_ready("label:Memory text", "My monthly coffee budget is 250.")?;
+    app.press_ready("text:Save memory")?;
+    app.wait_for("text:My monthly coffee budget is 250.")?;
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    app.type_ready("label:Message", "coffee budget")?;
+    app.wait_for("text:Included with this message · 1")?;
+    app.press_ready("id:turn-context")?;
+    app.wait_for("text:My monthly coffee budget is 250.")?;
+    app.press_ready("id:turn-source-0")?;
+    app.wait_for("text:/No additional memory lookup/")?;
+    app.press_ready("id:turn-context-done")?;
+    app.press_ready("label:Send message")?;
+    app.wait_for("text:First answer.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let first = &provider.requests()[0];
+    assert!(!first.to_string().contains("coffee budget is 250"));
+    assert!(!first["tools"].to_string().contains("memory_search"));
+    app.type_ready("label:Message", "coffee budget and calorie intake")?;
+    app.wait_for("text:Included with this message · 1")?;
+    app.press_ready("id:turn-context")?;
+    app.wait_for("text:/Energy intake · 576 kcal/")?;
+    app.press_ready("id:turn-source-1")?;
+    app.press_ready("id:turn-context-done")?;
+    app.wait_for("text:Included with this message · 2")?;
+    assert_eq!(provider.requests().len(), 1);
+    app.press_ready("label:Send message")?;
+    app.wait_for("text:Second answer.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let second = provider.requests()[1]["messages"].to_string();
+    assert!(second.contains("coffee budget is 250"));
+    assert!(second.contains("576 kcal"));
+    assert!(!second.contains("18.0 g"));
+    app.wait_for("text:Memories retrieved · 1")?;
+    app.wait_for("text:Shared observations")?;
+    Ok(())
+}
+
+#[test]
+fn spending_drivers_reconcile_and_scenarios_never_change_the_ledger() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    let end = today();
+    let initial = (9..17).map(|offset| (offset, 1000));
+    let current = [
+        (8, 1200),
+        (7, 1200),
+        (6, 1200),
+        (5, 1600),
+        (4, 1600),
+        (2, 1800),
+        (1, 1800),
+        (1, 1800),
+        (0, 8000),
+        (0, -500),
+    ];
+    for (i, (age, amount)) in initial.chain(current).enumerate() {
+        let entry = Entry {
+            id: format!("purchase-{i}"),
+            at: end.plus_days(-age).0.at(10, 0, 0, 0),
+            payee: "City Cafe".into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        let mut t =
+            journal::spend(entry, &cash, &defaults::expense("餐饮"), i64::abs(amount)).unwrap();
+        if amount < 0 {
+            for p in &mut t.postings {
+                p.amount = -p.amount;
+            }
+        }
+        repository::save(&db, &t).unwrap();
+    }
+    let original = repository::transactions(&db).unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "costs",
+            "analyze_records",
+            json!({
+                "group":"merchant","from":end.plus_days(-8),"to":end,"reduce_percent":25
+            }),
+        ),
+        Reply::Text(r#"{"highlight":"scenario"}"#),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(
+        &mut app,
+        "Why did spending change? What if I cut purchases by 25%?",
+    )?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("text:/If purchases fell 25%/")?;
+    let requests = provider.requests();
+    let output: Value = serde_json::from_str(
+        requests[1]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["role"] == "tool")
+            .unwrap()["content"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let facts = &output["analysis"];
+    assert_eq!(facts["drivers"][0], "Payments 8 → 9 · +¥10.00");
+    assert_eq!(
+        facts["drivers"][1],
+        "Mean payment ¥10.00 → ¥22.44 · +¥112.00"
+    );
+    assert_eq!(facts["drivers"][2], "Refund effect · −¥5.00");
+    assert_eq!(
+        facts["scenario"],
+        "If purchases fell 25% · Saved ¥50.50 · Net spending ¥146.50"
+    );
+    assert_eq!(facts["group_contributions"][0], "City Cafe · +¥117.00");
+    assert_eq!(facts["possible_repeats"][0][0], json!(end.plus_days(-1)));
+    assert!(
+        facts["trend"]
+            .as_str()
+            .unwrap()
+            .contains("¥36.00 → ¥32.00 → ¥129.00")
+    );
+    assert!(
+        facts["large_payments"]
+            .as_str()
+            .unwrap()
+            .ends_with("¥117.00")
+    );
+    app.press_ready("id:explain-report")?;
+    app.wait_for("text:Payments 8 → 9 · +¥10.00")?;
+    app.scroll("id:task-body-scroll", nsh_core::geometry::Points(700.))?;
+    app.press_ready("text:10%")?;
+    app.wait_for("text:/If purchases fell 10% · Saved ¥20.20 · Net spending ¥176.80/")?;
+    assert_eq!(repository::transactions(&db).unwrap(), original);
+    assert_eq!(provider.requests().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn spending_default_is_confirmed_previewed_and_overridable() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    for (id, amount) in [("Rent", 90000), ("Cafe", 3500)] {
+        let entry = Entry {
+            id: id.into(),
+            at: today().0.at(11, 10, 0, 0),
+            payee: id.into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(entry, &cash, &defaults::expense("其他"), amount).unwrap(),
+        )
+        .unwrap();
+    }
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "save",
+            "propose_memory",
+            json!({"text":"Exclude rent from spending by default.","rule":{"kind":"exclude_spending","term":"Rent"}}),
+        ),
+        Reply::Text("Review your default."),
+        Reply::Tool(
+            "all",
+            "analyze_records",
+            json!({"group":"merchant","period":"month"}),
+        ),
+        Reply::Text(r#"{"highlight":"coverage"}"#),
+        Reply::Tool(
+            "normal",
+            "analyze_records",
+            json!({"group":"merchant","period":"month"}),
+        ),
+        Reply::Text(r#"{"highlight":"coverage"}"#),
+        Reply::Tool(
+            "override",
+            "analyze_records",
+            json!({"group":"merchant","period":"month","exclude":""}),
+        ),
+        Reply::Text(r#"{"highlight":"coverage"}"#),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Always exclude Rent from my spending.")?;
+    app.wait_for("text:Review your default.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(records(dir.path(), "assistant_memories").is_empty());
+    app.press_ready("text:Save default")?;
+    app.wait_for("text:Memory saved")?;
+    assert_eq!(
+        records(dir.path(), "assistant_memories")[0]["rule"]["term"],
+        "Rent"
+    );
+    drop(app);
+    for (index, (query, expected)) in [
+        ("What was my spending?", "¥935.00"),
+        ("本月支出多少？", "¥35.00"),
+        ("All spending including Rent", "¥935.00"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (mut app, _) = start_in(
+            Some(dir.path()),
+            storage.entries().into_iter().collect(),
+            None,
+        );
+        app.press_ready("label:Personal Agent")?;
+        app.press_ready("label:Threads")?;
+        app.press_ready("text:New topic")?;
+        app.type_ready("label:Message", query)?;
+        app.wait_for("text:Included with this message · 1")?;
+        if index == 0 {
+            app.press_ready("id:turn-context")?;
+            app.wait_for("text:Exclude from spending by default: Rent")?;
+            app.press_ready("id:turn-source-0")?;
+            app.press_ready("id:turn-context-done")?;
+        }
+        app.press_ready("label:Send message")?;
+        app.wait_for_gone("text:Stop", GONE)?;
+        let requests = provider.requests();
+        let result = requests.last().unwrap()["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|v| v["role"] == "tool")
+            .unwrap();
+        let output: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+        assert_eq!(output["current"]["value"], expected, "{output}");
+    }
+    Ok(())
+}
+
+#[test]
+fn dependent_calls_only_advance_on_success_and_a_replan_keeps_completed_work() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "plan",
+            "plan_work",
+            json!({"steps":[
+                {"tool":"read_records","purpose":"Check accounts"},
+                {"tool":"summarize_finances","purpose":"Compare spending"}
+            ]}),
+        ),
+        Reply::Tool("accounts", "read_records", json!({"kind":"accounts"})),
+        Reply::Tool(
+            "bad_range",
+            "summarize_finances",
+            json!({"from":"2026-02-30","to":"2026-02-28"}),
+        ),
+        Reply::Tool(
+            "revise",
+            "plan_work",
+            json!({"steps":[{"tool":"summarize_finances","purpose":"Use a calendar month"}]}),
+        ),
+        Reply::Tool("month", "summarize_finances", json!({"period":"month"})),
+        Reply::Text("Review finished."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Check accounts and then compare my spending.")?;
+    app.wait_for("text:Review finished.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("text:2/2 · Planned calls complete")?;
+    let requests = provider.requests();
+    let result = requests[4]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|v| v["role"] == "tool")
+        .unwrap();
+    let result: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+    assert_eq!(result["completed"], 1);
+    assert_eq!(result["remaining"], 1);
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for("text:2/2 · Planned calls complete")?;
+    assert_eq!(provider.requests().len(), 6);
+    Ok(())
+}
+
+#[test]
+fn a_skill_needs_an_owner_save_and_an_explicit_send_with_just_its_tools() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "create",
+            "propose_skill",
+            json!({"title":"My monthly sleep","prompt":"Compare sleep last month.","tools":["summarize_health"]}),
+        ),
+        Reply::Text("Review the suggested skill."),
+        Reply::Tool(
+            "sleep",
+            "summarize_health",
+            json!({"period":"month","back":1}),
+        ),
+        Reply::Text("Sleep review finished."),
+        Reply::Text("Normal turn."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Make a reusable skill for last month's sleep.")?;
+    app.wait_for("text:Review the suggested skill.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("text:Read-only tools · Health")?;
+    assert!(!app.shows("text:Saved in Plans"));
+    app.press_ready("text:Save skill")?;
+    app.wait_for("text:Saved in Plans")?;
+    app.press_ready("text:Open in composer")?;
+    app.wait_for("id:skill-scope")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Compare sleep last month.")
+    );
+    assert_eq!(provider.requests().len(), 2);
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for("id:skill-scope")?;
+    app.press_ready("label:Send message")?;
+    app.wait_for("text:Sleep review finished.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let requests = provider.requests();
+    for request in &requests[2..] {
+        let names = request["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["function"]["name"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["plan_work", "summarize_health"]);
+    }
+    assert!(!app.shows("id:skill-scope"));
+    send(&mut app, "Thanks")?;
+    app.wait_for("text:Normal turn.")?;
+    assert!(
+        provider.requests().last().unwrap()["tools"]
+            .to_string()
+            .contains("propose_record")
+    );
     Ok(())
 }

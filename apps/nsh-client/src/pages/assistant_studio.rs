@@ -9,6 +9,7 @@ use crate::{
         Btn, Icon, IconBtn, Size, Type, Typo, color,
         field::{field, text_input},
         icon,
+        segmented::{Segment, segmented},
         surface::{hairline, row_button},
         toast::show_toast,
     },
@@ -76,67 +77,95 @@ fn choice(
             }
         }))
 }
+#[path = "assistant_skills.rs"]
+mod skills;
+
 pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
     let ws = computed(work::workspace);
-    view().child(dynamic(move || {
-        let w = ws.get();
-        if w.lens.is_none() && !w.pause_memory && w.plan.is_none() {
-            return None;
-        }
-        let mut parts = Vec::new();
-        if let Some(l) = &w.lens {
-            parts.push(l.title());
-        }
-        if let Some(p) = &w.plan {
-            parts.push(format!("{} {}/{}", p.title, p.done, p.steps.len()));
-        }
-        if w.pause_memory {
-            parts.push(copy("Memory paused", "记忆已暂停").into());
-        }
-        let label = parts.join(" · ");
-        Some(
-            view()
-                .flex_row()
-                .items_center()
-                .pl_3()
-                .pr_1()
-                .child(
-                    row_button(open)
-                        .px_1()
-                        .min_h(px(48.))
-                        .flex_1()
-                        .min_w(px(0.))
-                        .gap_2()
-                        .child(icon(Icon::Chart, 17., color::accent_ink()))
-                        .child(
-                            text(label)
-                                .typo(Type::Subhead)
-                                .text_color(color::accent_ink())
-                                .number_of_lines(2)
-                                .flex_1()
-                                .min_w(px(0.)),
-                        )
-                        .child(icon(Icon::ChevronRight, 14., color::muted()))
-                        .test_id("assistant-scope"),
-                )
-                .child(w.lens.map(|lens| {
-                    IconBtn::new(Icon::Close, || copy("Remove context", "移除上下文").into())
-                        .disabled(assistant::busy)
-                        .on_press(move || {
-                            let text = assistant::composer_text();
-                            if lens.source == "review"
-                                && !lens.selection.is_empty()
-                                && let Some(clean) = text.strip_suffix(&lens.selection)
-                                && let Err(e) = assistant::set_composer(clean.trim_end().to_owned())
-                            {
-                                error.set(Some(e));
-                                return;
-                            }
-                            report(error, work::configure(|w| w.lens = None));
-                        })
-                })),
-        )
-    }))
+    view()
+        .child(dynamic(move || ws.get().skill_scope.map(skills::scope)))
+        .child(dynamic(move || {
+            let w = ws.get();
+            if w.lens.is_none() && !w.pause_memory && w.plan.is_none() {
+                return None;
+            }
+            let mut parts = Vec::new();
+            if let Some(l) = &w.lens {
+                parts.push(l.title());
+            }
+            if let Some(p) = &w.plan {
+                let summary = if let Some(next) = p.steps.get(p.done) {
+                    format!("{}/{} · {}", p.done, p.steps.len(), next.title())
+                } else {
+                    format!("{} · {}", p.title, copy("Complete", "已完成"))
+                };
+                parts.insert(0, summary);
+            }
+            if w.pause_memory {
+                parts.push(copy("Memory paused", "记忆已暂停").into());
+            }
+            let label = parts.join(" · ");
+            Some(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .pl_3()
+                    .pr_1()
+                    .child(
+                        row_button(open)
+                            .px_1()
+                            .min_h(px(48.))
+                            .flex_1()
+                            .min_w(px(0.))
+                            .gap_2()
+                            .child(icon(Icon::Chart, 17., color::accent_ink()))
+                            .child(
+                                text(label)
+                                    .typo(Type::Subhead)
+                                    .text_color(color::accent_ink())
+                                    .number_of_lines(2)
+                                    .flex_1()
+                                    .min_w(px(0.)),
+                            )
+                            .child(icon(Icon::ChevronRight, 14., color::muted()))
+                            .test_id("assistant-scope"),
+                    )
+                    .child(
+                        w.plan
+                            .as_ref()
+                            .filter(|p| {
+                                p.done < p.steps.len()
+                                    && !p.unmet()
+                                    && p.prerequisite().is_none_or(|cp| cp.leader.is_some())
+                            })
+                            .map(|_| {
+                                Btn::tonal()
+                                    .size(Size::Small)
+                                    .label(|| copy("Continue", "继续").into())
+                                    .disabled(assistant::busy)
+                                    .on_press(move || report(error, work::advance()))
+                                    .test_id("continue-in-thread")
+                            }),
+                    )
+                    .child(w.lens.map(|lens| {
+                        IconBtn::new(Icon::Close, || copy("Remove context", "移除上下文").into())
+                            .disabled(assistant::busy)
+                            .on_press(move || {
+                                let text = assistant::composer_text();
+                                if lens.source == "review"
+                                    && !lens.selection.is_empty()
+                                    && let Some(clean) = text.strip_suffix(&lens.selection)
+                                    && let Err(e) =
+                                        assistant::set_composer(clean.trim_end().to_owned())
+                                {
+                                    error.set(Some(e));
+                                    return;
+                                }
+                                report(error, work::configure(|w| w.lens = None));
+                            })
+                    })),
+            )
+        }))
 }
 
 impl work::Spending {
@@ -335,9 +364,22 @@ fn step_editor(steps: Signal<Vec<Dimension>>, links: Signal<Vec<work::Link>>) ->
     })
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+    Reports,
+    Plans,
+    Insights,
+    Memory,
+}
+
 pub fn page() -> NavPage {
     let ws = computed(work::workspace);
     let initial = ws.get_untracked();
+    let section = signal(if initial.plan.is_some() {
+        Section::Plans
+    } else {
+        Section::Reports
+    });
     let draft = initial.plan.clone().unwrap_or_else(Plan::standard);
     let period = signal(draft.period.clone());
     let currency = signal(
@@ -421,7 +463,32 @@ pub fn page() -> NavPage {
         }
         .adjusted(ws.get().plan.as_ref())
     };
+    let tabs = when(
+        move || !editing.get(),
+        move || {
+            segmented(
+                vec![
+                    Segment::new(Section::Reports, || copy("Reports", "分析").into()),
+                    Segment::new(Section::Plans, || copy("Plans", "复盘").into()),
+                    Segment::new(Section::Insights, || copy("Insights", "洞察").into()),
+                    Segment::new(Section::Memory, || copy("Memory", "记忆").into()),
+                ],
+                move || section.get(),
+                move |v| {
+                    dismiss_keyboard();
+                    section.set(v);
+                },
+            )
+        },
+    );
     let controls = view()
+        .style_when(
+            move || {
+                section.get() != Section::Reports
+                    && !(section.get() == Section::Plans && editing.get())
+            },
+            |s| s.hidden(),
+        )
         .gap_2()
         .child(heading(copy("Period", "分析范围")))
         .child(dynamic(move || {
@@ -729,13 +796,15 @@ pub fn page() -> NavPage {
             .child(hairline(0.))
         })
     });
-    let notice = insights::studio_panel();
+    let notice = when(
+        move || section.get() == Section::Insights,
+        insights::studio_panel,
+    );
     let single = when(
-        move || !editing.get(),
+        move || section.get() == Section::Reports,
         move || {
             view()
                 .gap_2()
-                .child(heading(copy("Run on this phone", "在本机分析")))
                 .child(note(
                     copy(
                         "Uses confirmed records. No model request.",
@@ -994,19 +1063,10 @@ pub fn page() -> NavPage {
                 .typo(Type::Callout)
                 .text_color(color::accent_ink()),
         );
-    let body = view()
-        .gap_4()
-        .child(plan_panel)
-        .child(notice)
-        .child(controls)
-        .child(hairline(0.))
-        .child(single)
-        .child(editor)
-        .child(create)
-        .child(routines)
-        .child(reuse)
-        .child(hairline(0.))
-        .child(heading(copy("Conversation context", "对话上下文")))
+    let memory = view()
+        .gap_3()
+        .style_when(move || section.get() != Section::Memory, |s| s.hidden())
+        .child(heading(copy("This conversation", "当前对话")))
         .child(memory_control)
         .child(note(
             copy(
@@ -1015,11 +1075,44 @@ pub fn page() -> NavPage {
             )
             .into(),
         ))
+        .child(dynamic(move || {
+            let prefs = assistant::active_preferences();
+            (!ws.get().pause_memory && !prefs.is_empty()).then(|| {
+                view()
+                    .gap_2()
+                    .child(hairline(0.))
+                    .child(heading(copy("Saved preferences", "已确认的偏好")))
+                    .children(prefs.into_iter().map(note))
+            })
+        }))
         .child(action(
             copy("Manage saved memories", "管理已保存的记忆").into(),
             || nav::push(Route::SavedMemories),
         ));
-    crate::pages::settings_kit::page(|| copy("Analysis & plans", "分析与复盘"), body)
+    let plans = view()
+        .gap_4()
+        .style_when(move || section.get() != Section::Plans, |s| s.hidden())
+        .child(plan_panel)
+        .child(editor)
+        .child(create)
+        .child(routines)
+        .child(reuse)
+        .child(when(
+            move || !editing.get() && section.get() == Section::Plans,
+            skills::library,
+        ));
+    let body = view()
+        .gap_3()
+        .child(controls)
+        .child(single)
+        .child(plans)
+        .child(notice)
+        .child(memory);
+    crate::pages::settings_kit::page_with_tabs(
+        || copy("Analysis & plans", "分析与复盘"),
+        Some(tabs),
+        body,
+    )
 }
 
 fn period_label(period: &str) -> &'static str {
@@ -1048,7 +1141,9 @@ pub(super) fn memory_scope(m: &Memory) -> String {
                 .unwrap_or_else(|| copy("Deleted topic", "主题已删除").into())
         })
         .unwrap_or_else(|| copy("All threads", "全部主题").into());
-    let topic = if m.preference {
+    let topic = if let Some(rule) = &m.rule {
+        format!("{} · {topic}", rule.label())
+    } else if m.preference {
         format!("{} · {topic}", copy("Preference", "偏好"))
     } else {
         topic
@@ -1066,9 +1161,22 @@ pub(super) fn memory_scope(m: &Memory) -> String {
     }
 }
 pub(super) fn memory_policy(m: Memory, error: Signal<Option<String>>) {
+    let mut description = format!("{}\n{}", m.text, memory_scope(&m));
+    match assistant::memory_usage(&m) {
+        Ok((n, Some(day))) => description.push_str(&format!(
+            "\n{} {n} · {} {day}",
+            copy("Turns used:", "使用轮次："),
+            copy("Last used", "最近使用")
+        )),
+        Ok(_) => description.push_str(&format!(
+            "\n{}",
+            copy("No uses in saved chats", "已保存的对话中暂无使用记录")
+        )),
+        Err(e) => log::warn!("assistant memory usage: {e}"),
+    }
     let answer = alert_dialog()
         .title(copy("Memory scope", "记忆使用范围"))
-        .description(format!("{}\n{}", m.text, memory_scope(&m)))
+        .description(description)
         .action(
             "scope",
             if m.thread.is_some() {
@@ -1079,7 +1187,9 @@ pub(super) fn memory_policy(m: Memory, error: Signal<Option<String>>) {
         )
         .action(
             "preference",
-            if m.preference {
+            if m.rule.is_some() {
+                copy("Remove default", "移除默认规则")
+            } else if m.preference {
                 copy("Unmark preference", "取消偏好标记")
             } else {
                 copy("Mark as preference", "标为偏好")
@@ -1134,25 +1244,43 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 r.message.id.clone(),
                 r.message.lens.clone(),
                 r.message.recalled.clone(),
+                r.message
+                    .turn_context
+                    .as_ref()
+                    .map(|s| s.notes.clone())
+                    .unwrap_or_default(),
                 r.message.exhibit.clone(),
                 r.historical,
             )
         })
     });
     dynamic(move || {
-        let (id, lens, recalled, exhibit, history) = meta.get();
+        let (id, lens, recalled, shared, exhibit, history) = meta.get();
         if let Some(item) = exhibit {
             return Some(match *item {
-                Exhibit::Report(r) => analysis(r).into_element(),
+                Exhibit::Skill(skill) => skills::preview(skill, history).into_element(),
+                Exhibit::Report(r) => analysis(r, history).into_element(),
                 Exhibit::Edit(e) if e.committed.as_ref().is_some_and(Vec::is_empty) => return None,
                 Exhibit::Edit(e) => edits(id, e, history).into_element(),
             });
         }
-        (lens.is_some() || !recalled.is_empty()).then(|| {
+        (lens.is_some() || !recalled.is_empty() || !shared.is_empty()).then(|| {
             view()
                 .items_end()
                 .pt_1()
                 .child(lens.map(|l| note(l.title())))
+                .child((!shared.is_empty()).then(|| {
+                    action(
+                        copy("Shared observations", "已附带的数据").into(),
+                        move || {
+                            let _dialog = alert_dialog()
+                                .title(copy("Shared observations", "已附带的数据"))
+                                .description(shared.join("\n\n"))
+                                .cancel("close", s().close)
+                                .show();
+                        },
+                    )
+                }))
                 .child((!recalled.is_empty()).then(|| {
                     action(
                         format!(

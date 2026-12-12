@@ -34,15 +34,25 @@ pub(super) fn pending(error: Signal<Option<String>>) -> impl IntoElement {
                     });
                 }
                 let suggestion = match &proposal.kind {
-                    assistant::PendingKind::Memory { text } => Some(text.clone()),
+                    assistant::PendingKind::Memory { text, rule } => {
+                        Some((text.clone(), rule.clone()))
+                    }
                     _ => None,
                 };
                 let (glyph, heading, body, action) = match proposal.kind {
-                    assistant::PendingKind::Memory { text } => (
+                    assistant::PendingKind::Memory { text, rule } => (
                         Icon::Bookmark,
                         copy("Remember this?", "保存这条记忆？"),
-                        text,
-                        copy("Save memory", "保存记忆"),
+                        if let Some(r) = rule.as_ref() {
+                            format!("{text}\n{}", r.label())
+                        } else {
+                            text
+                        },
+                        if rule.is_some() {
+                            copy("Save default", "保存为默认偏好")
+                        } else {
+                            copy("Save memory", "保存记忆")
+                        },
                     ),
                     assistant::PendingKind::Capture { text } => (
                         Icon::Pencil,
@@ -95,8 +105,8 @@ pub(super) fn pending(error: Signal<Option<String>>) -> impl IntoElement {
                                         let confirm = move |previous| {
                                             report(error, assistant::confirm_pending(&id, previous))
                                         };
-                                        if let Some(text) = &suggestion {
-                                            saved::choose_update(text, confirm)
+                                        if let Some((text, rule)) = &suggestion {
+                                            saved::choose_update(text, rule.as_ref(), confirm)
                                         } else {
                                             confirm(None)
                                         }
@@ -126,6 +136,7 @@ fn questions(
 ) -> impl IntoElement {
     use crate::domain::capture::AskAnswer;
     let answers = signal(initial_answers);
+    let preview = use_context::<Signal<assistant::context::Preview>>().expect("turn context");
     let pending_id = stored(id.clone());
     let submit_id = id.clone();
     let validation = request.clone();
@@ -302,7 +313,15 @@ fn questions(
                                 ));
                                 return;
                             }
-                            report(error, assistant::answer_questions(&submit_id, values, text));
+                            report(
+                                error,
+                                assistant::answer_questions(
+                                    &submit_id,
+                                    values,
+                                    text,
+                                    preview.get_untracked().selection(),
+                                ),
+                            );
                         }),
                 )
                 .child(

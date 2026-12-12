@@ -106,6 +106,11 @@ impl Default for Limits {
     }
 }
 
+/// Maximum schema count for a single bounded request, including extensions.
+pub const MAX_TOOLS: usize = 32;
+/// Bound the result before counting a host call as successful.
+pub const MAX_TOOL_RESULT_BYTES: usize = 64_000;
+
 #[derive(Debug, Clone)]
 pub struct ToolSpec {
     pub name: String,

@@ -62,7 +62,10 @@ impl TraceSummary {
                     summary.interrupted |=
                         matches!(phase, ToolPhase::Interrupted | ToolPhase::NoResult);
                 }
-                RunStep::Thinking(_) | RunStep::Reply { .. } | RunStep::MoreStepsOmitted => {}
+                RunStep::Outline(_)
+                | RunStep::Thinking(_)
+                | RunStep::Reply { .. }
+                | RunStep::MoreStepsOmitted => {}
             }
         }
         summary
@@ -81,10 +84,49 @@ impl TraceSummary {
     }
 }
 
+/// Successful native tool results advance the outline. A revision can
+/// replace only its unfinished tail. A completed proposal still needs approval.
+fn progress(steps: &[RunStep]) -> Option<String> {
+    let mut order: Vec<&assistant::orchestration::Step> = Vec::new();
+    let mut done = 0;
+    let mut failed = false;
+    for step in steps {
+        match step {
+            RunStep::Outline(items) => {
+                order.truncate(done);
+                order.extend(items);
+                failed = false;
+            }
+            RunStep::Tool { name, phase, .. }
+                if order.get(done).is_some_and(|s| s.tool == *name) =>
+            {
+                failed = matches!(
+                    phase,
+                    ToolPhase::Failed | ToolPhase::NoResult | ToolPhase::Interrupted
+                );
+                if *phase == ToolPhase::Completed {
+                    done += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    if order.is_empty() {
+        return None;
+    }
+    let label = match order.get(done) {
+        Some(step) if failed => format!("{} · {}", copy("Needs attention", "需处理"), step.purpose),
+        Some(step) => step.purpose.clone(),
+        None => copy("Planned calls complete", "计划调用已完成").to_owned(),
+    };
+    Some(format!("{done}/{} · {label}", order.len()))
+}
+
 pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     let open = signal(false);
     let steps = computed(move || message.with(|row| row.message.run_steps.clone()));
     let summary = computed(move || steps.with(|steps| TraceSummary::from_steps(steps)));
+    let status = computed(move || steps.with(|v| progress(v)));
     let tone = computed(move || summary.get().tone());
     let tint = move || match tone.get() {
         TraceTone::Running => color::accent_ink(),
@@ -94,6 +136,14 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     };
     view()
         .gap_2()
+        .child(dynamic(move || {
+            status.get().map(|v| {
+                text(v)
+                    .typo(Type::Subhead)
+                    .text_color(color::ink())
+                    .tabular_nums()
+            })
+        }))
         .child(
             button()
                 .on_press(move || open.update(|open| *open = !*open))
@@ -134,6 +184,24 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 view().px_2().pb_3().gap_3().child(dynamic(move || {
                     view()
                         .gap_3()
+                        .child(message.with(|r| r.message.metrics).map(|metrics| {
+                            let mut parts = vec![format!(
+                                "{} {} · {} ms",
+                                copy("Requests", "请求次数"),
+                                metrics.requests,
+                                metrics.elapsed_ms
+                            )];
+                            if let Some(t) = metrics.first_text_ms {
+                                parts.push(format!("{} {t} ms", copy("First text", "首段文字")));
+                            }
+                            if let Some(t) = metrics.tokens {
+                                parts.push(format!("{t} tokens"))
+                            }
+                            text(parts.join(" · "))
+                                .typo(Type::Caption)
+                                .text_color(color::muted())
+                                .tabular_nums()
+                        }))
                         .children(steps.get().into_iter().map(step_node))
                         .into_element()
                 }))
@@ -187,7 +255,10 @@ fn summary_label(
     } else if interrupted {
         "Run details · Incomplete".into()
     } else if tools > 0 && rounds > 1 {
-        format!("Run details · {rounds} rounds · {tools} tools")
+        format!(
+            "Run details · {rounds} rounds · {tools} {}",
+            if tools == 1 { "tool" } else { "tools" }
+        )
     } else if tools == 1 {
         "Run details · 1 tool".into()
     } else if tools > 1 {
@@ -199,6 +270,14 @@ fn summary_label(
 
 fn step_node(step: RunStep) -> AnyElement {
     match step {
+        RunStep::Outline(items) => view()
+            .gap_1()
+            .children(items.into_iter().map(|s| {
+                text(s.purpose)
+                    .typo(Type::Subhead)
+                    .text_color(color::body())
+            }))
+            .into_element(),
         RunStep::Round { number, outcome } => round_node(number, outcome).into_element(),
         RunStep::Thinking(preview) => thinking_node(preview).into_element(),
         RunStep::Tool {

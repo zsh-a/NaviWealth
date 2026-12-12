@@ -587,12 +587,14 @@ mod tests {
         older.pending.push(PendingAction {
             id: "memory-proposal".into(),
             kind: PendingKind::Memory {
+                rule: None,
                 text: "Check the receipt".into(),
             },
         });
         let mut newer = segment("recent", 4, "Recent conversation");
         newer.composer = "Partly typed message".into();
         let memory = Memory {
+            rule: None,
             preference: false,
             revision: None,
             id: "owner-memory".into(),
@@ -696,6 +698,7 @@ mod tests {
         first.pending.push(PendingAction {
             id: "memory".into(),
             kind: PendingKind::Memory {
+                rule: None,
                 text: "Review preference".into(),
             },
         });

@@ -1256,7 +1256,6 @@ fn review_steps_only_advance_on_request_across_restart() -> Result<(), String> {
     app.press_ready("id:assistant-scope")?;
     app.press_ready("text:Save routine")?;
     app.wait_for("label:Remove routine")?;
-    app.scroll("id:settings-scroll", nsh_core::geometry::Points(1200.0))?;
     app.answer_dialogs_myself();
     for answer in ["Cancel", "Delete"] {
         let dialogs = app.screen().dialogs().len();

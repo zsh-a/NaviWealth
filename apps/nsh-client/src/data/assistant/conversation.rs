@@ -125,6 +125,55 @@ pub fn set_composer_day(day: Option<Day>) -> Result<(), String> {
     })
 }
 
+fn start_prompt(fill: impl FnOnce(&mut ComposerEdit)) -> Result<(), String> {
+    if busy() || is_archived_segment() {
+        return Err(copy("Finish the current task first.", "请先结束当前任务。"));
+    }
+    edit_composer(true, |edit| {
+        let draft = &edit.draft;
+        if !draft.text.trim().is_empty()
+            || draft.day.is_some()
+            || !draft.attachments.is_empty()
+            || draft.editing_capture.is_some()
+            || draft.editing_extension.is_some()
+        {
+            return Err(copy("Finish your draft first.", "请先处理当前草稿。"));
+        }
+        fill(edit);
+        Ok(true)
+    })
+}
+
+pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
+    skill
+        .scope
+        .check_available(&crate::data::extensions::RegisteredTools::capture())?;
+    start_prompt(|edit| {
+        edit.draft.workspace.skill_scope = Some(skill.scope.clone());
+        edit.draft.text = skill.prompt.clone();
+        if !edit.has_messages {
+            edit.title = skill.scope.title.clone();
+        }
+    })
+}
+
+pub fn follow_up(request: &studio::Request) -> Result<(), String> {
+    start_prompt(|edit| {
+        edit.draft.workspace.lens = Some(request.lens());
+        edit.draft.text = if request.group.health() {
+            copy(
+                "Which changes stand out in this report? How complete are the records?",
+                "这份报告中哪些变化值得关注？记录覆盖情况如何？",
+            )
+        } else {
+            copy(
+                "What drove the change in this report? Check whether one large purchase explains it.",
+                "这份报告里的支出变化主要来自哪里？看看是不是某一笔大额消费造成的。",
+            )
+        };
+    })
+}
+
 pub fn set_composer(text: String) -> Result<(), String> {
     validate_composer(&text)?;
     edit_composer(true, |change| {
@@ -134,6 +183,7 @@ pub fn set_composer(text: String) -> Result<(), String> {
         change.draft.text = text;
         if change.draft.text.trim().is_empty() {
             change.draft.editing_extension = None;
+            change.draft.workspace.skill_scope = None;
         }
         if !change.has_messages && !change.draft.text.trim().is_empty() {
             change.title = change.draft.text.trim().chars().take(48).collect();
@@ -817,6 +867,7 @@ pub fn answer_questions(
     expected: &str,
     answers: Vec<AskAnswer>,
     text: String,
+    selection: context::Selection,
 ) -> Result<(), String> {
     let mut session = ensure_session()?;
     let index = session
@@ -859,7 +910,7 @@ pub fn answer_questions(
     local(|c| store::save_session(c, &session))?;
     state().update(|s| s.answering = Some(expected.into()));
     publish(session.clone());
-    let result = send(session.composer);
+    let result = send(session.composer, selection);
     if result.is_err() {
         state().update(|s| s.answering = None);
     }

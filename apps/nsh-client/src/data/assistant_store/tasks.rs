@@ -1228,6 +1228,7 @@ mod tests {
         chat.pending.push(PendingAction {
             id: "proposal".into(),
             kind: PendingKind::Memory {
+                rule: None,
                 text: "Preference".into(),
             },
         });

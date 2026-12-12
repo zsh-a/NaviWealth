@@ -4,6 +4,7 @@ mod common;
 mod account_opening;
 mod appearance;
 mod assets;
+mod assistant_benchmark;
 mod assistant_eval;
 mod assistant_flow;
 mod assistant_ui;

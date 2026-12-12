@@ -1,7 +1,9 @@
 //! App-owned assistant lifecycle. Model work and the derived memory index run
 //! off the UI thread; the owner publishes results. A cancelled/restored run loses
 //! its generation before any late callback can change the current database.
+pub(crate) mod context;
 pub(super) mod conversation;
+pub(crate) mod orchestration;
 mod recall;
 pub(crate) mod studio;
 pub use conversation::{
@@ -38,8 +40,8 @@ pub use assistant_tools::label as tool_label;
 pub(crate) use assistant_web::BRAVE_SEARCH_URL as PUBLIC_SEARCH_DESTINATION;
 use store::{ActionOutcome, ActionStatus, Memory, Message, Role, Session, Status};
 pub use store::{
-    ArtifactKind, ArtifactStatus, HistoryRow, MAIN_THREAD_ID, PendingAction, PendingItem,
-    PendingKind, SearchHit, TaskArtifact, TaskStatus, TaskSummary, ThreadSummary,
+    ArtifactKind, ArtifactStatus, HistoryRow, MAIN_THREAD_ID, MemoryRule, PendingAction,
+    PendingItem, PendingKind, SearchHit, TaskArtifact, TaskStatus, TaskSummary, ThreadSummary,
 };
 use store::{RunStart, RunStatus};
 
@@ -713,8 +715,8 @@ pub fn delete_topic(id: &str) -> Result<(), String> {
 mod memory;
 use memory::refresh_memories;
 pub use memory::{
-    active_preferences, clear_expired, delete_memory, memories, memory_count, related_memory,
-    resolve_overlap, review_overlap, save_memory, set_memory_policy,
+    active_preferences, clear_expired, delete_memory, memories, memory_count, memory_usage,
+    related_memory, resolve_overlap, review_overlap, save_memory, set_memory_policy,
 };
 pub fn ready() -> bool {
     settings::ready_account().is_some()
@@ -854,10 +856,16 @@ pub fn confirm_pending(expected: &str, previous: Option<Memory>) -> Result<(), S
         .ok_or("proposal_missing")?;
     let action = session.pending[index].clone();
     match &action.kind {
-        PendingKind::Memory { text } => {
+        PendingKind::Memory { text, rule } => {
             let tx_result = local(|c| {
                 let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
-                memory::write(&tx, text, previous.as_ref(), Some(&session.id))?;
+                memory::write(
+                    &tx,
+                    text,
+                    previous.as_ref(),
+                    Some(&session.id),
+                    rule.clone(),
+                )?;
                 session.pending.remove(index);
                 outcome(
                     &mut session,
@@ -1455,8 +1463,8 @@ pub(super) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
     let mut session = state()
         .with_untracked(|s| s.sessions.iter().find(|v| v.id == session_id).cloned())
         .ok_or("session_missing")?;
-    if let PendingKind::Memory { text } = &kind
-        && memory::already_saved(text, session_id)?
+    if let PendingKind::Memory { text, rule } = &kind
+        && memory::already_saved(text, rule.as_ref(), session_id)?
     {
         return Ok(json!({"status":"already_saved"}));
     }
@@ -1476,7 +1484,7 @@ pub(super) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
                 .map(|q| q.text.clone())
                 .unwrap_or_else(|| copy("Question", "待回答问题")),
         ),
-        PendingKind::Memory { text } => (ArtifactKind::MemoryProposal, text.clone()),
+        PendingKind::Memory { text, .. } => (ArtifactKind::MemoryProposal, text.clone()),
         PendingKind::Capture { text } => (ArtifactKind::RecordProposal, text.clone()),
         PendingKind::Records { proposal } => (
             ArtifactKind::RecordProposal,

@@ -321,6 +321,7 @@ pub(crate) fn page() -> NavPage {
     let keyboard_padding =
         move || keyboard_remainder(window().height.0, root_height.get(), keyboard_height().0);
     let input = signal(String::new());
+    provide_context(assistant::context::watch(input));
     effect(move || {
         let value = assistant::composer_text();
         if input.get_untracked() != value {
@@ -584,7 +585,7 @@ pub(crate) fn page() -> NavPage {
                                                             && !messages.can_load_earlier()
                                                             && !assistant::is_archived_segment()
                                                     },
-                                                    move || empty(input, error, tools, thread_height),
+                                                    move || empty(input, error, tools, thread_height,panel),
                                                 ))
                                                 .child(when(
                                                     move || messages.can_load_earlier(),
@@ -757,6 +758,7 @@ fn empty(
     error: Signal<Option<String>>,
     tools: ComposerTools,
     thread_height: Signal<f32>,
+    panel: Signal<Panel>,
 ) -> impl IntoElement {
     let tab = untracked(nav::tab);
     // Measure the space between the toolbar and composer. An overlay IME
@@ -764,7 +766,13 @@ fn empty(
     let room = move || thread_height.get() / font_scale();
     let drafting = move || has_composer_content(input);
     let dated = || assistant::composer_day().is_some();
-    let room_for_help = move || room() >= 330.0 && !drafting() && !dated() && assistant::ready();
+    let show_next = move || room() >= 330. && !drafting() && !dated();
+    let pending = computed(|| {
+        assistant::thread_list()
+            .iter()
+            .map(|t| t.pending_count)
+            .sum::<usize>()
+    });
     let starter = move |glyph, label: &'static str, prompt: &'static str| {
         button()
             .disabled(move || !input.with(|value| value.trim().is_empty()))
@@ -807,7 +815,7 @@ fn empty(
                 _ if dated() => copy("Add a record", "补记一笔"),
                 nav::Tab::Assets => copy("What would you like to add?", "想添加什么？"),
                 nav::Tab::Review => copy("Ask about your records", "问问你的记录"),
-                _ => copy("What can I help with?", "今天想记点什么？"),
+                _ => copy("What can I help with?", "今天想聊什么？"),
             })
             .typo(Type::LargeTitle)
             .style_when(
@@ -817,10 +825,60 @@ fn empty(
             .text_color(color::ink())
             .role(AccessibilityRole::Header),
         )
-        .child(when(room_for_help, move || {
-            text(move || conversation_hint(tab))
-                .typo(Type::Body)
-                .text_color(color::muted())
+        .child(when(show_next, move || {
+            let overview = work::insights::watch_when(move || {
+                pending.get() == 0 && matches!(tab, nav::Tab::Today | nav::Tab::Review)
+            });
+            dynamic(move || {
+                if pending.get() > 0 {
+                    return local_action(
+                        Icon::List,
+                        copy("Pending review", "待确认"),
+                        move || panel.set(Panel::Pending),
+                    )
+                    .into_element();
+                }
+                let overview = overview.get();
+                let options = crate::data::settings::insight_options();
+                if let Some((title, request)) = options
+                    .ranked(&overview.findings, clock::today(), true)
+                    .into_iter()
+                    .find_map(|item| {
+                        if let work::insights::Target::Report(r) = &item.target {
+                            Some((item.title.clone(), r.clone()))
+                        } else {
+                            None
+                        }
+                    })
+                {
+                    return crate::ui::surface::row_button(move || {
+                        report(error, work::local_report(request.clone()))
+                    })
+                    .test_id("starter-report")
+                    .min_h(px(52.))
+                    .px_0()
+                    .gap_2()
+                    .child(icon(Icon::Chart, 18., color::accent_ink()))
+                    .child(
+                        text(title)
+                            .typo(Type::Callout)
+                            .tabular_nums()
+                            .text_color(color::ink())
+                            .flex_1()
+                            .min_w(px(0.)),
+                    )
+                    .child(icon(Icon::ChevronRight, 15., color::muted()))
+                    .into_element();
+                }
+                if assistant::ready() {
+                    text(move || conversation_hint(tab))
+                        .typo(Type::Body)
+                        .text_color(color::muted())
+                        .into_element()
+                } else {
+                    view().into_element()
+                }
+            })
         }))
         .child(when(
             move || assistant::ready() && !drafting(),
@@ -967,8 +1025,8 @@ fn conversation_hint(tab: nav::Tab) -> &'static str {
             "从记录里看看支出、饮食和身体变化。",
         ),
         _ => copy(
-            "Try “Lunch cost 32 yuan”. Review the draft before saving.",
-            "试试「午餐花了 32 元」。核对后再保存。",
+            "Ask about your week or log something new.",
+            "聊聊最近的变化，或随手记一笔。",
         ),
     }
 }

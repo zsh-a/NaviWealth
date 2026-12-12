@@ -133,6 +133,7 @@ fn incomplete_days_do_not_create_alerts_and_pairs_require_matching_evidence() {
         );
     }
     data.entries = Arc::new(entries);
+    let today = data.today;
     let result = data.analyze();
     let get = |kind| result.findings.iter().find(|f| f.kind == kind).unwrap();
     assert_eq!(
@@ -140,6 +141,14 @@ fn incomplete_days_do_not_create_alerts_and_pairs_require_matching_evidence() {
         "Energy intake · 1600 kcal → 2200 kcal"
     );
     assert_eq!(get(Kind::Delivery).evidence.len(), 35);
+    assert_eq!(get(Kind::Weekend).evidence.len(), 35);
+    assert!(
+        !Options::default()
+            .ranked(&result.findings, today, true)
+            .iter()
+            .any(|f| f.kind == Kind::Weekend)
+    );
+
     let activity = get(Kind::ActivitySleep);
     assert_eq!(activity.evidence.len(), 34);
     assert!(activity.detail.contains("420 min / 480 min"));
@@ -160,4 +169,45 @@ fn incomplete_days_do_not_create_alerts_and_pairs_require_matching_evidence() {
         },
     );
     assert!(sparse.analyze().findings.is_empty());
+}
+
+#[test]
+fn a_single_spike_stays_in_the_report_and_follow_up_respects_its_window() {
+    let mut data = snapshot();
+    let today = data.today;
+    for i in 1..=35 {
+        let day = today.plus_days(-i);
+        let mut meal = DaySummary {
+            meals: 1,
+            ..Default::default()
+        };
+        meal.total.kcal = if i == 1 { 6000. } else { 1600. };
+        Arc::make_mut(&mut data.meals).insert(day, meal);
+    }
+    let report = data.analyze();
+    let mut options = Options::default();
+    assert_eq!(
+        options.ranked(&report.findings, today, false)[0].kind,
+        Kind::Energy
+    );
+    assert!(options.ranked(&report.findings, today, true).is_empty());
+    let mut findings = report.findings;
+    findings[0].priority = 60;
+    options.respond(Kind::Energy, Feedback::FollowUp, today);
+    assert!(
+        options
+            .ranked(&findings, today.plus_days(6), true)
+            .is_empty()
+    );
+    assert!(options.rules[&Kind::Energy].due(today.plus_days(7)));
+    assert!(!options.rules[&Kind::Energy].due(today.plus_days(14)));
+    options.respond(Kind::Energy, Feedback::Rate(Rating::Handled), today);
+    assert!(
+        options
+            .ranked(&findings, today.plus_days(2), true)
+            .is_empty()
+    );
+    assert_eq!(options.ranked(&findings, today.plus_days(3), true).len(), 1);
+    options.respond(Kind::Energy, Feedback::Reset, today);
+    assert!(options.rules.is_empty());
 }

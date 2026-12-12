@@ -302,6 +302,7 @@ impl Plan {
         let dates = Spans::parse(&args, day, crate::i18n::s().week_start())?;
         let group = *self.steps.get(self.done).ok_or("plan_complete")?;
         let mut request = Request {
+            reduce_percent: None,
             current: dates.current,
             previous: dates.previous,
             currency: self.currency,
@@ -416,12 +417,16 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
         period: assistant_tools::string(args, "period", 12)?.into(),
         currency,
         spending: {
-            let mut fields = args.clone();
             let prior = s
                 .workspace
                 .lens
                 .as_ref()
                 .filter(|l| l.source == "report" && args["reset"] != true);
+            let mut fields = if prior.is_none() {
+                context::spending_defaults(&s, args)?
+            } else {
+                args.clone()
+            };
             let original = prior.map(Lens::spending).unwrap_or_default();
             let defaults = json!(original);
             for key in ["filter", "exclude", "omit_largest"] {
@@ -514,6 +519,7 @@ mod tests {
         let day: Day = "2026-12-12".parse().unwrap();
         let mut report = Report {
             request: Request {
+                reduce_percent: None,
                 current: Span { from: day, to: day },
                 previous: Span {
                     from: day.plus_days(-1),

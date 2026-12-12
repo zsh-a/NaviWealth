@@ -66,9 +66,42 @@ pub struct Preference {
     pub preferred: bool,
     pub hidden: bool,
     pub paused_until: Option<Day>,
+    pub rating: Option<Rating>,
+    pub follow_up: Option<Day>,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Rating {
+    Helpful,
+    Less,
+    Inaccurate,
+    Exception,
+    Handled,
+}
+
+impl Preference {
+    pub fn due(&self, day: Day) -> bool {
+        self.follow_up
+            .is_some_and(|date| (0..7).contains(&day.days_since(date)))
+    }
+    fn boost(&self, day: Day) -> i32 {
+        let preference = if self.preferred { 25 } else { 0 };
+        let watch = if self.due(day) { 30 } else { 0 };
+        preference
+            + watch
+            + match self.rating {
+                Some(Rating::Helpful) => 10,
+                Some(Rating::Less) => -25,
+                Some(Rating::Inaccurate) => -40,
+                _ => 0,
+            }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Feedback {
+    Rate(Rating),
+    FollowUp,
     Prefer,
     Pause,
     Hide,
@@ -79,6 +112,21 @@ impl Options {
     pub fn respond(&mut self, kind: Kind, choice: Feedback, today: Day) {
         let rule = self.rules.entry(kind).or_default();
         match choice {
+            Feedback::FollowUp => {
+                rule.follow_up = Some(today.plus_days(7));
+            }
+            Feedback::Rate(rating) => {
+                rule.rating = Some(rating);
+                rule.follow_up = None;
+                let days = match rating {
+                    Rating::Exception | Rating::Inaccurate => 7,
+                    Rating::Handled => 3,
+                    _ => 0,
+                };
+                if days > 0 {
+                    rule.paused_until = Some(today.plus_days(days - 1));
+                }
+            }
             Feedback::Prefer => rule.preferred = !rule.preferred,
             Feedback::Pause => rule.paused_until = Some(today.plus_days(6)),
             Feedback::Hide => rule.hidden = true,
@@ -93,19 +141,18 @@ impl Options {
         }
         let mut visible = items
             .iter()
+            .filter(|item| !home || item.priority > 0)
             .filter(|item| {
                 self.rules.get(&item.kind).is_none_or(|rule| {
-                    !rule.hidden && rule.paused_until.is_none_or(|end| end < today)
+                    !rule.hidden
+                        && rule.paused_until.is_none_or(|end| end < today)
+                        && (!home || rule.follow_up.is_none_or(|d| d <= today))
                 })
             })
             .collect::<Vec<_>>();
         visible.sort_by_key(|f| {
-            let bonus = if self.rules.get(&f.kind).is_some_and(|r| r.preferred) {
-                25
-            } else {
-                0
-            };
-            (std::cmp::Reverse(f.priority + bonus), f.kind)
+            let bonus = self.rules.get(&f.kind).map_or(0, |r| r.boost(today));
+            (std::cmp::Reverse(i32::from(f.priority) + bonus), f.kind)
         });
         visible
     }
@@ -121,6 +168,7 @@ pub enum Target {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Finding {
     pub kind: Kind,
+    /// Zero keeps a comparison available on demand without raising a Today notice.
     priority: u16,
     pub title: String,
     pub detail: String,
@@ -131,7 +179,7 @@ pub struct Finding {
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Overview {
     pub findings: Vec<Finding>,
-    pub profile: Vec<String>,
+    pub profile: Vec<(Kind, String)>,
 }
 #[derive(Clone, Default)]
 struct Daily {
@@ -181,6 +229,7 @@ impl Snapshot {
     }
     fn report(&self, group: Dimension, end: Day, length: i32, spending: Spending) -> Target {
         Target::Report(Request {
+            reduce_percent: None,
             current: Span {
                 from: end.plus_days(1 - length),
                 to: end,
@@ -231,6 +280,10 @@ fn delta(v: i128) -> String {
 /// Keep the observable inputs narrow: changing a model or typing a message
 /// must not start another valuation. Ignore a superseded worker's output.
 pub fn watch() -> Signal<Arc<Overview>> {
+    watch_when(|| true)
+}
+
+pub(crate) fn watch_when(enabled: impl Fn() -> bool + 'static) -> Signal<Arc<Overview>> {
     let result = signal(Arc::new(Overview::default()));
     let generation = signal(0_u64);
     let goals = computed(|| {
@@ -245,7 +298,7 @@ pub fn watch() -> Signal<Arc<Overview>> {
         let version = generation.get_untracked() + 1;
         generation.set(version);
         result.set(Arc::new(Overview::default()));
-        if disabled.get() {
+        if !enabled() || disabled.get() {
             return;
         }
         let snapshot = Snapshot::capture(

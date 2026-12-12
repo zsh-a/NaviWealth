@@ -3,8 +3,12 @@ use super::*;
 use crate::data::assistant_store::Memory;
 
 /// An approximate match only changes the choice offered to the owner.
-pub(super) fn choose_update(text: &str, save: impl FnOnce(Option<Memory>) + 'static) {
-    let Some(old) = assistant::related_memory(text) else {
+pub(super) fn choose_update(
+    text: &str,
+    rule: Option<&assistant::MemoryRule>,
+    save: impl FnOnce(Option<Memory>) + 'static,
+) {
+    let Some(old) = assistant::related_memory(text, rule) else {
         return save(None);
     };
     let answer = alert_dialog()
@@ -126,6 +130,17 @@ pub(crate) fn memories_page() -> NavPage {
                                 .min_h(px(112.0))
                                 .element_ref(&focus),
                         ))
+                        .child(dynamic(move || {
+                            editing.get().and_then(|m| m.rule).map(|rule| {
+                                let warning = copy(
+                                    "Editing the text removes this default.",
+                                    "修改内容后将移除这条默认规则。",
+                                );
+                                text(format!("{}\n{warning}", rule.label()))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::muted())
+                            })
+                        }))
                         .child(when(
                             move || editor_error.get().is_some(),
                             move || {
@@ -156,7 +171,7 @@ pub(crate) fn memories_page() -> NavPage {
                                     if let Some(old) = editing.get_untracked() {
                                         save(Some(old))
                                     } else {
-                                        choose_update(&input.get_untracked(), save)
+                                        choose_update(&input.get_untracked(), None, save)
                                     }
                                 }),
                         )

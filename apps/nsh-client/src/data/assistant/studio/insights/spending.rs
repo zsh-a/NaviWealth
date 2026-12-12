@@ -92,21 +92,27 @@ impl Snapshot {
             .filter(|(_, v)| v.last_month >= 3)
             .max_by_key(|(_, v)| v.last_month)
         {
-            out.profile.push(format!(
-                "{} · {name} × {}",
-                say("Most frequent in 28 days", "过去 28 天常去"),
-                v.last_month
+            out.profile.push((
+                Kind::Frequent,
+                format!(
+                    "{} · {name} × {}",
+                    say("Most frequent in 28 days", "过去 28 天常去"),
+                    v.last_month
+                ),
             ));
         }
         if let Some(budget) = self.budget {
             let limit = i128::from(budget);
             let elapsed = i128::from(today.0.day());
             let days = i128::from(today.0.days_in_month());
-            out.profile.push(format!(
-                "{} · {} / {}",
-                say("Monthly spending", "本月支出"),
-                money(monthly),
-                money(limit)
+            out.profile.push((
+                Kind::Budget,
+                format!(
+                    "{} · {} / {}",
+                    say("Monthly spending", "本月支出"),
+                    money(monthly),
+                    money(limit)
+                ),
             ));
             let pace = limit * elapsed / days;
             if monthly > limit || (elapsed >= 4 && monthly > pace + limit / 10) {
@@ -144,35 +150,33 @@ impl Snapshot {
             }
         }
         if let Some((amount, day, name)) = largest
-            && prior.len() >= 8
+            && let Some((median, threshold)) =
+                navi_finance::review::drivers::large_payment_rule(&mut prior)
+            && amount >= threshold
         {
-            prior.sort_unstable();
-            let median = (prior[(prior.len() - 1) / 2] + prior[prior.len() / 2]) / 2;
-            if amount >= 3 * median && amount - median >= 5000 {
-                out.findings.push(Finding {
-                    kind: Kind::Large,
-                    priority: 88,
-                    title: format!("{} {}", say("Large expense", "单笔支出较高"), money(amount)),
-                    detail: format!(
-                        "{day} · {}",
-                        if name.is_empty() {
-                            say("No merchant", "未填写商家")
-                        } else {
-                            name
-                        }
-                    ),
-                    basis: format!(
-                        "{} – {} · {} {} · n={}",
-                        today.plus_days(-34),
-                        today.plus_days(-7),
-                        say("Median positive expense", "正支出中位数"),
-                        money(median),
-                        prior.len()
-                    ),
-                    evidence: vec![(day, money(amount))],
-                    target: self.report(Dimension::Day, today, 7, Spending::default()),
-                });
-            }
+            out.findings.push(Finding {
+                kind: Kind::Large,
+                priority: 88,
+                title: format!("{} {}", say("Large expense", "单笔支出较高"), money(amount)),
+                detail: format!(
+                    "{day} · {}",
+                    if name.is_empty() {
+                        say("No merchant", "未填写商家")
+                    } else {
+                        name
+                    }
+                ),
+                basis: format!(
+                    "{} – {} · {} {} · n={}",
+                    today.plus_days(-34),
+                    today.plus_days(-7),
+                    say("Median positive expense", "正支出中位数"),
+                    money(median),
+                    prior.len()
+                ),
+                evidence: vec![(day, money(amount))],
+                target: self.report(Dimension::Day, today, 7, Spending::default()),
+            });
         }
         if counts.iter().all(|&c| c >= 2)
             && let Some((account, [now, before])) = categories
@@ -244,13 +248,9 @@ impl Snapshot {
         let recurring = visits
             .iter()
             .flat_map(|(name, v)| v.amounts.iter().map(move |(amt, days)| (*name, *amt, days)))
-            .filter(|(_, _, days)| days.len() >= 3 && today.days_since(*days.last().unwrap()) < 7)
             .filter(|(_, _, days)| {
-                let d = &days[days.len() - 3..];
-                let gaps = [d[2].days_since(d[1]), d[1].days_since(d[0])];
-                [6..=8, 26..=33]
-                    .iter()
-                    .any(|range| gaps.iter().all(|gap| range.contains(gap)))
+                super::super::explain::regular(days)
+                    && days.last().is_some_and(|day| today.days_since(*day) < 7)
             })
             .max_by_key(|(_, amt, _)| *amt);
         if let Some((name, amt, days)) = recurring {

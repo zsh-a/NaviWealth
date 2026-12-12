@@ -1,6 +1,9 @@
 //! Report presentation and live evidence disclosure.
 use super::*;
-pub(super) fn analysis(r: Report) -> impl IntoElement {
+#[path = "assistant_explain.rs"]
+mod explain;
+
+pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
     let request = r.request.clone();
     let figure = r.now.figure(&request);
     let current = request.current;
@@ -39,8 +42,12 @@ pub(super) fn analysis(r: Report) -> impl IntoElement {
         .max()
         .unwrap_or(0)
         .max(1);
-    let sources = if request.group.health() {
+    let sources = if request.group.health() && r.now.count == 1 {
+        copy("day logged", "个记录日")
+    } else if request.group.health() {
         copy("days logged", "个记录日")
+    } else if r.now.count == 1 {
+        copy("entry", "笔记录")
     } else {
         copy("entries", "笔记录")
     };
@@ -68,6 +75,7 @@ pub(super) fn analysis(r: Report) -> impl IntoElement {
     let health = request.group.health();
     let missing = r.now.count == 0 && r.before.count == 0;
     let omit = request.clone();
+    let detail = (!missing).then(|| explain::button(report, health));
     let bar_rows = view()
         .gap_1()
         .children(r.groups.into_iter().enumerate().map(move |(i, g)| {
@@ -232,6 +240,7 @@ pub(super) fn analysis(r: Report) -> impl IntoElement {
             }
             .into(),
         ))
+        .child(detail)
         .child(bar_rows)
         .child((r.group_count > 4).then(|| {
             Btn::ghost()
@@ -265,6 +274,14 @@ pub(super) fn analysis(r: Report) -> impl IntoElement {
                         open.update(|v| *v = !*v);
                     },
                 ))
+                .child((!historical && !missing).then(|| {
+                    when(assistant::ready, move || {
+                        action(
+                            copy("Ask about this", "追问这份报告").into(),
+                            move || report.with(|r| show(work::follow_up(&r.request))),
+                        )
+                    })
+                }))
                 .child(action(alternate.title(), move || {
                     show(work::local_report(next.clone()))
                 }))
@@ -313,30 +330,17 @@ pub(super) fn analysis(r: Report) -> impl IntoElement {
                     .child(dynamic(move || {
                         report.with(|r| {
                             let req = &r.request;
-                            if r.revision.is_none() || req.calculate().as_ref() != Ok(r) {
-                                let req = req.clone();
-                                return view()
-                                    .child(note(
-                                        copy(
-                                            "Source records no longer match this report.",
-                                            "报告生成后，相关记录已变化。",
-                                        )
-                                        .into(),
-                                    ))
-                                    .child(action(
-                                        copy("Recalculate", "重新计算").into(),
-                                        move || show(work::local_report(req.clone())),
-                                    ))
+                            let Some([current, previous]) = r.verified_rows() else {
+                                return explain::stale(req.clone(), move || open.set(false))
                                     .into_element();
-                            }
+                            };
                             let span = if prior.get() {
                                 req.previous
                             } else {
                                 req.current
                             };
                             let selected = key.get();
-                            let rows = req
-                                .rows(span)
+                            let rows = (if prior.get() { previous } else { current })
                                 .into_iter()
                                 .filter(|row| selected.as_ref().is_none_or(|k| k == &row.key))
                                 .collect::<Vec<_>>();

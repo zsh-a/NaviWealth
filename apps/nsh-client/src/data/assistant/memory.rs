@@ -1,5 +1,26 @@
 //! Owner-managed memories and explicit updates.
 use super::*;
+impl MemoryRule {
+    pub fn label(&self) -> String {
+        match self {
+            Self::ExcludeSpending { term } => format!(
+                "{} {term}",
+                copy("Exclude from spending by default:", "支出分析默认排除：")
+            ),
+            Self::Brief => copy("Prefer brief replies", "默认简短回答"),
+            Self::Detailed => copy("Prefer detailed replies", "默认详细回答"),
+        }
+    }
+    pub fn style(&self) -> bool {
+        matches!(self, Self::Brief | Self::Detailed)
+    }
+}
+
+pub fn memory_usage(memory: &Memory) -> Result<(i64, Option<Day>), String> {
+    let (uses, last) = local(|c| store::memory_usage(c, memory.receipt_id()))?;
+    Ok((uses, last.map(clock::day_of)))
+}
+
 pub fn memories() -> Vec<Memory> {
     memory_state().with(|s| s.0.to_vec())
 }
@@ -34,7 +55,26 @@ fn similarity(a: &std::collections::HashSet<(char, char)>, text: &str) -> usize 
     200 * shared / (a.len() + b.len())
 }
 
-fn active(m: &Memory, topic: &str, today: Day) -> bool {
+/// Similar wording with different amounts or opposite polarity requires
+/// an owner choice, rather than attaching both versions as facts.
+pub(super) fn ambiguous(a: &str, b: &str) -> bool {
+    let a = normalized(a);
+    let b = normalized(b);
+    let digits = |s: &str| {
+        s.split(|c: char| !c.is_ascii_digit())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let negative = |s: &str| {
+        s.contains(['不', '没', '无'])
+            || s.split_whitespace()
+                .any(|w| matches!(w, "no" | "not" | "never" | "avoid" | "don't" | "without"))
+    };
+    (digits(&a) != digits(&b) || negative(&a) != negative(&b)) && similarity(&pairs(&a), &b) >= 60
+}
+
+pub(super) fn active(m: &Memory, topic: &str, today: Day) -> bool {
     m.thread.as_deref().is_none_or(|t| t == topic) && m.through.is_none_or(|day| day >= today)
 }
 
@@ -110,7 +150,7 @@ pub fn clear_expired(selected: &[Memory]) -> Result<(), String> {
     })
 }
 
-pub fn related_memory(text: &str) -> Option<Memory> {
+pub fn related_memory(text: &str, rule: Option<&MemoryRule>) -> Option<Memory> {
     let topic = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
     let today = clock::today();
     let key = normalized(text);
@@ -121,7 +161,11 @@ pub fn related_memory(text: &str) -> Option<Memory> {
         for m in s.0.iter().filter(|m| active(m, &topic, today)) {
             let saved = normalized(&m.text);
             if key == saved {
-                return None;
+                return (m.rule.as_ref() != rule).then(|| m.clone());
+            }
+            if rule.is_some_and(MemoryRule::style) && m.rule.as_ref().is_some_and(MemoryRule::style)
+            {
+                return Some(m.clone());
             }
             let confidence = similarity(&pairs, &saved);
             if confidence >= 60 && confidence > best_score {
@@ -133,13 +177,18 @@ pub fn related_memory(text: &str) -> Option<Memory> {
     })
 }
 
-pub(super) fn already_saved(text: &str, session: &str) -> Result<bool, String> {
+pub(super) fn already_saved(
+    text: &str,
+    rule: Option<&MemoryRule>,
+    session: &str,
+) -> Result<bool, String> {
     let topic = local(|c| store::thread_for_session(c, session))?.ok_or("thread_missing")?;
     let key = normalized(text);
     let today = clock::today();
     Ok(memory_state().with_untracked(|s| {
-        s.0.iter()
-            .any(|m| active(m, &topic, today) && normalized(&m.text) == key)
+        s.0.iter().any(|m| {
+            active(m, &topic, today) && normalized(&m.text) == key && m.rule.as_ref() == rule
+        })
     }))
 }
 
@@ -176,17 +225,19 @@ pub(super) fn write(
     text: &str,
     previous: Option<&Memory>,
     source: Option<&str>,
+    rule: Option<MemoryRule>,
 ) -> Result<(), String> {
     let next = Memory {
         id: previous.map(|m| m.id.clone()).unwrap_or_else(id),
         revision: previous.and_then(|m| {
-            if m.text == text.trim() {
+            if m.text == text.trim() && m.rule == rule {
                 m.revision.clone()
             } else {
                 Some(id())
             }
         }),
-        preference: previous.is_some_and(|m| m.preference),
+        preference: rule.is_some() || previous.is_some_and(|m| m.preference),
+        rule,
         text: text.trim().into(),
         thread: previous.and_then(|m| m.thread.clone()),
         through: previous.and_then(|m| m.through),
@@ -204,6 +255,12 @@ pub fn set_memory_policy(
 ) -> Result<(), String> {
     let next = Memory {
         thread,
+        rule: if preference { old.rule.clone() } else { None },
+        revision: if !preference && old.rule.is_some() {
+            Some(id())
+        } else {
+            old.revision.clone()
+        },
         through,
         preference,
         ..old.clone()
@@ -221,7 +278,11 @@ fn edit(change: impl FnOnce(&rusqlite::Connection) -> Result<(), String>) -> Res
 }
 
 pub fn save_memory(text: String, previous: Option<Memory>) -> Result<(), String> {
-    edit(|tx| write(tx, &text, previous.as_ref(), None))
+    let rule = previous
+        .as_ref()
+        .filter(|m| m.text == text.trim())
+        .and_then(|m| m.rule.clone());
+    edit(|tx| write(tx, &text, previous.as_ref(), None, rule))
 }
 pub fn delete_memory(id: &str) -> Result<(), String> {
     local(|c| store::delete_memory(c, id))?;
@@ -248,6 +309,9 @@ mod tests {
             let new = normalized(new);
             assert_ne!(old, new);
             assert!(similarity(&pairs(&old), &new) >= 60);
+            if !old.starts_with("i prefer") {
+                assert!(ambiguous(&old, &new));
+            }
         }
         assert_eq!(normalized("  LIGHT   Roast "), normalized("light roast"));
         assert!(similarity(&pairs("我喜欢喝咖啡"), "我喜欢看电影") < 60);

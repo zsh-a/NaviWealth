@@ -66,6 +66,14 @@ pub(super) fn page(
     title: impl Fn() -> &'static str + Copy + 'static,
     body: impl IntoElement,
 ) -> NavPage {
+    page_with_tabs(title, None::<View>, body)
+}
+
+pub(super) fn page_with_tabs(
+    title: impl Fn() -> &'static str + Copy + 'static,
+    tabs: Option<impl IntoElement>,
+    body: impl IntoElement,
+) -> NavPage {
     nav_page()
         .title(move || SharedString::from(title()))
         .header_visible(false)
@@ -73,6 +81,7 @@ pub(super) fn page(
         .child(
             viewport()
                 .child(header(move || title().into(), nav::pop))
+                .child(tabs)
                 .child(content(body, false)),
         )
 }

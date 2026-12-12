@@ -112,6 +112,8 @@ pub struct Request {
     pub previous: Span,
     pub currency: Currency,
     pub group: Dimension,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduce_percent: Option<u8>,
     #[serde(flatten)]
     pub spending: Spending,
 }
@@ -206,12 +208,14 @@ pub struct Evidence {
     pub day: Day,
     pub id: Option<String>,
     pub label: String,
+    pub named: bool,
     pub value: i64,
     pub key: String,
     pub category: Option<Account>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Exhibit {
+    Skill(skills::Skill),
     Report(Report),
     Edit(Edit),
 }
@@ -224,6 +228,7 @@ impl Exhibit {
                     && r.group_count >= r.groups.len()
                     && r.groups.iter().all(|g| g.name.len() <= 1024)
             }
+            Self::Skill(skill) => skill.valid(),
             Self::Edit(edit) => edit.valid(),
         }
     }
@@ -295,11 +300,14 @@ pub(super) fn periods(args: &Value) -> Result<Spans, String> {
     Spans::parse(args, clock::today(), crate::i18n::s().week_start())
 }
 impl Request {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         [self.current, self.previous]
             .iter()
             .all(|s| s.from <= s.to && s.to.days_since(s.from) < 366)
             && self.previous.to < self.current.from
+            && self
+                .reduce_percent
+                .is_none_or(|pct| !self.group.health() && (1..=100).contains(&pct))
             && self.spending.valid(self.currency)
             && (!self.group.health() || self.spending == Spending::default())
     }
@@ -324,6 +332,11 @@ impl Request {
             current: spans.current,
             previous,
             group,
+            reduce_percent: args
+                .get("reduce_percent")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()
+                .map_err(|_| "invalid_tool_arguments")?,
             currency: Currency::parse(args["currency"].as_str().unwrap_or("CNY"))
                 .ok_or("invalid_currency")?,
             spending: Spending::from_args(args)?,
@@ -377,6 +390,7 @@ impl Request {
                         day,
                         id: None,
                         category: None,
+                        named: false,
                         label: day.to_string(),
                         value,
                         key,
@@ -467,6 +481,7 @@ impl Request {
                     day,
                     id: Some(t.id.clone()),
                     category,
+                    named: !merchant.is_empty(),
                     label: if merchant.is_empty() {
                         key.clone()
                     } else {
@@ -490,23 +505,28 @@ impl Request {
         if !self.valid() {
             return Err("invalid_date".into());
         }
+        self.summarize(&self.evidence())
+    }
+    pub(super) fn evidence(&self) -> [Vec<Evidence>; 2] {
+        [self.rows(self.current), self.rows(self.previous)]
+    }
+    pub(super) fn summarize(&self, rows: &[Vec<Evidence>; 2]) -> Result<Report, String> {
         let mut groups = BTreeMap::<String, (Total, Total)>::new();
         let mut by_category = BTreeMap::<Account, i128>::new();
         let mut version = SourceRevision::default();
-        let mut sum = |span, prior| -> Result<Total, String> {
+        let mut sum = |rows: &[Evidence], prior| -> Result<Total, String> {
             let mut sum = Total::default();
             let mut ids = std::collections::HashSet::new();
-            let rows = self.rows(span);
-            version.bind(self.group, &rows)?;
+            version.bind(self.group, rows)?;
             for row in rows {
-                if !prior && let Some(category) = row.category {
-                    *by_category.entry(category).or_default() += i128::from(row.value);
+                if !prior && let Some(category) = &row.category {
+                    *by_category.entry(category.clone()).or_default() += i128::from(row.value);
                 }
-                let pair = groups.entry(row.key).or_default();
+                let pair = groups.entry(row.key.clone()).or_default();
                 let total = if prior { &mut pair.1 } else { &mut pair.0 };
                 total.add(row.value)?;
                 sum.add(row.value)?;
-                if let Some(id) = row.id
+                if let Some(id) = &row.id
                     && !ids.insert(id)
                 {
                     sum.count -= 1;
@@ -514,8 +534,8 @@ impl Request {
             }
             Ok(sum)
         };
-        let now = sum(self.current, false)?;
-        let before = sum(self.previous, true)?;
+        let now = sum(&rows[0], false)?;
+        let before = sum(&rows[1], true)?;
         let mut groups = groups
             .into_iter()
             .filter(|(key, (a, b))| {

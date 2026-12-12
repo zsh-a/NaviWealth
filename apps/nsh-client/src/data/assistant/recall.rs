@@ -4,6 +4,41 @@ use super::*;
 use rusqlite::Connection;
 use unicode_segmentation::UnicodeSegmentation;
 
+fn filler(word: &str) -> bool {
+    matches!(
+        word,
+        "a" | "an"
+            | "the"
+            | "i"
+            | "we"
+            | "my"
+            | "me"
+            | "you"
+            | "your"
+            | "it"
+            | "is"
+            | "am"
+            | "are"
+            | "was"
+            | "be"
+            | "do"
+            | "does"
+            | "what"
+            | "how"
+            | "can"
+            | "for"
+            | "from"
+            | "to"
+            | "in"
+            | "on"
+            | "at"
+            | "of"
+            | "and"
+            | "or"
+            | "with"
+    )
+}
+
 fn terms(text: &str) -> Vec<String> {
     let lower = text.to_lowercase();
     let mut words = Vec::new();
@@ -16,7 +51,7 @@ fn terms(text: &str) -> Vec<String> {
             words.push(format!("{previous}{word}"));
         }
         last = single.then_some(word);
-        if !single {
+        if !single && !filler(word) {
             words.push(word.to_owned());
         }
     }
@@ -32,6 +67,17 @@ fn terms(text: &str) -> Vec<String> {
             "限制糖",
             "low sugar",
             "sugar-free",
+        ],
+        &["差旅", "出差", "business trip", "travel expenses"],
+        &["工资", "薪水", "发薪", "salary", "payday", "paycheck"],
+        &[
+            "回复语言",
+            "回答语言",
+            "用中文回答",
+            "用英文回答",
+            "reply in",
+            "replies in",
+            "response language",
         ],
         &["早餐", "早饭", "breakfast"],
         &["午餐", "午饭", "lunch"],
@@ -224,6 +270,34 @@ fn rank<'a>(
     day: Day,
     cancel: &CancellationToken,
 ) -> Result<Vec<&'a Memory>, String> {
+    matches(rows, query, thread, day, cancel, false)
+}
+
+/// Automatic suggestions need stronger evidence than an explicit tool search.
+/// A single common word ("the", "my", etc.) must never attach a memory.
+pub(super) fn suggest(
+    rows: &Memories,
+    query: &str,
+    thread: &str,
+    day: Day,
+    cancel: &CancellationToken,
+) -> Result<Vec<Memory>, String> {
+    let mut seen = std::collections::HashSet::new();
+    Ok(matches(rows, query, thread, day, cancel, true)?
+        .into_iter()
+        .filter(|m| seen.insert(m.text.to_lowercase()))
+        .take(3)
+        .cloned()
+        .collect())
+}
+fn matches<'a>(
+    rows: &'a Memories,
+    query: &str,
+    thread: &str,
+    day: Day,
+    cancel: &CancellationToken,
+    automatic: bool,
+) -> Result<Vec<&'a Memory>, String> {
     let query = query.to_lowercase();
     let mut signals = vec![Score::default(); rows.0.len()];
     if !rows.0.is_empty() && !query.is_empty() {
@@ -235,7 +309,7 @@ fn rank<'a>(
     }
     let mut hits = Vec::new();
     for (m, score) in rows.0.iter().zip(signals) {
-        if m.through.is_some_and(|d| d < day) || m.thread.as_ref().is_some_and(|t| t != thread) {
+        if (automatic && m.rule.is_some()) || !memory::active(m, thread, day) {
             continue;
         }
         let text = m.text.to_lowercase();
@@ -257,6 +331,11 @@ fn rank<'a>(
         } else {
             continue;
         };
+        if automatic
+            && (query.trim().is_empty() || filler(&query) || (tier < 3 && similarity < 0.62))
+        {
+            continue;
+        }
         hits.push((m, tier, score.keyword.unwrap_or_default(), similarity));
     }
     hits.sort_by(|a, b| {
@@ -267,6 +346,11 @@ fn rank<'a>(
             .then(a.2.total_cmp(&b.2))
             .then(b.3.total_cmp(&a.3))
     });
+    // If both the vocabulary and the meaning agree, avoid disclosing
+    // neighbors supported by just one of them (short trips vs short replies).
+    if hits.iter().any(|hit| hit.1 >= 3) {
+        hits.retain(|hit| hit.1 >= 3);
+    }
     let lexical = hits.partition_point(|h| h.1 > 0);
     hits.truncate(lexical + MAX_RELATED);
     Ok(hits.into_iter().map(|x| x.0).collect())
@@ -341,8 +425,10 @@ pub async fn search(
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod evaluation;
     fn item(text: &str) -> Memory {
         Memory {
+            rule: None,
             preference: false,
             revision: None,
             id: text.into(),

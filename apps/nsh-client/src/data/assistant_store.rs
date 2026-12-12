@@ -246,6 +246,7 @@ pub enum ToolPhase {
 /// `AgentMessage` history and live events. Never serialized or sent to the model.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RunStep {
+    Outline(Vec<super::assistant::orchestration::Step>),
     Round {
         number: usize,
         outcome: RoundOutcome,
@@ -458,6 +459,12 @@ fn native_steps(turn: &[Value]) -> Vec<RunStep> {
                     }
                     Some(_) => (ToolPhase::Completed, None),
                 };
+                if call.name == super::assistant::orchestration::NAME
+                    && phase == ToolPhase::Completed
+                    && let Ok(items) = super::assistant::orchestration::parse(&call.arguments)
+                {
+                    push_step(&mut steps, RunStep::Outline(items));
+                }
                 let name = if valid_id(&call.name) {
                     call.name.clone()
                 } else {
@@ -508,9 +515,22 @@ fn valid_archived_step(step: &ArchivedRunStep) -> bool {
     }
 }
 
+/// Aggregate, content-free counters from one completed run. A tool-only
+/// turn has no first text delta, and not every provider reports usage.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunMetrics {
+    pub requests: usize,
+    pub tokens: Option<u64>,
+    pub elapsed_ms: u64,
+    pub first_text_ms: Option<u64>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Message {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<RunMetrics>,
     /// In-memory NSH view of the native turn. Never written to SQLite or sent to the model.
     #[serde(skip)]
     pub run_steps: Vec<RunStep>,
@@ -524,6 +544,10 @@ pub struct Message {
     pub lens: Option<super::assistant::studio::Lens>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recalled: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_context: Option<super::assistant::context::Selection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_scope: Option<super::assistant::studio::skills::Scope>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exhibit: Option<Box<super::assistant::studio::Exhibit>>,
     /// Default for this owner turn, independent of when the message was sent.
@@ -716,6 +740,29 @@ pub struct PendingAction {
     pub kind: PendingKind,
 }
 
+/// A closed set of defaults, not model-generated instructions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MemoryRule {
+    ExcludeSpending { term: String },
+    Brief,
+    Detailed,
+}
+impl MemoryRule {
+    pub fn valid(&self) -> bool {
+        match self {
+            Self::ExcludeSpending { term } => {
+                !term.is_empty()
+                    && term.trim() == term
+                    && term.chars().count() <= 24
+                    && !term.contains([',', '，'])
+                    && !term.chars().any(char::is_control)
+            }
+            Self::Brief | Self::Detailed => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PendingKind {
@@ -726,6 +773,8 @@ pub enum PendingKind {
     },
     Memory {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rule: Option<MemoryRule>,
     },
     /// Legacy text-only proposals remain readable in old chats and backups.
     Capture {
@@ -742,6 +791,8 @@ pub enum PendingKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Memory {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<MemoryRule>,
     /// The first version uses the memory ID. Edits invalidate prior retrieval
     /// receipts without retaining a second copy of the old text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -850,6 +901,14 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
 
 fn valid_message_shape(message: &Message) -> bool {
     !(!valid_id(&message.id)
+        || message
+            .turn_context
+            .as_ref()
+            .is_some_and(|v| message.role != Role::User || !v.valid())
+        || message
+            .skill_scope
+            .as_ref()
+            .is_some_and(|s| message.role != Role::User || !s.valid())
         || message.recalled.len() > 40
         || message.recalled.iter().any(|id| !valid_id(id))
         || message
@@ -977,9 +1036,12 @@ fn validate_session(session: &Session) -> Result<(), String> {
                         .is_err()
                             || request.validate_answers(answers, "staged", false).is_err()
                     }
-                    PendingKind::Memory { text } | PendingKind::Capture { text } => {
-                        text.trim().is_empty() || text.len() > 4_000
+                    PendingKind::Memory { text, rule } => {
+                        text.trim().is_empty()
+                            || text.len() > 4000
+                            || rule.as_ref().is_some_and(|r| !r.valid())
                     }
+                    PendingKind::Capture { text } => text.trim().is_empty() || text.len() > 4_000,
                     PendingKind::Records { proposal } => {
                         crate::domain::record_proposal::parse(proposal).is_err()
                     }
@@ -1017,6 +1079,10 @@ fn validate_session(session: &Session) -> Result<(), String> {
 
 fn validate_memory(memory: &Memory) -> Result<(), String> {
     if !valid_id(&memory.id)
+        || memory
+            .rule
+            .as_ref()
+            .is_some_and(|r| !memory.preference || !r.valid())
         || memory.revision.as_deref().is_some_and(|v| !valid_id(v))
         || memory.text.trim().is_empty()
         || memory.text.len() > 8 * 1024
@@ -1312,6 +1378,21 @@ pub fn remap_photos(
     Ok(())
 }
 
+/// Recalled version IDs live with their turns. Removing a thread also
+/// removes its usage history, without another index of personal facts.
+pub fn memory_usage(connection: &Connection, version: &str) -> Result<(i64, Option<i64>), String> {
+    connection
+        .query_row(
+            "SELECT count(*),max(json_extract(m.body,'$.created_at_ms'))
+         FROM assistant_messages m WHERE EXISTS (
+            SELECT 1 FROM json_each(m.body,'$.recalled') r WHERE r.value=?1
+         )",
+            [version],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| "assistant_storage".into())
+}
+
 pub fn memories(connection: &Connection) -> Result<Vec<Memory>, String> {
     let mut query = connection
         .prepare("SELECT id, updated_at_ms, body FROM assistant_memories ORDER BY updated_at_ms DESC, id LIMIT ?1")
@@ -1583,6 +1664,7 @@ mod tests {
         let chat = chat();
         create_session(&first, &chat).unwrap();
         let fact = Memory {
+            rule: None,
             preference: false,
             revision: None,
             id: "memory-1".into(),
@@ -1646,6 +1728,7 @@ mod tests {
         chat.pending.push(PendingAction {
             id: "unapproved-memory".into(),
             kind: PendingKind::Memory {
+                rule: None,
                 text: "Prefers vegetarian meals".into(),
             },
         });
@@ -1756,6 +1839,7 @@ mod tests {
         session.pending.push(PendingAction {
             id: "proposal-1".into(),
             kind: PendingKind::Memory {
+                rule: None,
                 text: "Prefers vegetarian meals".into(),
             },
         });
@@ -1857,6 +1941,7 @@ mod tests {
         let action = PendingAction {
             id: "proposal-1".into(),
             kind: PendingKind::Memory {
+                rule: None,
                 text: "Vegetarian".into(),
             },
         };
@@ -1867,6 +1952,7 @@ mod tests {
             save_memory(
                 &transaction,
                 &Memory {
+                    rule: None,
                     preference: false,
                     revision: None,
                     id: "proposal-1".into(),

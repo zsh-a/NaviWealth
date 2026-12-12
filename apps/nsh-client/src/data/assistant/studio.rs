@@ -194,6 +194,9 @@ pub struct Workspace {
     pub pause_memory: bool,
     pub plan: Option<Plan>,
     pub routines: Vec<Plan>,
+    pub skills: Vec<skills::Skill>,
+    pub skill_scope: Option<skills::Scope>,
+
     // Do not reject a saved conversation containing the retired thread mute.
     #[serde(skip_serializing)]
     pub muted_until: Option<Day>,
@@ -205,6 +208,9 @@ impl Workspace {
     pub fn check(&self) -> Result<(), String> {
         if self.lens.as_ref().is_some_and(|l| !l.valid())
             || self.routines.len() > 12
+            || self.skills.len() > 12
+            || self.skills.iter().any(|s| !s.valid())
+            || self.skill_scope.as_ref().is_some_and(|s| !s.valid())
             || self.routines.iter().chain(&self.plan).any(|p| !p.valid())
         {
             return Err("invalid_workspace".into());
@@ -252,7 +258,10 @@ pub fn attach_page() -> Result<(), String> {
 }
 
 mod analysis;
+mod explain;
+pub use explain::Explanation;
 mod planning;
+pub(crate) mod skills;
 pub use analysis::{Dimension, Exhibit, Report, Request, Spending, Total};
 use analysis::{Focus, periods};
 pub use planning::{Link, Plan, When, advance, other_routines, propose_plan, skip};
@@ -266,6 +275,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
     s.updated_at_ms = clock::now_ms().max(s.updated_at_ms);
     let text = match &exhibit {
         Exhibit::Report(r) => r.request.group.title(),
+        Exhibit::Skill(skill) => skill.scope.title.clone(),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
     };
     if s.messages.is_empty() {
@@ -276,19 +286,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         && s.composer_day.is_none()
         && let Exhibit::Report(report) = &exhibit
     {
-        let r = &report.request;
-        let selection = json!({
-            "group": r.group, "filter": r.spending.filter, "exclude": r.spending.exclude,
-            "omit_largest": r.spending.omit_largest, "category":r.spending.category,"merchant":r.spending.merchant,
-        });
-        s.workspace.lens = Some(Lens {
-            label: r.group.title(),
-            source: "report".into(),
-            current: Some(r.current),
-            previous: Some(r.previous),
-            currency: (!r.group.health()).then_some(r.currency),
-            selection: selection.to_string(),
-        });
+        s.workspace.lens = Some(report.request.lens());
     }
     s.messages.push(Message {
         id: id(),
@@ -313,6 +311,25 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         tx.commit().map_err(|_| "assistant_storage".into())
     })
 }
+pub use conversation::{follow_up, start_skill};
+impl Request {
+    pub(super) fn lens(&self) -> Lens {
+        let r = self;
+        let selection = json!({
+            "group": r.group, "filter": r.spending.filter, "exclude": r.spending.exclude,
+            "omit_largest": r.spending.omit_largest, "category":r.spending.category,"merchant":r.spending.merchant,
+        });
+        Lens {
+            label: r.group.title(),
+            source: "report".into(),
+            current: Some(r.current),
+            previous: Some(r.previous),
+            currency: (!r.group.health()).then_some(r.currency),
+            selection: selection.to_string(),
+        }
+    }
+}
+
 impl Lens {
     pub fn spending(&self) -> Spending {
         let Ok(fields) = serde_json::from_str::<Value>(&self.selection) else {
@@ -388,14 +405,25 @@ pub fn analyze(session: &str, args: &Value, group: Dimension) -> Result<Value, S
             .find(|m| m.role == Role::User)
             .and_then(|m| m.lens.as_ref())
     });
-    show_report(session, refine(args, lens, group)?)
+    let fields = if !group.health() && lens.is_none_or(|l| l.source != "report") {
+        context::spending_defaults(&s, args)?
+    } else {
+        args.clone()
+    };
+    show_report(session, refine(&fields, lens, group)?)
 }
 
 pub fn show_report(session: &str, request: Request) -> Result<Value, String> {
-    let report = request.calculate()?;
+    if !request.valid() {
+        return Err("invalid_date".into());
+    }
+    let rows = request.evidence();
+    let report = request.summarize(&rows)?;
+    let explanation = Explanation::from_rows(&report, &rows)?;
     let mut s = running(session)?;
     let facts = |total: &Total| json!({"count":total.count,"value":total.figure(&request)});
-    let result = json!({"display":"Native report with exact values, comparison and source rows already displayed. If answering this report, return only JSON with highlight set to change, leader, or coverage. The app writes the sentence using verified values. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
+    let result = json!({"display":"Native report with exact values, comparison and source rows already displayed. If answering this report, return only JSON with highlight set to change, leader, coverage, drivers, trend or scenario. Only select highlights present in the analysis. Scenarios are hypothetical, not confirmed changes. The app writes the sentence using verified values. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
+        "analysis":explanation.facts(&request),
         "request":request,"current":facts(&report.now),"previous":facts(&report.before),"groups_total":report.group_count,
         "groups":report.groups.iter().map(|g|json!({"key":g.name,"current":facts(&g.now),"previous":facts(&g.before)})).collect::<Vec<_>>()});
     if s.status != Status::Running
@@ -464,6 +492,7 @@ impl Report {
         let current = self.now.figure(r);
         let previous = self.before.figure(r);
         match key {
+            "drivers" | "trend" | "scenario" => self.explanation()?.highlight(r, key),
             "coverage" => Some(format!(
                 "{} {} · {} {} {}",
                 copy("Current", "本期"),

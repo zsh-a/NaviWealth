@@ -3274,6 +3274,7 @@ mod tests {
             pending: vec![PendingAction {
                 id: "proposal-1".into(),
                 kind: PendingKind::Memory {
+                    rule: None,
                     text: "Prefers vegetarian meals".into(),
                 },
             }],
@@ -3576,6 +3577,7 @@ mod tests {
         });
         assistant::create_session(&source, &chat).unwrap();
         let memory = assistant::Memory {
+            rule: None,
             preference: true,
             revision: Some("memory-revision".into()),
             id: "memory-1".into(),
@@ -3753,6 +3755,7 @@ mod tests {
         let expected = assistant::threads(&destination).unwrap();
         assert_eq!(contents_of(&destination).unwrap().conversations, 2);
         let memory = assistant::Memory {
+            rule: None,
             preference: false,
             revision: None,
             id: "kept-memory".into(),
