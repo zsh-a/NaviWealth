@@ -139,6 +139,25 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
     }))
 }
 
+impl work::Spending {
+    fn summary(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        if let Some(category) = &self.category {
+            parts.push(crate::data::record_labels::category_label(category));
+        }
+        if !self.filter.is_empty() {
+            parts.push(format!("{} {}", copy("Matching", "包含"), self.filter));
+        }
+        if !self.exclude.is_empty() {
+            parts.push(format!("{} {}", copy("Excluding", "排除"), self.exclude));
+        }
+        if self.omit_largest {
+            parts.push(copy("Largest expense omitted per period", "各期排除最大一笔").into());
+        }
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    }
+}
+
 pub fn page() -> NavPage {
     let ws = computed(work::workspace);
     let initial = ws.get_untracked();
@@ -154,33 +173,41 @@ pub fn page() -> NavPage {
     let selection = initial
         .lens
         .as_ref()
-        .filter(|l| matches!(l.source.as_str(), "records" | "report"))
-        .and_then(|l| serde_json::from_str::<serde_json::Value>(&l.selection).ok())
+        .map(work::Lens::spending)
         .unwrap_or_default();
-    let exclude = signal(if initial.plan.is_some() {
-        draft.exclude.clone()
-    } else {
-        selection["exclude"].as_str().unwrap_or_default().to_owned()
-    });
+    let exclude = signal(selection.exclude);
     let title = signal(draft.title.clone());
     let steps = signal(draft.steps.clone());
     let editing = signal(false);
-    let filter = signal(
-        selection["filter"]
-            .as_str()
-            .or(selection["search"].as_str())
-            .unwrap_or_default()
-            .to_owned(),
+    let filter = signal(selection.filter);
+    let category = signal(selection.category);
+    let omit = signal(selection.omit_largest);
+    let linked = signal(draft.drill_down);
+    let custom = signal(
+        !filter.get_untracked().is_empty()
+            || !exclude.get_untracked().is_empty()
+            || omit.get_untracked()
+            || category.get_untracked().is_some(),
     );
-    let custom = signal(!filter.get_untracked().is_empty() || !exclude.get_untracked().is_empty());
     let use_lens = signal(
-        initial.plan.is_none()
-            && initial
-                .lens
-                .as_ref()
-                .and_then(|l| l.current)
-                .is_some_and(|s| s.to.days_since(s.from) < 366 && s.to <= clock::today()),
+        initial
+            .lens
+            .as_ref()
+            .and_then(|l| l.current)
+            .is_some_and(|s| s.to.days_since(s.from) < 366 && s.to <= clock::today()),
     );
+    let spending = move || work::Spending {
+        filter: filter.get().trim().into(),
+        exclude: exclude.get().trim().into(),
+        omit_largest: omit.get(),
+        category: category.get(),
+    };
+    let can_link = move || {
+        steps.with(|v| {
+            v.windows(2)
+                .any(|w| w == [Dimension::Category, Dimension::Merchant])
+        })
+    };
     let request = move |group: Dimension| -> Result<Request, String> {
         let mut args = if period.get() == "quarter" {
             let today = clock::today();
@@ -199,32 +226,25 @@ pub fn page() -> NavPage {
             }
         }
         args["currency"] = json!(currency.get());
+        let mut r = Request::parse(&args, group)?;
         if !group.health() {
-            args["filter"] = json!(filter.get());
-            args["exclude"] = json!(exclude.get());
+            r.spending = spending();
         }
-        Request::parse(&args, group)
+        Ok(r)
     };
     let selected = move || {
-        let mut plan = Plan {
+        Plan {
             title: title.get().trim().into(),
             period: period.get(),
             currency: currency.get(),
             steps: steps.get(),
-            exclude: exclude.get(),
+            spending: spending(),
             anchor: None,
             done: 0,
-        };
-        if let Some(old) = ws.get().plan
-            && plan.period == old.period
-            && plan.currency == old.currency
-            && plan.exclude == old.exclude
-            && plan.steps.starts_with(&old.steps[..old.done])
-        {
-            plan.done = old.done;
-            plan.anchor = old.anchor;
+            drill_down: linked.get() && can_link(),
+            basis: None,
         }
-        plan
+        .adjusted(ws.get().plan.as_ref())
     };
     let insight = computed(work::insight);
     let controls = view()
@@ -301,7 +321,12 @@ pub fn page() -> NavPage {
                             .children(Currency::ALL.into_iter().map(move |c| {
                                 Btn::ghost()
                                     .label(move || c.code().into())
-                                    .on_press(move || currency.set(c))
+                                    .on_press(move || {
+                                        currency.set(c);
+                                        if category.get().is_some_and(|a| a.currency() != c) {
+                                            category.set(None);
+                                        }
+                                    })
                                     .style_when(
                                         move || currency.get() == c,
                                         |s| s.bg(color::accent_soft()),
@@ -310,21 +335,42 @@ pub fn page() -> NavPage {
                     )
                     .child(field(
                         || copy("Only matching", "只看包含"),
-                        text_input(filter).placeholder(|| {
+                        text_input(filter).test_id("scope-match").placeholder(|| {
                             copy("Merchant, category or account", "商家、分类或账户")
                         }),
                     ))
                     .child(field(
                         || copy("Exclude", "排除"),
                         text_input(exclude)
+                            .test_id("scope-exclude")
                             .placeholder(|| copy("Separate terms with commas", "多个词用逗号隔开")),
                     ))
+                    .child(choice(
+                        copy("Omit largest expense per period", "每期排除最大一笔支出").into(),
+                        move || omit.get(),
+                        move || omit.update(|v| *v = !*v),
+                    ))
+                    .child(dynamic(move || {
+                        category.get().map(|account| {
+                            action(
+                                format!(
+                                    "{} · {}",
+                                    crate::data::record_labels::category_label(&account),
+                                    copy("Clear category", "清除分类")
+                                ),
+                                move || category.set(None),
+                            )
+                        })
+                    }))
             },
         ));
     let plan_panel = dynamic(move || {
-        ws.get().plan.map(move |p| {
+        ws.get().plan.filter(|_| !editing.get()).map(move |p| {
             let next = p.steps.get(p.done).copied();
             let completed = p.done;
+            let next_category = p.basis.as_ref()
+                .filter(|_| p.depends_on_category(completed))
+                .and_then(|basis|basis.category.as_ref());
             let mut body = view()
                 .gap_2()
                 .child(
@@ -339,10 +385,14 @@ pub fn page() -> NavPage {
                     completed,
                     p.steps.len()
                 )))
-                .child(
-                    (!p.exclude.is_empty())
-                        .then(|| note(format!("{}: {}", copy("Excluded", "排除"), p.exclude))),
-                )
+                .child(p.spending.summary().map(note))
+                .child(next_category.map(|a| {
+                    note(format!(
+                        "{} · {}",
+                        copy("Next category", "下一步聚焦"),
+                        crate::data::record_labels::category_label(a)
+                    ))
+                }))
                 .children(p.steps.iter().enumerate().map(|(i, step)| {
                     view()
                         .flex_row()
@@ -365,12 +415,35 @@ pub fn page() -> NavPage {
                             },
                         ))
                         .child(
-                            text(step.title())
-                                .typo(Type::Body)
-                                .text_color(color::body()),
+                            text(if p.depends_on_category(i) {
+                                copy("Merchants in top category", "最高支出分类下的商家").into()
+                            } else {
+                                step.title()
+                            })
+                            .typo(Type::Body)
+                            .text_color(color::body()),
                         )
                 }));
-            if let Some(step) = next {
+            if p.basis.as_ref().is_some_and(|basis| basis.category.is_none()) {
+                let explanation = copy(
+                    "No category has positive net spending. Adjust the scope or compare all merchants.",
+                    "没有净支出为正的分类。请调整范围，或改为对比全部商家。",
+                );
+                let unlink = || {
+                    show(work::configure(|w| {
+                        if let Some(plan) = w.plan.as_mut() {
+                            plan.drill_down = false;
+                            plan.basis = None;
+                        }
+                    }))
+                };
+                body = body.child(note(explanation.into())).child(
+                    Btn::tonal()
+                        .label(|| copy("Use all merchants", "改为全部商家").into())
+                        .disabled(assistant::busy)
+                        .on_press(unlink)
+                );
+            } else if let Some(step) = next {
                 body = body.child(
                     Btn::primary()
                         .label(move || {
@@ -399,7 +472,28 @@ pub fn page() -> NavPage {
                             Err(err) => show_toast(err, None),
                         },
                     ))
+                    .child((completed > 0).then(|| {
+                        action(copy("Previous step", "上一步").into(), || {
+                            show(work::configure(|w| {
+                                if let Some(plan) = w.plan.as_mut() {
+                                    plan.rewind()
+                                }
+                            }))
+                        })
+                    }))
                     .child(action(copy("Adjust", "调整步骤").into(), move || {
+                        if let Some(plan) = ws.get().plan {
+                            title.set(plan.title);
+                            period.set(plan.period);
+                            currency.set(plan.currency);
+                            filter.set(plan.spending.filter);
+                            exclude.set(plan.spending.exclude);
+                            omit.set(plan.spending.omit_largest);
+                            category.set(plan.spending.category);
+                            steps.set(plan.steps);
+                            linked.set(plan.drill_down);
+                            custom.set(true);
+                        }
                         editing.set(true);
                         use_lens.set(false);
                     }))
@@ -494,13 +588,56 @@ pub fn page() -> NavPage {
     let editor = when(
         move || editing.get(),
         move || {
-            view().gap_2()
-            .child(field(||copy("Review name","复盘名称"),text_input(title)))
-            .child(note(copy("Period and exclusions repeat. Changing the scope or completed steps restarts the review.","复用所选周期和排除词。修改范围或已完成的步骤会重新开始。").into()))
-            .children(Dimension::ALL.into_iter().map(move|d|choice(d.title(),move||steps.with(|s|s.contains(&d)),move||steps.update(|s|if s.contains(&d){s.retain(|v|*v!=d)}else{s.push(d)}))))
-            .child(Btn::primary().label(||copy("Use this plan","采用此计划").into()).disabled(move||steps.get().is_empty()||title.get().trim().is_empty()||use_lens.get())
-                .on_press(move||{let p=selected();finish(work::configure(|w|w.plan=Some(p)));}))
-            .child(action(s().cancel.into(),move||editing.set(false)))
+            let toggle_step = move |d| {
+                steps.update(|s| {
+                    if s.contains(&d) {
+                        s.retain(|v| *v != d)
+                    } else {
+                        s.push(d)
+                    }
+                })
+            };
+            let save = move || {
+                let p = selected();
+                finish(work::configure(|w| w.plan = Some(p)));
+            };
+            let hint = copy(
+                "Changing the period, filters or completed steps restarts this review.",
+                "周期与支出筛选会一并保存。修改范围或已完成步骤后，复盘将从头开始。",
+            );
+            let focus = copy(
+                "Focus merchants on the top spending category",
+                "商家分析只看支出最高的分类",
+            );
+            view()
+                .gap_2()
+                .child(field(|| copy("Review name", "复盘名称"), text_input(title)))
+                .child(note(hint.into()))
+                .children(Dimension::ALL.into_iter().map(move |d| {
+                    choice(
+                        d.title(),
+                        move || steps.with(|s| s.contains(&d)),
+                        move || toggle_step(d),
+                    )
+                }))
+                .child(when(can_link, move || {
+                    choice(
+                        focus.into(),
+                        move || linked.get(),
+                        move || linked.update(|v| *v = !*v),
+                    )
+                }))
+                .child(
+                    Btn::primary()
+                        .label(|| copy("Use this plan", "采用此计划").into())
+                        .disabled(move || {
+                            steps.get().is_empty()
+                                || title.get().trim().is_empty()
+                                || use_lens.get()
+                        })
+                        .on_press(save),
+                )
+                .child(action(s().cancel.into(), move || editing.set(false)))
         },
     );
     let create = when(
@@ -538,9 +675,18 @@ pub fn page() -> NavPage {
                             .px_0()
                             .flex_1()
                             .child(
-                                text(format!("{} · {}", p.title, period_label(&p.period)))
-                                    .typo(Type::Body)
-                                    .text_color(color::ink()),
+                                text(format!(
+                                    "{} · {} · {}{}",
+                                    p.title,
+                                    period_label(&p.period),
+                                    p.currency,
+                                    p.spending
+                                        .summary()
+                                        .map(|v| format!("\n{v}"))
+                                        .unwrap_or_default()
+                                ))
+                                .typo(Type::Body)
+                                .text_color(color::ink()),
                             ),
                         )
                         .child(
@@ -662,6 +808,11 @@ pub(super) fn memory_scope(m: &Memory) -> String {
                 .unwrap_or_else(|| copy("Deleted topic", "主题已删除").into())
         })
         .unwrap_or_else(|| copy("All threads", "全部主题").into());
+    let topic = if m.preference {
+        format!("{} · {topic}", copy("Preference", "偏好"))
+    } else {
+        topic
+    };
     match m.through {
         None => topic,
         Some(day) => format!(
@@ -687,6 +838,14 @@ pub(super) fn memory_policy(m: Memory, error: Signal<Option<String>>) {
             },
         )
         .action(
+            "preference",
+            if m.preference {
+                copy("Unmark preference", "取消偏好标记")
+            } else {
+                copy("Mark as preference", "标为偏好")
+            },
+        )
+        .action(
             "expiry",
             if m.through.is_some() {
                 copy("Remove expiry", "取消有效期")
@@ -697,7 +856,13 @@ pub(super) fn memory_policy(m: Memory, error: Signal<Option<String>>) {
         .cancel("cancel", s().cancel)
         .show();
     spawn(async move {
-        let (topic, through) = match answer.await.ok().and_then(|r| r.action).as_deref() {
+        let action = answer.await.ok().and_then(|r| r.action);
+        let mut preference = m.preference;
+        let (topic, through) = match action.as_deref() {
+            Some("preference") => {
+                preference = !preference;
+                (m.thread.clone(), m.through)
+            }
             Some("scope") => (
                 if m.thread.is_some() {
                     None
@@ -710,12 +875,15 @@ pub(super) fn memory_policy(m: Memory, error: Signal<Option<String>>) {
                 m.through,
             ),
             Some("expiry") => (
-                m.thread,
+                m.thread.clone(),
                 m.through.is_none().then(|| clock::today().plus_days(6)),
             ),
             _ => return,
         };
-        report(error, assistant::recall::policy(&m.id, topic, through));
+        report(
+            error,
+            assistant::set_memory_policy(&m, topic, through, preference),
+        );
     });
 }
 
@@ -753,18 +921,21 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                             recalled.len()
                         ),
                         move || {
-                            let items = assistant::memories()
+                            let mut items = assistant::memories()
                                 .into_iter()
-                                .filter(|m| recalled.contains(&m.id))
+                                .filter(|m| recalled.iter().any(|id| id == m.receipt_id()))
                                 .map(|m| m.text)
                                 .collect::<Vec<_>>();
+                            if items.len() < recalled.len() {
+                                items.push(format!(
+                                    "{} · {}",
+                                    copy("Changed or deleted", "已变更或删除"),
+                                    recalled.len() - items.len()
+                                ));
+                            }
                             let answer = alert_dialog()
                                 .title(copy("Retrieved memories", "本次检索的记忆"))
-                                .description(if items.is_empty() {
-                                    copy("No longer saved", "相关记忆已删除").into()
-                                } else {
-                                    items.join("\n\n")
-                                })
+                                .description(items.join("\n\n"))
                                 .action("manage", copy("Manage", "管理"))
                                 .cancel("close", s().close)
                                 .show();
@@ -783,380 +954,9 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     })
 }
 
-fn analysis(r: Report) -> impl IntoElement {
-    let request = r.request.clone();
-    let figure = r.now.figure(&request);
-    let current = request.current;
-    let previous = request.previous;
-    let mut comparison = format!(
-        "{} – {}   ·   {}",
-        previous.from,
-        previous.to,
-        r.before.figure(&request)
-    );
-    if !request.group.health() && r.now.count > 0 && r.before.count > 0 {
-        let delta = i128::from(r.now.value) - i128::from(r.before.value);
-        comparison.push_str(&format!(
-            "   ({}{})",
-            if delta > 0 { "+" } else { "" },
-            crate::domain::money_format::format_wide(delta, request.currency)
-        ));
-    }
-    let open = signal(false);
-    let prior = signal(false);
-    let key = signal(None::<String>);
-    let limit = signal(10usize);
-    let report = stored(r.clone());
-    let health_scale = request.group.health();
-    let magnitude = move |v: &Total| {
-        if health_scale {
-            v.value.unsigned_abs() / v.count.max(1) as u64
-        } else {
-            v.value.unsigned_abs()
-        }
-    };
-    let scale = r
-        .groups
-        .iter()
-        .map(|g| magnitude(&g.now))
-        .max()
-        .unwrap_or(0)
-        .max(1);
-    let sources = if request.group.health() {
-        copy("days logged", "个记录日")
-    } else {
-        copy("entries", "笔记录")
-    };
-    let mut label = format!(
-        "{} – {} · {} {}",
-        current.from, current.to, r.now.count, sources
-    );
-    if !request.filter.is_empty() {
-        label.push_str(&format!(" · {}", request.filter));
-    }
-    if !request.exclude.is_empty() {
-        label.push_str(&format!(
-            " · {} {}",
-            copy("Excluding", "排除"),
-            request.exclude
-        ));
-    }
-    if request.omit_largest {
-        label.push_str(copy(
-            " · Largest expense omitted per period",
-            " · 各期排除最大一笔",
-        ));
-    }
-    let large = signal(false);
-    let alternate = if request.group == Dimension::Paired {
-        Dimension::Sleep
-    } else if request.group.health() {
-        Dimension::Paired
-    } else if request.group == Dimension::Merchant {
-        Dimension::Category
-    } else {
-        Dimension::Merchant
-    };
-    let next = Request {
-        group: alternate,
-        ..request.clone()
-    };
-    let health = request.group.health();
-    let missing = r.now.count == 0 && r.before.count == 0;
-    let omit = request.clone();
-    let bar_rows = view()
-        .gap_1()
-        .children(r.groups.into_iter().enumerate().map(move |(i, g)| {
-            let mut line = g.now.figure(&request);
-            if matches!(request.group, Dimension::Repeat | Dimension::Paired) {
-                line = format!(
-                    "{} {}  ·  {line}",
-                    g.now.count,
-                    if health {
-                        copy("days", "天")
-                    } else {
-                        copy("visits", "笔")
-                    }
-                );
-            }
-            let name = if g.name.is_empty() {
-                copy("Unspecified", "未填写").to_owned()
-            } else {
-                g.name.clone()
-            };
-            let amount = magnitude(&g.now) as f32 / scale as f32;
-            let percent = relative(amount);
-            let name_key = g.name.clone();
-            let day_group = matches!(
-                request.group,
-                Dimension::Day | Dimension::Nutrition | Dimension::Sleep
-            );
-            let before = (!day_group && g.before.count > 0)
-                .then(|| format!("{} {}", copy("Previous", "上期"), g.before.figure(&request)));
-            when(
-                move || i < 4 || large.get(),
-                move || {
-                    row_button({
-                        let name_key = name_key.clone();
-                        move || {
-                            key.set(Some(name_key.clone()));
-                            open.set(true);
-                            prior.set(g.now.count == 0);
-                            limit.set(10);
-                        }
-                    })
-                    .px_0()
-                    .py_1()
-                    .min_h(px(48.))
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .gap_1()
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .gap_2()
-                                    .items_center()
-                                    .justify_between()
-                                    .style_when(
-                                        || window().width.0 / font_scale() < 350.,
-                                        |s| s.flex_col().items_start(),
-                                    )
-                                    .child(
-                                        text(name.clone())
-                                            .typo(Type::Body)
-                                            .text_color(color::ink())
-                                            .flex_shrink(1.)
-                                            .min_w(px(0.)),
-                                    )
-                                    .child(
-                                        text(line.clone())
-                                            .typo(Type::Amount)
-                                            .tabular_nums()
-                                            .text_color(color::ink()),
-                                    ),
-                            )
-                            .child(before.clone().map(note))
-                            .child((g.now.count > 0).then(|| {
-                                view()
-                                    .h(px(4.))
-                                    .bg(color::surface_2())
-                                    .rounded(px(2.))
-                                    .child(
-                                        view()
-                                            .h_full()
-                                            .w(percent)
-                                            .min_w(px(2.))
-                                            .rounded(px(2.))
-                                            .bg(color::accent()),
-                                    )
-                            })),
-                    )
-                },
-            )
-        }));
-    let info = match omit.group {
-        Dimension::Repeat => copy(
-            "Total includes all matches. Only merchants with multiple entries are listed.",
-            "总额包含全部匹配记录，仅列出任一期有多笔记录的商家。",
-        ),
-        Dimension::Paired => copy(
-            "Only days with both observations. Grouped by sleep duration, not causality.",
-            "只比较同时有饮食与睡眠记录的日期，分组差异不代表因果。",
-        ),
-        Dimension::Nutrition | Dimension::Sleep => copy(
-            "Unlogged days are excluded from the average.",
-            "仅按有记录的天数计算日均值。",
-        ),
-        _ => copy(
-            "Refunds reduce spending. Missing records are not zero.",
-            "退款抵减支出，未记录不代表零支出。",
-        ),
-    };
-    view()
-        .gap_2()
-        .test_id("assistant-report")
-        .child(note(label))
-        .child(
-            row_button(move || {
-                key.set(None);
-                open.update(|v| *v = !*v);
-            })
-            .min_h(px(48.))
-            .px_0()
-            .child(
-                text(figure)
-                    .typo(Type::Lead)
-                    .tabular_nums()
-                    .text_color(color::ink())
-                    .flex_1()
-                    .min_w(px(0.))
-                    .shrink_to_fit(0.75),
-            )
-            .child(crate::ui::surface::disclosure_chevron(open)),
-        )
-        .child(note(format!("{}  {comparison}", copy("Previous", "上期"))))
-        .child(note(
-            if missing {
-                copy(
-                    "No matching records in either period. Try a wider range.",
-                    "两个期间都没有匹配的记录，请扩大范围。",
-                )
-            } else {
-                info
-            }
-            .into(),
-        ))
-        .child(bar_rows)
-        .child((r.group_count > 4).then(|| {
-            Btn::ghost()
-                .size(Size::Small)
-                .label(move || {
-                    if large.get() {
-                        copy("Show less", "收起")
-                    } else {
-                        copy("Show more", "展开更多")
-                    }
-                    .into()
-                })
-                .on_press(move || large.update(|v| *v = !*v))
-                .min_h(px(48.))
-        }))
-        .child((r.group_count > 20).then(|| {
-            note(format!(
-                "{} 20 / {}",
-                copy("Shown", "已展示"),
-                r.group_count
-            ))
-        }))
-        .child(
-            view()
-                .flex_row()
-                .flex_wrap()
-                .child(action(
-                    copy("Source records", "原始记录").into(),
-                    move || {
-                        key.set(None);
-                        open.update(|v| *v = !*v);
-                    },
-                ))
-                .child(action(alternate.title(), move || {
-                    show(work::local_report(next.clone()))
-                }))
-                .child((!health && !omit.omit_largest && r.now.count > 1).then(|| {
-                    action(
-                        copy("Omit largest", "排除最大一笔").into(),
-                        move || {
-                            show(work::local_report(Request {
-                                omit_largest: true,
-                                ..omit.clone()
-                            }))
-                        },
-                    )
-                })),
-        )
-        .child(when(
-            move || open.get(),
-            move || {
-                view()
-                    .gap_1()
-                    .child(hairline(0.))
-                    .child(
-                        view()
-                            .flex_row()
-                            .child(action(copy("Current", "本期").into(), move || {
-                                prior.set(false);
-                                limit.set(10);
-                            }))
-                            .child(action(copy("Previous", "上期").into(), move || {
-                                prior.set(true);
-                                limit.set(10);
-                            })),
-                    )
-                    .child(dynamic(move || {
-                        report.with(|r| {
-                            let req = &r.request;
-                            if req.calculate().as_ref() != Ok(r) {
-                                let req = req.clone();
-                                return view()
-                                    .child(note(
-                                        copy(
-                                            "Records have changed since this report.",
-                                            "报告生成后，相关记录已变化。",
-                                        )
-                                        .into(),
-                                    ))
-                                    .child(action(
-                                        copy("Recalculate", "重新计算").into(),
-                                        move || show(work::local_report(req.clone())),
-                                    ))
-                                    .into_element();
-                            }
-                            let span = if prior.get() {
-                                req.previous
-                            } else {
-                                req.current
-                            };
-                            let selected = key.get();
-                            let rows = req
-                                .rows(span)
-                                .into_iter()
-                                .filter(|row| selected.as_ref().is_none_or(|k| k == &row.key))
-                                .collect::<Vec<_>>();
-                            let count = rows.len();
-                            view()
-                                .gap_1()
-                                .child(heading(if prior.get() {
-                                    copy("Previous period", "上期明细")
-                                } else {
-                                    copy("Current period", "本期明细")
-                                }))
-                                .child(selected.filter(|s| !s.is_empty()).map(note))
-                                .child(note(format!("{} – {} · {count}", span.from, span.to)))
-                                .children(rows.into_iter().take(limit.get()).map(|row| {
-                                    let amount = Total {
-                                        count: 1,
-                                        value: row.value,
-                                    }
-                                    .figure(req);
-                                    let label = if health {
-                                        format!("{} · {amount}", row.day)
-                                    } else {
-                                        format!("{} · {} · {amount}", row.day, row.label)
-                                    };
-                                    row_button(move || {
-                                        if let Some(id) = &row.id {
-                                            crate::pages::finance::open_record(id.clone())
-                                        } else {
-                                            nav::open_records_day(row.day, nav::RecordsFocus::All)
-                                        }
-                                    })
-                                    .px_0()
-                                    .child(
-                                        text(label)
-                                            .typo(Type::Body)
-                                            .text_color(color::ink())
-                                            .min_w(px(0.))
-                                            .flex_1(),
-                                    )
-                                    .child(icon(
-                                        Icon::ChevronRight,
-                                        16.,
-                                        color::muted(),
-                                    ))
-                                }))
-                                .child((limit.get() < count).then(|| {
-                                    action(copy("Show more", "加载更多").into(), move || {
-                                        limit.update(|n| *n += 10)
-                                    })
-                                }))
-                                .into_element()
-                        })
-                    }))
-            },
-        ))
-}
+#[path = "assistant_reports.rs"]
+mod reports;
+use reports::analysis;
 fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoElement {
     let pending = e.committed.is_none() && !historical;
     let selected = signal(

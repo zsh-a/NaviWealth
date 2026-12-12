@@ -249,7 +249,10 @@ pub async fn search(
                 used <= 24_000
             })
             .collect();
-        let ids = items.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let ids = items
+            .iter()
+            .map(|m| m.receipt_id().to_owned())
+            .collect::<Vec<_>>();
         Ok((
             json!({"memories":items,"matching_count":total,"truncated":total>items.len()}),
             ids,
@@ -278,23 +281,13 @@ pub async fn search(
     Ok(value)
 }
 
-pub fn policy(id: &str, thread: Option<String>, through: Option<Day>) -> Result<(), String> {
-    let mut m = memories()
-        .into_iter()
-        .find(|m| m.id == id)
-        .ok_or("memory_missing")?;
-    m.thread = thread;
-    m.through = through;
-    m.updated_at_ms = clock::now_ms();
-    local(|c| store::save_memory(c, &m))?;
-    refresh_memories()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     fn item(text: &str) -> Memory {
         Memory {
+            preference: false,
+            revision: None,
             id: text.into(),
             text: text.into(),
             source_session: None,

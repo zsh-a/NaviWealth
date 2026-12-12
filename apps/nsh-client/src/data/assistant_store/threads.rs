@@ -593,6 +593,8 @@ mod tests {
         let mut newer = segment("recent", 4, "Recent conversation");
         newer.composer = "Partly typed message".into();
         let memory = Memory {
+            preference: false,
+            revision: None,
             id: "owner-memory".into(),
             text: "Approved memory".into(),
             thread: None,

@@ -147,6 +147,12 @@ impl Lens {
             if let Some(term) = v["exclude"].as_str().filter(|s| !s.is_empty()) {
                 out.push_str(&format!(" · {} {term}", copy("excluding", "排除")));
             }
+            if let Some(category) = self.spending().category {
+                out.push_str(&format!(
+                    " · {}",
+                    crate::data::record_labels::category_label(&category)
+                ));
+            }
             if v["omit_largest"] == true {
                 out.push_str(&copy(" · without largest", " · 排除最大一笔"));
             }
@@ -227,6 +233,10 @@ pub fn attach_page() -> Result<(), String> {
                     && s.composer_day.is_none()
                     && s.editing_capture.is_none()
                     && s.editing_extension.is_none()
+                    && s.workspace
+                        .lens
+                        .as_ref()
+                        .is_none_or(|l| l.source != "report")
             })
         })
         && let Some(l) = page_lens()
@@ -236,423 +246,11 @@ pub fn attach_page() -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Dimension {
-    Category,
-    Merchant,
-    Weekday,
-    Day,
-    Account,
-    Repeat,
-    Nutrition,
-    Sleep,
-    Paired,
-}
-impl Dimension {
-    pub const ALL: [Self; 9] = [
-        Self::Category,
-        Self::Merchant,
-        Self::Weekday,
-        Self::Day,
-        Self::Account,
-        Self::Repeat,
-        Self::Nutrition,
-        Self::Sleep,
-        Self::Paired,
-    ];
-    pub fn title(self) -> String {
-        match self {
-            Self::Category => copy("Spending by category", "分类支出"),
-            Self::Merchant => copy("Spending by merchant", "商家支出"),
-            Self::Weekday => copy("Weekday vs weekend", "工作日与周末"),
-            Self::Day => copy("Daily spending", "每日支出"),
-            Self::Account => copy("Spending by account", "账户支出"),
-            Self::Repeat => copy("Repeat merchants", "多次消费的商家"),
-            Self::Nutrition => copy("Daily intake", "日均摄入"),
-            Self::Sleep => copy("Average sleep", "平均睡眠"),
-            Self::Paired => copy("Intake on days with sleep data", "有睡眠记录日的摄入"),
-        }
-    }
-    pub fn health(self) -> bool {
-        matches!(self, Self::Nutrition | Self::Sleep | Self::Paired)
-    }
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Plan {
-    pub title: String,
-    pub steps: Vec<Dimension>,
-    pub done: usize,
-    pub period: String,
-    pub currency: Currency,
-    pub exclude: String,
-    pub anchor: Option<Day>,
-}
-impl Plan {
-    pub fn standard() -> Self {
-        Self {
-            title: copy("Weekly review", "每周复盘"),
-            steps: vec![
-                Dimension::Category,
-                Dimension::Merchant,
-                Dimension::Repeat,
-                Dimension::Nutrition,
-                Dimension::Sleep,
-            ],
-            done: 0,
-            period: "week".into(),
-            currency: Currency::CNY,
-            exclude: String::new(),
-            anchor: None,
-        }
-    }
-    fn valid(&self) -> bool {
-        !self.title.trim().is_empty()
-            && self.title.len() <= 240
-            && (1..=9).contains(&self.steps.len())
-            && self.done <= self.steps.len()
-            && matches!(self.period.as_str(), "week" | "month" | "quarter")
-            && self.exclude.len() <= 300
-    }
-    pub fn restart(&self) -> Self {
-        Self {
-            done: 0,
-            anchor: None,
-            ..self.clone()
-        }
-    }
-    fn next(&self) -> Result<Request, String> {
-        let day = self.anchor.unwrap_or_else(clock::today);
-        let args = if self.period == "quarter" {
-            json!({"from":day.plus_days(-89),"to":day})
-        } else {
-            json!({"period":self.period})
-        };
-        let dates = Spans::parse(&args, day, crate::i18n::s().week_start())?;
-        Ok(Request {
-            current: dates.current,
-            previous: dates.previous,
-            currency: self.currency,
-            group: *self.steps.get(self.done).ok_or("plan_complete")?,
-            exclude: self.exclude.clone(),
-            filter: String::new(),
-            omit_largest: false,
-        })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Request {
-    pub current: Span,
-    pub previous: Span,
-    pub currency: Currency,
-    pub group: Dimension,
-    pub filter: String,
-    pub exclude: String,
-    pub omit_largest: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct Total {
-    pub count: usize,
-    pub value: i64,
-}
-impl Total {
-    fn add(&mut self, amount: i64) -> Result<(), String> {
-        self.value = self
-            .value
-            .checked_add(amount)
-            .ok_or("analysis_output_limit")?;
-        self.count += 1;
-        Ok(())
-    }
-    pub fn figure(&self, request: &Request) -> String {
-        if self.count == 0 {
-            return "—".into();
-        }
-        match request.group {
-            Dimension::Sleep => format!("{} min", self.value / self.count as i64 / 60),
-            Dimension::Nutrition | Dimension::Paired => format!(
-                "{} kcal",
-                (self.value as f64 / self.count as f64).round() as i64
-            ),
-            _ => crate::domain::money_format::format(self.value, request.currency),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Group {
-    pub name: String,
-    pub now: Total,
-    pub before: Total,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Report {
-    pub request: Request,
-    pub now: Total,
-    pub before: Total,
-    pub groups: Vec<Group>,
-    pub group_count: usize,
-}
-#[derive(Clone)]
-pub struct Evidence {
-    pub day: Day,
-    pub id: Option<String>,
-    pub label: String,
-    pub value: i64,
-    pub key: String,
-}
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum Exhibit {
-    Report(Report),
-    Edit(Edit),
-}
-impl Exhibit {
-    pub fn valid(&self) -> bool {
-        match self {
-            Self::Report(r) => {
-                r.request.valid()
-                    && r.groups.len() <= 20
-                    && r.group_count >= r.groups.len()
-                    && r.groups.iter().all(|g| g.name.len() <= 1024)
-            }
-            Self::Edit(edit) => edit.valid(),
-        }
-    }
-}
-
-fn periods(args: &Value) -> Result<Spans, String> {
-    Spans::parse(args, clock::today(), crate::i18n::s().week_start())
-}
-impl Request {
-    fn valid(&self) -> bool {
-        [self.current, self.previous]
-            .iter()
-            .all(|s| s.from <= s.to && s.to.days_since(s.from) < 366)
-            && self.previous.to < self.current.from
-            && self.filter.len() <= 300
-            && self.exclude.len() <= 300
-    }
-    pub fn parse(args: &Value, group: Dimension) -> Result<Self, String> {
-        let mut bounds = serde_json::Map::new();
-        for k in ["from", "to", "period", "back"] {
-            if let Some(v) = args.get(k) {
-                bounds.insert(k.into(), v.clone());
-            }
-        }
-        let spans = periods(&Value::Object(bounds))?;
-        let mut previous = spans.previous;
-        if args.get("compare_from").is_some() || args.get("compare_to").is_some() {
-            previous = Span {
-                from: serde_json::from_value(args["compare_from"].clone())
-                    .map_err(|_| "invalid_date")?,
-                to: serde_json::from_value(args["compare_to"].clone())
-                    .map_err(|_| "invalid_date")?,
-            };
-        }
-        let request = Self {
-            current: spans.current,
-            previous,
-            group,
-            currency: Currency::parse(args["currency"].as_str().unwrap_or("CNY"))
-                .ok_or("invalid_currency")?,
-            filter: args["filter"].as_str().unwrap_or_default().trim().into(),
-            exclude: args["exclude"].as_str().unwrap_or_default().trim().into(),
-            omit_largest: args["omit_largest"].as_bool().unwrap_or(false),
-        };
-        if !request.valid()
-            || (group.health()
-                && (!request.filter.is_empty()
-                    || !request.exclude.is_empty()
-                    || request.omit_largest))
-        {
-            return Err("invalid_tool_arguments".into());
-        }
-        Ok(request)
-    }
-    pub fn rows(&self, span: Span) -> Vec<Evidence> {
-        if self.group.health() {
-            let observations = wearable::snapshot();
-            return (0..=span.to.days_since(span.from))
-                .rev()
-                .filter_map(|n| {
-                    let day = span.from.plus_days(n);
-                    let sleep = observations.get(&day).and_then(|d| d.sleep_seconds);
-                    let (value, key) = if self.group == Dimension::Sleep {
-                        (i64::from(sleep?), day.to_string())
-                    } else {
-                        let meal = meals::summary(day);
-                        if meal.meals == 0 {
-                            return None;
-                        }
-                        let key = if self.group == Dimension::Paired {
-                            if sleep? < 7 * 3600 {
-                                "< 7 h".into()
-                            } else {
-                                "≥ 7 h".into()
-                            }
-                        } else {
-                            day.to_string()
-                        };
-                        (meal.total.kcal.round() as i64, key)
-                    };
-                    Some(Evidence {
-                        day,
-                        id: None,
-                        label: day.to_string(),
-                        value,
-                        key,
-                    })
-                })
-                .collect();
-        }
-        self.money_rows(&finance::transactions_snapshot(), span)
-    }
-
-    fn money_rows(&self, entries: &[Transaction], span: Span) -> Vec<Evidence> {
-        let mut rows = Vec::new();
-        let filter = self.filter.to_lowercase();
-        let exclude = self
-            .exclude
-            .split([',', '，'])
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>();
-        for t in entries.iter().rev() {
-            let day = Day(t.at.date());
-            if !(span.from..=span.to).contains(&day) {
-                continue;
-            }
-            let own = t
-                .own_postings()
-                .map(|p| p.account.name())
-                .collect::<Vec<_>>()
-                .join(" / ");
-            let merchant = t.payee.trim();
-            let mut parts = BTreeMap::new();
-            for p in &t.postings {
-                if p.account.kind() != AccountKind::Expenses
-                    || p.account.currency() != self.currency
-                {
-                    continue;
-                }
-                let label = format!(
-                    "{merchant} {} {} {own} {}",
-                    p.account.as_str(),
-                    crate::data::record_labels::category_label(&p.account),
-                    t.note
-                )
-                .to_lowercase();
-                if !label.contains(&filter) || exclude.iter().any(|e| label.contains(e)) {
-                    continue;
-                }
-                let key = match self.group {
-                    Dimension::Category => crate::data::record_labels::category_label(&p.account),
-                    Dimension::Weekday => {
-                        if day.0.weekday().to_monday_one_offset() > 5 {
-                            copy("Weekend", "周末")
-                        } else {
-                            copy("Weekdays", "工作日")
-                        }
-                    }
-                    Dimension::Day => day.to_string(),
-                    Dimension::Account => own.clone(),
-                    _ => merchant.to_owned(),
-                };
-                let amount = parts.entry(key).or_insert(0i128);
-                *amount += i128::from(p.amount);
-            }
-            for (key, value) in parts {
-                let value = navi_finance::money::saturate(value);
-                rows.push(Evidence {
-                    day,
-                    id: Some(t.id.clone()),
-                    label: if merchant.is_empty() {
-                        key.clone()
-                    } else {
-                        merchant.into()
-                    },
-                    value,
-                    key,
-                });
-            }
-        }
-        if self.omit_largest {
-            let mut amounts = BTreeMap::new();
-            for row in &rows {
-                *amounts.entry(row.id.clone()).or_insert(0i128) += i128::from(row.value);
-            }
-            if let Some((id, _)) = amounts
-                .into_iter()
-                .filter(|(_, n)| *n > 0)
-                .max_by_key(|(_, n)| *n)
-            {
-                rows.retain(|r| r.id != id);
-            }
-        }
-        rows
-    }
-
-    pub fn calculate(&self) -> Result<Report, String> {
-        if !self.valid() {
-            return Err("invalid_date".into());
-        }
-        let mut groups = BTreeMap::<String, (Total, Total)>::new();
-        let mut sum = |span, prior| -> Result<Total, String> {
-            let mut sum = Total::default();
-            let mut ids = std::collections::HashSet::new();
-            for row in self.rows(span) {
-                let pair = groups.entry(row.key).or_default();
-                let total = if prior { &mut pair.1 } else { &mut pair.0 };
-                total.add(row.value)?;
-                sum.add(row.value)?;
-                if let Some(id) = row.id
-                    && !ids.insert(id)
-                {
-                    sum.count -= 1;
-                }
-            }
-            Ok(sum)
-        };
-        let now = sum(self.current, false)?;
-        let before = sum(self.previous, true)?;
-        let mut groups = groups
-            .into_iter()
-            .filter(|(key, (a, b))| {
-                self.group != Dimension::Repeat || (!key.is_empty() && a.count.max(b.count) >= 2)
-            })
-            .map(|(name, (now, before))| Group { name, now, before })
-            .collect::<Vec<_>>();
-        if matches!(
-            self.group,
-            Dimension::Day | Dimension::Nutrition | Dimension::Sleep
-        ) {
-            groups.sort_by(|a, b| b.name.cmp(&a.name));
-        } else {
-            groups.sort_by_key(|g| {
-                std::cmp::Reverse((i128::from(g.now.value) - i128::from(g.before.value)).abs())
-            });
-        }
-        if matches!(
-            self.group,
-            Dimension::Nutrition | Dimension::Sleep | Dimension::Day
-        ) {
-            groups.retain(|g| g.now.count != 0);
-        }
-        let group_count = groups.len();
-        groups.truncate(20);
-        Ok(Report {
-            request: self.clone(),
-            now,
-            before,
-            groups,
-            group_count,
-        })
-    }
-}
+mod analysis;
+mod planning;
+use analysis::{Basis, periods};
+pub use analysis::{Dimension, Exhibit, Report, Request, Spending, Total};
+pub use planning::{Plan, advance, propose_plan};
 
 fn running(session_id: &str) -> Result<Session, String> {
     state()
@@ -668,16 +266,15 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
     if s.messages.is_empty() {
         s.title = text.clone();
     }
-    if s.status != Status::Running
-        && s.composer.trim().is_empty()
+    if s.composer.trim().is_empty()
         && s.attachments.is_empty()
         && s.composer_day.is_none()
         && let Exhibit::Report(report) = &exhibit
     {
         let r = &report.request;
         let selection = json!({
-            "group": r.group, "filter": r.filter, "exclude": r.exclude,
-            "omit_largest": r.omit_largest,
+            "group": r.group, "filter": r.spending.filter, "exclude": r.spending.exclude,
+            "omit_largest": r.spending.omit_largest, "category":r.spending.category,
         });
         s.workspace.lens = Some(Lens {
             label: r.group.title(),
@@ -711,11 +308,88 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         tx.commit().map_err(|_| "assistant_storage".into())
     })
 }
+impl Lens {
+    pub fn spending(&self) -> Spending {
+        let Ok(fields) = serde_json::from_str::<Value>(&self.selection) else {
+            return Spending::default();
+        };
+        match self.source.as_str() {
+            "records" => Spending {
+                filter: fields["search"].as_str().unwrap_or_default().into(),
+                ..Default::default()
+            },
+            "report" => serde_json::from_value(fields).unwrap_or_default(),
+            _ => Spending::default(),
+        }
+    }
+}
+
+fn refine(args: &Value, lens: Option<&Lens>, group: Dimension) -> Result<Request, String> {
+    let mut fields = args.clone();
+    let prior = lens.filter(|l| {
+        matches!(l.source.as_str(), "report" | "records" | "review") && args["reset"] != true
+    });
+    if let Some(extra) = args["also_exclude"].as_str() {
+        let old = prior.map(Lens::spending).unwrap_or_default();
+        fields["exclude"] = json!(
+            [args["exclude"].as_str().unwrap_or(&old.exclude), extra]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+    }
+    let Some(lens) = prior else {
+        return Request::parse(&fields, group);
+    };
+    if !["period", "back", "from", "to"]
+        .iter()
+        .any(|k| args.get(k).is_some())
+    {
+        let span = lens.current.ok_or("invalid_date")?;
+        fields["from"] = json!(span.from);
+        fields["to"] = json!(span.to);
+        if args.get("compare_from").is_none()
+            && args.get("compare_to").is_none()
+            && let Some(prev) = lens.previous
+        {
+            fields["compare_from"] = json!(prev.from);
+            fields["compare_to"] = json!(prev.to);
+        }
+    }
+    let inherited = lens.spending();
+    if !group.health() {
+        let defaults = json!({"currency":lens.currency.unwrap_or(Currency::CNY),"filter":inherited.filter,"exclude":inherited.exclude,"omit_largest":inherited.omit_largest});
+        for k in ["currency", "filter", "exclude", "omit_largest"] {
+            if fields.get(k).is_none() {
+                fields[k] = defaults[k].clone();
+            }
+        }
+    }
+    let mut request = Request::parse(&fields, group)?;
+    if !group.health() && Some(request.currency) == lens.currency {
+        request.spending.category = inherited.category;
+    }
+    Ok(request)
+}
+
+pub fn analyze(session: &str, args: &Value, group: Dimension) -> Result<Value, String> {
+    let s = running(session)?;
+    let lens = s.workspace.lens.as_ref().or_else(|| {
+        s.messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::User)
+            .and_then(|m| m.lens.as_ref())
+    });
+    show_report(session, refine(args, lens, group)?)
+}
+
 pub fn show_report(session: &str, request: Request) -> Result<Value, String> {
     let report = request.calculate()?;
     let mut s = running(session)?;
     let facts = |total: &Total| json!({"count":total.count,"value":total.figure(&request)});
-    let result = json!({"display":"Native report with exact values, comparison and source rows already displayed. Describe the pattern in words, do not repeat numeric figures. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
+    let result = json!({"display":"Native report with exact values, comparison and source rows already displayed. If answering this report, return only JSON with highlight set to change, leader, or coverage. The app writes the sentence using verified values. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
         "request":request,"current":facts(&report.now),"previous":facts(&report.before),"groups_total":report.group_count,
         "groups":report.groups.iter().map(|g|json!({"key":g.name,"current":facts(&g.now),"previous":facts(&g.before)})).collect::<Vec<_>>()});
     if s.status != Status::Running
@@ -741,47 +415,6 @@ pub fn local_report(request: Request) -> Result<(), String> {
     }
     show_report(&selected_segment().ok_or("session_missing")?, request).map(drop)
 }
-pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
-    let mut s = running(session)?;
-    if s.workspace.plan.is_some() {
-        return Err("plan_already_exists".into());
-    }
-    let plan = Plan {
-        title: assistant_tools::string(args, "title", 60)?.into(),
-        steps: serde_json::from_value(args["steps"].clone()).map_err(|_| "invalid_steps")?,
-        period: assistant_tools::string(args, "period", 12)?.into(),
-        currency: serde_json::from_value(args["currency"].clone())
-            .map_err(|_| "invalid_currency")?,
-        exclude: args["exclude"].as_str().unwrap_or("").into(),
-        done: 0,
-        anchor: None,
-    };
-    if !plan.valid() {
-        return Err("invalid_plan".into());
-    }
-    s.workspace.plan = Some(plan);
-    local(|c| store::save_session(c, &s))?;
-    publish(s);
-    Ok(
-        json!({"status":"Plan ready in the local analysis menu. Owner controls each step; nothing has run."}),
-    )
-}
-pub fn advance() -> Result<(), String> {
-    if busy() {
-        return Err(copy("Wait for the current task", "请等待任务结束"));
-    }
-    let mut s = current().ok_or("session_missing")?;
-    if is_archived_segment() {
-        return Err(copy("Return to latest messages", "请先返回最新消息"));
-    }
-    let p = s.workspace.plan.as_mut().ok_or("plan_missing")?;
-    p.anchor.get_or_insert_with(clock::today);
-    let report = p.next()?.calculate()?;
-    p.done += 1;
-    append(&mut s, Exhibit::Report(report))?;
-    publish(s);
-    Ok(())
-}
 pub fn insight() -> Option<Request> {
     if super::reads()
         .muted_until
@@ -791,7 +424,7 @@ pub fn insight() -> Option<Request> {
         return None;
     }
     let r = Request::parse(&json!({"period":"week"}), Dimension::Category).ok()?;
-    let result = r.calculate().ok()?;
+    let result = r.aggregate(false).ok()?;
     if result.before.count >= 2
         && result.now.count >= 2
         && result.before.value > 0
@@ -803,7 +436,7 @@ pub fn insight() -> Option<Request> {
         group: Dimension::Sleep,
         ..r
     };
-    let result = r.calculate().ok()?;
+    let result = r.aggregate(false).ok()?;
     (result.now.count >= 3
         && result.before.count >= 3
         && result.now.value / result.now.count as i64 + 1800
@@ -820,15 +453,71 @@ pub fn has_report(session: &Session) -> bool {
         .any(|m| matches!(m.exhibit.as_deref(), Some(Exhibit::Report(_))))
 }
 
-/// Numeric prose is not evidence. The native report already carries the
-/// figures; retain only qualitative sentences in the accompanying commentary.
+/// A report answer selects a fact, never arbitrary model-authored amounts.
 pub fn narrative(session: &Session, text: String) -> String {
-    if !has_report(session) {
+    let Some(report) = session
+        .messages
+        .iter()
+        .rev()
+        .take_while(|m| m.role != Role::User)
+        .find_map(|m| match m.exhibit.as_deref() {
+            Some(Exhibit::Report(r)) => Some(r),
+            _ => None,
+        })
+    else {
         return text;
+    };
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Answer {
+        highlight: String,
     }
-    text.split_inclusive(['。', '！', '？', '\n'])
-        .filter(|s| !s.chars().any(|c| c.is_numeric()))
-        .collect::<String>()
-        .trim()
-        .to_owned()
+    let Ok(answer) = serde_json::from_str::<Answer>(text.trim()) else {
+        return String::new();
+    };
+    report.fact(&answer.highlight).unwrap_or_default()
+}
+
+impl Report {
+    fn fact(&self, key: &str) -> Option<String> {
+        let r = &self.request;
+        let health = r.group.health();
+        let current = self.now.figure(r);
+        let previous = self.before.figure(r);
+        match key {
+            "coverage" => Some(format!(
+                "{} {} · {} {} {}",
+                copy("Current", "本期"),
+                self.now.count,
+                copy("Previous", "上期"),
+                self.before.count,
+                if health {
+                    copy("days logged", "个记录日")
+                } else {
+                    copy("records", "笔记录")
+                }
+            )),
+            "change" if self.now.count > 0 && self.before.count > 0 => {
+                Some(format!("{} · {} → {}", r.group.title(), previous, current))
+            }
+            "leader" if !health && self.group_count == self.groups.len() => {
+                let g = self
+                    .groups
+                    .iter()
+                    .filter(|g| g.now.count > 0 && g.now.value > 0)
+                    .max_by_key(|g| g.now.value)?;
+                Some(format!(
+                    "{} · {} · {}",
+                    copy("Highest spending", "本期支出最高"),
+                    if g.name.is_empty() {
+                        copy("Unspecified", "未填写")
+                    } else {
+                        g.name.clone()
+                    },
+                    g.now.figure(r)
+                ))
+            }
+            _ => None,
+        }
+    }
 }

@@ -90,7 +90,7 @@ pub(crate) fn stored_source() -> Option<String> {
     })
 }
 
-fn selected_source() -> Option<String> {
+pub(super) fn selected_source() -> Option<String> {
     if let Some(source) = super::extensions::integrations::health_source() {
         return Some(source);
     }

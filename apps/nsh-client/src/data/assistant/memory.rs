@@ -1,0 +1,183 @@
+//! Owner-managed memories and explicit updates.
+use super::*;
+pub fn memories() -> Vec<Memory> {
+    memory_state().with(|s| s.0.to_vec())
+}
+
+/// Settings needs the count, not a copy of every saved memory.
+pub fn memory_count() -> usize {
+    reads().memory_count.get()
+}
+
+fn normalized(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+// Similar language is a reason to ask, never proof that two facts are equal.
+// Overlapping character pairs also work with unsegmented Chinese text.
+fn pairs(text: &str) -> std::collections::HashSet<(char, char)> {
+    let chars = text
+        .chars()
+        .map(|c| if c.is_ascii_digit() { '#' } else { c });
+    chars.clone().zip(chars.skip(1)).collect()
+}
+
+fn similarity(a: &std::collections::HashSet<(char, char)>, text: &str) -> usize {
+    let b = pairs(text);
+    let shared = a.intersection(&b).count();
+    if shared < 3 {
+        return 0;
+    }
+    200 * shared / (a.len() + b.len())
+}
+
+fn active(m: &Memory, topic: &str, today: Day) -> bool {
+    m.thread.as_deref().is_none_or(|t| t == topic) && m.through.is_none_or(|day| day >= today)
+}
+
+pub fn related_memory(text: &str) -> Option<Memory> {
+    let topic = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
+    let today = clock::today();
+    let key = normalized(text);
+    let pairs = pairs(&key);
+    memory_state().with_untracked(|s| {
+        let mut best = None;
+        let mut best_score = 0;
+        for m in s.0.iter().filter(|m| active(m, &topic, today)) {
+            let saved = normalized(&m.text);
+            if key == saved {
+                return None;
+            }
+            let confidence = similarity(&pairs, &saved);
+            if confidence >= 60 && confidence > best_score {
+                best = Some(m);
+                best_score = confidence;
+            }
+        }
+        best.cloned()
+    })
+}
+
+pub(super) fn already_saved(text: &str, session: &str) -> Result<bool, String> {
+    let topic = local(|c| store::thread_for_session(c, session))?.ok_or("thread_missing")?;
+    let key = normalized(text);
+    let today = clock::today();
+    Ok(memory_state().with_untracked(|s| {
+        s.0.iter()
+            .any(|m| active(m, &topic, today) && normalized(&m.text) == key)
+    }))
+}
+
+fn persist(
+    c: &rusqlite::Connection,
+    previous: Option<&Memory>,
+    mut next: Memory,
+) -> Result<(), String> {
+    let rows = store::memories(c)?;
+    if previous.is_some_and(|old| !rows.contains(old)) {
+        return Err(copy(
+            "Memory changed. Review it again.",
+            "记忆已变更，请重新核对。",
+        ));
+    }
+    let key = normalized(&next.text);
+    let today = clock::today();
+    if next.through.is_none_or(|day| day >= today)
+        && rows.iter().any(|m| {
+            m.id != next.id
+                && m.thread == next.thread
+                && m.through.is_none_or(|day| day >= today)
+                && normalized(&m.text) == key
+        })
+    {
+        return Err(copy("This memory is already saved.", "已保存相同的记忆。"));
+    }
+    next.updated_at_ms = clock::now_ms();
+    store::save_memory(c, &next)
+}
+
+pub(super) fn write(
+    c: &rusqlite::Connection,
+    text: &str,
+    previous: Option<&Memory>,
+    source: Option<&str>,
+) -> Result<(), String> {
+    let next = Memory {
+        id: previous.map(|m| m.id.clone()).unwrap_or_else(id),
+        revision: previous.and_then(|m| {
+            if m.text == text.trim() {
+                m.revision.clone()
+            } else {
+                Some(id())
+            }
+        }),
+        preference: previous.is_some_and(|m| m.preference),
+        text: text.trim().into(),
+        thread: previous.and_then(|m| m.thread.clone()),
+        through: previous.and_then(|m| m.through),
+        source_session: source.map(str::to_owned),
+        updated_at_ms: 0,
+    };
+    persist(c, previous, next)
+}
+
+pub fn set_memory_policy(
+    old: &Memory,
+    thread: Option<String>,
+    through: Option<Day>,
+    preference: bool,
+) -> Result<(), String> {
+    let next = Memory {
+        thread,
+        through,
+        preference,
+        ..old.clone()
+    };
+    edit(|tx| persist(tx, Some(old), next))
+}
+
+fn edit(change: impl FnOnce(&rusqlite::Connection) -> Result<(), String>) -> Result<(), String> {
+    local(|c| {
+        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
+        change(&tx)?;
+        tx.commit().map_err(|_| "assistant_storage".into())
+    })?;
+    refresh_memories()
+}
+
+pub fn save_memory(text: String, previous: Option<Memory>) -> Result<(), String> {
+    edit(|tx| write(tx, &text, previous.as_ref(), None))
+}
+pub fn delete_memory(id: &str) -> Result<(), String> {
+    local(|c| store::delete_memory(c, id))?;
+    refresh_memories()
+}
+pub(super) fn refresh_memories() -> Result<(), String> {
+    let memories = local(store::memories)?;
+    memory_state().set(Memories(memories.into(), Default::default()));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_asks_about_changes_but_never_normalizes_away_amounts_or_negation() {
+        for (old, new) in [
+            ("每月咖啡预算是250元", "每月咖啡预算是300元"),
+            ("我喜欢吃辣", "我不喜欢吃辣"),
+            ("I prefer short replies", "I prefer shorter replies"),
+        ] {
+            let old = normalized(old);
+            let new = normalized(new);
+            assert_ne!(old, new);
+            assert!(similarity(&pairs(&old), &new) >= 60);
+        }
+        assert_eq!(normalized("  LIGHT   Roast "), normalized("light roast"));
+        assert!(similarity(&pairs("我喜欢喝咖啡"), "我喜欢看电影") < 60);
+    }
+}

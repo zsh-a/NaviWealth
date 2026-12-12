@@ -742,6 +742,12 @@ pub enum PendingKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Memory {
+    /// The first version uses the memory ID. Edits invalidate prior retrieval
+    /// receipts without retaining a second copy of the old text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default)]
+    pub preference: bool,
     pub id: String,
     pub text: String,
     /// Provenance, not a foreign key: deleting a chat does not silently forget
@@ -752,6 +758,12 @@ pub struct Memory {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub through: Option<Day>,
     pub updated_at_ms: i64,
+}
+
+impl Memory {
+    pub fn receipt_id(&self) -> &str {
+        self.revision.as_deref().unwrap_or(&self.id)
+    }
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
@@ -1005,6 +1017,7 @@ fn validate_session(session: &Session) -> Result<(), String> {
 
 fn validate_memory(memory: &Memory) -> Result<(), String> {
     if !valid_id(&memory.id)
+        || memory.revision.as_deref().is_some_and(|v| !valid_id(v))
         || memory.text.trim().is_empty()
         || memory.text.len() > 8 * 1024
         || memory
@@ -1570,6 +1583,8 @@ mod tests {
         let chat = chat();
         create_session(&first, &chat).unwrap();
         let fact = Memory {
+            preference: false,
+            revision: None,
             id: "memory-1".into(),
             text: "Prefer vegetarian meals".into(),
             thread: None,
@@ -1852,6 +1867,8 @@ mod tests {
             save_memory(
                 &transaction,
                 &Memory {
+                    preference: false,
+                    revision: None,
                     id: "proposal-1".into(),
                     text: "Vegetarian".into(),
                     thread: None,

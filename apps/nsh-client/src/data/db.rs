@@ -3548,7 +3548,9 @@ mod tests {
             steps: vec![Dimension::Category, Dimension::Sleep],
             period: "week".into(),
             currency: navi_finance::currency::Currency::CNY,
-            exclude: String::new(),
+            spending: Default::default(),
+            drill_down: false,
+            basis: None,
             anchor: Some("2026-11-27".parse().unwrap()),
             done: 1,
         });
@@ -3564,6 +3566,8 @@ mod tests {
         });
         assistant::create_session(&source, &chat).unwrap();
         let memory = assistant::Memory {
+            preference: true,
+            revision: Some("memory-revision".into()),
             id: "memory-1".into(),
             text: "Vegetarian".into(),
             thread: Some(assistant::MAIN_THREAD_ID.into()),
@@ -3739,6 +3743,8 @@ mod tests {
         let expected = assistant::threads(&destination).unwrap();
         assert_eq!(contents_of(&destination).unwrap().conversations, 2);
         let memory = assistant::Memory {
+            preference: false,
+            revision: None,
             id: "kept-memory".into(),
             text: "Vegetarian".into(),
             thread: None,
