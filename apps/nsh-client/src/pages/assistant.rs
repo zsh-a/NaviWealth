@@ -231,9 +231,12 @@ fn chat_toolbar(
                 .child(
                     text(conversation_title)
                         .typo(Type::Title)
+                        .style_when(|| window().width.0 < 350.0, |s| s.typo(Type::Headline))
                         .text_color(color::ink())
                         .role(AccessibilityRole::Header)
-                        .number_of_lines(1),
+                        .number_of_lines(1)
+                        .shrink_to_fit(0.78)
+                        .max_w(relative(1.0)),
                 )
                 .child(
                     button()
@@ -257,8 +260,8 @@ fn chat_toolbar(
                         .gap_1()
                         .min_h(px(26.0))
                         .hit_slop(EdgeInsets {
-                            top: px(10.0),
-                            bottom: px(10.0),
+                            top: px(11.0),
+                            bottom: px(11.0),
                             left: px(0.0),
                             right: px(0.0),
                         })
@@ -280,6 +283,10 @@ fn chat_toolbar(
                             text(|| {
                                 if assistant::busy() {
                                     copy("Working", "处理中").into()
+                                } else if !assistant::ready()
+                                    && window().width.0 / font_scale() < 345.0
+                                {
+                                    copy("No model", "未配置模型").into()
                                 } else {
                                     super::model_picker::active_name()
                                 }
@@ -354,6 +361,14 @@ fn keyboard_remainder(window_height: f32, root_height: Option<f32>, reported: f3
     (reported - native_shrink).max(0.0)
 }
 
+/// The empty state and the attachment menu share one set of destinations.
+#[derive(Clone, Copy)]
+struct ComposerTools {
+    focus: ElementRef,
+    favorites: Signal<bool>,
+    menu: Signal<bool>,
+}
+
 pub(crate) fn page() -> NavPage {
     let panel = signal(Panel::Chat);
     let root_height = signal(None::<f32>);
@@ -376,9 +391,13 @@ pub(crate) fn page() -> NavPage {
     });
     let error = signal(None::<String>);
     let asking = signal(false);
-    let input_height = signal(48.0f32);
     let composer_height = signal(96.0f32);
-    let favorites = signal(false);
+    let thread_height = signal(0.0f32);
+    let tools = ComposerTools {
+        focus: element_ref(),
+        favorites: signal(false),
+        menu: signal(false),
+    };
     let preview_photo = signal(None::<String>);
     provide_context(PreviewPhoto(preview_photo));
     let shown = signal(40usize);
@@ -597,8 +616,9 @@ pub(crate) fn page() -> NavPage {
                         .child(
                             view()
                                 .flex_1()
+                                .on_layout(move |bounds: &Bounds<Points>| thread_height.set(bounds.size.height.0))
                                 .child(
-                                    scroll()
+                                    crate::ui::surface::form_scroll()
                                         .test_id("assistant-thread-scroll")
                                         .element_ref(&list)
                                         .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
@@ -610,7 +630,6 @@ pub(crate) fn page() -> NavPage {
                                             }
                                         })
                                         .flex_1()
-                                        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                                         .child(
                                             view()
                                                 .on_layout(move |bounds: &Bounds<Points>| {
@@ -627,7 +646,7 @@ pub(crate) fn page() -> NavPage {
                                                             && !messages.can_load_earlier()
                                                             && !assistant::is_archived_segment()
                                                     },
-                                                    move || empty(input, error),
+                                                    move || empty(input, error, tools, thread_height),
                                                 ))
                                                 .child(when(
                                                     move || messages.can_load_earlier(),
@@ -716,11 +735,10 @@ pub(crate) fn page() -> NavPage {
                             when(assistant::can_compose, move || {
                                 composer(
                                     input,
-                                    input_height,
+                                    tools,
                                     composer_height,
                                     error,
                                     asking,
-                                    favorites,
                                     move || keyboard_open.get(),
                                 )
                             })
@@ -738,8 +756,8 @@ pub(crate) fn page() -> NavPage {
                         .absolute()
                         .inset_0()
                         .pointer_events(PointerEvents::BoxNone)
-                        .style_when(move || favorites.get(), |s| s.hidden())
-                        .accessibility_elements_hidden(move || favorites.get())
+                        .style_when(move || tools.favorites.get(), |s| s.hidden())
+                        .accessibility_elements_hidden(move || tools.favorites.get())
                         .child(crate::ui::toast::toast_host(move || {
                             if panel.get() == Panel::Chat && assistant::can_compose() {
                                 composer_height.get() + 12.0
@@ -796,9 +814,18 @@ fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
     )
 }
 
-fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoElement {
+fn empty(
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+    tools: ComposerTools,
+    thread_height: Signal<f32>,
+) -> impl IntoElement {
     let tab = untracked(nav::tab);
-    let starter = move |label: &'static str, prompt: &'static str| {
+    // Measure the space between the toolbar and composer. An overlay IME
+    // and a resized Android root leave different amounts of room here.
+    let room = move || thread_height.get() / font_scale();
+    let room_for_help = move || room() >= 330.0;
+    let starter = move |glyph, label: &'static str, prompt: &'static str| {
         button()
             .disabled(move || !input.with(|value| value.trim().is_empty()))
             .disabled_style(|s| s.opacity(0.5))
@@ -811,148 +838,195 @@ fn empty(input: Signal<String>, error: Signal<Option<String>>) -> impl IntoEleme
                 let text_val = prompt.to_owned();
                 input.set(text_val.clone());
                 report(error, assistant::set_composer(text_val));
+                tools.focus.focus();
             })
             .min_h(px(size::TOUCH))
-            .min_w(px(size::TOUCH))
+            .flex_row()
             .items_center()
-            .justify_center()
-            .px_4()
-            .rounded_full()
-            .bg(color::surface())
-            .border(px(HAIRLINE))
-            .border_color(color::line())
-            .active(|s| s.bg(color::surface_2()))
+            .gap_3()
+            .py_2()
+            .rounded(px(radius::FIELD))
+            .active(|s| s.bg(color::accent_soft()))
+            .child(icon(glyph, 18.0, color::accent_ink()))
             .child(
                 text(label)
-                    .typo(Type::Subhead)
-                    .text_color(color::body())
-                    .number_of_lines(1),
+                    .typo(Type::Body)
+                    .text_color(color::ink())
+                    .flex_1()
+                    .min_w(px(0.0)),
             )
+            .child(icon(Icon::Pencil, 14.0, color::muted()))
     };
     view()
         .items_start()
         .gap_3()
-        .pt_6()
-        .pb_6()
+        .pt(|| px(if keyboard_height().0 > 0.0 { 4.0 } else { 20.0 }))
+        .pb_2()
         .child(
             text(move || match tab {
                 nav::Tab::Assets => copy("What would you like to add?", "想添加什么？"),
-                nav::Tab::Review => copy("Ask about your records", "问问你的记录。"),
-                _ => copy("What can I help with?", "今天想做什么？"),
+                nav::Tab::Review => copy("Ask about your records", "问问你的记录"),
+                _ => copy("What can I help with?", "今天想记点什么？"),
             })
-                .typo(Type::LargeTitle)
-                .text_color(color::ink()),
+            .typo(Type::LargeTitle)
+            .style_when(
+                || window().width.0 / font_scale() < 345.0,
+                |s| s.typo(Type::Title),
+            )
+            .text_color(color::ink())
+            .role(AccessibilityRole::Header),
         )
-        .child(
-            text(move || match tab {
-                nav::Tab::Assets => copy(
-                    "Describe an account, a trade or a budget. Review the proposal before saving.",
-                    "账户、买入或预算，直接说就好，核对后再保存。",
-                ),
-                nav::Tab::Review => copy(
-                    "Ask about spending, nutrition or body metrics. Answers use your records.",
-                    "关于支出、饮食和身体；数字都来自你的记录。",
-                ),
-                _ => copy(
-                    "Ask about your money or health, plan something, or record what happened.",
-                    "聊聊财务、健康和计划，也可以随时记录。",
-                ),
-            })
-            .typo(Type::Body)
-            .text_color(color::muted()),
-        )
-        .child(when(
-            assistant::ready,
-            move || {
-                view()
-                    .gap_3()
-                    .pt_2()
-                    .child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_2()
-                            .children(match tab {
-                                nav::Tab::Assets => [
-                                    (
-                                        copy("Add an account", "加一个账户"),
-                                        copy("Add a credit card account ", "加一个信用卡账户，"),
-                                    ),
-                                    (
-                                        copy("Log a buy", "记一笔买入"),
-                                        copy("I bought ", "昨天买了"),
-                                    ),
-                                    (
-                                        copy("Change budget", "改预算"),
-                                        copy("Change my monthly budget to ", "每月预算改成"),
-                                    ),
-                                ],
-                                nav::Tab::Review => [
-                                    (
-                                        copy("Where did my money go?", "钱都花在哪了？"),
-                                        copy("Where did my money go?", "钱都花在哪了？"),
-                                    ),
-                                    (
-                                        copy("How has my sleep been?", "最近睡得怎么样？"),
-                                        copy("How has my sleep been?", "最近睡得怎么样？"),
-                                    ),
-                                    (
-                                        copy("Compare to two weeks ago", "和上上周比呢？"),
-                                        copy("Compare this week to two weeks ago", "这周和上上周比呢？"),
-                                    ),
-                                ],
-                                _ => [
-                                    (
-                                        copy("Log a meal", "记一顿饭"),
-                                        meal_starter_prompt(),
-                                    ),
-                                    (
-                                        copy("Log an expense", "记一笔支出"),
-                                        copy("Spent ", "刚花了"),
-                                    ),
-                                    (
-                                        copy("How was my week?", "这周过得怎么样？"),
-                                        copy("How was my week?", "这周过得怎么样？"),
-                                    ),
-                                ],
-                            }.into_iter().map(move |(label, prompt)| starter(label, prompt))),
-                    )
-                    .child(
-                        text(|| {
-                            copy(
-                                "Use + below to attach photos, reuse favorite meals, or import a statement.",
-                                "点下方 ＋ 添加照片、使用收藏餐食或导入账单。",
-                            )
-                        })
-                        .typo(Type::Caption)
-                        .text_color(color::muted()),
-                    )
-            },
-        ))
+        .child(when(room_for_help, move || {
+            text(move || conversation_hint(tab))
+                .typo(Type::Body)
+                .text_color(color::muted())
+        }))
+        .child(when(assistant::ready, move || {
+            view().w_full().pt_2().gap_1().children(
+                match tab {
+                    nav::Tab::Assets => [
+                        (
+                            Icon::CreditCard,
+                            copy("Add an account", "加一个账户"),
+                            copy("Add a credit card account ", "加一个信用卡账户，"),
+                        ),
+                        (
+                            Icon::Chart,
+                            copy("Log a buy", "记一笔买入"),
+                            copy("I bought ", "昨天买了"),
+                        ),
+                        (
+                            Icon::Target,
+                            copy("Change budget", "改预算"),
+                            copy("Change my monthly budget to ", "每月预算改成"),
+                        ),
+                    ],
+                    nav::Tab::Review => [
+                        (
+                            Icon::Wallet,
+                            copy("Where did my money go?", "钱都花在哪了？"),
+                            copy("Where did my money go?", "钱都花在哪了？"),
+                        ),
+                        (
+                            Icon::Moon,
+                            copy("How has my sleep been?", "最近睡得怎么样？"),
+                            copy("How has my sleep been?", "最近睡得怎么样？"),
+                        ),
+                        (
+                            Icon::Chart,
+                            copy("Compare to two weeks ago", "和上上周比呢？"),
+                            copy("Compare this week to two weeks ago", "这周和上上周比呢？"),
+                        ),
+                    ],
+                    _ => [
+                        (
+                            Icon::Utensils,
+                            copy("Log a meal", "记一顿饭"),
+                            meal_starter_prompt(),
+                        ),
+                        (
+                            Icon::Receipt,
+                            copy("Log an expense", "记一笔支出"),
+                            copy("Spent ", "刚花了"),
+                        ),
+                        (
+                            Icon::Calendar,
+                            copy("How was my week?", "这周过得怎么样？"),
+                            copy("How was my week?", "这周过得怎么样？"),
+                        ),
+                    ],
+                }
+                .into_iter()
+                .map(move |(glyph, label, prompt)| starter(glyph, label, prompt)),
+            )
+        }))
         .child(when(
             || !assistant::ready(),
-            || {
-                card()
+            move || {
+                view()
                     .w_full()
-                    .mt_2()
-                    .p_4()
-                    .gap_3()
+                    .gap(px(20.0))
                     .child(
-                        text(copy(
-                            "Without a model you can still reuse a favorite meal or import a statement from +.",
-                            "未配置模型时，仍可从下方＋使用收藏餐食或导入账单。",
-                        ))
-                        .typo(Type::Subhead)
-                        .text_color(color::muted()),
+                        view().items_start().child(
+                            Btn::tonal()
+                                .icon(Icon::Sliders)
+                                .label(|| copy("Set up model", "设置模型").into())
+                                .on_press(|| {
+                                    dismiss_keyboard();
+                                    nav::push(Route::ModelSettings);
+                                }),
+                        ),
                     )
-                    .child(
-                        Btn::primary()
-                            .icon(Icon::Sliders)
-                            .label(|| copy("Set up model", "设置模型").into())
-                            .on_press(|| nav::push(Route::ModelSettings)),
-                    )
+                    .child(when(
+                        move || room() >= 230.0 && !tools.menu.get() && assistant::can_compose(),
+                        move || local_shortcuts(tools.favorites),
+                    ))
             },
         ))
+}
+
+fn conversation_hint(tab: nav::Tab) -> &'static str {
+    if !assistant::ready() {
+        return copy(
+            "Connect a model to record or ask by text or photo.",
+            "设置模型后可用文字或照片记录、提问。",
+        );
+    }
+    match tab {
+        nav::Tab::Assets => copy(
+            "Describe an account, a trade or a budget. Review the proposal before saving.",
+            "说说账户、交易或预算，核对后再保存。",
+        ),
+        nav::Tab::Review => copy(
+            "Ask about spending, nutrition or body metrics. Answers use your records.",
+            "从记录里看看支出、饮食和身体变化。",
+        ),
+        _ => copy(
+            "Try “Lunch cost 32 yuan”. Review the draft before saving.",
+            "试试「午餐花了 32 元」。核对后再保存。",
+        ),
+    }
+}
+
+fn local_shortcuts(favorites: Signal<bool>) -> impl IntoElement {
+    view()
+        .w_full()
+        .gap_1()
+        .child(
+            text(copy("Available without a model", "无需模型"))
+                .typo(Type::Subhead)
+                .text_color(color::muted()),
+        )
+        .child(local_action(
+            Icon::Bookmark,
+            copy("Use a favorite meal", "使用收藏餐食"),
+            move || favorites.set(true),
+        ))
+        .child(hairline(32.0))
+        .child(local_action(
+            Icon::Receipt,
+            copy("Import from a statement", "从账单导入"),
+            || nav::push(Route::StatementImport),
+        ))
+}
+
+fn local_action(glyph: Icon, label: &'static str, press: impl Fn() + 'static) -> impl IntoElement {
+    crate::ui::surface::row_button(move || {
+        dismiss_keyboard();
+        press();
+    })
+    .accessibility_label(Some(label.into()))
+    .min_h(px(size::TOUCH))
+    .px(px(0.0))
+    .child(icon(glyph, 20.0, color::accent_ink()))
+    .child(
+        text(label)
+            .typo(Type::Body)
+            .text_color(color::ink())
+            .flex_1()
+            .min_w(px(0.0)),
+    )
+    .child(icon(Icon::ChevronRight, 15.0, color::muted()))
 }
 
 fn message_images(message: ReadSignal<DisplayRow>, align_end: bool) -> impl IntoElement {
@@ -1073,9 +1147,10 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 move || message.with(|row| !row.message.text.is_empty()),
                 move || {
                     view()
-                        .rounded(px(radius::WELL))
+                        .rounded(px(18.0))
+                        .rounded_br(px(6.0))
                         .border_curve(BorderCurve::Continuous)
-                        .bg(color::accent_soft())
+                        .bg(|| crate::ui::theme::active().accent_soft)
                         .style_when(
                             move || message.with(|row| !row.message.images.is_empty()),
                             |s| s.mt_2(),
@@ -1156,7 +1231,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                             latest && thread.highlighted.get().as_deref() == Some(&id)
                         }))
             },
-            |style| style.bg(color::accent_soft()).p_2(),
+            |style| style.bg(color::accent_soft()),
         )
         .child(when(
             move || message.with(|row| row.date_start),
@@ -1311,18 +1386,21 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
 
 fn composer(
     input: Signal<String>,
-    height: Signal<f32>,
+    tools: ComposerTools,
     composer_height: Signal<f32>,
     error: Signal<Option<String>>,
     asking: Signal<bool>,
-    favorites: Signal<bool>,
     keyboard_open: impl Fn() -> bool + Copy + 'static,
 ) -> impl IntoElement {
     // Streaming events update the session throughout a press. Keep the Stop
     // button mounted until the run actually finishes.
     let busy = computed(assistant::busy);
-    let options = signal(false);
-    let composer_focus = element_ref();
+    let ComposerTools {
+        focus: composer_focus,
+        favorites,
+        menu: options,
+    } = tools;
+    let height = signal(48.0f32);
     let previous_target = stored(None::<String>);
     effect(move || {
         let target = assistant::editing_capture();
@@ -1493,6 +1571,7 @@ fn composer(
         .child(when(
             move || options.get(),
             move || {
+                let stacked = || window().width.0 / font_scale() < 320.0;
                 let tile = |glyph: Icon,
                             label: fn() -> &'static str,
                             disabled: Option<std::rc::Rc<dyn Fn() -> bool>>,
@@ -1504,14 +1583,23 @@ fn composer(
                     button()
                         .disabled(is_disabled)
                         .on_press(press)
-                        .flex_1()
+                        .accessibility_label(move || Some(label().into()))
                         .min_w(px(0.0))
-                        .min_h(px(64.0))
-                        .px_1()
-                        .py_2()
-                        .gap(px(6.0))
                         .items_center()
-                        .justify_center()
+                        .style_when(
+                            move || !stacked(),
+                            |s| {
+                                s.flex_1()
+                                    .min_h(px(64.0))
+                                    .px_1()
+                                    .py_2()
+                                    .gap(px(6.0))
+                                    .justify_center()
+                            },
+                        )
+                        .style_when(stacked, |s| {
+                            s.flex_row().min_h(px(size::TOUCH)).px_2().gap_3()
+                        })
                         .rounded(px(radius::FIELD))
                         .transition_colors()
                         .duration(motion::INSTANT)
@@ -1531,10 +1619,11 @@ fn composer(
                         .child(
                             text(label)
                                 .typo(Type::Caption)
+                                .style_when(stacked, |s| s.typo(Type::Body))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(color::body())
                                 .text_center()
-                                .number_of_lines(2),
+                                .flex_shrink(1.0),
                         )
                 };
                 appear(
@@ -1542,6 +1631,7 @@ fn composer(
                     card().rounded(px(radius::WELL)).p_2().gap_1().child(
                         view()
                             .flex_row()
+                            .style_when(stacked, |s| s.flex_col())
                             .gap_1()
                             .child(tile(
                                 Icon::Photo,
@@ -1597,10 +1687,12 @@ fn composer(
         ))
         .child(
             view()
-                .rounded(px(28.0))
+                .rounded(px(26.0))
                 .border_curve(BorderCurve::Continuous)
                 .style_with(crate::ui::material::glass_float)
-                .focus_within(|s| s.border_color(color::line_strong()))
+                .transition_colors()
+                .duration(motion::FAST)
+                .focus_within(|s| s.border_color(|| color::accent().opacity(0.6)))
                 .child(when(
                     || !assistant::attachments().is_empty(),
                     move || {
@@ -1697,10 +1789,12 @@ fn composer(
                                 dismiss_keyboard();
                                 options.update(|value| *value = !*value);
                             })
+                            .expanded(move || Some(options.get()))
                             .style_when(move || options.get(), |s| s.bg(color::accent_soft())),
                         )
                         .child(
                             IconBtn::new(Icon::Photo, || copy("Attach photo", "添加照片").into())
+                                .variant(Variant::Ghost)
                                 .disabled(move || {
                                     picking.get()
                                         || assistant::busy()
@@ -1730,9 +1824,11 @@ fn composer(
                                 .label(|| copy("Message", "消息"))
                                 .placeholder(move || {
                                     if busy.get() {
-                                        copy("Write a follow-up…", "继续输入…")
+                                        copy("Reply…", "继续输入…")
+                                    } else if window().width.0 < 350.0 || font_scale() > 1.15 {
+                                        copy("Message…", "说点什么…")
                                     } else {
-                                        copy("Record or ask…", "记点什么，或问个问题…")
+                                        copy("Record or ask…", "记一笔或提问…")
                                     }
                                 }),
                         )

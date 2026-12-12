@@ -13,7 +13,7 @@ test("V5 pending conversation card", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
-    await app.waitFor("Pending · 1 record");
+    await app.waitFor("Review before saving");
     await app.waitFor("text:−¥32.00");
     await app.waitFor("Which account was used?");
     expect(app.enabled("text:Confirm and save")).toBe(false);

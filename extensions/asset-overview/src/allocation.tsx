@@ -12,10 +12,11 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, Hairline, palette, Tabs } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignIcon, DesignText, Hairline, palette, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, fontScale, View } from "nsh";
+import { computed, fontScale, View, windowSize } from "nsh";
 
+import { Button } from "nsh/base";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 
@@ -104,6 +105,7 @@ export function AllocationOverview(props: {
   );
   const rows = computed(() => slices(allocation(), active()));
   const notes = () => exclusions(allocation(), false);
+  const narrow = () => windowSize().width < 360 * fontScale();
   const visible = computed(
     () =>
       rows().length > 0 ||
@@ -112,21 +114,36 @@ export function AllocationOverview(props: {
   );
   return (
     <If when={visible()}>
-      <Stack gap={14}>
+      <Stack gap={6}>
         <View style={{ height: 0.5, backgroundColor: p().line }} />
         <View
           style={{
-            flexDirection: fontScale() > 1.2 ? "column" : "row",
+            flexDirection: narrow() ? "column" : "row",
             justifyContent: "space-between",
-            alignItems: fontScale() > 1.2 ? "stretch" : "center",
+            alignItems: narrow() ? "stretch" : "center",
           }}
         >
           {rows().length > 0 ? (
-            <ActionButton label={tr("资产分布")} action="open-allocation" variant="ghost" />
+            <Button
+              testID="extension-action-open-allocation"
+              accessibilityLabel={tr("资产分布")}
+              onPress={() => action("open-allocation")}
+              activeStyle={{ opacity: 0.65 }}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                minHeight: 48,
+                backgroundColor: "transparent",
+              }}
+            >
+              <DesignText variant="headline">{tr("资产分布")}</DesignText>
+              <DesignIcon icon="chevron" size={15} tone="muted" />
+            </Button>
           ) : (
             <DesignText variant="headline">{tr("资产分布")}</DesignText>
           )}
-          <View style={{ width: fontScale() > 1.2 ? "100%" : 144 }}>
+          <View style={{ width: narrow() ? "100%" : 172 }}>
             <Tabs
               selected={active()}
               options={OVERVIEW_DIMENSIONS}
@@ -136,6 +153,7 @@ export function AllocationOverview(props: {
         </View>
         {rows().length > 0 ? (
           <Ribbon
+            detailed={narrow()}
             items={rows().map((slice) => ({
               label: name(slice.key),
               value: slice.share_tenths,
@@ -328,12 +346,24 @@ export function AllocationPage(props: {
   return (
     <Stack testID="native-assets-allocation">
       <Section>
-        <Caption text={periodStatus()} />
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            gap: 6,
+          }}
+        >
+          <DesignText variant="subhead" tone="muted">
+            {tr("可折算正资产")}
+          </DesignText>
+          <Caption text={periodStatus()} />
+        </View>
         <MoneyMetric
           scale="display"
           minor={allocation().total_minor}
           currency="CNY"
-          label={tr("可折算正资产")}
           testID="allocation-total"
         />
         <Tabs
@@ -344,6 +374,7 @@ export function AllocationPage(props: {
         {rows().length > 0 ? (
           <>
             <Ribbon
+              detailed
               items={rows().map((slice, index) => ({
                 label: name(slice.key),
                 value: slice.share_tenths,

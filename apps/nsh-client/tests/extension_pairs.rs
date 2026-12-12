@@ -63,8 +63,11 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     manager(&mut app)?;
     install(&mut app, provider(), "Provider package")?;
     home(&mut app, 2)?;
-    app.wait_for("text:Pair water")?;
-    app.press_ready("text:Pair water >> nth=0")?;
+    common::tab::press(
+        &mut app,
+        "pane-today",
+        "id:today-quick-log >> text:Pair water",
+    )?;
     app.wait_for("text:Logged · Pair water")?;
     app.press_ready("text:Pair private")?;
     app.wait_for("text:Logged · Pair private")?;
@@ -88,8 +91,11 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     assert!(granted(&db));
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 1 total 7 hidden true")?;
-    app.wait_for("text:Pair water")?;
-    app.press_ready("text:Pair water >> nth=0")?;
+    common::tab::press(
+        &mut app,
+        "pane-today",
+        "id:today-quick-log >> text:Pair water",
+    )?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     detail(&mut app, "Provider package")?;
     app.open_extension_section("Permissions")?;

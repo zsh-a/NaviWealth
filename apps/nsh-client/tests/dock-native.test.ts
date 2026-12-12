@@ -58,7 +58,10 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
       await app.scroll("id:pane-records", 360);
     }
     await app.waitFor("text:Dock meal 01");
-    const oldest = "text:Dock meal 01";
+    // Check the entire press target, including the timestamp and subtitle.
+    // A fractional text run can round differently from its clipping rectangle.
+    const oldest = "id:extension-action-record-23";
+    await app.waitFor(oldest + " >> text:Dock meal 01");
     const item = app.layout(oldest)!;
     const dock = app.layout("id:floating-dock-bar")!;
     if (item.clipped || item.y + item.height > dock.y) {
@@ -67,10 +70,17 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
     await app.waitUntil(() => {
       const row = app.layout(oldest);
       const currentDock = app.layout("id:floating-dock-bar");
-      return !!row && !!currentDock && !row.clipped && row.y + row.height <= currentDock.y;
+      return (
+        !!row && !!currentDock && !row.clipped && row.y >= 0 && row.y + row.height <= currentDock.y
+      );
     });
     expect(app.shows("id:extension-action-records-next")).toBe(false);
     await app.screenshot(`.nsh/dock-floating-${colorScheme}-timeline-end.png`);
+    await app.press(oldest);
+    await app.waitFor("task-sheet >> text:Dock meal 01");
+    await app.screenshot(`.nsh/dock-floating-${colorScheme}-last-meal.png`);
+    await app.back();
+    await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:Personal Agent");
     await app.waitFor("label:Message");
     await app.back();

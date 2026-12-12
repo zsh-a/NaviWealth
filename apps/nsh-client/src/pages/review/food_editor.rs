@@ -350,44 +350,38 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
         .child(when(
             move || parsed_grams().is_some_and(|g| g > 0.0),
             move || {
+                let portion = computed(move || per_100g().for_grams(parsed_grams().unwrap_or(0.0)));
+                let nutrient = move |label: fn() -> &'static str, grams: fn(Nutrients) -> f64| {
+                    text(move || format!("{} {} g", label(), format::grams(grams(portion.get()))))
+                        .typo(Type::Subhead)
+                        .tabular_nums()
+                        .text_color(color::muted())
+                };
                 view()
-                    .gap(px(2.0))
+                    .gap(px(4.0))
                     .child(
                         text(move || {
-                            let grams = parsed_grams().unwrap_or(0.0);
-                            let eaten = per_100g().for_grams(grams);
-                            s().portion(grams, eaten.kcal)
+                            s().portion(parsed_grams().unwrap_or(0.0), portion.get().kcal)
                         })
                         .typo(Type::Title)
                         .tabular_nums()
                         .text_color(color::ink()),
                     )
                     .child(
-                        text(move || {
-                            let eaten = per_100g().for_grams(parsed_grams().unwrap_or(0.0));
-                            format!(
-                                "{} {} g · {} {} g · {} {} g",
-                                s().protein,
-                                format::grams(eaten.protein),
-                                s().carbs,
-                                format::grams(eaten.carbs),
-                                s().fat,
-                                format::grams(eaten.fat)
-                            )
-                        })
-                        .typo(Type::Subhead)
-                        .tabular_nums()
-                        .text_color(color::muted()),
+                        view()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap_3()
+                            .gap_y(px(2.0))
+                            .child(nutrient(|| s().protein, |p| p.protein))
+                            .child(nutrient(|| s().carbs, |p| p.carbs))
+                            .child(nutrient(|| s().fat, |p| p.fat)),
                     )
                     .child(when(
-                        move || {
-                            parsed_grams().is_some_and(|g| g > 0.0) && per_100g().extra.is_some()
-                        },
+                        move || portion.get().extra.is_some(),
                         move || {
                             text(move || {
-                                let eaten = per_100g().for_grams(parsed_grams().unwrap_or(0.0));
-                                let extra = eaten.extra.unwrap_or_default();
-                                s().extras_line(&extra, true)
+                                s().extras_line(&portion.get().extra.unwrap_or_default(), true)
                             })
                             .typo(Type::Subhead)
                             .tabular_nums()

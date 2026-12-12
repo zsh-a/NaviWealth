@@ -1,8 +1,7 @@
 import { chinese } from "naviwealth-sdk/i18n";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, IconAction, palette } from "naviwealth-sdk/ui";
-import { fontScale, View } from "nsh";
-import { Tab, Tabs } from "nsh/base";
+import { DesignText, IconAction, PillSwitch } from "naviwealth-sdk/ui";
+import { fontScale, View, windowSize } from "nsh";
 import { tr } from "./i18n";
 import { MAX_BACK, periodLabel, type Selection } from "./selection";
 
@@ -24,6 +23,10 @@ export function rangeTitle(selection: Selection, span: NaviExtension.ReviewSpan)
     if (selection.period === "month") {
       return `${fy}年${fm}月`;
     }
+    if (!crossYear && fm === tm && windowSize().width / fontScale() < 330) {
+      // i18n-ignore: the month applies to both dates in a narrow week header.
+      return `${fm}月${fd}日–${td}日`;
+    }
     // i18n-ignore
     return `${crossYear ? `${fy}年` : ""}${fm}月${fd}日 – ${crossYear ? `${ty}年` : ""}${tm}月${td}日`;
   }
@@ -34,60 +37,21 @@ export function rangeTitle(selection: Selection, span: NaviExtension.ReviewSpan)
   return `${MONTHS[fm - 1]} ${fd}${crossYear ? `, ${fy}` : ""} – ${end}${crossYear ? `, ${ty}` : ""}`;
 }
 
-/** A compact pill switch on NSH's Tabs: a sunken track holding a raised
- * pill under the chosen option, for two or three short choices. */
-export function PillSwitch<T extends string>(props: {
-  label: string;
-  options: readonly { value: T; label: string }[];
-  selected: T;
-  onChange: (value: T) => void;
-  idPrefix: string;
+export function PeriodSwitch(props: {
+  selection: Selection;
+  onChange: (value: Selection) => void;
 }) {
-  const p = palette();
   return (
-    <Tabs
-      orientation="horizontal"
-      accessibilityLabel={props.label}
-      style={{
-        flexDirection: "row",
-        padding: 2,
-        borderRadius: 16,
-        backgroundColor: p().well,
-        alignSelf: "flex-start",
-      }}
-      indicatorStyle={{
-        top: 2,
-        bottom: 2,
-        borderRadius: 14,
-        backgroundColor: p().surface,
-      }}
-    >
-      {props.options.map((option) => (
-        <Tab
-          testID={`extension-action-${props.idPrefix}-${option.value}`}
-          accessibilityLabel={`${props.label}: ${option.label}`}
-          selected={option.value === props.selected}
-          onPress={() => {
-            if (option.value !== props.selected) {
-              props.onChange(option.value);
-            }
-          }}
-          hitSlop={4}
-          style={{
-            minWidth: 44,
-            minHeight: 32,
-            paddingHorizontal: 12,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: "transparent",
-          }}
-        >
-          <DesignText variant="callout" tone={option.value === props.selected ? "ink" : "muted"}>
-            {option.label}
-          </DesignText>
-        </Tab>
-      ))}
-    </Tabs>
+    <PillSwitch
+      label={tr("期间")}
+      idPrefix="period"
+      options={[
+        { value: "week", label: tr("周") },
+        { value: "month", label: tr("月") },
+      ]}
+      selected={props.selection.period}
+      onChange={(period) => props.onChange({ ...props.selection, period, back: 1 })}
+    />
   );
 }
 
@@ -99,7 +63,7 @@ export function Period(props: {
   summary?: Summary;
   compare?: string;
   onChange: (selection: Selection) => void;
-  overview?: boolean;
+  headerSwitch?: boolean;
   currencies?: boolean;
   pending?: boolean;
   updating?: boolean;
@@ -116,18 +80,26 @@ export function Period(props: {
       .filter(Boolean)
       .join(" · ");
   const step = (delta: number) => props.onChange({ ...s(), back: s().back + delta });
-  const stacked = () => fontScale() > 1.25;
+  const stacked = () => windowSize().width / fontScale() < 420 || title().length > 15;
   return (
     <View style={{ gap: 10 }}>
       <View
         style={{
           flexDirection: stacked() ? "column" : "row",
-          alignItems: stacked() ? "flex-start" : "center",
+          alignItems: "center",
           justifyContent: "space-between",
           gap: 8,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", flex: 1, minWidth: 0 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            flex: stacked() ? undefined : 1,
+            alignSelf: "stretch",
+            minWidth: 0,
+          }}
+        >
           <IconAction
             icon="back"
             label={tr("较早一期")}
@@ -137,13 +109,13 @@ export function Period(props: {
           />
           <View
             testID="review-presented-period"
-            style={{ flex: 1, minWidth: 0, gap: 1, paddingHorizontal: 2 }}
+            style={{ flex: 1, minWidth: 0, gap: 1, paddingHorizontal: 2, alignItems: "center" }}
           >
+            <DesignText variant="title" fit={title().length <= 15} numeric>
+              {title()}
+            </DesignText>
             <DesignText variant="caption" tone={s().back === 0 ? "accent" : "muted"}>
               {caption()}
-            </DesignText>
-            <DesignText variant="title" fit>
-              {title()}
             </DesignText>
           </View>
           <IconAction
@@ -154,16 +126,7 @@ export function Period(props: {
             run={() => step(-1)}
           />
         </View>
-        <PillSwitch
-          label={tr("期间")}
-          idPrefix="period"
-          options={[
-            { value: "week", label: tr("周") },
-            { value: "month", label: tr("月") },
-          ]}
-          selected={s().period}
-          onChange={(period) => props.onChange({ ...s(), period, back: 1 })}
-        />
+        {!props.headerSwitch && <PeriodSwitch selection={s()} onChange={props.onChange} />}
       </View>
       {props.compare && (
         <DesignText variant="caption" tone="muted">

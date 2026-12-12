@@ -1,5 +1,5 @@
 //! Form fields: a visible label, the control, and its description or error
-//! right under it. Inputs share one height, inset and focus edge (ink).
+//! right under it. Inputs share one height, inset and focus edge (accent).
 
 use nsh_base::{SelectElement, TimeOfDay, input, select, time_field};
 use nsh_core::{
@@ -72,11 +72,11 @@ pub fn text_input(value: Signal<String>) -> Input {
     )
     .min_h(px(size::MEDIUM + 2.0))
     .px_4()
-    .bg(color::sunken())
+    .bg(color::surface_2())
     .rounded(px(radius::FIELD))
     .border(px(1.5))
     .border_color(AdaptiveColor::TRANSPARENT)
-    .focus(|s| s.border_color(color::ink()).bg(color::surface()))
+    .focus(|s| s.border_color(color::accent()).bg(color::surface()))
 }
 
 /// A 24-hour time of day bound to `value` (`"HH:MM"`, empty while unset):
@@ -100,11 +100,11 @@ pub fn time_input(
         .min_h(px(size::MEDIUM + 2.0))
         .px_4()
         .items_center()
-        .bg(color::sunken())
+        .bg(color::surface_2())
         .rounded(px(radius::FIELD))
         .border(px(1.5))
         .border_color(AdaptiveColor::TRANSPARENT)
-        .focus_within(|s| s.border_color(color::ink()).bg(color::surface()))
+        .focus_within(|s| s.border_color(color::accent()).bg(color::surface()))
         .typo(Type::Body)
         .tabular_nums()
         .text_color(color::ink())
@@ -160,11 +160,11 @@ pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
                 .min_h(px(size::MEDIUM + 2.0))
                 .px_4()
                 .py_2()
-                .bg(color::sunken())
+                .bg(color::surface_2())
                 .rounded(px(radius::FIELD))
                 .border(px(1.5))
                 .border_color(AdaptiveColor::TRANSPARENT)
-                .focus_visible(|s| s.border_color(color::ink()))
+                .focus_visible(|s| s.border_color(color::accent()))
                 .child(
                     text(label)
                         .typo(Type::Body)
@@ -175,10 +175,9 @@ pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
                 .child(icon(Icon::ChevronDown, 18.0, color::muted())),
         )
         .popup_style(|s| {
-            s.bg(color::surface())
+            super::material::dialog_finish(s)
                 .rounded(px(radius::FIELD))
                 .lift(&shadow::FLOAT)
-                .dark(|s| s.border_1().border_color(color::line()))
         })
         .list_style(|s| s.p_1())
         .backdrop_style(|s| s.bg(color::scrim()))
@@ -190,7 +189,7 @@ pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
                 .rounded(px(radius::BADGE))
                 .typo(Type::Body)
                 .text_color(color::ink())
-                .selected(|s| s.bg(color::sunken()))
+                .selected(|s| s.bg(color::accent_soft()))
         })
 }
 
@@ -232,13 +231,13 @@ pub fn number_input_focused(
         .items_center()
         .min_h(px(size::MEDIUM + 2.0))
         .pr_4()
-        .bg(color::sunken())
+        .bg(color::surface_2())
         .rounded(px(radius::FIELD))
         .border(px(1.5))
         .border_color(AdaptiveColor::TRANSPARENT)
         .transition_colors()
         .duration(super::theme::motion::INSTANT)
-        .focus_within(|s| s.border_color(color::ink()).bg(color::surface()))
+        .focus_within(|s| s.border_color(color::accent()).bg(color::surface()))
         .child(field)
         .child(text(unit).typo(Type::Callout).text_color(color::muted()))
 }
@@ -248,8 +247,8 @@ fn styled(input: Input) -> Input {
         .typo(Type::Body)
         .text_color(color::ink())
         .placeholder_color(|| nsh_core::prelude::color(color::muted()))
-        .caret_color(|| nsh_core::prelude::color(color::ink()))
-        .selection_color(|| nsh_core::prelude::color(color::ink().opacity(0.2)))
+        .caret_color(|| nsh_core::prelude::color(color::accent()))
+        .selection_color(|| nsh_core::prelude::color(color::accent().opacity(0.2)))
 }
 
 #[cfg(test)]

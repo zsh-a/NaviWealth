@@ -12,9 +12,11 @@ import {
   effect,
   fontScale,
   List,
+  reduceMotion,
   signal,
   Text,
   View,
+  windowSize,
 } from "nsh";
 import { Button, Tab, Tabs as Tabs_ } from "nsh/base";
 import { Haptics } from "nsh/mobile";
@@ -126,6 +128,7 @@ export function DesignText(
     tone?: Tone;
     testID?: string;
     accessibilityLabel?: string;
+    numeric?: boolean;
     /** Keep one line, shrinking up to a quarter before truncating (CJK titles never orphan a glyph). */
     fit?: boolean;
   },
@@ -140,7 +143,8 @@ export function DesignText(
       style={{
         ...textStyle(props.variant ?? "body"),
         color: toneColor(p(), props.tone ?? "ink"),
-        ...(props.fit ? { numberOfLines: 1 } : {}),
+        ...(props.numeric ? { fontVariant: ["tabular-nums"] as ["tabular-nums"] } : {}),
+        ...(props.fit ? { numberOfLines: 1, maxWidth: "100%" as const } : {}),
       }}
     >
       {props.children}
@@ -177,6 +181,7 @@ export function Surface(
 export function Screen(
   props: Children & {
     title: string;
+    context?: JSX.Element;
     actions?: JSX.Element;
     testID?: string;
     notices?: "today" | "none";
@@ -186,8 +191,21 @@ export function Screen(
   return (
     <View testID={props.testID} style={{ paddingHorizontal: p().gutter, paddingTop: 4 }}>
       <View style={{ flexDirection: "row", alignItems: "center", minHeight: p().touch, gap: 8 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <DesignText variant="largeTitle">{props.title}</DesignText>
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: "row",
+            alignItems: "baseline",
+            flexWrap: "wrap",
+            columnGap: 12,
+            rowGap: 2,
+          }}
+        >
+          <DesignText variant="largeTitle" fit>
+            {props.title}
+          </DesignText>
+          {props.context}
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>{props.actions}</View>
       </View>
@@ -394,7 +412,7 @@ export function Action(props: ActionProps) {
     if (size() === "compact") {
       return v === "primary" ? 34 : 32;
     }
-    return v === "primary" ? 42 : v === "ghost" || v === "quiet" ? 38 : 40;
+    return v === "primary" ? 50 : v === "ghost" || v === "quiet" ? 38 : 44;
   };
   const pillPaddingX = () => {
     const v = variant();
@@ -432,16 +450,24 @@ export function Action(props: ActionProps) {
         minHeight: pillHeight(),
         paddingHorizontal: pillPaddingX(),
         paddingVertical: size() === "compact" ? 4 : 6,
-        borderRadius: 999,
+        borderRadius: selectedChip() || size() === "compact" ? 999 : 15,
         backgroundColor: variant() === "glass" ? "transparent" : pillBackground(),
         borderWidth: variant() === "tonal" && !selectedChip() && !props.disabled ? 0.5 : 0,
         borderColor: p().line,
       }}
     >
       {props.leading}
-      <DesignText variant={textRole()} tone={textTone()}>
+      <Text
+        style={{
+          ...textStyle(textRole()),
+          fontWeight: variant() === "primary" ? 600 : 500,
+          textAlign: "center",
+          flexShrink: 1,
+          color: toneColor(p(), textTone()),
+        }}
+      >
         {props.label}
-      </DesignText>
+      </Text>
     </View>
   );
   return (
@@ -454,8 +480,10 @@ export function Action(props: ActionProps) {
         minHeight: p().touch,
         justifyContent: "center",
         backgroundColor: "transparent",
+        transitionProperty: "transform",
+        transitionDuration: reduceMotion() ? 0 : 120,
       }}
-      activeStyle={{ opacity: 0.68 }}
+      activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.98 }] }}
     >
       {variant() === "glass" ? (
         <Surface kind="control" padding={0} gap={0} radius={999}>
@@ -509,8 +537,10 @@ export function IconAction(props: {
       testID={props.id ? `extension-action-${props.id}` : undefined}
       disabled={props.disabled}
       onPress={props.run}
-      activeStyle={{ opacity: 0.65 }}
+      activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.96 }] }}
       style={{
+        transitionProperty: "transform",
+        transitionDuration: reduceMotion() ? 0 : 120,
         width: p().touch,
         height: p().touch,
         borderRadius: p().touch / 2,
@@ -538,6 +568,13 @@ export function IconAction(props: {
   );
 }
 
+// Let a long amount or localized state take the full line instead of
+// breaking a currency or unit inside the trailing 46% column.
+function stackValue(value?: string, detail?: string) {
+  const chars = Math.max(value?.length ?? 0, detail?.length ?? 0);
+  return fontScale() > 1.2 || chars * 8 * fontScale() > (windowSize().width - 76) * 0.46;
+}
+
 /** Shared compact list anatomy: one touch target, optional identity, description and trailing evidence. */
 export function ActionRow(props: {
   label: string;
@@ -553,7 +590,7 @@ export function ActionRow(props: {
   disabled?: boolean;
   leading?: JSX.Element;
 }) {
-  const large = () => fontScale() > 1.25;
+  const large = () => stackValue(props.value, props.valueDetail);
   return (
     <Button
       testID={props.id ? `extension-action-${props.id}` : undefined}
@@ -580,8 +617,8 @@ export function ActionRow(props: {
           alignItems: large() ? "stretch" : "center",
         }}
       >
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <DesignText variant="body" tone={props.disabled ? "faint" : "ink"}>
+        <View style={{ flex: large() ? undefined : 1, minWidth: 0, gap: 2 }}>
+          <DesignText variant="body" tone={props.disabled ? "muted" : "ink"}>
             {props.label}
           </DesignText>
           {props.subtitle && (
@@ -604,6 +641,7 @@ export function ActionRow(props: {
               <DesignText
                 variant="callout"
                 tone={props.valueTone}
+                numeric
                 accessibilityLabel={props.valueAccessibilityLabel}
               >
                 {props.value}
@@ -617,7 +655,7 @@ export function ActionRow(props: {
           </View>
         )}
       </View>
-      <DesignIcon icon="chevron" size={15} tone="muted" />
+      {!props.disabled && <DesignIcon icon="chevron" size={15} tone="muted" />}
     </Button>
   );
 }
@@ -655,38 +693,15 @@ export function RowList(props: { items: RowListItem[]; topHairline?: boolean }) 
               run={item.onPress}
             />
           ) : (
-            <View
-              accessibilityLabel={[item.title, item.value].filter(Boolean).join(", ")}
-              style={{
-                flexDirection: "row",
-                minHeight: 38,
-                paddingVertical: 8,
-                gap: 10,
-                alignItems: "center",
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                <DesignText variant="body">{item.title}</DesignText>
-                {item.sub && (
-                  <DesignText variant="subhead" tone="muted">
-                    {item.sub}
-                  </DesignText>
-                )}
-              </View>
-              {item.value && (
-                <View
-                  style={{
-                    maxWidth: fontScale() > 1.2 ? "100%" : "46%",
-                    alignItems: "flex-end",
-                    flexShrink: 0,
-                  }}
-                >
-                  <DesignText variant="body" tone={item.valueTone}>
-                    {item.value}
-                  </DesignText>
-                </View>
-              )}
-            </View>
+            <InfoRow
+              label={item.title}
+              subtitle={item.sub}
+              value={item.value}
+              valueTone={item.valueTone}
+              accessibilityLabel={
+                item.accessibilityLabel ?? [item.title, item.value].filter(Boolean).join(", ")
+              }
+            />
           )}
         </View>
       ))}
@@ -803,7 +818,7 @@ export function InfoRow(props: {
   accessibilityLabel?: string;
   testID?: string;
 }) {
-  const stacked = () => fontScale() > 1.3;
+  const stacked = () => stackValue(props.value);
   return (
     <View
       testID={props.testID}
@@ -814,10 +829,10 @@ export function InfoRow(props: {
         flexDirection: stacked() ? "column" : "row",
         justifyContent: "space-between",
         alignItems: stacked() ? "stretch" : "center",
-        gap: 10,
+        gap: stacked() ? 3 : 10,
       }}
     >
-      <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+      <View style={{ flex: stacked() ? undefined : 1, gap: 3, minWidth: 0 }}>
         <DesignText variant="body">{props.label}</DesignText>
         {props.subtitle && (
           <DesignText variant="subhead" tone="muted">
@@ -836,6 +851,7 @@ export function InfoRow(props: {
           <DesignText
             variant="body"
             tone={props.valueTone}
+            numeric
             accessibilityLabel={props.valueAccessibilityLabel ?? props.value}
           >
             {props.value}
@@ -843,6 +859,70 @@ export function InfoRow(props: {
         </View>
       )}
     </View>
+  );
+}
+
+/** A compact pill switch on NSH's Tabs: a sunken track holding a raised
+ * pill under the chosen option, for two or three short choices. */
+export function PillSwitch<T extends string>(props: {
+  label: string;
+  options: readonly { value: T; label: string; accessibilityLabel?: string }[];
+  selected: T;
+  onChange: (value: T) => void;
+  idPrefix: string;
+  stretch?: boolean;
+}) {
+  const p = palette();
+  return (
+    <Tabs_
+      orientation="horizontal"
+      accessibilityLabel={props.label}
+      style={{
+        flexDirection: "row",
+        padding: 2,
+        borderRadius: 16,
+        backgroundColor: p().well,
+        alignSelf: props.stretch ? "stretch" : "center",
+      }}
+      indicatorStyle={{
+        top: 2,
+        bottom: 2,
+        borderRadius: 14,
+        backgroundColor: p().surface,
+      }}
+    >
+      {props.options.map((option) => (
+        <Tab
+          testID={`extension-action-${props.idPrefix}-${option.value}`}
+          accessibilityLabel={option.accessibilityLabel ?? `${props.label}: ${option.label}`}
+          selected={option.value === props.selected}
+          onPress={() => {
+            if (option.value !== props.selected) {
+              selectionHaptic();
+              props.onChange(option.value);
+            }
+          }}
+          hitSlop={4}
+          style={{
+            flex: props.stretch ? 1 : undefined,
+            minWidth: 48,
+            minHeight: 40,
+            paddingHorizontal: props.stretch ? 2 : 12,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: "transparent",
+          }}
+        >
+          <DesignText
+            variant="callout"
+            fit
+            tone={option.value === props.selected ? "accent" : "muted"}
+          >
+            {option.label}
+          </DesignText>
+        </Tab>
+      ))}
+    </Tabs_>
   );
 }
 
@@ -860,6 +940,10 @@ export function Tabs<T extends string>(props: {
 }) {
   const p = palette();
   const start = () => props.alignment === "start";
+  // Keep the labels on one baseline instead of shrinking only the longest tab.
+  const compactLabels = () =>
+    windowSize().width / fontScale() < props.options.length * 64 &&
+    props.options.some((item) => item.label.length >= 5);
   // Margins resolve against the whole row: a third of a tab on each side
   // centered, or the trailing two thirds when labels lead.
   const inset = () => 100 / (3 * Math.max(1, props.options.length));
@@ -910,7 +994,8 @@ export function Tabs<T extends string>(props: {
           }}
         >
           <DesignText
-            variant="callout"
+            variant={compactLabels() ? "subhead" : "callout"}
+            fit={option.label.length <= 6}
             tone={option.disabled ? "faint" : option.value === props.selected ? "accent" : "muted"}
           >
             {option.label}

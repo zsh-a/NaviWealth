@@ -1,7 +1,7 @@
 {
   "id": "review-overview",
   "name": "回顾总览",
-  "version": "2.1.29",
+  "version": "2.1.36",
   "api": "3",
   "slots": [
     "extension-page"
@@ -37,7 +37,25 @@
       }
     },
     {
+      "id": "net-worth",
+      "title": "财务详情",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text"
+      }
+    },
+    {
       "id": "body",
+      "title": "身体详情",
+      "params": {
+        "period": "text",
+        "back": "integer",
+        "currency": "text"
+      }
+    },
+    {
+      "id": "weight",
       "title": "身体详情",
       "params": {
         "period": "text",

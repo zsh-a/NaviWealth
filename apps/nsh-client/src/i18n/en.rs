@@ -149,7 +149,6 @@ pub(super) static STRINGS: Strings = Strings {
     add_food: "Add food",
     badge_estimate: "Estimate",
     badge_check: "Check amount",
-    badge_edited: "Edited",
     total: "Total",
     save_meal: "Save meal",
     delete_meal: "Delete meal",

@@ -102,8 +102,26 @@ pub fn dock_face<E: Styled>(element: E) -> E {
             .gradient_to(|| theme::active().dock_bottom)
             .border(px(material::DOCK_EDGE))
             .border_color(|| theme::active().dock_edge)
-            .shadow(shadow::DOCK)
-            .dark(|s| s.shadow(shadow::DOCK_DARK)),
+            .shadow(shadow::GLASS_2)
+            .dark(|s| s.shadow(shadow::GLASS_2_DARK)),
+        material::DOCK_BLUR,
+        material::DOCK_SATURATION,
+    )
+}
+
+/// A denser tint keeps the writing glyph white over bright content.
+pub fn dock_action<E: Styled>(element: E) -> E {
+    sample(
+        element
+            .bg(AdaptiveColor::TRANSPARENT)
+            .bg_linear_to_b()
+            .gradient_from(|| theme::active().action_sheen)
+            .gradient_via(|| theme::active().action.opacity(0.96))
+            .gradient_to(|| theme::active().action_pressed)
+            .border(px(material::DOCK_EDGE))
+            .border_color(|| theme::active().lens_edge)
+            .shadow(shadow::GLASS_2)
+            .dark(|s| s.shadow(shadow::GLASS_2_DARK)),
         material::DOCK_BLUR,
         material::DOCK_SATURATION,
     )
@@ -117,8 +135,9 @@ pub fn dock_lens<E: Styled>(element: E) -> E {
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
         .gradient_from(|| theme::active().lens_top)
+        .gradient_via(|| theme::active().accent_soft.opacity(0.76))
         .gradient_to(|| theme::active().lens_bottom)
-        .border(px(0.75))
+        .border(px(0.5))
         .border_color(|| theme::active().lens_edge)
         .shadow(shadow::LENS)
         .dark(|s| s.shadow(shadow::LENS_DARK))

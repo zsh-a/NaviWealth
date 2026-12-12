@@ -109,11 +109,12 @@ fn profile_row(
             profile.account.host()
         )
     };
+    let stacked = || font_scale() > 1.2 || window().width.0 / font_scale() < 350.0;
     view()
         .test_id(&format!("model-profile-{}", profile.id))
         .flex_row()
         .items_center()
-        .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_stretch())
+        .style_when(stacked, |s| s.flex_col().items_stretch())
         .child(
             compact::row(move || {
                 error.set(None);
@@ -122,7 +123,7 @@ fn profile_row(
             .accessibility_label(move || {
                 Some(format!("{} {name}", copy("Edit model", "编辑模型")).into())
             })
-            .flex_1()
+            .style_when(move || !stacked(), |s| s.flex_1())
             .min_w(px(0.0))
             .child(compact::glyph(Icon::Server))
             .child(
@@ -160,7 +161,7 @@ fn profile_row(
             view()
                 .pr_3()
                 .py_1()
-                .style_when(|| font_scale() > 1.2, |s| s.self_end())
+                .style_when(stacked, |s| s.self_end())
                 .child(
                     Btn::tonal()
                         .size(Size::Small)

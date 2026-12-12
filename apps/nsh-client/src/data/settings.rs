@@ -22,7 +22,7 @@ pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 500.0..=10_000.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Theme {
-    /// Cool mist & iris (default Glass & Iris).
+    /// Porcelain & Ink with an indigo accent.
     #[default]
     Iris,
     /// Celadon mist & deep emerald-jade.

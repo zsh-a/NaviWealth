@@ -4,7 +4,14 @@ export const MAX_BACK = 120;
 export type Selection = NaviExtension.ReviewSelection;
 
 export const DEFAULT_SELECTION: Selection = { period: "week", back: 1, currency: "CNY" };
-export type DetailRoute = "finance" | "body" | "events" | "notes" | "reading";
+export type DetailRoute =
+  | "net-worth"
+  | "weight"
+  | "finance"
+  | "body"
+  | "events"
+  | "notes"
+  | "reading";
 export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
 export type Feature =
   | { route: DetailRoute; selection: Selection }
@@ -41,7 +48,9 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
   const { route, params } = scope;
   const { period, back, currency } = params;
   if (
-    (route !== "finance" &&
+    (route !== "net-worth" &&
+      route !== "weight" &&
+      route !== "finance" &&
       route !== "body" &&
       route !== "events" &&
       route !== "notes" &&

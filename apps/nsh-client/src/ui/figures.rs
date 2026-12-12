@@ -114,9 +114,8 @@ pub fn stat(
         )
 }
 
-/// The macronutrients of `total` as a flat 6 pt cobalt-ramp ribbon with three
-/// aligned columns underneath—matching Assets' allocation ribbon and Today's
-/// flat canvas aesthetic instead of grey cards.
+/// Match the allocation ribbon. On a narrow sheet put each nutrient and its
+/// amount on one row so all three shares stay visible above the actions.
 pub fn macro_ribbon(
     labels: [fn() -> &'static str; 3],
     total: impl Fn() -> Nutrients + Copy + 'static,
@@ -124,6 +123,7 @@ pub fn macro_ribbon(
 ) -> impl IntoElement {
     let p = super::theme::active();
     let tints = [p.protein, p.carbs, p.fat];
+    let stacked = || font_scale() > 1.2 || window().width.0 / font_scale() < 345.0;
     view()
         .gap(px(10.0))
         .child(
@@ -150,7 +150,7 @@ pub fn macro_ribbon(
             view()
                 .flex_row()
                 .gap_3()
-                .style_when(|| font_scale() > 1.2, |s| s.flex_col().gap_2())
+                .style_when(stacked, |s| s.flex_col().gap_2())
                 .children((0..3).map(move |part| {
                     let grams = move || {
                         let t = total();
@@ -160,8 +160,16 @@ pub fn macro_ribbon(
                     view()
                         .flex_1()
                         .min_w(px(0.0))
-                        .style_when(|| font_scale() > 1.2, |s| s.flex_grow(0.0).basis(auto()))
                         .gap(px(2.0))
+                        .style_when(stacked, |s| {
+                            s.flex_grow(0.0)
+                                .basis(auto())
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .flex_wrap()
+                                .gap_2()
+                        })
                         .child(
                             view()
                                 .flex_row()

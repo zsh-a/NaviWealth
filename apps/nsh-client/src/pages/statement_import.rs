@@ -184,7 +184,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
         .on_back_press(back)
         .child(crate::ui::surface::viewport()
             .child(top_bar(move || page_title().into(), back, None))
-            .child(scroll().flex_1().min_h(px(0.0)).keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+            .child(crate::ui::surface::form_scroll().flex_1().min_h(px(0.0))
                 .child(view().px(px(space::GUTTER)).pt_3().pb_6().gap_4()
                     .child(when(move || error.get().is_some(), move || error_message(error)))
                     .child(dynamic(move || {
@@ -232,11 +232,11 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                     } else { None };
                     let primary_label = if let Some((_, label)) = &required { (*label).to_owned() }
                         else if single { tr::copy("Confirm payment", "确认记账").into() }
-                        else { format!("{} {count}", if is_receipt_batch { tr::copy("Import", "确认记账") } else { tr::copy("Import", "导入") }) };
+                        else { tr::count_label(if is_receipt_batch { tr::copy("Import", "确认记账") } else { tr::copy("Import", "导入") }, count) };
                     let can_confirm = count > 0 || required.is_some();
                     task_footer(view().gap_2().test_id("import-summary")
                             .child((!single).then(|| view().flex_row().flex_wrap().items_center().gap_2()
-                                .child(text(format!("{} {count}", tr::copy("Selected", "已选"))).typo(Type::Headline).tabular_nums().text_color(color::ink()))
+                                .child(text(tr::count_label(tr::copy("Selected", "已选"), count)).typo(Type::Headline).tabular_nums().text_color(color::ink()))
                                 .child(summary_lines(&summary).into_element())))
                             .child((!single && pending > 0).then(|| text(format!("{pending} {}", tr::copy("need a payment mapping or correction and are not selected.", "条需映射付款方式或补充类型，尚未选中。"))).typo(Type::Caption).text_color(color::caution())))
                             .child(view().flex_row().gap_2().items_center()
@@ -307,7 +307,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                 let accounts = summary.accounts.iter().map(selected_account_label).collect::<Vec<_>>().join(" · ");
                 let outside_filter = review.outside_filter;
                 task_sheet(move || confirmation.get().is_some(), close, || SheetMode::Compact,
-                    sheet_header(move || format!("{} {count}?", tr::copy("Import", "导入")).into(), None, || s().close.into(), close),
+                    sheet_header(move || tr::confirm_title(count).into(), None, || s().close.into(), close),
                     view().gap_4()
                         .child(card().p_3().child(summary_lines(&summary)))
                         .child(detail_kit::facts(tr::copy("Affected accounts", "写入账户"), vec![(tr::copy("Accounts", "账户").into(), accounts)]))
@@ -482,24 +482,33 @@ fn entry_body(
         );
     }
     let automatic = if data::canonical_available() {
-        empty_state(Icon::Receipt, || tr::title().into())
-            .body(|| tr::formats().into())
-            .action(
+        view()
+            .gap_4()
+            .pt_2()
+            .child(
+                text(tr::formats())
+                    .typo(Type::Body)
+                    .text_color(color::body()),
+            )
+            .child(
                 Btn::primary()
+                    .icon(Icon::Archive)
                     .label(|| tr::pick().into())
                     .busy(move || busy.get())
                     .on_press(move || pick(data::Reader::Automatic)),
             )
             .into_element()
     } else {
-        empty_state(Icon::Receipt, || tr::title().into())
-            .body(|| open_error(data::OpenFailure::ImporterUnavailable).into())
-            .action(
-                Btn::primary()
-                    .label(|| tr::copy("Manage extensions", "管理扩展").into())
-                    .on_press(|| nav::push(nav::Route::Extensions)),
-            )
-            .into_element()
+        empty_state(Icon::Receipt, || {
+            tr::copy("Reader unavailable", "账单导入器不可用").into()
+        })
+        .body(|| open_error(data::OpenFailure::ImporterUnavailable).into())
+        .action(
+            Btn::primary()
+                .label(|| tr::copy("Manage extensions", "管理扩展").into())
+                .on_press(|| nav::push(nav::Route::Extensions)),
+        )
+        .into_element()
     };
     view().gap_4()
         .child(when(|| data::receipt_count() > 0, move || {
@@ -515,10 +524,10 @@ fn entry_body(
                 .child(icon(Icon::ChevronRight, 14.0, color::faint()))
         }))
         .child(automatic)
-        .child(detail_kit::group(tr::copy("Choose a statement reader", "选择账单解析器"), list))
+        .child(detail_kit::group(tr::copy("Choose a statement reader", "按账单来源导入"), list))
         .child(text(tr::copy(
-            "Automatic detection uses the built-in importer. Other extensions receive only the file you choose for them. All imports process files locally without a model.",
-            "自动识别使用内置导入器。其他扩展仅接收明确选给它们的文件。所有账单在本机解析，不使用模型。",
+            "Files stay on this device and are never sent to a model. Extensions only receive files you select for them.",
+            "文件在本机处理，不发给模型。扩展只读所选文件。",
         )).typo(Type::Caption).text_color(color::muted()))
 }
 
@@ -710,14 +719,14 @@ fn review_body(
         if queued > total {
             format!(
                 "{} · {total} {} ({} {queued})",
-                tr::copy("Pending receipts", "待确认回执"),
+                tr::copy("Pending receipts", "待确认的付款"),
                 tr::copy("in batch", "笔本批"),
                 tr::copy("queued", "队列共")
             )
         } else {
             format!(
                 "{} · {total} {}",
-                tr::copy("Pending receipts", "待确认回执"),
+                tr::copy("Pending receipts", "待确认的付款"),
                 tr::copy("items", "笔")
             )
         }
@@ -740,8 +749,7 @@ fn review_body(
     let header = if single_receipt {
         let row = &rows[0];
         let source = match provider.key() {
-            "wechat" => tr::copy("WeChat Pay", "微信支付").to_owned(),
-            "alipay" => tr::copy("Alipay", "支付宝").to_owned(),
+            key @ ("wechat" | "alipay") => tr::provider_name(key),
             _ => provider_title(provider),
         };
         view()
@@ -832,7 +840,7 @@ fn review_body(
             let value = account
                 .as_ref()
                 .map(|a| format!("→ {}", selected_account_label(a)))
-                .unwrap_or_else(|| tr::copy("Not mapped", "待映射").into());
+                .unwrap_or_else(|| tr::copy("Choose account", "请选择账户").into());
             let mapped = account.is_some();
             let m = method.clone();
             let method_label = method.clone();
@@ -1086,7 +1094,7 @@ fn review_row(
         Status::PossibleDuplicate => {
             Some((tr::copy("Possible duplicate", "疑似重复"), Tone::Caution))
         }
-        Status::NeedsAccount => Some((tr::copy("Not mapped", "待映射"), Tone::Caution)),
+        Status::NeedsAccount => Some((tr::copy("Choose account", "请选择账户"), Tone::Caution)),
         Status::NeedsAttention => Some((tr::attention(), Tone::Caution)),
     };
     let mapping = mapped_account(draft, provider, &c.method)
@@ -1162,6 +1170,19 @@ fn review_row(
     };
     let select_name = name.clone();
     let detail_name = name.clone();
+    let stacked = || window().width.0 / font_scale() < 345.0;
+    let name_color = if status == Status::Duplicate {
+        color::muted()
+    } else {
+        color::ink()
+    };
+    let amount_color = if status != Status::Duplicate
+        && matches!(c.row.kind, Kind::Income | Kind::Refund | Kind::TransferIn)
+    {
+        color::positive()
+    } else {
+        name_color
+    };
     view()
         .test_id(&format!("import-row-{i}"))
         .flex_row()
@@ -1221,39 +1242,39 @@ fn review_row(
                 .py_2()
                 .px_1()
                 .gap_1()
-                .items_start()
-                .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+                .flex_col()
+                .items_stretch()
                 .child(
                     view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap_1()
+                        .flex_row()
+                        .items_start()
+                        .gap_2()
+                        .style_when(stacked, |s| s.flex_col().gap_1().items_stretch())
                         .child(
                             view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .style_when(stacked, |s| s.flex_grow(0.0).basis(auto()))
                                 .flex_row()
                                 .flex_wrap()
                                 .items_center()
                                 .gap_1()
-                                .child(text(name).typo(Type::Headline).text_color(
-                                    if status == Status::Duplicate {
-                                        color::muted()
-                                    } else {
-                                        color::ink()
-                                    },
-                                ))
+                                .child(
+                                    text(name)
+                                        .typo(Type::Headline)
+                                        .text_color(name_color)
+                                        .max_w(relative(1.0)),
+                                )
                                 .child(status_tag.map(|(label, tone)| badge(label, tone, None))),
                         )
-                        .child(text(meta).typo(Type::Caption).text_color(color::muted())),
+                        .child(
+                            text(amount)
+                                .typo(Type::Headline)
+                                .tabular_nums()
+                                .text_color(amount_color),
+                        ),
                 )
-                .child(text(amount).typo(Type::Headline).tabular_nums().text_color(
-                    if status == Status::Duplicate {
-                        color::muted()
-                    } else if matches!(c.row.kind, Kind::Income | Kind::Refund | Kind::TransferIn) {
-                        color::positive()
-                    } else {
-                        color::ink()
-                    },
-                )),
+                .child(text(meta).typo(Type::Caption).text_color(color::muted())),
         )
 }
 
@@ -1492,7 +1513,7 @@ fn edit_panel(
                         mapping
                             .as_ref()
                             .map(selected_account_label)
-                            .unwrap_or_else(|| tr::copy("Not mapped", "待映射").into())
+                            .unwrap_or_else(|| tr::copy("Choose account", "请选择账户").into())
                     ),
                 ),
             ];
@@ -1928,13 +1949,14 @@ fn new_account(
             text_input(name).label(|| tr::copy("Account name", "账户名称")),
         ))
         .child(
-            Btn::secondary()
+            Btn::primary()
                 .label(|| tr::copy("Use account", "使用此账户").into())
                 .disabled(move || candidate.get().is_none())
                 .on_press(move || {
                     if let Some(a) = candidate.get_untracked() {
                         let new_purpose = (!finance::accounts_snapshot().contains(&a))
                             .then(|| purpose.get_untracked());
+                        dismiss_keyboard();
                         save(a, new_purpose);
                     }
                 }),

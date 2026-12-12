@@ -355,8 +355,8 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.wait_for("text:Net spent ¥98.72")?;
     app.wait_for("text:Net spent HK$12.34")?;
     app.wait_for("text:Meals 130 kcal")?;
-    app.wait_for("text:Weight 70.5 kg")?;
-    app.wait_for("text:Garmin data")?;
+    // The all-records header keeps spending and meals; body values live in their rows.
+    assert!(!app.shows("text:Weight 70.5 kg"));
     assert!(
         !app.screen()
             .texts()
@@ -365,11 +365,11 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     );
     assert!(!app.screen().matches("label:下一页记录")?);
     // Scroll through the mixed kinds without replacing the date or summary.
-    let mut seen = [false; 3];
+    let mut seen = [false; 4];
     for _ in 0..12 {
-        for (found, selector) in seen
-            .iter_mut()
-            .zip(["Record lunch", "text:4321 steps", "咖啡"])
+        for (found, selector) in
+            seen.iter_mut()
+                .zip(["Record lunch", "text:4321 steps", "咖啡", "text:70.5 kg"])
         {
             *found |= app
                 .screen()
@@ -388,7 +388,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     }
     assert_eq!(
         seen,
-        [true; 3],
+        [true; 4],
         "visible mixed rows: {:?}",
         app.screen().texts()
     );

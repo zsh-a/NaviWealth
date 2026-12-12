@@ -190,7 +190,7 @@ pub fn bottom_sheet(
     shell(
         open,
         move |_| close(),
-        scroll().flex_shrink(1.0).child(
+        super::surface::form_scroll().flex_shrink(1.0).child(
             view()
                 .px(px(space::GUTTER))
                 .pt_2()
@@ -262,6 +262,10 @@ fn task_sheet_for(
     let height = move || height_budget(mode());
     let available = move || (height() - GRABBER_HEIGHT).max(0.0);
     let fills = move || mode() == SheetMode::Editor;
+    // Let a fitted sheet lift without also changing its height. Reclaim
+    // internal padding only when the keyboard leaves little reading room.
+    let tight =
+        move || keyboard_height().0 > safe_area().bottom.0 && available() / font_scale() < 460.0;
     let body_ref = element_ref();
     let record = use_context::<RecordScroll>().is_some();
     let restore = if record {
@@ -302,7 +306,7 @@ fn task_sheet_for(
         )
         .child(hairline(0.0))
         .child(
-            scroll()
+            super::surface::form_scroll()
                 .test_id("task-body-scroll")
                 .element_ref(&body_ref)
                 .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
@@ -313,15 +317,20 @@ fn task_sheet_for(
                 .flex_shrink(1.0)
                 .style_when(fills, |s| s.flex_1())
                 .min_h(px(0.0))
-                .child(view().px(px(space::GUTTER)).py_3().child(body)),
+                .child(
+                    view()
+                        .px(px(space::GUTTER))
+                        .py(move || px(if tight() { 8.0 } else { 12.0 }))
+                        .child(body),
+                ),
         )
         .child(
             view()
                 .test_id("task-actions")
                 .flex_shrink(0.0)
                 .px(px(space::GUTTER))
-                .pt_2()
-                .pb_safe_area_plus(px(12.0))
+                .pt(move || px(if tight() { 4.0 } else { 8.0 }))
+                .pb(move || px(safe_area().bottom.0 + if tight() { 6.0 } else { 12.0 }))
                 .child(super::toast::toast_inline())
                 .child(actions),
         );
@@ -354,7 +363,13 @@ fn height_budget(mode: SheetMode) -> f32 {
     // padding. The panel already pads that inset, so deduct it exactly once.
     // A resized surface with no keyboard overlap reports zero here.
     let lift = (keyboard_height().0 - area.bottom.0).max(0.0);
-    let visible = (viewport - area.top.0.max(viewport * 0.06) - lift).max(0.0);
+    // On a short window, reclaim the decorative gap, never the status inset.
+    let top = if lift > 0.0 || viewport < 600.0 {
+        area.top.0 + 4.0
+    } else {
+        area.top.0.max(viewport * 0.06)
+    };
+    let visible = (viewport - top - lift).max(0.0);
     match mode {
         SheetMode::Compact => visible.min(viewport * 0.76),
         SheetMode::Detail => visible,
@@ -428,8 +443,7 @@ fn shell_with_height(
                 .rounded_t(px(radius::SHEET))
                 .border_curve(BorderCurve::Continuous)
                 .border_t(px(0.75))
-                .border_color(color::line())
-                .dark(|d| d.border_color(|| super::theme::active().glass_edge))
+                .border_color(|| super::theme::active().glass_edge)
         })
         .child(
             view()
@@ -437,13 +451,13 @@ fn shell_with_height(
                 .max_h(move || px(height()))
                 .child(
                     view()
-                        .w(px(34.0))
+                        .w(px(38.0))
                         .h(px(4.0))
                         .mt_2()
                         .mb(px(2.0))
                         .self_center()
                         .rounded_full()
-                        .bg(color::line_strong())
+                        .bg(color::muted().opacity(0.42))
                         .accessibility_elements_hidden(true),
                 )
                 .child(content),

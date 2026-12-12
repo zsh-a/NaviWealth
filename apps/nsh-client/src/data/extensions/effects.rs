@@ -133,6 +133,8 @@ fn today_action(target: TodayAction) -> Result<(), String> {
             crate::pages::assistant::open_to(crate::pages::assistant::Opening::Type)
         }
         TodayAction::StatementImport => nav::push(Route::ReceiptReview),
+        TodayAction::StatementFile => nav::push(Route::StatementImport),
+        TodayAction::ModelSettings => nav::push(Route::ModelSettings),
         TodayAction::Records => {
             nav::truncate(0);
             nav::select(nav::Tab::Records);

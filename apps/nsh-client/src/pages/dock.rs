@@ -1,45 +1,37 @@
-//! The home's floating dock, after prism_ui's `NavigationDock` (FlClash):
-//! one glass bar of the four tabs beside one round glass capture button.
-//!
-//! The chosen tab rests on a reflected optical lens. A press lifts the lens into a form that grows and
-//! magnifies the glyph under it; the lens follows the finger across the
-//! tabs, stretching like jelly as it travels, and lifting the finger
-//! chooses the tab under it. Every tab stays an ordinary `Tab` of one
-//! `Tabs` list, so taps, keyboard focus and screen readers work as before.
+//! Four labeled tabs share a sliding glass lens and a separate writing action.
+//! A drag previews its destination; ordinary taps and keyboard selection stay native.
 
 use nsh_base::{tab, tabs};
 use nsh_core::{
-    Haptic, TouchEvent, TouchPhase, TransformKind,
-    element::{ElementRef, LayoutTransition, Spring},
+    Haptic, TouchEvent, TouchPhase,
+    element::{AnimatedValue, ElementRef, LayoutTransition, Spring},
     prelude::*,
 };
 
 use crate::{
     i18n::s,
     nav::{self, Tab},
-    ui::{Icon, IconBtn, Type, Typo, Variant, icon, material, motion, theme::shadow},
+    ui::{Icon, IconBtn, Type, Typo, Variant, icon, material, motion},
 };
 
-/// The bar's height.
-pub(super) const BAR: f32 = 56.0;
+/// Preserve the 48 pt target and leave room for scaled labels.
+pub(super) fn bar_height() -> f32 {
+    56.0 + (font_scale() - 1.0).max(0.0) * 18.0
+}
 /// Clear reading space between the final row and the raised surface.
 pub(super) const CONTENT_CLEARANCE: f32 = 16.0;
 const ACTION_SIDE: f32 = 52.0;
-const DOCK_GUTTER: f32 = 16.0;
+fn gutter() -> f32 {
+    if window().width.0 < 360.0 || font_scale() > 1.15 {
+        10.0
+    } else {
+        16.0
+    }
+}
 /// The bar's padding around the lens.
 const PAD: f32 = 4.0;
-/// A lifted lens grows by this factor: about 8 pt on its 54 pt height.
-const LIFT_SCALE: f32 = 1.14;
-/// The glyph under a lifted lens is magnified by this factor.
-const MAGNIFY: f32 = 1.12;
-/// The jelly's stretch per tab travelled, at most two tabs' worth; the
-/// lens flattens by 1.4 times its stretch.
-const STRETCH: f32 = 0.09;
-const SQUASH: f32 = 1.4;
-
-/// The lens's travel to another tab: 400 ms, a little springy.
 fn travel() -> LayoutTransition {
-    LayoutTransition::spring(Spring::new(400.0).damping_ratio(0.85))
+    LayoutTransition::spring(Spring::new(510.0).damping_ratio(0.89))
 }
 
 /// Each mounted tab retains its own scroll reading. A hidden pane finishing
@@ -131,8 +123,8 @@ pub(super) fn dock() -> impl IntoElement {
     // The tab a finger is on, while one is down on the bar.
     let pressed: Signal<Option<Tab>> = signal(None);
     let lens_tab = move || pressed.get().unwrap_or_else(nav::tab);
-    // The bar's leading edge and width, in its row.
-    let bar = stored((0.0_f32, 0.0_f32));
+    let bar_width = stored(0.0_f32);
+    let drift = animated_value(0.0);
     let steer = stored(Steer::default());
     view()
         .absolute()
@@ -144,7 +136,7 @@ pub(super) fn dock() -> impl IntoElement {
         .pointer_events(PointerEvents::BoxNone)
         .child(
             view()
-                .px(px(DOCK_GUTTER))
+                .px(|| px(gutter()))
                 .pb(move || px(safe_area().bottom.0 + super::home::DOCK_GAP))
                 .flex_row()
                 .items_center()
@@ -156,19 +148,37 @@ pub(super) fn dock() -> impl IntoElement {
                     view()
                         .flex_1()
                         .on_layout(move |b: &Bounds<Points>| {
-                            bar.replace((b.origin.x.0, b.size.width.0));
+                            bar_width.replace(b.size.width.0);
                         })
                         .on_touch(move |e: &TouchEvent| {
                             let Some(point) = e.points.iter().find(|p| p.changed) else {
                                 return;
                             };
-                            let (left, width) = bar.get();
+                            let width = bar_width.get();
                             if width <= 0.0 {
                                 return; // Not laid out yet: the tabs' own presses suffice.
                             }
-                            let under = tab_at(point.page.x.0 - DOCK_GUTTER - left, width);
+                            // page.x is in surface space. The gutter is the bar's
+                            // only left inset; do not subtract its layout origin twice.
+                            let x = point.page.x.0 - untracked(gutter);
+                            let under = tab_at(x, width);
                             let was = pressed.get_untracked();
                             let (now, commit) = steer.with(|steer| steer.touch(e.phase, under));
+                            if !untracked(reduce_motion) {
+                                if let Some(tab) = now {
+                                    // Lean within the slot without moving the glyph or target.
+                                    let slot = (width - 2.0 * PAD) / Tab::ALL.len() as f32;
+                                    let center = PAD + (tab_index(tab) as f32 + 0.5) * slot;
+                                    drift.spring(
+                                        ((x - center) * 0.16).clamp(-5.0, 5.0),
+                                        motion::PRESS,
+                                    );
+                                } else {
+                                    drift.spring(0.0, motion::PRESS);
+                                }
+                            } else {
+                                drift.set(0.0);
+                            }
                             if now != was {
                                 if was.is_some() && now.is_some() {
                                     haptic(Haptic::Selection);
@@ -176,21 +186,23 @@ pub(super) fn dock() -> impl IntoElement {
                                 pressed.set(now);
                             }
                             if let Some(chosen) = commit.filter(|t| *t != nav::tab()) {
-                                haptic(Haptic::Selection);
+                                // The boundary crossing already supplied the selection tick.
                                 nav::select(chosen);
                             }
                         })
                         .child(
                             tabs()
                                 .flex_row()
-                                .h(px(BAR))
+                                .h(|| px(bar_height()))
                                 .p(px(PAD))
                                 .test_id("floating-dock-bar")
                                 .style_with(material::dock_face)
-                                .child(lens(targets, pressed, lens_tab))
-                                .children(Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
-                                    tab_item(*tab_of, target, pressed, lens_tab)
-                                })),
+                                .child(lens(targets, pressed, lens_tab, drift))
+                                .children(
+                                    Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
+                                        tab_item(*tab_of, target, lens_tab)
+                                    }),
+                                ),
                         ),
                 )
                 .child({
@@ -200,16 +212,15 @@ pub(super) fn dock() -> impl IntoElement {
                     view()
                         .relative()
                         .child(
-                            // The capture entry: a solid action, not a chat glyph
-                            // that weighs the same as a tab. It opens the
-                            // conversation with the composer focused.
-                            IconBtn::new(Icon::Plus, || super::assistant::title().into())
+                            // The separate glass action opens the focused composer.
+                            IconBtn::new(Icon::Pencil, || super::assistant::title().into())
                                 .variant(Variant::Primary)
                                 .side(ACTION_SIDE)
                                 .on_press(|| {
                                     super::assistant::open_to(super::assistant::Opening::Type)
                                 })
-                                .test_id("floating-dock-agent"),
+                                .test_id("floating-dock-agent")
+                                .style_with(material::dock_action),
                         )
                         .child(when(has_activity, || {
                             view()
@@ -229,44 +240,23 @@ pub(super) fn dock() -> impl IntoElement {
         )
 }
 
-/// The platter under the chosen tab, which a press lifts into a lens that
-/// follows the finger. It takes no presses and screen readers skip it.
+/// The selected tab follows a drag without scaling text or shifting its baseline.
 fn lens(
     targets: [ElementRef; 4],
     pressed: Signal<Option<Tab>>,
     lens_tab: impl Fn() -> Tab + Copy + 'static,
+    drift: AnimatedValue,
 ) -> impl IntoElement {
-    let lift = animated_value(1.0);
-    let stretch_x = animated_value(1.0);
-    let stretch_y = animated_value(1.0);
+    // Only the optical layer moves. Hit areas and label baselines stay fixed.
+    let lift = animated_value(0.0);
     effect(move || {
         let down = pressed.get().is_some();
         if reduce_motion() {
-            lift.set(1.0);
+            lift.set(0.0);
         } else {
-            lift.spring(if down { LIFT_SCALE } else { 1.0 }, motion::LIFT);
+            lift.spring(if down { 1.0 } else { 0.0 }, motion::PRESS);
         }
     });
-    // Jelly: the lens stretches along its travel and wobbles back into
-    // shape on an underdamped spring.
-    let was = stored(untracked(|| tab_index(lens_tab())));
-    effect(move || {
-        let now = tab_index(lens_tab());
-        let from = was.replace(now);
-        if now == from || untracked(reduce_motion) {
-            return;
-        }
-        let stretch = (STRETCH * now.abs_diff(from) as f32).min(2.0 * STRETCH);
-        spawn(async move {
-            let _ = stretch_x.timing(1.0 + stretch, motion::INSTANT, Easing::EaseOut);
-            let _ = stretch_y
-                .timing(1.0 - stretch * SQUASH, motion::INSTANT, Easing::EaseOut)
-                .await;
-            stretch_x.spring(1.0, motion::JELLY);
-            stretch_y.spring(1.0, motion::JELLY);
-        });
-    });
-    let lifted = move || pressed.get().is_some();
     view()
         .absolute()
         .pointer_events(PointerEvents::None)
@@ -278,19 +268,14 @@ fn lens(
         .bottom(px(PAD))
         .test_id("floating-dock-lens")
         .style_with(material::dock_lens)
-        .transition_colors()
-        .duration(motion::FAST)
-        .style_when(lifted, |s| s.shadow(shadow::LENS_LIFTED))
-        .dark(|s| s.style_when(lifted, |s| s.shadow(shadow::LENS_LIFTED_DARK)))
-        .bind_translate_y(&lift.interpolate(&[1.0, LIFT_SCALE], &[0.0, -3.0]))
-        .bind_transform(TransformKind::ScaleX, &lift.mul(&stretch_x))
-        .bind_transform(TransformKind::ScaleY, &lift.mul(&stretch_y))
+        .bind_translate_x(&drift)
+        .bind_scale(&lift.interpolate(&[0.0, 1.0], &[1.0, 1.085]))
+        .bind_translate_y(&lift.interpolate(&[0.0, 1.0], &[0.0, -1.5]))
 }
 
 fn tab_item(
     tab_of: Tab,
     target: ElementRef,
-    pressed: Signal<Option<Tab>>,
     lens_tab: impl Fn() -> Tab + Copy + 'static,
 ) -> impl IntoElement {
     let chosen = move || nav::tab() == tab_of;
@@ -309,15 +294,6 @@ fn tab_item(
         Tab::Review => Icon::TabReview,
         Tab::Assets => Icon::TabAssets,
     };
-    let magnify = animated_value(1.0);
-    effect(move || {
-        let under = pressed.get() == Some(tab_of);
-        if reduce_motion() {
-            magnify.set(1.0);
-        } else {
-            magnify.spring(if under { MAGNIFY } else { 1.0 }, motion::LIFT);
-        }
-    });
     tab()
         .selected(chosen)
         .on_press(move |_: &()| {
@@ -330,7 +306,7 @@ fn tab_item(
         })
         .accessibility_label(move || Some(tab_name(tab_of).into()))
         .flex_1()
-        .h(px(BAR - 2.0 * PAD))
+        .h(|| px(bar_height() - 2.0 * PAD))
         .rounded_full()
         // The lens's target: the whole tab.
         .child(view().absolute().inset_0().element_ref(&target))
@@ -340,12 +316,20 @@ fn tab_item(
                 .items_center()
                 .justify_center()
                 .gap(px(2.0))
-                .bind_scale(&magnify)
                 .child(icon(glyph, 19.0, tint))
                 .child(
                     text(move || tab_name(tab_of))
                         .typo(Type::Caption)
-                        .text_size(px(11.0))
+                        .text_size(px(12.0))
+                        .number_of_lines(1)
+                        .shrink_to_fit(0.7)
+                        .text_center()
+                        .max_w(relative(1.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .style_when(
+                            move || lens_tab() == tab_of,
+                            |s| s.font_weight(FontWeight::SEMIBOLD),
+                        )
                         .text_color(tint),
                 ),
         )

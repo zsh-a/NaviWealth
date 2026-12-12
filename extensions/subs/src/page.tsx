@@ -17,9 +17,8 @@ import {
   palette,
   Section,
   Tabs,
-  textStyle,
 } from "naviwealth-sdk/ui";
-import { fontScale, signal, Text, View } from "nsh";
+import { fontScale, signal, View, windowSize } from "nsh";
 import { tr } from "./i18n";
 import {
   accountName,
@@ -91,19 +90,22 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
 
 function ChargeRow(props: { item: Subscription; showAccount?: boolean; share?: number }) {
   const p = palette();
-  const large = () => fontScale() > 1.25;
+  const large = () =>
+    fontScale() > 1.2 ||
+    (props.showAccount && windowSize().width / fontScale() < 365) ||
+    yuan(props.item.minor).length * 8 * fontScale() > (windowSize().width - 56) * 0.47;
   return (
     <View style={{ gap: 8 }}>
       <View
         style={{
           flexDirection: large() ? "column" : "row",
           alignItems: large() ? "stretch" : "center",
-          gap: 10,
+          gap: large() ? 4 : 10,
           minHeight: 48,
           paddingVertical: 4,
         }}
       >
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <View style={{ flex: large() ? undefined : 1, minWidth: 0, gap: 3 }}>
           <DesignText variant="body">{props.item.name}</DesignText>
           <DesignText variant="caption" tone="muted">
             {props.showAccount
@@ -121,9 +123,9 @@ function ChargeRow(props: { item: Subscription; showAccount?: boolean; share?: n
             gap: 3,
           }}
         >
-          <Text style={{ ...textStyle("callout"), fontVariant: ["tabular-nums"], color: p().ink }}>
+          <DesignText variant="callout" numeric>
             {yuan(props.item.minor)}
-          </Text>
+          </DesignText>
           {props.showAccount && (
             <DesignText variant="caption" tone="muted">
               {tr("预计 %{next}", { next: props.item.next })}

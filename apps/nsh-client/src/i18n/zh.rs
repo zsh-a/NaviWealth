@@ -149,7 +149,6 @@ pub(super) static STRINGS: Strings = Strings {
     add_food: "添加食物",
     badge_estimate: "估算",
     badge_check: "核对份量",
-    badge_edited: "已修改",
     total: "合计",
     save_meal: "保存这餐",
     delete_meal: "删除这餐",

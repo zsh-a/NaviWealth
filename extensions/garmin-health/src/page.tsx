@@ -7,8 +7,10 @@ import {
   ActionRow,
   DesignText,
   Hairline,
+  IconAction,
   Metric,
   Note,
+  PillSwitch,
   ResourceState,
   Section,
   Tabs,
@@ -257,10 +259,10 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
   return (
     <View testID="native-garmin-day" style={{ gap: 20 }}>
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
-        <Action
+        <IconAction
           id="garmin-day-prev"
+          icon="back"
           label={tr("前一天")}
-          size="compact"
           disabled={!previous()}
           run={() => selected.set(shiftDay(selected(), -1))}
         />
@@ -270,10 +272,10 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
           </DesignText>
           <Note>{selected() === clock.day() ? tr("今天") : selected()}</Note>
         </View>
-        <Action
+        <IconAction
           id="garmin-day-next"
+          icon="chevron"
           label={tr("后一天")}
-          size="compact"
           disabled={!next()}
           run={() => selected.set(shiftDay(selected(), 1))}
         />
@@ -348,9 +350,9 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
 }
 
 const PERIODS = [
-  { value: "7", label: tr("7 天"), id: "garmin-period-7" },
-  { value: "14", label: tr("14 天"), id: "garmin-period-14" },
-  { value: "30", label: tr("30 天"), id: "garmin-period-30" },
+  { value: "7", label: tr("7 天") },
+  { value: "14", label: tr("14 天") },
+  { value: "30", label: tr("30 天") },
 ] as const;
 const TREND_OPTIONS: { value: MetricKey; label: string; id: string }[] = [
   { value: "sleep_seconds", label: tr("睡眠"), id: "garmin-trend-sleep" },
@@ -395,6 +397,11 @@ function Dashboard(props: NativePageProps) {
   const prior = () => !!range() && range()?.from !== shiftDay(clock.day(), -365);
   const later = () => offset() > 0;
   const dailyRows = computed(() => [...rows()].sort((a, b) => b.day.localeCompare(a.day)));
+  // The trend may be mounted in the day's own tab. Push a leaf detail so
+  // the same date can be inspected without stacking duplicate tab pages.
+  function inspectDay(day: string) {
+    actions.run({ type: "open-page", route: "observation", params: { day } });
+  }
   function changePeriod(value: Period) {
     period.set(value);
     selected.set(null);
@@ -409,34 +416,37 @@ function Dashboard(props: NativePageProps) {
     <View testID="native-garmin-dashboard" style={{ gap: 20 }}>
       <If when={canRead(props)} else={<PermissionNotice />}>
         <Section>
-          <Tabs
-            options={PERIODS}
-            label={tr("日期范围")}
-            selected={period()}
-            onChange={changePeriod}
-          />
-          <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <Action
-              id="garmin-window-prev"
-              label={tr("前段")}
-              size="compact"
-              disabled={!prior()}
-              run={() => changeWindow(offset() + Number(period()))}
-            />
-            <View style={{ flex: 1, minWidth: 120, alignItems: "center" }}>
-              <Note>
-                {range()?.from ?? "—"} — {range()?.to ?? "—"}
-              </Note>
+          <View style={{ gap: 4, alignItems: "center" }}>
+            <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "stretch" }}>
+              <IconAction
+                id="garmin-window-prev"
+                icon="back"
+                label={tr("前段")}
+                disabled={!prior()}
+                run={() => changeWindow(offset() + Number(period()))}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <PillSwitch
+                  options={PERIODS}
+                  idPrefix="garmin-period"
+                  label={tr("日期范围")}
+                  stretch
+                  selected={period()}
+                  onChange={changePeriod}
+                />
+              </View>
+              <IconAction
+                id="garmin-window-next"
+                icon="chevron"
+                label={tr("后段")}
+                disabled={!later()}
+                run={() => changeWindow(offset() - Number(period()))}
+              />
             </View>
-            <Action
-              id="garmin-window-next"
-              label={tr("后段")}
-              size="compact"
-              disabled={!later()}
-              run={() => changeWindow(offset() - Number(period()))}
-            />
+            <DesignText variant="caption" tone="muted" numeric>
+              {range()?.from ?? "—"} – {range()?.to ?? "—"}
+            </DesignText>
           </View>
-          <Hairline />
           <Tabs
             options={TREND_OPTIONS}
             label={tr("健康指标")}
@@ -476,7 +486,7 @@ function Dashboard(props: NativePageProps) {
             run={() => {
               const day = selectedDay();
               if (day && resource.data()) {
-                actions.openDay(day);
+                inspectDay(day);
               }
             }}
           />
@@ -506,7 +516,7 @@ function Dashboard(props: NativePageProps) {
                         subtitle={day().day}
                         value={valueLabel(spec(), day()[chosen()])}
                         disabled={!resource.data() || actions.pending()}
-                        run={() => actions.openDay(day().day)}
+                        run={() => inspectDay(day().day)}
                       />
                     </>
                   )}
@@ -551,6 +561,17 @@ type ViewTab = (typeof VIEW_TABS)[number]["value"];
 
 export function Page(props: NativePageProps) {
   const clock = useDay();
+  if (props.scope.type === "feature" && props.scope.route === "observation") {
+    return (
+      <DayPage
+        extension={props.extension}
+        scope={props.scope}
+        active={props.active}
+        granted={props.granted}
+        initialDay={String(props.scope.params.day)}
+      />
+    );
+  }
   const routeDay =
     props.scope.type === "feature" && props.scope.route === "day"
       ? props.scope.params.day

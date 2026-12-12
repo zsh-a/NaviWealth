@@ -6,13 +6,33 @@ pub fn copy(en: &'static str, zh: &'static str) -> &'static str {
 pub fn title() -> &'static str {
     copy("Import statement", "导入账单")
 }
+pub fn count_label(action: &str, count: usize) -> String {
+    format!("{action} {count}{}", copy("", " 笔"))
+}
+pub fn confirm_title(count: usize) -> String {
+    match s().lang {
+        Lang::Zh => format!("导入 {count} 笔交易？"),
+        Lang::En => format!("Import {count}?"),
+    }
+}
+pub fn provider_name(provider_key: &str) -> String {
+    match provider_key {
+        "alipay" => copy("Alipay", "支付宝").into(),
+        "wechat" => copy("WeChat Pay", "微信支付").into(),
+        "cmb-credit" => copy("CMB credit card", "招行信用卡").into(),
+        "bank-sms" => copy("Bank SMS", "银行短信").into(),
+        "generic" => copy("Statement", "账单").into(),
+        other => other.strip_prefix("ext:").unwrap_or(other).to_owned(),
+    }
+}
+
 pub fn pick() -> &'static str {
     copy("Choose statement file", "选择账单文件")
 }
 pub fn formats() -> &'static str {
     copy(
-        "Alipay CSV · WeChat XLSX · CMB statement text. Files stay on this device.",
-        "支付宝 CSV · 微信 XLSX · 招行账单文本。文件只在本机处理。",
+        "The built-in reader detects the file format on this device. Review the transactions before saving.",
+        "在本机自动识别账单格式，核对交易后再记账。",
     )
 }
 pub fn stale() -> &'static str {

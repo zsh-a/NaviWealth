@@ -198,8 +198,13 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     );
     create(&mut app, "Wallet", false)?;
     app.wait_for("text:No opening balance set")?;
+    assert!(!app.shows("id:trend-inspector"));
+    assert!(!app.shows("text:vs 30 days ago"));
+    assert!(!app.shows("text:Balance source"));
     verify(&mut app, "0.00", false)?;
     app.wait_for("label:CNY 0.00")?;
+    app.wait_for("text:Balance source")?;
+    app.wait_for("id:trend-inspector")?;
     app.wait_for("text:Check balance")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 1);
@@ -303,8 +308,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
 fn adding_starts_a_sentence_to_the_ai_or_a_statement_import() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Assets")?;
-    // Top-right plus opens the native Create Account sheet directly, with a
-    // one-tap shortcut to AI for holdings.
+    // With no accounts, the primary action opens the native account sheet.
     action(&mut app, "tool-create-account")?;
     app.wait_for("text:New account")?;
     app.press_ready("text:Add stock or holding via AI")?;
@@ -313,6 +317,28 @@ fn adding_starts_a_sentence_to_the_ai_or_a_statement_import() -> Result<(), Stri
     app.press_ready("label:Back")?;
     action(&mut app, "tool-statement-import")?;
     app.wait_for("Import statement")?;
+    Ok(())
+}
+
+#[test]
+fn adding_a_holding_cannot_silently_drop_a_partly_entered_account() -> Result<(), String> {
+    let (mut app, _) = start(Vec::new(), None);
+    app.press_ready("label:Assets")?;
+    action(&mut app, "tool-create-account")?;
+    app.type_ready("label:Account name", "Wallet")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Keep editing".into()));
+    app.press_ready("text:Add stock or holding via AI")?;
+    app.press_ready("label:/^Account type, /")?;
+    app.press_ready("task-sheet >> Digital wallet")?;
+    app.wait_for("label:Account type, Digital wallet")?;
+    assert_eq!(
+        app.screen().input_text("label:Account name")?,
+        Some("Wallet")
+    );
+    app.press_ready("text:Create account")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    open_account(&mut app, "text:Wallet")?;
+    app.wait_for("text:Digital wallet · CNY")?;
     Ok(())
 }
 

@@ -57,14 +57,19 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("text:Meal today 13");
     expect(app.shows("id:extension-action-records-next")).toBe(false);
     // Scroll beyond the first 16 rows and the old 30-day cutoff.
+    const oldest = "id:extension-action-record-26";
+    const visible = () => {
+      const row = app.layout(oldest);
+      const dock = app.layout("id:floating-dock-bar");
+      return row && dock && !row.clipped && row.y >= 0 && row.y + row.height <= dock.y;
+    };
     for (let step = 0; step < 20; step++) {
-      const older = app.layout("text:Meal older 01");
-      if (older && !older.clipped) break;
+      if (visible()) break;
       await app.scroll("id:pane-records", 360);
     }
-    await app.waitFor("text:Meal older 01");
-    expect(app.layout("text:Meal older 01")?.clipped).toBe(false);
-    expect(app.layout("text:Meal today 13")?.clipped ?? true).toBe(true);
+    await app.waitFor(oldest + " >> text:Meal older 01");
+    expect(visible()).toBe(true);
+    expect(app.layout("id:extension-action-record-0")?.clipped ?? true).toBe(true);
     await app.press("label:Records");
     await app.waitFor("id:extension-action-open-calendar");
     await app.press("id:extension-action-open-calendar");
@@ -94,6 +99,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
     await app.back();
     await app.waitFor("id:pane-today");
+    await app.waitFor("id:pane-review", { state: "gone" });
     await app.press("label:Settings");
     await app.waitFor("text:6/6 running");
     expect(app.shows("label:/^Garmin, /")).toBe(false);

@@ -93,20 +93,40 @@ pub fn records(
         .gap_2()
         .children(draft.records.iter().enumerate().map(|(index, record)| {
             let editable = draft.status == Status::Ready && draft.pending_ask_user().is_none();
+            let batch = draft.records.len() > 1;
+            let modified = move || revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index)));
             view().child((index > 0).then(|| hairline(0.0))).child(
                 view()
-                    .rounded(px(crate::ui::radius::WELL))
-                    .style_when(
-                        move || revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index))),
-                        |s| s.bg(color::accent_soft()),
-                    )
                     .gap_1()
+                    .child((batch && editable).then(|| {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(format!("{:02} / {:02}", index + 1, draft.records.len()))
+                                    .typo(Type::Caption)
+                                    .tabular_nums()
+                                    .text_color(color::muted()),
+                            )
+                            .child(remove_row(index, record, live, input, error))
+                    }))
+                    .child(
+                        view()
+                            .h(px(2.0))
+                            .rounded_full()
+                            .transition_colors()
+                            .duration(crate::ui::motion::FAST)
+                            .bg(move || {
+                                if modified() {
+                                    color::accent()
+                                } else {
+                                    AdaptiveColor::TRANSPARENT
+                                }
+                            }),
+                    )
                     .child(record_view(draft, record, index, choosing, editable))
                     .child(super::details::issue(draft, index))
-                    .child(
-                        (editable && draft.records.len() > 1)
-                            .then(|| remove_row(index, record, live, input, error)),
-                    )
                     .child(
                         editable.then(|| {
                             super::evidence::field_sources(draft, index, live, input, error)

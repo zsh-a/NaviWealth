@@ -73,7 +73,17 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     app.wait_for("text:No weight logged yet.")?;
     assert!(!app.shows("text:未连接"));
     assert!(!app.screen().matches("text:Spent today")?);
-    ready(&mut app, "new-entry")?;
+    ready(&mut app, "setup-model")?;
+    app.wait_for("text:Add model")?;
+    app.press_ready("label:Back")?;
+    ready(&mut app, "statement-file")?;
+    app.wait_for("Choose statement file")?;
+    assert!(
+        app.picks().is_empty(),
+        "opening import must not start a picker"
+    );
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Personal Agent")?;
     app.wait_for("label:Message")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Start with your first record")?;
@@ -231,6 +241,8 @@ fn generated_today_exact_totals_record_preview_contributions_and_native_commands
     let mut prefs = account(true);
     let mut setting: Value = serde_json::from_str(&prefs[0].1).unwrap();
     setting["goal_kcal"] = json!(1800);
+    // Yesterday exhausted the monthly budget. Today's CNY expenses still count.
+    setting["monthly_budget_minor"] = json!(9900);
     prefs[0].1 = setting.to_string();
     prefs.extend([
         ("secret.garmin-key.v1".into(),"GCDC-fixture-key".into()),
@@ -284,6 +296,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:500 kcal")?;
     app.wait_for("text:1,300 to go")?;
     app.wait_for("text:¥74.04")?;
+    app.wait_for("text:Monthly budget used up · ¥74.04 over")?;
     app.wait_for("text:HK$12.34")?;
     app.wait_for("label:Latest weight · 2026-12-04")?;
     app.wait_for("text:70.5 kg")?;
@@ -330,9 +343,10 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
-    // Today summarizes its records in one row plus the latest; Records owns the list.
+    // Today previews the latest two entries; Records owns the list.
     app.wait_for("text:Today's records · 10")?;
     app.wait_for("id:extension-action-latest-record")?;
+    app.wait_for("id:extension-action-previous-record")?;
     assert!(!app.shows("Yesterday only"));
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large Today text", |e| e.font_scale = 1.3)?;

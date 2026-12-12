@@ -58,7 +58,7 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("label:Back");
     await app.press("label:Back");
     await app.waitFor("text:咖啡 +1 杯");
-    await reveal(app, "text:Start recording", 460);
+    await revealControl(app, "text:咖啡 +1 杯", height - 60);
     await snap("quick-log");
     await app.press("text:咖啡 +1 杯");
     await app.waitFor("text:Logged · 咖啡 +1 杯");

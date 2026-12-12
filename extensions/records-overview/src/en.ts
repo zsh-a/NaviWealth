@@ -4,8 +4,6 @@ export const en: Readonly<Record<string, string>> = {
   "143gv1a": "Search: %{v}",
   // 近 %{v} 天
   "19zohfm": "Last %{v} days",
-  // 从 %{v} 向前
-  "1stfs4": "From %{v} back",
   // 仅有体重的日期
   "138v1gp": "Days with weight only",
   // 搜索与筛选
@@ -104,4 +102,10 @@ export const en: Readonly<Record<string, string>> = {
   m8bk5b: "Matching today: %{records} · whole-day totals",
   // %{records} 条记录
   "1bj8hm0": "Records: %{records}",
+  // %{v} 及以前
+  x9nysc: "From %{v} back",
+  // 日期范围
+  in3gfu: "Date range",
+  // %{days}天
+  "1w97k1c": "%{days}d",
 };

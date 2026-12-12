@@ -453,11 +453,7 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     );
     app.press_ready("label:Assets")?;
     app.wait_for("text:USD fund")?;
-    app.scroll(
-        "id:extension-action-holding-0",
-        nsh_core::geometry::Points(650.0),
-    )?;
-    app.press_ready("id:extension-action-holding-0")?;
+    action(&mut app, "holding-0")?;
     app.wait_for("text:Valued at cost")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;

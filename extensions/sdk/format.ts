@@ -90,7 +90,20 @@ export function sourceName(source: NaviExtension.RecordOrigin): string {
     case "manual":
       return tr("手动记录");
     case "statement":
-      return source.detail || tr("账单导入");
+      switch (source.detail) {
+        case "alipay":
+          return tr("支付宝");
+        case "wechat":
+          return tr("微信支付");
+        case "cmb-credit":
+          return tr("招行信用卡");
+        case "bank-sms":
+          return tr("银行短信");
+        case "generic":
+          return tr("账单导入");
+        default:
+          return source.detail || tr("账单导入");
+      }
     case "investment":
       return source.detail || tr("投资记录");
     case "recognition":

@@ -98,17 +98,6 @@ fn account_value_row(
         ))
 }
 
-fn provider_display_name(provider_key: &str) -> String {
-    match provider_key {
-        "alipay" => copy("Alipay", "支付宝").into(),
-        "wechat" => copy("WeChat Pay", "微信支付").into(),
-        "cmb-credit" => copy("CMB credit card", "招行信用卡").into(),
-        "bank-sms" => copy("Bank SMS", "银行短信").into(),
-        "generic" => copy("Statement", "账单").into(),
-        other => other.strip_prefix("ext:").unwrap_or(other).to_owned(),
-    }
-}
-
 fn payment_methods_section(
     own: Signal<Account>,
     bindings: Signal<Vec<(String, String)>>,
@@ -124,7 +113,7 @@ fn payment_methods_section(
             if idx > 0 {
                 list = list.child(crate::ui::surface::hairline(0.0));
             }
-            let provider_label = provider_display_name(&provider_key);
+            let provider_label = crate::i18n::statement_import::provider_name(&provider_key);
             let remove_provider = provider_key.clone();
             let remove_method = method.clone();
             list = list.child(
@@ -745,72 +734,30 @@ pub(crate) fn create_account_host() -> AnyElement {
                     close,
                 );
 
-                let purposes = [
-                    AccountPurpose::Bank,
-                    AccountPurpose::Wallet,
-                    AccountPurpose::Cash,
-                    AccountPurpose::Brokerage,
-                    AccountPurpose::Credit,
-                    AccountPurpose::Loan,
-                ];
-                let purpose_chips =
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .children(purposes.into_iter().map(move |item| {
-                            let active = move || purpose.get() == item;
-                            nsh_base::button()
-                                .on_press(move || {
-                                    dismiss_keyboard();
-                                    error.set(None);
-                                    purpose.set(item);
-                                })
-                                .px(px(12.0))
-                                .py(px(8.0))
-                                .rounded(px(16.0))
-                                .border_1()
-                                .border_color(move || {
-                                    if active() {
-                                        color::accent_ink()
-                                    } else {
-                                        color::line()
-                                    }
-                                })
-                                .bg(move || {
-                                    if active() {
-                                        color::accent_soft()
-                                    } else {
-                                        color::surface_2()
-                                    }
-                                })
-                                .child(
-                                    text(move || account_purpose::label(item))
-                                        .typo(Type::Subhead)
-                                        .text_color(move || {
-                                            if active() {
-                                                color::accent_ink()
-                                            } else {
-                                                color::body()
-                                            }
-                                        }),
-                                )
-                        }));
+                // Keep the editor compact. A new name is the only required entry;
+                // default account type and currency can be changed in place.
+                let add_holding = guarded(dirty, move || {
+                    close_now();
+                    super::ask_to_add();
+                });
+                effect(move || {
+                    purpose.get();
+                    currency.get();
+                    name.with(|_| ());
+                    opening.with(|_| ());
+                    error.set(None);
+                });
 
                 let body = view()
                     .gap_4()
-                    .child(field(|| s().account_type, purpose_chips))
                     .child(field(
                         || s().account_name,
                         text_input(name)
                             .label(|| s().account_name)
                             .placeholder(move || purpose_placeholder(purpose.get()).to_owned())
-                            .element_ref(&focus)
-                            .on_change(move |v: &str| {
-                                name.set(v.to_owned());
-                                error.set(None);
-                            }),
+                            .element_ref(&focus),
                     ))
+                    .child(crate::pages::finance::purpose_field(purpose))
                     .child(field(
                         || s().currency_label,
                         pill_segmented(
@@ -820,10 +767,7 @@ pub(crate) fn create_account_host() -> AnyElement {
                                 Segment::new(Currency::USD, || "USD".into()),
                             ],
                             move || currency.get(),
-                            move |next| {
-                                currency.set(next);
-                                error.set(None);
-                            },
+                            move |next| currency.set(next),
                         ),
                     ))
                     .child(field(
@@ -840,10 +784,19 @@ pub(crate) fn create_account_host() -> AnyElement {
                             || SharedString::from(copy("Current balance", "当前余额")),
                         ),
                     ))
-                    .child(note(move || error.get().map(Into::into), || true));
+                    .child(
+                        Btn::ghost()
+                            .size(crate::ui::Size::Small)
+                            .icon(crate::ui::Icon::Pencil)
+                            .label(|| {
+                                copy("Add stock or holding via AI", "添加股票或持仓（对话）").into()
+                            })
+                            .on_press(add_holding),
+                    );
 
                 let actions = view()
                     .gap_2()
+                    .child(note(move || error.get().map(Into::into), || true))
                     .child(
                         Btn::primary()
                             .label(|| copy("Create account", "创建账户").into())
@@ -889,23 +842,12 @@ pub(crate) fn create_account_host() -> AnyElement {
                                     Err(problem) => error.set(Some(message(&problem).to_owned())),
                                 }
                             }),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .label(|| {
-                                copy("Add stock or holding via AI", "添加股票或持仓（对话）").into()
-                            })
-                            .on_press(move || {
-                                dismiss_keyboard();
-                                close_now();
-                                super::ask_to_add();
-                            }),
                     );
 
                 task_sheet(
                     move || open.get().0,
                     close,
-                    || SheetMode::Editor,
+                    || SheetMode::Compact,
                     header,
                     body,
                     actions,

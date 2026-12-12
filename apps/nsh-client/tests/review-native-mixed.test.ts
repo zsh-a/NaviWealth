@@ -42,9 +42,12 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:/This week.*In progress/");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
-  await app.press("id:extension-action-open-body");
+  await app.press("id:extension-action-open-intake");
   await app.waitFor("id:native-review-body");
   await app.waitFor("text:Meals and intake");
+  const mealsHeading = "text:Meals and intake";
+  const weightHeading = "text:Weight and body composition";
+  expect(app.layout(mealsHeading)!.y).toBeLessThan(app.layout(weightHeading)!.y);
   await app.waitFor("text:300 kcal/day");
   await app.waitFor("id:extension-action-day-2026-12-04");
   expect(app.shows("id:extension-action-day-2026-11-24")).toBe(false);
@@ -55,6 +58,11 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:本周午餐");
   await app.back();
   await app.waitFor("id:native-review-body");
+  await app.back();
+  await app.waitFor("id:extension-action-open-body");
+  await app.press("id:extension-action-open-body");
+  await app.waitFor(weightHeading);
+  expect(app.layout(weightHeading)!.y).toBeLessThan(app.layout(mealsHeading)!.y);
   await app.press("id:extension-action-open-body-trends");
   await app.waitFor("id:native-review-body-trends");
   await app.waitFor("text:Weight and body fat trends");
@@ -71,6 +79,13 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:/This week.*In progress/");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
+  await app.press("id:extension-action-open-net-worth");
+  await app.waitFor("text:Net worth change (CNY)");
+  expect(app.layout("text:Net worth change (CNY)")!.y).toBeLessThan(
+    app.layout("text:Recorded spending")!.y,
+  );
+  await app.back();
+  await app.waitFor("id:extension-action-open-finance");
   await app.press("id:extension-action-open-finance");
   await app.waitFor("id:native-review-finance");
   await app.waitFor("text:Recorded spending");
@@ -78,14 +93,15 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.back();
   await app.waitFor("text:/This week.*In progress/");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
-  // The detail rows follow the reading; bring them above the floating dock
-  // when the short report does not already fit.
-  try {
-    await app.scroll("id:pane-review", 80);
-  } catch (error) {
-    if (!String(error).includes("cannot scroll by")) throw error;
+  const notes = "id:extension-action-open-notes";
+  await app.waitFor(notes);
+  const row = app.layout(notes)!;
+  const dock = app.layout("id:floating-dock-bar")!;
+  if (row.y + row.height > dock.y) {
+    await app.scroll("id:pane-review", row.y + row.height - dock.y + 16);
   }
-  await app.press("id:extension-action-open-notes");
+  expect(app.layout(notes)!.y + row.height).toBeLessThan(dock.y);
+  await app.press(notes);
   await app.waitFor("id:native-review-notes");
   await app.waitFor("text:Notes this period");
   await app.waitFor("id:extension-action-edit-note");

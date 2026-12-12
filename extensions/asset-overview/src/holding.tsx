@@ -4,7 +4,12 @@ import {
   scaledUnits,
   signedNativeAmount,
 } from "naviwealth-sdk/assets/format";
-import { chartMillionths, displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
+import {
+  chartMillionths,
+  displayAmount,
+  displayMoneyLabel,
+  formatNativeAmount,
+} from "naviwealth-sdk/assets/money";
 import {
   ActionPair,
   ActionRow,
@@ -24,7 +29,7 @@ import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, View } from "nsh";
+import { computed, fontScale, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { HistoryDisclosure } from "./detail";
 import { tr } from "./i18n";
@@ -86,9 +91,26 @@ function Valuation(props: { data: Detail }): JSX.Element {
   };
   return (
     <Stack gap={8}>
-      <Caption
-        text={`${currency()}${binding() === null ? "" : ` · ${binding()?.symbol}`}${open() ? "" : data().closed_at !== null ? tr(" · 已清仓") : tr(" · 尚无在持数量")}`}
-      />
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 4,
+        }}
+      >
+        <DesignText variant="subhead" tone="muted">
+          {open()
+            ? holding().basis === "cost"
+              ? tr("成本估值")
+              : tr("当前市值")
+            : tr("累计实现收益")}
+        </DesignText>
+        <Caption
+          text={`${currency()}${binding() === null ? "" : ` · ${binding()?.symbol}`}${open() ? "" : data().closed_at !== null ? tr(" · 已清仓") : tr(" · 尚无在持数量")}`}
+        />
+      </View>
       {data().closed_at !== null && !open() && (
         <Caption text={tr("清仓时间 %{v}", { v: data().closed_at?.replace("T", " ") })} />
       )}
@@ -102,13 +124,6 @@ function Valuation(props: { data: Detail }): JSX.Element {
         }
         currency={currency()}
         scale="display"
-        label={
-          open()
-            ? holding().basis === "cost"
-              ? tr("成本估值")
-              : tr("当前市值")
-            : tr("累计实现收益")
-        }
         signed={!open()}
         testID="asset-holding-value"
       />
@@ -156,22 +171,43 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
         ? [{ title: tr("已实现盈亏"), value: signedNativeAmount(data.realized_minor, currency) }]
         : []),
     ];
+    const facts = [
+      { label: tr("数量"), value: scaledUnits(holding.quantity_scaled, true) },
+      {
+        label: tr("单位成本"),
+        value:
+          data.average_price_scaled === null
+            ? "—"
+            : nativePrice(data.average_price_scaled, currency),
+      },
+      { label: tr("持仓成本"), value: formatNativeAmount(holding.cost_minor, currency) },
+    ];
+    const stacked =
+      fontScale() > 1.15 || facts.some((item) => displayMoneyLabel(item.value).length > 10);
     return (
       <Section title={tr("持仓信息")}>
+        <View style={{ flexDirection: stacked ? "column" : "row", gap: 10, paddingVertical: 6 }}>
+          {facts.map(({ label, value }) => (
+            <View
+              style={{
+                flex: stacked ? undefined : 1,
+                minWidth: 0,
+                flexDirection: stacked ? "row" : "column",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                gap: 5,
+              }}
+            >
+              <DesignText variant="caption" tone="muted">
+                {label}
+              </DesignText>
+              <DesignText variant="callout" accessibilityLabel={value}>
+                {displayMoneyLabel(value)}
+              </DesignText>
+            </View>
+          ))}
+        </View>
         <Stack gap={0}>
-          <Facts
-            items={[
-              { title: tr("数量"), value: scaledUnits(holding.quantity_scaled, true) },
-              {
-                title: tr("单位成本"),
-                value:
-                  data.average_price_scaled === null
-                    ? "—"
-                    : nativePrice(data.average_price_scaled, currency),
-              },
-              { title: tr("持仓成本"), value: formatNativeAmount(holding.cost_minor, currency) },
-            ]}
-          />
           <Hairline />
           <ActionRow
             label={tr("现价")}

@@ -21,6 +21,7 @@ test("Unified native settings and connection details", async () => {
       host: { params: { testMode: true } },
     });
     const snap = (name: string) => app.screenshot(`.nsh/v5-settings-${colorScheme}-${name}.png`);
+    await app.waitFor("label:Settings");
     await app.press("label:Settings");
     await app.waitFor("id:settings-status");
     expect(app.shows("label:Garmin 健康")).toBe(false);

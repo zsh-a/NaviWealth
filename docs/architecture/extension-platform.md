@@ -47,7 +47,7 @@ Native Capability Providers (Rust crates & Android host)
 |---|---|---|
 | Shell | Fixed tabs, Personal Agent, Settings, provider selection, confirmation, recovery | Feature-specific layouts or calculations expressible in SDK |
 | Feature extension | Views, local signals, feature workflows, preferences, private tables, parsers, vendor API/BLE protocols | Direct SQLite access, ledger truth, raw credentials, system UI or permission changes |
-| SDK (`naviwealth-sdk`) | Typed queries/commands, reactive hooks, shared Glass & Iris UI helpers | Privileged globals or raw native handles |
+| SDK (`naviwealth-sdk`) | Typed queries/commands, reactive hooks, shared Porcelain & Ink UI helpers | Privileged globals or raw native handles |
 | Host kernel | Signed package identity, module staging, grant/pair-grant checks, bounds, cancellation, audit | Feature-specific business calculations |
 | Native capabilities | Domain queries/commands, exact math, transactions, credentials, network/BLE transport, backups | Feature-specific presentation |
 
@@ -73,7 +73,7 @@ The four semantic tabs (**Today**, **Records**, **Assets**, **Review**), Persona
 Exact TypeScript wire types live in [`extensions/sdk/index.d.ts`](../../extensions/sdk/index.d.ts); Rust validation lives in [`crates/navi-extensions/src/`](../../crates/navi-extensions/src/).
 
 ### 1. UI, Design & Reactive Observations
-- Extensions use ordinary NSH TSX with signals, `Design` tokens (`DesignSurface`, `DesignGlyph`, Glass & Iris palette/typography from [`apps/nsh-client/DESIGN.md`](../../apps/nsh-client/DESIGN.md)), shared chart primitives (`InteractiveTrend`, `Sparkline`), SDK controls built on NSH's own components (`Tabs`, and `DateField`, which opens the native date sheet through `DesignDateField`) and host-scoped `RecordPhoto` (resolves saved meal images natively without exposing paths or bytes).
+- Extensions use ordinary NSH TSX with signals, `Design` tokens (`DesignSurface`, `DesignGlyph`, Porcelain & Ink palette/typography from [`apps/nsh-client/DESIGN.md`](../../apps/nsh-client/DESIGN.md)), shared chart primitives (`InteractiveTrend`, `Sparkline`), SDK controls built on NSH's own components (`Tabs`, and `DateField`, which opens the native date sheet through `DesignDateField`) and host-scoped `RecordPhoto` (resolves saved meal images natively without exposing paths or bytes).
 - `NativePages.data` (`useExtensionData`) delivers grant-filtered passive observations and private preferences.
 
 ### 2. Typed Domain Queries
@@ -135,7 +135,7 @@ Three distinct state lifetimes apply:
 | Curated Store (optional) | 5 | `events`, `subs`, `ccb-import`, `garmin-health`, `afu-wl-scale` | Downloaded on owner action from the rolling `extension-store` GitHub prerelease; require explicit review & grants |
 
 - **Signed Store catalog (format 2):** Publishes immutable `.nshpkg` assets and an Ed25519-signed `catalog.json` pinning package ID, version, host API, minimum app version, public verification root, size and SHA-256 digest. The client pins the Store's public key at build time (`NW_EXTENSION_STORE_PUBLIC_KEY`).
-- **Offline metadata vs execution trust:** `extensions/store-offline.json` supplies browsable offline descriptions only; downloads verify both the remote catalog signature and the `.nshpkg` signature before review. Guided dependency installs review each package and pair grant individually.
+- **Offline metadata vs execution trust:** `extensions/store-offline.json` supplies browsable offline descriptions only. Builds without a valid Store key offer file import instead of refresh, install or update requests. Downloads verify both the remote catalog signature and the `.nshpkg` signature before review. Guided dependency installs review each package and pair grant individually.
 - **File import & AI drafts:** External `.nshpkg` imports require a companion `.pub` root; AI-drafted `source_json` is signed locally with an ephemeral root before the identical review flow.
 
 ## Code Authority Map

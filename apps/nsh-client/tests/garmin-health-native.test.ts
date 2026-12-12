@@ -63,7 +63,10 @@ test("Garmin contribution, dated observations and retained health trend", async 
     await reveal(app, "id:extension-action-garmin-chart-day", 320);
     await app.press("id:extension-action-garmin-chart-day");
     await app.waitFor("id:native-garmin-day");
+    await app.waitFor("id:garmin-metric-hrv_ms >> text:47 ms");
     await app.back();
+    await app.waitFor("id:garmin-trend-average >> text:49.0 ms");
+    expect(app.accessibility("id:extension-action-garmin-period-30")?.selected).toBe(true);
     await app.back();
     await app.press("label:回顾");
     await choosePeriod(app, "本周");

@@ -62,7 +62,7 @@ export function Connection(props: {
     }
   };
   return (
-    <View style={{ gap: 4 }} testID="garmin-connection">
+    <View style={{ gap: props.compact ? 4 : 8 }} testID="garmin-connection">
       <If when={status()}>
         <If
           when={props.compact}
@@ -70,8 +70,8 @@ export function Connection(props: {
             <>
               <DesignText
                 testID="garmin-sync-state"
-                variant="caption"
-                tone={status()?.error ? "danger" : "muted"}
+                variant="callout"
+                tone={status()?.error ? "danger" : syncing() ? "accent" : "ink"}
               >
                 {connectionLabel()}
               </DesignText>
@@ -86,7 +86,7 @@ export function Connection(props: {
                     <Action
                       id="garmin-sync"
                       label={status()?.error ? tr("重试同步") : tr("同步所选日期")}
-                      variant="tonal"
+                      variant="primary"
                       size="compact"
                       disabled={props.actions.pending()}
                       run={sync}
@@ -103,6 +103,7 @@ export function Connection(props: {
                   </If>
                   <Action
                     id="garmin-settings"
+                    variant={status()?.connected ? "ghost" : "primary"}
                     label={status()?.connected ? tr("连接设置") : tr("连接 Garmin")}
                     size="compact"
                     run={openSettings}

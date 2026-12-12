@@ -186,7 +186,7 @@ function NetWorth(props: {
           <MoreLink
             id="open-trend"
             label={tr("查看净资产趋势")}
-            text={tr("趋势 ›")}
+            text={tr("趋势")}
             onPress={() => props.utility({ type: "trend" })}
           />
         }
@@ -268,8 +268,8 @@ function CategoryFlow(props: {
           label={props.spending ? tr("查看全部支出分类") : tr("查看全部收入分类")}
           text={
             flow().category_count > rows().length
-              ? tr("全部 %{category_count} 类 ›", { category_count: flow().category_count })
-              : tr("全部 ›")
+              ? tr("全部 %{category_count} 类", { category_count: flow().category_count })
+              : tr("全部")
           }
           onPress={() =>
             props.breakdown(props.spending ? "spending-categories" : "income-categories")
@@ -312,9 +312,11 @@ function CategoryFlow(props: {
                 <DesignText variant="callout">
                   {money(row.current_minor, props.currency)}
                 </DesignText>
-                <DesignText variant="subhead" tone={tone}>
-                  {signedMoney(delta.toString(), props.currency)}
-                </DesignText>
+                {flow().previous_records > 0 && (
+                  <DesignText variant="subhead" tone={tone}>
+                    {signedMoney(delta.toString(), props.currency)}
+                  </DesignText>
+                )}
               </View>
               <View
                 style={{
@@ -343,20 +345,24 @@ function CategoryFlow(props: {
                         }}
                       />
                     </View>
-                    <View
-                      style={{
-                        position: "absolute",
-                        height: 10,
-                        width: 1,
-                        left: `${((values()[index * 2 + 1] ?? 0) / max()) * 100}%`,
-                        backgroundColor: p().muted,
-                      }}
-                    />
+                    {flow().previous_records > 0 && (
+                      <View
+                        style={{
+                          position: "absolute",
+                          height: 10,
+                          width: 1,
+                          left: `${((values()[index * 2 + 1] ?? 0) / max()) * 100}%`,
+                          backgroundColor: p().muted,
+                        }}
+                      />
+                    )}
                   </View>
                 )}
-                <Footnote>
-                  {tr("前期 %{v}", { v: money(row.previous_minor, props.currency) })}
-                </Footnote>
+                {flow().previous_records > 0 && (
+                  <Footnote>
+                    {tr("前期 %{v}", { v: money(row.previous_minor, props.currency) })}
+                  </Footnote>
+                )}
               </View>
             </View>
           );
@@ -568,7 +574,7 @@ function CashFlow(props: {
   );
 }
 
-export function FinancePage(props: PageProps) {
+export function FinancePage(props: PageProps & { netFirst: boolean }) {
   const selection = signal(props.selection);
   const day = signal("");
   void today()
@@ -618,6 +624,9 @@ export function FinancePage(props: PageProps) {
                 <Label muted>{tr("当前没有获得财务汇总。")}</Label>
               </If>
               <If when={!!finance()}>
+                {props.netFirst && (
+                  <NetWorth net={report().net_worth} breakdown={breakdown} utility={utility} />
+                )}
                 <CategoryFlow
                   title={tr("已记录支出")}
                   spending
@@ -646,7 +655,9 @@ export function FinancePage(props: PageProps) {
                     breakdown={breakdown}
                   />
                 )}
-                <NetWorth net={report().net_worth} breakdown={breakdown} utility={utility} />
+                {!props.netFirst && (
+                  <NetWorth net={report().net_worth} breakdown={breakdown} utility={utility} />
+                )}
               </If>
             </PageStack>
           );

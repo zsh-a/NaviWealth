@@ -5,7 +5,6 @@ import {
   Action as DesignAction,
   DesignIcon,
   DesignText,
-  Hairline,
   IconAction,
   InfiniteContent,
   palette,
@@ -146,25 +145,17 @@ function ReadingContent(props: {
             <View style={{ alignItems: "flex-start" }}>
               <DesignAction
                 label={tr("生成解读")}
-                variant={props.compact ? "primary" : "tonal"}
+                variant="tonal"
                 size="compact"
-                leading={
-                  <DesignIcon
-                    icon="sparkle"
-                    tone={props.compact ? "onAction" : "accent"}
-                    size={15}
-                  />
-                }
+                leading={<DesignIcon icon="sparkle" tone="accent" size={15} />}
                 id="generate-reading"
                 run={() => props.execute({ type: "generate" })}
               />
             </View>
             <DesignText variant="caption" tone="muted">
-              {props.compact
-                ? tr("只发送两期汇总数字；数字由应用计算。")
-                : tr(
-                    "只发送所选期间与对比期的汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。",
-                  )}
+              {tr(
+                "只发送所选期间与对比期的汇总数字及名称，不包含逐条记录、笔记或照片。解读中的数字由应用计算。",
+              )}
             </DesignText>
           </Stack>
         );
@@ -278,10 +269,18 @@ export function ReadingOverview(props: PageProps) {
   const done = () => reading.data()?.status.status === "done";
   const idle = () => reading.data()?.status.status === "idle";
   return (
-    <Surface kind="content" padding={16} radius={20} gap={idle() ? 6 : 12}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 28 }}>
+    <View style={{ gap: 4 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 8,
+          minHeight: 32,
+        }}
+      >
         <DesignIcon icon="sparkle" tone="accent" size={16} />
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flexGrow: 1 }}>
           <DesignText variant="headline">{tr("本期解读")}</DesignText>
         </View>
         {idle() && (
@@ -289,7 +288,6 @@ export function ReadingOverview(props: PageProps) {
             label={tr("生成解读")}
             variant="primary"
             size="compact"
-            leading={<DesignIcon icon="sparkle" tone="onAction" size={15} />}
             id="generate-reading"
             run={() => execute({ type: "generate" })}
           />
@@ -307,10 +305,18 @@ export function ReadingOverview(props: PageProps) {
       <Resource {...reading}>
         {(result) => <ReadingContent compact status={result().status} execute={execute} />}
       </Resource>
-      {!idle() && <Hairline />}
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
         <DesignAction
-          label={tr("问问这一期 →")}
+          label={tr("问问这一期")}
+          leading={<DesignIcon icon="send" size={14} tone="accent" />}
           variant="quiet"
           size="compact"
           id="ask-period"
@@ -327,7 +333,7 @@ export function ReadingOverview(props: PageProps) {
           />
         )}
       </View>
-    </Surface>
+    </View>
   );
 }
 
@@ -389,6 +395,8 @@ function AskComposer(props: {
           borderWidth: 0,
           backgroundColor: "transparent",
           color: p().ink,
+          placeholderColor: p().muted,
+          caretColor: p().accentInk,
         }}
       />
       <IconAction

@@ -18,7 +18,7 @@ export function ScaleReading(props: {
   labels: ScaleCopy;
 }) {
   const { reading, palette, labels, detailsOpen } = props;
-  const stacked = computed(() => fontScale() > 1.2);
+  const stacked = computed(() => windowSize().width / fontScale() < 330 || fontScale() > 1.2);
   const detailStacked = computed(() => stacked() || windowSize().width < 360);
   const kg = () => (reading().measurement.weight_grams / 1000).toFixed(2);
   const status = () =>
@@ -55,7 +55,7 @@ export function ScaleReading(props: {
     mass?: number | null;
   }) {
     return (
-      <View testID={metric.id} style={{ flex: 1, minWidth: 0, gap: 6 }}>
+      <View testID={metric.id} style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 6 }}>
         <Text
           style={{
             ...noteStyle(),
@@ -139,10 +139,12 @@ export function ScaleReading(props: {
             testID="scale-status"
             android={{ accessibilityLiveRegion: "polite" }}
             style={{
-              fontSize: 15,
-              lineHeight: 22,
-              fontWeight: 600,
-              color: palette().ink,
+              ...typography("callout"),
+              color: props.recalculating()
+                ? palette().accentInk
+                : reading().measurement.metrics
+                  ? palette().positive
+                  : palette().ink,
               flex: stacked() ? undefined : 1,
               minWidth: 0,
             }}
@@ -156,16 +158,13 @@ export function ScaleReading(props: {
       <View
         testID="scale-weight-result"
         style={{
-          flexDirection: stacked() ? "column" : "row",
-          alignItems: stacked() ? "stretch" : "center",
-          justifyContent: "space-between",
-          gap: 6,
+          gap: 2,
           paddingBottom: 16,
           borderBottomWidth: 0.5,
           borderColor: palette().line,
         }}
       >
-        <Text style={{ ...noteStyle(), color: palette().ink }}>{labels.weight}</Text>
+        <Text style={noteStyle()}>{labels.weight}</Text>
         <Text
           accessibilityLabel={`${labels.weight} ${kg()} kg`}
           style={{
@@ -180,8 +179,8 @@ export function ScaleReading(props: {
           <Text style={{ color: palette().muted }}>.{kg().split(".")[1]}</Text>
           <Text
             style={{
-              fontSize: typography("caption").fontSize,
-              fontWeight: typography("caption").fontWeight,
+              fontSize: typography("body").fontSize,
+              fontWeight: typography("body").fontWeight,
               lineHeight: fontScale() > 1.4 ? 36 : windowSize().width < 360 ? 42 : 52,
               color: palette().muted,
             }}

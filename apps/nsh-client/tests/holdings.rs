@@ -125,8 +125,7 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Assets")?;
     app.wait_for("Fund")?;
-    app.scroll("id:extension-action-holding-0", Points(650.0))?;
-    app.press_ready("id:extension-action-holding-0")?;
+    action(&mut app, "holding-0")?;
     app.wait_for("text:¥4.125")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;

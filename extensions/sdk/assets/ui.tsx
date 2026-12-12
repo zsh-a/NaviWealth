@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { context, fontScale, Text, View } from "nsh";
+import { context, fontScale, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "../copy";
 import type { NaviExtension } from "../index";
@@ -131,13 +131,18 @@ export function MoneyMetric(props: {
     const { sign, decimal } = minorParts(minor);
     const [whole, fraction] = decimal.split(".");
     const symbol = currencySymbol(currency);
+    // A long balance changes type role, never precision or currency.
+    const width = (windowSize().width - 40) / fontScale();
+    const digits = whole.length + symbol.length + sign.length + 2.5;
+    const role =
+      scale === "display" && digits * 27 > width ? (digits * 19 > width ? "tile" : "lead") : scale;
     return (
       <DesignMetric
         value={`${signed && BigInt(minor) > 0n ? "+" : sign}${symbol}${whole}`}
         fraction={`.${fraction}`}
         label={label}
         caption={caption}
-        scale={scale}
+        scale={role}
         testID={testID}
         accessibilityLabel={
           signed && BigInt(minor) > 0n
@@ -389,12 +394,17 @@ type RibbonItem = {
   payload?: NaviExtension.Json;
   selected?: boolean;
 };
-export function Ribbon(props: { items: RibbonItem[] }) {
+export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
   const p = palette();
   const action = AssetActions();
   const color = (index: number) => p().allocation[index % p().allocation.length];
   const label = (item: RibbonItem) => `${item.label} · ${item.share} · ${item.amount}`;
   const focused = () => props.items.some((item) => item.selected);
+  const fullWidth = () =>
+    props.detailed ||
+    fontScale() > 1.1 ||
+    props.items.length === 1 ||
+    props.items.some((item) => displayMoneyLabel(item.amount).length > 11);
   const entry = (item: RibbonItem, i: number) => (
     <View
       style={{
@@ -402,29 +412,25 @@ export function Ribbon(props: { items: RibbonItem[] }) {
         gap: 8,
         minWidth: 0,
         flex: 1,
-        opacity: focused() && !item.selected ? 0.58 : 1,
+        alignItems: "center",
+        flexWrap: "wrap",
       }}
     >
-      <View
-        style={{ width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: color(i) }}
-      />
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            alignItems: "baseline",
-            gap: 4,
-          }}
-        >
-          <Caption text={item.label} />
-          <DesignText variant="body">{item.share}</DesignText>
-        </View>
-        <DesignText tone="muted" variant="caption">
+      <View style={{ width: 5, height: 26, borderRadius: 3, backgroundColor: color(i) }} />
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <DesignText variant="caption" tone="muted">
+          {item.label}
+        </DesignText>
+        <DesignText variant={props.detailed ? "body" : "callout"}>
           {displayMoneyLabel(item.amount)}
         </DesignText>
       </View>
+      <DesignText
+        variant={props.detailed ? "headline" : "subhead"}
+        tone={item.selected ? "accent" : "ink"}
+      >
+        {item.share}
+      </DesignText>
     </View>
   );
   return (
@@ -434,7 +440,7 @@ export function Ribbon(props: { items: RibbonItem[] }) {
           const band = () => (
             <View
               style={{
-                height: 9,
+                height: props.detailed ? 14 : 10,
                 width: "100%",
                 backgroundColor: color(i),
                 borderRadius: 5,
@@ -473,10 +479,10 @@ export function Ribbon(props: { items: RibbonItem[] }) {
               onPress={() => action(item.action ?? "", item.payload)}
               activeStyle={{ opacity: 0.72 }}
               style={{
-                width: fontScale() > 1.2 ? "100%" : "48%",
+                width: fullWidth() ? "100%" : "48%",
                 minHeight: p().touch,
                 paddingVertical: 4,
-                paddingHorizontal: 3,
+                paddingHorizontal: props.detailed ? 10 : 0,
                 backgroundColor: item.selected ? p().accentSoft : "transparent",
                 borderRadius: 10,
                 justifyContent: "center",
@@ -487,7 +493,7 @@ export function Ribbon(props: { items: RibbonItem[] }) {
           ) : (
             <View
               accessibilityLabel={label(item)}
-              style={{ width: fontScale() > 1.2 ? "100%" : "48%", minWidth: 0 }}
+              style={{ width: fullWidth() ? "100%" : "48%", minWidth: 0 }}
             >
               {entry(item, i)}
             </View>
@@ -633,7 +639,7 @@ export function ActionPair(props: { primary: ActionProps; secondary?: ActionProp
     <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 8 }}>
       <View style={{ flex: 1 }}>
         <ActionButton
-          variant="tonal"
+          variant="primary"
           icon={props.primary.icon}
           label={props.primary.label}
           action={props.primary.action}

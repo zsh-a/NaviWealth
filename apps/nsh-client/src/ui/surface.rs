@@ -54,7 +54,10 @@ fn light_field_using(palette: impl Fn() -> (AdaptiveColor, AdaptiveColor) + 'sta
             (1.04, 0.82, 0.70, 0.34, l1, 0.35, 0.72),
         ];
         let mut p = Painter::new();
-        if w <= 0.0 || h <= 0.0 {
+        if crate::data::settings::theme() == crate::data::settings::Theme::Iris
+            || w <= 0.0
+            || h <= 0.0
+        {
             return p;
         }
         for (cx, cy, rx, ry, light, strength, fade) in lights {
@@ -98,6 +101,14 @@ fn light_field_using(palette: impl Fn() -> (AdaptiveColor, AdaptiveColor) + 'sta
             }
         })
         .child(canvas(paint).absolute().inset_0())
+}
+
+/// Keep the first tap on a control actionable while an editor has focus.
+/// Tapping the background or dragging still dismisses the software keyboard.
+pub fn form_scroll() -> Scroll {
+    scroll()
+        .keyboard_taps(KeyboardTaps::Handled)
+        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
 }
 
 /// A hairline's thickness.
@@ -227,8 +238,7 @@ pub fn group_label(title: impl IntoReactive<SharedString>) -> impl IntoElement {
         .typo(Type::Subhead)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(|| super::theme::active().muted)
-        // Aligned with the card row titles it names, not the card edge.
-        .px(px(space::CARD))
+        .px_1()
         .role(AccessibilityRole::Header)
 }
 
@@ -262,7 +272,7 @@ mod tests {
         // The dock's bar and Agent button are disjoint local captures;
         // its selection lens never recaptures the bar's backdrop.
         .child(material::dock_face(view().h(px(56.0))).child(material::dock_lens(view())))
-        .child(material::dock_face(view().size(px(52.0))))
+        .child(material::dock_action(view().size(px(52.0))))
         .child(
             IconBtn::new(Icon::ChevronLeft, || "Photo".into())
                 .variant(Variant::Glass)

@@ -18,9 +18,8 @@ use crate::{
     ui::{
         Icon, Type, Typo, color,
         figures::macro_ribbon,
-        icon,
         sheet::{SheetMode, retained_after_close, sheet_header, task_sheet, track_record_scroll},
-        surface::{hairline, row_button},
+        surface::hairline,
         toast::show_toast,
     },
 };
@@ -130,10 +129,15 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
             view()
                 .flex_row()
                 .items_baseline()
+                .flex_wrap()
                 .gap_2()
                 .child(
                     text(format::kcal(total.kcal))
                         .typo(Type::Display)
+                        .style_when(
+                            || window().width.0 / font_scale() < 300.0,
+                            |s| s.typo(Type::Lead),
+                        )
                         .tabular_nums()
                         .text_color(color::ink()),
                 )
@@ -180,35 +184,15 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                         .next()
                         .map(|p| crate::ui::currency::signed(p.amount, p.account.currency()))
                         .unwrap_or_default();
-                    view().child((index > 0).then(|| hairline(0.0))).child(
-                        row_button(move || {
+                    view()
+                        .child((index > 0).then(|| hairline(0.0)))
+                        .child(detail_kit::linked_fact(title, value, move || {
                             presentation::follow(
                                 Detail::Meal(source_id.with(|id| id.clone())),
                                 Link::Detail(Detail::Transaction(t.id.clone())),
                                 close,
                             );
-                        })
-                        .px_0()
-                        .min_h(px(crate::ui::theme::size::TOUCH))
-                        .gap_2()
-                        .child(
-                            text(title)
-                                .typo(Type::Subhead)
-                                .text_color(color::body())
-                                .flex_1(),
-                        )
-                        .child(
-                            text(value)
-                                .typo(Type::Subhead)
-                                .tabular_nums()
-                                .text_color(color::ink()),
-                        )
-                        .child(icon(
-                            Icon::ChevronRight,
-                            14.0,
-                            color::faint(),
-                        )),
-                    )
+                        }))
                 })),
             )
         }))

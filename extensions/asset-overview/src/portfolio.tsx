@@ -1,6 +1,7 @@
 import { percentTenths } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
+  ActionButton,
   ActionRow,
   AssetActions,
   Caption,
@@ -13,7 +14,7 @@ import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignIcon, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, fontScale, View } from "nsh";
+import { computed, fontScale, reduceMotion, View } from "nsh";
 import { Button } from "nsh/base";
 import { AllocationOverview } from "./allocation";
 import type { AssetPages } from "./continuous";
@@ -35,6 +36,36 @@ export function ToolButton(props: { tool: NaviExtension.AssetTool; label: string
     const { tool, label } = props;
     return <ActionRow label={label} action={`tool-${tool}`} payload={{ tool }} />;
   };
+}
+
+export function emptyPortfolio(data: Portfolio): boolean {
+  return !data.has_values && !data.accounts.total && !data.holdings.total && !data.debts.total;
+}
+
+export const entryTools = [
+  {
+    label: tr("新建账户"),
+    action: "tool-create-account",
+    payload: { tool: "create-account" },
+    icon: "wallet",
+  },
+  {
+    label: tr("导入账单"),
+    action: "tool-statement-import",
+    payload: { tool: "statement-import" },
+    icon: "import",
+  },
+] as const;
+
+function GettingStarted() {
+  return (
+    <View testID="asset-net-worth" style={{ gap: 12, paddingVertical: 12 }}>
+      <DesignText variant="title">{tr("从账户余额开始")}</DesignText>
+      <Caption text={tr("添加账户并确认余额，或导入账单。净资产会随记录更新。")} />
+      <ActionButton {...entryTools[0]} variant="primary" />
+      <ActionButton {...entryTools[1]} variant="quiet" />
+    </View>
+  );
 }
 
 function knownBalance(data: Portfolio): boolean {
@@ -76,16 +107,19 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
     ].filter(([, value]) => value !== 0n) as [string, bigint][];
     const tone = (value: bigint) => (value > 0n ? "gain" : value < 0n ? "loss" : "muted");
     return (
-      <View testID="asset-today-change" style={{ gap: 2 }}>
+      <View
+        testID="asset-today-change"
+        style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}
+      >
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
           <DesignText variant="caption" tone="muted">
-            {tr("今日")}
+            {parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日")}
           </DesignText>
-          <DesignText variant="callout" tone={tone(change)}>
+          <DesignText variant="subhead" tone={tone(change)}>
             {displayAmount(change.toString(), "CNY", true)}
           </DesignText>
         </View>
-        {parts.length > 0 && (
+        {parts.length > 1 && (
           <DesignText variant="caption" tone="muted">
             {parts
               .map(([label, value]) => `${label} ${displayAmount(value.toString(), "CNY", true)}`)
@@ -107,7 +141,7 @@ function TrendToggle(props: { open: boolean; toggle: () => void }) {
         onPress={props.toggle}
         activeStyle={{ opacity: 0.65 }}
         style={{
-          minHeight: 44,
+          minHeight: 48,
           flexDirection: "row",
           alignItems: "center",
           gap: 4,
@@ -117,7 +151,15 @@ function TrendToggle(props: { open: boolean; toggle: () => void }) {
         <DesignText variant="subhead" tone="accent">
           {props.open ? tr("收起走势") : tr("净资产走势")}
         </DesignText>
-        <DesignIcon icon="chevron" size={14} tone="accent" />
+        <View
+          style={{
+            transform: [{ rotate: props.open ? "-90deg" : "90deg" }],
+            transitionProperty: "transform",
+            transitionDuration: reduceMotion() ? 0 : 180,
+          }}
+        >
+          <DesignIcon icon="chevron" size={14} tone="accent" />
+        </View>
       </Button>
       {!props.open && (
         <Button
@@ -125,11 +167,18 @@ function TrendToggle(props: { open: boolean; toggle: () => void }) {
           accessibilityLabel={tr("查看净资产历史")}
           onPress={() => action("hero-full-history")}
           activeStyle={{ opacity: 0.65 }}
-          style={{ minHeight: 44, justifyContent: "center", backgroundColor: "transparent" }}
+          style={{
+            minHeight: 48,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            backgroundColor: "transparent",
+          }}
         >
           <DesignText variant="subhead" tone="accent">
-            {tr("完整历史 ›")}
+            {tr("完整历史")}
           </DesignText>
+          <DesignIcon icon="chevron" size={14} tone="accent" />
         </Button>
       )}
     </View>
@@ -154,13 +203,28 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
   });
   return (
     <Section>
-      <MoneyMetric
-        label={partial() ? tr("可折算净资产") : tr("净资产")}
-        minor={known() ? data().net_minor : null}
-        currency={data().currency}
-        scale="display"
-        testID="asset-net-worth"
-      />
+      <Stack gap={3}>
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+            flexWrap: "wrap",
+            gap: 6,
+          }}
+        >
+          <DesignText variant="caption" tone="muted">
+            {partial() ? tr("可折算净资产") : tr("净资产")}
+          </DesignText>
+          <TodayChange result={props.todayChange} />
+        </View>
+        <MoneyMetric
+          minor={known() ? data().net_minor : null}
+          currency={data().currency}
+          scale="display"
+          testID="asset-net-worth"
+        />
+      </Stack>
       {!known() && (
         <Caption
           text={
@@ -191,24 +255,25 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
           ))}
         </Stack>
       )}
-      <PortfolioBalance data={data()} />
-      <TodayChange result={props.todayChange} />
+      {data().has_values && <PortfolioBalance data={data()} />}
       <If when={props.canHistory && known()}>
-        {() =>
-          props.trendOpen() ? (
-            <HistoryOverview
-              period={props.period()}
-              points={props.history()}
-              comparison={comparison()}
-              loading={props.historyLoading}
-              error={props.historyError}
-              retry={props.historyRetry}
-            />
-          ) : (
-            comparison() && <Comparison {...(comparison() as PeriodComparison)} />
-          )
-        }
-        <TrendToggle open={props.trendOpen()} toggle={props.toggleTrend} />
+        <Stack gap={0}>
+          {() =>
+            props.trendOpen() ? (
+              <HistoryOverview
+                period={props.period()}
+                points={props.history()}
+                comparison={comparison()}
+                loading={props.historyLoading}
+                error={props.historyError}
+                retry={props.historyRetry}
+              />
+            ) : (
+              comparison() && <Comparison {...(comparison() as PeriodComparison)} />
+            )
+          }
+          <TrendToggle open={props.trendOpen()} toggle={props.toggleTrend} />
+        </Stack>
       </If>
       <If when={data().has_values && (!props.canHistory || !known())}>
         <ActionRow label={tr("查看净资产历史")} action="hero-full-history" />
@@ -234,42 +299,30 @@ function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
         data.holdings_subtotal.missing_currencies.length === 0);
     const debtKnown =
       data.debt_subtotal.minor !== null || data.debt_subtotal.missing_currencies.length === 0;
+    const balances = [
+      {
+        label: partial ? tr("可折算资产合计") : tr("资产合计"),
+        amount: known && assetsKnown ? displayAmount(data.assets_minor, data.currency) : "—",
+      },
+      {
+        label: partial ? tr("可折算负债合计") : tr("负债合计"),
+        amount: known && debtKnown ? displayAmount(data.debt_minor, data.currency) : "—",
+      },
+    ];
+    const stacked = fontScale() > 1.2 || balances.some((row) => row.amount.length > 13);
     return (
-      <Stack>
-        <View
-          style={{
-            flexDirection: fontScale() > 1.2 ? "column" : "row",
-            justifyContent: "space-between",
-            alignItems: "baseline",
-            gap: 12,
-          }}
-        >
-          <View
-            style={{
-              flex: 1,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: 6,
-              alignItems: "baseline",
-            }}
-          >
+      <View style={{ flexDirection: stacked ? "column" : "row", gap: 12, paddingTop: 6 }}>
+        {balances.map((row) => (
+          <View style={{ flex: stacked ? undefined : 1, minWidth: 0, gap: 3 }}>
             <DesignText variant="caption" tone="muted">
-              {partial ? tr("可折算资产合计") : tr("资产合计")}
+              {row.label}
             </DesignText>
-            <DesignText variant="caption">
-              {known && assetsKnown ? displayAmount(data.assets_minor, data.currency) : "—"}
+            <DesignText numeric variant="headline">
+              {row.amount}
             </DesignText>
           </View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "baseline" }}>
-            <DesignText variant="caption" tone="muted">
-              {partial ? tr("可折算负债合计") : tr("负债合计")}
-            </DesignText>
-            <DesignText variant="caption">
-              {known && debtKnown ? displayAmount(data.debt_minor, data.currency) : "—"}
-            </DesignText>
-          </View>
-        </View>
-      </Stack>
+        ))}
+      </View>
     );
   };
 }
@@ -298,7 +351,7 @@ function GroupHeader(props: {
               {String(count)}
             </DesignText>
           </View>
-          <DesignText variant="body">
+          <DesignText variant="body" numeric>
             {value.minor === null ? "—" : displayAmount(value.minor, "CNY")}
           </DesignText>
         </View>
@@ -464,30 +517,34 @@ export function PortfolioPage(
           />
         </Glass>
       )}
-      <PortfolioTotals
-        data={data()}
-        history={props.history}
-        period={props.period}
-        canHistory={props.canHistory}
-        historyLoading={props.historyLoading}
-        historyError={props.historyError}
-        historyRetry={props.historyRetry}
-        todayChange={props.todayChange}
-        trendOpen={props.trendOpen}
-        toggleTrend={props.toggleTrend}
-      />
-      <AllocationOverview allocation={data().allocation} dimension={props.dimension()} />
+      <If when={emptyPortfolio(data())}>
+        <GettingStarted />
+      </If>
+      <If when={!emptyPortfolio(data())}>
+        <PortfolioTotals
+          data={data()}
+          history={props.history}
+          period={props.period}
+          canHistory={props.canHistory}
+          historyLoading={props.historyLoading}
+          historyError={props.historyError}
+          historyRetry={props.historyRetry}
+          todayChange={props.todayChange}
+          trendOpen={props.trendOpen}
+          toggleTrend={props.toggleTrend}
+        />
+        <AllocationOverview allocation={data().allocation} dimension={props.dimension()} />
+      </If>
       <Stack gap={16}>
-        <Hairline />
-        <Stack gap={6}>
-          <GroupHeader
-            title={tr("账户")}
-            count={data().accounts.total}
-            value={data().cash_subtotal}
-          />
-          {data().accounts.total === 0 ? (
-            <Caption text={tr("暂无账户。")} />
-          ) : (
+        <If when={data().accounts.total > 0}>
+          <Hairline />
+          <Stack gap={6}>
+            <GroupHeader
+              title={tr("账户")}
+              count={data().accounts.total}
+              value={data().cash_subtotal}
+            />
+
             <ContinuousList
               items={props.accounts.items()}
               keyExtractor={(item) => item.id}
@@ -506,49 +563,49 @@ export function PortfolioPage(
                 </Stack>
               )}
             </ContinuousList>
-          )}
-        </Stack>
-        <Hairline />
-        <Stack gap={6}>
-          <GroupHeader
-            title={tr("持仓")}
-            count={data().holdings.total}
-            value={data().holdings_subtotal}
-          />
-          {data().holdings.total === 0 ? (
-            <Caption text={tr("暂无持仓。")} />
-          ) : (
-            <>
-              {(data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
-                <Unrealized data={data()} />
+          </Stack>
+        </If>
+        <If when={data().holdings.total > 0}>
+          <Hairline />
+          <Stack gap={6}>
+            <GroupHeader
+              title={tr("持仓")}
+              count={data().holdings.total}
+              value={data().holdings_subtotal}
+            />
+
+            {(data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
+              <Unrealized data={data()} />
+            )}
+            <ContinuousList
+              items={props.holdings.items()}
+              keyExtractor={(item) => item.id}
+              resource={props.holdings}
+              autoLoad={false}
+              testID="holdings"
+            >
+              {(item, index) => (
+                <Stack gap={0}>
+                  {index() > 0 && (
+                    <View style={{ marginLeft: 42 }}>
+                      <Hairline />
+                    </View>
+                  )}
+                  <HoldingRow row={item()} index={index()} />
+                </Stack>
               )}
-              <ContinuousList
-                items={props.holdings.items()}
-                keyExtractor={(item) => item.id}
-                resource={props.holdings}
-                autoLoad={false}
-                testID="holdings"
-              >
-                {(item, index) => (
-                  <Stack gap={0}>
-                    {index() > 0 && (
-                      <View style={{ marginLeft: 42 }}>
-                        <Hairline />
-                      </View>
-                    )}
-                    <HoldingRow row={item()} index={index()} />
-                  </Stack>
-                )}
-              </ContinuousList>
-            </>
-          )}
-        </Stack>
-        <Hairline />
-        <Stack gap={6}>
-          <GroupHeader title={tr("负债")} count={data().debts.total} value={data().debt_subtotal} />
-          {data().debts.total === 0 ? (
-            <Caption text={tr("暂无负债。")} />
-          ) : (
+            </ContinuousList>
+          </Stack>
+        </If>
+        <If when={data().debts.total > 0}>
+          <Hairline />
+          <Stack gap={6}>
+            <GroupHeader
+              title={tr("负债")}
+              count={data().debts.total}
+              value={data().debt_subtotal}
+            />
+
             <ContinuousList
               items={props.debts.items()}
               keyExtractor={(item) => item.id}
@@ -567,8 +624,8 @@ export function PortfolioPage(
                 </Stack>
               )}
             </ContinuousList>
-          )}
-        </Stack>
+          </Stack>
+        </If>
       </Stack>
       <Section title={tr("资产工具")}>
         <Stack gap={0}>

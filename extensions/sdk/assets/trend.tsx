@@ -111,6 +111,16 @@ function TrendMarks(props: {
   onInspect?: (index: number) => void;
 }) {
   const p = palette();
+  const guides = () => {
+    const { low, high, yDomain } = props.model;
+    if (!low || !high) {
+      return [];
+    }
+    if (props.interactive && low.value !== high.value) {
+      return [low.value, (low.value + high.value) / 2, high.value];
+    }
+    return [(yDomain[0] + yDomain[1]) / 2];
+  };
   return (
     <Plot<Row>
       data={props.model.rows}
@@ -132,10 +142,7 @@ function TrendMarks(props: {
         }
       }}
     >
-      <Grid
-        y={[(props.model.yDomain[0] + props.model.yDomain[1]) / 2]}
-        style={{ stroke: p().line, strokeWidth: 0.5 }}
-      />
+      <Grid y={guides()} style={{ stroke: p().line, strokeWidth: 0.5 }} />
       {props.model.segments.map((part) => (
         <Area<Observed>
           data={part}
@@ -144,7 +151,7 @@ function TrendMarks(props: {
           y0={props.model.yDomain[0]}
           curve="linear"
           backgroundStyle={{
-            backgroundImage: `linear-gradient(to bottom,${p().ink.slice(0, 7)}26,${p().ink.slice(0, 7)}00)`,
+            backgroundImage: `linear-gradient(to bottom,${p().accent.slice(0, 7)}26,${p().accent.slice(0, 7)}00)`,
           }}
         />
       ))}
@@ -155,12 +162,12 @@ function TrendMarks(props: {
           y="value"
           curve="linear"
           dot={part.length === 1}
-          dotStyle={{ width: 5, height: 5, backgroundColor: p().ink, borderRadius: 3 }}
-          style={{ stroke: p().ink, strokeWidth: 1.65 }}
+          dotStyle={{ width: 5, height: 5, backgroundColor: p().accent, borderRadius: 3 }}
+          style={{ stroke: p().accent, strokeWidth: 2 }}
         />
       ))}
       {props.reference && (
-        <Grid y={[props.reference.value]} style={{ stroke: p().accentInk, strokeWidth: 1 }} />
+        <Grid y={[props.reference.value]} style={{ stroke: p().muted, strokeWidth: 1 }} />
       )}
     </Plot>
   );
@@ -253,8 +260,8 @@ export function InteractiveTrend(props: InspectionProps) {
       <DesignText
         testID={props.readoutTestID ?? "extension-trend-readout"}
         accessibilityLabel={empty() ? undefined : (selected()?.amount ?? "—")}
-        variant={compact ? "caption" : "headline"}
-        tone={historical() ? "accent" : compact ? "muted" : "ink"}
+        variant={compact ? "callout" : "headline"}
+        tone={historical() ? "accent" : "ink"}
       >
         {empty() ? blank : displayMoneyLabel(selected()?.amount ?? "—")}
       </DesignText>
@@ -313,13 +320,13 @@ export function InteractiveTrend(props: InspectionProps) {
       >
         {extreme(tr("最高"), model().high?.amount)}
         {props.reference && (
-          <DesignText tone="accent" variant="caption">
+          <DesignText tone="muted" variant="caption">
             {[props.reference.label, props.reference.amount].filter(Boolean).join(" · ")}
           </DesignText>
         )}
       </View>
       <View
-        style={{ height: props.compact ? 94 : 132, position: "relative" }}
+        style={{ height: props.compact ? 104 : 144, position: "relative" }}
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
         <TrendMarks
@@ -330,7 +337,7 @@ export function InteractiveTrend(props: InspectionProps) {
           selected={selected()}
           onInspect={select}
         />
-        {selected() && (
+        {!empty() && selected() && (
           <View
             style={{
               pointerEvents: "none",
@@ -350,13 +357,13 @@ export function InteractiveTrend(props: InspectionProps) {
               position: "absolute",
               top: selectedY(),
               left: selectedX(),
-              marginLeft: -4,
-              marginTop: -4,
-              width: 8,
-              height: 8,
-              borderRadius: 4,
+              marginLeft: -6,
+              marginTop: -6,
+              width: 12,
+              height: 12,
+              borderRadius: 6,
               backgroundColor: p().accent,
-              borderWidth: 1,
+              borderWidth: 2,
               borderColor: p().canvas,
             }}
           />

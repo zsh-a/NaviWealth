@@ -806,6 +806,8 @@ export declare namespace NaviExtension {
     | "day-records"
     | "spending"
     | "statement-import"
+    | "statement-file"
+    | "model-settings"
     | "calorie-goal"
     | "body"
     | "log-weight"

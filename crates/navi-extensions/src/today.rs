@@ -119,7 +119,11 @@ pub enum TodayAction {
     Records,
     DayRecords,
     Spending,
+    /// Resume the current review or work through queued receipts.
     StatementImport,
+    /// Open the host's statement file chooser screen without selecting a file.
+    StatementFile,
+    ModelSettings,
     CalorieGoal,
     Body,
     LogWeight,

@@ -8,7 +8,7 @@ export type TimelineItem =
       day: string;
       row: NaviExtension.RecordRow;
       index: number;
-      first: boolean;
+      singleMeal: boolean;
       last: boolean;
     };
 export type TimelineProjection = { items: TimelineItem[]; headers: number[] };
@@ -36,9 +36,9 @@ export function timelineItems(
     const day = row.record.day;
     const first = index === 0 || rows[index - 1].record.day !== day;
     const last = rows[index + 1]?.record.day !== day;
+    const detail = summaries.get(day);
     if (first) {
       const key = `day:${day}`;
-      const detail = summaries.get(day);
       const prior = old.get(key);
       headers.push(items.length);
       items.push(
@@ -48,15 +48,19 @@ export function timelineItems(
       );
     }
     const key = `record:${row.record.kind}:${row.record.id}`;
+    // A page boundary isn't the end of a day. Only the complete day index can
+    // establish that its displayed energy is exactly this one meal.
+    const singleMeal =
+      detail?.records === 1 && row.summary.type === "meal" && detail.kcal === row.summary.kcal;
     const prior = old.get(key);
     items.push(
       prior?.type === "record" &&
         prior.row === row &&
         prior.index === index &&
-        prior.first === first &&
+        prior.singleMeal === singleMeal &&
         prior.last === last
         ? prior
-        : { type: "record", key, day, row, index, first, last },
+        : { type: "record", key, day, row, index, singleMeal, last },
     );
   }
   return { items, headers };

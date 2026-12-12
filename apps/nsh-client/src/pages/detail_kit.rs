@@ -29,14 +29,9 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
                     text(title)
                         .typo(Type::Title)
                         .text_color(color::ink())
-                        .number_of_lines(2),
+                        .role(AccessibilityRole::Header),
                 )
-                .child(
-                    text(sub)
-                        .typo(Type::Caption)
-                        .text_color(color::muted())
-                        .number_of_lines(2),
-                ),
+                .child(text(sub).typo(Type::Caption).text_color(color::muted())),
         )
 }
 
@@ -56,7 +51,9 @@ pub fn action(
     .icon(glyph)
     .label(label)
     .on_press(press)
-    .flex_1()
+    .px_2()
+    .min_w(px(0.0))
+    .style_when(|| font_scale() <= 1.2, |s| s.flex_1())
     .min_h(px(48.0))
 }
 
@@ -85,50 +82,61 @@ pub fn delete_action(
         )
 }
 
+/// Receipt values use the whole line when the trailing column would split
+/// an amount, its unit, or a long account name.
+pub fn fact(label: impl Into<String>, value: String) -> View {
+    let width = value
+        .chars()
+        .map(|c| if c.is_ascii() { 8.0 } else { 15.0 })
+        .sum::<f32>();
+    let stacked = move || {
+        font_scale() > 1.2
+            || width * font_scale()
+                > (window().width.0 - 2.0 * crate::ui::space::GUTTER - 24.0) * 0.6
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .style_when(stacked, |s| s.flex_col().items_start().gap_1())
+        .min_h(px(44.0))
+        .py_1()
+        .child(
+            text(label.into())
+                .typo(Type::Subhead)
+                .text_color(color::muted())
+                .style_when(move || !stacked(), |s| s.flex_1())
+                .min_w(px(0.0)),
+        )
+        .child(
+            text(value)
+                .typo(Type::Body)
+                .tabular_nums()
+                .text_color(color::ink())
+                .style_when(move || !stacked(), |s| s.text_right().max_w(relative(0.6))),
+        )
+}
+
+pub fn linked_fact(label: String, value: String, press: impl Fn() + 'static) -> impl IntoElement {
+    crate::ui::surface::row_button(press)
+        .px_0()
+        .py_1()
+        .min_h(px(crate::ui::theme::size::TOUCH))
+        .gap_2()
+        .child(fact(label, value).flex_1().min_w(px(0.0)))
+        .child(icon(Icon::ChevronRight, 15.0, color::muted()))
+}
+
 /// A titled, compact group of label–value facts.
 pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoElement {
-    let last = rows.len().saturating_sub(1);
     group(
         title,
-        view().children(
-            rows.into_iter()
-                .enumerate()
-                .map(move |(i, (label, value))| {
-                    view()
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .style_when(
-                                    || font_scale() > 1.2,
-                                    |s| s.flex_col().items_start().gap_1(),
-                                )
-                                .min_h(px(44.0))
-                                .py_1()
-                                .child(
-                                    text(label)
-                                        .typo(Type::Subhead)
-                                        .text_color(color::muted())
-                                        .style_when(|| font_scale() <= 1.2, |s| s.flex_1())
-                                        .min_w(px(0.0)),
-                                )
-                                .child(
-                                    text(value)
-                                        .typo(Type::Subhead)
-                                        .tabular_nums()
-                                        .text_color(color::ink())
-                                        .style_when(
-                                            || font_scale() <= 1.2,
-                                            |s| s.text_right().max_w(relative(0.6)),
-                                        )
-                                        .flex_shrink(0.0),
-                                ),
-                        )
-                        .children((i < last).then(|| hairline(0.0)))
-                }),
-        ),
+        view().children(rows.into_iter().enumerate().map(|(i, (label, value))| {
+            view()
+                .child((i > 0).then(|| hairline(0.0)))
+                .child(fact(label, value))
+        })),
     )
 }
 

@@ -35,7 +35,8 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
 ) -> impl IntoElement {
     // Margins resolve against the whole row. Inset by one third of a tab
     // on either side so the mark scales from a header switch to a full row.
-    let inset = relative(1.0 / (3.0 * segments.len().max(1) as f32));
+    let count = segments.len();
+    let inset = relative(1.0 / (3.0 * count.max(1) as f32));
     tabs()
         .flex_row()
         .border_b(px(HAIRLINE))
@@ -61,6 +62,12 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
                 })
                 .flex_1()
                 .min_w(px(0.0))
+                // With four or more choices, allow wider words to use the
+                // spare space next to short labels before breaking a line.
+                .style_when(
+                    move || count >= 4 && window().width.0 / font_scale() < 360.0,
+                    |s| s.basis(auto()),
+                )
                 .min_h(px(size::TOUCH))
                 .py(px(9.0))
                 .items_center()

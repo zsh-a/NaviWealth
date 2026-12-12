@@ -125,9 +125,16 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.press("label:History basis: Saved snapshots");
   await app.waitFor("id:native-snapshot-history");
   await app.back();
-  // The tools sit below the holdings; bring them above the floating dock.
-  await app.scroll("id:pane-assets", 600);
-  await app.press("id:extension-action-tool-prices-and-rates");
+  // Back retains the allocation scroll position. The last tool may already be visible.
+  const prices = "id:extension-action-tool-prices-and-rates";
+  await app.waitFor(prices);
+  const tool = app.layout(prices)!;
+  const dock = app.layout("id:floating-dock-bar")!;
+  if (tool.y + tool.height > dock.y) {
+    await app.scroll("id:pane-assets", tool.y + tool.height - dock.y + 16);
+  }
+  expect(app.layout(prices)!.y + tool.height).toBeLessThan(dock.y);
+  await app.press(prices);
   await app.waitFor("id:extension-control-section");
   await app.waitFor("text:Rates this period");
   await app.back();

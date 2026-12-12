@@ -148,254 +148,246 @@ pub(super) fn directory(
     };
     let show_hits =
         move || !submitted.with(String::is_empty) && query.with(|v| v.trim() == submitted.get());
-    scroll()
-        .flex_1()
-        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
-        .child(
-            view()
-                .px(px(space::GUTTER))
-                .pt_3()
-                .pb_safe_area_plus(px(24.0))
-                .gap_4()
-                .child(
+    crate::ui::surface::form_scroll().flex_1().child(
+        view()
+            .px(px(space::GUTTER))
+            .pt_3()
+            .pb_safe_area_plus(px(24.0))
+            .gap_4()
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text_input(query)
+                            .label(|| copy("Search messages", "搜索消息"))
+                            .placeholder(|| copy("Search all threads", "搜索所有主题"))
+                            .flex_1()
+                            .min_w(px(0.0)),
+                    )
+                    .child(
+                        IconBtn::new(Icon::Search, || copy("Search", "搜索").into())
+                            .disabled(move || query.with(|s| s.trim().is_empty()))
+                            .on_press(search),
+                    ),
+            )
+            .child(
+                when(show_hits, move || {
                     view()
-                        .flex_row()
-                        .items_center()
                         .gap_2()
                         .child(
-                            text_input(query)
-                                .label(|| copy("Search messages", "搜索消息"))
-                                .placeholder(|| copy("Search all threads", "搜索所有主题"))
-                                .flex_1()
-                                .min_w(px(0.0)),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(heading(copy("Search results", "搜索结果")))
+                                .child(
+                                    Btn::ghost()
+                                        .size(Size::Small)
+                                        .label(|| copy("Clear", "清除").into())
+                                        .on_press(move || {
+                                            generation
+                                                .with(|ticket| *ticket = ticket.wrapping_add(1));
+                                            query.set(String::new());
+                                            submitted.set(String::new());
+                                            hits.set(Vec::new());
+                                            loading.set(false);
+                                        }),
+                                ),
                         )
-                        .child(
-                            IconBtn::new(Icon::Search, || copy("Search", "搜索").into())
-                                .disabled(move || query.with(|s| s.trim().is_empty()))
-                                .on_press(search),
-                        ),
-                )
-                .child(
-                    when(show_hits, move || {
-                        view()
-                            .gap_2()
-                            .child(
+                        .child(when(
+                            move || loading.get(),
+                            || {
                                 view()
                                     .flex_row()
                                     .items_center()
-                                    .justify_between()
-                                    .child(heading(copy("Search results", "搜索结果")))
+                                    .gap_2()
+                                    .child(crate::ui::feedback::spinner(14.0, color::accent_ink()))
                                     .child(
-                                        Btn::ghost()
-                                            .size(Size::Small)
-                                            .label(|| copy("Clear", "清除").into())
-                                            .on_press(move || {
-                                                generation.with(|ticket| {
-                                                    *ticket = ticket.wrapping_add(1)
-                                                });
-                                                query.set(String::new());
-                                                submitted.set(String::new());
-                                                hits.set(Vec::new());
-                                                loading.set(false);
-                                            }),
-                                    ),
-                            )
-                            .child(when(
-                                move || loading.get(),
-                                || {
+                                        text(copy("Searching messages…", "正在搜索消息…"))
+                                            .typo(Type::Subhead)
+                                            .text_color(color::muted()),
+                                    )
+                            },
+                        ))
+                        .child(when(
+                            move || !loading.get() && hits.with(Vec::is_empty),
+                            || {
+                                text(copy("No matching messages.", "没有匹配的消息。"))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::muted())
+                            },
+                        ))
+                        .child(each(
+                            move || hits.get(),
+                            |hit| (hit.segment_id.clone(), hit.message_id.clone()),
+                            move |hit, index| {
+                                view()
+                                    .child(when(move || index.get() > 0, || hairline(0.0)))
+                                    .child(
+                                        row_button(move || {
+                                            let hit = hit.get_untracked();
+                                            open(
+                                                assistant::open_history_hit(
+                                                    &hit.segment_id,
+                                                    &hit.message_id,
+                                                ),
+                                                panel,
+                                                error,
+                                                thread_scroll,
+                                            );
+                                        })
+                                        .px_0()
+                                        .disabled(assistant::busy)
+                                        .child(
+                                            view()
+                                                .flex_1()
+                                                .min_w(px(0.0))
+                                                .gap_1()
+                                                .child(
+                                                    text(move || hit.get().text)
+                                                        .number_of_lines(3)
+                                                        .typo(Type::Body)
+                                                        .text_color(color::ink()),
+                                                )
+                                                .child(
+                                                    text(move || {
+                                                        let hit = hit.get();
+                                                        let name = threads
+                                                            .with(|items| {
+                                                                items
+                                                                    .iter()
+                                                                    .find(|t| t.id == hit.thread_id)
+                                                                    .map(|t| {
+                                                                        thread_name(
+                                                                            t.main, &t.title,
+                                                                        )
+                                                                    })
+                                                            })
+                                                            .unwrap_or_else(|| title().into());
+                                                        format!(
+                                                            "{name} · {}",
+                                                            s().short_date(clock::day_of(
+                                                                hit.created_at_ms
+                                                            ))
+                                                        )
+                                                    })
+                                                    .typo(Type::Caption)
+                                                    .text_color(color::muted()),
+                                                ),
+                                        )
+                                        .child(icon(
+                                            Icon::ChevronRight,
+                                            16.0,
+                                            color::faint(),
+                                        )),
+                                    )
+                            },
+                        ))
+                })
+                .otherwise(move || {
+                    view()
+                        .gap_4()
+                        .child(
+                            card()
+                                .overflow_hidden()
+                                .child(
+                                    row_button(move || panel.set(Panel::Tasks))
+                                        .min_h(px(48.0))
+                                        .child(icon(Icon::List, 19.0, color::muted()))
+                                        .child(
+                                            text(copy("Tasks", "任务"))
+                                                .typo(Type::Body)
+                                                .text_color(color::ink())
+                                                .flex_1(),
+                                        )
+                                        .child(icon(Icon::ChevronRight, 16.0, color::faint())),
+                                )
+                                .child(inset_hairline(48.0, space::CARD))
+                                .child(shortcut(
+                                    Icon::Check,
+                                    copy("Pending review", "待确认"),
+                                    move || {
+                                        threads.with(|items| {
+                                            items.iter().map(|t| t.pending_count).sum()
+                                        })
+                                    },
+                                    move || panel.set(Panel::Pending),
+                                ))
+                                .child(inset_hairline(48.0, space::CARD))
+                                .child(shortcut(
+                                    Icon::Bookmark,
+                                    copy("Saved memories", "已保存的记忆"),
+                                    assistant::memory_count,
+                                    || nav::push(Route::SavedMemories),
+                                )),
+                        )
+                        .child(
+                            view()
+                                .gap_2()
+                                .child(heading(copy("Main thread", "主线程")))
+                                .child(each(
+                                    move || {
+                                        threads.with(|items| {
+                                            items
+                                                .iter()
+                                                .filter(|t| t.main)
+                                                .cloned()
+                                                .collect::<Vec<_>>()
+                                        })
+                                    },
+                                    |thread| thread.id.clone(),
+                                    move |thread, _| thread_row(thread, panel, error),
+                                )),
+                        )
+                        .child(
+                            view()
+                                .gap_2()
+                                .child(
                                     view()
                                         .flex_row()
                                         .items_center()
-                                        .gap_2()
-                                        .child(crate::ui::feedback::spinner(
-                                            14.0,
-                                            color::accent_ink(),
-                                        ))
+                                        .justify_between()
+                                        .child(heading(copy("Topics", "专题")))
                                         .child(
-                                            text(copy("Searching messages…", "正在搜索消息…"))
-                                                .typo(Type::Subhead)
-                                                .text_color(color::muted()),
-                                        )
-                                },
-                            ))
-                            .child(when(
-                                move || !loading.get() && hits.with(Vec::is_empty),
-                                || {
-                                    text(copy("No matching messages.", "没有匹配的消息。"))
-                                        .typo(Type::Subhead)
-                                        .text_color(color::muted())
-                                },
-                            ))
-                            .child(each(
-                                move || hits.get(),
-                                |hit| (hit.segment_id.clone(), hit.message_id.clone()),
-                                move |hit, index| {
-                                    view()
-                                        .child(when(move || index.get() > 0, || hairline(0.0)))
-                                        .child(
-                                            row_button(move || {
-                                                let hit = hit.get_untracked();
-                                                open(
-                                                    assistant::open_history_hit(
-                                                        &hit.segment_id,
-                                                        &hit.message_id,
-                                                    ),
-                                                    panel,
-                                                    error,
-                                                    thread_scroll,
-                                                );
-                                            })
-                                            .px_0()
-                                            .disabled(assistant::busy)
-                                            .child(
-                                                view()
-                                                    .flex_1()
-                                                    .min_w(px(0.0))
-                                                    .gap_1()
-                                                    .child(
-                                                        text(move || hit.get().text)
-                                                            .number_of_lines(3)
-                                                            .typo(Type::Body)
-                                                            .text_color(color::ink()),
-                                                    )
-                                                    .child(
-                                                        text(move || {
-                                                            let hit = hit.get();
-                                                            let name = threads
-                                                                .with(|items| {
-                                                                    items
-                                                                        .iter()
-                                                                        .find(|t| {
-                                                                            t.id == hit.thread_id
-                                                                        })
-                                                                        .map(|t| {
-                                                                            thread_name(
-                                                                                t.main, &t.title,
-                                                                            )
-                                                                        })
-                                                                })
-                                                                .unwrap_or_else(|| title().into());
-                                                            format!(
-                                                                "{name} · {}",
-                                                                s().short_date(clock::day_of(
-                                                                    hit.created_at_ms
-                                                                ))
-                                                            )
-                                                        })
-                                                        .typo(Type::Caption)
-                                                        .text_color(color::muted()),
-                                                    ),
-                                            )
-                                            .child(icon(Icon::ChevronRight, 16.0, color::faint())),
-                                        )
-                                },
-                            ))
-                    })
-                    .otherwise(move || {
-                        view()
-                            .gap_4()
-                            .child(
-                                card()
-                                    .overflow_hidden()
-                                    .child(
-                                        row_button(move || panel.set(Panel::Tasks))
-                                            .min_h(px(48.0))
-                                            .child(icon(Icon::List, 19.0, color::muted()))
-                                            .child(
-                                                text(copy("Tasks", "任务"))
-                                                    .typo(Type::Body)
-                                                    .text_color(color::ink())
-                                                    .flex_1(),
-                                            )
-                                            .child(icon(Icon::ChevronRight, 16.0, color::faint())),
-                                    )
-                                    .child(inset_hairline(48.0, space::CARD))
-                                    .child(shortcut(
-                                        Icon::Check,
-                                        copy("Pending review", "待确认"),
-                                        move || {
-                                            threads.with(|items| {
-                                                items.iter().map(|t| t.pending_count).sum()
-                                            })
-                                        },
-                                        move || panel.set(Panel::Pending),
-                                    ))
-                                    .child(inset_hairline(48.0, space::CARD))
-                                    .child(shortcut(
-                                        Icon::Bookmark,
-                                        copy("Saved memories", "已保存的记忆"),
-                                        assistant::memory_count,
-                                        || nav::push(Route::SavedMemories),
-                                    )),
-                            )
-                            .child(
-                                view()
-                                    .gap_2()
-                                    .child(heading(copy("Main thread", "主线程")))
-                                    .child(each(
-                                        move || {
-                                            threads.with(|items| {
-                                                items
-                                                    .iter()
-                                                    .filter(|t| t.main)
-                                                    .cloned()
-                                                    .collect::<Vec<_>>()
-                                            })
-                                        },
-                                        |thread| thread.id.clone(),
-                                        move |thread, _| thread_row(thread, panel, error),
-                                    )),
-                            )
-                            .child(
-                                view()
-                                    .gap_2()
-                                    .child(
+                                            Btn::ghost()
+                                                .size(Size::Small)
+                                                .icon(Icon::Plus)
+                                                .label(|| copy("New topic", "新建主题").into())
+                                                .disabled(assistant::busy)
+                                                .on_press(start),
+                                        ),
+                                )
+                                .child(when(
+                                    move || threads.with(|items| items.iter().all(|t| t.main)),
+                                    || {
+                                        text(copy("No topics yet.", "还没有专题。"))
+                                            .typo(Type::Subhead)
+                                            .text_color(color::muted())
+                                    },
+                                ))
+                                .child(super::thread_view::continuous_rows(
+                                    move || {
+                                        threads.with(|items| {
+                                            items
+                                                .iter()
+                                                .filter(|t| !t.main)
+                                                .cloned()
+                                                .collect::<Vec<_>>()
+                                        })
+                                    },
+                                    |thread| thread.id.clone(),
+                                    move |thread, index| {
                                         view()
-                                            .flex_row()
-                                            .items_center()
-                                            .justify_between()
-                                            .child(heading(copy("Topics", "专题")))
-                                            .child(
-                                                Btn::ghost()
-                                                    .size(Size::Small)
-                                                    .icon(Icon::Plus)
-                                                    .label(|| copy("New topic", "新建主题").into())
-                                                    .disabled(assistant::busy)
-                                                    .on_press(start),
-                                            ),
-                                    )
-                                    .child(when(
-                                        move || threads.with(|items| items.iter().all(|t| t.main)),
-                                        || {
-                                            text(copy("No topics yet.", "还没有专题。"))
-                                                .typo(Type::Subhead)
-                                                .text_color(color::muted())
-                                        },
-                                    ))
-                                    .child(super::thread_view::continuous_rows(
-                                        move || {
-                                            threads.with(|items| {
-                                                items
-                                                    .iter()
-                                                    .filter(|t| !t.main)
-                                                    .cloned()
-                                                    .collect::<Vec<_>>()
-                                            })
-                                        },
-                                        |thread| thread.id.clone(),
-                                        move |thread, index| {
-                                            view()
-                                                .child(when(
-                                                    move || index.get() > 0,
-                                                    || hairline(0.0),
-                                                ))
-                                                .child(thread_row(thread, panel, error))
-                                        },
-                                    )),
-                            )
-                    }),
-                ),
-        )
+                                            .child(when(move || index.get() > 0, || hairline(0.0)))
+                                            .child(thread_row(thread, panel, error))
+                                    },
+                                )),
+                        )
+                }),
+            ),
+    )
 }
 
 fn thread_row(

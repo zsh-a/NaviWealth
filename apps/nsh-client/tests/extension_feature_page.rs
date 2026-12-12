@@ -252,7 +252,15 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("label:CNY 5,200.00")?;
     assert!(!app.shows("美元储蓄"));
     app.press_ready("label:Back")?;
-    app.wait_for("Debt 09")?;
+    // The allocation link is near the top. Its return position can put
+    // the last loaded liability outside the virtual list's mounted window.
+    common::tab::scroll_until(
+        &mut app,
+        "id:pane-assets",
+        "text:Debt 09",
+        nsh_core::geometry::Points(450.0),
+        5,
+    )?;
     press_asset_action(&mut app, "id:extension-action-tool-create-account")?;
     app.wait_for("text:New account")?;
     app.press_ready("text:Add stock or holding via AI")?;

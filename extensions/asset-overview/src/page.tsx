@@ -21,7 +21,7 @@ import {
 } from "./holding";
 import { tr } from "./i18n";
 import { NetWorthHistoryScreen } from "./net-worth-history";
-import { PortfolioPage } from "./portfolio";
+import { emptyPortfolio, entryTools, PortfolioPage } from "./portfolio";
 
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
 const EXT = "asset-overview";
@@ -115,6 +115,10 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     () => props.active !== false,
   );
   const trendOpen = signal(false);
+  const toolbarTools = computed(() => {
+    const data = accounts.first();
+    return data && emptyPortfolio(data) ? [] : entryTools;
+  });
   function action(id: string, payload?: NaviExtension.Json) {
     if (id === "settings") {
       native.run({ type: "open-settings" });
@@ -169,18 +173,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     <AssetScreen
       title={tr("资产")}
       toolbar={[
-        {
-          label: tr("新建账户"),
-          action: "tool-create-account",
-          payload: { tool: "create-account" },
-          icon: "plus",
-        },
-        {
-          label: tr("导入账单"),
-          action: "tool-statement-import",
-          payload: { tool: "statement-import" },
-          icon: "import",
-        },
+        ...toolbarTools(),
         ...(props.scope.type === "tab"
           ? [
               {

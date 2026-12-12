@@ -171,7 +171,7 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
   );
 }
 
-export function BodyPage(props: PageProps) {
+export function BodyPage(props: PageProps & { weightFirst: boolean }) {
   const selection = signal(props.selection);
   const query = useQuery<NaviExtension.ReviewBodyDetail>(
     ID,
@@ -188,7 +188,7 @@ export function BodyPage(props: PageProps) {
   };
   const compare = () => {
     const result = query.display();
-    return result ? tr("前期完整区间：%{v}", { v: span(result.previous_full) }) : undefined;
+    return result ? tr("对比日期：%{v}", { v: span(result.previous_full) }) : undefined;
   };
   return (
     <PageStack>
@@ -213,111 +213,128 @@ export function BodyPage(props: PageProps) {
               )
               .map((row) => ({ day: row.day, value: oneDecimal(row.kg) })),
           );
-          const canChart = () =>
-            points().filter((point) => point.value !== null).length >= 2 && chartable(points());
-          return (
-            <PageStack>
-              <Panel
-                title={tr("饮食与摄入")}
-                trailing={
-                  <MoreLink
-                    id="open-calorie-goal"
-                    label={tr("查看与修改每日目标")}
-                    text={
-                      health().goal_kcal !== null
-                        ? tr("目标 %{v} ›", { v: measured(health().goal_kcal, "kcal") })
-                        : tr("设置目标 ›")
-                    }
-                    onPress={() => utility({ type: "calorie-goal" })}
-                  />
-                }
-              >
-                <Figure
-                  value={intake(current())}
-                  caption={tr(
-                    "已记录日日均摄入 · 前期 %{v} · 本期 %{logged_days} 天 / 前期 %{logged_days1} 天",
-                    {
-                      v: intake(prior()),
-                      logged_days: current().logged_days,
-                      logged_days1: prior().logged_days,
-                    },
-                  )}
-                />
-                <Intake
-                  summary={summary()}
-                  onDay={(day) =>
-                    props.run({ type: "open-review-day", selection: summary().selection, day })
+          const observations = computed(() => points().filter((point) => point.value !== null));
+          // One weigh-in is a measurement, not a change or a line.
+          const single = () => observations().length === 1 && current().weight_change_kg === null;
+          const canChart = () => observations().length >= 2 && chartable(points());
+          const meals = (
+            <Panel
+              title={tr("饮食与摄入")}
+              trailing={
+                <MoreLink
+                  id="open-calorie-goal"
+                  label={tr("查看与修改每日目标")}
+                  text={
+                    health().goal_kcal !== null
+                      ? tr("目标 %{v}", { v: measured(health().goal_kcal, "kcal") })
+                      : tr("设置目标")
                   }
+                  onPress={() => utility({ type: "calorie-goal" })}
                 />
-                {current().average && (
-                  <MetricsGrid
-                    three
-                    items={[
-                      {
-                        title: tr("蛋白质"),
-                        value: measured(current().average?.protein_g ?? null, tr("g/日"), 1),
-                      },
-                      {
-                        title: tr("碳水化合物"),
-                        value: measured(current().average?.carbs_g ?? null, tr("g/日"), 1),
-                      },
-                      {
-                        title: tr("脂肪"),
-                        value: measured(current().average?.fat_g ?? null, tr("g/日"), 1),
-                      },
-                    ]}
-                  />
+              }
+            >
+              <Figure
+                value={intake(current())}
+                caption={tr(
+                  "日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）",
+                  {
+                    v: intake(prior()),
+                    logged_days: current().logged_days,
+                    logged_days1: prior().logged_days,
+                  },
                 )}
-              </Panel>
-              <Panel
-                title={tr("体重与身体成分")}
-                trailing={
-                  <MoreLink
-                    id="open-body-trends"
-                    label={tr("查看体重与体脂趋势")}
-                    text={tr("趋势 ›")}
-                    onPress={() => openPage(props.run, "body-trends", summary().selection)}
-                  />
+              />
+              <Intake
+                summary={summary()}
+                onDay={(day) =>
+                  props.run({ type: "open-review-day", selection: summary().selection, day })
                 }
-              >
-                <Figure
-                  label={tr("所选周期体重趋势变化")}
-                  value={weight(current().weight_change_kg)}
-                  caption={tr(
-                    "前期 %{v} · 本期 %{weight_days} 天 / 前期 %{weight_days1} 天有体重观测",
-                    {
-                      v: weight(prior().weight_change_kg),
-                      weight_days: current().weight_days,
-                      weight_days1: prior().weight_days,
-                    },
-                  )}
-                />
-                {trend().latest && (
-                  <Footnote>
-                    {tr("最近实测 %{day} · %{v}", {
-                      day: trend().latest?.day,
-                      v: measured(trend().latest?.kg ?? null, "kg", 1),
-                    })}
-                  </Footnote>
-                )}
-                <Trend
-                  label={tr("本期实测体重")}
-                  unit="kg"
-                  points={canChart() ? points() : []}
-                  connectObserved
-                  status={canChart() ? null : tr("本期暂无可绘制的实测体重。")}
-                  selectionKey={`${summary().current.from}:${summary().current.to}`}
-                />
-                <ActionGroup
+              />
+              {current().average && (
+                <MetricsGrid
+                  three
                   items={[
                     {
-                      title: tr("身体资料与体脂算法"),
-                      id: "open-body-profile",
-                      onPress: () => utility({ type: "body-profile" }),
+                      title: tr("蛋白质"),
+                      value: measured(current().average?.protein_g ?? null, tr("g/日"), 1),
+                    },
+                    {
+                      title: tr("碳水化合物"),
+                      value: measured(current().average?.carbs_g ?? null, tr("g/日"), 1),
+                    },
+                    {
+                      title: tr("脂肪"),
+                      value: measured(current().average?.fat_g ?? null, tr("g/日"), 1),
                     },
                   ]}
                 />
-              </Panel>
+              )}
+            </Panel>
+          );
+          const weightPanel = (
+            <Panel
+              title={tr("体重与身体成分")}
+              trailing={
+                <MoreLink
+                  id="open-body-trends"
+                  label={tr("查看体重与体脂趋势")}
+                  text={tr("趋势")}
+                  onPress={() => openPage(props.run, "body-trends", summary().selection)}
+                />
+              }
+            >
+              <Figure
+                label={single() ? tr("本期实测体重") : tr("所选周期体重趋势变化")}
+                value={
+                  single()
+                    ? measured(observations()[0]?.value ?? null, "kg", 1)
+                    : weight(current().weight_change_kg)
+                }
+                caption={
+                  single()
+                    ? observations()[0]?.day
+                    : tr("前期 %{v} · 本期 %{weight_days} 天 / 前期 %{weight_days1} 天有体重观测", {
+                        v: weight(prior().weight_change_kg),
+                        weight_days: current().weight_days,
+                        weight_days1: prior().weight_days,
+                      })
+                }
+              />
+              {!single() && trend().latest && (
+                <Footnote>
+                  {tr("最近实测 %{day} · %{v}", {
+                    day: trend().latest?.day,
+                    v: measured(trend().latest?.kg ?? null, "kg", 1),
+                  })}
+                </Footnote>
+              )}
+              {canChart() && (
+                <Trend
+                  label={tr("本期实测体重")}
+                  unit="kg"
+                  points={points()}
+                  connectObserved
+                  selectionKey={`${summary().current.from}:${summary().current.to}`}
+                />
+              )}
+              {observations().length === 0 && !trend().latest && (
+                <Footnote>{tr("本期暂无可绘制的实测体重。")}</Footnote>
+              )}
+              <ActionGroup
+                items={[
+                  {
+                    title: tr("身体资料与体脂算法"),
+                    id: "open-body-profile",
+                    onPress: () => utility({ type: "body-profile" }),
+                  },
+                ]}
+              />
+            </Panel>
+          );
+          return (
+            <PageStack>
+              {props.weightFirst ? weightPanel : meals}
+              {props.weightFirst ? meals : weightPanel}
               <Recovery summary={summary()} />
             </PageStack>
           );

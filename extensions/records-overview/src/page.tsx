@@ -12,15 +12,17 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
   ContinuousList,
+  DesignIcon,
   DesignText,
   IconAction,
   Note,
+  PillSwitch,
   palette,
   Row,
   Screen,
-  Section,
   Surface,
   Tabs,
+  textStyle,
 } from "naviwealth-sdk/ui";
 import type { Accessor } from "nsh";
 import { batch, cleanup, computed, effect, signal, View } from "nsh";
@@ -119,6 +121,7 @@ function Timeline(props: {
     16,
     (value) => value.page,
   );
+  const filtered = () => kind() !== "all" || !!search().trim();
   const projection = computed<TimelineProjection>((previous) =>
     timelineItems(query.pages(), previous),
   );
@@ -165,7 +168,7 @@ function Timeline(props: {
     [
       searchInput().trim() ? tr("搜索：%{v}", { v: searchInput().trim() }) : null,
       period() !== HISTORY_DAYS ? tr("近 %{v} 天", { v: period() }) : null,
-      end() && !focus ? tr("从 %{v} 向前", { v: end() }) : null,
+      end() && !focus ? tr("%{v} 及以前", { v: end() }) : null,
       weightsOnly() && kind() === "body" ? tr("仅有体重的日期") : null,
     ].filter(Boolean);
   function resetFilters() {
@@ -201,7 +204,11 @@ function Timeline(props: {
     (drafts.pages()[0]?.receipt_count ?? 0) +
     Number(drafts.pages()[0]?.statement_pending ?? false);
   const empty = () =>
-    !focus && pending() === 0 && query.total() === 0 && kind() === "all" && !search().trim();
+    !focus &&
+    pending() === 0 &&
+    query.total() === 0 &&
+    kind() === "all" &&
+    activeFilters().length === 0;
   const toolbar = () => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
       <IconAction
@@ -222,22 +229,6 @@ function Timeline(props: {
           toolsOpen.set(!toolsOpen());
         }}
       />
-      <IconAction
-        icon="calendar"
-        label={tr("记录日历")}
-        id="open-calendar"
-        disabled={!to()}
-        run={() => {
-          const day = to();
-          if (day) {
-            utility({
-              type: focus || anchorError() ? "choose-day" : "choose-timeline-day",
-              day,
-              filter: kind(),
-            });
-          }
-        }}
-      />
       {props.scope.type === "tab" && (
         <IconAction
           icon="settings"
@@ -249,12 +240,12 @@ function Timeline(props: {
     </View>
   );
   const body = () => (
-    <>
-      <View
-        ref={(node) => {
-          top = node;
-        }}
-      />
+    <View
+      style={{ gap: 8 }}
+      ref={(node) => {
+        top = node;
+      }}
+    >
       {props.error && <Note error>{props.error}</Note>}
       {clockError() && <Note error>{clockError()}</Note>}
       {anchorError() && <Note error>{tr("暂时无法在时间线内定位日期，可以打开单日记录。")}</Note>}
@@ -282,10 +273,9 @@ function Timeline(props: {
         <View style={{ gap: 4 }}>
           <Row>
             <DesignText variant="headline">{to()}</DesignText>
-            <Action
-              label="‹"
-              accessibilityLabel={tr("上一记录日")}
-              size="compact"
+            <IconAction
+              icon="back"
+              label={tr("上一记录日")}
               disabled={!index()?.previous}
               id="focus-prev"
               run={() => {
@@ -301,10 +291,9 @@ function Timeline(props: {
               id="all-days"
               run={() => utility({ type: "all-days" })}
             />
-            <Action
-              label="›"
-              accessibilityLabel={tr("下一记录日")}
-              size="compact"
+            <IconAction
+              icon="chevron"
+              label={tr("下一记录日")}
               disabled={!index()?.next}
               id="focus-next"
               run={() => {
@@ -360,7 +349,7 @@ function Timeline(props: {
           )}
         </Row>
       )}
-      {activeFilters().length > 0 && (
+      {!filterOpen() && activeFilters().length > 0 && (
         <Row>
           <View style={{ flex: 1 }}>
             <DesignText variant="caption" tone="accent">
@@ -376,54 +365,117 @@ function Timeline(props: {
         </Row>
       )}
       {filterOpen() && (
-        <Section title={tr("搜索与筛选")}>
-          <Input
-            accessibilityLabel={tr("搜索记录")}
-            placeholder={tr("搜索记录")}
-            value={searchInput()}
-            maxLength={120}
-            onChange={(event) => changeSearch(event.value)}
-            style={{
-              minHeight: p().touch,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              borderRadius: 12,
-              borderWidth: 0.5,
-              borderColor: p().line,
-              color: p().ink,
-            }}
-          />
+        <View style={{ gap: 8 }}>
+          <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+            <Input
+              accessibilityLabel={tr("搜索记录")}
+              placeholder={tr("搜索记录")}
+              value={searchInput()}
+              maxLength={120}
+              onChange={(event) => changeSearch(event.value)}
+              style={{
+                ...textStyle("body"),
+                flex: 1,
+                minWidth: 0,
+                minHeight: p().touch,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                borderRadius: 12,
+                backgroundColor: p().surface2,
+                borderWidth: 0.5,
+                borderColor: p().line,
+                color: p().ink,
+                placeholderColor: p().muted,
+                caretColor: p().accentInk,
+              }}
+            />
+            {activeFilters().length > 0 && (
+              <Action
+                label={tr("清除筛选")}
+                id="clear-record-filters"
+                size="compact"
+                variant="quiet"
+                run={resetFilters}
+              />
+            )}
+          </View>
           {!focus && (
             <>
-              <Note>
-                {from()} — {to()}
-              </Note>
-              <Row>
-                {[HISTORY_DAYS, 7, 30, 90, 365].map((days) => (
-                  <Action
-                    label={days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days })}
-                    id={days === HISTORY_DAYS ? "period-all" : `period-${days}`}
-                    size="compact"
-                    selected={period() === days}
-                    run={() => {
-                      period.set(days);
-                    }}
-                  />
-                ))}
-              </Row>
-              <Action label={tr("回到今天")} id="range-today" size="compact" run={returnToday} />
+              <PillSwitch
+                label={tr("日期范围")}
+                idPrefix="period"
+                stretch
+                options={[HISTORY_DAYS, 7, 30, 90, 365].map((days) => ({
+                  value: days === HISTORY_DAYS ? "all" : String(days),
+                  label: days === HISTORY_DAYS ? tr("全部") : tr("%{days}天", { days }),
+                  accessibilityLabel:
+                    days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days }),
+                }))}
+                selected={period() === HISTORY_DAYS ? "all" : String(period())}
+                onChange={(value) => period.set(value === "all" ? HISTORY_DAYS : Number(value))}
+              />
+              {(end() || period() !== HISTORY_DAYS) && (
+                <Row>
+                  <Note>
+                    {from()} – {to()}
+                  </Note>
+                  {end() && (
+                    <Action
+                      label={tr("回到今天")}
+                      id="range-today"
+                      size="compact"
+                      run={returnToday}
+                    />
+                  )}
+                </Row>
+              )}
             </>
           )}
-        </Section>
+        </View>
       )}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+        }}
+      >
+        <Action
+          size="compact"
+          variant="quiet"
+          leading={<DesignIcon icon="calendar" size={16} tone="accent" />}
+          label={tr("记录日历")}
+          id="open-calendar"
+          disabled={!to()}
+          run={() => {
+            const day = to();
+            if (day) {
+              utility({
+                type: focus || anchorError() ? "choose-day" : "choose-timeline-day",
+                day,
+                filter: kind(),
+              });
+            }
+          }}
+        />
+
+        {query.total() !== undefined &&
+          (query.total() !== 0 || (!focus && pending() === 0 && !empty())) && (
+            <Note>{tr("共 %{v} 条记录", { v: query.total() })}</Note>
+          )}
+      </View>
       {!focus && <Drafts resource={drafts} run={props.run} />}
       {query.total() === 0 &&
         (focus || pending() === 0 || kind() !== "all" || !!search().trim()) && (
-          <Surface padding={16} gap={12} radius={18}>
-            <DesignText variant="title">{tr("还没有记录")}</DesignText>
-            <Note>
-              {focus ? tr("此日期没有符合筛选的记录。") : tr("所选区间与筛选条件下没有记录。")}
-            </Note>
+          <View style={{ gap: 12, paddingVertical: 12 }}>
+            {empty() ? (
+              <DesignText variant="title">{tr("还没有记录")}</DesignText>
+            ) : (
+              <Note>
+                {focus ? tr("此日期没有符合筛选的记录。") : tr("所选区间与筛选条件下没有记录。")}
+              </Note>
+            )}
             {empty() && !toolsOpen() && (
               <Row>
                 <Action
@@ -439,11 +491,8 @@ function Timeline(props: {
                 />
               </Row>
             )}
-          </Surface>
+          </View>
         )}
-      {query.total() !== undefined && (query.total() !== 0 || (!focus && pending() === 0)) && (
-        <Note>{tr("共 %{v} 条记录", { v: query.total() })}</Note>
-      )}
       <View testID="extension-records-timeline" style={{ marginHorizontal: -p().gutter }}>
         <ContinuousList<TimelineItem>
           testID="records-timeline"
@@ -473,7 +522,8 @@ function Timeline(props: {
               item.detail ? (
                 <DateBand
                   day={item.detail}
-                  filtered={kind() !== "all" || !!search().trim()}
+                  kind={kind()}
+                  filtered={filtered()}
                   current={current()}
                 />
               ) : (
@@ -488,20 +538,19 @@ function Timeline(props: {
                 </View>
               )
             ) : (
-              <View style={{ paddingHorizontal: p().gutter, paddingTop: item.first ? 4 : 0 }}>
-                <TimelineRow
-                  row={item.row}
-                  scope={props.scope}
-                  index={item.index}
-                  last={item.last}
-                  run={() => openRecord(item.row)}
-                />
-              </View>
+              <TimelineRow
+                row={item.row}
+                scope={props.scope}
+                index={item.index}
+                summarized={!filtered() && item.singleMeal}
+                last={item.last}
+                run={() => openRecord(item.row)}
+              />
             );
           }}
         </ContinuousList>
       </View>
-    </>
+    </View>
   );
   return props.scope.type === "tab" ? (
     <Screen title={tr("记录")} actions={toolbar()} testID="native-records-overview">

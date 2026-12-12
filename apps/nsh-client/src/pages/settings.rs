@@ -24,7 +24,7 @@ pub fn settings_page() -> NavPage {
     page(
         || s().settings,
         view()
-            .gap(px(20.0))
+            .gap(px(24.0))
             .child(super::settings_status::status_card())
             .child(section(
                 || copy("Records & goals", "记录与目标"),
@@ -294,7 +294,7 @@ fn model_row() -> impl IntoElement {
         if settings::ready_account().is_some() {
             color::positive()
         } else {
-            color::caution()
+            color::muted()
         }
     };
     entry_list_row(
@@ -354,7 +354,7 @@ fn extension_settings_group() -> impl IntoElement {
                         .child(compact::glyph(Icon::Bolt))
                         .child(
                             text(name)
-                                .typo(Type::Headline)
+                                .typo(Type::Body)
                                 .text_color(color::ink())
                                 .flex_1()
                                 .min_w(px(0.0)),
@@ -384,7 +384,7 @@ fn consent_controls() -> impl IntoElement {
                 .child(compact::glyph(Icon::Lock))
                 .child(
                     text(label)
-                        .typo(Type::Headline)
+                        .typo(Type::Body)
                         .text_color(color::ink())
                         .flex_1()
                         .min_w(px(0.0)),
@@ -396,7 +396,7 @@ fn consent_controls() -> impl IntoElement {
                 )),
         )
         .child(
-            text(|| copy("Review text, photos, context and destination before sending. You can stop asking in a conversation.", "发送前确认文字、照片、上下文及去向；可在单个对话中停止询问。"))
+            text(|| copy("Check the text, photos, context and recipient. You can turn this off per conversation.", "确认文字、照片、上下文和接收方。可在单个对话中关闭。"))
                 .typo(Type::Subhead)
                 .text_color(color::muted())
                 .pl(px(compact::GLYPH_SLOT + compact::GAP)),

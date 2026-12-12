@@ -54,29 +54,32 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
           label={account.kind === "liability" ? tr("负债余额") : tr("当前余额")}
           testID="asset-account-balance"
         />
-        {account.balance_minor === null ? <Caption text={tr("未设置起始余额")} /> : null}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
-          <Caption text={tr("较 30 天前")} />
-          <DesignText
-            variant="callout"
-            tone={
-              change !== null && BigInt(change) > 0n
-                ? "gain"
-                : change !== null && BigInt(change) < 0n
-                  ? "loss"
-                  : "muted"
-            }
-          >
-            {change === null ? "—" : displayAmount(change, currency, true)}
-          </DesignText>
-          <Caption
-            text={
-              account.checked_day === null
-                ? tr("尚未核对")
-                : tr("%{checked_day} 核对", { checked_day: account.checked_day })
-            }
-          />
-        </View>
+        {account.balance_minor === null ? (
+          <Caption text={tr("未设置起始余额")} />
+        ) : (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
+            <Caption text={tr("较 30 天前")} />
+            <DesignText
+              variant="callout"
+              tone={
+                change !== null && BigInt(change) > 0n
+                  ? "gain"
+                  : change !== null && BigInt(change) < 0n
+                    ? "loss"
+                    : "muted"
+              }
+            >
+              {change === null ? "—" : displayAmount(change, currency, true)}
+            </DesignText>
+            <Caption
+              text={
+                account.checked_day === null
+                  ? tr("尚未核对")
+                  : tr("%{checked_day} 核对", { checked_day: account.checked_day })
+              }
+            />
+          </View>
+        )}
       </Stack>
     );
   };
@@ -188,21 +191,14 @@ function Trend(props: { data: Detail }): JSX.Element {
         }))
       : [],
   );
-  const status = () =>
-    unsafe()
-      ? tr("金额超出图形精确范围，以下保留每日完整金额。")
-      : observed().length === 0
-        ? tr("这段期间没有余额观测。")
-        : null;
   return (
     <Stack gap={6}>
-      <InteractiveTrend
-        label={tr("近 30 天余额")}
-        points={points()}
-        status={status()}
-        compact={true}
-      />
+      {points().length > 0 && (
+        <InteractiveTrend label={tr("近 30 天余额")} points={points()} compact />
+      )}
+      {observed().length === 0 && <Caption text={tr("这段期间没有余额观测。")} />}
       <If when={unsafe()}>
+        <Caption text={tr("金额超出图形精确范围，以下保留每日完整金额。")} />
         {[trend().slice(0, 16), trend().slice(16)].map((points) => (
           <Facts
             items={points.map((point) => ({
@@ -271,19 +267,27 @@ export function AccountPage(props: {
   checks: AssetPages<NaviExtension.AccountCheckRow>;
 }): JSX.Element {
   const data = () => props.data;
+  // An unused account has no ledger date or curve. An explicit zero has both.
+  const hasBalance = () => data().account.balance_minor !== null;
   return (
     <Stack testID="native-assets-account" gap={20}>
       <Stack gap={12}>
         <AccountSummary data={data()} />
         <AccountActions data={data()} />
-        <Trend data={data()} />
+        {hasBalance() && <Trend data={data()} />}
       </Stack>
-      <Hairline />
-      <AccountFacts data={data()} checksOpen={props.checksOpen} checks={props.checks} />
+      {hasBalance() && (
+        <>
+          <Hairline />
+          <AccountFacts data={data()} checksOpen={props.checksOpen} checks={props.checks} />
+        </>
+      )}
       <Contributions />
       <Hairline />
       <Section title={tr("账户交易记录")}>
-        <Caption text={tr("共 %{total} 笔交易", { total: data().transactions.total })} />
+        {data().transactions.total > 0 && (
+          <Caption text={tr("共 %{total} 笔交易", { total: data().transactions.total })} />
+        )}
         <ContinuousList
           items={props.transactions.items()}
           keyExtractor={(row) => row.id}

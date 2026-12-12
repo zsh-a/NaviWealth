@@ -14,12 +14,9 @@ use crate::{
     domain::{format, meal::Day},
     i18n::{catalog::copy, s},
     nav::Route,
-    pages::detail_kit,
+    pages::detail_kit::{self, fact, linked_fact},
     presentation::{self, Detail, Link},
-    ui::{
-        Icon, Type, Typo, color, currency, icon,
-        surface::{hairline, row_button},
-    },
+    ui::{Icon, Type, Typo, color, currency, surface::hairline},
 };
 
 pub(super) fn body(
@@ -54,7 +51,14 @@ pub(super) fn body(
     );
     let source = match &entry.source {
         Source::Manual => copy("Manual record", "手动记录").to_owned(),
-        Source::Statement { provider, .. } => format!("{} · {provider}", copy("Statement", "账单")),
+        Source::Statement { provider, .. } => {
+            let name = crate::i18n::statement_import::provider_name(provider);
+            if provider == "generic" {
+                name
+            } else {
+                format!("{} · {name}", copy("Statement", "账单"))
+            }
+        }
         Source::Recognition { model, .. } => {
             format!("{} · {model}", copy("AI recognition", "AI 识别"))
         }
@@ -71,29 +75,13 @@ pub(super) fn body(
         let label = currency::account_label(&p.account);
         let value = currency::signed(p.amount, p.account.currency());
         facts.push(
-            row_button(move || {
+            linked_fact(label, value, move || {
                 presentation::follow(
                     Detail::Transaction(source_id.with(|id| id.clone())),
                     Link::Page(Route::Account(account.clone())),
                     move || open.set(None),
                 );
             })
-            .min_h(px(44.0))
-            .px_0()
-            .gap_2()
-            .child(
-                text(label)
-                    .typo(Type::Subhead)
-                    .text_color(color::body())
-                    .flex_1(),
-            )
-            .child(
-                text(value)
-                    .typo(Type::Subhead)
-                    .tabular_nums()
-                    .text_color(color::ink()),
-            )
-            .child(icon(Icon::ChevronRight, 14.0, color::muted()))
             .into_element(),
         );
     }
@@ -106,7 +94,7 @@ pub(super) fn body(
         for p in entry.postings.iter().filter(|p| !p.account.is_cash()) {
             facts.push(
                 fact(
-                    &category_label(&p.account),
+                    category_label(&p.account),
                     currency::signed(p.amount, p.account.currency()),
                 )
                 .into_element(),
@@ -114,7 +102,7 @@ pub(super) fn body(
         }
     }
     if !entry.note.trim().is_empty() {
-        facts.push(fact(s().transaction_details, entry.note.clone()).into_element());
+        facts.push(fact(copy("Note", "备注"), entry.note.clone()).into_element());
     }
     let time = i64::from(entry.at.hour()) * 60 + i64::from(entry.at.minute());
     let related: Vec<_> = meals::all()
@@ -134,11 +122,13 @@ pub(super) fn body(
             sub,
         ))
         .children(figures.into_iter().map(|(value, amount)| {
+            let digits = value.chars().count() as f32;
+            let room = || (window().width.0 - 2.0 * crate::ui::space::GUTTER) / font_scale();
             text(value)
                 .typo(Type::Display)
+                .style_when(move || digits * 24.0 > room(), |s| s.typo(Type::Lead))
+                .style_when(move || digits * 17.0 > room(), |s| s.typo(Type::Figure))
                 .tabular_nums()
-                .number_of_lines(1)
-                .shrink_to_fit(0.75)
                 .text_color(
                     if amount > 0 && parsed.as_ref().is_some_and(|p| p.0 == Kind::Income) {
                         color::positive()
@@ -168,24 +158,13 @@ pub(super) fn body(
                                 format::kcal(m.total().kcal),
                                 s().kcal
                             );
-                            row_button(move || {
+                            linked_fact(title, value, move || {
                                 presentation::follow(
                                     Detail::Transaction(source_id.with(|id| id.clone())),
                                     Link::Detail(Detail::Meal(m.id.clone())),
                                     move || open.set(None),
                                 );
                             })
-                            .min_h(px(44.0))
-                            .px_0()
-                            .gap_2()
-                            .child(
-                                text(title)
-                                    .typo(Type::Subhead)
-                                    .text_color(color::body())
-                                    .flex_1(),
-                            )
-                            .child(text(value).typo(Type::Subhead).text_color(color::ink()))
-                            .child(icon(Icon::ChevronRight, 14.0, color::muted()))
                             .into_element()
                         })
                         .collect(),
@@ -216,27 +195,6 @@ pub(super) fn delete_section(
             .typo(Type::Caption)
             .text_color(color::muted())
             .text_center(),
-        )
-}
-
-fn fact(label: &str, value: String) -> impl IntoElement {
-    view()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .min_h(px(44.0))
-        .child(
-            text(label.to_owned())
-                .typo(Type::Subhead)
-                .text_color(color::muted())
-                .flex_1(),
-        )
-        .child(
-            text(value)
-                .typo(Type::Subhead)
-                .text_color(color::ink())
-                .text_right()
-                .flex_shrink(1.0),
         )
 }
 

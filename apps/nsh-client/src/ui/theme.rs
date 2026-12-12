@@ -1,6 +1,6 @@
 //! The app's design tokens, the only place raw colors and sizes live.
 //!
-//! Glass & Iris: quiet reading planes, tonal content groups and lifted glass
+//! Porcelain & Ink: neutral reading planes, tonal content groups and quiet
 //! overlays. Iris marks interaction and selection; status and signed changes
 //! have semantic colors. Adaptive tokens are shared with extension TSX.
 
@@ -172,7 +172,7 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
     dock_top: ad(0xFFFFFFC4, 0x334C46D9),
     dock_center: ad(0xF5FBF9B8, 0x20322ECC),
     dock_bottom: ad(0xE6F4EFC9, 0x162623DE),
-    dock_edge: ad(0x52756B38, 0xB8DECFA2),
+    dock_edge: ad(0x52756B38, 0xB8DECF52),
     lens_top: ad(0xFFFFFFE8, 0x3B5952D4),
     lens_bottom: ad(0xD7EFE7D9, 0x29443ED4),
     lens_edge: ad(0xFFFFFFF0, 0xCCF0E455),
@@ -466,74 +466,74 @@ pub mod iris {
     }
 
     /// The page: a cool near-white / a deep blue-black.
-    pub const CANVAS: AdaptiveColor = c(0xF2F3F7, 0x0D0F15);
+    pub const CANVAS: AdaptiveColor = c(0xF8F9FA, 0x101214);
     /// Objects on the page: sheets, the rows of a group, a pending draft.
-    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x171A22);
+    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x191C20);
     /// A well inside a surface: detail rows, chips, quiet buttons.
-    pub const SURFACE_2: AdaptiveColor = c(0xF0F1F6, 0x20242D);
+    pub const SURFACE_2: AdaptiveColor = c(0xEFF1F3, 0x22262B);
     /// Fields: recessed beneath SURFACE in both appearances.
-    pub const SUNKEN: AdaptiveColor = c(0xE8EAF1, 0x11141C);
+    pub const SUNKEN: AdaptiveColor = c(0xEBEEF2, 0x13161A);
     /// Hairlines.
-    pub const LINE: AdaptiveColor = c(0xDFE1E8, 0x292D37);
+    pub const LINE: AdaptiveColor = c(0xE0E4E9, 0x30353B);
     /// Stronger edges: unchecked boxes, the grabber.
     pub const LINE_STRONG: AdaptiveColor = c(0xC7CAD4, 0x414752);
 
     /// Titles and figures.
-    pub const INK: AdaptiveColor = c(0x0C0C0E, 0xF3F5F9);
+    pub const INK: AdaptiveColor = c(0x171A1F, 0xF1F3F5);
     /// Copy.
-    pub const BODY: AdaptiveColor = c(0x2D303A, 0xD5D9E2);
+    pub const BODY: AdaptiveColor = c(0x353B45, 0xD2D7DE);
     /// Secondary text.
-    pub const MUTED: AdaptiveColor = c(0x5A5E6C, 0xA6ADBD);
+    pub const MUTED: AdaptiveColor = c(0x5B6471, 0xA2ABB7);
     /// Tertiary marks and inactive controls; readable secondary text uses MUTED.
     pub const FAINT: AdaptiveColor = c(0x8B8F9B, 0x747B89);
 
     /// The accent: iris, for what can be pressed and for "now" (as a glyph).
-    pub const ACCENT: AdaptiveColor = c(0x4D56D1, 0x8C98FF);
+    pub const ACCENT: AdaptiveColor = c(0x3F51A3, 0xA5B4FF);
     /// The accent as text or a glyph on light fills (the soft platter
     /// included), a step deeper so small labels keep their contrast.
-    pub const ACCENT_INK: AdaptiveColor = c(0x3D46B8, 0xC3C9FF);
+    pub const ACCENT_INK: AdaptiveColor = c(0x35498E, 0xB8C6FF);
     /// A soft accent fill: the chosen tab's platter, an accent chip.
-    pub const ACCENT_SOFT: AdaptiveColor = c(0xDFE3F8, 0x252B48);
+    pub const ACCENT_SOFT: AdaptiveColor = c(0xE9EDFB, 0x252D49);
 
     /// The primary action's fill: iris, a deeper step than the dark-appearance
     /// glyph accent so white text keeps 4.5:1 on it.
-    pub const ACTION: AdaptiveColor = c(0x4D56D1, 0x545DD8);
+    pub const ACTION: AdaptiveColor = c(0x3F51A3, 0x455CA8);
     /// Its pressed fill.
-    pub const ACTION_PRESSED: AdaptiveColor = c(0x464FC6, 0x4A52CC);
+    pub const ACTION_PRESSED: AdaptiveColor = c(0x324483, 0x374B92);
     /// The top of its sheen.
-    pub const ACTION_SHEEN: AdaptiveColor = c(0x5A63DC, 0x5F68E4);
+    pub const ACTION_SHEEN: AdaptiveColor = c(0x4D61B5, 0x5066B4);
     /// Text and icons on the action fill.
     pub const ON_ACTION: AdaptiveColor = c(0xFFFFFF, 0xFFFFFF);
 
     /// Navigation ink stays legible on the locally sampled glass even when
     /// the scrolling content is a bright photo or dark chart.
-    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x3B404A, 0xD6DCE7);
+    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x30394A, 0xDCE3F0);
     /// The dock has its own optical face, independent of sheets and toasts.
     pub const DOCK_TOP: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xFFFFFFC4).to_hsla(),
-        dark: super::rgba(0x3A4456D9).to_hsla(),
+        light: super::rgba(0xFFFFFFCB).to_hsla(),
+        dark: super::rgba(0x35415BD9).to_hsla(),
     };
     pub const DOCK_CENTER: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xF7FAFFB8).to_hsla(),
-        dark: super::rgba(0x242B3ACC).to_hsla(),
+        light: super::rgba(0xF6F9FFB0).to_hsla(),
+        dark: super::rgba(0x222C40C7).to_hsla(),
     };
     pub const DOCK_BOTTOM: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xEAF0FBC9).to_hsla(),
-        dark: super::rgba(0x1A2234DE).to_hsla(),
+        light: super::rgba(0xE0E8F7C6).to_hsla(),
+        dark: super::rgba(0x131B29D5).to_hsla(),
     };
     /// Neutral perimeter around the reflected top edge.
     pub const DOCK_EDGE: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0x5F6C8A38).to_hsla(),
+        light: super::rgba(0x54698742).to_hsla(),
         dark: super::rgba(0xC4D2EE52).to_hsla(),
     };
     /// The selection lens sits above the sampled glass, without a second blur.
     pub const LENS_TOP: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xFFFFFFE8).to_hsla(),
-        dark: super::rgba(0x414D67D4).to_hsla(),
+        light: super::rgba(0xFAFCFFDC).to_hsla(),
+        dark: super::rgba(0x404E72E8).to_hsla(),
     };
     pub const LENS_BOTTOM: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xDDE5F9D9).to_hsla(),
-        dark: super::rgba(0x303C59D4).to_hsla(),
+        light: super::rgba(0xBECFFAD4).to_hsla(),
+        dark: super::rgba(0x23365ACC).to_hsla(),
     };
     pub const LENS_EDGE: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFFFFFFF0).to_hsla(),
@@ -548,7 +548,7 @@ pub mod iris {
     /// A content group sits on the reading plane, without elevation.
     pub const GROUP: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFFFFFFE8).to_hsla(),
-        dark: super::rgba(0x171A22E8).to_hsla(),
+        dark: super::rgba(0x191C20F5).to_hsla(),
     };
     /// Floating glass: dense enough for text over moving content, but still translucent.
     pub const GLASS_2_TOP: AdaptiveColor = AdaptiveColor {
@@ -561,16 +561,22 @@ pub mod iris {
     };
     /// A date band is part of the reading plane, not elevated floating glass.
     pub const TIMELINE_TOP: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xF2F3F7DC).to_hsla(),
-        dark: super::rgba(0x0D0F15DC).to_hsla(),
+        light: super::rgba(0xF8F9FAF2).to_hsla(),
+        dark: super::rgba(0x101214F2).to_hsla(),
     };
     pub const TIMELINE_BOTTOM: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xF2F3F7E6).to_hsla(),
         dark: super::rgba(0x0D0F15E6).to_hsla(),
     };
     /// Dense glass face in a separate native dialog window.
-    pub const GLASS_DIALOG_TOP: AdaptiveColor = c(0xFAFBFE, 0x242835);
-    pub const GLASS_DIALOG_BOTTOM: AdaptiveColor = c(0xF2F3F7, 0x171A22);
+    pub const GLASS_DIALOG_TOP: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xFCFDFFFE).to_hsla(),
+        dark: super::rgba(0x272F40FE).to_hsla(),
+    };
+    pub const GLASS_DIALOG_BOTTOM: AdaptiveColor = AdaptiveColor {
+        light: super::rgba(0xF1F4FAFC).to_hsla(),
+        dark: super::rgba(0x161B25FD).to_hsla(),
+    };
     /// The glass rim.
     pub const GLASS_RIM: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0x2A2E6012).to_hsla(),
@@ -594,18 +600,14 @@ pub mod iris {
     pub const CARBS: AdaptiveColor = c(0x8C93E3, 0x4A51A6);
     /// Energy from fat: the accent at about 28%, lifted in dark for legibility.
     pub const FAT: AdaptiveColor = c(0xC6CAF2, 0x2E3266);
-    /// A logged day in the month calendar at its fullest, from the same
-    /// accent ramp; lighter days fade it toward the surface.
-    /// Six-step iris-to-stone ramp for asset distribution segments (covering
-    /// all six TypeBucket variants with no color collision), strictly monotonic
-    /// in luminance across both light and dark surfaces.
+    /// Distinct category hues, independent of the gain and loss colors.
     pub const ALLOCATION: [AdaptiveColor; 6] = [
-        c(0x3D46B8, 0xC3C9FF),
-        c(0x737ACB, 0x8A8FB6),
-        c(0x9B9FD9, 0x616581),
-        c(0xBCBEE4, 0x3F4256),
-        c(0x9A9AA2, 0x45474F),
-        c(0xC4C4CC, 0x33353C),
+        c(0x495DB0, 0x98ACFF),
+        c(0x318286, 0x65BFC0),
+        c(0x9175AD, 0xC1A4DB),
+        c(0x657B94, 0x91A6BE),
+        c(0xB78A50, 0xDDB379),
+        c(0x9CA5AF, 0x737F91),
     ];
     /// Empty tracks for rings, ribbons and bar charts; distinct from CANVAS in dark.
     pub const TRACK: AdaptiveColor = c(0xDFE1E8, 0x292D37);
@@ -724,7 +726,7 @@ pub mod radius {
     /// Sheets' top corners and the content rising over a photo.
     pub const SHEET: f32 = 28.0;
     /// Cards.
-    pub const CARD: f32 = 18.0;
+    pub const CARD: f32 = 16.0;
     /// Wells inside cards: tiles, detail groups.
     pub const WELL: f32 = 14.0;
     /// Fields.
@@ -758,14 +760,14 @@ pub mod size {
 /// Optical material values; form fields remain matte.
 pub mod material {
     /// Local blur and saturation on each of the two disjoint navigation shapes.
-    pub const DOCK_BLUR: f32 = 40.0;
+    pub const DOCK_BLUR: f32 = 16.0;
     pub const DOCK_SATURATION: f32 = 1.55;
     /// Live optical blur for floating, sticky and modal surfaces.
     pub const GLASS_BLUR: f32 = 40.0;
     /// Readable even over an entirely white photo, with or without blur.
     pub const MEDIA_OPACITY: f32 = 0.64;
     pub const MEDIA_PRESSED_OPACITY: f32 = 0.74;
-    pub const DOCK_EDGE: f32 = 0.9;
+    pub const DOCK_EDGE: f32 = 0.5;
 }
 
 /// Text roles.
@@ -807,17 +809,17 @@ impl Type {
     /// character onto a second line ("精品手冲咖 / 啡").
     pub const fn metrics(self) -> (f32, f32, u16, f32) {
         match self {
-            Type::Display => (52.0, 58.0, 300, -1.5),
-            Type::Lead => (34.0, 40.0, 300, -1.0),
-            Type::LargeTitle => (24.0, 30.0, 600, 0.0),
+            Type::Display => (46.0, 54.0, 400, -1.3),
+            Type::Lead => (32.0, 39.0, 400, -0.9),
+            Type::LargeTitle => (27.0, 34.0, 600, 0.0),
             Type::Title => (19.0, 25.0, 560, 0.0),
             Type::Figure => (22.0, 28.0, 400, -0.3),
-            Type::Headline => (15.5, 21.0, 500, 0.0),
+            Type::Headline => (16.0, 22.0, 560, 0.0),
             Type::Body => (15.0, 22.0, 400, 0.0),
             Type::Callout => (14.5, 20.0, 500, 0.0),
             Type::Subhead => (13.0, 18.0, 400, 0.0),
             Type::Label => (12.0, 16.0, 600, 0.2),
-            Type::Caption => (12.0, 16.0, 400, 0.1),
+            Type::Caption => (13.0, 18.0, 400, 0.0),
         }
     }
 }
@@ -868,7 +870,7 @@ pub mod shadow {
     /// Just the contact at the foot of a raised control or pending draft.
     pub const CONTACT: [BoxShadow; 1] = [layer(1.0, 2.0, 0.0, 0x1111130A)];
     /// The accent reflecting under a primary action, localized to its base.
-    pub const ACTION: [BoxShadow; 2] = [CONTACT[0], layer(5.0, 10.0, -4.0, 0x4D56D138)];
+    pub const ACTION: [BoxShadow; 2] = [CONTACT[0], layer(5.0, 10.0, -4.0, 0x27356918)];
     /// A neutral overlay floats in one direction, clear of the reading surface.
     pub const FLOAT: [BoxShadow; 2] = [CONTACT[0], layer(8.0, 18.0, -6.0, 0x1111131A)];
     /// Floating navigation depth in dark appearance so glass clears dark surfaces.
@@ -890,29 +892,10 @@ pub mod shadow {
         color: rgba(0xFFFFFF33).to_packed(),
         inset: true,
     };
-    pub const GLASS_2: [BoxShadow; 2] = [SPECULAR, layer(8.0, 22.0, -6.0, 0x2A2E6038)];
+    pub const LENS: [BoxShadow; 2] = [SPECULAR, layer(2.0, 5.0, -1.0, 0x2635602B)];
+    pub const LENS_DARK: [BoxShadow; 2] = [SPECULAR_DARK, layer(2.0, 5.0, -1.0, 0x00000052)];
+    pub const GLASS_2: [BoxShadow; 2] = [SPECULAR, layer(7.0, 18.0, -5.0, 0x202D4A32)];
     pub const GLASS_2_DARK: [BoxShadow; 2] = [SPECULAR_DARK, FLOAT_DARK[0]];
-
-    // The body of the dock appears lifted above reading content: an inset
-    // reflection, a short contact shadow and a wider, offset cast shadow.
-    pub const DOCK: [BoxShadow; 3] = [
-        SPECULAR,
-        layer(2.0, 5.0, -1.0, 0x242E442C),
-        layer(10.0, 24.0, -3.0, 0x24314A42),
-    ];
-    pub const DOCK_DARK: [BoxShadow; 3] = [
-        BoxShadow {
-            color: rgba(0xE1EAFF65).to_packed(),
-            ..SPECULAR_DARK
-        },
-        layer(2.0, 5.0, -1.0, 0x00000060),
-        layer(10.0, 25.0, -3.0, 0x000000A8),
-    ];
-    pub const LENS: [BoxShadow; 2] = [SPECULAR, layer(2.0, 6.0, -1.0, 0x26334E35)];
-    pub const LENS_DARK: [BoxShadow; 2] = [SPECULAR_DARK, layer(2.0, 6.0, -1.0, 0x00000066)];
-    pub const LENS_LIFTED: [BoxShadow; 2] = [SPECULAR, layer(6.0, 15.0, -2.0, 0x17203A58)];
-    pub const LENS_LIFTED_DARK: [BoxShadow; 2] =
-        [SPECULAR_DARK, layer(6.0, 15.0, -2.0, 0x000000A4)];
 }
 
 /// Typefaces. The engine resolves a family from the app's registered font
@@ -937,12 +920,12 @@ pub mod motion {
     /// A press, a control's state.
     pub const FAST: f32 = 180.0;
     /// Reveals: a result arriving.
-    pub const SLOW: f32 = 380.0;
+    pub const SLOW: f32 = 300.0;
 
     /// Rows arriving one after another, this far apart (capped at 8).
-    pub const STAGGER: f32 = 50.0;
+    pub const STAGGER: f32 = 32.0;
     /// How far arriving content rises, in points.
-    pub const RISE: f32 = 14.0;
+    pub const RISE: f32 = 8.0;
 
     /// A soft settle: fast out, long gentle landing.
     pub const SETTLE: Easing = Easing::Bezier(0.22, 1.0, 0.36, 1.0);
@@ -952,24 +935,6 @@ pub mod motion {
     pub const PRESS: Spring = Spring {
         stiffness: 600.0,
         damping: 38.0,
-        mass: 1.0,
-        velocity: None,
-        frame_rate: None,
-    };
-    /// The dock's lens lifting under the finger and settling back (a
-    /// 250 ms critically damped spring).
-    pub const LIFT: Spring = Spring {
-        stiffness: 631.7,
-        damping: 50.3,
-        mass: 1.0,
-        velocity: None,
-        frame_rate: None,
-    };
-    /// The lens's jelly: underdamped (ζ 0.4), so a stretched lens wobbles
-    /// once into shape.
-    pub const JELLY: Spring = Spring {
-        stiffness: 100.0,
-        damping: 8.0,
         mass: 1.0,
         velocity: None,
         frame_rate: None,
@@ -1031,7 +996,7 @@ mod tests {
                                 "theme={theme:?} dark={dark} behind={behind:#x} ratio={ratio:.2}"
                             );
                         }
-                        for lens in [p.lens_top, p.lens_bottom] {
+                        for lens in [p.lens_top, p.accent_soft.opacity(0.76), p.lens_bottom] {
                             let selected = composite(packed(lens, dark), face);
                             let ratio = contrast(packed(p.accent_ink, dark), selected);
                             assert!(

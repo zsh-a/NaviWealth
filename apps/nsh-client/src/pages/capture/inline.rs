@@ -6,7 +6,6 @@ use crate::{
     ui::{
         Btn, Icon, Size, Type, Typo, color, icon,
         surface::{card, hairline},
-        theme::radius,
     },
 };
 use nsh_core::prelude::*;
@@ -64,11 +63,9 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 RecordStatus::Discarded => (Icon::Trash, color::muted()),
                 RecordStatus::Undone => (Icon::Refresh, color::muted()),
             };
-            crate::ui::surface::card()
-                .rounded(px(radius::WELL))
-                .px_4()
-                .py_3()
-                .gap_2()
+            view()
+                .py_2()
+                .gap_1()
                 .child(
                     view()
                         .flex_row()
@@ -84,7 +81,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 )
                 .child(
                     text(summary::record_brief(&outcome.records))
-                        .typo(Type::Caption)
+                        .typo(Type::Body)
                         .text_color(color::muted()),
                 )
                 .child(when(
@@ -157,44 +154,35 @@ fn editor(
     let input = signal(String::new());
     summary::track_revisions(draft);
     card()
-        .p_3()
+        .p_4()
         .gap_2()
         .child(
             view()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .justify_between()
                 .gap_2()
                 .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(view().size(px(8.0)).rounded_full().bg(color::caution()))
-                        .child(
-                            text(move || {
-                                let count = draft.with(|d| d.records.len());
-                                if s().lang == crate::domain::recognition::Lang::Zh {
-                                    format!("待确认 · {count} 条记录")
-                                } else if count == 1 {
-                                    "Pending · 1 record".to_owned()
-                                } else {
-                                    format!("Pending · {count} records")
-                                }
-                            })
-                            .typo(Type::Subhead)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(color::ink()),
-                        ),
+                    text(copy("Review before saving", "待确认"))
+                        .typo(Type::Label)
+                        .text_color(color::accent_ink()),
                 )
-                .child(
-                    text(|| copy("Review before saving", "确认后才会写入"))
+                .child(when(
+                    move || draft.with(|d| d.records.len() > 1),
+                    move || {
+                        text(move || {
+                            let count = draft.with(|d| d.records.len());
+                            if s().lang == crate::domain::recognition::Lang::Zh {
+                                format!("{count} 条记录")
+                            } else {
+                                format!("{count} records")
+                            }
+                        })
                         .typo(Type::Caption)
-                        .text_color(color::muted()),
-                ),
+                        .text_color(color::muted())
+                    },
+                )),
         )
-        .child(hairline(0.0))
         .child(dynamic(move || {
             let snapshot = draft.get();
             let choice = choosing.get();
@@ -240,11 +228,11 @@ fn editor(
                                         if count > 1 {
                                             format!(
                                                 "{} ({count})",
-                                                copy("Discard draft", "丢弃草稿")
+                                                copy("Discard draft", "放弃草稿")
                                             )
                                             .into()
                                         } else {
-                                            copy("Discard draft", "丢弃草稿").into()
+                                            copy("Discard draft", "放弃草稿").into()
                                         }
                                     })
                                     .disabled(assistant::busy)
@@ -255,12 +243,12 @@ fn editor(
                                         )
                                     })
                                     .flex_grow(1.0)
-                                    .min_h(px(44.0)),
+                                    .min_h(px(48.0)),
                             )
                             .child(
                                 Btn::ghost()
                                     .size(Size::Small)
-                                    .label(|| copy("Modify this record", "修改这条记录").into())
+                                    .label(|| copy("Modify this record", "用对话修改").into())
                                     .disabled(assistant::busy)
                                     .on_press(move || {
                                         error.set(
@@ -269,7 +257,7 @@ fn editor(
                                         )
                                     })
                                     .flex_grow(1.0)
-                                    .min_h(px(44.0)),
+                                    .min_h(px(48.0)),
                             ),
                     )
                     .child(
@@ -289,7 +277,7 @@ fn editor(
                                 error.set(assistant::confirm_capture(&draft.get_untracked()).err())
                             })
                             .flex_grow(1.0)
-                            .min_h(px(44.0)),
+                            .min_h(px(48.0)),
                     )
             },
         ))

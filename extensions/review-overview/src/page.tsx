@@ -2,7 +2,7 @@ import { Contribution } from "naviwealth-sdk/contributions";
 import { command, type NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, IconAction, Screen } from "naviwealth-sdk/ui";
-import { signal } from "nsh";
+import { fontScale, signal, windowSize } from "nsh";
 import { BodyPage, TrendsPage } from "./body";
 import { EventDetailPage, EventsPage } from "./events";
 import { FinanceBreakdownPage, FinancePage } from "./finance";
@@ -10,6 +10,7 @@ import { tr } from "./i18n";
 import { NotesPage } from "./notes";
 import { Overview } from "./overview";
 import { ID, type PageProps } from "./page-types";
+import { PeriodSwitch } from "./period";
 import { ReadingPage } from "./reading";
 import { DEFAULT_SELECTION, detail } from "./selection";
 import { Label, PageStack } from "./ui";
@@ -42,14 +43,22 @@ export function Page(props: NativePageProps) {
       <Contribution kind="review" extension={ID} scope={props.scope} selection={selection} />
     ),
   };
+  const selection = signal(page.selection);
+  const headerSwitch = () => props.scope.type === "tab" && windowSize().width / fontScale() >= 340;
   const content = () => {
     switch (feature?.route) {
+      case "net-worth":
       case "finance":
-        return <FinancePage {...page} active={props.active} />;
+        return (
+          <FinancePage netFirst={feature.route === "net-worth"} {...page} active={props.active} />
+        );
       case "finance-breakdown":
         return <FinanceBreakdownPage {...page} active={props.active} feature={feature} />;
+      case "weight":
       case "body":
-        return <BodyPage {...page} active={props.active} />;
+        return (
+          <BodyPage weightFirst={feature.route === "weight"} {...page} active={props.active} />
+        );
       case "body-trends":
         return <TrendsPage {...page} active={props.active} />;
       case "events":
@@ -62,9 +71,23 @@ export function Page(props: NativePageProps) {
       case "reading":
         return <ReadingPage {...page} active={props.active} />;
       default:
-        return <Overview {...page} active={props.active} />;
+        return (
+          <Overview
+            {...page}
+            active={props.active}
+            selection={selection()}
+            onChange={selection.set}
+            headerSwitch={headerSwitch()}
+          />
+        );
     }
   };
+  const chapter =
+    feature?.route === "weight"
+      ? "body"
+      : feature?.route === "net-worth"
+        ? "finance"
+        : feature?.route;
   const body = () => (
     <>
       {() =>
@@ -82,17 +105,20 @@ export function Page(props: NativePageProps) {
       title={tr("回顾")}
       testID="native-review-overview"
       actions={
-        <IconAction
-          icon="settings"
-          label={tr("设置")}
-          id="settings"
-          run={() => run({ type: "open-settings" })}
-        />
+        <>
+          {headerSwitch() && <PeriodSwitch selection={selection()} onChange={selection.set} />}
+          <IconAction
+            icon="settings"
+            label={tr("设置")}
+            id="settings"
+            run={() => run({ type: "open-settings" })}
+          />
+        </>
       }
     >
       {body()}
     </Screen>
   ) : (
-    <PageStack testID={`native-review-${feature?.route ?? "overview"}`}>{body()}</PageStack>
+    <PageStack testID={`native-review-${chapter ?? "overview"}`}>{body()}</PageStack>
   );
 }

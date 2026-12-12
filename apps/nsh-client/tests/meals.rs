@@ -10,12 +10,10 @@ use common::*;
 fn an_empty_day_explains_what_to_do() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.wait_for("text:No meals yet")?;
-    assert!(app.shows("Set up a model account"));
-    assert!(
-        app.screen().enabled("text:Start recording").is_ok(),
-        "the first-use card offers the unified entry"
-    );
-    assert!(app.shows("Say something or take a photo. AI turns it into a draft that's saved only after you confirm."));
+    assert!(app.screen().enabled("text:Set up a model account")?);
+    assert!(app.screen().enabled("text:Import statement")?);
+    assert!(!app.shows("text:Start recording"));
+    app.wait_for("Set up a model to record by text or photo, or import a statement without one.")?;
     Ok(())
 }
 

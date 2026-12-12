@@ -891,7 +891,7 @@ fn first_weight_from_today_requires_a_reviewed_conversation_card() -> Result<(),
     app.wait_for("label:Message")?;
     assert!(provider.requests().is_empty());
     send(&mut app, "My weight today: 68.2 kg")?;
-    app.wait_for("Pending · 1 record")?;
+    app.wait_for("Review before saving")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert!(stored_weights(dir.path()).is_empty());
     app.press_ready("text:Confirm and save")?;

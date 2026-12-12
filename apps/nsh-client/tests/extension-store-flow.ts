@@ -43,6 +43,8 @@ export async function exerciseStore(capture: boolean, fixedViewport = true) {
     await app.waitFor("id:store-subs");
     await app.waitFor("id:store-garmin-health", { state: "gone" });
     await snap("search");
+    await app.press("label:Clear search");
+    await app.waitFor("id:store-garmin-health");
     await app.back();
     await app.back();
     await app.press("label:Assets");

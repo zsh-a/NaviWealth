@@ -5,6 +5,7 @@ import {
   ActionRow,
   ContextHeader,
   Action as DesignAction,
+  DesignIcon,
   DesignText,
   Footnote,
   Hairline,
@@ -112,7 +113,7 @@ export function Panel(props: {
   );
 }
 
-/** A section header's trailing link (`全部 ›`): detail pages keep their
+/** A section header's trailing link: detail pages keep their
  * secondary destinations here instead of a stack of "查看…" rows. */
 export function MoreLink(props: { id: string; label: string; text: string; onPress: () => void }) {
   return (
@@ -122,11 +123,18 @@ export function MoreLink(props: { id: string; label: string; text: string; onPre
       onPress={props.onPress}
       activeStyle={{ opacity: 0.65 }}
       hitSlop={8}
-      style={{ minHeight: 32, justifyContent: "center", backgroundColor: "transparent" }}
+      style={{
+        minHeight: 32,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 3,
+        backgroundColor: "transparent",
+      }}
     >
       <DesignText variant="callout" tone="accent">
         {props.text}
       </DesignText>
+      <DesignIcon icon="chevron" size={14} tone="accent" />
     </Button>
   );
 }

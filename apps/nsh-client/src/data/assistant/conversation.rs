@@ -897,7 +897,9 @@ fn draft_session(draft: &Draft) -> Session {
                     records, questions, ..
                 } => (
                     Role::Assistant,
-                    if questions.is_empty() {
+                    if questions.is_empty() && *records == 1 {
+                        copy("Prepared 1 record", "已准备 1 条记录")
+                    } else if questions.is_empty() {
                         copy(
                             &format!("Prepared {records} records"),
                             &format!("已准备 {records} 条记录"),

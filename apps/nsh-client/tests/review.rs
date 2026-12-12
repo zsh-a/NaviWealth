@@ -26,9 +26,9 @@ fn open_note(app: &mut Headless) -> Result<(), String> {
 fn weekly_intake_uses_logged_days_and_past_weeks_stay_empty() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
     current_week(&mut app)?;
-    action(&mut app, "open-body")?;
+    action(&mut app, "open-intake")?;
     app.wait_for("text:300 kcal/day")?;
-    app.wait_for("text:/Daily average on logged days.*|This period: 1 d/")?;
+    app.wait_for("text:Days logged: 1 · previous — (0 days)")?;
     action(&mut app, "older")?;
     app.wait_for("text:No meal or weight records this period.")?;
     action(&mut app, "newer")?;

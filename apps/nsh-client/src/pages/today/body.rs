@@ -10,7 +10,7 @@ use crate::{
     ui::{
         Icon, Type, Typo, color,
         sheet::{SheetMode, sheet_back, task_sheet},
-        surface::{HAIRLINE, disclosure},
+        surface::disclosure,
         toast::show_toast,
     },
 };
@@ -55,40 +55,26 @@ pub fn body_overview(
         } else {
             s().long_date(day)
         };
-        let source = if d.measurement.is_some() || d.metrics.is_some() {
+        let source = if d.metrics.is_some() {
             s().scale_estimate
+        } else if d.measurement.is_some() {
+            copy("Scale · weight only", "体脂秤 · 仅体重")
         } else {
             copy("Recorded weight", "已记录体重")
         };
-        let mut facts = vec![
-            (
-                s().body_fat.to_owned(),
-                d.metrics
-                    .as_ref()
-                    .map(|m| format!("{:.1}%", m.body_fat_percent))
-                    .unwrap_or_else(|| "—".into()),
-            ),
-            (
-                s().bmi.to_owned(),
-                d.bmi
-                    .map(|v| format!("{v:.1}"))
-                    .unwrap_or_else(|| "—".into()),
-            ),
-            (
-                s().muscle.to_owned(),
-                d.metrics
-                    .as_ref()
-                    .map(|m| format!("{:.1}%", m.muscle_percent))
-                    .unwrap_or_else(|| "—".into()),
-            ),
-            (
-                s().water.to_owned(),
-                d.metrics
-                    .as_ref()
-                    .map(|m| format!("{:.1}%", m.water_percent))
-                    .unwrap_or_else(|| "—".into()),
-            ),
-        ];
+        let mut facts = Vec::new();
+        if let Some(bmi) = d.bmi {
+            facts.push((s().bmi.to_owned(), format!("{bmi:.1}")));
+        }
+        if let Some(metrics) = &d.metrics {
+            for (label, percent) in [
+                (s().body_fat, metrics.body_fat_percent),
+                (s().muscle, metrics.muscle_percent),
+                (s().water, metrics.water_percent),
+            ] {
+                facts.push((label.to_owned(), format!("{percent:.1}%")));
+            }
+        }
         if let Some(algorithm) = d.measurement.as_ref().and_then(|m| m.algorithm()) {
             let name = crate::data::measurements::algorithm_name(algorithm);
             facts.push((
@@ -132,20 +118,18 @@ pub fn body_overview(
                     .typo(Type::Subhead)
                     .text_color(color::muted()),
             )
-            .child(detail_kit::facts(copy("Details", "详情"), facts))
-            .child(d.metrics.is_none().then(|| {
+            .child((!facts.is_empty()).then(|| detail_kit::facts(copy("Details", "详情"), facts)))
+            .child((d.metrics.is_none() && d.measurement.is_none()).then(|| {
                 text(|| s().body_missing)
                     .typo(Type::Subhead)
                     .text_color(color::muted())
             }))
-            .child(d.measurement.is_some().then(|| {
+            .child(d.measurement.as_ref().map(|measurement| {
                 nsh_base::collapsible()
                     .open(more)
                     .gap_3()
                     .child(disclosure(more, || s().body_more.into()))
-                    .content(provenance(move || {
-                        data.with(|d| d.as_ref().and_then(|d| d.measurement.clone()))
-                    }))
+                    .content(provenance(measurement))
             }))
             .into_element()
     });
@@ -228,82 +212,32 @@ fn record_extensions(
 
 /// Details are formatted from the original confirmed measurement, never
 /// from today's profile or a different manual weight.
-fn provenance(
-    measurement: impl Fn() -> Option<navi_health::measurement::Measurement> + Copy + 'static,
-) -> impl IntoElement {
+fn provenance(measurement: &navi_health::measurement::Measurement) -> View {
+    let summary = measurement.summary();
+    let masses = [
+        (s().fat_mass, summary.fat_mass_kg),
+        (s().fat_free_mass, summary.fat_free_mass_kg),
+        (s().muscle_mass, summary.muscle_mass_kg),
+        (s().water_mass, summary.water_mass_kg),
+    ];
     view()
-        .gap_4()
-        .child(detail(
-            || s().fat_mass,
-            move || {
-                measurement()
-                    .and_then(|m| m.summary().fat_mass_kg)
-                    .map(|v| format!("{v:.2} kg"))
-            },
-        ))
-        .child(detail(
-            || s().fat_free_mass,
-            move || {
-                measurement()
-                    .and_then(|m| m.summary().fat_free_mass_kg)
-                    .map(|v| format!("{v:.2} kg"))
-            },
-        ))
-        .child(detail(
-            || s().muscle_mass,
-            move || {
-                measurement()
-                    .and_then(|m| m.summary().muscle_mass_kg)
-                    .map(|v| format!("{v:.2} kg"))
-            },
-        ))
-        .child(detail(
-            || s().water_mass,
-            move || {
-                measurement()
-                    .and_then(|m| m.summary().water_mass_kg)
-                    .map(|v| format!("{v:.2} kg"))
-            },
-        ))
-        .child(detail(
-            || s().resistance,
-            move || {
-                measurement()
-                    .and_then(|m| m.resistance_ohm)
-                    .map(|v| format!("{v:.1} Ω"))
-            },
-        ))
-        .child(detail(
-            || s().measurement_profile,
-            move || {
-                measurement().map(|m| {
-                    format!(
-                        "{:.0} cm · {} {}",
-                        m.profile.height_cm,
-                        s().age_years,
-                        m.profile.age_years
-                    )
-                })
-            },
-        ))
-}
-
-fn detail(
-    label: fn() -> &'static str,
-    value: impl Fn() -> Option<String> + 'static,
-) -> impl IntoElement {
-    view()
-        .gap_1()
-        .pb_3()
-        .border_b(px(HAIRLINE))
-        .border_color(color::line())
-        .child(text(label).typo(Type::Caption).text_color(color::muted()))
+        .children(masses.into_iter().filter_map(|(label, mass)| {
+            mass.map(|kg| detail_kit::fact(label, format!("{kg:.2} kg")))
+        }))
         .child(
-            text(move || value().unwrap_or_else(|| "—".into()))
-                .typo(Type::Headline)
-                .tabular_nums()
-                .text_color(color::ink()),
+            measurement
+                .resistance_ohm
+                .map(|ohms| detail_kit::fact(s().resistance, format!("{ohms:.1} Ω"))),
         )
+        .child(detail_kit::fact(
+            s().measurement_profile,
+            format!(
+                "{} cm · {} {}",
+                measurement.profile.height_cm,
+                s().age_years,
+                measurement.profile.age_years
+            ),
+        ))
 }
 
 fn offer_undo(removed: Weight) {

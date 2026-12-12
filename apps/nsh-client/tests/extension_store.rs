@@ -52,20 +52,19 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
     app.type_ready("id:extension-store-search", "no matching extension!")?;
     app.wait_for("text:No matching extensions")?;
     app.clear_ready("id:extension-store-search")?;
-    app.press_ready("text:Refresh")?;
+    app.wait_for("id:store-garmin-health")?;
     if configured {
+        app.press_ready("text:Refresh")?;
         app.wait_for("text:/.*503.*/")?;
         assert_eq!(network.requests().len(), 1);
-    } else {
-        app.wait_for("text:This build has no official Store signing key configured")?;
-        assert!(network.requests().is_empty());
-    }
-    app.wait_for("id:store-garmin-health")?;
-    app.press_ready("id:store-garmin-health >> text:Install")?;
-    if configured {
+        app.press_ready("id:store-garmin-health >> text:Install")?;
         app.wait_for("text:/.*503.*/")?;
     } else {
-        app.wait_for("text:This build has no official Store signing key configured")?;
+        app.wait_for("text:Offline catalog · downloads unavailable")?;
+        assert!(!app.shows("text:Refresh"));
+        assert!(!app.shows("id:store-garmin-health >> text:Install"));
+        assert!(app.screen().enabled("text:Import from file")?);
+        assert!(network.requests().is_empty());
     }
     assert!(!app.shows("text:Installation plan"));
     app.press_ready("text:Installed")?;

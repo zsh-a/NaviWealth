@@ -120,4 +120,12 @@ export const en: Readonly<Record<string, string>> = {
   "1fvi1v5": "Unknown source",
   // （已选）
   kceapd: " (selected)",
+  // 支付宝
+  cj6da5: "Alipay",
+  // 微信支付
+  "6yw427": "WeChat Pay",
+  // 招行信用卡
+  "1rjnd9i": "CMB credit card",
+  // 银行短信
+  ersulx: "Bank SMS",
 };

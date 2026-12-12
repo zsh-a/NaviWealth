@@ -492,7 +492,10 @@ fn today_opens_the_displayed_earlier_weight_instead_of_creating_a_new_one() -> R
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
-    app.wait_for("text:Details")?;
+    app.wait_for("task-sheet >> text:69.0")?;
+    app.wait_for("task-sheet >> text:Recorded weight")?;
+    assert!(!app.shows("task-sheet >> text:Details"));
+    assert!(!app.shows("task-sheet >> text:—"));
     app.press_ready("Edit weight")?;
     app.wait_for("label:Weight")?;
     app.clear_ready("label:Weight")?;

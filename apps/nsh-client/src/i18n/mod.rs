@@ -170,7 +170,6 @@ pub struct Strings {
     pub add_food: &'static str,
     pub badge_estimate: &'static str,
     pub badge_check: &'static str,
-    pub badge_edited: &'static str,
     pub total: &'static str,
     pub save_meal: &'static str,
     pub delete_meal: &'static str,

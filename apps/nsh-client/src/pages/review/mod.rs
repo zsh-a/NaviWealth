@@ -107,7 +107,7 @@ fn page(draft: Draft) -> NavPage {
                 .flex_1()
                 .bg(color::canvas())
                 .child(
-                    scroll()
+                    crate::ui::surface::form_scroll()
                         .flex_1()
                         .scroll_value(&scroll_y)
                         .on_scroll(move |event: &ScrollEvent| {
@@ -233,8 +233,11 @@ fn chrome(
     })
 }
 
-/// Save, with what the meal adds up to.
+/// Keep the primary action on one line. The foods section also shows the total.
 fn save_label(draft: Draft) -> SharedString {
+    if window().width.0 / font_scale() < 300.0 {
+        return s().save_meal.into();
+    }
     let kcal = draft.foods.with(|foods| total(foods).kcal);
     if kcal > 0.0 {
         format!("{} · {} {}", s().save_meal, format::kcal(kcal), s().kcal).into()

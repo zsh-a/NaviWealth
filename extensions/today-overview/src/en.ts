@@ -61,7 +61,7 @@ export const en: Readonly<Record<string, string>> = {
   // 记一笔或提问
   "1szx0o1": "Record something or ask",
   // 记点什么…
-  hgl5tw: "Record something…",
+  hgl5tw: "Add a record…",
   // 拍照或选图记录
   "1q4zpop": "Record from a photo",
   // 请授权读取今日汇总。可在扩展权限中更改授权。
@@ -95,8 +95,6 @@ export const en: Readonly<Record<string, string>> = {
   "1mb02sb": "Favorite meals",
   // 可生成上周解读
   "12upsb5": "Last week's reading is ready to generate",
-  // 查看上周记录，按需生成解读。
-  u19a9u: "Review last week and generate a reading when you want one.",
   // 请授权读取今日记录，可在扩展权限中更改授权。
   fwxsbn: "Allow reading today's records. You can change this in extension permissions.",
   // 今日尚无记录。
@@ -111,4 +109,16 @@ export const en: Readonly<Record<string, string>> = {
   "1aoxkkc": "Today",
   // 设置
   "1vmubx9": "Settings",
+  // 本月预算已用完
+  "1fw1eya": "Monthly budget used up",
+  // 本月还剩 %{v}
+  "7ur3s3": "%{v} left this month",
+  // 先设置模型，再用文字或照片记录。也可以直接导入账单。
+  r9fxxn: "Set up a model to record by text or photo, or import a statement without one.",
+  // 收起营养明细
+  "1v6sg86": "Hide nutrients",
+  // 营养明细
+  po537l: "Nutrients",
+  // 导入账单
+  "1gtim8j": "Import statement",
 };

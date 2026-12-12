@@ -1,5 +1,4 @@
-//! Buttons: pills of one press feedback, one focus ring and one disabled
-//! look for every action in the app.
+//! Shared press feedback, focus rings and disabled states for native actions.
 //!
 //! ```ignore
 //! Btn::primary().size(Size::Large).icon(Icon::Photo).label(|| "Log a meal".into()).on_press(pick)
@@ -26,7 +25,7 @@ pub enum Variant {
     Primary,
     /// A neutral well: secondary actions inside cards.
     Tonal,
-    /// A raised surface: an action floating on the canvas.
+    /// A quiet alternative to the primary action on the canvas.
     Secondary,
     /// No fill: low-emphasis inline actions.
     Ghost,
@@ -37,24 +36,11 @@ pub enum Variant {
 }
 
 impl Variant {
-    fn fill(self) -> AdaptiveColor {
-        let p = super::theme::active();
-        match self {
-            Variant::Primary => p.action,
-            Variant::Tonal => p.surface_2,
-            Variant::Secondary => p.surface,
-            Variant::Ghost => AdaptiveColor::TRANSPARENT,
-            Variant::Danger => p.danger_soft,
-            Variant::Glass => p.media_scrim.opacity(material::MEDIA_OPACITY),
-        }
-    }
-
     fn pressed_fill(self) -> AdaptiveColor {
         let p = super::theme::active();
         match self {
             Variant::Primary => p.action_pressed,
-            Variant::Tonal | Variant::Ghost => p.sunken,
-            Variant::Secondary => p.surface_2,
+            Variant::Tonal | Variant::Secondary | Variant::Ghost => p.sunken,
             Variant::Danger => p.danger_soft.map(|c| c.darken(0.05)),
             Variant::Glass => p.media_scrim.opacity(material::MEDIA_PRESSED_OPACITY),
         }
@@ -72,21 +58,23 @@ impl Variant {
 
     /// Fill, sheen, edge and lift: the parts that make the surface.
     fn surface<E: Styled + Sized>(self, element: E) -> E {
-        let element = element.bg(move || self.fill());
         match self {
             Variant::Primary => element
+                .bg(color::action)
                 .bg_linear_to_b()
-                .gradient_from(|| super::theme::active().action_sheen)
-                .gradient_to(|| super::theme::active().action)
+                .gradient_from(color::action_sheen)
+                .gradient_to(color::action)
                 .lift(&shadow::ACTION),
-            Variant::Secondary => glass_control_face(element),
-            // A hairline keeps the tonal fill legible on light canvases,
-            // matching the SDK's tonal action.
-            Variant::Tonal => element
-                .border(px(0.5))
-                .border_color(|| super::theme::active().line),
-            Variant::Glass => element.backdrop_blur(px(18.0)),
-            _ => element,
+            Variant::Tonal | Variant::Secondary => glass_control_face(element),
+            Variant::Ghost => element.bg(AdaptiveColor::TRANSPARENT),
+            Variant::Danger => element.bg(|| super::theme::active().danger_soft),
+            Variant::Glass => element
+                .bg(|| {
+                    super::theme::active()
+                        .media_scrim
+                        .opacity(material::MEDIA_OPACITY)
+                })
+                .backdrop_blur(px(18.0)),
         }
     }
 
@@ -281,7 +269,7 @@ impl Btn {
             .gap(px(if size == Size::Small { 6.0 } else { 8.0 }))
             .min_h(px(size.height()))
             .px(px(size.padding()))
-            .rounded_full()
+            .rounded(px(if size == Size::Small { 11.0 } else { 15.0 }))
             .transition_colors()
             .duration(motion::INSTANT)
             .active(move |s| variant.pressed_surface(s))
@@ -329,7 +317,8 @@ impl Btn {
                     .typo(size.type_())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tint)
-                    .number_of_lines(1)
+                    .flex_shrink(1.0)
+                    .text_center()
             }))
     }
 }

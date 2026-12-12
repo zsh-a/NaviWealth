@@ -126,15 +126,34 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
                 expanded.update(|open| *open = !*open);
             })
             .accessibility_label(move || Some(format!("{}, {}", s().account_type, value()).into()))
-            .px_0()
+            .expanded(move || Some(expanded.get()))
+            .px_1()
             .min_h(px(48.0))
             .child(
-                text(|| s().account_type)
-                    .typo(Type::Body)
-                    .text_color(color::ink())
-                    .flex_1(),
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .style_when(
+                        || window().width.0 / font_scale() < 350.0,
+                        |s| s.flex_col().items_start().gap_1(),
+                    )
+                    .child(
+                        text(|| s().account_type)
+                            .typo(Type::Subhead)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(color::muted()),
+                    )
+                    .child(
+                        text(value)
+                            .typo(Type::Body)
+                            .text_color(color::ink())
+                            .flex_shrink(1.0),
+                    ),
             )
-            .child(text(value).typo(Type::Body).text_color(color::ink()))
             .child(crate::ui::surface::disclosure_chevron(expanded)),
         )
         .content(dynamic(move || {

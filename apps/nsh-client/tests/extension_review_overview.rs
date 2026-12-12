@@ -383,11 +383,12 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
             .unwrap()
             .unwrap()
     });
-    assert!(metrics[0].bounds.origin.x.0 < metrics[1].bounds.origin.x.0);
-    assert_eq!(metrics[0].bounds.origin.y, metrics[1].bounds.origin.y);
-    assert!(metrics[2].bounds.origin.x.0 < metrics[3].bounds.origin.x.0);
-    assert_eq!(metrics[2].bounds.origin.y, metrics[3].bounds.origin.y);
-    assert!(metrics[0].bounds.origin.y.0 < metrics[2].bounds.origin.y.0);
+    for pair in metrics.windows(2) {
+        assert_eq!(pair[0].bounds.origin.x, pair[1].bounds.origin.x);
+        assert!(
+            pair[0].bounds.origin.y.0 + pair[0].bounds.size.height.0 <= pair[1].bounds.origin.y.0
+        );
+    }
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:Previous CNY 80.00 · records: 1 / 1")?;
     app.press_ready("label:Back")?;

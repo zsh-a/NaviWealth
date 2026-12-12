@@ -42,7 +42,7 @@ fn page_with_action(
             crate::ui::surface::viewport()
                 .child(top_bar(title, back, trailing))
                 .child(
-                    scroll().flex_1().child(
+                    crate::ui::surface::form_scroll().flex_1().child(
                         view()
                             .px(px(space::GUTTER))
                             .pt_3()
@@ -72,7 +72,7 @@ mod enabled {
         nav::Route,
         pages::detail_kit,
         ui::{
-            Btn, Icon, Size, compact,
+            Btn, Icon, IconBtn, Size, compact,
             field::text_input,
             icon,
             segmented::{Segment, segmented},
@@ -1161,10 +1161,11 @@ mod enabled {
                                 count()
                             )
                         })
-                        .typo(Type::Label)
+                        .typo(Type::Subhead)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(color::muted())
                         .role(AccessibilityRole::Header)
-                        .px(px(space::CARD)),
+                        .px_1(),
                     )
                     .child(card().px(px(space::CARD)).child(each(
                         move || {
@@ -1208,7 +1209,7 @@ mod enabled {
                                                 .flex_row()
                                                 .items_center()
                                                 .gap(px(compact::GAP))
-                                                .py_2()
+                                                .py_3()
                                                 .rounded(px(crate::ui::radius::FIELD))
                                                 .active(|s| s.bg(color::sunken()))
                                                 .child(compact::glyph(glyph))
@@ -1223,7 +1224,7 @@ mod enabled {
                                                                     e.manifest().name.clone()
                                                                 })
                                                             })
-                                                            .typo(Type::Headline)
+                                                            .typo(Type::Body)
                                                             .text_color(color::ink()),
                                                         )
                                                         .child(
@@ -1657,7 +1658,7 @@ mod enabled {
         }
     }
 
-    fn store_row(entry: store::StoreEntry, ui: ReviewUi) -> AnyElement {
+    fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bool) -> AnyElement {
         let id = entry.id.clone();
         let glyph = extension_icon(&id, &entry.category);
         let installed = extensions::get(&id);
@@ -1688,77 +1689,93 @@ mod enabled {
         } else {
             entry.description_en
         };
-        let can_install = compatible && (installed.is_none() || update);
-        let action = if can_install {
-            Btn::tonal()
-                .size(Size::Small)
-                .label(move || {
-                    if update {
-                        copy("Update", "更新").into()
-                    } else {
-                        copy("Install", "安装").into()
-                    }
-                })
-                .disabled(move || ui.busy.get())
-                .on_press({
-                    let id = id.clone();
-                    move || ui.start_store(id.clone(), None)
-                })
-                .min_h(px(48.0))
-                .into_element()
+        let action = if can_download && compatible && (installed.is_none() || update) {
+            Some(
+                Btn::tonal()
+                    .size(Size::Small)
+                    .label(move || {
+                        if update {
+                            copy("Update", "更新").into()
+                        } else {
+                            copy("Install", "安装").into()
+                        }
+                    })
+                    .disabled(move || ui.busy.get())
+                    .on_press({
+                        let id = id.clone();
+                        move || ui.start_store(id.clone(), None)
+                    })
+                    .min_h(px(48.0))
+                    .into_element(),
+            )
         } else if installed.is_some() {
-            Btn::ghost()
-                .size(Size::Small)
-                .label(|| copy("Manage", "管理").into())
-                .disabled(move || ui.busy.get())
-                .on_press({
-                    let id = id.clone();
-                    move || nav::push(Route::ExtensionDetail(id.clone()))
-                })
-                .min_h(px(48.0))
-                .into_element()
+            Some(
+                Btn::ghost()
+                    .size(Size::Small)
+                    .label(|| copy("Manage", "管理").into())
+                    .disabled(move || ui.busy.get())
+                    .on_press({
+                        let id = id.clone();
+                        move || nav::push(Route::ExtensionDetail(id.clone()))
+                    })
+                    .min_h(px(48.0))
+                    .into_element(),
+            )
         } else {
-            text(copy("Unavailable", "不可用"))
-                .typo(Type::Caption)
-                .text_color(color::muted())
-                .into_element()
+            None
         };
         view()
             .test_id(&format!("store-{id}"))
-            .flex_row()
-            .items_center()
-            .gap(px(compact::GAP))
+            .gap_1()
             .py_3()
-            .child(compact::glyph(glyph))
             .child(
                 view()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .gap_1()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(compact::GAP))
+                    .child(compact::glyph(glyph))
                     .child(
-                        text(entry.name)
-                            .typo(Type::Headline)
-                            .text_color(color::ink()),
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(
+                                text(entry.name)
+                                    .typo(Type::Headline)
+                                    .text_color(color::ink()),
+                            )
+                            .child(text(details).typo(Type::Caption).text_color(state_tint)),
                     )
-                    .child(
-                        text(description)
-                            .typo(Type::Subhead)
-                            .text_color(color::body()),
-                    )
-                    .child(text(details).typo(Type::Caption).text_color(state_tint)),
+                    .children(action),
             )
-            .child(action)
+            .child(
+                text(description)
+                    .pl(px(compact::GLYPH_SLOT + compact::GAP))
+                    .typo(Type::Subhead)
+                    .text_color(color::muted()),
+            )
             .into_element()
     }
 
     fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
+        let can_download = store::is_configured();
         view()
             .gap_3()
             .child(
-                text_input(query)
-                    .test_id("extension-store-search")
-                    .label(|| copy("Search extensions", "搜索扩展"))
-                    .placeholder(|| copy("Search extensions", "搜索扩展")),
+                view().flex_row().items_center().gap_1()
+                    .child(
+                        text_input(query)
+                            .test_id("extension-store-search")
+                            .label(|| copy("Search extensions", "搜索扩展"))
+                            .placeholder(|| copy("Search extensions", "搜索扩展"))
+                            .min_w(px(0.0))
+                            .flex_1(),
+                    )
+                    .child(when(
+                        move || query.with(|q| !q.is_empty()),
+                        move || IconBtn::new(Icon::Close, || copy("Clear search", "清空搜索").into())
+                            .on_press(move || query.set(String::new())),
+                    )),
             )
             .child(
                 view()
@@ -1767,10 +1784,10 @@ mod enabled {
                     .gap_2()
                     .child(
                         text(move || {
-                            if !store::is_configured() {
+                            if !can_download {
                                 copy(
-                                    "Downloads unavailable in this build. Import from file.",
-                                    "此版本不支持商店下载，可从文件导入。",
+                                    "Offline catalog · downloads unavailable",
+                                    "离线目录 · 此版本不支持下载",
                                 )
                             } else if ui.catalog_refreshed.get() {
                                 copy("Catalog verified", "目录已验证")
@@ -1786,17 +1803,35 @@ mod enabled {
                         .flex_1()
                         .min_w(px(0.0)),
                     )
-                    .child(
+                    .children(can_download.then(|| {
                         Btn::ghost()
                             .size(Size::Small)
                             .icon(Icon::Refresh)
                             .label(|| copy("Refresh", "刷新").into())
                             .busy(move || ui.busy.get())
-                            .on_press(move || ui.refresh_store())
-                            .min_h(px(48.0)),
-                    ),
+                            .on_press(move || {
+                                dismiss_keyboard();
+                                ui.refresh_store();
+                            })
+                            .min_h(px(48.0))
+                    })),
             )
-            .child(text(|| copy("Refresh, install and update requests fetch the public signed catalog and selected package; no personal records are sent.", "刷新、安装及更新仅请求公开签名目录和所选扩展包，不发送个人记录。")).typo(Type::Subhead).text_color(color::muted()))
+            .child(if can_download {
+                note(copy(
+                    "Refresh, install and update requests fetch the public signed catalog and selected package; no personal records are sent.",
+                    "刷新、安装及更新仅请求公开签名目录和所选扩展包，不发送个人记录。",
+                )).into_element()
+            } else {
+                Btn::tonal().size(Size::Small).icon(Icon::Archive)
+                    .label(|| copy("Import from file", "从文件导入").into())
+                    .busy(move || ui.busy.get())
+                    .on_press(move || {
+                        dismiss_keyboard();
+                        ui.pick(None);
+                    })
+                    .min_h(px(48.0))
+                    .into_element()
+            })
             .child(dynamic(move || {
                 let search = query.get().trim().to_lowercase();
                 let entries: Vec<_> = store::entries()
@@ -1814,9 +1849,10 @@ mod enabled {
                     })
                     .collect();
                 if entries.is_empty() {
-                    return text(copy("No matching extensions", "没有符合条件的扩展"))
-                        .typo(Type::Body)
-                        .text_color(color::muted())
+                    return view().py_4().items_center()
+                        .child(text(copy("No matching extensions", "没有符合条件的扩展"))
+                            .typo(Type::Body)
+                            .text_color(color::muted()))
                         .into_element();
                 }
                 view()
@@ -1843,9 +1879,9 @@ mod enabled {
                                             move |(index, entry)| {
                                                 view()
                                                     .children((index > 0).then(|| {
-                                                        hairline(compact::GLYPH_SLOT + compact::GAP)
+                                                        crate::ui::surface::inset_hairline(compact::GLYPH_SLOT + compact::GAP, 0.0)
                                                     }))
-                                                    .child(store_row(entry, ui))
+                                                    .child(store_row(entry, ui, can_download))
                                             },
                                         )))
                                 })
@@ -1922,7 +1958,7 @@ mod enabled {
                         move |entry, _| {
                             let (id, name) = entry.get_untracked();
                             let bundled = name.is_some();
-                            let offered = store::entry(&id).is_some();
+                            let offered = store::is_configured() && store::entry(&id).is_some();
                             card().p_3().gap_2()
                                 .child(text(name.unwrap_or_else(|| id.clone())).typo(Type::Body).text_color(color::ink()))
                                 .child(note(copy("Package missing or incompatible. Review a replacement before enabling it.", "扩展包缺失或不兼容，请审查替换版本后再启用。")))
@@ -1937,8 +1973,8 @@ mod enabled {
                         },
                     ))))
                     .child(management(ui.busy, ui.error))
-                    .child(view().flex_row().flex_wrap().gap_2()
-                        .style_when(|| font_scale() > 1.2 || window().width.0 < 420.0, |s| s.flex_col())
+                    .child(view().flex_row().gap_2()
+                        .style_when(|| font_scale() > 1.2 || window().width.0 < 420.0, |s| s.flex_col().items_stretch())
                         .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))).flex_grow(1.0))
                         .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None)).flex_grow(1.0)))
                     .child(note(copy("Native extensions share the application's runtime; install only code you trust. Review each package's declared access before enabling it.", "原生扩展与应用共用运行时，请只安装你信任的代码。启用前请检查扩展声明的权限。"))).into_element()
@@ -2028,6 +2064,7 @@ mod enabled {
                             entry.description_en
                         };
                         let id = entry.id;
+                        let can_download = store::is_configured();
                         let target = destination.clone();
                         return view()
                             .test_id("provider-unavailable")
@@ -2044,10 +2081,21 @@ mod enabled {
                             )
                             .child(
                                 Btn::primary()
-                                    .label(|| copy("Install and open", "安装并打开").into())
+                                    .label(move || {
+                                        if can_download {
+                                            copy("Install and open", "安装并打开")
+                                        } else {
+                                            copy("Import from file", "从文件导入")
+                                        }
+                                        .into()
+                                    })
                                     .busy(move || ui.busy.get())
                                     .on_press(move || {
-                                        ui.start_store(id.clone(), Some(target.clone()))
+                                        if can_download {
+                                            ui.start_store(id.clone(), Some(target.clone()));
+                                        } else {
+                                            ui.pick(Some(id.clone()));
+                                        }
                                     }),
                             )
                             .child(
@@ -2496,6 +2544,7 @@ mod enabled {
         let ai_version = manifest.version.clone();
         let bundled_id = id.clone();
         let store_id = id.clone();
+        let can_download = store::is_configured();
         let manage_id = id.clone();
         let version_id = id.clone();
         let enabled = ext.enabled;
@@ -2643,7 +2692,7 @@ mod enabled {
                 }))
             }))
             .child(dynamic(move || {
-                let Some(entry) = store::entry(&store_id) else {
+                let Some(entry) = store::entry(&store_id).filter(|_| can_download) else {
                     return view().into_element();
                 };
                 let id = store_id.clone();
@@ -2756,15 +2805,15 @@ mod enabled {
                 }));
         view().gap_4()
             .child(view().gap_2()
-                .child(view().flex_row().items_center().gap_2()
-                    .child(icon(extension_icon(&id, ""), 20.0, color::muted()))
-                    .child(text(format!("v{} · {}", manifest.version, if is_core_extension(&id) { copy("Core package", "基础扩展") } else { copy("Local package", "本地扩展") })).typo(Type::Subhead).text_color(color::muted())))
-                .child(view().flex_row().items_center().justify_between().gap_2()
-                    .child(dynamic(move || {
-                        let label = status(&status_extension);
-                        let tint = status_tint(&status_extension);
-                        status_label(move || label, move || tint)
-                    }))
+                .child(view().flex_row().items_center().gap_3()
+                    .child(compact::glyph(extension_icon(&id, "")))
+                    .child(view().flex_1().min_w(px(0.0)).gap_1()
+                        .child(text(format!("v{} · {}", manifest.version, if is_core_extension(&id) { copy("Core package", "基础扩展") } else { copy("Local package", "本地扩展") })).typo(Type::Subhead).text_color(color::body()))
+                        .child(dynamic(move || {
+                            let label = status(&status_extension);
+                            let tint = status_tint(&status_extension);
+                            status_label(move || label, move || tint)
+                        })))
                     .child((if enabled { Btn::ghost() } else { Btn::tonal() })
                         .label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() })
                         .busy(move || busy.get())
@@ -2802,10 +2851,10 @@ mod enabled {
                     Icon::Archive,
                     || copy("Package & versions", "扩展包与版本"),
                     move || summary_id.with(|id| {
-                        let update = extensions::bundled_update(id).is_some() || store::update_available(id);
+                        let update = extensions::bundled_update(id).is_some() || (can_download && store::update_available(id));
                         if update { copy("Update available", "有可用更新").into() } else { version.with(|v| format!("v{v}")) }
                     }),
-                    move || summary_id.with(|id| if extensions::bundled_update(id).is_some() || store::update_available(id) { color::caution() } else { color::muted() }),
+                    move || summary_id.with(|id| if extensions::bundled_update(id).is_some() || (can_download && store::update_available(id)) { color::caution() } else { color::muted() }),
                     disclosures.package,
                     package_body,
                 ))

@@ -17,8 +17,8 @@ use crate::{
         Icon, Type, Typo, color,
         feedback::spinner,
         icon,
-        surface::hairline,
-        theme::{motion, radius, size},
+        surface::{disclosure_chevron, hairline},
+        theme::{motion, radius},
     },
 };
 
@@ -92,7 +92,6 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         TraceTone::Interrupted => color::caution(),
         TraceTone::Settled => color::muted(),
     };
-    let slop = (size::TOUCH - 28.0) / 2.0;
     view()
         .gap_2()
         .child(
@@ -101,10 +100,11 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .min_h(px(28.0))
+                .min_h(px(48.0))
                 .py_1()
-                .rounded(px(radius::BADGE))
-                .hit_slop(EdgeInsets::all(px(slop)))
+                .expanded(move || Some(open.get()))
+                .rounded(px(radius::FIELD))
+                .style_when(move || open.get(), |s| s.bg(color::surface_2()).px_3())
                 .transition_colors()
                 .duration(motion::INSTANT)
                 .hover(|s| s.bg(color::sunken()))
@@ -124,45 +124,19 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                         .text_color(tint)
                         .flex_1()
                         .min_w(px(0.0))
-                        .number_of_lines(1),
+                        .number_of_lines(2),
                 )
-                .child({
-                    let angle = animated_value(if untracked(|| open.get()) {
-                        std::f32::consts::PI
-                    } else {
-                        0.0
-                    });
-                    effect(move || {
-                        let target = if open.get() {
-                            std::f32::consts::PI
-                        } else {
-                            0.0
-                        };
-                        if untracked(reduce_motion) {
-                            angle.set(target);
-                        } else {
-                            angle.timing(target, motion::FAST, motion::SETTLE);
-                        }
-                    });
-                    view()
-                        .bind_transform(nsh_core::TransformKind::Rotate, &angle)
-                        .child(icon(Icon::ChevronDown, 14.0, tint))
-                }),
+                .child(disclosure_chevron(open)),
         )
         .child(when(
             move || open.get(),
             move || {
-                view()
-                    .px_1()
-                    .pb_2()
-                    .gap_2()
-                    .child(dynamic(move || {
-                        view()
-                            .gap_2()
-                            .children(steps.get().into_iter().map(step_node))
-                            .into_element()
-                    }))
-                    .child(hairline(0.0))
+                view().px_2().pb_3().gap_3().child(dynamic(move || {
+                    view()
+                        .gap_3()
+                        .children(steps.get().into_iter().map(step_node))
+                        .into_element()
+                }))
             },
         ))
 }

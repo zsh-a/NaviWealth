@@ -1,23 +1,23 @@
-//! Dense list anatomy for management and detail pages. A group owns the glass
+//! Dense list anatomy for management and detail pages. A group owns the tonal
 //! surface; a row owns its leading glyph, primary label, and trailing state.
 
 use nsh_core::prelude::*;
 
 use super::{Icon, Type, Typo, color, icon, space, surface::row_button};
 
-pub const GLYPH_SLOT: f32 = 32.0;
+pub const GLYPH_SLOT: f32 = 22.0;
 pub const GAP: f32 = 12.0;
 pub const ROW: f32 = 52.0;
 pub const INSET: f32 = 16.0;
 
-/// A neutral icon in its own fixed slot, without nesting another surface.
+/// Leave the group as one surface. Only the small line icon carries the accent.
 pub fn glyph(glyph: Icon) -> View {
     view()
         .size(px(GLYPH_SLOT))
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .child(icon(glyph, 20.0, color::muted()))
+        .child(icon(glyph, 19.0, color::accent_ink()))
 }
 
 /// Pressable list row with a full-width target and a compact minimum height.
@@ -68,7 +68,7 @@ pub fn title_status(
         .style_when(move || stacked.get(), |s| s.flex_col().items_start().gap(px(2.0)))
         .child(
             text(move || title.get())
-                .typo(Type::Headline)
+                .typo(Type::Body)
                 .text_color(color::ink())
                 .min_w(px(0.0))
                 .style_when(move || !stacked.get(), |s| s.flex_1()),

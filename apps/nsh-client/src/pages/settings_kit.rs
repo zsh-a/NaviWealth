@@ -22,7 +22,7 @@ pub(super) fn header(
     view()
         .flex_row()
         .items_center()
-        .gap_2()
+        .gap_3()
         .pt_safe_area_plus(px(6.0))
         .pb(px(6.0))
         .px(px(space::GUTTER))
@@ -32,7 +32,7 @@ pub(super) fn header(
         .child(
             text(title)
                 .test_id("page-title")
-                .typo(Type::LargeTitle)
+                .typo(Type::Title)
                 .text_color(color::ink())
                 .flex_1()
                 .min_w(px(0.0))
@@ -41,11 +41,10 @@ pub(super) fn header(
 }
 
 fn content(body: impl IntoElement, footer: bool) -> impl IntoElement {
-    scroll()
+    crate::ui::surface::form_scroll()
         .test_id("settings-scroll")
         .flex_1()
         .min_h(px(0.0))
-        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
         .child(
             view()
                 .px(px(space::GUTTER))

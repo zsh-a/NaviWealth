@@ -46,7 +46,7 @@ export function Page(_props: NativePageProps) {
 
 [`sdk/nsh.json`](sdk/nsh.json) publishes `naviwealth-sdk` as an NSH TSX module (`nshm`), pinned by `apps/nsh-client/nsh.json`. Import from explicit subpaths rather than sibling paths:
 - `naviwealth-sdk/runtime` — `useQuery`, `useInfiniteQuery`, `QueryContent`, `useExtensionData`, `setPreference`, `NativePages`
-- `naviwealth-sdk/ui` — optional Glass & Iris helpers (`Screen`, `Surface`, `ContinuousList`, `InfiniteContent`, `DesignText`, `DesignIcon`, `Metric`, `Tabs`, `Action`, `Note`, `InteractiveTrend`, `Sparkline`, `RecordPhoto`)
+- `naviwealth-sdk/ui` — optional Porcelain & Ink helpers (`Screen`, `Surface`, `ContinuousList`, `InfiniteContent`, `DesignText`, `DesignIcon`, `Metric`, `Tabs`, `PillSwitch`, `Action`, `Note`, `InteractiveTrend`, `Sparkline`, `RecordPhoto`)
 - `naviwealth-sdk/contributions` — `<Contribution />` helper for mounting child scoped contributions (`today`, `review`, `account`, `holding`)
 - `naviwealth-sdk/ble` — `createBleSession` for declared GATT profiles
 - `naviwealth-sdk/measurements` — source-bound body measurement draft submission

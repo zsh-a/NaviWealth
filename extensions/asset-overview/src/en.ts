@@ -469,8 +469,8 @@ export const en: Readonly<Record<string, string>> = {
   "60k2yb": "Hide trend",
   // 查看净资产历史
   "1gb86l2": "Net worth history",
-  // 完整历史 ›
-  r66v9v: "Full history ›",
+  // 完整历史
+  "5n4amx": "Full history",
   // 可折算净资产
   jkasuc: "Convertible net worth",
   // 净资产
@@ -529,12 +529,6 @@ export const en: Readonly<Record<string, string>> = {
   s8vz6j: "Retry price refresh",
   // 仍使用已保存的价格（如有）。明细保留实际观测日期。
   w7pvyt: "Saved prices (if any) are still used. Details keep the actual observation dates.",
-  // 暂无账户。
-  mkbsdu: "No accounts.",
-  // 暂无持仓。
-  "1at4p8r": "No holdings.",
-  // 暂无负债。
-  bfplfo: "No liabilities.",
   // 资产工具
   "1fnpmsk": "Asset tools",
   // 已归档账户（%{archived_account_count}）
@@ -543,4 +537,11 @@ export const en: Readonly<Record<string, string>> = {
   knespc: "Closed holdings (%{closed_holding_count})",
   // 价格与汇率
   "1ss3mk6": "Prices & rates",
+  // 今日 · %{source}
+  "1hy5vrx": "Today · %{source}",
+  // 从账户余额开始
+  ur9vnl: "Start with an account balance",
+  // 添加账户并确认余额，或导入账单。净资产会随记录更新。
+  "17tbxwg":
+    "Add an account and confirm its balance, or import a statement. Net worth updates with your records.",
 };

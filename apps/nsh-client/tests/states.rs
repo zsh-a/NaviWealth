@@ -28,8 +28,9 @@ fn offline_notice_follows_the_link_across_all_four_tabs() -> Result<(), String> 
 
 #[test]
 fn first_use_has_a_record_entry_and_local_setup_shortcuts() -> Result<(), String> {
-    let (mut app, _) = start(Vec::new(), None);
+    let (mut app, _) = start(account(true), None);
     app.wait_for("Start with your first record")?;
+    app.wait_for("Say something or take a photo. AI turns it into a draft that's saved only after you confirm.")?;
     app.wait_for("Start recording")?;
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
@@ -38,7 +39,7 @@ fn first_use_has_a_record_entry_and_local_setup_shortcuts() -> Result<(), String
     app.wait_for("What can I help with?")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
-    app.wait_for("No records match this range and filters.")?;
+    app.wait_for("text:No records yet")?;
     app.wait_for("id:extension-action-new-entry")?;
     app.wait_for("id:extension-action-statement-import")?;
     app.press_ready("label:Assets")?;

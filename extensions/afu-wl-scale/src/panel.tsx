@@ -66,6 +66,10 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
         return "";
     }
   });
+  const ready = computed(
+    () =>
+      profileLoaded() && profileReady() && state() === "idle" && !message() && !devices().length,
+  );
   const needsProfile = computed(() => profileLoaded() && !profileReady() && !preview());
   const useRemembered = computed(() => remembered() !== null && !finding());
   const stage = computed(() => {
@@ -149,9 +153,14 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
 
   return (
     <View testID="scale-panel" style={{ gap: 20 }}>
-      <Text style={{ ...typography("title"), color: palette().ink }}>
-        {preview() ? labels.results : labels.title}
-      </Text>
+      <View style={{ gap: 8 }}>
+        <Text style={{ ...typography(ready() ? "largeTitle" : "title"), color: palette().ink }}>
+          {ready() ? labels.ready : preview() ? labels.results : labels.title}
+        </Text>
+        <If when={ready()}>
+          <Text style={{ ...textStyle(), color: palette().body }}>{labels.readyHint}</Text>
+        </If>
+      </View>
       <View>
         <View style={{ gap: 20, paddingBottom: 8 }}>
           <If
@@ -162,22 +171,19 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
               state() !== "saved"
             }
           >
-            <View testID="scale-stages" style={{ flexDirection: "row", gap: 12 }}>
+            <View testID="scale-stages" style={{ flexDirection: "row", gap: 6 }}>
               <Each of={[labels.stageConnect, labels.stageWeight, labels.stageComposition]}>
                 {(label, index) => (
                   <View style={{ flex: 1, gap: 8 }}>
                     <View
                       style={{
-                        height: 3,
+                        height: 4,
                         borderRadius: 2,
                         backgroundColor:
                           stage() > index()
                             ? palette().positive
-                            : stage() === index() &&
-                                (state() === "connecting" ||
-                                  state() === "measuring" ||
-                                  state() === "scanning")
-                              ? palette().action
+                            : stage() === index()
+                              ? palette().accent
                               : palette().track,
                         transitionProperty: "background-color",
                         transitionDuration: reduceMotion() ? 0 : 180,
@@ -187,7 +193,12 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                       style={{
                         ...typography("caption"),
                         fontWeight: stage() >= index() ? 600 : 500,
-                        color: stage() > index() ? palette().ink : palette().muted,
+                        color:
+                          stage() === index()
+                            ? palette().accentInk
+                            : stage() > index()
+                              ? palette().positive
+                              : palette().muted,
                       }}
                     >
                       {label()}
@@ -215,9 +226,9 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                   alignItems: "center",
                   gap: 12,
                   paddingVertical: 8,
-                  borderBottomWidth: 0.5,
+                  borderBottomWidth: algorithmsOpen() && !algorithmLocked() ? 0.5 : 0,
                   borderColor: palette().line,
-                  opacity: algorithmLocked() ? 0.55 : 1,
+                  opacity: algorithmLocked() ? 0.72 : 1,
                 }}
                 activeStyle={{ opacity: 0.7 }}
               >
@@ -346,22 +357,6 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
               </If>
             </View>
           </If>
-          <If
-            when={
-              profileLoaded() &&
-              profileReady() &&
-              state() === "idle" &&
-              !message() &&
-              !devices().length
-            }
-          >
-            <View style={{ gap: 8 }}>
-              <Text style={{ ...typography("largeTitle"), color: palette().ink }}>
-                {labels.ready}
-              </Text>
-              <Text style={noteStyle()}>{labels.readyHint}</Text>
-            </View>
-          </If>
           <If when={useRemembered() && (state() === "idle" || state() === "failed")}>
             <View
               style={{
@@ -409,7 +404,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                   }}
                 />
                 <Text
-                  style={{ ...typography("largeTitle"), color: palette().ink }}
+                  style={{ ...typography("title"), flex: 1, minWidth: 0, color: palette().ink }}
                   android={{ accessibilityLiveRegion: "polite" }}
                 >
                   {progress()}

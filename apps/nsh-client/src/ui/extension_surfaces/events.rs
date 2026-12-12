@@ -135,6 +135,7 @@ pub fn quick_log() -> AnyElement {
         }
         let more = kinds.iter().any(|kind| !kind.kind.pinned);
         view()
+            .test_id("today-quick-log")
             .flex_row()
             .flex_wrap()
             .gap_2()

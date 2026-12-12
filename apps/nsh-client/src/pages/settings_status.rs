@@ -4,10 +4,7 @@ use crate::{
     data::{backup, clock, settings},
     i18n::catalog::copy,
     nav::{self, Route},
-    ui::{
-        Icon, Type, Typo, color, compact, icon,
-        surface::{card, hairline},
-    },
+    ui::{Icon, Type, Typo, color, compact, icon, surface::inset_hairline},
 };
 use nsh_core::prelude::*;
 
@@ -15,15 +12,22 @@ use nsh_core::prelude::*;
 const STALE_BACKUP_DAYS: i32 = 30;
 
 fn attention(title: &'static str, detail: &'static str, route: Route) -> impl IntoElement {
+    let (glyph, tint) = match route {
+        Route::ModelSettings => (Icon::Server, color::muted()),
+        Route::BackupSettings if !matches!(backup::status(), backup::Status::Failed(_)) => {
+            (Icon::CloudLock, color::muted())
+        }
+        _ => (Icon::Alert, color::caution()),
+    };
     compact::row(move || nav::push(route.clone()))
         .accessibility_label(move || Some(format!("{title}, {detail}").into()))
         .child(
             view()
-                .size(px(20.0))
+                .size(px(compact::GLYPH_SLOT))
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .child(icon(Icon::Alert, 18.0, color::caution())),
+                .child(icon(glyph, 18.0, tint)),
         )
         .child(
             view()
@@ -58,8 +62,8 @@ pub fn status_card() -> impl IntoElement {
                     attention(
                         copy("Connect a model account", "连接模型账户"),
                         copy(
-                            "Set up your own model for recording, readings and questions",
-                            "配置模型，启用记录、解读和提问",
+                            "Use text or photos to record, ask and review",
+                            "图文记录、问答和解读",
                         ),
                         Route::ModelSettings,
                     )
@@ -79,7 +83,7 @@ pub fn status_card() -> impl IntoElement {
                 needs.push(
                     attention(
                         copy("Back up your data", "备份你的数据"),
-                        copy("No backup in the last thirty days", "最近三十天没有备份"),
+                        copy("No backup in 30 days", "最近三十天没有备份"),
                         Route::BackupSettings,
                     )
                     .into_element(),
@@ -114,7 +118,7 @@ pub fn status_card() -> impl IntoElement {
             if needs.is_empty() {
                 return view()
                     .test_id("settings-status")
-                    .px(px(compact::INSET))
+                    .px_1()
                     .py_1()
                     .flex_row()
                     .items_center()
@@ -136,16 +140,20 @@ pub fn status_card() -> impl IntoElement {
                     copy("items need attention", "项需要处理")
                 )
             };
-            let mut group = card().overflow_hidden().test_id("settings-status").child(
-                view().px(px(compact::INSET)).pt_3().pb_2().child(
+            let mut group = view().test_id("settings-status").child(
+                view().px_1().pt_1().pb_2().child(
                     text(heading)
                         .typo(Type::Headline)
-                        .text_color(color::caution()),
+                        .role(AccessibilityRole::Header)
+                        .text_color(color::ink()),
                 ),
             );
             for (index, item) in needs.into_iter().enumerate() {
                 if index > 0 {
-                    group = group.child(hairline(compact::INSET));
+                    group = group.child(inset_hairline(
+                        compact::INSET + compact::GAP + compact::GLYPH_SLOT,
+                        compact::INSET,
+                    ));
                 }
                 group = group.child(item);
             }

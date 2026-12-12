@@ -207,8 +207,7 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     assert!(!app.shows("id:extension-action-subscription-page"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Assets")?;
-    app.scroll("text:Renewal card", nsh_core::geometry::Points(350.0))?;
-    app.press_ready("text:Renewal card")?;
+    common::tab::press(&mut app, "pane-assets", "text:Renewal card")?;
     app.wait_for("text:Subscription charges")?;
     app.wait_for("text:About ¥32.00 a month")?;
     assert!(!app.shows("text:Other subscription"));

@@ -13,16 +13,17 @@ import {
   Action,
   ActionRow,
   ContinuousList,
+  DesignIcon,
   DesignText,
   InfiniteContent,
   palette,
   Surface,
 } from "naviwealth-sdk/ui";
-import { fontScale, View } from "nsh";
+import { fontScale, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
-import { ID } from "./queries";
+import { ID, type Kind } from "./queries";
 
 function DraftRow(props: {
   row: NaviExtension.RecordRow;
@@ -98,6 +99,11 @@ export function Drafts(props: {
               <View style={{ flexGrow: 1 }}>
                 <DesignText variant="headline">{tr("待确认 · %{v} 项", { v: total() })}</DesignText>
               </View>
+              {(drafts.total() ?? 0) > 0 && (
+                <DesignText variant="caption" tone="muted">
+                  {tr("AI 草稿 · %{v} 条", { v: drafts.total() })}
+                </DesignText>
+              )}
             </View>
             {statement() && (
               <ActionRow
@@ -114,11 +120,6 @@ export function Drafts(props: {
                 id="review-receipts"
                 run={() => utility("review-receipts")}
               />
-            )}
-            {(drafts.total() ?? 0) > 0 && (
-              <DesignText variant="caption" tone="muted">
-                {tr("AI 草稿 · %{v} 条", { v: drafts.total() })}
-              </DesignText>
             )}
             <ContinuousList
               items={drafts.items()}
@@ -157,22 +158,32 @@ function groupedKcal(kcal: number) {
 
 export function DateBand(props: {
   day: NaviExtension.RecordDay;
+  kind: Kind;
   filtered: boolean;
   current?: string;
 }) {
   const label = () => dateLabel(props.day.day, props.current);
   const totals = () =>
     [
-      ...props.day.spending.map((item) =>
-        tr("净支出 %{v}", { v: displayAmount(item.minor, item.currency) }),
+      ...(props.kind === "transaction" || props.kind === "all" ? props.day.spending : []).map(
+        (item) => tr("净支出 %{v}", { v: displayAmount(item.minor, item.currency) }),
       ),
-      props.day.kcal !== null ? tr("饮食 %{v} kcal", { v: groupedKcal(props.day.kcal) }) : null,
+      (props.kind === "all" || props.kind === "meal") && props.day.kcal !== null
+        ? tr("饮食 %{v} kcal", { v: groupedKcal(props.day.kcal) })
+        : null,
+      (props.kind === "body" ||
+        props.kind === "weight" ||
+        (props.kind === "all" && !props.day.spending.length && props.day.kcal === null)) &&
       props.day.weight_kg !== null
         ? tr("体重 %{weight_kg} kg", { weight_kg: props.day.weight_kg })
         : null,
-      props.day.garmin ? tr("有 Garmin 记录") : null,
+      (props.kind === "body" || props.kind === "garmin") && props.day.garmin
+        ? tr("有 Garmin 记录")
+        : null,
     ].filter((value): value is string => value !== null);
   const p = palette();
+  // A single unfiltered result needs one summary, not a count and another line.
+  const inline = () => !props.filtered && props.day.records === 1 && totals().length === 1;
   return (
     <View
       testID={`extension-timeline-day-${props.day.day}`}
@@ -182,7 +193,8 @@ export function DateBand(props: {
         borderBottomWidth: 0.5,
         borderColor: p().line,
         paddingHorizontal: p().gutter,
-        paddingVertical: 8,
+        paddingTop: 12,
+        paddingBottom: 8,
         gap: 4,
       }}
     >
@@ -197,22 +209,19 @@ export function DateBand(props: {
       >
         <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
           <DesignText variant="headline">{label().date}</DesignText>
-          <DesignText variant="caption" tone="muted">
-            {label().weekday}
+          <DesignText variant="caption" tone={label().relative ? "accent" : "muted"}>
+            {label().relative ?? label().weekday}
           </DesignText>
-          {label().relative && (
-            <DesignText variant="caption" tone="muted">
-              {label().relative}
-            </DesignText>
-          )}
         </View>
-        <DesignText variant="caption" tone="muted">
-          {props.filtered
-            ? tr("当日符合筛选 %{records} 条 · 全日汇总", { records: props.day.records })
-            : tr("%{records} 条记录", { records: props.day.records })}
+        <DesignText variant="caption" tone="muted" numeric>
+          {inline()
+            ? totals()[0]
+            : props.filtered
+              ? tr("当日符合筛选 %{records} 条 · 全日汇总", { records: props.day.records })
+              : tr("%{records} 条记录", { records: props.day.records })}
         </DesignText>
       </View>
-      {totals().length > 0 && (
+      {!inline() && totals().length > 0 && (
         <View
           style={{
             flexDirection: fontScale() > 1.3 ? "column" : "row",
@@ -238,122 +247,96 @@ export function TimelineRow(props: {
   row: NaviExtension.RecordRow;
   scope: PageScope;
   index: number;
+  summarized: boolean;
   last: boolean;
   run: () => void;
 }) {
   const p = palette();
-  const large = () => fontScale() > 1.2;
-  const timeWidth = () => Math.min(88, 44 * Math.max(1, fontScale()));
-  const values = () => recordDisplayValues(props.row);
+  const timeWidth = () => 40 * fontScale();
+  const values = () => (props.summarized ? [] : recordDisplayValues(props.row));
+  const large = () =>
+    !props.summarized &&
+    (fontScale() > 1.2 ||
+      values().some(
+        (v) => v.length * 8 * fontScale() > (windowSize().width - timeWidth() - 60) * 0.48,
+      ));
+  const subtitle = () => (props.row.record.kind === "weight" ? "" : recordSubtitle(props.row));
+  const time = () => props.row.time?.slice(0, 5);
   return (
-    <View style={{ flexDirection: "row", gap: 8, alignItems: "stretch" }}>
-      <View style={{ width: timeWidth(), paddingTop: 13, flexShrink: 0 }}>
-        <DesignText variant="caption" tone="muted">
-          {props.row.time?.slice(0, 5) ?? "—"}
+    <Button
+      testID={`extension-action-record-${props.index}`}
+      accessibilityLabel={[
+        props.row.title || kindNames[props.row.record.kind],
+        recordValue(props.row),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      disabled={!props.row.actions.includes("open")}
+      onPress={props.run}
+      style={{
+        flexDirection: "row",
+        alignItems: "stretch",
+        gap: 8,
+        minHeight: 56,
+        paddingHorizontal: p().gutter,
+        backgroundColor: "transparent",
+      }}
+      activeStyle={{ backgroundColor: p().well }}
+    >
+      <View style={{ width: timeWidth(), paddingTop: 12, flexShrink: 0 }}>
+        <DesignText variant="caption" tone="muted" numeric>
+          {time() ?? "—"}
         </DesignText>
       </View>
-      <View
-        style={{
-          flex: 1,
-          minWidth: 0,
-          position: "relative",
-        }}
-      >
+      <View style={{ alignItems: "center", width: 6, gap: 4 }}>
+        <View style={{ width: 0.5, height: 4 + 10 * fontScale(), backgroundColor: p().line }} />
+        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p().muted }} />
+        {!props.last && <View style={{ width: 0.5, flex: 1, backgroundColor: p().line }} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 8, paddingLeft: 4, paddingVertical: 10 }}>
         <View
           style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            width: 0.5,
-            height: 12,
-            backgroundColor: p().line,
-          }}
-        />
-        {!props.last && (
-          <View
-            style={{
-              position: "absolute",
-              top: 26,
-              bottom: 0,
-              left: 0,
-              width: 0.5,
-              backgroundColor: p().line,
-            }}
-          />
-        )}
-        <View
-          style={{
-            position: "absolute",
-            top: 16,
-            left: -3,
-            width: 6,
-            height: 6,
-            borderRadius: 3,
-            backgroundColor: p().muted,
-          }}
-        />
-        <Button
-          testID={`extension-action-record-${props.index}`}
-          accessibilityLabel={[
-            props.row.title || kindNames[props.row.record.kind],
-            recordValue(props.row),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          disabled={!props.row.actions.includes("open")}
-          onPress={props.run}
-          style={{
-            flex: 1,
-            flexDirection: "column",
+            flexDirection: large() ? "column" : "row",
+            alignItems: props.summarized ? "center" : large() ? "stretch" : "baseline",
             gap: 6,
-            minHeight: 52,
-            paddingLeft: 12,
-            paddingVertical: 6,
-            backgroundColor: "transparent",
-            alignItems: "stretch",
-            justifyContent: "flex-start",
           }}
-          activeStyle={{ opacity: 0.7 }}
         >
+          <View style={{ flex: large() ? undefined : 1, minWidth: 0, gap: 2 }}>
+            <DesignText variant="headline">
+              {props.row.title || kindNames[props.row.record.kind]}
+            </DesignText>
+            {!!subtitle() && (
+              <DesignText variant="caption" tone="muted">
+                {subtitle()}
+              </DesignText>
+            )}
+          </View>
           <View
             style={{
-              flexDirection: large() ? "column" : "row",
-              alignItems: large() ? "flex-start" : "baseline",
-              gap: 6,
+              maxWidth: large() ? "100%" : "48%",
+              alignItems: large() ? "flex-start" : "flex-end",
+              gap: 2,
             }}
           >
-            <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 2 }}>
-              <DesignText variant="headline">
-                {props.row.title || kindNames[props.row.record.kind]}
+            {props.summarized && props.row.actions.includes("open") && (
+              <DesignIcon icon="chevron" size={15} tone="muted" />
+            )}
+            {values().map((value) => (
+              <DesignText variant="callout" numeric>
+                {value}
               </DesignText>
-              <DesignText variant="caption" tone="muted">
-                {recordSubtitle(props.row)}
-              </DesignText>
-            </View>
-            <View
-              style={{
-                maxWidth: large() ? "100%" : "48%",
-                flexShrink: 1,
-                alignSelf: "flex-start",
-                alignItems: large() ? "flex-start" : "flex-end",
-                gap: 2,
-              }}
-            >
-              {values().map((value) => (
-                <DesignText variant="callout">{value}</DesignText>
-              ))}
-            </View>
+            ))}
           </View>
-          {props.row.summary.type === "meal" && props.row.summary.has_photo && (
-            <RecordPhoto
-              extension={ID}
-              scope={JSON.stringify(props.scope)}
-              record={JSON.stringify(props.row.record)}
-              height={124}
-            />
-          )}
-        </Button>
+        </View>
+        {props.row.summary.type === "meal" && props.row.summary.has_photo && (
+          <RecordPhoto
+            extension={ID}
+            scope={JSON.stringify(props.scope)}
+            record={JSON.stringify(props.row.record)}
+            height={124}
+          />
+        )}
       </View>
-    </View>
+    </Button>
   );
 }

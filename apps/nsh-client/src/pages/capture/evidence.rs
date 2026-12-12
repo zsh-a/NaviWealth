@@ -146,7 +146,41 @@ pub(super) fn field_sources(
     error: Signal<Option<String>>,
 ) -> AnyElement {
     let fields = draft.evidence.get(index).filter(|items| !items.is_empty());
-    let mut pane = view().gap_1().child(fields.map(|items| sources(items)));
+    let mut pane = view().gap_1();
+    if let Some(items) = fields {
+        // Keep uncertain fields in sight. An explicit disclosure keeps the
+        // provenance of supplied values available without a row of badges.
+        let (check, supplied): (Vec<_>, Vec<_>) = items.iter().cloned().partition(|item| {
+            matches!(
+                item.source,
+                EvidenceSource::Inferred | EvidenceSource::History
+            )
+        });
+        if !check.is_empty() {
+            pane = pane.child(sources(&check));
+        }
+        if !supplied.is_empty() {
+            let open = signal(false);
+            pane = pane
+                .child(
+                    nsh_base::button()
+                        .expanded(move || Some(open.get()))
+                        .on_press(move || open.update(|value| *value = !*value))
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .min_h(px(48.0))
+                        .active(|s| s.opacity(0.65))
+                        .child(
+                            text(copy("Field sources", "查看来源"))
+                                .typo(Type::Subhead)
+                                .text_color(color::muted()),
+                        )
+                        .child(crate::ui::surface::disclosure_chevron(open)),
+                )
+                .child(when(move || open.get(), move || sources(&supplied)));
+        }
+    }
     let record = &draft.records[index];
     for (field, proposed) in match record {
         Record::Money { draft: d, .. } => vec![

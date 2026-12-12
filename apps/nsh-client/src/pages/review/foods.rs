@@ -8,7 +8,7 @@ use crate::{
         format,
         nutrition::{Food, FoodSource, extras_complete, total},
     },
-    i18n::s,
+    i18n::{catalog::copy, s},
     pages::rows::{INSET, PRESS_BLEED},
     ui::{
         Btn, Icon, Size, Type, Typo, color,
@@ -20,42 +20,45 @@ use crate::{
 };
 
 pub fn foods_section(draft: Draft) -> impl IntoElement {
-    view()
-        .gap_5()
-        .child(when(
-            move || draft.foods.with(|foods| !foods.is_empty()),
-            move || summary(draft),
-        ))
-        .child(food_list(draft))
+    // The save action already shows the live total. Put editable portions
+    // within reach before the nutrition breakdown, even on a short phone.
+    view().gap_4().child(food_list(draft)).child(when(
+        move || draft.foods.with(|foods| !foods.is_empty()),
+        move || summary(draft),
+    ))
 }
 
-/// The total, counting up as the foods arrive or change, and its macros,
-/// flat on the warm canvas to match Today and Review.
+/// With a single food the row already reports the entire meal's energy.
 fn summary(draft: Draft) -> impl IntoElement {
     let sum = computed(move || draft.foods.with(|foods| total(foods)));
     appear(
         0,
         view()
-            .pt_2()
-            .pb_5()
-            .border_b(px(0.5))
+            .pt_4()
+            .border_t(px(0.5))
             .border_color(color::line())
             .gap_4()
             .child(
-                view()
-                    .gap(px(4.0))
-                    .child(
-                        text(|| s().total)
-                            .typo(Type::Label)
-                            .text_color(color::muted()),
-                    )
-                    .child({
-                        let shown = counted(move || sum.get().kcal);
-                        stat(
-                            move || Some(format::kcal(shown.get())),
-                            || s().kcal.to_owned(),
-                        )
-                    }),
+                when(
+                    move || draft.foods.with(|foods| foods.len() > 1),
+                    move || {
+                        view()
+                            .gap(px(4.0))
+                            .child(
+                                text(|| s().total)
+                                    .typo(Type::Label)
+                                    .text_color(color::muted()),
+                            )
+                            .child({
+                                let shown = counted(move || sum.get().kcal);
+                                stat(
+                                    move || Some(format::kcal(shown.get())),
+                                    || s().kcal.to_owned(),
+                                )
+                            })
+                    },
+                )
+                .otherwise(|| section_header(|| copy("Nutrition", "营养构成"), None)),
             )
             .child(macro_ribbon(
                 [|| s().protein, || s().carbs, || s().fat],
@@ -128,15 +131,7 @@ fn food_row(draft: Draft, food: ReadSignal<Food>, index: ReadSignal<usize>) -> i
                                 .child(
                                     text(move || {
                                         food.with(|f| {
-                                            let a = f.amount();
-                                            format!(
-                                                "{} {} · P {} · C {} · F {}",
-                                                format::grams(f.grams),
-                                                s().grams_unit,
-                                                format::grams(a.protein),
-                                                format::grams(a.carbs),
-                                                format::grams(a.fat),
-                                            )
+                                            format!("{} {}", format::grams(f.grams), s().grams_unit)
                                         })
                                     })
                                     .typo(Type::Subhead)
@@ -183,7 +178,7 @@ fn source_badge(source: &FoodSource, check: bool) -> AnyElement {
         .into_element(),
         (FoodSource::Catalog { .. }, false) => badge("USDA", Tone::Neutral, None).into_element(),
         (FoodSource::Manual, false) => {
-            badge(|| s().badge_edited, Tone::Neutral, Some(Icon::Pencil)).into_element()
+            badge(|| s().manual_source, Tone::Neutral, None).into_element()
         }
     }
 }

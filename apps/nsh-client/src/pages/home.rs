@@ -37,25 +37,25 @@ enum BodyPanel {
 
 /// Top edge of the dock, measured from the bottom of the home surface.
 pub(crate) fn dock_top_inset() -> f32 {
-    dock::BAR + DOCK_GAP + safe_area().bottom.0
+    dock::bar_height() + DOCK_GAP + safe_area().bottom.0
 }
 
-/// Rows dissolve into the canvas before they pass under the floating dock,
-/// so its glass never sits over legible text.
+/// Only shade the gesture inset. A strong wash above the dock would both
+/// mute usable rows and starve the live glass of its moving backdrop.
 fn dock_fade() -> View {
     view()
         .absolute()
         .left_0()
         .right_0()
         .bottom_0()
-        .h(move || px(dock_top_inset() + 44.0))
+        .h(move || px(dock_top_inset() + 12.0))
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
         .gradient_from(|| crate::ui::color::canvas().opacity(0.0))
-        .gradient_to(|| crate::ui::color::canvas().opacity(0.94))
-        .gradient_to_position(percentage(0.55))
+        .gradient_via(|| color::canvas().opacity(0.28))
+        .gradient_to(|| color::canvas().opacity(0.95))
 }
 
 /// Root-owned record sheets are also available above pushed pages.
@@ -338,7 +338,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                     })
             })
     };
-    let content = scroll()
+    let content = crate::ui::surface::form_scroll()
         .flex_1()
         .element_ref(&list)
         .on_scroll(dock::follow_scroll(tab))
@@ -422,7 +422,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .into_element()
 }
 
-const TAB_FADE_MS: f32 = 220.0;
+const TAB_FADE_MS: f32 = crate::ui::motion::FAST;
 
 /// Each layer remains visible through its departure, but only the selected
 /// pane is interactive. A retap or a quick switch never resets its scroll.
@@ -440,9 +440,9 @@ fn fade_tab(tab: Tab, duration: f32) -> (Signal<bool>, AnimatedValue) {
             visible.set(selected);
         } else if selected {
             visible.set(true);
-            shown.timing(1.0, duration, Easing::EaseOut);
+            shown.timing(1.0, duration, crate::ui::motion::SETTLE);
         } else if visible.get_untracked() {
-            shown.timing(0.0, duration, Easing::EaseOut);
+            shown.timing(0.0, crate::ui::motion::INSTANT, Easing::EaseOut);
             spawn(async move {
                 timer(std::time::Duration::from_millis(duration as u64)).await;
                 if untracked(|| generation.try_get()) == Some(transition) {
@@ -520,7 +520,8 @@ fn home_field(sheets: Sheets, fades: [(Signal<bool>, AnimatedValue); 4]) -> impl
     let phase = signal(0_u32);
     let drift = move || (std::f32::consts::TAU * phase.get() as f32 / DRIFT_STEPS as f32).sin();
     effect(move || {
-        let active = nav::open().is_empty()
+        let active = crate::data::settings::theme() != crate::data::settings::Theme::Iris
+            && nav::open().is_empty()
             && !sheets.any_open()
             && lifecycle() == nsh_core::platform::Lifecycle::Active
             && !reduce_motion()

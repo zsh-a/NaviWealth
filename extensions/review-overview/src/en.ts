@@ -44,13 +44,10 @@ export const en: Readonly<Record<string, string>> = {
   "593a3r": "Meals and intake",
   // 查看与修改每日目标
   "18qf88f": "View and edit the daily goal",
-  // 目标 %{v} ›
-  "3v02gt": "Goal %{v} ›",
-  // 设置目标 ›
-  "1xlz59o": "Set goal ›",
-  // 已记录日日均摄入 · 前期 %{v} · 本期 %{logged_days} 天 / 前期 %{logged_days1} 天
-  "23ax5q":
-    "Daily average on logged days · previous %{v} · logged days: %{logged_days} / %{logged_days1}",
+  // 目标 %{v}
+  "7sclxz": "Goal %{v}",
+  // 设置目标
+  xxjfey: "Set goal",
   // 蛋白质
   g6hosn: "Protein",
   // g/日
@@ -63,8 +60,8 @@ export const en: Readonly<Record<string, string>> = {
   fsv1u9: "Weight and body composition",
   // 查看体重与体脂趋势
   "13be3wy": "Weight and body fat trends",
-  // 趋势 ›
-  ox178l: "Trends ›",
+  // 趋势
+  "1e1n4mn": "Trends",
   // 所选周期体重趋势变化
   w75vdz: "Weight trend change in this period",
   // 前期 %{v} · 本期 %{weight_days} 天 / 前期 %{weight_days1} 天有体重观测
@@ -272,10 +269,10 @@ export const en: Readonly<Record<string, string>> = {
   "1om07xv": "All spending categories",
   // 查看全部收入分类
   "5eeztf": "All income categories",
-  // 全部 %{category_count} 类 ›
-  "4q4wo5": "All %{category_count} ›",
-  // 全部 ›
-  xhcpmf: "All ›",
+  // 全部 %{category_count} 类
+  dhhnzj: "All %{category_count}",
+  // 全部
+  q6w6ul: "All",
   // 前期 %{v} · 本期 %{current_records} 笔 / 前期 %{previous_records} 笔
   vmfaq9: "Previous %{v} · records: %{current_records} / %{previous_records}",
   // 本期长度，前期标记
@@ -392,12 +389,8 @@ export const en: Readonly<Record<string, string>> = {
   "1awnpyc": "No notes this period yet.",
   // 持平 %{suffix}
   "4u4499": "Flat %{suffix}",
-  // 较上周
-  hm5pkw: "vs last week",
   // 较前一周
   "1frbh0t": "vs the week before",
-  // 较上月
-  "8tectc": "vs last month",
   // 较前一月
   p79jv1: "vs the month before",
   // 查看明细
@@ -446,8 +439,8 @@ export const en: Readonly<Record<string, string>> = {
   hjdmfd: "Notes",
   // 全部笔记
   "1x0av2p": "All notes",
-  // 写一条 ›
-  "132bawd": "Write one ›",
+  // 写一条
+  "1aes5bb": "Write one",
   // 一句话记下这一期的观察。
   "16oih8l": "Note one observation about this period.",
   // 事件
@@ -534,8 +527,6 @@ export const en: Readonly<Record<string, string>> = {
   "1ei18si": "Reading",
   // 展开全文
   "1pgp70d": "Full reading",
-  // 问问这一期 →
-  "12in3k3": "Ask about this period →",
   // 解读说明
   zb193t: "About readings",
   // 问问这一期
@@ -589,4 +580,14 @@ export const en: Readonly<Record<string, string>> = {
   "1egfq7c": "Above goal",
   // 颜色越深偏差越大
   "13dgv5k": "Darker means further from goal",
+  // 对比日期：%{v}
+  "1k5c7tr": "Compared with: %{v}",
+  // 日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）
+  "1ssjdwm": "Days logged: %{logged_days} · previous %{v} (%{logged_days1} days)",
+  // 已记录 %{days} 天
+  "144n87": "Days logged: %{days}",
+  // 前一周
+  "1tfcqg0": "previous week",
+  // 前一月
+  "374gg0": "previous month",
 };

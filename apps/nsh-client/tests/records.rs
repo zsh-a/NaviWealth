@@ -58,6 +58,10 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     ))?;
     app.wait_for("text:Meals 260 kcal")?;
     app.wait_for("Rice")?;
+    // One meal on each day: show its energy only in the day header, but
+    // keep the full amount in the accessible name of the tappable row.
+    app.wait_for("label:/Rice.*260 kcal/")?;
+    assert!(!app.shows("id:extension-action-record-1 >> text:260 kcal"));
     Ok(())
 }
 
@@ -100,7 +104,7 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.wait_for("text:Records: 3")?;
     app.press_ready("label:Record type: Body")?;
     app.wait_for("Weight")?;
-    record(&mut app, "text:Weight entry")?;
+    record(&mut app, "text:70.0 kg")?;
     app.wait_for("text:76.9%")?;
     app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -246,7 +250,8 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
 fn records_empty_state_opens_unified_conversation() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Records")?;
-    app.wait_for("text:No records match this range and filters.")?;
+    app.wait_for("text:No records yet")?;
+    assert!(!app.shows("text:No records match this range and filters."));
     action(&mut app, "new-entry")?;
     app.wait_for("What can I help with?")?;
     Ok(())
@@ -366,21 +371,34 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
         band.bounds.origin.x.0.abs() <= 0.5 && (band.bounds.size.width.0 - 360.0).abs() <= 0.5,
         "day band: {band:?}"
     );
-    for label in [
-        "text:Net spent ¥123,456,789.00",
-        "text:Net spent HK$123,456,789.00",
-        "text:Net spent US$123,456,789.00",
-        "text:Meals 300 kcal",
-        "text:Weight 70 kg",
-        "text:Garmin data",
+    // The day band shows the relevant totals for the selected record type.
+    for (filter, labels) in [
+        (
+            None,
+            &[
+                "text:Net spent ¥123,456,789.00",
+                "text:Net spent HK$123,456,789.00",
+                "text:Net spent US$123,456,789.00",
+                "text:Meals 300 kcal",
+            ][..],
+        ),
+        (
+            Some("label:Record type: Body"),
+            &["text:Weight 70 kg", "text:Garmin data"][..],
+        ),
     ] {
-        app.wait_for(label)?;
-        let layout = app.screen().layout(label)?.expect("exact total layout");
-        assert!(
-            layout.bounds.origin.x.0 >= 15.0
-                && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 345.0,
-            "{label}: {layout:?}"
-        );
+        if let Some(selector) = filter {
+            app.press_ready(selector)?;
+        }
+        for &label in labels {
+            app.wait_for(label)?;
+            let layout = app.screen().layout(label)?.expect("exact total layout");
+            assert!(
+                layout.bounds.origin.x.0 >= 15.0
+                    && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= 345.0,
+                "{label}: {layout:?}"
+            );
+        }
     }
     Ok(())
 }

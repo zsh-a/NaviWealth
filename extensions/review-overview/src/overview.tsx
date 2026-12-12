@@ -3,8 +3,8 @@ import { Sparkline } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignIcon, DesignText, palette, Surface, type Tone } from "naviwealth-sdk/ui";
-import { computed, fontScale, locale, signal, View, windowSize } from "nsh";
+import { DesignIcon, DesignText, palette, type Tone } from "naviwealth-sdk/ui";
+import { computed, fontScale, locale, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { eventAmount } from "./event-format";
@@ -13,7 +13,7 @@ import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { ReadingOverview } from "./reading";
-import { PageStack, Resource } from "./ui";
+import { MoreLink, PageStack, Panel, Resource, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
 type Open = (route: string, params?: Record<string, NaviExtension.Json>) => void;
@@ -31,7 +31,7 @@ function percent(current: bigint, previous: bigint): number | null {
   return Number(((current - previous) * 1000n) / previous) / 10;
 }
 
-/** ▲ / ▼ and an amount; flat changes read as "持平". */
+/** Signed change from the comparison period. */
 function delta(value: number | null, unit: string, suffix: string): string | null {
   if (value === null) {
     return null;
@@ -40,53 +40,56 @@ function delta(value: number | null, unit: string, suffix: string): string | nul
     return tr("持平 %{suffix}", { suffix });
   }
   const amount = Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 1 });
-  return `${value > 0 ? "▲" : "▼"} ${amount}${unit} ${suffix}`;
+  return `${value > 0 ? "+" : "−"}${amount}${unit} ${suffix}`;
 }
 
 function compareLabel(summary: Summary): string {
-  const { period, back } = summary.selection;
-  if (period === "week") {
-    return back <= 1 ? tr("较上周") : tr("较前一周");
-  }
-  return back <= 1 ? tr("较上月") : tr("较前一月");
+  return summary.selection.period === "week" ? tr("较前一周") : tr("较前一月");
 }
 
-/** Daily bars scaled to the period's largest day; empty days as a flat track. */
+/** A missing day is a track tick; a measured zero retains the series colour. */
 function MiniBars(props: {
+  days: string[];
   values: (number | null)[];
   highlight?: (value: number) => boolean;
   /** A reference the bars are drawn against (the energy goal). */
   ceiling?: number | null;
 }) {
   const p = palette();
-  const max = () =>
-    Math.max(1, (props.ceiling ?? 0) * 1.15, ...props.values.map((value) => value ?? 0));
+  const peak = computed(() => Math.max(1, ...props.values.map((value) => value ?? 0)));
+  const max = () => Math.max((props.ceiling ?? 0) * 1.15, peak());
   return (
     <View
       accessibilityElementsHidden
-      style={{ flexDirection: "row", alignItems: "flex-end", gap: 3, height: 36 }}
+      style={{ flexDirection: "row", alignItems: "flex-end", gap: props.values.length > 7 ? 3 : 8 }}
     >
-      {props.values.map((value) => (
-        <View style={{ flex: 1, height: "100%", justifyContent: "flex-end" }}>
-          <View
-            style={{
-              height: value === null || value === 0 ? 3 : `${Math.max(8, (value / max()) * 100)}%`,
-              borderRadius: 2,
-              backgroundColor:
-                value === null || value === 0
-                  ? p().track
-                  : props.highlight?.(value)
-                    ? p().caution
-                    : p().accent,
-            }}
-          />
+      {props.values.map((value, index) => (
+        <View style={{ flex: 1, minWidth: 0, gap: 4, alignItems: "center" }}>
+          <View style={{ width: "100%", maxWidth: 26, height: 64, justifyContent: "flex-end" }}>
+            <View
+              style={{
+                height:
+                  value === null || value === 0 ? 3 : `${Math.max(8, (value / max()) * 100)}%`,
+                borderRadius: 4,
+                opacity: value === null || value === peak() || props.highlight?.(value) ? 1 : 0.64,
+                backgroundColor:
+                  value === null ? p().track : props.highlight?.(value) ? p().caution : p().accent,
+              }}
+            />
+          </View>
+          {props.days.length <= 7 && (
+            <DesignText variant="caption" tone={value === peak() ? "ink" : "muted"} numeric>
+              {String(Number(props.days[index].slice(-2)))}
+            </DesignText>
+          )}
         </View>
       ))}
     </View>
   );
 }
 
-function MetricCard(props: {
+function MetricRow(props: {
+  lead: boolean;
   id: string;
   action: string;
   label: string;
@@ -98,49 +101,70 @@ function MetricCard(props: {
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const p = palette();
   const empty = () => props.value === "—";
+  const stacked = () =>
+    props.lead ||
+    (!empty() && (fontScale() > 1.2 || props.value.length * 11 > windowSize().width * 0.48));
   return (
     <Button
       testID={`extension-action-${props.action}`}
-      accessibilityLabel={[props.label, props.value, props.note, tr("查看明细")]
+      accessibilityLabel={[
+        props.label,
+        empty() ? tr("本期无记录") : props.value,
+        empty() ? null : props.note,
+        props.disabled ? null : tr("查看明细"),
+      ]
         .filter(Boolean)
         .join(" · ")}
       disabled={props.disabled}
       onPress={props.onPress}
-      activeStyle={{ opacity: 0.8 }}
-      style={{ flex: 1, minWidth: 0, backgroundColor: "transparent" }}
+      activeStyle={{ opacity: 0.65 }}
+      style={{
+        minHeight: 48,
+        justifyContent: "center",
+        gap: 6,
+        paddingVertical: props.lead ? 16 : 10,
+        borderBottomWidth: 0.5,
+        borderColor: p().line,
+        backgroundColor: "transparent",
+      }}
     >
-      <Surface kind="content" padding={14} radius={18} gap={6}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <DesignText variant="subhead" tone="muted">
+      <View testID={`review-metric-${props.id}`} style={{ gap: 4 }}>
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: stacked() ? "column" : "row",
+              alignItems: stacked() ? "flex-start" : "center",
+              justifyContent: "space-between",
+              gap: 4,
+            }}
+          >
+            <DesignText variant="body" tone={props.lead ? "muted" : "body"}>
               {props.label}
             </DesignText>
+            <DesignText
+              numeric
+              variant={empty() ? "subhead" : props.lead ? "lead" : "figure"}
+              tone={empty() ? "muted" : props.valueTone}
+            >
+              {props.value}
+            </DesignText>
           </View>
-          <DesignIcon icon="chevron" size={13} tone="faint" />
+          {!props.disabled && <DesignIcon icon="chevron" size={15} tone="muted" />}
         </View>
-        <View testID={`review-metric-${props.id}`} style={{ gap: 6 }}>
-          {/* Nothing recorded: one quiet line in the same card (it stays
-              mounted across periods) instead of a dash and an empty chart. */}
-          {() =>
-            empty() ? (
-              <DesignText variant="subhead" tone="muted">
-                {tr("本期无记录")}
-              </DesignText>
-            ) : (
-              <>
-                <DesignText variant="figure" tone={props.valueTone}>
-                  {props.value}
-                </DesignText>
-                <DesignText variant="caption" tone={props.noteTone ?? "muted"}>
-                  {props.note ?? " "}
-                </DesignText>
-              </>
-            )
-          }
-        </View>
-        {() => !empty() && (props.chart ?? <View style={{ height: 36 }} />)}
-      </Surface>
+        {() =>
+          !empty() &&
+          props.note && (
+            <DesignText variant="subhead" tone={props.noteTone ?? "muted"}>
+              {props.note}
+            </DesignText>
+          )
+        }
+      </View>
+      {() => props.lead && props.chart && <View style={{ paddingTop: 6 }}>{props.chart}</View>}
     </Button>
   );
 }
@@ -180,7 +204,10 @@ function financeCards(summary: Summary): Card[] {
           : tr("对比期无记录")
         : null,
       chart: finance ? (
-        <MiniBars values={finance.spending_daily.map((day) => chartMinor(day.minor))} />
+        <MiniBars
+          days={finance.spending_daily.map((day) => day.day)}
+          values={finance.spending_daily.map((day) => chartMinor(day.minor))}
+        />
       ) : undefined,
       disabled: !finance,
       route: "finance",
@@ -205,15 +232,15 @@ function financeCards(summary: Summary): Card[] {
             )
           : null,
       chart:
-        worth?.status === "complete" ? (
-          <View style={{ height: 36, justifyContent: "flex-end" }}>
-            <DesignText variant="caption" tone="faint">
+        worth?.status === "complete" && change !== 0n ? (
+          <View>
+            <DesignText variant="caption" tone="muted">
               {`${whole(worth.start_minor)} → ${whole(worth.end_minor)}`}
             </DesignText>
           </View>
         ) : undefined,
       disabled: !finance,
-      route: "finance",
+      route: "net-worth",
     },
   ];
 }
@@ -235,16 +262,26 @@ function healthCards(summary: Summary): Card[] {
       label: tr("日均摄入"),
       value: average === null ? "—" : `${kcal(average)} kcal`,
       note:
-        average !== null && goal !== null
-          ? average > goal
-            ? tr("高于目标 %{v}", { v: kcal(average - goal) })
-            : tr("低于目标 %{v}", { v: kcal(goal - average) })
-          : average !== null && previousAverage !== null
-            ? delta(average - previousAverage, " kcal", versus)
-            : null,
+        average === null
+          ? null
+          : [
+              tr("已记录 %{days} 天", { days: health?.current.logged_days }),
+              goal !== null
+                ? average > goal
+                  ? tr("高于目标 %{v}", { v: kcal(average - goal) })
+                  : average < goal
+                    ? tr("低于目标 %{v}", { v: kcal(goal - average) })
+                    : null
+                : previousAverage !== null
+                  ? delta(average - previousAverage, " kcal", versus)
+                  : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
       noteTone: average !== null && goal !== null && average > goal ? "caution" : "muted",
       chart: health ? (
         <MiniBars
+          days={daily.map((day) => day.day)}
           values={daily.map((day) => day.kcal)}
           highlight={(value) => goal !== null && value > goal}
           ceiling={goal}
@@ -275,45 +312,39 @@ function healthCards(summary: Summary): Card[] {
           />
         ) : undefined,
       disabled: !health,
-      route: "body",
+      route: "weight",
     },
   ];
 }
 
 function Metrics(props: { summary: Summary; open: Open }) {
-  const cards = computed(() => [...financeCards(props.summary), ...healthCards(props.summary)]);
-  const columns = () => (fontScale() > 1.25 || windowSize().width < 340 ? 1 : 2);
-  // Four stable cards whose props follow the summary: a period change
-  // updates them in place instead of remounting the grid.
-  const card = (index: number) => (
-    <MetricCard
-      id={cards()[index].id}
-      action={cards()[index].action}
-      label={cards()[index].label}
-      value={cards()[index].value}
-      valueTone={cards()[index].valueTone}
-      note={cards()[index].note}
-      noteTone={cards()[index].noteTone}
-      chart={cards()[index].chart}
-      disabled={cards()[index].disabled}
-      onPress={() => props.open(cards()[index].route)}
-    />
-  );
-  const items = [0, 1, 2, 3].map(card);
+  // Put the first chart with observations above any empty domains. The four
+  // physical rows stay mounted when the period (and thus the lead) changes.
+  const cards = computed(() => {
+    const items = [...financeCards(props.summary), ...healthCards(props.summary)];
+    const lead = items.findIndex((item) => item.value !== "—" && item.chart !== undefined);
+    if (lead > 0) {
+      items.unshift(...items.splice(lead, 1));
+    }
+    return items;
+  });
   return (
-    <View style={{ gap: 10 }}>
-      {() =>
-        columns() === 2 ? (
-          [0, 2].map((start) => (
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              {items[start]}
-              {items[start + 1]}
-            </View>
-          ))
-        ) : (
-          <View style={{ gap: 10 }}>{items}</View>
-        )
-      }
+    <View>
+      {[0, 1, 2, 3].map((index) => (
+        <MetricRow
+          lead={index === 0 && cards()[0].value !== "—" && cards()[0].chart !== undefined}
+          id={cards()[index].id}
+          action={cards()[index].action}
+          label={cards()[index].label}
+          value={cards()[index].value}
+          valueTone={cards()[index].valueTone}
+          note={cards()[index].note}
+          noteTone={cards()[index].noteTone}
+          chart={cards()[index].chart}
+          disabled={cards()[index].disabled}
+          onPress={() => props.open(cards()[index].route)}
+        />
+      ))}
     </View>
   );
 }
@@ -325,7 +356,8 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   const items: Highlight[] = [];
   const { finance, health, selection } = summary;
   const currency = selection.currency;
-  const versus = selection.period === "week" ? tr("上周") : tr("上月");
+  const versus = selection.period === "week" ? tr("前一周") : tr("前一月");
+  const comparable = (finance?.spending.previous_records ?? 0) > 0;
   const categories = finance?.spending.categories ?? [];
   const breakdown = () => open("finance-breakdown", { kind: "spending-categories", category: "" });
   const top = [...categories].sort((a, b) =>
@@ -335,11 +367,13 @@ function highlights(summary: Summary, open: Open): Highlight[] {
     items.push({
       id: "top-category",
       label: tr("最大支出 · %{name}", { name: top.name }),
-      value: tr("%{v}（%{versus} %{v1}）", {
-        v: displayMoneyLabel(money(top.current_minor, currency)),
-        versus,
-        v1: displayMoneyLabel(money(top.previous_minor, currency)),
-      }),
+      value: !comparable
+        ? displayMoneyLabel(money(top.current_minor, currency))
+        : tr("%{v}（%{versus} %{v1}）", {
+            v: displayMoneyLabel(money(top.current_minor, currency)),
+            versus,
+            v1: displayMoneyLabel(money(top.previous_minor, currency)),
+          }),
       onPress: breakdown,
     });
   }
@@ -350,7 +384,7 @@ function highlights(summary: Summary, open: Open): Highlight[] {
     }))
     .filter((item) => item.change > 0n && item.category !== top)
     .sort((a, b) => (b.change > a.change ? 1 : -1))[0];
-  if (rise) {
+  if (comparable && rise) {
     items.push({
       id: "rising-category",
       label: tr("增加最多 · %{name}", { name: rise.category.name }),
@@ -394,83 +428,21 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   return items;
 }
 
-function Section(props: { title: string; children?: JSX.Element; trailing?: JSX.Element }) {
-  return (
-    <View style={{ gap: 6 }}>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          minHeight: 32,
-        }}
-      >
-        <DesignText variant="headline">{props.title}</DesignText>
-        {props.trailing}
-      </View>
-      {props.children}
-    </View>
-  );
-}
-
-function LinkAction(props: { id: string; label: string; text: string; onPress: () => void }) {
-  return (
-    <Button
-      testID={`extension-action-${props.id}`}
-      accessibilityLabel={props.label}
-      onPress={props.onPress}
-      activeStyle={{ opacity: 0.65 }}
-      hitSlop={8}
-      style={{ minHeight: 32, justifyContent: "center", backgroundColor: "transparent" }}
-    >
-      <DesignText variant="callout" tone="accent">
-        {props.text}
-      </DesignText>
-    </Button>
-  );
-}
-
-function FactRow(props: Highlight & { first: boolean }) {
-  const p = palette();
-  const stacked = () => fontScale() > 1.25;
-  return (
-    <Button
-      testID={`extension-action-highlight-${props.id}`}
-      accessibilityLabel={`${props.label} · ${props.value}`}
-      onPress={props.onPress}
-      activeStyle={{ opacity: 0.65 }}
-      style={{
-        minHeight: 44,
-        paddingVertical: 8,
-        borderTopWidth: props.first ? 0 : 0.5,
-        borderColor: p().line,
-        flexDirection: stacked() ? "column" : "row",
-        alignItems: stacked() ? "flex-start" : "center",
-        gap: stacked() ? 2 : 12,
-        backgroundColor: "transparent",
-      }}
-    >
-      <View style={{ flex: stacked() ? undefined : 1, minWidth: 0 }}>
-        <DesignText variant="body">{props.label}</DesignText>
-      </View>
-      <DesignText variant="callout" tone="muted">
-        {props.value}
-      </DesignText>
-    </Button>
-  );
-}
-
 function Highlights(props: { summary: Summary; open: Open }) {
   const items = computed(() => highlights(props.summary, props.open));
   return () =>
     items().length ? (
-      <Section title={tr("本期要点")}>
-        <View>
-          {items().map((item, index) => (
-            <FactRow {...item} first={index === 0} />
-          ))}
-        </View>
-      </Section>
+      <Panel first title={tr("本期要点")}>
+        <Rows
+          items={items().map(({ id, label, value, onPress }) => ({
+            id: `highlight-${id}`,
+            title: label,
+            value,
+            accessibilityLabel: `${label} · ${value}`,
+            onPress,
+          }))}
+        />
+      </Panel>
     ) : null;
 }
 
@@ -482,21 +454,20 @@ function Journal(props: { summary: Summary; open: Open }) {
     <>
       {() =>
         props.summary.notes ? (
-          <Section
+          <Panel
+            first
             title={tr("笔记")}
             trailing={
-              <LinkAction
+              <MoreLink
                 id="open-notes"
                 label={note() ? tr("全部笔记") : tr("写下本期观察")}
-                text={note() ? tr("全部 ›") : tr("写一条 ›")}
+                text={note() ? tr("全部") : tr("写一条")}
                 onPress={() => props.open("notes")}
               />
             }
           >
             {note() ? (
-              <View
-                style={{ borderLeftWidth: 2, borderColor: p().accent, paddingLeft: 12, gap: 4 }}
-              >
+              <View style={{ padding: 12, borderRadius: 12, backgroundColor: p().surface, gap: 4 }}>
                 <DesignText variant="body">{short(note()?.text ?? "", 120)}</DesignText>
                 <DesignText variant="caption" tone="muted">
                   {dayLabel(note()?.day ?? "")}
@@ -507,18 +478,19 @@ function Journal(props: { summary: Summary; open: Open }) {
                 {tr("一句话记下这一期的观察。")}
               </DesignText>
             )}
-          </Section>
+          </Panel>
         ) : null
       }
       {() =>
         events().length ? (
-          <Section
+          <Panel
+            first
             title={tr("事件")}
             trailing={
-              <LinkAction
+              <MoreLink
                 id="open-events"
                 label={tr("全部事件")}
-                text={tr("全部 ›")}
+                text={tr("全部")}
                 onPress={() => props.open("events")}
               />
             }
@@ -542,31 +514,35 @@ function Journal(props: { summary: Summary; open: Open }) {
                 </DesignText>
               );
             }}
-          </Section>
+          </Panel>
         ) : null
       }
     </>
   );
 }
 
-export function Overview(props: PageProps) {
-  const selection = signal(props.selection);
+export function Overview(
+  props: PageProps & {
+    onChange: (value: PageProps["selection"]) => void;
+    headerSwitch: boolean;
+  },
+) {
   const summary = useQuery<Summary>(
     ID,
     () => props.scope,
-    () => ({ type: "review-summary", selection: selection() }),
+    () => ({ type: "review-summary", selection: props.selection }),
     () => props.active !== false,
     () => "review-overview",
   );
   return (
-    <View style={{ gap: 20 }}>
+    <View style={{ gap: 8 }}>
       <Period
-        overview
-        selection={selection()}
+        headerSwitch={props.headerSwitch}
+        selection={props.selection}
         summary={summary.display()}
         pending={summary.previous()}
         updating={summary.loading()}
-        onChange={selection.set}
+        onChange={props.onChange}
       />
       <Resource {...summary}>
         {(value) => {
@@ -574,13 +550,11 @@ export function Overview(props: PageProps) {
             openPage(props.run, route, value().selection, params);
           return (
             <PageStack>
-              <View style={{ gap: 28 }}>
-                <ReadingOverview {...props} active={props.active} selection={value().selection} />
-                <Metrics summary={value()} open={open} />
-                <Highlights summary={value()} open={open} />
-                <Journal summary={value()} open={open} />
-                {props.contributions?.(value().selection)}
-              </View>
+              <Metrics summary={value()} open={open} />
+              <Highlights summary={value()} open={open} />
+              <ReadingOverview {...props} active={props.active} selection={value().selection} />
+              <Journal summary={value()} open={open} />
+              {props.contributions?.(value().selection)}
             </PageStack>
           );
         }}

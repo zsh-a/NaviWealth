@@ -33,10 +33,10 @@ test("saved appearance drives the native shell and installed extension text toge
     host: { params: { testMode: true } },
   });
   await app.waitFor("text:1,720 kcal");
-  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#0c0c0eff");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#171a1fff");
   const figure = app.layout("text:1,720 kcal")!;
-  // The intake card uses the Lead figure (34 pt on a 40 pt line), never shortened.
-  expect(figure.height >= 40).toBe(true);
+  // Intake uses the Lead figure (32 pt on a 39 pt line), never shortened.
+  expect(figure.height >= 39).toBe(true);
   expect(figure.clipped).toBe(false);
   await app.press("label:Settings");
   await app.press("label:/^Appearance, /");
@@ -44,7 +44,7 @@ test("saved appearance drives the native shell and installed extension text toge
   await app.back();
   await app.back();
   await app.waitFor("text:1,720 kcal");
-  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#f3f5f9ff");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#f1f3f5ff");
   await app.press("label:Settings");
   await app.press("label:/^Appearance, /");
   await app.press("text:Match system");
@@ -52,7 +52,7 @@ test("saved appearance drives the native shell and installed extension text toge
   await app.back();
   await app.setColorScheme("light");
   await app.waitFor("text:1,720 kcal");
-  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#0c0c0eff");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#171a1fff");
   // Scroll to the last row when Today is taller than the viewport.
   try {
     await app.scroll("id:pane-today", 700);
