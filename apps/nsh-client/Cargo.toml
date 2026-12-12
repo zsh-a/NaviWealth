@@ -29,6 +29,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 unicode-segmentation = "1.13"
 strsim = "0.11"
+model2vec-rs = { version = "=0.6.1", default-features = false, features = ["local-only"] }
+# Select the tokenizer's pure Rust regex engine without Model2Vec's optional
+# training-only C++ suffix array builder or console progress bars.
+tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
+sqlite-vec-memory = { path = "native/sqlite-vec-memory" }
 semver = "1"
 base64 = "0.23"
 sha2 = "0.11"

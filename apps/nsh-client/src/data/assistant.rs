@@ -1,5 +1,5 @@
-//! App-owned assistant lifecycle. Model work runs on Tokio; all business and
-//! SQLite access stays on the NSH owner thread. A cancelled/restored run loses
+//! App-owned assistant lifecycle. Model work and the derived memory index run
+//! off the UI thread; the owner publishes results. A cancelled/restored run loses
 //! its generation before any late callback can change the current database.
 pub(super) mod conversation;
 pub(crate) mod recall;
@@ -75,7 +75,7 @@ fn state() -> Signal<State> {
 }
 
 #[derive(Clone, Default)]
-struct Memories(Vec<Memory>, Rc<std::cell::OnceCell<rusqlite::Connection>>);
+struct Memories(Arc<[Memory]>, Arc<Mutex<Option<rusqlite::Connection>>>);
 impl PartialEq for Memories {
     fn eq(&self, other: &Self) -> bool {
         self.0 == other.0
@@ -144,7 +144,7 @@ fn read_conversations(
 
 fn publish_conversations(loaded: LoadedConversations) {
     studio::reset_views();
-    memory_state().set(Memories(loaded.memories, Default::default()));
+    memory_state().set(Memories(loaded.memories.into(), Default::default()));
     state().set(State {
         selected: loaded.session.as_ref().map(|session| session.id.clone()),
         selected_thread: loaded.selected_thread,
@@ -711,7 +711,7 @@ pub fn delete_topic(id: &str) -> Result<(), String> {
     Ok(())
 }
 pub fn memories() -> Vec<Memory> {
-    memory_state().with(|s| s.0.clone())
+    memory_state().with(|s| s.0.to_vec())
 }
 
 /// Settings needs the count, not a copy of every saved memory.
@@ -746,7 +746,7 @@ pub fn update_memory(id: &str, text: String) -> Result<(), String> {
 }
 fn refresh_memories() -> Result<(), String> {
     let memories = local(store::memories)?;
-    memory_state().set(Memories(memories, Default::default()));
+    memory_state().set(Memories(memories.into(), Default::default()));
     Ok(())
 }
 pub fn ready() -> bool {
@@ -2057,6 +2057,11 @@ async fn drive(
                 }
             }
             WorkerEvent::Tool { name, args, reply } => {
+                if name == "memory_search" {
+                    let result = recall::search(&session_id, &args, generation, &cancel).await;
+                    let _ = reply.send(result);
+                    continue;
+                }
                 if name == "search_conversation_history" {
                     let result = match assistant_tools::string(&args, "query", 500) {
                         Ok(query) if !cancel.is_cancelled() => {

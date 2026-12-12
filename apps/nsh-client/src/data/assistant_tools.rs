@@ -68,7 +68,7 @@ pub fn specs_for(allow_revise: bool) -> Vec<ToolSpec> {
         ),
         spec(
             "memory_search",
-            "Search approved memories in scope by relevant words or aliases, ranked by relevance. Try related terms when needed. Empty query lists the most recently saved. Results include source conversation IDs.",
+            "Search approved memories in scope by keywords and local semantic similarity. Use short topical phrases. Related results are not necessarily statements of the same preference. Empty query lists the most recently saved. Results include source conversation IDs.",
             json!({"query":{"type":"string","maxLength":500}}),
             &["query"],
         ),
@@ -144,18 +144,6 @@ pub fn execute(session: &str, name: &str, args: &Value) -> Result<Value, String>
         }
         "propose_reclassification" => assistant::studio::propose_edit(session, args),
         "propose_review_plan" => assistant::studio::propose_plan(session, args),
-        "memory_search" => {
-            let query = args
-                .get("query")
-                .and_then(Value::as_str)
-                .ok_or("invalid_tool_arguments")?
-                .trim()
-                .to_lowercase();
-            if query.len() > 2000 {
-                return Err("invalid_tool_arguments".into());
-            }
-            assistant::recall::search(session, &query)
-        }
         "propose_memory" => assistant::propose(
             session,
             PendingKind::Memory {

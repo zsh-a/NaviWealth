@@ -8,7 +8,7 @@ DOMAIN_PREFIXES = ("crates/", "third_party/ppocr-v6-tiny/")
 DOMAIN_FILES = {"rust-toolchain.toml", ".cargo/config.toml", ".github/workflows/crates.yml"}
 CLIENT_PREFIXES = (
     "apps/nsh-client/", "crates/", "extensions/", "third_party/market-data-rs/",
-    "third_party/nsh-engine/", "third_party/ppocr-v6-tiny/", ".github/actions/nsh-build-setup/",
+    "third_party/potion-zh-en/", "third_party/nsh-engine/", "third_party/ppocr-v6-tiny/", ".github/actions/nsh-build-setup/",
 )
 CLIENT_FILES = {
     "rust-toolchain.toml", ".cargo/config.toml", ".github/workflows/nsh-client.yml",

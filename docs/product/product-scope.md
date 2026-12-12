@@ -22,7 +22,7 @@ The primary user is the owner, on one Android phone. There is no onboarding, acc
 
 1. **Daily or weekly question.** If a feature does not answer a daily or weekly question, it is not built.
 2. **Four tabs at most, no nested secondary tabs.** Settings is a page reached from a corner action, not a tab.
-3. **One Personal Agent entry.** One persistent conversation combines text/image recording, general assistance, clarifying questions, research and explicitly approved memories. Record cards stay editable inline; only explicit **Confirm and save** writes business data, leaving a durable receipt without ending the conversation. Runs stay bounded and cancellable; no named-agent fleet or background daemon.
+3. **One Personal Agent entry.** One persistent conversation combines text/image recording, general assistance, clarifying questions, research and explicitly approved memories. Record cards stay editable inline. Only **Confirm and save** for a new draft or **Confirm changes** for selected expense categories writes business data, leaving a durable receipt without ending the conversation. Runs stay bounded and cancellable; no named-agent fleet or background daemon.
 4. **Derive everything derivable.** Net worth, positions, monthly balance and averages are computed from truth, never manually maintained as truth.
 5. **Record discipline.** Adding a new kind of record requires removing one or a written reason.
 6. **Device-local data.** Business data stays in device SQLite. Only passphrase-encrypted backups leave the sandbox to an owner-picked file or WebDAV folder.
@@ -56,7 +56,7 @@ The four bundled first-party extensions (`today-overview`, `records-overview`, `
 - Answers multi-turn questions using bounded read-only local record tools, complete-period finance/health summaries, owner-approved cross-task memories, optional Brave Search / public-page fetch (untrusted evidence, no JS/login/PDF) and owner-granted extension capabilities.
 - Shows removable page context before sending. **Analysis & plans** compares spending, intake and sleep on this phone, links results to current source records and saves reusable step-by-step reviews. Today can flag changes in spending or sleep without a background model call.
 - Flags possible duplicate money drafts and proposes category changes to saved expenses. The owner selects and confirms the exact changes before any ledger write.
-- Shows which saved memories a lookup returned. Owners can pause retrieval and suggestions, restrict memories to a thread or set a seven-day lifetime.
+- Finds approved memories by keyword and related meaning on the phone. The conversation shows which memories a lookup returned to the configured model. Owners can pause retrieval and suggestions, restrict memories to a thread or set a seven-day lifetime.
 - Drafts inert extension packages for explicit owner review; never installs, enables, grants or selects providers autonomously.
 - Persists threads, context segments, source-bound summaries, linked drafts, receipts and approved memories in SQLite and encrypted backups (excluding credentials). Restart/restore never replays tools.
 

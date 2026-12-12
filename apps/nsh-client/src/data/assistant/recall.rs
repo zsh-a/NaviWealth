@@ -23,6 +23,16 @@ fn terms(text: &str) -> Vec<String> {
     for group in [
         &["外卖", "外送", "takeout", "delivery"][..],
         &["饮料", "饮品", "喝什么", "下午茶", "beverage", "drinks"],
+        &[
+            "控糖",
+            "控制糖分",
+            "少糖",
+            "低糖",
+            "无糖",
+            "限制糖",
+            "low sugar",
+            "sugar-free",
+        ],
         &["早餐", "早饭", "breakfast"],
         &["午餐", "午饭", "lunch"],
         &["晚餐", "晚饭", "dinner"],
@@ -36,26 +46,87 @@ fn terms(text: &str) -> Vec<String> {
     words
 }
 
-fn index(rows: &[Memory]) -> rusqlite::Result<Connection> {
-    let db = Connection::open_in_memory()?;
-    db.execute_batch("CREATE VIRTUAL TABLE recall USING fts5(terms, tokenize='unicode61')")?;
+/// Static Model2Vec inference: no model download, LLM request or disk cache.
+/// An unknown-only input has no direction and cannot be a semantic match.
+fn embedding(text: &str) -> Result<Option<Vec<u8>>, String> {
+    use model2vec_rs::model::StaticModel;
+    static MODEL: OnceLock<Result<StaticModel, String>> = OnceLock::new();
+    let model = MODEL
+        .get_or_init(|| {
+            StaticModel::from_bytes(
+                include_bytes!("../../../../../third_party/potion-zh-en/tokenizer.json").as_slice(),
+                include_bytes!("../../../../../third_party/potion-zh-en/model.safetensors")
+                    .as_slice(),
+                br#"{"normalize":true,"max_length":512}"#,
+                None,
+            )
+            .map_err(|_| "assistant_memory_model".to_owned())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let vector = model.encode_single(&text.to_lowercase());
+    Ok(vector
+        .iter()
+        .any(|v| *v != 0.)
+        .then(|| vector.into_iter().flat_map(f32::to_ne_bytes).collect()))
+}
+
+fn index(rows: &[Memory], cancel: &CancellationToken) -> Result<Connection, String> {
+    let db = sqlite_vec_memory::open().map_err(index_error)?;
+    db.execute_batch(
+        "CREATE VIRTUAL TABLE recall USING fts5(terms, embedding UNINDEXED, tokenize='unicode61')",
+    )
+    .map_err(index_error)?;
     {
-        let mut insert = db.prepare("INSERT INTO recall(rowid,terms) VALUES (?1,?2)")?;
+        let mut insert = db
+            .prepare("INSERT INTO recall(rowid,terms,embedding) VALUES (?1,?2,?3)")
+            .map_err(index_error)?;
         for (i, m) in rows.iter().enumerate() {
-            insert.execute(rusqlite::params![i as i64 + 1, terms(&m.text).join(" ")])?;
+            if cancel.is_cancelled() {
+                return Err("assistant_cancelled".into());
+            }
+            insert
+                .execute(rusqlite::params![
+                    i as i64 + 1,
+                    terms(&m.text).join(" "),
+                    embedding(&m.text)?
+                ])
+                .map_err(index_error)?;
         }
     }
     Ok(db)
 }
+fn index_error(_: rusqlite::Error) -> String {
+    "assistant_memory_index".into()
+}
 
-fn rank<'a>(
-    rows: &'a Memories,
-    query: &str,
-    thread: &str,
-    day: Day,
-) -> rusqlite::Result<Vec<&'a Memory>> {
-    let mut scores = vec![None; rows.0.len()];
+// Semantic matches are suggestions. Limit their number and reject weak
+// neighbors even when no other saved memory is closer.
+const MIN_SIMILARITY: f64 = 0.42;
+const MAX_RELATED: usize = 3;
+
+#[derive(Default, Clone)]
+struct Score {
+    keyword: Option<f64>,
+    similarity: Option<f64>,
+}
+
+fn scores(db: &Connection, query: &str, scores: &mut [Score]) -> Result<(), String> {
     let mut tokens = terms(query);
+    // A drink choice can depend on a sugar preference, but not every query
+    // about sugar is asking for drinks. Expand only in this direction.
+    if [
+        "喝什么",
+        "下午茶",
+        "饮品推荐",
+        "what to drink",
+        "drink ideas",
+    ]
+    .iter()
+    .any(|phrase| query.contains(phrase))
+    {
+        tokens.push("控糖".into());
+    }
     tokens.sort();
     tokens.dedup();
     if !tokens.is_empty() {
@@ -65,49 +136,109 @@ fn rank<'a>(
             .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(" OR ");
-        if rows.1.get().is_none() {
-            let _ = rows.1.set(index(&rows.0)?);
-        }
-        let mut stmt = rows
-            .1
-            .get()
-            .unwrap()
-            .prepare("SELECT rowid-1,bm25(recall) FROM recall WHERE recall MATCH ?1")?;
-        for item in stmt.query_map([expr], |r| {
-            Ok((r.get::<_, i64>(0)? as usize, r.get::<_, f64>(1)?))
-        })? {
-            let (i, score) = item?;
-            scores[i] = Some(score);
+        let mut stmt = db
+            .prepare("SELECT rowid-1,bm25(recall) FROM recall WHERE recall MATCH ?1")
+            .map_err(index_error)?;
+        let mut result = stmt.query([expr]).map_err(index_error)?;
+        while let Some(row) = result.next().map_err(index_error)? {
+            let id: i64 = row.get(0).map_err(index_error)?;
+            scores[id as usize].keyword = Some(row.get(1).map_err(index_error)?);
         }
     }
-    let mut hits = Vec::new();
+    if let Some(vector) = embedding(query)? {
+        // At most 1,000 rows. Scan the exact vectors, then apply visibility
+        // before selecting neighbors. A global top-k could hide allowed hits.
+        let mut stmt = db
+            .prepare(
+                "SELECT rowid-1, 1-vec_distance_cosine(embedding, ?1)
+           FROM recall WHERE embedding IS NOT NULL",
+            )
+            .map_err(index_error)?;
+        let mut result = stmt.query([vector]).map_err(index_error)?;
+        while let Some(row) = result.next().map_err(index_error)? {
+            let id: i64 = row.get(0).map_err(index_error)?;
+            scores[id as usize].similarity = row.get(1).map_err(index_error)?;
+        }
+    }
+    Ok(())
+}
+
+fn rank<'a>(
+    rows: &'a Memories,
+    query: &str,
+    thread: &str,
+    day: Day,
+    cancel: &CancellationToken,
+) -> Result<Vec<&'a Memory>, String> {
     let query = query.to_lowercase();
-    for (m, score) in rows.0.iter().zip(scores) {
+    let mut signals = vec![Score::default(); rows.0.len()];
+    if !rows.0.is_empty() && !query.is_empty() {
+        let mut cache = rows.1.lock().map_err(|_| "assistant_memory_index")?;
+        if cache.is_none() {
+            *cache = Some(index(&rows.0, cancel)?);
+        }
+        scores(cache.as_ref().unwrap(), &query, &mut signals)?;
+    }
+    let mut hits = Vec::new();
+    for (m, score) in rows.0.iter().zip(signals) {
         if m.through.is_some_and(|d| d < day) || m.thread.as_ref().is_some_and(|t| t != thread) {
             continue;
         }
         let text = m.text.to_lowercase();
-        let literal = text.contains(&query);
-        if literal || score.is_some() {
-            hits.push((m, literal, score.unwrap_or_default()));
+        let similarity = score.similarity.unwrap_or_default();
+        let related = similarity >= MIN_SIMILARITY;
+        let tier = if text.contains(&query) {
+            4
+        } else if score.keyword.is_some() {
+            if related { 3 } else { 2 }
         } else if (5..=40).contains(&query.len())
             && query.is_ascii()
             && text.unicode_words().any(|word| {
                 word.len().abs_diff(query.len()) <= 1 && strsim::levenshtein(word, &query) <= 1
             })
         {
-            hits.push((m, false, 1.));
-        }
+            1
+        } else if related {
+            0
+        } else {
+            continue;
+        };
+        hits.push((m, tier, score.keyword.unwrap_or_default(), similarity));
     }
-    hits.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.total_cmp(&b.2)));
+    hits.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then(a.2.total_cmp(&b.2))
+            .then(b.3.total_cmp(&a.3))
+    });
+    let lexical = hits.partition_point(|h| h.1 > 0);
+    hits.truncate(lexical + MAX_RELATED);
     Ok(hits.into_iter().map(|x| x.0).collect())
 }
 
-pub fn search(session: &str, query: &str) -> Result<Value, String> {
+pub async fn search(
+    session: &str,
+    args: &Value,
+    generation: u64,
+    cancel: &CancellationToken,
+) -> Result<Value, String> {
+    let query = args["query"]
+        .as_str()
+        .ok_or("invalid_tool_arguments")?
+        .trim()
+        .to_owned();
+    if query.len() > 2000 {
+        return Err("invalid_tool_arguments".into());
+    }
+    if cancel.is_cancelled() {
+        return Err("assistant_cancelled".into());
+    }
     let thread = local(|c| store::thread_for_session(c, session))?.ok_or("thread_missing")?;
-    let (value, ids) = memory_state().with_untracked(|rows| -> Result<_, String> {
-        let hits =
-            rank(rows, query, &thread, clock::today()).map_err(|_| "assistant_memory_index")?;
+    let day = clock::today();
+    let snapshot = memory_state().get_untracked();
+    let version = snapshot.1.clone();
+    let stop = cancel.clone();
+    let (value, ids) = blocking(move || -> Result<_, String> {
+        let hits = rank(&snapshot, &query, &thread, day, &stop)?;
         let total = hits.len();
         let mut used = 0;
         let items: Vec<_> = hits
@@ -123,7 +254,18 @@ pub fn search(session: &str, query: &str) -> Result<Value, String> {
             json!({"memories":items,"matching_count":total,"truncated":total>items.len()}),
             ids,
         ))
-    })?;
+    })
+    .await
+    .map_err(|_| "assistant_memory_index")??;
+    // Restore, an owner edit or cancellation may have won during inference.
+    if cancel.is_cancelled()
+        || day != clock::today()
+        || !memory_state().with_untracked(|rows| Arc::ptr_eq(&version, &rows.1))
+        || !state()
+            .with_untracked(|s| s.generation == generation && s.running.as_deref() == Some(session))
+    {
+        return Err("assistant_cancelled".into());
+    }
     mutate_session(session, |s| {
         if let Some(m) = s.messages.iter_mut().rev().find(|m| m.role == Role::User) {
             for id in ids {
@@ -151,33 +293,85 @@ pub fn policy(id: &str, thread: Option<String>, through: Option<Day>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn search_respects_visibility_expiry_and_replacement() {
-        let day: Day = "2026-12-12".parse().unwrap();
-        let mut ms = Memories::default();
-        let item = |text: &str| Memory {
+    fn item(text: &str) -> Memory {
+        Memory {
             id: text.into(),
             text: text.into(),
             source_session: None,
             updated_at_ms: 1,
             thread: None,
             through: None,
-        };
-        ms.0 = vec![
+        }
+    }
+    #[test]
+    fn semantic_neighbors_are_bounded_and_scoped_before_selection() {
+        let day: Day = "2026-12-12".parse().unwrap();
+        let stop = CancellationToken::new();
+        let mut hidden = item("住房费用明细");
+        hidden.thread = Some("other".into());
+        let mut expired = item("住房费用变更");
+        expired.through = Some(day.plus_days(-1));
+        let rows = vec![
+            hidden,
+            expired,
+            item("每月房租八千元"),
+            item("晚上经常失眠"),
+            item("我喜欢素食"),
+            item("最近在控制糖分"),
+        ];
+        let ms = Memories(rows.into(), Default::default());
+        for (query, i) in [("住房费用", 2), ("睡眠质量", 3), ("不吃肉", 4)] {
+            let words = terms(query);
+            assert!(!terms(&ms.0[i].text).iter().any(|w| words.contains(w)));
+            assert_eq!(
+                rank(&ms, query, "here", day, &stop).unwrap()[0],
+                &ms.0[i],
+                "{query}"
+            );
+        }
+        assert_eq!(
+            rank(&ms, "下午茶喝什么", "here", day, &stop).unwrap()[0],
+            &ms.0[5]
+        );
+        for query in ["护照", "天气预报", "🪐"] {
+            assert!(
+                rank(&ms, query, "here", day, &stop).unwrap().is_empty(),
+                "{query}"
+            );
+        }
+        let repeated = Memories(vec![item("每月房租八千元"); 8].into(), Default::default());
+        assert_eq!(
+            rank(&repeated, "住房费用", "here", day, &stop)
+                .unwrap()
+                .len(),
+            MAX_RELATED
+        );
+        assert_eq!(
+            rank(&repeated, "房租", "here", day, &stop).unwrap().len(),
+            8
+        );
+    }
+
+    #[test]
+    fn search_respects_visibility_expiry_and_replacement() {
+        let day: Day = "2026-12-12".parse().unwrap();
+        let stop = CancellationToken::new();
+        let mut rows = vec![
             item("不喝含糖饮料"),
             item("espresso"),
             item("咖啡"),
             item("不喝含糖饮品"),
             item("饮品偏好"),
         ];
-        ms.0[3].thread = Some("elsewhere".into());
-        ms.0[4].through = Some(day.plus_days(-1));
+        rows[3].thread = Some("elsewhere".into());
+        rows[4].through = Some(day.plus_days(-1));
+        let ms = Memories(rows.into(), Default::default());
         for (q, n) in [("下午茶", 0), ("expresso", 1), ("咖啡", 2)] {
-            assert_eq!(rank(&ms, q, "here", day).unwrap(), vec![&ms.0[n]]);
+            assert_eq!(rank(&ms, q, "here", day, &stop).unwrap(), vec![&ms.0[n]]);
         }
-        assert_eq!(rank(&ms, "", "here", day).unwrap().len(), 3);
+        assert_eq!(rank(&ms, "", "here", day, &stop).unwrap().len(), 3);
         assert!(
-            rank(&Memories::default(), "饮品", "here", day)
+            rank(&Memories::default(), "饮品", "here", day, &stop)
                 .unwrap()
                 .is_empty()
         );

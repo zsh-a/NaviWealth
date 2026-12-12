@@ -224,6 +224,7 @@ changed_checks() {
           crates/navi-extensions/examples/*) extension=true; app_rust=true ;;
           crates/*/src/*|crates/*/Cargo.toml) app_rust=true ;;
         esac ;;
+      third_party/potion-zh-en/*) app_rust=true ;;
       third_party/ppocr-v6-tiny/*) touched_crates[navi-ocr]=1; app_rust=true ;;
       third_party/nsh-engine/*|third_party/market-data-rs/*) app_rust=true; app_ts=true; fixture=true ;;
       "$app"/android/*|tool/build-nsh-android-host.sh) android=true ;;

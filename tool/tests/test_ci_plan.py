@@ -25,6 +25,11 @@ class PlanTests(unittest.TestCase):
         })
         self.assertTrue(PLAN.classify(["third_party/ppocr-v6-tiny/model.bin"])["domain"])
 
+    def test_memory_model_only_requires_client(self):
+        self.assertEqual(PLAN.classify(["third_party/potion-zh-en/model.safetensors"]), {
+            "client": True, "domain": False, "android_host": False,
+        })
+
     def test_android_and_shared_tooling(self):
         self.assertEqual(PLAN.classify(["apps/nsh-client/android/app/Host.kt"]), {
             "client": False, "domain": False, "android_host": True,
