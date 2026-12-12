@@ -25,6 +25,8 @@ export type Inspection = { day: string; key?: string };
 type InspectionProps = TrendProps & {
   /** The page owns the reading above the plot, instead of a second amount below. */
   headline?: Signal<Inspection | null>;
+  /** Use the last measurement for the initial cursor and Reset, retaining missing dates for inspection. */
+  latestObserved?: boolean;
   selectionKey?: string;
   /** An empty or pending state is drawn inside the existing plot geometry. */
   status?: string | null;
@@ -266,15 +268,16 @@ export function InteractiveTrend(props: InspectionProps) {
       selection.set(null);
     }
   });
+  const latest = () => (props.latestObserved && model().observed.at(-1)) || model().rows.at(-1);
   const selected = computed(() => {
     const current = selection();
     return (
       (current?.key === props.selectionKey
         ? model().rows.find((row) => row.day === current?.day)
-        : undefined) ?? model().rows.at(-1)
+        : undefined) ?? latest()
     );
   });
-  const historical = () => selected()?.day !== model().rows.at(-1)?.day;
+  const historical = () => selected()?.day !== latest()?.day;
   // Without a single observed value the axis has nothing to label: the plot
   // shows only its status line, never placeholder dashes around it.
   const empty = () => model().observed.length === 0;
@@ -351,7 +354,12 @@ export function InteractiveTrend(props: InspectionProps) {
       id="trend-reset"
       label={tr("回到最新")}
       variant="ghost"
-      run={() => select(model().rows.length - 1)}
+      run={() => {
+        const row = latest();
+        if (row) {
+          select(model().rows.indexOf(row));
+        }
+      }}
     />
   );
   return (

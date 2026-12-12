@@ -232,7 +232,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("Debt 09")?;
     app.wait_for("label:CNY 4,200.00")?;
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
-    app.wait_for("text:资产分布")?;
+    app.wait_for("text:Asset allocation")?;
     app.wait_for("label:CNY 5,200.00")?;
     app.wait_for("id:extension-sankey")?;
     app.press_ready("id:extension-action-allocation-slice-0")?;
@@ -428,11 +428,11 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     )?;
     press_asset_action(&mut app, "id:extension-action-hero-full-history")?;
     // Unified net-worth history is bundled inside asset-overview.
-    app.wait_for("text:净资产历史")?;
+    app.wait_for("text:Net worth history")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:Missing USD rate")?;
     app.wait_for(&format!(
-        "id:extension-action-history-gap-0 >> text:{first} — {}",
-        first.tomorrow().unwrap()
+        "id:extension-action-history-gap-0 >> text:{}",
+        history_interval(first, first.tomorrow().unwrap())
     ))?;
     app.press_ready("label:Back")?;
     common::tab::scroll_until(

@@ -38,6 +38,35 @@ fn save_pasta(app: &mut Headless) -> Result<(), String> {
 }
 
 #[test]
+fn backfill_favorite_uses_the_displayed_date_and_undo_removes_only_that_meal() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    save_pasta(&mut app)?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    open_backfill(&mut app)?;
+    app.press_ready("text:Use a favorite meal")?;
+    let yesterday = today().plus_days(-1);
+    let day = comparison_date(yesterday.0, today().0);
+    app.wait_for(&format!("text:Favorites · {day}"))?;
+    app.press_ready(TILE)?;
+    app.wait_for(&format!("text:Logged Tomato pasta · {day}"))?;
+    let meals = stored_meals(dir.path());
+    assert_eq!(meals.len(), 2);
+    assert!(
+        meals
+            .iter()
+            .any(|meal| meal["day"] == yesterday.to_string() && meal["id"] != "m1")
+    );
+    app.press_ready("text:Undo")?;
+    let kept = stored_meals(dir.path());
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["id"], "m1");
+    Ok(())
+}
+
+#[test]
 fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);

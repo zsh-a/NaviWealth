@@ -960,6 +960,19 @@ impl FinanceSnapshot {
         use ReviewFinanceDetailKind as Kind;
         use ReviewFinanceTarget as Target;
         match target {
+            Target::SpendingDay { day } => day.parse::<Day>().is_ok_and(|date| {
+                let (from, to) = periods.current;
+                (from..=to).contains(&date)
+                    && finance_review::flow_in(
+                        &self.entries,
+                        date.0,
+                        date.0,
+                        currency(selection.currency),
+                        FlowKind::Spending,
+                    )
+                    .records
+                        > 0
+            }),
             Target::Budget => {
                 selection.period == ReviewPeriod::Month && selection.currency == ReviewCurrency::Cny
             }
@@ -1460,6 +1473,23 @@ mod tests {
                 .collect::<Vec<_>>(),
             [None, Some("0"), None]
         );
+        // A net-zero day still has records. Check the current currency and
+        // exact period again on navigation, not the chart's displayed amount.
+        let available = |day: &str, currency| {
+            let selected = ReviewSelection {
+                currency,
+                ..selection
+            };
+            snapshot.finance.as_ref().unwrap().target_available(
+                selected,
+                &Periods::new(selected, snapshot.today, snapshot.week_start),
+                &ReviewFinanceTarget::SpendingDay { day: day.into() },
+                Lang::En,
+            )
+        };
+        assert!(available("2026-12-02", ReviewCurrency::Cny));
+        assert!(!available("2026-12-01", ReviewCurrency::Cny));
+        assert!(!available("2026-12-02", ReviewCurrency::Usd));
         finance.spending_daily[1].minor = None;
         assert!(summary.check(&manifest, "2026-12-03").is_err());
     }

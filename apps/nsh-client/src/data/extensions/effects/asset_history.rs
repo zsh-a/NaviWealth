@@ -57,6 +57,7 @@ struct Projection {
     first: Option<Date>,
     observations: Vec<Observation>,
     baseline: Option<usize>,
+    cursor: Option<usize>,
     gaps: Vec<AssetHistoryGap>,
     entries: Arc<Vec<Transaction>>,
     book: Arc<Book>,
@@ -79,7 +80,7 @@ fn comparison(scope: &Scope, today: Date) -> Result<Option<(Date, Date)>, String
     let Scope::Feature { params, .. } = scope else {
         return Err("Expected asset history feature scope".into());
     };
-    if params.is_empty() {
+    if params.is_empty() || navi_extensions::asset_history_cursor(params, today).is_some() {
         return Ok(None);
     }
     asset_history_params(params, today).ok_or_else(|| "Invalid comparison scope".into())
@@ -218,6 +219,18 @@ fn project(
     } else {
         (!observations.is_empty()).then_some(0)
     };
+    // A full history keeps its complete span and bounded sample. Look up the
+    // cursor separately instead of rounding it to a nearby representative day.
+    let cursor = match scope {
+        Scope::Feature { params, .. } if period == AssetHistoryPeriod::All => {
+            navi_extensions::asset_history_cursor(params, today).and_then(|day| {
+                observations
+                    .binary_search_by_key(&day, |point| point.day)
+                    .ok()
+            })
+        }
+        _ => None,
+    };
     let gaps = gaps_for(&observations);
     Ok(Projection {
         today,
@@ -227,6 +240,7 @@ fn project(
         first,
         observations,
         baseline,
+        cursor,
         gaps,
         entries,
         book,
@@ -301,6 +315,7 @@ fn history_from_projection(
             .into_iter()
             .map(|index| complete[index].point())
             .collect(),
+        cursor: model.cursor.map(|index| model.observations[index].point()),
         baseline: baseline.map(Observation::point),
         latest: latest.map(Observation::point),
         change_minor,
@@ -670,6 +685,34 @@ mod tests {
             all.latest.as_ref().unwrap().net_minor.as_deref(),
             Some("19000")
         );
+
+        // Selection is independent of both the first page and sampled chart.
+        let skipped = (2..90)
+            .map(|offset| {
+                first
+                    .checked_add(Span::new().days(offset))
+                    .unwrap()
+                    .to_string()
+            })
+            .find(|day| !all.trend.iter().any(|point| point.day == *day))
+            .unwrap();
+        assert!(all.cursor.is_none());
+        for (day, expected) in [(skipped, Some("17000")), (first.to_string(), None)] {
+            let at = Scope::Feature {
+                route: "history-at".into(),
+                params: BTreeMap::from([("day".into(), RouteParam::Text(day.clone()))]),
+            };
+            let exact = history(&at, AssetHistoryPeriod::All, &page, &page).unwrap();
+            let cursor = exact.cursor.unwrap();
+            assert_eq!(cursor.day, day);
+            assert_eq!(cursor.net_minor.as_deref(), expected);
+            assert_eq!(exact.trend, all.trend);
+            assert_eq!(exact.latest, all.latest);
+            assert_eq!(exact.from, all.from);
+            assert_eq!(exact.to, all.to);
+            let recent = history(&at, AssetHistoryPeriod::Week, &page, &page).unwrap();
+            assert!(recent.cursor.is_none());
+        }
 
         let earlier = history(
             &general,

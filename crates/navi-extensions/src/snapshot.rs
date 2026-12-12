@@ -106,20 +106,24 @@ pub struct SnapshotDetailResult {
 }
 
 pub(crate) fn snapshot_scope(manifest: &Manifest, scope: &Scope, today: Date) -> bool {
-    match scope {
-        Scope::Feature { route, params }
-            if manifest.entry_point(EntryPointKind::NetWorthSnapshots) == Some(route.as_str())
-                && params.is_empty() =>
-        {
-            true
-        }
-        Scope::Feature { route, params }
-            if manifest.entry_point(EntryPointKind::AssetHistory) == Some(route.as_str()) =>
-        {
-            crate::asset_history::asset_history_params(params, today).is_some()
-        }
-        _ => false,
+    // History and snapshots share one mode switch, never each other's grants.
+    crate::asset_history::asset_history_scope(manifest, scope, today).is_some()
+}
+
+pub(crate) fn snapshot_detail_id<'a>(manifest: &Manifest, scope: &'a Scope) -> Option<&'a str> {
+    let Scope::Feature { route, params } = scope else {
+        return None;
+    };
+    if manifest.entry_point(EntryPointKind::SnapshotDetail) != Some(route.as_str())
+        || params.len() != 1
+    {
+        return None;
     }
+    let crate::RouteParam::Text(id) = params.get("id")? else {
+        return None;
+    };
+    check_snapshot_id(id).ok()?;
+    Some(id)
 }
 
 pub(crate) fn check_snapshot_id(id: &str) -> Result<(), String> {
@@ -442,7 +446,7 @@ pub(crate) mod tests {
     const TODAY: &str = "2026-12-06";
 
     pub(crate) fn manifest() -> Manifest {
-        Manifest::parse(r#"{"id":"recorded","name":"Recorded","version":"1","api":"3","slots":["extension-page"],"permissions":["read-valuation-snapshots"],"routes":[{"id":"snapshots","title":"Snapshots","params":{}}],"entry_points":[{"kind":"net-worth-snapshots","route":"snapshots"}]}"#).unwrap()
+        Manifest::parse(r#"{"id":"recorded","name":"Recorded","version":"1","api":"3","slots":["extension-page"],"permissions":["read-valuation-snapshots"],"routes":[{"id":"snapshots","title":"Snapshots","params":{}},{"id":"snapshot","title":"Snapshot","params":{"id":"text"}}],"entry_points":[{"kind":"net-worth-snapshots","route":"snapshots"},{"kind":"snapshot-detail","route":"snapshot"}]}"#).unwrap()
     }
 
     pub(crate) fn feature() -> Scope {
@@ -558,6 +562,33 @@ pub(crate) mod tests {
                 value: serde_json::to_value(detail()).unwrap(),
             },
         ];
+        for id in ["1", "2", "0", "-1", "01"] {
+            let selected = Inputs {
+                today: TODAY.into(),
+                scope: Scope::Feature {
+                    route: "snapshot".into(),
+                    params: BTreeMap::from([("id".into(), RouteParam::Text(id.into()))]),
+                },
+                ..Default::default()
+            };
+            let grant = [Permission::ReadValuationSnapshots];
+            assert!(
+                queries[0]
+                    .check_context(&manifest, &grant, &selected, None)
+                    .is_err()
+            );
+            assert!(
+                queries[1]
+                    .check_context(&manifest, &[], &selected, None)
+                    .is_err()
+            );
+            assert_eq!(
+                queries[1]
+                    .check_context(&manifest, &grant, &selected, None)
+                    .is_ok(),
+                id == "1"
+            );
+        }
         for (scope, valid) in [
             (feature(), true),
             (Scope::Page, false),

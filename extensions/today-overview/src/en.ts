@@ -115,4 +115,6 @@ export const en: Readonly<Record<string, string>> = {
   xxu9ve: "Set energy goal",
   // 查看全部 (%{total})
   bsvuur: "View all (%{total})",
+  // 设置目标
+  xxjfey: "Set goal",
 };

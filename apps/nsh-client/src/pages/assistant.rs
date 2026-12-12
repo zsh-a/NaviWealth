@@ -28,7 +28,7 @@ use nsh_core::{element::NavPage, picker::PickRequest, prelude::*};
 use super::parts::{status_bar, top_bar};
 use crate::{
     data::{assistant, assistant_store::Role, clock, photos},
-    domain::recognition::Lang,
+    domain::{meal::Day, recognition::Lang},
     i18n::s,
     nav::{self, Route},
     ui::{
@@ -103,16 +103,20 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
         ""
     };
     let photos = assistant::attachments().len();
-    let lines = [
+    let day = assistant::composer_day();
+    let mut lines = vec![
         format!("{} “{excerpt}{more}”", copy("Text:", "文字：")),
         format!("{} {photos}", copy("Photos:", "照片：")),
         copy(
             "Local context: account and category names, bounded earlier messages from this thread; recent records, favorites and approved memories when needed",
-            "本地上下文：账户与分类名称、同一主题中的部分历史消息；任务需要时附带近期记录、收藏及已确认记忆",
+            "本地上下文：账户与分类名称、同一主题中的部分历史消息；任务需要时附带近期记录、常吃餐食及已确认记忆",
         )
         .to_owned(),
         format!("{} {}", copy("To:", "发送到："), assistant::target()),
     ];
+    if let Some(day) = day {
+        lines.insert(0, record_date_label(day));
+    }
     asking.set(true);
     let answer = alert_dialog()
         .title(copy("Send this message?", "发送这条消息？"))
@@ -129,7 +133,9 @@ fn check_then_send(input: Signal<String>, error: Signal<Option<String>>, asking:
         asking.set(false);
         if matches!(choice.as_deref(), Some("quiet" | "send"))
             && (crate::data::settings::ready_account() != destination
-                || assistant::selected_thread().as_ref() != Some(&id))
+                || assistant::selected_thread().as_ref() != Some(&id)
+                || assistant::composer_day() != day
+                || input.get_untracked() != typed)
         {
             error.set(Some(
                 copy(
@@ -358,6 +364,19 @@ struct ComposerTools {
 }
 
 pub(crate) fn page() -> NavPage {
+    // A calendar visit alone isn't a draft. A message or an attachment,
+    // however, keeps its date through Back, model setup and restart.
+    cleanup(|| {
+        untracked(|| {
+            if assistant::composer_day().is_some()
+                && assistant::composer_text().trim().is_empty()
+                && assistant::attachments().is_empty()
+                && let Err(problem) = assistant::set_composer_day(None)
+            {
+                log::warn!("assistant: could not clear the empty draft date: {problem}");
+            }
+        });
+    });
     let panel = signal(Panel::Chat);
     let root_height = signal(None::<f32>);
     // Android may overlay its IME or resize the native root. Consume only
@@ -813,7 +832,8 @@ fn empty(
     // and a resized Android root leave different amounts of room here.
     let room = move || thread_height.get() / font_scale();
     let drafting = move || has_composer_content(input);
-    let room_for_help = move || room() >= 330.0 && !drafting();
+    let dated = || assistant::composer_day().is_some();
+    let room_for_help = move || room() >= 330.0 && !drafting() && !dated() && assistant::ready();
     let starter = move |glyph, label: &'static str, prompt: &'static str| {
         button()
             .disabled(move || !input.with(|value| value.trim().is_empty()))
@@ -853,6 +873,7 @@ fn empty(
         .pb_2()
         .child(
             text(move || match tab {
+                _ if dated() => copy("Add a record", "补记一笔"),
                 nav::Tab::Assets => copy("What would you like to add?", "想添加什么？"),
                 nav::Tab::Review => copy("Ask about your records", "问问你的记录"),
                 _ => copy("What can I help with?", "今天想记点什么？"),
@@ -875,6 +896,23 @@ fn empty(
             move || {
                 view().w_full().pt_2().gap_1().children(
                     match tab {
+                        _ if dated() => [
+                            (
+                                Icon::Utensils,
+                                copy("Log a meal", "记一顿饭"),
+                                copy("I ate ", "吃了"),
+                            ),
+                            (
+                                Icon::Receipt,
+                                copy("Log an expense", "记一笔支出"),
+                                copy("Spent ", "花了"),
+                            ),
+                            (
+                                Icon::Scale,
+                                copy("Log weight", "记录体重"),
+                                copy("I weighed ", "体重 "),
+                            ),
+                        ],
                         nav::Tab::Assets => [
                             (
                                 Icon::CreditCard,
@@ -939,19 +977,30 @@ fn empty(
                     .w_full()
                     .gap(px(20.0))
                     .child(when(
-                        move || !drafting(),
-                        || {
-                            view().items_start().child(
-                                Btn::tonal()
-                                    .icon(Icon::Sliders)
-                                    .label(|| copy("Set up model", "设置模型").into())
-                                    .on_press(configure_model),
-                            )
-                        },
+                        move || !tools.menu.get() && assistant::can_compose() && !drafting(),
+                        move || local_shortcuts(tools.favorites),
                     ))
                     .child(when(
-                        move || room() >= 230.0 && !tools.menu.get() && assistant::can_compose(),
-                        move || local_shortcuts(tools.favorites),
+                        move || !drafting(),
+                        move || {
+                            view()
+                                .items_start()
+                                .gap_2()
+                                .child(when(
+                                    move || room() >= 240.0,
+                                    || {
+                                        text(copy("For text and photo entries", "用文字或照片记录"))
+                                            .typo(Type::Subhead)
+                                            .text_color(color::muted())
+                                    },
+                                ))
+                                .child(
+                                    Btn::tonal()
+                                        .icon(Icon::Sliders)
+                                        .label(|| copy("Set up model", "设置模型").into())
+                                        .on_press(configure_model),
+                                )
+                        },
                     ))
             },
         ))
@@ -967,12 +1016,6 @@ fn has_composer_content(input: Signal<String>) -> bool {
 }
 
 fn conversation_hint(tab: nav::Tab) -> &'static str {
-    if !assistant::ready() {
-        return copy(
-            "Connect a model to record or ask by text or photo.",
-            "设置模型后可用文字或照片记录、提问。",
-        );
-    }
     match tab {
         nav::Tab::Assets => copy(
             "Describe an account, a trade or a budget. Review the proposal before saving.",
@@ -993,17 +1036,15 @@ fn local_shortcuts(favorites: Signal<bool>) -> impl IntoElement {
     view()
         .w_full()
         .gap_1()
-        .child(
-            text(copy("Available without a model", "无需模型"))
-                .typo(Type::Subhead)
-                .text_color(color::muted()),
-        )
-        .child(local_action(
-            Icon::Bookmark,
-            copy("Use a favorite meal", "使用收藏餐食"),
-            move || favorites.set(true),
-        ))
-        .child(hairline(32.0))
+        .child(when(crate::data::favorites::any, move || {
+            view()
+                .child(local_action(
+                    Icon::Bookmark,
+                    copy("Use a favorite meal", "选择常吃的餐食"),
+                    move || favorites.set(true),
+                ))
+                .child(hairline(32.0))
+        }))
         .child(local_action(
             Icon::Receipt,
             copy("Import from a statement", "从账单导入"),
@@ -1143,6 +1184,14 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         view()
             .items_end()
             .pl(px(44.0))
+            .child(dynamic(move || {
+                message.with(|row| row.message.record_day).map(|day| {
+                    text(record_date_label(day))
+                        .typo(Type::Caption)
+                        .text_color(color::muted())
+                        .pb_1()
+                })
+            }))
             .child(message_images(message, true))
             .child(when(
                 move || message.with(|row| !row.message.text.is_empty()),
@@ -1385,6 +1434,96 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         ))
 }
 
+fn record_date_label(day: Day) -> String {
+    let date = s().axis_date(day, day.0.year() != clock::today().0.year());
+    if s().lang == Lang::Zh {
+        format!("记录日期 · {date}")
+    } else {
+        format!("Record date · {date}")
+    }
+}
+
+fn record_date(error: Signal<Option<String>>) -> impl IntoElement {
+    use crate::ui::date_picker::{Limits, Picker, sheet};
+    let open = signal(false);
+    let picker = Picker::new(untracked(assistant::composer_day), clock::today());
+    let label = || {
+        assistant::composer_day()
+            .map(record_date_label)
+            .unwrap_or_default()
+    };
+    view()
+        .test_id("composer-date")
+        .px_2()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_1()
+                .child(
+                    button()
+                        .test_id("change-record-date")
+                        .accessibility_label(move || Some(label().into()))
+                        .on_press(move || {
+                            dismiss_keyboard();
+                            picker.reset(assistant::composer_day(), clock::today());
+                            open.set(true);
+                        })
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .min_h(px(size::TOUCH))
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .active(|s| s.opacity(0.65))
+                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+                        .child(icon(Icon::Calendar, 17.0, color::accent_ink()))
+                        .child(
+                            text(move || {
+                                if window().width.0 / font_scale() < 345.0 {
+                                    assistant::composer_day()
+                                        .map(|day| {
+                                            s().axis_date(
+                                                day,
+                                                day.0.year() != clock::today().0.year(),
+                                            )
+                                        })
+                                        .unwrap_or_default()
+                                } else {
+                                    label()
+                                }
+                            })
+                            .typo(Type::Callout)
+                            .tabular_nums()
+                            .text_color(color::accent_ink())
+                            .flex_shrink(1.0),
+                        )
+                        .child(icon(Icon::ChevronDown, 14.0, color::accent_ink())),
+                )
+                .child(
+                    IconBtn::new(Icon::Close, || {
+                        copy("Remove record date", "移除记录日期").into()
+                    })
+                    .on_press(move || report(error, assistant::set_composer_day(None))),
+                ),
+        )
+        .child(hairline(8.0))
+        .child(sheet(
+            open,
+            || copy("Record date", "记录日期").into(),
+            picker,
+            Limits {
+                no_future: true,
+                year_nav: true,
+                quick: true,
+                ..Default::default()
+            },
+            None,
+            move |day| report(error, assistant::set_composer_day(Some(day))),
+        ))
+}
+
 fn composer(
     input: Signal<String>,
     tools: ComposerTools,
@@ -1445,7 +1584,7 @@ fn composer(
             .title(copy("Send to your configured model?", "将内容发送给这个模型？"))
             .description(format!("{target}\n\n{}", copy(
                 "Your messages, attached photos, and local account and category names go to the model account shown above. Depending on your settings and request, it may also receive bounded earlier messages from this thread, recent records, favorites, approved memories and tool query results. Search queries go to Brave Search; opened pages are fetched directly. Records and proposed memories are saved only after your confirmation. This choice is remembered for this model account.",
-                "消息、附加照片以及本地账户和分类名称会发送给上方你配置的模型账户。按你的设置或任务需要，还可能附带同一主题中的部分历史消息、近期记录、收藏、已确认的记忆及工具查询结果。搜索词会发送给 Brave Search，网页会直接访问。记录和建议的记忆需经你确认后保存。此选择仅对当前模型账户生效。"
+                "消息、附加照片以及本地账户和分类名称会发送给上方你配置的模型账户。按你的设置或任务需要，还可能附带同一主题中的部分历史消息、近期记录、常吃餐食、已确认的记忆及工具查询结果。搜索词会发送给 Brave Search，网页会直接访问。记录和建议的记忆需经你确认后保存。此选择仅对当前模型账户生效。"
             )))
             .cancel("cancel", s().cancel)
             .action("send", copy("Agree and send", "同意并发送"))
@@ -1577,10 +1716,10 @@ fn composer(
             move || options.get(),
             move || {
                 let stacked = || window().width.0 / font_scale() < 320.0;
-                let tile = |glyph: Icon,
-                            label: fn() -> &'static str,
-                            disabled: Option<std::rc::Rc<dyn Fn() -> bool>>,
-                            press: Box<dyn Fn()>| {
+                let tile = move |glyph: Icon,
+                                 label: fn() -> &'static str,
+                                 disabled: Option<std::rc::Rc<dyn Fn() -> bool>>,
+                                 press: Box<dyn Fn()>| {
                     let is_disabled = {
                         let disabled = disabled.clone();
                         move || disabled.as_ref().is_some_and(|f| f())
@@ -1649,15 +1788,17 @@ fn composer(
                                         pick_photos(picking, error);
                                     }),
                                 ))
-                                .child(tile(
-                                    Icon::Bookmark,
-                                    || copy("Favorite meals", "收藏餐食"),
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        favorites.set(true);
-                                    }),
-                                ))
+                                .child(when(crate::data::favorites::any, move || {
+                                    tile(
+                                        Icon::Bookmark,
+                                        || copy("Favorite meals", "常吃餐食"),
+                                        None,
+                                        Box::new(move || {
+                                            options.set(false);
+                                            favorites.set(true);
+                                        }),
+                                    )
+                                }))
                                 .child(tile(
                                     Icon::Receipt,
                                     crate::i18n::statement_import::title,
@@ -1695,6 +1836,10 @@ fn composer(
                 .transition_colors()
                 .duration(motion::FAST)
                 .focus_within(|s| s.border_color(|| color::accent().opacity(0.6)))
+                .child(when(
+                    || assistant::composer_day().is_some(),
+                    move || record_date(error),
+                ))
                 .child(when(
                     move || !assistant::ready() && !empty_input(),
                     || {
@@ -1893,7 +2038,10 @@ fn composer(
                         })),
                 ),
         )
-        .child(super::capture::favorites::sheet(favorites))
+        .child(super::capture::favorites::sheet(
+            favorites,
+            assistant::composer_day,
+        ))
 }
 
 static NEXT_PHOTO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

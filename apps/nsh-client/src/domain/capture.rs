@@ -98,6 +98,44 @@ pub enum Record {
     },
 }
 
+impl Record {
+    pub fn day(&self) -> Day {
+        match self {
+            Self::Money { day, .. }
+            | Self::Meal { day, .. }
+            | Self::Weight { day, .. }
+            | Self::Trade { day, .. }
+            | Self::Balance { day, .. }
+            | Self::Price { day, .. }
+            | Self::Note { day, .. }
+            | Self::Account { day, .. }
+            | Self::Budget { day, .. } => *day,
+        }
+    }
+
+    // Use the same per-day uniqueness rules for model batches and local date edits.
+    fn conflicts_with(&self, other: &Self) -> bool {
+        use Record::*;
+        self == other
+            || match (self, other) {
+                (Weight { .. }, Weight { .. }) | (Note { .. }, Note { .. }) => {
+                    self.day() == other.day()
+                }
+                (Price { security: a, .. }, Price { security: b, .. }) => {
+                    self.day() == other.day() && a == b
+                }
+                (Balance { account: a, .. }, Balance { account: b, .. }) => {
+                    self.day() == other.day() && a == b
+                }
+                (Account { account: a, .. }, Account { account: b, .. }) => {
+                    a.name().eq_ignore_ascii_case(b.name())
+                }
+                (Budget { .. }, Budget { .. }) => true,
+                _ => false,
+            }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
     Editing,
@@ -379,6 +417,33 @@ pub struct Draft {
 }
 
 impl Draft {
+    /// Confirming either date is a local field decision, not a journal write.
+    pub fn choose_day(&mut self, index: usize, selected: Day) -> bool {
+        let mut next = self.records[index].clone();
+        match &mut next {
+            Record::Money { day, .. }
+            | Record::Meal { day, .. }
+            | Record::Weight { day, .. }
+            | Record::Trade { day, .. }
+            | Record::Balance { day, .. }
+            | Record::Price { day, .. }
+            | Record::Note { day, .. }
+            | Record::Account { day, .. }
+            | Record::Budget { day, .. } => *day = selected,
+        }
+        if self
+            .records
+            .iter()
+            .enumerate()
+            .any(|(i, record)| i != index && next.conflicts_with(record))
+        {
+            return false;
+        }
+        self.records[index] = next;
+        self.mark_owner_field(index, "day");
+        true
+    }
+
     /// Every image referenced by this draft, including staged and legacy images.
     pub fn image_names(&self) -> Vec<String> {
         let mut names = Vec::new();
@@ -918,16 +983,7 @@ pub(crate) fn parse_detailed(answer: &str) -> Result<(Vec<Record>, Vec<Question>
             }
             _ => return Err(GENERIC),
         };
-        if records.iter().any(|kept| {
-            kept == &record
-                || matches!((kept,&record),
-            (Record::Weight {day:a,..},Record::Weight {day:b,..}) |
-            (Record::Note {day:a,..},Record::Note {day:b,..}) if a==b)
-            || matches!((kept,&record), (Record::Price {day:a,security:x,..},Record::Price {day:b,security:y,..}) if a==b && x==y)
-            || matches!((kept,&record), (Record::Balance {day:a,account:x,..},Record::Balance {day:b,account:y,..}) if a==b && x==y)
-            || matches!((kept,&record), (Record::Account {account:x,..},Record::Account {account:y,..}) if x.name().eq_ignore_ascii_case(y.name()))
-            || matches!((kept,&record), (Record::Budget {..},Record::Budget {..}))
-        }) {
+        if records.iter().any(|kept| record.conflicts_with(kept)) {
             return Err("capture_duplicate_records");
         }
         records.push(record);

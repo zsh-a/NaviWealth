@@ -1,14 +1,14 @@
-import { formatNativeAmount } from "naviwealth-sdk/assets/money";
+import { displayAmount } from "naviwealth-sdk/assets/money";
 import { civilDate } from "naviwealth-sdk/format";
 import { chinese } from "naviwealth-sdk/i18n";
 import type { NaviExtension } from "naviwealth-sdk/types";
 
 export function money(minor: string, currency: NaviExtension.CurrencyCode): string {
-  return formatNativeAmount(minor, currency);
+  return displayAmount(minor, currency);
 }
 
 export function signedMoney(minor: string, currency: NaviExtension.CurrencyCode): string {
-  return formatNativeAmount(minor, currency, true);
+  return displayAmount(minor, currency, true);
 }
 
 export function flowAmount(

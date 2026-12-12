@@ -122,6 +122,7 @@ function groupedKcal(kcal: number) {
 
 export function DateBand(props: {
   day: NaviExtension.RecordDay;
+  focused?: boolean;
   kind: Kind;
   filtered: boolean;
   current?: string;
@@ -172,21 +173,30 @@ export function DateBand(props: {
           gap: 4,
         }}
       >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "baseline",
-            flexShrink: 0,
-            maxWidth: "100%",
-            flexWrap: fontScale() > 1.3 ? "wrap" : "nowrap",
-            gap: 8,
-          }}
-        >
-          <DesignText variant="headline">{label().date}</DesignText>
-          <DesignText variant="caption" tone={label().relative ? "accent" : "muted"}>
-            {label().relative ?? label().weekday}
-          </DesignText>
-        </View>
+        {props.focused ? (
+          !props.filtered &&
+          inline() && (
+            <DesignText variant="caption" tone="muted">
+              {tr("%{records} 条记录", { records: props.day.records })}
+            </DesignText>
+          )
+        ) : (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "baseline",
+              flexShrink: 0,
+              maxWidth: "100%",
+              flexWrap: fontScale() > 1.3 ? "wrap" : "nowrap",
+              gap: 8,
+            }}
+          >
+            <DesignText variant="headline">{label().date}</DesignText>
+            <DesignText variant="caption" tone={label().relative ? "accent" : "muted"}>
+              {label().relative ?? label().weekday}
+            </DesignText>
+          </View>
+        )}
         {!single() && (
           <DesignText variant="caption" tone="muted" numeric>
             {inline()

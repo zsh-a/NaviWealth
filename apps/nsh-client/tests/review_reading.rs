@@ -60,7 +60,7 @@ fn generate(app: &mut Headless) -> Result<(), String> {
 
 fn open_reading(app: &mut Headless) -> Result<(), String> {
     extension_action(app, "open-reading")?;
-    app.wait_for("text:AI 回顾")
+    app.wait_for("text:AI reading")
 }
 
 fn type_question(app: &mut Headless, question: &str) -> Result<(), String> {
@@ -101,7 +101,7 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
         "review summary is entirely local"
     );
     extension_action(&mut app, "open-reading")?;
-    app.wait_for("text:AI 回顾")?;
+    app.wait_for("text:AI reading")?;
     assert!(model.requests().is_empty(), "opening a reading never sends");
     extension_dialog(&mut app, "id:extension-action-generate-reading")?;
     assert!(
@@ -212,7 +212,7 @@ fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), Str
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     app.press_ready("label:Review")?;
     extension_action(&mut app, "open-reading")?;
-    app.wait_for("text:AI 回顾")?;
+    app.wait_for("text:AI reading")?;
     extension_dialog(&mut app, "id:extension-action-generate-reading")?;
     app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))?;
     app.wait_for("id:extension-action-stop-reading")?;
@@ -289,7 +289,7 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     extension_action(&mut app, "reading-model-settings")?;
     app.wait_for("text:Model account")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:AI 回顾")?;
+    app.wait_for("text:AI reading")?;
     app.wait_for("label:Ask about this period")?;
     let last = *navi_health::review::period_days(navi_health::review::Period::Week, today(), 1)
         .last()

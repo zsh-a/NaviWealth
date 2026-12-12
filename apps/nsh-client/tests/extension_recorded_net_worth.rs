@@ -145,13 +145,13 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for("text:净资产历史")?;
+    app.wait_for("text:Net worth history")?;
     app.press_ready("label:History basis: Saved snapshots")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 1,622.70")?;
     app.wait_for("text:/.*Missing rates.*USD.*/")?;
     app.press_ready("label:Period: Last 7 days")?;
-    app.wait_for(&format!("text:{} — {}", today().plus_days(-6), today()))?;
+    app.wait_for(&format!("label:{} — {}", today().plus_days(-6), today()))?;
     app.wait_for_gone("text:/.*Missing rates.*USD.*/", GONE)?;
     app.press_ready("label:Period: All")?;
     app.wait_for("text:/.*Missing rates.*USD.*/")?;
@@ -173,7 +173,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     assert!(!app.shows("text:Live renamed fund"));
     app.wait_for("text:/.*2[.]345678.*/")?;
     app.wait_for("text:/.*7[.]123456.*/")?;
-    action(&mut app, "snapshot-back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("id:snapshots")?;
     for _ in 0..8 {
         if app.screen().matches("id:extension-action-snapshot-8")? {
@@ -202,7 +202,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.wait_for("text:Known amount")?;
     app.wait_for("label:CNY 910.35")?;
     app.wait_for("text:/.*Missing rates.*USD.*/")?;
-    action(&mut app, "snapshot-back")?;
+    app.press_ready("label:Back")?;
     app.wait_for(&partial)?;
     assert!(!app.shows("id:extension-action-native-detail"));
     app.press_ready("label:Back")?;

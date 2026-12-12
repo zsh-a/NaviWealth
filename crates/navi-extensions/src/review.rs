@@ -150,6 +150,9 @@ pub enum ReviewFinanceRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ReviewFinanceTarget {
+    SpendingDay {
+        day: String,
+    },
     Budget,
     Trend,
     ExchangeRate {
@@ -1110,6 +1113,7 @@ impl ReviewFinanceDetail {
 impl ReviewFinanceTarget {
     pub(crate) fn check(&self, selection: ReviewSelection) -> Result<(), String> {
         match self {
+            Self::SpendingDay { day } if civil(day).is_none() => Err("invalid spending day".into()),
             Self::Budget
                 if selection.period != ReviewPeriod::Month
                     || selection.currency != ReviewCurrency::Cny =>
@@ -3638,6 +3642,18 @@ pub(crate) mod tests {
             selection,
             false,
         );
+        for (day, allowed) in [
+            ("2026-12-05", true),
+            ("2026-11-30", false),
+            ("2027-01-01", false),
+            ("2026-12-32", false),
+        ] {
+            check(
+                ReviewFinanceTarget::SpendingDay { day: day.into() },
+                selection,
+                allowed,
+            );
+        }
         let txn = |kind, day: &str, currency| ReviewFinanceTarget::Transaction {
             kind,
             id: "tx".into(),

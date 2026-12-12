@@ -1,7 +1,15 @@
 import { signedNativeAmount } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
-import { AssetActions, Caption, InteractiveTrend, Stack } from "naviwealth-sdk/assets/ui";
+import {
+  ASSET_PERIODS,
+  AssetActions,
+  Caption,
+  Choice,
+  InteractiveTrend,
+  MoneyMetric,
+  Stack,
+} from "naviwealth-sdk/assets/ui";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
@@ -71,7 +79,10 @@ export function historyFrom(today: string, period: HistoryPeriod): string {
 }
 
 /** Only chart geometry uses floating point; exact cents stay in text. */
-function chartValue(minor: string): number | null {
+function chartValue(minor: string | null): number | null {
+  if (minor === null) {
+    return null;
+  }
   const exact = BigInt(minor);
   const limit = 100_000_000_000_000n;
   if (exact < -limit || exact > limit) {
@@ -247,6 +258,217 @@ export function HistoryOverview(props: {
           <Caption text={props.available ? tr("读取失败 · 保留上次结果") : props.error} />
           <Action label={tr("重试趋势")} run={props.retry} variant="ghost" />
         </>
+      )}
+    </Stack>
+  );
+}
+
+export function interval(from: string, to: string): string {
+  const end = civilDate(to, undefined, false, true);
+  return from === to
+    ? end
+    : `${civilDate(from, undefined, false, from.slice(0, 4) !== to.slice(0, 4))} – ${end}`;
+}
+
+type HistoryData = NaviExtension.AssetHistoryResult | NaviExtension.SnapshotHistoryResult;
+type Observation = { day: string; net_minor: string | null };
+export function selectedDay(data: HistoryData, cursor: Inspection | null) {
+  if (cursor?.key === data.period) {
+    if ("cursor" in data && data.cursor?.day === cursor.day) {
+      return data.cursor;
+    }
+    return data.trend.find((point) => point.day === cursor.day) ?? data.latest;
+  }
+  return data.latest;
+}
+
+/** The headline, comparison, inspection marker and next action follow one
+ * actual observation. Changing the cursor never changes the selected range. */
+export function HistoryPlot(props: {
+  data: HistoryData;
+  inspection: Signal<Inspection | null>;
+  comparison?: boolean;
+  requested: NaviExtension.AssetHistoryPeriod;
+  pending: boolean;
+}) {
+  const data = () => props.data;
+  const saved = () => "days" in data();
+  const total = () => {
+    const d = data();
+    return "days" in d ? d.days : d.points.total;
+  };
+  const complete = () => {
+    const d = data();
+    return "complete_days" in d ? d.complete_days : d.days - d.gaps.total;
+  };
+  const options = props.comparison
+    ? [...ASSET_PERIODS, { value: "comparison", label: tr("本次对比"), shortLabel: tr("本期") }]
+    : ASSET_PERIODS;
+  const points = computed(() => {
+    const d = data();
+    // A long series is sampled. Keep the original cursor and any incomplete
+    // endpoint rather than snapping either to a different (complete) day.
+    const rows: Observation[] = [...d.trend];
+    for (const point of ["cursor" in d ? d.cursor : null, d.latest]) {
+      if (point && !rows.some((item) => item.day === point.day)) {
+        rows.push(point);
+      }
+    }
+    return rows
+      .sort((a, b) => (a.day < b.day ? -1 : 1))
+      .map(({ day, net_minor: minor }) => ({
+        day,
+        value: chartValue(minor),
+        amount: minor === null ? null : formatNativeAmount(minor, "CNY"),
+      }));
+  });
+  const safe = computed(() => points().every((p) => p.amount === null || p.value !== null));
+  // Changes to a range update the existing plot and gesture surface in place.
+  const drawable = computed(() => complete() >= 2 && safe());
+  const current = computed(() => selectedDay(data(), props.inspection()));
+  const historical = () => current()?.day !== data().latest?.day;
+  const change = () => {
+    const start = data().baseline,
+      end = current();
+    if (!end || !start || start.net_minor === null || end.net_minor === null) {
+      return tr("期初或期末估值不完整，无法计算变化。");
+    }
+    if (start.day === end.day) {
+      return tr("区间起点");
+    }
+    const delta = historical()
+      ? (BigInt(end.net_minor) - BigInt(start.net_minor)).toString()
+      : data().change_minor;
+    return delta === null
+      ? tr("完整金额保留，期间变动超出可计算范围。")
+      : tr("较 %{day}：%{v}", {
+          day: civilDate(
+            start.day,
+            undefined,
+            false,
+            start.day.slice(0, 4) !== end.day.slice(0, 4),
+          ),
+          v: displayAmount(delta, "CNY", true),
+        });
+  };
+  return (
+    <Stack gap={8}>
+      {() => {
+        const point = current(),
+          end = data().latest;
+        if (!point || !end) {
+          return (
+            <Caption
+              text={
+                saved()
+                  ? total()
+                    ? tr("本期间尚无完整观测。")
+                    : tr("本期间尚无留存快照。")
+                  : tr("本区间没有账本历史。")
+              }
+            />
+          );
+        }
+        return (
+          <Stack gap={4}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "baseline",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                columnGap: 6,
+              }}
+            >
+              <DesignText
+                variant="subhead"
+                testID="trend-date"
+                accessibilityLabel={point.day}
+                tone={historical() ? "accent" : "muted"}
+              >
+                {civilDate(point.day, undefined, false, true)}
+              </DesignText>
+              <Caption
+                text={
+                  point.net_minor === null
+                    ? tr("当日缺少估值")
+                    : saved()
+                      ? tr("完整留存净值")
+                      : tr("估算净资产")
+                }
+              />
+            </View>
+            <MoneyMetric
+              minor={point.net_minor}
+              currency="CNY"
+              scale="display"
+              testID="extension-trend-readout"
+            />
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                columnGap: 8,
+              }}
+            >
+              <Caption text={change()} />
+              {historical() && (
+                <Caption
+                  text={tr("期末 %{day} · %{v}", {
+                    day: civilDate(end.day),
+                    v:
+                      end.net_minor === null ? tr("无法估值") : displayAmount(end.net_minor, "CNY"),
+                  })}
+                />
+              )}
+            </View>
+          </Stack>
+        );
+      }}
+      <If when={drawable()}>
+        <InteractiveTrend
+          label={saved() ? tr("完整留存净值") : tr("资产估算趋势")}
+          points={points()}
+          selectionKey={data().period}
+          headline={props.inspection}
+          compact
+          sparse
+        />
+      </If>
+      {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
+      <Choice
+        controlKey={saved() ? "snapshot-period" : "history-period"}
+        label={tr("期间")}
+        value={props.requested}
+        options={options}
+      />
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          columnGap: 6,
+        }}
+      >
+        <DesignText
+          variant="caption"
+          tone="muted"
+          accessibilityLabel={`${data().from} — ${data().to}`}
+        >
+          {interval(data().from, data().to)}
+        </DesignText>
+        <Caption
+          text={tr("%{complete_days}/%{total} 日完整%{v}", {
+            complete_days: complete(),
+            total: total(),
+            v: props.pending ? tr(" · 上次结果") : "",
+          })}
+        />
+      </View>
+      {complete() > data().trend.length && (
+        <Caption text={tr("图表按日期抽样，明细包含全部记录。")} />
       )}
     </Stack>
   );

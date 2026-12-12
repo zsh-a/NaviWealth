@@ -2,7 +2,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import { cleanup, signal, View } from "nsh";
 import type { Accessor } from "nsh";
 import { NativePages } from "naviwealth/native";
-import type { PageScope } from "naviwealth-sdk/runtime";
+import type { FeatureInput, PageScope } from "naviwealth-sdk/runtime";
 import { Recovery, RenderModule, type ModuleRef } from "naviwealth-sdk/modules";
 
 interface Feature {
@@ -15,6 +15,7 @@ interface Navigation {
   home: boolean;
   providers: Record<NaviExtension.PageTab, ModuleRef | null>;
   feature: Feature | null;
+  feature_input?: (FeatureInput & { depth: number }) | null;
   features: Feature[];
   settings: ModuleRef | null;
 }
@@ -67,6 +68,10 @@ export function TabPage(props: { tab: NaviExtension.PageTab; nav: NavigationSour
 export function FeaturePage(props: { depth: number; nav: NavigationSource }) {
   const nav = props.nav;
   const feature = () => nav.value()?.features?.[props.depth];
+  const input = () => {
+    const event = nav.value()?.feature_input;
+    return event?.depth === props.depth ? event : undefined;
+  };
   return (
     <View style={{ minWidth: 0 }}>
       {nav.error() && <Recovery error={nav.error()} retry={nav.retry} />}
@@ -77,6 +82,7 @@ export function FeaturePage(props: { depth: number; nav: NavigationSource }) {
               exportName="Page"
               module={item().page!}
               scope={item().scope}
+              input={input()}
               active={!!nav.value()?.feature && nav.value()?.features.length === props.depth + 1}
             />
           )

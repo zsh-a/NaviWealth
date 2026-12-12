@@ -42,7 +42,7 @@ pub use agent_context::{AgentContext, AgentContextKind, MAX_AGENT_CONTEXTS, MAX_
 pub use asset_history::{
     AssetArchiveKind, AssetArchiveResult, AssetArchiveRow, AssetHistoryAction,
     AssetHistoryBreakdownResult, AssetHistoryDetail, AssetHistoryGap, AssetHistoryPeriod,
-    AssetHistoryResult, asset_history_params,
+    AssetHistoryResult, asset_history_cursor, asset_history_params,
 };
 pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
 pub use effects::{AssetTool, Command, Query, QueryKind};
@@ -79,8 +79,8 @@ pub use io::{
 };
 pub use manifest::{
     API_VERSION, Dependency, DraftKind, EntryPointKind, InputSpec, Manifest, ManifestError,
-    PageEntry, PageTab, Permission, RouteParam, RouteParamKind, RouteSpec, check_dependency_graph,
-    valid_extension_id,
+    PageEntry, PageTab, Permission, RouteParam, RouteParamKind, RouteSpec, ToolbarAction,
+    check_dependency_graph, valid_extension_id,
 };
 pub use model_task::{
     MAX_MODEL_FIELDS, MAX_MODEL_OBJECT_BYTES, MAX_MODEL_TASKS, ModelField, ModelTask,

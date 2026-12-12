@@ -42,11 +42,11 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     current_finance(&mut app)?;
-    app.wait_for("text:CNY 33.50")?;
+    app.wait_for("text:¥33.50")?;
     action(&mut app, "open-spending-categories")?;
     action(&mut app, "category-spend-0")?;
     app.wait_for("id:native-review-finance-breakdown")?;
-    app.wait_for("text:CNY −31.50")?;
+    app.wait_for("text:−¥31.50")?;
     assert!(!app.shows("text:Bus"));
     app.press_ready("label:Record · Lunch shop")?;
     app.press_ready("text:Edit")?;
@@ -54,7 +54,7 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     app.type_ready("label:Amount", "42.00")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("text:CNY −42.00")?;
+    app.wait_for("text:−¥42.00")?;
     app.wait_for("label:Record · Lunch shop")?;
     Ok(())
 }
@@ -64,7 +64,7 @@ fn health_only_review_does_not_invent_financial_zero() -> Result<(), String> {
     current_finance(&mut app)?;
     app.wait_for("text:Not enough asset records.")?;
     app.wait_for("text:Previous — · records: 0 / 0")?;
-    assert!(!app.shows("text:CNY 0.00"));
+    assert!(!app.shows("text:¥0.00"));
     Ok(())
 }
 
@@ -137,7 +137,7 @@ fn the_month_cash_flow_balances_income_spending_and_kept() -> Result<(), String>
     // A week links to the month view instead of drawing a partial flow.
     action(&mut app, "show-month-flow")?;
     app.wait_for("id:extension-sankey")?;
-    app.wait_for("text:Income CNY 10,000.00 · from savings CNY 0.00")?;
+    app.wait_for("text:Income ¥10,000.00 · from savings ¥0.00")?;
     for label in [
         "label:Salary · CNY 10,000.00",
         "label:Dining · CNY 1,200.00",

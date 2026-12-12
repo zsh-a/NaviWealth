@@ -78,6 +78,12 @@ function paired(s: Summary) {
   return hasSpending(s) && wideMetrics() && Math.max(spend, intake) <= room;
 }
 
+// When the intake figure has a whole line, put setup beside it, not after
+// all of today's records. The figure and the action stay independent targets.
+function besideIntake(s: Summary) {
+  return !!s.nutrition && s.goal_kcal === null && !s.first_use && !paired(s);
+}
+
 function Column(props: { children?: JSX.Element; testID: string; paired: boolean }) {
   return (
     <View testID={props.testID} style={{ flex: props.paired ? 1 : undefined, minWidth: 0, gap: 6 }}>
@@ -110,6 +116,8 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
     const n = props.summary.nutrition;
     const goal = props.summary.goal_kcal;
     const single = !hasSpending(props.summary);
+    const beside = besideIntake(props.summary);
+    const inlineCount = !paired(props.summary);
     if (!n && single && props.summary.first_use) {
       return (
         <View
@@ -145,26 +153,65 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
     return (
       <Column testID="today-intake" paired={paired(props.summary)}>
         {n ? (
-          <Button
-            testID="extension-action-nutrition-details"
-            accessibilityLabel={props.expanded ? tr("收起营养明细") : tr("营养明细")}
-            onPress={props.toggle}
-            activeStyle={{ opacity: 0.65 }}
-            style={{
-              minHeight: palette()().touch,
-              backgroundColor: "transparent",
-              alignItems: "stretch",
-              gap: 3,
-            }}
+          <View
+            style={
+              beside
+                ? {
+                    flexDirection: "row",
+                    flexWrap: "wrap",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    columnGap: 6,
+                  }
+                : {}
+            }
           >
-            <FigureLabel label={tr("今日摄入")} rotate={props.expanded ? "-90deg" : "90deg"} />
-            <Metric
-              value={grouped(n.kcal)}
-              unit="kcal"
-              scale={single ? "report" : "lead"}
-              accessibilityLabel={`${grouped(n.kcal)} kcal`}
-            />
-          </Button>
+            <Button
+              testID="extension-action-nutrition-details"
+              accessibilityLabel={props.expanded ? tr("收起营养明细") : tr("营养明细")}
+              onPress={props.toggle}
+              activeStyle={{ opacity: 0.65 }}
+              style={{
+                minHeight: palette()().touch,
+                backgroundColor: "transparent",
+                alignItems: "stretch",
+                gap: 3,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  columnGap: 8,
+                }}
+              >
+                <FigureLabel label={tr("今日摄入")} rotate={props.expanded ? "-90deg" : "90deg"} />
+                {inlineCount && !beside && (
+                  <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>
+                )}
+              </View>
+              <Metric
+                value={grouped(n.kcal)}
+                unit="kcal"
+                scale={single ? "report" : "lead"}
+                accessibilityLabel={`${grouped(n.kcal)} kcal`}
+              />
+            </Button>
+            {beside && (
+              <View style={{ alignItems: "flex-end", gap: 3 }}>
+                <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>
+                <Action
+                  label={tr("设置目标")}
+                  accessibilityLabel={tr("设置每日热量目标")}
+                  id="calorie-goal"
+                  variant="quiet"
+                  run={() => props.action("calorie-goal")}
+                />
+              </View>
+            )}
+          </View>
         ) : (
           <View style={{ gap: 3 }}>
             <DesignText variant="caption" tone="muted">
@@ -175,7 +222,7 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
             </DesignText>
           </View>
         )}
-        {n && <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>}
+        {n && !inlineCount && <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>}
         {(goal !== null || props.summary.first_use) && (
           <Button
             testID="extension-action-calorie-goal"
@@ -397,13 +444,10 @@ function Body(props: TodayActions) {
             gap: 8,
           }}
         >
-          {single && weight ? (
-            weight
+          {single ? (
+            (weight ?? <Note>{tr("尚未记录体重。")}</Note>)
           ) : (
-            <View style={{ gap: 2 }}>
-              <DesignText variant="headline">{tr("身体")}</DesignText>
-              {!b && <Note>{tr("尚未记录体重。")}</Note>}
-            </View>
+            <DesignText variant="headline">{tr("身体")}</DesignText>
           )}
           <Action
             label={tr("记录体重")}
@@ -516,7 +560,7 @@ export function Page(props: NativePageProps) {
     </DesignText>
   );
   const content = () => (
-    <View testID="native-today-overview" style={{ gap: 16 }}>
+    <View testID="native-today-overview" style={{ gap: wideMetrics() ? 16 : 10 }}>
       <ResourceState resource={data} />
       {error() && <Note error>{error()}</Note>}
       {() => {
@@ -602,8 +646,10 @@ export function Page(props: NativePageProps) {
                 )
               }
             </View>
-            <Hairline />
-            <Body summary={s} action={action} />
+            <View style={{ gap: s.body || s.garmin.summary ? 12 : 0 }}>
+              <Hairline />
+              <Body summary={s} action={action} />
+            </View>
             {!s.first_use && (
               <View style={{ gap: 0 }}>
                 <Hairline />
@@ -689,7 +735,7 @@ export function Page(props: NativePageProps) {
                   run={() => action("review")}
                 />
               )}
-              {!s.first_use && s.goal_kcal === null && (
+              {!s.first_use && s.goal_kcal === null && !besideIntake(s) && (
                 <ActionRow
                   label={tr("设置每日热量目标")}
                   id="calorie-goal"

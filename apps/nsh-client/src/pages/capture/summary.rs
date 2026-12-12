@@ -25,10 +25,7 @@ pub(in crate::pages) fn record_brief(records: &[Record]) -> String {
                 Record::Money { draft, .. } if !draft.payee.is_empty() => draft.payee.clone(),
                 _ => kind.to_owned(),
             };
-            format!(
-                "{name} · {amount} · {}",
-                s().short_date(super::details::day(record))
-            )
+            format!("{name} · {amount} · {}", s().short_date(record.day()))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -87,6 +84,7 @@ pub fn records(
     live: Signal<Draft>,
     input: Signal<String>,
     error: Signal<Option<String>>,
+    requested: Option<crate::domain::meal::Day>,
 ) -> AnyElement {
     let revisions = use_context::<Revisions>();
     view()
@@ -132,6 +130,20 @@ pub fn records(
                             }),
                     )
                     .child(record_view(draft, record, index, choosing, editable))
+                    .child(
+                        draft
+                            .conflicting_day(index, requested)
+                            .filter(|_| editable)
+                            .map(|selected| {
+                                super::evidence::choose_day(
+                                    selected,
+                                    record.day(),
+                                    index,
+                                    live,
+                                    error,
+                                )
+                            }),
+                    )
                     .child(super::details::issue(draft, index))
                     .child(
                         editable.then(|| {

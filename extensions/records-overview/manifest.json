@@ -1,7 +1,7 @@
 {
   "id": "records-overview",
   "name": "记录总览",
-  "version": "2.0.31",
+  "version": "2.0.32",
   "api": "3",
   "slots": [
     "extension-page"
@@ -27,7 +27,9 @@
   "routes": [
     {
       "id": "record-day",
-      "title": "记录日期",
+      "title": "单日记录",
+      "title_en": "Daily records",
+      "toolbar": ["search", "more"],
       "params": {
         "day": "day",
         "filter": "text"

@@ -95,6 +95,33 @@ impl Draft {
         }
     }
 
+    /// Model evidence cannot resolve a different date on the owner's behalf.
+    pub fn conflicting_day(
+        &self,
+        index: usize,
+        requested: Option<super::meal::Day>,
+    ) -> Option<super::meal::Day> {
+        let requested = requested?;
+        let record = self.records.get(index)?;
+        if record.day() == requested
+            || matches!(
+                record,
+                Record::Budget { .. } | Record::Account { opening: None, .. }
+            )
+        {
+            return None;
+        }
+        let confirmed = self.evidence.get(index).is_some_and(|row| {
+            row.iter()
+                .any(|e| e.field == "day" && e.source == EvidenceSource::Owner)
+        });
+        (!confirmed).then_some(requested)
+    }
+
+    pub fn needs_day_choice(&self, requested: Option<super::meal::Day>) -> bool {
+        (0..self.records.len()).any(|index| self.conflicting_day(index, requested).is_some())
+    }
+
     pub fn account_needs_approval(&self, index: usize, field: &str, known: &[Account]) -> bool {
         let Some(selected) = self.records.get(index).and_then(|r| account(r, field)) else {
             return false;

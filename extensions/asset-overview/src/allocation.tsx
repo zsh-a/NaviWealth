@@ -61,8 +61,11 @@ function exclusions(allocation: Allocation, detail = true): JSX.Element[] {
   if (allocation.negative_asset_accounts > 0) {
     rows.push(
       <Caption
-        text={tr("%{negative_asset_accounts} 个负资产余额未计入正资产分布。", {
-          negative_asset_accounts: allocation.negative_asset_accounts,
+        text={tr("分布不含 %{n} 个账户的负余额：%{v}", {
+          n: allocation.negative_asset_accounts,
+          v: Object.entries(allocation.negative_balances)
+            .map(([code, minor]) => displayAmount(minor, code))
+            .join(tr("、")),
         })}
       />,
     );

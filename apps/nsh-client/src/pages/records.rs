@@ -53,10 +53,7 @@ pub fn records_day_page(day: Day, kind: crate::nav::RecordsFocus) -> nsh_core::e
                     focus,
                     filter,
                     days,
-                    || {
-                        crate::nav::truncate(0);
-                        crate::nav::select(crate::nav::Tab::Records);
-                    },
+                    crate::nav::all_records,
                 )))
                 .child(
                     scroll().flex_1().test_id("native-records-day").child(

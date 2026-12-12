@@ -1,7 +1,7 @@
 import { shiftDay } from "naviwealth-sdk/dates";
 import { type InfiniteQueryResource, useInfiniteQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, InfiniteContent } from "naviwealth-sdk/ui";
+import { ContinuousList, InfiniteContent, Metric } from "naviwealth-sdk/ui";
 import { batch, computed, signal, View } from "nsh";
 import { eventAmount, eventRef, originalValue, sameEvent, sleepMinutes } from "./event-format";
 import { chartMinor, dated, short, span } from "./format";
@@ -13,7 +13,6 @@ import {
   ActionGroup,
   ContextHeader,
   colors,
-  Figure,
   Footnote,
   Heatmap,
   Label,
@@ -62,7 +61,8 @@ function EventSeries(props: {
           .filter(Boolean)
           .join(" · ")}
       </Footnote>
-      <Figure
+      <Metric
+        scale="lead"
         value={eventAmount(item().current, item().unit)}
         caption={tr("本期 · 前期 %{v}", { v: eventAmount(item().previous, item().unit) })}
       />

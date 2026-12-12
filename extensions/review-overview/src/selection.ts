@@ -14,7 +14,7 @@ export type DetailRoute =
   | "reading";
 export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
 export type Feature =
-  | { route: DetailRoute; selection: Selection }
+  | { route: DetailRoute; selection: Selection; day?: string }
   | { route: "finance-breakdown"; selection: Selection; kind: FinanceKind; category: string | null }
   | { route: "body-trends"; selection: Selection }
   | {
@@ -95,6 +95,12 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
       return { route, selection, event, day: params.day || null };
     }
     return { route, selection, event };
+  }
+  if (route === "body" || route === "weight" || route === "finance") {
+    if (typeof params.day !== "string") {
+      throw new Error("Invalid Review day");
+    }
+    return { route, selection, day: params.day };
   }
   return { route, selection };
 }

@@ -328,7 +328,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     // The Records provider independently authorizes Today's spending route
     // and preserves the invoking page on Back.
     ready(&mut app, "spending")?;
-    app.wait_for("id:extension-action-all-days")?;
+    app.wait_for("id:native-records-record-day")?;
     app.wait_for("Expense today-7")?;
     assert!(!app.shows("Yesterday only"));
     assert!(!app.shows("Today's lunch"));

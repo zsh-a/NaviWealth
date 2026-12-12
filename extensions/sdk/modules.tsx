@@ -78,9 +78,12 @@ export function RenderModule(props: {
   module: ModuleRef;
   scope: PageScope;
   active: boolean;
+  input?: NativePageProps["input"];
   exportName: ExportName;
 }) {
   const ref = untracked(() => props.module);
+  // An action for the previous page at this depth must not replay on mount.
+  const initialInput = untracked(() => props.input?.revision);
   const loaded = signal<{ view: Component<NativePageProps> } | null>(null);
   const mounted = signal(false);
   const error = signal<string | null>(null);
@@ -140,6 +143,7 @@ export function RenderModule(props: {
           granted={ref.granted}
           scope={props.scope}
           active={props.active}
+          input={props.input?.revision !== initialInput ? props.input : undefined}
         />
       );
     }

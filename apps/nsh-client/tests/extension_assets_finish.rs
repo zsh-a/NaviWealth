@@ -122,8 +122,8 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 840.00")?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for("text:净资产历史")?;
-    app.wait_for("text:2024-01-01 — 2026-12-05")?;
+    app.wait_for("text:Net worth history")?;
+    app.wait_for("label:2024-01-01 — 2026-12-05")?;
     app.wait_until("id:extension-control-history-period-all", GONE, |screen| {
         screen
             .accessibility(Some("id:extension-control-history-period-all"))
@@ -138,16 +138,16 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("text:Nov 30 – Dec 5")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-trend")?;
-    app.wait_for("text:净资产历史")?;
-    app.wait_for("text:2026-11-29 — 2026-12-05")?;
+    app.wait_for("text:Net worth history")?;
+    app.wait_for("label:2026-11-29 — 2026-12-05")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:/.*40[.]00.*/")?;
     app.wait_for("text:/.*Correction.*/")?;
-    action(&mut app, "breakdown-back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("id:trend-inspector")?;
     let before = visible_chart(&mut app, "native-asset-history")?;
     ready(&mut app, "label:Period: All")?;
-    app.wait_for("text:2024-01-01 — 2026-12-05")?;
+    app.wait_for("label:2024-01-01 — 2026-12-05")?;
     app.wait_for("id:extension-sparkline")?;
     let after_period = visible_chart(&mut app, "native-asset-history")?;
     assert_eq!(
@@ -171,10 +171,10 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("text:2026-11-01 — 2026-11-14")?;
     app.press_ready("label:Back")?;
     ready(&mut app, "label:Period: Year to date")?;
-    app.wait_for("text:2025-12-31 — 2026-12-05")?;
+    app.wait_for("label:2025-12-31 — 2026-12-05")?;
     assert!(!app.shows("id:extension-action-history-native"));
     app.press_ready("label:Back")?;
-    app.wait_for("text:财务详情")?;
+    app.wait_for("text:Finances")?;
     Ok(())
 }
 

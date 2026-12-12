@@ -426,6 +426,36 @@ pub fn stored_meals(dir: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// Open the exact-day empty state from a real Today entry, not a route fixture.
+pub fn open_backfill(app: &mut Headless) -> Result<(), String> {
+    app.press_ready("id:extension-action-all-today-records")?;
+    app.wait_for("id:native-records-record-day")?;
+    app.press_ready("id:extension-action-open-calendar")?;
+    app.press_ready("task-body-scroll >> text:Yesterday")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("id:extension-action-new-entry >> text:/^Add for /")?;
+    app.press_ready("id:extension-action-new-entry")?;
+    app.wait_for("id:composer-date")?;
+    app.wait_for("label:Message")
+}
+
+pub fn comparison_date(day: jiff::civil::Date, end: jiff::civil::Date) -> String {
+    day.strftime(if day.year() == end.year() {
+        "%b %-d"
+    } else {
+        "%b %-d, %Y"
+    })
+    .to_string()
+}
+
+pub fn history_interval(from: jiff::civil::Date, to: jiff::civil::Date) -> String {
+    format!(
+        "{} – {}",
+        comparison_date(from, to),
+        to.strftime("%b %-d, %Y")
+    )
+}
+
 pub fn today() -> Day {
     Day(jiff::Timestamp::now()
         .to_zoned_datetime(jiff::tz::TimeZone::UTC)
@@ -743,7 +773,7 @@ pub fn review_body(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
     review::choose(app, "This week")?;
     review::press(app, "id:extension-action-open-body")?;
-    app.wait_for("text:身体详情")
+    app.wait_for("text:Body & nutrition")
 }
 
 /// Opens Review's Finance page for the week in progress.
@@ -751,5 +781,5 @@ pub fn review_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
     review::choose(app, "This week")?;
     review::press(app, "id:extension-action-open-finance")?;
-    app.wait_for("text:财务详情")
+    app.wait_for("text:Finances")
 }

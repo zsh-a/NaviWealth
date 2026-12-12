@@ -3,6 +3,7 @@ use crate::{
     data::capture,
     domain::capture::{Draft, Record, Status},
     domain::capture_evidence::{EvidenceSource, FieldEvidence},
+    domain::meal::Day,
     i18n::{catalog::copy, s},
     ui::{Btn, Type, Typo, color},
 };
@@ -74,7 +75,7 @@ fn reason(item: &FieldEvidence) -> String {
         ),
         EvidenceSource::Favorite => copy(
             "The model used favorites shared for this request.",
-            "模型参考了本次识别获准使用的收藏。",
+            "模型参考了本次识别获准使用的常吃餐食。",
         ),
         EvidenceSource::Inferred => copy(
             "The model inferred this value. Check it before saving.",
@@ -133,6 +134,68 @@ fn sources(fields: &[FieldEvidence]) -> AnyElement {
                 ))
         }))
         .into_element()
+}
+
+pub(super) fn choose_day(
+    requested: Day,
+    proposed: Day,
+    index: usize,
+    live: Signal<Draft>,
+    error: Signal<Option<String>>,
+) -> impl IntoElement {
+    let with_year = requested.0.year() != proposed.0.year()
+        || requested.0.year() != crate::data::clock::today().0.year();
+    let option = move |label: &'static str, day: Day| {
+        Btn::secondary()
+            .size(crate::ui::Size::Small)
+            .label(move || format!("{label} · {}", s().axis_date(day, with_year)).into())
+            .disabled(crate::data::assistant::busy)
+            .on_press(move || {
+                let mut next = live.get_untracked();
+                if next.status != Status::Ready
+                    || next.conflicting_day(index, Some(requested)).is_none()
+                    || next.records[index].day() != proposed
+                {
+                    return;
+                }
+                if !next.choose_day(index, day) {
+                    error.set(Some(super::editor::day_conflict_error()));
+                    return;
+                }
+                save_approval(next, live, error);
+            })
+            .min_h(px(48.0))
+            .flex_grow(1.0)
+    };
+    view()
+        .gap_1()
+        .child(
+            text(copy("Which date should this use?", "请选择记入日期"))
+                .typo(Type::Callout)
+                .text_color(color::ink()),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(option(copy("Selected", "补记"), requested))
+                .child(option(copy("Draft", "草稿"), proposed)),
+        )
+}
+
+fn save_approval(next: Draft, live: Signal<Draft>, error: Signal<Option<String>>) {
+    match capture::put(next.clone()) {
+        Ok(()) => {
+            haptic(nsh_core::Haptic::Selection);
+            error.set(None);
+            live.set(next);
+        }
+        Err(cause) => {
+            log::error!("capture: could not keep approval: {cause}");
+            error.set(Some(s().error_transaction_storage.into()));
+        }
+    }
 }
 
 pub(super) fn field_sources(
@@ -233,17 +296,7 @@ pub(super) fn field_sources(
                         }
                         next.mark_owner_field(index, field);
                         next.correction = input.get_untracked();
-                        match capture::put(next.clone()) {
-                            Ok(()) => {
-                                haptic(nsh_core::Haptic::Selection);
-                                error.set(None);
-                                live.set(next);
-                            }
-                            Err(cause) => {
-                                log::error!("capture: could not keep approval: {cause}");
-                                error.set(Some(s().error_transaction_storage.into()));
-                            }
-                        }
+                        save_approval(next, live, error);
                     }),
             );
         }

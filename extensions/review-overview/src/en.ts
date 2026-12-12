@@ -28,8 +28,6 @@ export const en: Readonly<Record<string, string>> = {
   "203vkb": "Recovery and burn",
   // 本期 %{measured_days} 天 / 前期 %{measured_days1} 天有恢复数据。
   "1cqzbd0": "Days with recovery data: %{measured_days} this period / %{measured_days1} previous.",
-  // 本期与前期均没有睡眠或消耗观测。
-  "13livwm": "No sleep or burn observations in either period.",
   // 本期没有饮食或体重记录。
   fysqlw: "No meal or weight records this period.",
   // 月度摄入日历
@@ -68,8 +66,6 @@ export const en: Readonly<Record<string, string>> = {
   n73sno: "Latest weigh-in %{day} · %{v}",
   // 本期实测体重
   "10ekcmr": "Weigh-ins this period",
-  // 本期暂无可绘制的实测体重。
-  ilg1u6: "No weigh-ins to plot this period.",
   // 身体资料与体脂算法
   "1nibb4v": "Body profile and body fat algorithm",
   // 体重目标
@@ -210,8 +206,6 @@ export const en: Readonly<Record<string, string>> = {
   "1g5tldm": "Monthly budget",
   // 设置月预算
   "1xgtboy": "Set monthly budget",
-  // 尚未设置月预算。
-  "11mj8q8": "No monthly budget set.",
   // 修改月预算
   vc3y4x: "Edit monthly budget",
   // 已超预算
@@ -584,4 +578,6 @@ export const en: Readonly<Record<string, string>> = {
   "3mgf1e": "Week to date",
   // 本月 · 进行中
   "17jqfwi": "Month to date",
+  // 本期没有体重记录。
+  "6u60ox": "No weigh-ins this period.",
 };

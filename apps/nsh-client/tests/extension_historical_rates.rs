@@ -109,7 +109,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     common::review::selected(&mut app, "week-1")?;
     app.wait_for("text:Nov 23 – 29")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
-    app.wait_for("text:财务详情")?;
+    app.wait_for("text:Finances")?;
     action(&mut app, "open-fx-usd")?;
     app.wait_for("text:历史汇率")?;
     app.wait_for("text:2026-11-22 — 2026-11-29")?;

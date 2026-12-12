@@ -24,7 +24,7 @@ test("asset history and snapshot visual hierarchy", async () => {
     await app.press("id:extension-action-history-breakdown");
     await app.waitFor("text:资产变化来源");
     await snap("breakdown");
-    await app.press("id:extension-action-breakdown-back");
+    await app.press("label:返回");
     await app.waitFor("id:native-asset-history");
     await app.press("label:历史口径: 留存快照");
     await app.waitFor("id:native-snapshot-history");

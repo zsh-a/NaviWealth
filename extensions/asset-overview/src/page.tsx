@@ -20,7 +20,7 @@ import {
   TRADE_PAGE_SIZE,
 } from "./holding";
 import { tr } from "./i18n";
-import { NetWorthHistoryScreen } from "./net-worth-history";
+import { ChangesScreen, NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
 import { emptyPortfolio, entryTools, PortfolioPage } from "./portfolio";
 
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
@@ -139,7 +139,11 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       return;
     }
     if (id === "hero-full-history") {
-      native.run({ type: "open-asset-tool", tool: "asset-history-all" });
+      native.run(
+        typeof data.day === "string"
+          ? { type: "open-page", route: "history-at", params: { day: data.day } }
+          : { type: "open-asset-tool", tool: "asset-history-all" },
+      );
       return;
     }
     if (id === "overview-allocation-type" || id === "overview-allocation-currency") {
@@ -502,7 +506,13 @@ function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind 
 export function Page(props: NativePageProps): JSX.Element {
   // The shell keys instances by immutable scope; only active can change here.
   const scope = untracked(() => props.scope);
-  if (scope.type === "feature" && (scope.route === "history" || scope.route === "snapshots")) {
+  if (scope.type === "feature" && scope.route === "changes") {
+    return <ChangesScreen scope={scope} active={props.active} end={String(scope.params.to)} />;
+  }
+  if (scope.type === "feature" && scope.route === "snapshot") {
+    return <SnapshotScreen scope={scope} active={props.active} id={scopeId(scope)} />;
+  }
+  if (scope.type === "feature" && ["history", "history-at", "snapshots"].includes(scope.route)) {
     return (
       <NetWorthHistoryScreen
         scope={props.scope}

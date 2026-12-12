@@ -102,7 +102,7 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 750.00")?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for("text:净资产历史")?;
+    app.wait_for("text:Net worth history")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 750.00")?;
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();

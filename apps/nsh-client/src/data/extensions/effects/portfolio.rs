@@ -540,6 +540,11 @@ fn project_allocation(allocation: &Allocation) -> Result<PortfolioAllocationSumm
             .map(ToString::to_string)
             .collect(),
         negative_asset_accounts: count(allocation.negative_asset_accounts)?,
+        negative_balances: allocation
+            .negative_balances
+            .iter()
+            .map(|(currency, amount)| (currency.code().into(), amount.to_string()))
+            .collect(),
         by_type: project_slices(&allocation.by_type)?,
         by_currency: project_slices(&allocation.by_currency)?,
     })

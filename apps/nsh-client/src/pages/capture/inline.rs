@@ -151,6 +151,7 @@ fn editor(
 ) -> impl IntoElement {
     let id = stored(snapshot.id.clone());
     let draft = signal(snapshot);
+    let requested = computed(move || id.with(|id| assistant::capture_day(id)));
     effect(move || {
         if let Some(next) = id.with(|id| capture::get(id))
             && draft.get_untracked() != next
@@ -209,6 +210,7 @@ fn editor(
         .child(dynamic(move || {
             let snapshot = draft.get();
             let choice = choosing.get();
+            let day = requested.get();
             untracked(move || match choice {
                 Some(accounts::Choice::Account { index, destination }) => {
                     accounts::picker(draft, input, error, choosing, index, destination)
@@ -220,7 +222,7 @@ fn editor(
                 Some(accounts::Choice::Value(index)) => {
                     super::editor::edit_value(draft, input, error, choosing, index)
                 }
-                None => summary::records(&snapshot, choosing, draft, input, error),
+                None => summary::records(&snapshot, choosing, draft, input, error, day),
             })
         }))
         .child(when(
@@ -281,7 +283,11 @@ fn editor(
                                     }
                                 })
                                 .disabled(move || {
-                                    assistant::busy() || !capture::ready(&draft.get())
+                                    assistant::busy()
+                                        || draft.with(|d| {
+                                            d.needs_day_choice(requested.get())
+                                                || !capture::ready(d)
+                                        })
                                 })
                                 .on_press(move || {
                                     error.set(

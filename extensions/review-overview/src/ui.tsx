@@ -2,15 +2,10 @@ import { InteractiveTrend } from "naviwealth-sdk/assets/ui";
 import type { QueryResource } from "naviwealth-sdk/runtime";
 import {
   ActionGroup,
-  ActionRow,
   ContextHeader,
-  Action as DesignAction,
   DesignIcon,
   DesignText,
   Footnote,
-  Hairline,
-  InfoRow,
-  Metric,
   PageStack,
   palette,
   QueryContent,
@@ -18,8 +13,6 @@ import {
   type RowListItem,
   SelectRow,
   Surface,
-  Tabs,
-  type Tone,
 } from "naviwealth-sdk/ui";
 import { type Accessor, computed, locale, localeSettings, View } from "nsh";
 import { Button } from "nsh/base";
@@ -32,17 +25,7 @@ export const Rows = RowList;
 
 // Review owns the composition and visualisation of its domain. Shared SDK
 // primitives own the optical finish, text roles and interaction styling.
-const designPalette = palette();
-export function colors() {
-  const p = designPalette();
-  return {
-    muted: p.muted,
-    accent: p.accent,
-    soft: p.accentSoft,
-    line: p.line,
-    track: p.track,
-  };
-}
+export const colors = palette();
 
 export function Stack(props: { children?: JSX.Element; gap?: number; testID?: string }) {
   return (
@@ -139,107 +122,6 @@ export function MoreLink(props: { id: string; label: string; text: string; onPre
   );
 }
 
-export function Figure(props: {
-  label?: string;
-  value: string;
-  caption?: string;
-  large?: boolean;
-  scale?: "lead" | "tile";
-  tone?: Tone;
-}) {
-  return (
-    <Metric
-      label={props.label}
-      value={props.value}
-      caption={props.caption}
-      scale={props.scale ?? (props.large === false ? "tile" : "lead")}
-      tone={props.tone}
-    />
-  );
-}
-
-export function Action(props: {
-  label: string;
-  onPress: () => void;
-  id?: string;
-  tonal?: boolean;
-  quiet?: boolean;
-  size?: "regular" | "compact";
-  disabled?: boolean;
-}) {
-  return (
-    <DesignAction
-      label={props.label}
-      id={props.id}
-      run={props.onPress}
-      disabled={props.disabled}
-      size={props.size}
-      variant={props.tonal ? "tonal" : props.quiet ? "quiet" : "ghost"}
-    />
-  );
-}
-
-export function Row(props: {
-  title: string;
-  subtitle?: string;
-  value?: string;
-  valueTone?: Tone;
-  accessibilityLabel?: string;
-  id?: string;
-  onPress?: () => void;
-}) {
-  return props.onPress ? (
-    <ActionRow
-      label={props.title}
-      subtitle={props.subtitle}
-      value={props.value}
-      valueTone={props.valueTone}
-      accessibilityLabel={props.accessibilityLabel}
-      id={props.id}
-      run={props.onPress}
-    />
-  ) : (
-    <InfoRow
-      label={props.title}
-      subtitle={props.subtitle}
-      value={props.value || undefined}
-      valueTone={props.valueTone}
-      accessibilityLabel={[props.title, props.value].filter(Boolean).join(", ")}
-    />
-  );
-}
-
-export function SectionDivider() {
-  return <Hairline />;
-}
-
-export function Segments<T extends string>(props: {
-  label: string;
-  options: { value: T; label: string; detail?: string; accessibilityLabel?: string }[];
-  selected: T;
-  onChange: (value: T) => void;
-  alignment?: "start" | "center";
-}) {
-  return (
-    <Tabs
-      label={props.label}
-      alignment={props.alignment}
-      options={props.options.map((option) => ({
-        ...option,
-        id: `${props.label === tr("期间") ? "period-" : ""}${option.value}`,
-        accessibilityLabel: option.accessibilityLabel ?? `${props.label}: ${option.label}`,
-      }))}
-      selected={props.selected}
-      onChange={(value) => {
-        const option = props.options.find((option) => option.value === value);
-        if (option) {
-          props.onChange(option.value);
-        }
-      }}
-    />
-  );
-}
-
 export type Point = { day: string; value: number | null };
 export function Trend(props: {
   label: string;
@@ -282,9 +164,9 @@ export function Heatmap(props: {
   goal?: number;
   marks?: string[];
   actionPrefix?: string;
+  selected?: string;
   onDay: (day: string) => void;
 }) {
-  const p = palette();
   const sunday = () =>
     !locale().toLowerCase().startsWith("zh") && localeSettings().firstDayOfWeek === 7;
   const cells = computed(() => {
@@ -331,10 +213,12 @@ export function Heatmap(props: {
                   onPress={() => props.onDay(point.day)}
                   style={{
                     flex: 1,
-                    minHeight: 42,
+                    minHeight: 44,
+                    borderWidth: props.selected === point.day ? 2 : 0,
+                    borderColor: colors().accentInk,
                     borderRadius: 6,
                     padding: 0,
-                    backgroundColor: point.value === null ? colors().line : colors().soft,
+                    backgroundColor: point.value === null ? colors().line : colors().accentSoft,
                     alignItems: "center",
                     justifyContent: "center",
                   }}
@@ -349,7 +233,7 @@ export function Heatmap(props: {
                       borderRadius: 6,
                       backgroundColor:
                         props.goal != null && point.value != null && point.value > props.goal
-                          ? p().caution
+                          ? colors().caution
                           : colors().accent,
                       opacity:
                         point.value === null
@@ -391,35 +275,6 @@ export function Heatmap(props: {
           </Label>
         </View>
       )}
-    </Stack>
-  );
-}
-
-export function Bars(props: {
-  items: { label: string; value: number; max: number; display: string }[];
-}) {
-  return (
-    <Stack gap={8}>
-      {props.items.map((item) => (
-        <Stack gap={4}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Footnote>{item.label}</Footnote>
-            </View>
-            <Footnote>{item.display}</Footnote>
-          </View>
-          <View style={{ height: 4, borderRadius: 2, backgroundColor: colors().track }}>
-            <View
-              style={{
-                height: 4,
-                borderRadius: 2,
-                width: `${Math.min(100, (Math.abs(item.value) / item.max) * 100)}%`,
-                backgroundColor: colors().accent,
-              }}
-            />
-          </View>
-        </Stack>
-      ))}
     </Stack>
   );
 }

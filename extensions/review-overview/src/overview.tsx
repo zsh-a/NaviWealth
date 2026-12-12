@@ -11,9 +11,9 @@ import {
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
-import { computed, reduceMotion, signal, View } from "nsh";
+import { computed, effect, reduceMotion, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { DailyPlot, type Observation } from "./daily";
+import { DailyPlot, dayIndex, type Observation } from "./daily";
 
 import { eventAmount } from "./event-format";
 import { short, weight } from "./format";
@@ -165,13 +165,31 @@ function cards({ finance, health, selection }: Summary): Card[] {
   return items;
 }
 
-function Metrics(props: { summary: Summary; open: Open }) {
+function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] }) {
+  const day = signal("");
+  const period = computed(() => `${props.summary.current.from}:${props.summary.current.to}`);
+  effect(() => {
+    period();
+    day.set("");
+  });
   const choice = signal("");
   const expanded = signal(false);
   const all = computed(() => cards(props.summary));
   const series = computed(() => all().filter((c) => c.value && c.points?.length));
   const lead = computed(() => series().find((c) => c.id === choice()) ?? series()[0]);
   const inactive = computed(() => all().filter((c) => !c.value));
+  const openLead = () => {
+    const { route, points = [] } = lead();
+    props.open(route, { day: points[dayIndex(points, day())]?.day ?? "" });
+  };
+  const openDay = (day: string) => {
+    const { selection } = props.summary;
+    props.run(
+      lead().id === "spending"
+        ? { type: "open-review-finance", selection, target: { type: "spending-day", day } }
+        : { type: "open-review-day", selection, day },
+    );
+  };
   const row = (c: Card) => (
     <View testID={`review-metric-${c.id}`}>
       <ActionRow
@@ -203,7 +221,7 @@ function Metrics(props: { summary: Summary; open: Open }) {
           accessibilityLabel={[lead()?.label, lead()?.value, lead()?.note, tr("查看明细")]
             .filter(Boolean)
             .join(" · ")}
-          onPress={() => props.open(lead().route)}
+          onPress={openLead}
           activeStyle={{ opacity: 0.65 }}
           style={{
             flexDirection: "row",
@@ -225,6 +243,9 @@ function Metrics(props: { summary: Summary; open: Open }) {
         </Button>
         <DailyPlot
           points={lead()?.points ?? []}
+          day={day()}
+          onInspect={day.set}
+          onDay={openDay}
           dots={lead()?.id === "weight"}
           goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
         />
@@ -332,12 +353,12 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   const peak = (health?.daily ?? [])
     .filter((day) => day.kcal !== null)
     .sort((a, b) => (b.kcal ?? 0) - (a.kcal ?? 0))[0];
-  if (peak?.kcal) {
+  if (peak?.kcal != null) {
     items.push({
       id: "peak-intake",
       label: tr("摄入最高"),
       value: `${civilDate(peak.day)} · ${kcal(peak.kcal)} kcal`,
-      onPress: () => open("body"),
+      onPress: () => open("body", { day: peak.day }),
     });
   }
   const sleep = health?.current.recovery.sleep_seconds ?? null;
@@ -483,10 +504,15 @@ export function Overview(
       <Resource {...summary}>
         {(value) => {
           const open: Open = (route, params) =>
-            openPage(props.run, route, value().selection, params);
+            openPage(
+              props.run,
+              route,
+              value().selection,
+              params ?? (["finance", "body", "weight"].includes(route) ? { day: "" } : {}),
+            );
           return (
             <PageStack>
-              <Metrics summary={value()} open={open} />
+              <Metrics summary={value()} open={open} run={props.run} />
               <Highlights summary={value()} open={open} />
               <Journal summary={value()} open={open} />
               <ReadingOverview {...props} active={props.active} selection={value().selection} />

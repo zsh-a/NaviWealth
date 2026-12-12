@@ -22,7 +22,14 @@ export type PageScope = NaviExtension.Scope;
 export type PageQuery = NaviExtension.Query;
 export type PageCommand = NaviExtension.Command;
 
+/** One-shot host input, separate from route identity so the page stays mounted. */
+export interface FeatureInput {
+  revision: number;
+  action: "search" | "more" | { day: string };
+}
+
 export interface NativePageProps {
+  input?: FeatureInput;
   extension: string;
   scope: PageScope;
   active?: boolean;

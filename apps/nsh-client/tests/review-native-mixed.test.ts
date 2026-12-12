@@ -5,12 +5,13 @@ import { choosePeriod, shownPeriod } from "./review-flow";
 // installed app. No mocked NativePages responses or old View protocol.
 const meals = [
   { day: "2026-12-04", title: "本周午餐", grams: 300 },
+  { day: "2026-12-03", title: "周四晚餐", grams: 500 },
   { day: "2026-11-24", title: "前周午餐", grams: 180 },
 ].map((meal, index) => ({
   id: `native-review-${index}`,
   day: meal.day,
   logged_at_ms: Date.parse(`${meal.day}T12:00:00Z`),
-  slot: "lunch",
+  slot: meal.day === "2026-12-03" ? "dinner" : "lunch",
   title: meal.title,
   foods: [
     {
@@ -49,7 +50,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await choosePeriod(app, "Week to date");
   await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
-  await app.waitFor("id:review-metric-intake >> text:300 kcal");
+  await app.waitFor("id:review-metric-intake >> text:400 kcal");
   await app.waitFor("id:review-daily-plot >> label:2026-12-04");
   await app.waitFor("id:review-daily-plot >> text:300 kcal");
   await app.press("id:extension-action-next-day");
@@ -57,21 +58,33 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("id:review-daily-plot >> text:No entry");
   await app.press("id:extension-action-previous-day");
   await app.waitFor("id:review-daily-plot >> text:300 kcal");
+  await app.press("id:extension-action-previous-day");
+  await app.waitFor("id:review-daily-plot >> label:2026-12-03");
+  // The day readout opens that exact day. The period headline opens the
+  // full detail with the same cursor, not the latest recorded meal.
+  await app.press("id:extension-action-open-plot-day");
+  await app.waitFor("id:native-records-record-day");
+  await app.waitFor("text:周四晚餐");
+  expect(app.shows("text:本周午餐")).toBe(false);
+  await app.back();
+  await app.waitFor("id:review-daily-plot >> label:2026-12-03");
   await app.press("id:extension-action-open-intake");
   await app.waitFor("id:native-review-body");
   await app.waitFor("text:Meals and intake");
   const mealsHeading = "text:Meals and intake";
   const weightHeading = "text:Weight and body composition";
   expect(app.layout(mealsHeading)!.y).toBeLessThan(app.layout(weightHeading)!.y);
-  await app.waitFor("text:300 kcal/day");
-  await app.waitFor("id:review-intake-week >> label:2026-12-04");
+  await app.waitFor("text:400 kcal/day");
+  await app.waitFor("id:review-intake-week >> label:2026-12-03");
   expect(app.shows("id:review-intake-week >> label:2026-11-24")).toBe(false);
   expect(app.shows("label:Currency: CNY")).toBe(false);
-  await app.waitFor("id:review-intake-week >> text:300 kcal");
+  await app.waitFor("id:review-intake-week >> text:500 kcal");
   await app.press("id:extension-action-open-intake-day");
-  await app.waitFor("text:本周午餐");
+  await app.waitFor("text:周四晚餐");
+  expect(app.shows("text:本周午餐")).toBe(false);
   await app.back();
   await app.waitFor("id:native-review-body");
+  await app.waitFor("id:review-intake-week >> label:2026-12-03");
   await app.back();
   await reveal("open-body");
   await app.press("id:extension-action-open-body");
@@ -84,7 +97,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("label:Trend window: Last 90 days");
   await app.waitFor("text:Sep 7 – Dec 5, 2026");
   await app.back();
-  await app.waitFor("text:300 kcal/day");
+  await app.waitFor("text:400 kcal/day");
   await app.back();
   await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
@@ -92,7 +105,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("label:Review");
   await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
-  await app.waitFor("id:review-metric-intake >> text:300 kcal");
+  await app.waitFor("id:review-metric-intake >> text:400 kcal");
   await reveal("open-net-worth");
   await app.press("id:extension-action-open-net-worth");
   await app.waitFor("text:Net worth change (CNY)");

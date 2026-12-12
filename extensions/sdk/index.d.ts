@@ -610,6 +610,7 @@ export declare namespace NaviExtension {
     page: Page<ReviewFinanceDetailRow>;
   };
   type ReviewFinanceTarget =
+    | { type: "spending-day"; day: string }
     | { type: "budget" | "trend" }
     | { type: "exchange-rate"; currency: "HKD" | "USD" }
     | { type: "holding"; id: string }
@@ -1159,6 +1160,8 @@ export declare namespace NaviExtension {
     debt_minor: string;
     excluded_currencies: string[];
     negative_asset_accounts: number;
+    /** Excluded negative asset balances, summed in native minor units by currency. */
+    negative_balances: Record<string, string>;
     by_type: PortfolioAllocationSlice[];
     by_currency: PortfolioAllocationSlice[];
   };
@@ -1208,6 +1211,8 @@ export declare namespace NaviExtension {
     first_record: string | null;
     points: Page<PortfolioHistoryPoint>;
     trend: PortfolioHistoryPoint[];
+    /** Exact, possibly incomplete, observation for the history-at cursor. */
+    cursor?: PortfolioHistoryPoint;
     baseline: PortfolioHistoryPoint | null;
     latest: PortfolioHistoryPoint | null;
     change_minor: string | null;
@@ -1334,6 +1339,7 @@ export declare namespace NaviExtension {
     statement_pending: boolean;
   };
   type RecordUtilityTarget =
+    | { type: "new-entry-on"; day: string }
     | { type: "new-entry" | "statement-import" | "review-receipts" | "all-days" }
     | {
         type: "choose-day" | "choose-timeline-day";

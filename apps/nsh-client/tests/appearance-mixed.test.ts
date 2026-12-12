@@ -53,14 +53,17 @@ test("saved appearance drives the native shell and installed extension text toge
   await app.setColorScheme("light");
   await app.waitFor("text:1,720 kcal");
   expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#171a21ff");
+  const goal = app.layout("id:extension-action-calorie-goal")!;
+  expect(goal.clipped).toBe(false);
+  expect(goal.y).toBeLessThan(app.layout("id:extension-action-latest-record")!.y);
   // Scroll to the last row when Today is taller than the viewport.
   try {
     await app.scroll("id:pane-today", 700);
   } catch (error) {
     if (!String(error).includes("cannot scroll by")) throw error;
   }
-  await app.waitFor("id:extension-action-calorie-goal");
-  const last = app.layout("id:extension-action-calorie-goal")!;
+  await app.waitFor("id:extension-action-earlier-record");
+  const last = app.layout("id:extension-action-earlier-record")!;
   const dock = app.layout("label:Personal Agent")!;
   expect(last.clipped).toBe(false);
   expect(last.y + last.height < dock.y).toBe(true);

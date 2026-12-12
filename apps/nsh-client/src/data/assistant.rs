@@ -4,9 +4,10 @@
 pub(super) mod conversation;
 pub use conversation::{
     add_attachment, answer_questions, can_discard_capture, can_restore_capture, can_undo_capture,
-    cancel_edit_capture, capture_focus, clear_capture_focus, confirm_capture, discard_capture,
-    edit_capture, focus_capture, open_capture_session, remove_attachment, restore_capture,
-    set_composer, set_question_answers, undo_capture, view_capture,
+    cancel_edit_capture, capture_day, capture_focus, clear_capture_focus, confirm_capture,
+    discard_capture, edit_capture, focus_capture, open_capture_session, remove_attachment,
+    restore_capture, set_composer, set_composer_day, set_question_answers, undo_capture,
+    view_capture,
 };
 
 use std::{
@@ -30,6 +31,7 @@ use serde_json::{Value, json};
 
 use super::diagnostics::Operation;
 use super::{assistant_store as store, assistant_tools, assistant_web, clock, db, settings, tasks};
+use crate::domain::meal::Day;
 pub use assistant_tools::label as tool_label;
 pub(crate) use assistant_web::BRAVE_SEARCH_URL as PUBLIC_SEARCH_DESTINATION;
 use store::{ActionOutcome, ActionStatus, Memory, Message, Role, Session, Status};
@@ -236,6 +238,7 @@ struct ReadSelectors {
     error: Memo<Option<String>>,
     status: Memo<String>,
     composer: Memo<String>,
+    composer_day: Memo<Option<Day>>,
     attachments: Memo<Vec<String>>,
     editing_capture: Memo<Option<String>>,
     capture_focus: Memo<Option<String>>,
@@ -263,6 +266,7 @@ fn reads() -> ReadSelectors {
             composer: computed(|| {
                 with_current(|s| s.map(|s| s.composer.clone()).unwrap_or_default())
             }),
+            composer_day: computed(|| with_current(|s| s.and_then(|s| s.composer_day))),
             attachments: computed(|| {
                 with_current(|s| s.map(|s| s.attachments.clone()).unwrap_or_default())
             }),
@@ -283,6 +287,10 @@ fn reads() -> ReadSelectors {
 
 pub(crate) fn selected_segment() -> Option<String> {
     reads().selected.get()
+}
+
+pub(crate) fn composer_day() -> Option<Day> {
+    reads().composer_day.get()
 }
 
 pub(crate) fn composer_text() -> String {
@@ -595,14 +603,15 @@ pub fn new_topic() -> Result<(), String> {
     select_thread(&thread)
 }
 
-/// Generic entry starters resume Main's existing draft. Only an explicit
-/// scoped question creates a separate context when the composer is occupied.
+/// Generic entry starters resume Main’s existing draft. Explicit scoped
+/// messages preserve an occupied composer in its own context.
 pub fn prefill_starter(text: String) -> Result<(), String> {
     conversation::validate_composer(&text)?;
     select_thread(MAIN_THREAD_ID)?;
     let empty = with_current(|session| {
         session.is_none_or(|session| {
             session.composer.trim().is_empty()
+                && session.composer_day.is_none()
                 && session.attachments.is_empty()
                 && session.editing_capture.is_none()
                 && session.editing_extension.is_none()
@@ -618,19 +627,48 @@ pub fn prefill_starter(text: String) -> Result<(), String> {
 /// its own context instead of replacing it.
 pub fn prefill_question(text: String) -> Result<(), String> {
     conversation::validate_composer(&text)?;
+    begin_scoped_message(text, None)
+}
+
+/// A date from Records applies to this new draft alone. Opening a second
+/// day must not retarget text, images, staged questions or a revision.
+pub fn begin_record_day(day: Day) -> Result<(), String> {
+    begin_scoped_message(String::new(), Some(day))
+}
+
+fn begin_scoped_message(text: String, day: Option<Day>) -> Result<(), String> {
     select_thread(MAIN_THREAD_ID)?;
     let available = with_current(|session| {
-        session.is_none_or(|session| {
-            session.attachments.is_empty()
-                && session.editing_capture.is_none()
-                && session.editing_extension.is_none()
-                && (session.composer.trim().is_empty() || session.composer == text)
+        session.is_none_or(|s| {
+            if s.editing_capture.is_some()
+                || s.editing_extension.is_some()
+                || s.pending
+                    .iter()
+                    .any(|p| matches!(p.kind, PendingKind::Questions { .. }))
+            {
+                return false;
+            }
+            match day {
+                Some(day) => {
+                    s.composer_day == Some(day)
+                        || (s.attachments.is_empty() && s.composer.trim().is_empty())
+                }
+                None => {
+                    s.composer_day.is_none()
+                        && s.attachments.is_empty()
+                        && (s.composer.trim().is_empty() || s.composer == text)
+                }
+            }
         })
     });
     if available && !busy() {
+        if day.is_some() {
+            return set_composer_day(day);
+        }
         set_composer(text)
     } else {
-        let session = fresh_segment(text);
+        let mut session = fresh_segment(text);
+        session.composer_day = day;
         local(|c| store::append_segment(c, MAIN_THREAD_ID, &session))?;
         refresh_summaries();
         select_segment(&session.id)
@@ -875,6 +913,7 @@ pub fn confirm_pending(expected: &str) -> Result<(), String> {
             "请回答问题或忽略它",
         )),
         PendingKind::Capture { text } => {
+            session.composer_day = None;
             session.composer = text.clone();
             session.pending.remove(index);
             session.updated_at_ms = clock::now_ms();
@@ -949,7 +988,7 @@ pub fn edit_pending_extension(proposal_id: &str) -> Result<(), String> {
         return Err(copy("Wait for the task to finish", "请等待任务结束"));
     }
     let mut session = current().ok_or("session_missing")?;
-    if !session.composer.trim().is_empty() {
+    if session.composer_day.is_some() || !session.composer.trim().is_empty() {
         return Err(copy(
             "Finish or clear the unsent message before revising.",
             "请先发送或清空当前未发送的消息，再修改提案。",
@@ -1540,6 +1579,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         let thread = selected_thread().ok_or("thread_missing")?;
         let mut next = fresh_segment(session.composer.clone());
         next.attachments = session.attachments.clone();
+        next.composer_day = session.composer_day.take();
         session.composer.clear();
         session.attachments.clear();
         session.updated_at_ms = clock::now_ms().max(session.updated_at_ms);
@@ -1663,6 +1703,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
             id: id(),
             role: Role::User,
             text: text.clone(),
+            record_day: session.composer_day.take(),
             images: session.attachments.clone(),
             request_images: image_names.clone(),
             history_start: Some(session.history.len()),
@@ -1677,7 +1718,7 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
         session.composer.clear();
         session.attachments.clear();
     }
-    let (request_id, owner_created_at_ms, previous_message_at_ms) = {
+    let (request_id, owner_created_at_ms, previous_message_at_ms, record_day) = {
         let (owner_index, owner) = session
             .messages
             .iter()
@@ -1690,14 +1731,25 @@ fn send_turn(text: String, retry: bool) -> Result<(), String> {
             .rev()
             .find(|m| m.role != Role::Tool)
             .map(|m| m.created_at_ms);
-        (owner.id.clone(), owner.created_at_ms, previous)
+        (
+            owner.id.clone(),
+            owner.created_at_ms,
+            previous,
+            owner.record_day,
+        )
     };
-    let allow_revise = session.editing_capture.is_some()
-        || conversation::has_recent_pending_draft(
-            &session,
-            conversation::IMPLICIT_REVISION_MAX_AGE_MINUTES,
-        );
-    let model_prompt = format_user_turn_prompt(&text, owner_created_at_ms, previous_message_at_ms);
+    let allow_revise = record_day.is_none()
+        && (session.editing_capture.is_some()
+            || conversation::has_recent_pending_draft(
+                &session,
+                conversation::IMPLICIT_REVISION_MAX_AGE_MINUTES,
+            ));
+    let model_prompt = format_user_turn_prompt(
+        &text,
+        owner_created_at_ms,
+        previous_message_at_ms,
+        record_day,
+    );
     let draft_snapshots = session
         .messages
         .iter()
@@ -2410,9 +2462,23 @@ pub(super) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
 
 const PROMPT_GAP_NOTICE_MS: i64 = 30 * 60_000;
 
-fn format_user_turn_prompt(text: &str, created_at_ms: i64, previous_at_ms: Option<i64>) -> String {
+fn format_user_turn_prompt(
+    text: &str,
+    created_at_ms: i64,
+    previous_at_ms: Option<i64>,
+    record_day: Option<Day>,
+) -> String {
     let dt = clock::zoned(created_at_ms).datetime();
     let stamp = format!("{} {:02}:{:02}", dt.date(), dt.hour(), dt.minute());
+    let dated;
+    let text = if let Some(day) = record_day {
+        dated = format!(
+            "[New entry · default record date: {day}. Use this date unless the owner specifies another date.]\n{text}"
+        );
+        &dated
+    } else {
+        text
+    };
     format_user_turn_prompt_with_stamp(text, &stamp, created_at_ms, previous_at_ms)
 }
 

@@ -130,12 +130,14 @@ not a paging resource. Analysis period controls remain independent.
 ### Observations, Preferences & Commands
 
 - **Passive observations & preferences:** `useExtensionData(extension, () => scope)` exposes grant-filtered observations and private JSON `storage` (max 64 KiB). Update preferences on visible owner actions via `setPreference(extension, scope, key, nextValue, observedPreviousValue)` (CAS-checked and audited atomically). Keep transient UI filters/inputs in local NSH signals.
-- **Commands:** `NativePages.command(extension, scope, command)` requires an active visible owner tap. Navigation (`open-page`, up to 16 declared routes / 8 active frames) and object actions (`record-action`, `account-action`, `holding-action`, `valuation-action`, `open-review-*`, `today-action`, `propose-records`; `open-settings` from tab providers) validate exact target identities and delegate business writes to native confirmation.
+- **Commands:** `NativePages.command(extension, scope, command)` requires an active visible owner tap. Navigation (`open-page`, up to 16 declared routes / 8 active frames) and object actions (`record-action`, `record-utility`, `account-action`, `holding-action`, `valuation-action`, `open-review-*`, `today-action`, `propose-records`; `open-settings` from tab providers) validate exact target identities and delegate business writes to native confirmation.
 
 ## Slots, Semantic Entries & Non-Visual Handlers
 
 - **Contribution slots:** `extension-page`, `today-cards`, `review-sections`, `account-details`, `holding-details`, `record-details`, `settings` (enabled packages declaring `settings` appear automatically in Settings → Extension settings).
-- **Semantic entry points:** `records-day`, `account-detail`, `holding-detail`, `archived-accounts`, `closed-holdings`, `asset-history`, `valuation-maintenance`, `historical-rate`, `net-worth-snapshots`, `garmin-day`.
+- **Semantic entry points:** `records-day`, `account-detail`, `holding-detail`, `archived-accounts`, `closed-holdings`, `asset-history`, `asset-history-at`, `asset-changes`, `valuation-maintenance`, `historical-rate`, `net-worth-snapshots`, `snapshot-detail`, `garmin-day`.
+- **Route controls:** A route may add `"title_en": "Day"` and `"toolbar": ["search", "more"]`. Consume each `props.input.revision` once in the mounted page. Its `action` is `"search"`, `"more"` or, for a `records-day` calendar jump, `{ day }`. Keep this input out of the query scope key so filters survive a jump. Use `record-utility` with `{ type: "new-entry-on", day }` to start a dated draft from the day view.
+- **Assets drill-down:** `asset-history-at` takes `{ day }` and keeps the full range. Read `cursor` for an exact selection that may be absent from the sampled trend. Push `asset-changes` with distinct ordered `{ from, to }` dates for the matching `comparison` breakdown, or `snapshot-detail` with `{ id }` for one saved snapshot. Leave both Back actions to the shell.
 
 | Manifest capability | Named export | Contract |
 |---|---|---|

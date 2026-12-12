@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::domain::backup_bundle::is_photo_name;
 use crate::domain::capture::{AskAnswer, AskUser, Draft, MAX_ATTACHMENTS, MAX_INPUT, Record, Turn};
+use crate::domain::meal::Day;
 
 use navi_assistant::{AgentMessage, Content, StopReason};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -519,6 +520,9 @@ pub struct Message {
     pub id: String,
     pub role: Role,
     pub text: String,
+    /// Default for this owner turn, independent of when the message was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_day: Option<Day>,
     #[serde(default)]
     pub images: Vec<String>,
     /// Actual image inputs for retry, including context carried from earlier turns.
@@ -590,6 +594,8 @@ pub struct Session {
     /// Unsent content belongs to this conversation and survives navigation/restart.
     #[serde(default)]
     pub composer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composer_day: Option<Day>,
     #[serde(default)]
     pub attachments: Vec<String>,
     #[serde(default)]
@@ -817,6 +823,7 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
 
 fn valid_message_shape(message: &Message) -> bool {
     !(!valid_id(&message.id)
+        || (message.record_day.is_some() && message.role != Role::User)
         || message.text.len() > MAX_TEXT_BYTES
         || message.archived_steps.len() > MAX_RUN_STEPS
         || !message.archived_steps.iter().all(valid_archived_step)

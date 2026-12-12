@@ -1,7 +1,7 @@
 //! Bounded, typed portfolio query results. Financial calculation remains in
 //! the native domain: these checks establish the wire shape and provenance.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::io::{civil, exact_integer, required_nullable};
 
 /// Compact upper bound for all three Portfolio pages. The conservative
-/// maximal encoding is 86,514 bytes (32 maximal 1,497-byte account/debt
+/// maximal encoding is 86,683 bytes (32 maximal 1,497-byte account/debt
 /// rows, 16 maximal 2,288-byte holdings, aggregate metadata and delimiters).
 /// Includes escaped native IDs, four-byte labels and maximal provenance.
 pub const MAX_PORTFOLIO_RESULT_BYTES: usize = 96 * 1024;
@@ -199,6 +199,7 @@ pub struct PortfolioAllocationSummary {
     pub debt_minor: String,
     pub excluded_currencies: Vec<String>,
     pub negative_asset_accounts: u32,
+    pub negative_balances: BTreeMap<String, String>,
     pub by_type: Vec<PortfolioAllocationSlice>,
     pub by_currency: Vec<PortfolioAllocationSlice>,
 }
@@ -398,6 +399,17 @@ impl PortfolioDimension {
 impl PortfolioAllocationSummary {
     pub fn check(&self) -> Result<(), String> {
         let total = amount(&self.total_minor)?;
+        if self.negative_balances.len() > self.negative_asset_accounts as usize
+            || self.negative_balances.is_empty() != (self.negative_asset_accounts == 0)
+            || !self.negative_balances.iter().all(|(code, value)| {
+                currency(code)
+                    && value
+                        .parse::<i128>()
+                        .is_ok_and(|v| v < 0 && v.to_string() == *value)
+            })
+        {
+            return Err("invalid excluded asset balances".into());
+        }
         if total < 0
             || amount(&self.debt_minor)? < 0
             || !missing_currencies(&self.excluded_currencies)
@@ -657,7 +669,7 @@ pub(crate) mod tests {
             "debt_subtotal":{"minor":null,"missing_currencies":["HKD"]},
             "has_values":true,
             "unrealized":{"minor":"1000","unavailable_count":0},
-            "allocation":{"total_minor":"0","debt_minor":"0","excluded_currencies":[],"negative_asset_accounts":0,"by_type":[],"by_currency":[]},
+            "allocation":{"total_minor":"0","debt_minor":"0","excluded_currencies":[],"negative_asset_accounts":0,"negative_balances":{},"by_type":[],"by_currency":[]},
             "accounts":{"offset":4,"limit":2,"total":5,"items":[{
                 "id":"资产:银行卡","name":"银行卡","currency":"CNY","balance_minor":null,
                 "kind":"asset","purpose":"bank","archived":false,"checked_day":null,"fx_day":"2026-12-06","fx_source":"base"
@@ -711,7 +723,7 @@ pub(crate) mod tests {
 
     fn allocation_summary() -> PortfolioAllocationSummary {
         serde_json::from_value(json!({
-            "total_minor":"600","debt_minor":"100","excluded_currencies":["HKD"],"negative_asset_accounts":1,
+            "total_minor":"600","debt_minor":"100","excluded_currencies":["HKD"],"negative_asset_accounts":1,"negative_balances":{"CNY":"-3450"},
             "by_type":[{"key":"bank","minor":"200","share_tenths":333,"member_count":2},{"key":"holdings","minor":"400","share_tenths":667,"member_count":1}],
             "by_currency":[{"key":"CNY","minor":"200","share_tenths":333,"member_count":2},{"key":"USD","minor":"400","share_tenths":667,"member_count":1}]
         })).unwrap()
@@ -724,6 +736,11 @@ pub(crate) mod tests {
         let wire = serde_json::to_value(&good).unwrap();
         for (pointer, bad) in [
             ("/total_minor", json!("601")),
+            ("/negative_balances", json!({})),
+            ("/negative_balances", json!({"CNY":"-1","USD":"-2"})),
+            ("/negative_balances", json!({"JPY":"-1"})),
+            ("/negative_balances/CNY", json!("0")),
+            ("/negative_balances/CNY", json!("-01")),
             ("/debt_minor", json!("-1")),
             ("/excluded_currencies", json!(["CNY"])),
             ("/excluded_currencies", json!(["USD"])),
@@ -982,7 +999,7 @@ pub(crate) mod tests {
             holdings:Page{offset:0,limit:16,total:16,items:holdings},
             debts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("liability",index,"5")).collect()},
             cash_subtotal:subtotal("160"),holdings_subtotal:subtotal("320"),debt_subtotal:subtotal("80"),has_values:true,
-            allocation:serde_json::from_value(json!({"total_minor":"480","debt_minor":"80","excluded_currencies":[],"negative_asset_accounts":0,
+            allocation:serde_json::from_value(json!({"total_minor":"480","debt_minor":"80","excluded_currencies":[],"negative_asset_accounts":0,"negative_balances":{},
                 "by_type":[{"key":"bank","minor":"160","share_tenths":333,"member_count":16},{"key":"holdings","minor":"320","share_tenths":667,"member_count":16}],
                 "by_currency":[{"key":"USD","minor":"480","share_tenths":1000,"member_count":32}]})).unwrap(),
             unrealized:PortfolioGain{minor:Some("160".into()),unavailable_count:0},archived_account_count:0,closed_holding_count:0,quote_refresh:PortfolioQuoteRefresh::Idle,comparison:None,

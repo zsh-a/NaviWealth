@@ -41,7 +41,8 @@ fn unconfigured_composer_opens_settings_without_sending_or_losing_the_draft() ->
     assert_eq!(app.screen().input_text("label:Message")?, Some("Lunch 32"));
     app.clear_ready("label:Message")?;
     app.wait_for_gone("id:composer-setup", GONE)?;
-    app.wait_for("text:Use a favorite meal")?;
+    app.wait_for("text:Import from a statement")?;
+    assert!(!app.shows("text:Use a favorite meal"));
     Ok(())
 }
 
@@ -192,6 +193,64 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
 }
 
 #[test]
+fn backfill_preserves_other_drafts_and_restores_only_its_own_date() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), pasta_today(), None);
+    app.press_ready("label:Personal Agent")?;
+    app.type_ready("label:Message", "Keep this unrelated draft")?;
+    app.press_ready("label:Back")?;
+    open_backfill(&mut app)?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some(""));
+    app.type_ready("label:Message", "Earlier lunch")?;
+    let date = format!(
+        "label:Record date · {}",
+        comparison_date(today().plus_days(-1).0, today().0)
+    );
+    app.wait_for(&date)?;
+    app.press_ready("label:Back")?;
+    let entries = storage.entries().into_iter().collect();
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for(&date)?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Earlier lunch")
+    );
+    app.press_ready("id:change-record-date")?;
+    app.press_ready("task-sheet >> text:Today")?;
+    app.press_ready("task-actions >> text:/^Choose /")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for(&format!(
+        "label:Record date · {}",
+        today().0.strftime("%b %-d")
+    ))?;
+    app.press_ready("label:Remove record date")?;
+    app.wait_for_gone("id:composer-date", GONE)?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Earlier lunch")
+    );
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let kept: i64 = db.query_row("SELECT count(*) FROM assistant_composers WHERE body LIKE '%Keep this unrelated draft%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, 1);
+    Ok(())
+}
+
+#[test]
+fn backfill_abandoned_without_input_does_not_date_the_next_message() -> Result<(), String> {
+    let (mut app, _) = start(pasta_today(), None);
+    open_backfill(&mut app)?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:record-day-navigation")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for("label:Message")?;
+    assert!(!app.shows("id:composer-date"));
+    Ok(())
+}
+
+#[test]
 fn composer_survives_back_restart_and_new_conversation_keeps_old_draft() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
@@ -250,7 +309,8 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
     app.press_ready("label:Remove photo")?;
     assert!(network.requests().is_empty());
     app.press_ready("label:Add to conversation")?;
-    app.wait_for("Favorite meals")?;
+    app.wait_for("text:Import statement")?;
+    assert!(!app.shows("text:Favorite meals"));
     for removed in ["Meal by hand", "Transaction by hand", "Weight by hand"] {
         assert!(
             !app.shows(removed),

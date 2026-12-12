@@ -86,8 +86,6 @@ export const en: Readonly<Record<string, string>> = {
   opbrpk: "Missing %{v} rates; affected assets are left out of the allocation.",
   // 、
   "15f43w": ", ",
-  // %{negative_asset_accounts} 个负资产余额未计入正资产分布。
-  "1kd2u22": "Negative asset balances left out of the allocation: %{negative_asset_accounts}.",
   // 负债另计 %{v}
   onieuy: "Liabilities counted separately: %{v}",
   // 按类型
@@ -281,10 +279,6 @@ export const en: Readonly<Record<string, string>> = {
   // 金额超出图表的安全精度，原始金额见每日记录。
   "1oxxd67":
     "Amounts exceed the chart's safe precision; original amounts are in the daily records.",
-  // 完整估值不足，暂无法绘制趋势。
-  "1udt18m": "Not enough complete valuations to draw a trend.",
-  // 期末估算净资产
-  "8g20zr": "Estimated net worth at end",
   // 本区间没有账本历史。
   ufueeh: "No ledger history in this range.",
   // 期初或期末估值不完整，无法计算变化。
@@ -299,8 +293,6 @@ export const en: Readonly<Record<string, string>> = {
   "1xoyc07": "%{complete_days}/%{total} days complete%{v}",
   //  · 上次结果
   "1js6wsa": " · Last result",
-  // 图表取 %{length} 个代表日期（含首末）。
-  "2v1zbw": "The chart uses %{length} representative days (first and last included).",
   // 查看区间变化来源
   "1jgwf3w": "Where the change came from",
   // 请求此区间历史行情
@@ -332,14 +324,8 @@ export const en: Readonly<Record<string, string>> = {
   hy8z8k: "Balance adjustments",
   // 汇率
   thcb1v: "Exchange rates",
-  // 返回净资产历史
-  "8hirec": "Back to net worth history",
-  // 资产变化来源
-  "1xosvtf": "Where the change came from",
   // 净资产变化
   "962u48": "Net worth change",
-  // 起始估值
-  "13ma8b": "Starting valuation",
   // 区间估值不完整
   zjuxna: "Incomplete valuation in this range",
   // 变化明细
@@ -360,25 +346,10 @@ export const en: Readonly<Record<string, string>> = {
   "91isxx": "No saved snapshots in this period.",
   // 本期间尚无完整观测。
   "1jy2tu9": "No complete observations in this period.",
-  // 最新完整观测 · %{day}
-  bu3ceo: "Latest complete observation · %{day}",
-  // 期初观测缺少汇率，不计算期间变动。
-  "1qt7tld": "The opening observation is missing rates, so the change isn't calculated.",
   // 完整金额保留，期间变动超出可计算范围。
   sh5wlb: "Full amounts are kept; the change exceeds the calculable range.",
   // 完整留存净值
   summug: "Complete saved net worth",
-  // 金额超出图表的安全精度，原始数值见下方完整记录。
-  x9molx:
-    "Amounts exceed the chart's safe precision; original values are in the full records below.",
-  // 完整留存不足，暂无法绘制趋势。
-  i6m6yp: "Not enough complete snapshots to draw a trend.",
-  // %{days} 日留存（%{v} 日完整%{v1}）%{v2}
-  "19fu9cv": "Days saved: %{days} (complete: %{v}%{v1})%{v2}",
-  //  · %{total} 日缺汇率
-  "14ezp0u": " · days missing rates: %{total}",
-  // 图表取 %{length} 个完整代表日期（含首末）。
-  xyxnic: "The chart uses %{length} complete representative days (first and last included).",
   // 缺少汇率的日期
   "10eenie": "Days missing rates",
   // 快照记录
@@ -413,10 +384,6 @@ export const en: Readonly<Record<string, string>> = {
   ghvv06: "Conversion rates",
   // 本次未留存折算汇率。
   "1yuhe8s": "No conversion rates were saved this time.",
-  // 返回留存快照
-  pj76r4: "Back to saved snapshots",
-  // 快照明细
-  "18yp3lz": "Snapshot details",
   // %{day} · 留存快照
   "12iijcs": "%{day} · Saved snapshot",
   // 已知资产
@@ -535,4 +502,16 @@ export const en: Readonly<Record<string, string>> = {
   "1r6lofu": "Actual balance · %{day}",
   // 调整 %{v}
   "1wr9ruv": "Adjustment %{v}",
+  // 分布不含 %{n} 个账户的负余额：%{v}
+  ucw7k4: "Excluded negative balances (%{n}): %{v}",
+  // 当日缺少估值
+  "1xeu3m8": "Valuation unavailable",
+  // 估算净资产
+  "1939qw9": "Estimated net worth",
+  // 期末 %{day} · %{v}
+  b12yim: "End · %{day} · %{v}",
+  // 图表按日期抽样，明细包含全部记录。
+  "2qlblt": "The chart samples dates. The list shows every record.",
+  // 当前资产
+  "1uml87o": "Current assets",
 };

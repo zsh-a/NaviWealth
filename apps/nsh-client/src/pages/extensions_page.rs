@@ -3171,6 +3171,39 @@ mod enabled {
         })
     }
 
+    fn feature_toolbar(id: &str, scope: navi_extensions::Scope) -> Option<AnyElement> {
+        use crate::ui::toolbar::ToolbarIcon;
+        use navi_extensions::{Scope, ToolbarAction};
+        let Scope::Feature { route, params } = &scope else {
+            return None;
+        };
+        let owner = extensions::get(id)?;
+        let toolbar = &owner.manifest().route(route, params).ok()?.toolbar;
+        if toolbar.is_empty() || !nav::extension_feature_available(id, route, params) {
+            return None;
+        }
+        let buttons = toolbar.iter().copied().map(|action| {
+            let (icon, label, test_id) = match action {
+                ToolbarAction::Search => (
+                    Icon::Search,
+                    copy("Search and filter", "搜索与筛选"),
+                    "extension-toolbar-search",
+                ),
+                ToolbarAction::More => (
+                    Icon::More,
+                    copy("More actions", "更多操作"),
+                    "extension-toolbar-more",
+                ),
+            };
+            let owner = id.to_owned();
+            let scope = scope.clone();
+            ToolbarIcon::new(icon, move || label.into())
+                .on_press(move || extensions::native_pages::feature_input(&owner, &scope, action))
+                .test_id(test_id)
+        });
+        Some(view().flex_row().gap_2().children(buttons).into_element())
+    }
+
     fn content_page_for(
         id: String,
         scope: navi_extensions::Scope,
@@ -3195,11 +3228,15 @@ mod enabled {
             }
             extensions::get(&title_id)
                 .and_then(|ext| match &scope.get() {
-                    Scope::Feature { route, params } => ext
-                        .manifest()
-                        .route(route, params)
-                        .ok()
-                        .map(|spec| spec.title.clone()),
+                    Scope::Feature { route, params } => {
+                        ext.manifest().route(route, params).ok().map(|spec| {
+                            if crate::i18n::catalog::is_zh() {
+                                spec.title.clone()
+                            } else {
+                                spec.title_en.as_ref().unwrap_or(&spec.title).clone()
+                            }
+                        })
+                    }
                     _ => Some(ext.manifest().name.clone()),
                 })
                 .unwrap_or_else(|| copy("Extension page", "扩展页面").into())
@@ -3226,7 +3263,8 @@ mod enabled {
                         .test_id(test_id)
                         .into_element()
                 } else {
-                    view().size(px(BAR_CONTROL)).into_element()
+                    feature_toolbar(&id, scope.get())
+                        .unwrap_or_else(|| view().size(px(BAR_CONTROL)).into_element())
                 }
             })
             .into_element()
@@ -3235,7 +3273,6 @@ mod enabled {
             title,
             nav::pop,
             view()
-                .gap_3()
                 .child(dynamic(move || {
                     let problem = match extensions::get(&status_id) {
                         None => Some(copy(
@@ -3256,8 +3293,7 @@ mod enabled {
                         _ => None,
                     };
                     problem
-                        .map(note)
-                        .map(IntoElement::into_element)
+                        .map(|message| view().pb_3().child(note(message)).into_element())
                         .unwrap_or_else(|| view().into_element())
                 }))
                 .child(content),

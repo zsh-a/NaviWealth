@@ -1,8 +1,9 @@
 import { type InfiniteQueryResource, useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
+  Action,
+  ActionRow,
   ContinuousList,
-  Action as DesignAction,
   DesignIcon,
   DesignText,
   IconAction,
@@ -16,7 +17,7 @@ import { Input } from "nsh/base";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
-import { Action, Footnote, Label, PageStack, Panel, Resource, Row, Stack } from "./ui";
+import { Footnote, Label, PageStack, Panel, Resource, Stack } from "./ui";
 
 const READING_PAGE_SIZE = 12;
 export const QUESTIONS = [tr("钱都花在哪了？"), tr("睡眠和头疼有关吗？"), tr("和上一期比呢？")];
@@ -72,20 +73,20 @@ function ReadingBlockView(props: {
     }
     if (row.type === "fact") {
       return (
-        <Row
-          title={row.label}
+        <ActionRow
+          label={row.label}
           value={row.value}
           id={`reading-fact-${index}`}
-          onPress={() => props.execute({ type: "fact", id: row.id })}
+          run={() => props.execute({ type: "fact", id: row.id })}
         />
       );
     }
     return (
-      <Row
-        title={row.question}
+      <ActionRow
+        label={row.question}
         subtitle={tr("继续追问")}
         id={`reading-follow-up-${index}`}
-        onPress={() => props.execute({ type: "follow-up", kind: row.kind, index: row.index })}
+        run={() => props.execute({ type: "follow-up", kind: row.kind, index: row.index })}
       />
     );
   };
@@ -143,7 +144,7 @@ function ReadingContent(props: {
               {tr("比较这一期与上一期，用几句话说清哪里变了。")}
             </DesignText>
             <View style={{ alignItems: "flex-start" }}>
-              <DesignAction
+              <Action
                 label={tr("生成解读")}
                 variant="tonal"
                 size="compact"
@@ -167,7 +168,7 @@ function ReadingContent(props: {
               <Action
                 label={tr("停止")}
                 id="stop-reading"
-                onPress={() => props.execute({ type: "stop" })}
+                run={() => props.execute({ type: "stop" })}
               />
             </View>
           </Stack>
@@ -186,9 +187,9 @@ function ReadingContent(props: {
             )}
             <Action
               label={status.setup ? tr("配置模型") : tr("重试")}
-              tonal
+              variant="tonal"
               id={status.setup ? "reading-model-settings" : "generate-reading"}
-              onPress={() => props.execute({ type: status.setup ? "model-settings" : "generate" })}
+              run={() => props.execute({ type: status.setup ? "model-settings" : "generate" })}
             />
           </Stack>
         );
@@ -233,10 +234,10 @@ function ReadingContent(props: {
               <View style={{ alignItems: "flex-start" }}>
                 <Action
                   label={tr("重新生成")}
-                  quiet
+                  variant="quiet"
                   size="compact"
                   id="generate-reading"
-                  onPress={() => props.execute({ type: "generate" })}
+                  run={() => props.execute({ type: "generate" })}
                 />
               </View>
             )}
@@ -284,7 +285,7 @@ export function ReadingOverview(props: PageProps) {
           <DesignText variant="headline">{tr("本期解读")}</DesignText>
         </View>
         {idle() && (
-          <DesignAction
+          <Action
             label={tr("生成解读")}
             variant="primary"
             size="compact"
@@ -293,7 +294,7 @@ export function ReadingOverview(props: PageProps) {
           />
         )}
         {done() && (
-          <DesignAction
+          <Action
             label={tr("展开全文")}
             variant="quiet"
             size="compact"
@@ -314,7 +315,7 @@ export function ReadingOverview(props: PageProps) {
           justifyContent: "space-between",
         }}
       >
-        <DesignAction
+        <Action
           label={tr("问问这一期")}
           leading={<DesignIcon icon="send" size={14} tone="accent" />}
           variant="quiet"
@@ -324,7 +325,7 @@ export function ReadingOverview(props: PageProps) {
           run={() => execute({ type: "ask", question: ASK_PERIOD })}
         />
         {!done() && (
-          <DesignAction
+          <Action
             label={tr("解读说明")}
             variant="quiet"
             size="compact"
@@ -350,7 +351,7 @@ export function QuestionCapsules(props: { ask: (question: string) => void; disab
       }}
     >
       {QUESTIONS.map((question, i) => (
-        <DesignAction
+        <Action
           label={question}
           variant="tonal"
           size="compact"

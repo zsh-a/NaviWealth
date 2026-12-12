@@ -1,8 +1,9 @@
+import { type Inspection, InteractiveTrend } from "naviwealth-sdk/assets/trend";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, palette } from "naviwealth-sdk/ui";
-import { computed, fontScale, signal, View } from "nsh";
-import { DailyPlot } from "./daily";
+import { Action, ContinuousList, DesignText, Metric, Tabs } from "naviwealth-sdk/ui";
+import { computed, fontScale, signal, View, windowSize } from "nsh";
+import { DailyPlot, DayLink } from "./daily";
 import { dated, measured, span, weight } from "./format";
 import { chartable, intake, oneDecimal, sleep } from "./health-format";
 import { tr } from "./i18n";
@@ -10,10 +11,8 @@ import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { periodLabel } from "./selection";
 import {
-  Action,
   ActionGroup,
   ContextHeader,
-  Figure,
   Footnote,
   Heatmap,
   Label,
@@ -22,7 +21,6 @@ import {
   Panel,
   Resource,
   Rows,
-  Segments,
   Stack,
   Trend,
 } from "./ui";
@@ -58,68 +56,67 @@ function Recovery(props: { summary: NaviExtension.ReviewBodyDetail }) {
       }));
   });
   return (
-    <Panel title={tr("恢复与消耗")}>
-      <Footnote>
-        {tr("本期 %{measured_days} 天 / 前期 %{measured_days1} 天有恢复数据。", {
-          measured_days: now().measured_days,
-          measured_days1: prior().measured_days,
-        })}
-      </Footnote>
-      {rows().length ? (
-        <MetricsGrid items={rows()} />
-      ) : (
-        <Label muted>{tr("本期与前期均没有睡眠或消耗观测。")}</Label>
-      )}
-    </Panel>
+    <If when={now().measured_days + prior().measured_days + rows().length > 0}>
+      <Panel title={tr("恢复与消耗")}>
+        <Footnote>
+          {tr("本期 %{measured_days} 天 / 前期 %{measured_days1} 天有恢复数据。", {
+            measured_days: now().measured_days,
+            measured_days1: prior().measured_days,
+          })}
+        </Footnote>
+        {rows().length > 0 && <MetricsGrid items={rows()} />}
+      </Panel>
+    </If>
   );
 }
-/** One compact grid for related instrument readings; at large text each
- * value gets its own full-width row rather than truncating units. */
-function MetricsGrid(props: {
-  items: { title: string; value: string; sub?: string }[];
-  three?: boolean;
-}) {
-  const p = palette();
-  const columns = () => (fontScale() > 1.25 ? 1 : props.three ? 3 : 2);
+/** Narrow reports pair each label with its value on a single baseline. */
+function MetricsGrid(props: { items: { title: string; value: string; sub?: string }[] }) {
+  const wide = () => windowSize().width / fontScale() >= 350;
   return (
-    <View style={{ gap: 6 }}>
-      {() =>
-        Array.from({ length: Math.ceil(props.items.length / columns()) }, (_, row) => (
+    <View style={{ flexDirection: wide() ? "row" : "column", gap: 10 }}>
+      {props.items.map((item) => (
+        <View style={{ flex: wide() ? 1 : undefined, minWidth: 0, gap: 3 }}>
           <View
             style={{
-              flexDirection: "row",
-              gap: 12,
-              paddingVertical: 8,
-              borderTopWidth: row ? 0.5 : 0,
-              borderColor: p().line,
+              flexDirection: wide() ? "column" : "row",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 3,
             }}
           >
-            {props.items.slice(row * columns(), (row + 1) * columns()).map((item) => (
-              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                <DesignText variant="caption" tone="muted">
-                  {item.title}
-                </DesignText>
-                <DesignText variant="headline">{item.value}</DesignText>
-                {item.sub && (
-                  <DesignText variant="caption" tone="muted">
-                    {item.sub}
-                  </DesignText>
-                )}
-              </View>
-            ))}
+            <DesignText variant="caption" tone="muted">
+              {item.title}
+            </DesignText>
+            <DesignText variant="headline" numeric>
+              {item.value}
+            </DesignText>
           </View>
-        ))
-      }
+          {item.sub && <Footnote>{item.sub}</Footnote>}
+        </View>
+      ))}
     </View>
   );
 }
-function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: string) => void }) {
+function Intake(props: {
+  summary: NaviExtension.ReviewBodyDetail;
+  day?: string;
+  onInspect: (day: string) => void;
+  onDay: (day: string) => void;
+}) {
   const health = () => props.summary.health;
   const monthly = () => props.summary.selection.period === "month";
   const observed = computed(() =>
     health().daily.filter((row) => row.kcal !== null || row.weight_kg !== null),
   );
-  const points = computed(() => health().daily.map((row) => ({ day: row.day, value: row.kcal })));
+  const points = computed(() =>
+    health().daily.map(({ day, kcal: value }) => ({
+      day,
+      value,
+      amount: value === null ? null : `${Math.round(value).toLocaleString("en-US")} kcal`,
+    })),
+  );
+  const selected = () => points().find((point) => point.day === props.day);
   const marks = computed(() =>
     health()
       .daily.filter((row) => row.weight_kg !== null)
@@ -136,7 +133,16 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
       </If>
       <If when={observed().length > 0 && safe()}>
         <If when={monthly()}>
+          {selected() && (
+            <DayLink
+              id="open-intake-day"
+              point={selected()}
+              marked={marks().includes(props.day ?? "")}
+              onDay={props.onDay}
+            />
+          )}
           <Heatmap
+            selected={props.day}
             label={tr("月度摄入日历")}
             unit="kcal"
             points={points()}
@@ -148,11 +154,10 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
         </If>
         <If when={!monthly()}>
           <DailyPlot
-            points={points().map(({ day, value }) => ({
-              day,
-              value,
-              amount: value === null ? null : `${Math.round(value)} kcal`,
-            }))}
+            points={points()}
+            day={props.day}
+            intake
+            onInspect={props.onInspect}
             marks={marks()}
             goal={health().goal_kcal}
             onDay={props.onDay}
@@ -174,7 +179,11 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
   );
 }
 
-export function BodyPage(props: PageProps & { weightFirst: boolean }) {
+export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string }) {
+  const day = signal(props.day);
+  const inspection = signal<Inspection | null>(
+    props.day && props.weightFirst ? { day: props.day } : null,
+  );
   const selection = signal(props.selection);
   const query = useQuery<NaviExtension.ReviewBodyDetail>(
     ID,
@@ -201,7 +210,11 @@ export function BodyPage(props: PageProps & { weightFirst: boolean }) {
         compare={compare()}
         pending={query.previous()}
         updating={query.loading()}
-        onChange={selection.set}
+        onChange={(s) => {
+          day.set(undefined);
+          inspection.set(null);
+          selection.set(s);
+        }}
       />
       <Resource {...query}>
         {(summary) => {
@@ -209,17 +222,22 @@ export function BodyPage(props: PageProps & { weightFirst: boolean }) {
           const trend = () => summary().trend;
           const current = () => health().current;
           const prior = () => health().previous;
+          const openDay = (day: string) =>
+            props.run({ type: "open-review-day", selection: summary().selection, day });
+          // The selected month can have 31 days; the separate rolling window only has 30.
           const points = computed(() =>
-            trend()
-              .points.filter(
-                (row) => row.day >= summary().current.from && row.day <= summary().current.to,
-              )
-              .map((row) => ({ day: row.day, value: oneDecimal(row.kg) })),
+            health().daily.map(({ day, weight_kg: value }) => ({
+              day,
+              value,
+              amount: value == null ? null : measured(value, "kg", 1),
+            })),
           );
           const observations = computed(() => points().filter((point) => point.value !== null));
           // One weigh-in is a measurement, not a change or a line.
           const single = () => observations().length === 1 && current().weight_change_kg === null;
           const canChart = () => observations().length >= 2 && chartable(points());
+          const selected = () =>
+            points().find((point) => point.day === inspection()?.day) ?? observations().at(-1);
           const meals = (
             <Panel
               title={tr("饮食与摄入")}
@@ -236,7 +254,8 @@ export function BodyPage(props: PageProps & { weightFirst: boolean }) {
                 />
               }
             >
-              <Figure
+              <Metric
+                scale="lead"
                 value={intake(current())}
                 caption={tr(
                   "日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）",
@@ -247,15 +266,9 @@ export function BodyPage(props: PageProps & { weightFirst: boolean }) {
                   },
                 )}
               />
-              <Intake
-                summary={summary()}
-                onDay={(day) =>
-                  props.run({ type: "open-review-day", selection: summary().selection, day })
-                }
-              />
+              <Intake summary={summary()} day={day()} onInspect={day.set} onDay={openDay} />
               {current().average && (
                 <MetricsGrid
-                  three
                   items={[
                     {
                       title: tr("蛋白质"),
@@ -286,24 +299,30 @@ export function BodyPage(props: PageProps & { weightFirst: boolean }) {
                 />
               }
             >
-              <Figure
-                label={single() ? tr("本期实测体重") : tr("所选周期体重趋势变化")}
-                value={
-                  single()
-                    ? measured(observations()[0]?.value ?? null, "kg", 1)
-                    : weight(current().weight_change_kg)
-                }
-                caption={
-                  single()
-                    ? dated(observations()[0]?.day)
-                    : tr("前期 %{v} · 本期 %{weight_days} 天 / 前期 %{weight_days1} 天有体重观测", {
-                        v: weight(prior().weight_change_kg),
-                        weight_days: current().weight_days,
-                        weight_days1: prior().weight_days,
-                      })
-                }
-              />
-              {!single() && trend().latest && (
+              {observations().length > 0 && (
+                <Metric
+                  scale="lead"
+                  label={single() ? tr("本期实测体重") : tr("所选周期体重趋势变化")}
+                  value={
+                    single()
+                      ? measured(observations()[0]?.value ?? null, "kg", 1)
+                      : weight(current().weight_change_kg)
+                  }
+                  caption={
+                    single()
+                      ? dated(observations()[0]?.day)
+                      : tr(
+                          "前期 %{v} · 本期 %{weight_days} 天 / 前期 %{weight_days1} 天有体重观测",
+                          {
+                            v: weight(prior().weight_change_kg),
+                            weight_days: current().weight_days,
+                            weight_days1: prior().weight_days,
+                          },
+                        )
+                  }
+                />
+              )}
+              {!single() && !canChart() && trend().latest && (
                 <Footnote>
                   {tr("最近实测 %{day} · %{v}", {
                     day: dated(trend().latest?.day),
@@ -312,16 +331,20 @@ export function BodyPage(props: PageProps & { weightFirst: boolean }) {
                 </Footnote>
               )}
               {canChart() && (
-                <Trend
-                  label={tr("本期实测体重")}
-                  unit="kg"
-                  points={points()}
-                  connectObserved
-                  selectionKey={`${summary().current.from}:${summary().current.to}`}
-                />
+                <>
+                  <DayLink id="open-weight-day" point={selected()} onDay={openDay} />
+                  <InteractiveTrend
+                    label={tr("本期实测体重")}
+                    points={points()}
+                    compact
+                    headline={inspection}
+                    latestObserved
+                    connect_observed
+                  />
+                </>
               )}
               {observations().length === 0 && !trend().latest && (
-                <Footnote>{tr("本期暂无可绘制的实测体重。")}</Footnote>
+                <Footnote>{tr("本期没有体重记录。")}</Footnote>
               )}
               <ActionGroup
                 items={[
@@ -418,7 +441,8 @@ function FatChart(props: { trend: WeightTrend }) {
     <Stack>
       <If when={!!group()}>
         <Label>{group()?.label}</Label>
-        <Figure
+        <Metric
+          scale="lead"
           value={`${latest()?.percent.toFixed(1)} %`}
           caption={tr("最近体脂估计 · %{day}", {
             day: dated(latest()?.day),
@@ -457,19 +481,19 @@ function FatChart(props: { trend: WeightTrend }) {
             {index() > 0 && (
               <Action
                 label={tr("上一个体脂算法")}
-                quiet
+                variant="quiet"
                 size="compact"
                 id="fat-prev"
-                onPress={() => algorithm.set(algorithms()[index() - 1].algorithm)}
+                run={() => algorithm.set(algorithms()[index() - 1].algorithm)}
               />
             )}
             {index() + 1 < algorithms().length && (
               <Action
                 label={tr("下一个体脂算法")}
-                quiet
+                variant="quiet"
                 size="compact"
                 id="fat-next"
-                onPress={() => algorithm.set(algorithms()[index() + 1].algorithm)}
+                run={() => algorithm.set(algorithms()[index() + 1].algorithm)}
               />
             )}
           </View>
@@ -517,7 +541,7 @@ export function TrendsPage(props: PageProps) {
               : ""
           }${presentedWindow() || tr("正在读取趋势窗口")}`}
         />
-        <Segments
+        <Tabs
           label={tr("趋势窗口")}
           alignment="start"
           selected={`days-${days()}` as "days-30" | "days-90"}
@@ -541,7 +565,8 @@ export function TrendsPage(props: PageProps) {
               <Panel title={tr("趋势概览")}>
                 {latest() ? (
                   <Stack gap={4}>
-                    <Figure
+                    <Metric
+                      scale="lead"
                       value={measured(latest()?.kg ?? null, "kg", 1)}
                       caption={tr("最近实测 · %{v}", {
                         v: dated(latest()?.day),
@@ -583,7 +608,7 @@ export function TrendsPage(props: PageProps) {
                 />
               </Panel>
               <Panel title={tr("观察曲线")}>
-                <Segments<Mode>
+                <Tabs<Mode>
                   label={tr("曲线")}
                   alignment="start"
                   selected={hasFat() || mode() !== "fat" ? mode() : "trend"}

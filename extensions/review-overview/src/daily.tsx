@@ -1,10 +1,75 @@
 import { InspectionLayer } from "naviwealth-sdk/assets/trend";
 import { civilDate } from "naviwealth-sdk/format";
-import { Action, DesignText, IconAction, palette } from "naviwealth-sdk/ui";
-import { computed, signal, View } from "nsh";
+import { DesignIcon, DesignText, IconAction, palette } from "naviwealth-sdk/ui";
+import { computed, reduceMotion, View } from "nsh";
+import { Button } from "nsh/base";
 import { tr } from "./i18n";
 
 export type Observation = { day: string; value: number | null; amount: string | null };
+
+/** Selection and navigation share the same fallback, even on a mixed meal/weight week. */
+export function dayIndex(points: Observation[], day?: string, marks?: string[]) {
+  const i = points.findIndex((point) => point.day === day);
+  return i >= 0
+    ? i
+    : points.reduce(
+        (last, point, at) => (point.value !== null || marks?.includes(point.day) ? at : last),
+        0,
+      );
+}
+
+export function DayLink(props: {
+  id: string;
+  point?: { day: string; amount: string | null };
+  marked?: boolean;
+  onDay: (day: string) => void;
+}) {
+  const available = () => props.point?.amount != null || !!props.marked;
+  const date = () => props.point && civilDate(props.point.day);
+  const value = () => props.point?.amount ?? tr("未记录");
+  return (
+    <Button
+      testID={`extension-action-${props.id}`}
+      accessibilityLabel={[date(), value(), available() && tr("查看当天记录")]
+        .filter(Boolean)
+        .join(" · ")}
+      disabled={!available()}
+      onPress={() => props.point && props.onDay(props.point.day)}
+      activeStyle={{ opacity: 0.65 }}
+      style={{
+        flexGrow: 1,
+        flexShrink: 1,
+        minWidth: 0,
+        minHeight: 48,
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        alignContent: "center",
+        justifyContent: "center",
+        columnGap: 6,
+        backgroundColor: "transparent",
+      }}
+    >
+      <DesignText
+        variant="subhead"
+        tone="muted"
+        testID="review-day"
+        accessibilityLabel={props.point?.day}
+      >
+        {date()}
+      </DesignText>
+      <DesignText
+        variant="callout"
+        numeric
+        tone={available() ? "accent" : "muted"}
+        testID="review-day-value"
+      >
+        {value()}
+      </DesignText>
+      {available() && <DesignIcon icon="chevron" size={14} tone="accent" />}
+    </Button>
+  );
+}
 
 /** One column per civil day. The amount is exact text; coordinates are only for drawing. */
 export function DailyPlot(props: {
@@ -12,22 +77,22 @@ export function DailyPlot(props: {
   dots?: boolean;
   marks?: string[];
   goal?: number | null;
-  onDay?: (day: string) => void;
+  day?: string;
+  onInspect: (day: string) => void;
+  onDay: (day: string) => void;
+  intake?: boolean;
 }) {
   const p = palette();
-  const day = signal("");
   const points = () => props.points;
   const marked = (d: string) => props.marks?.includes(d);
-  const recorded = (point: Observation) => point.value !== null || marked(point.day);
-  const active = computed(() => {
-    const i = points().findIndex((point) => point.day === day());
-    if (i >= 0) {
-      return i;
-    }
-    return points().reduce((last, point, at) => (recorded(point) ? at : last), 0);
-  });
+  const active = computed(() => dayIndex(points(), props.day, props.marks));
   const selected = () => points()[active()];
-  const choose = (index: number) => day.set(points()[index]?.day ?? "");
+  const choose = (index: number) => {
+    const point = points()[index];
+    if (point) {
+      props.onInspect(point.day);
+    }
+  };
   const axis = computed(() => {
     const values = points().flatMap((point) => (point.value === null ? [] : [point.value]));
     if (!props.dots || !values.length) {
@@ -52,7 +117,7 @@ export function DailyPlot(props: {
     />
   );
   return (
-    <View testID={props.onDay ? "review-intake-week" : "review-daily-plot"}>
+    <View testID={props.intake ? "review-intake-week" : "review-daily-plot"}>
       <View style={{ flexDirection: "row", position: "relative" }}>
         {props.goal != null && (
           <View
@@ -109,6 +174,8 @@ export function DailyPlot(props: {
                     maxWidth: 36,
                     borderRadius: 6,
                     backgroundColor: focused() ? p().accentSoft : "transparent",
+                    transitionProperty: "backgroundColor",
+                    transitionDuration: reduceMotion() ? 0 : 120,
                   }}
                 >
                   <View
@@ -170,58 +237,23 @@ export function DailyPlot(props: {
       )}
       <View style={{ flexDirection: "row", alignItems: "center" }}>
         {step(-1)}
-        <View
-          style={{
-            flex: 1,
-            minWidth: 0,
-            flexDirection: "row",
-            alignItems: "baseline",
-            justifyContent: "center",
-            flexWrap: "wrap",
-            columnGap: 10,
-          }}
-        >
-          <DesignText
-            variant="subhead"
-            tone="muted"
-            testID="review-day"
-            accessibilityLabel={selected()?.day}
-          >
-            {selected() && civilDate(selected().day)}
-          </DesignText>
-          <DesignText variant="callout" numeric testID="review-day-value">
-            {selected()?.amount ?? tr("未记录")}
-          </DesignText>
-        </View>
+        <DayLink
+          point={selected()}
+          id={props.intake ? "open-intake-day" : "open-plot-day"}
+          marked={marked(selected()?.day)}
+          onDay={props.onDay}
+        />
         {step(1)}
       </View>
-      {props.onDay && (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            columnGap: 6,
-          }}
-        >
-          <DesignText variant="caption" tone="muted">
-            {[
-              props.goal == null ? null : tr("目标 %{v} kcal", { v: props.goal }),
-              marked(selected()?.day) ? tr("有体重记录") : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </DesignText>
-          <Action
-            id="open-intake-day"
-            variant="quiet"
-            size="compact"
-            disabled={!selected() || !recorded(selected())}
-            label={tr("查看当天记录")}
-            run={() => props.onDay?.(selected().day)}
-          />
-        </View>
+      {props.intake && (props.goal != null || marked(selected()?.day)) && (
+        <DesignText variant="caption" tone="muted">
+          {[
+            props.goal == null ? null : tr("目标 %{v} kcal", { v: props.goal }),
+            marked(selected()?.day) ? tr("有体重记录") : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </DesignText>
       )}
     </View>
   );

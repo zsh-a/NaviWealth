@@ -99,21 +99,21 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
-    app.wait_for("text:vs 2025-12-31: CNY +3.00")?;
-    app.wait_for("text:2025-12-31 — 2026-01-01")?;
+    app.wait_for("text:vs Dec 31, 2025: +¥3.00")?;
+    app.wait_for("label:2025-12-31 — 2026-01-01")?;
     drop(app);
 
     let mut app = start_on(dir.path(), march);
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
-    app.wait_for("text:vs 2025-12-31: CNY +10.00")?;
-    app.wait_for("text:2025-12-31 — 2026-03-16")?;
+    app.wait_for("text:vs Dec 31, 2025: +¥10.00")?;
+    app.wait_for("label:2025-12-31 — 2026-03-16")?;
     app.press_ready("label:History basis: Saved snapshots")?;
     period(&mut app, "Year to date")?;
     // No snapshot was taken on December 31. Start the recorded change on
     // January 1; both the list and the chart exclude the actual Dec 30 capture.
-    app.wait_for("text:vs 2026-01-01: CNY +7.00")?;
+    app.wait_for("text:vs Jan 1: +¥7.00")?;
     app.wait_for("text:/^Saved 2026-01-01/")?;
     assert!(!app.shows("text:/^Saved 2025-12-3/"));
     let snapshot_chart = visible_chart(&mut app, "native-snapshot-history")?;
@@ -130,7 +130,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
         snapshot_chart.id
     );
     app.press_ready("label:History basis: Estimated history")?;
-    app.wait_for("text:2025-12-31 — 2026-03-16")?;
+    app.wait_for("label:2025-12-31 — 2026-03-16")?;
     Ok(())
 }
 
@@ -146,10 +146,10 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
-    app.wait_for("text:vs 2026-03-12: CNY 0.00")?;
+    app.wait_for("text:vs Mar 12: ¥0.00")?;
     action(&mut app, "history-breakdown")?;
-    app.wait_for("text:2026-03-12 — 2026-03-16")?;
-    app.wait_for("text:CNY 100.00 → CNY 100.00")?;
+    app.wait_for("text:Mar 12 – Mar 16, 2026")?;
+    app.wait_for("text:¥100.00 → ¥100.00")?;
     app.wait_for("label:CNY 0.00")?;
     Ok(())
 }
@@ -182,26 +182,26 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
-    app.wait_for("text:vs 2026-03-12: CNY +14.00")?;
-    app.wait_for("text:2025-12-31 — 2026-03-16")?;
+    app.wait_for("text:vs Mar 12: +¥14.00")?;
+    app.wait_for("label:2025-12-31 — 2026-03-16")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:Missing USD rate")?;
-    app.wait_for("id:extension-action-history-gap-0 >> text:2025-12-31 — 2026-03-11")?;
+    app.wait_for("id:extension-action-history-gap-0 >> text:Dec 31, 2025 – Mar 11, 2026")?;
     action(&mut app, "history-gap-0")?;
     app.wait_for("2025-12-31 — 2026-03-11")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:vs 2026-03-12: CNY +14.00")?;
-    // Missing days are explicit rows, not fabricated chart values.
-    app.wait_for("id:extension-action-history-day-5 >> text:2026-03-11")?;
-    app.wait_for("id:extension-action-history-day-5 >> text:Missing rates: USD")?;
-    action(&mut app, "history-day-5")?;
-    app.wait_for("text:Incomplete valuation in this range")?;
-    action(&mut app, "breakdown-back")?;
+    app.wait_for("text:vs Mar 12: +¥14.00")?;
+    // Missing days before the first complete valuation remain visible.
+    // Neither the start itself nor an earlier gap can have a change from it.
+    app.wait_for("id:history-points >> text:Mar 11, 2026")?;
+    app.wait_for("id:history-points >> text:Missing rates: USD")?;
+    assert!(!app.shows("id:extension-action-history-day-4"));
+    assert!(!app.shows("id:extension-action-history-day-5"));
     action(&mut app, "history-breakdown")?;
-    app.wait_for("text:2026-03-12 — 2026-03-16")?;
-    app.wait_for("text:CNY 700.00 → CNY 714.00")?;
+    app.wait_for("text:Mar 12 – Mar 16, 2026")?;
+    app.wait_for("text:¥700.00 → ¥714.00")?;
     app.wait_for("label:CNY +14.00")?;
-    action(&mut app, "breakdown-back")?;
-    app.wait_for("text:vs 2026-03-12: CNY +14.00")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:vs Mar 12: +¥14.00")?;
     Ok(())
 }
 
@@ -460,8 +460,8 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     action(&mut app, "hero-full-history")?;
     let warning = "id:extension-action-history-gap-0 >> text:Missing USD rate";
     let range = format!(
-        "id:extension-action-history-gap-0 >> text:{missing_day} — {}",
-        today().plus_days(-8).0
+        "id:extension-action-history-gap-0 >> text:{}",
+        history_interval(missing_day, today().plus_days(-8).0)
     );
     app.wait_for(warning)?;
     app.wait_for(&range)?;
@@ -526,15 +526,18 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     let mut app = restart();
     app.press_ready("label:Assets")?;
     let baseline = today().plus_days(-30);
-    let comparison = format!("text:vs {baseline}: CNY +95.00");
+    let comparison = format!(
+        "text:vs {}: +¥95.00",
+        comparison_date(baseline.0, today().0)
+    );
     let overview_comparison = format!("label:vs {baseline}: CNY +95.00");
     app.wait_for(&overview_comparison)?;
     action(&mut app, "hero-comparison")?;
     app.wait_for(&comparison)?;
     app.wait_for("id:native-asset-history >> label:CNY 195.00")?;
     action(&mut app, "history-breakdown")?;
-    app.wait_for("text:CNY 100.00 → CNY 195.00")?;
-    action(&mut app, "breakdown-back")?;
+    app.wait_for("text:¥100.00 → ¥195.00")?;
+    app.press_ready("label:Back")?;
     period(&mut app, "Last 30 days")?;
     app.wait_for_gone(&comparison, GONE)?;
     period(&mut app, "All")?;
@@ -548,8 +551,8 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     action(&mut app, "hero-comparison")?;
     app.wait_for(&comparison)?;
     action(&mut app, "history-breakdown")?;
-    app.wait_for("text:CNY 105.00 → CNY 200.00")?;
-    action(&mut app, "breakdown-back")?;
+    app.wait_for("text:¥105.00 → ¥200.00")?;
+    app.press_ready("label:Back")?;
     period(&mut app, "Last 7 days")?;
     app.wait_for_gone(&comparison, GONE)?;
     period(&mut app, "This comparison")?;

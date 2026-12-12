@@ -6,8 +6,16 @@ import {
   useQuery,
 } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, InfiniteContent, palette } from "naviwealth-sdk/ui";
+import {
+  Action,
+  ContinuousList,
+  DesignText,
+  InfiniteContent,
+  Metric,
+  palette,
+} from "naviwealth-sdk/ui";
 import { computed, effect, fontScale, signal, View } from "nsh";
+import { DayLink } from "./daily";
 import { chartMinor, dated, flowAmount, money, short, signedMoney, span } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
@@ -20,11 +28,8 @@ import {
   type Selection,
 } from "./selection";
 import {
-  Action,
   ActionGroup,
-  Bars,
   ContextHeader,
-  Figure,
   Footnote,
   Label,
   MoreLink,
@@ -41,16 +46,14 @@ type FinanceTarget = NaviExtension.ReviewFinanceTarget;
 const PAGE_SIZE = 8;
 
 function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void }) {
+  const p = palette();
   return () => {
     const { finance, selection, current } = props.summary;
     if (!finance || finance.budget_minor === null) {
       return (
-        <Panel
-          title={tr("月预算")}
-          trailing={<Action label={tr("设置月预算")} quiet id="open-budget" onPress={props.open} />}
-        >
-          <Label muted>{tr("尚未设置月预算。")}</Label>
-        </Panel>
+        <ActionGroup
+          items={[{ id: "open-budget", title: tr("设置月预算"), onPress: props.open }]}
+        />
       );
     }
     const budget = BigInt(finance.budget_minor);
@@ -71,20 +74,31 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
         trailing={
           <Action
             label={tr("修改月预算")}
-            quiet
+            variant="quiet"
             size="compact"
             id="open-budget"
-            onPress={props.open}
+            run={props.open}
           />
         }
       >
-        <Figure
+        <Metric
+          scale="lead"
           value={money(finance.budget_minor, "CNY")}
           caption={`${diff < 0n ? tr("已超预算") : tr("预算剩余")} ${money((diff < 0n ? -diff : diff).toString(), "CNY")}`}
         />
-        <Bars
-          items={[{ label: tr("预算使用"), value: geometry, max: 10000, display: `${pct}%` }]}
-        />
+        <Footnote>
+          {tr("预算使用")} · {`${pct}%`}
+        </Footnote>
+        <View style={{ height: 4, borderRadius: 2, backgroundColor: p().track }}>
+          <View
+            style={{
+              height: 4,
+              borderRadius: 2,
+              width: `${geometry / 100}%`,
+              backgroundColor: p().accent,
+            }}
+          />
+        </View>
         {selection.back === 0 && (
           <Footnote>
             {tr("第 %{elapsed}/%{days} 天 · 日历节奏参考 %{v}", {
@@ -123,7 +137,7 @@ function NetWorth(props: {
                 <Action
                   label={tr("查看 %{currency} 汇率", { currency })}
                   id={`open-fx-${currency.toLowerCase()}`}
-                  onPress={() => props.utility({ type: "exchange-rate", currency })}
+                  run={() => props.utility({ type: "exchange-rate", currency })}
                 />
               ))}
         </Panel>
@@ -191,7 +205,8 @@ function NetWorth(props: {
           />
         }
       >
-        <Figure
+        <Metric
+          scale="lead"
           value={signedMoney(net.change_minor, "CNY")}
           caption={`${money(net.start_minor, "CNY")} → ${money(net.end_minor, "CNY")}`}
           tone={
@@ -216,6 +231,7 @@ function CategoryFlow(props: {
   title: string;
   spending: boolean;
   flow: NaviExtension.ReviewFlow;
+  day?: NaviExtension.ReviewFinance["spending_daily"][number];
   currency: Currency;
   breakdown: (kind: FinanceKind) => void;
   utility: (target: FinanceTarget) => void;
@@ -277,7 +293,8 @@ function CategoryFlow(props: {
         />
       }
     >
-      <Figure
+      <Metric
+        scale="lead"
         value={flowAmount(flow().current_minor, flow().current_records, props.currency)}
         caption={tr("前期 %{v} · 本期 %{current_records} 笔 / 前期 %{previous_records} 笔", {
           v: flowAmount(flow().previous_minor, flow().previous_records, props.currency),
@@ -285,6 +302,16 @@ function CategoryFlow(props: {
           previous_records: flow().previous_records,
         })}
       />
+      {props.day && (
+        <DayLink
+          id="open-spending-day"
+          point={{
+            day: props.day.day,
+            amount: props.day.minor === null ? null : money(props.day.minor, props.currency),
+          }}
+          onDay={(day) => props.utility({ type: "spending-day", day })}
+        />
+      )}
       <View style={{ gap: 0 }}>
         {rows().map((row, index) => {
           const delta = BigInt(row.current_minor) - BigInt(row.previous_minor);
@@ -477,7 +504,7 @@ function CashFlow(props: {
         <Action
           label={tr("查看本周所属月份资金流")}
           id="show-month-flow"
-          onPress={() =>
+          run={() =>
             props.onSelection({
               ...summary().selection,
               period: "month",
@@ -494,7 +521,8 @@ function CashFlow(props: {
         </Label>
       </If>
       <If when={monthly() && complete()}>
-        <Figure
+        <Metric
+          scale="lead"
           value={money(currentModel().flow.total_minor, currency())}
           caption={tr("收入 %{v} · 动用结余 %{v1}", {
             v: money(currentModel().flow.source_minor, currency()),
@@ -574,7 +602,7 @@ function CashFlow(props: {
   );
 }
 
-export function FinancePage(props: PageProps & { netFirst: boolean }) {
+export function FinancePage(props: PageProps & { netFirst: boolean; day?: string }) {
   const selection = signal(props.selection);
   const day = signal("");
   void today()
@@ -631,6 +659,7 @@ export function FinancePage(props: PageProps & { netFirst: boolean }) {
                   title={tr("已记录支出")}
                   spending
                   flow={report().spending}
+                  day={report().spending_daily.find((d) => d.day === props.day)}
                   currency={summary().selection.currency}
                   breakdown={breakdown}
                   utility={utility}
@@ -804,7 +833,8 @@ function BreakdownRows(
           {() => {
             const spending = result().selected_spending;
             return spending ? (
-              <Figure
+              <Metric
+                scale="lead"
                 value={money(spending.total_minor, selection().currency)}
                 caption={tr("共 %{total} 笔", { total: result().page.total })}
               />

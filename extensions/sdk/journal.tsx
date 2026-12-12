@@ -32,11 +32,15 @@ export function JournalRow(props: {
   const timeWidth = () => 38 * fontScale();
   const values = computed(() => recordDisplayValues(props.row));
   const title = () => props.row.title || kindNames[kind()];
-  const subtitle = () => (kind() === "weight" ? "" : recordSubtitle(props.row));
+  // Reserve the whole value column. A long title or a narrow rail gets
+  // its own line(s); the value then aligns with the meal slot or account.
   const stacked = computed(() => {
-    const room = windowSize().width - 2 * p().gutter - timeWidth() - 28;
-    return values().some((v) => (v.length * 9 + 72) * fontScale() > room);
+    const room = (windowSize().width - 2 * p().gutter - timeWidth() - 32) / fontScale();
+    const titleWidth = title().replace(/[\u2e80-\uffff]/g, "xx").length * 8.5;
+    return values().some((value) => value.length * 9 + Math.max(76, titleWidth) > room);
   });
+  const subtitle = (compact = false) =>
+    kind() === "weight" ? "" : recordSubtitle(props.row, compact);
   return (
     <Button
       testID={`extension-action-${props.id}`}
@@ -70,23 +74,38 @@ export function JournalRow(props: {
           style={{
             flexDirection: stacked() ? "column" : "row",
             alignItems: stacked() ? "stretch" : "baseline",
-            gap: 6,
+            gap: stacked() ? 2 : 6,
           }}
         >
           <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 2 }}>
             <DesignText variant="headline">{title()}</DesignText>
-            {!!subtitle() && (
+            {!stacked() && !!subtitle() && (
               <DesignText variant="caption" tone="muted">
                 {subtitle()}
               </DesignText>
             )}
           </View>
-          <View style={{ alignItems: "flex-end", maxWidth: "100%", gap: 2 }}>
-            {values().map((value) => (
-              <DesignText variant="amount" numeric>
-                {value}
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+              columnGap: 8,
+              maxWidth: "100%",
+            }}
+          >
+            {stacked() && !!subtitle() && (
+              <DesignText variant="caption" tone="muted">
+                {subtitle(true)}
               </DesignText>
-            ))}
+            )}
+            <View style={{ flexGrow: 1, alignItems: "flex-end", maxWidth: "100%", gap: 2 }}>
+              {values().map((value) => (
+                <DesignText variant="amount" numeric>
+                  {value}
+                </DesignText>
+              ))}
+            </View>
           </View>
         </View>
         {props.children}

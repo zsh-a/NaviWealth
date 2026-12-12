@@ -14,12 +14,12 @@ use crate::{
     ReviewEventQuery, ReviewEventRef, ReviewFinanceDetailKind, ReviewFinanceTarget,
     ReviewReadingTarget, ReviewSection, ReviewSelection, Scope, ServiceCall, TodayAction,
     ValuationAction, ValuationCloseKey,
-    asset_history::asset_history_scope,
+    asset_history::{asset_history_scope, changes_scope},
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
     review::review_scope,
-    snapshot::{check_snapshot_id, snapshot_scope},
+    snapshot::{check_snapshot_id, snapshot_detail_id, snapshot_scope},
     today::today_scope,
     valuation::{
         check_security, historical_rate_scope, valid_rate_currency, valuation_feature_scope,
@@ -149,6 +149,11 @@ impl Interaction {
                     QueryKind::SnapshotDetail => {
                         let result: SnapshotDetailResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
+                        if snapshot_detail_id(manifest, &inputs.scope)
+                            .is_some_and(|id| id != result.summary.id)
+                        {
+                            return Err("snapshot differs from selected identity".into());
+                        }
                         result.check(&inputs.today)
                     }
                     QueryKind::TodaySummary => {
@@ -285,7 +290,15 @@ impl Interaction {
                         let result: AssetHistoryBreakdownResult =
                             serde_json::from_value(value.clone())
                                 .map_err(|error| error.to_string())?;
-                        result.check(civil(&inputs.today).ok_or("invalid history day")?)
+                        let today = civil(&inputs.today).ok_or("invalid history day")?;
+                        if changes_scope(manifest, &inputs.scope, today).is_some_and(
+                            |(from, to)| {
+                                civil(&result.from) != Some(from) || civil(&result.to) != Some(to)
+                            },
+                        ) {
+                            return Err("breakdown differs from selected interval".into());
+                        }
+                        result.check(today)
                     }
                     QueryKind::AssetArchive => {
                         let result: AssetArchiveResult = serde_json::from_value(value.clone())
@@ -1190,6 +1203,12 @@ impl Query {
         self.kind().check_scope(manifest, granted, inputs)?;
         self.check_shape(manifest)?;
         match self {
+            Self::SnapshotDetail { id, .. }
+                if snapshot_detail_id(manifest, &inputs.scope)
+                    .is_some_and(|target| target != id) =>
+            {
+                return Err("snapshot differs from selected identity".into());
+            }
             // The Assets overview reads only its own change since yesterday.
             Self::AssetHistoryBreakdown {
                 period: AssetHistoryPeriod::Day,
@@ -1209,6 +1228,16 @@ impl Query {
             }
             Self::AssetHistory { period, .. } | Self::AssetHistoryBreakdown { period, .. } => {
                 let today = civil(&inputs.today).ok_or("invalid history day")?;
+                if let Some((_, to)) = changes_scope(manifest, &inputs.scope, today) {
+                    return match self {
+                        Self::AssetHistoryBreakdown {
+                            period: AssetHistoryPeriod::Comparison,
+                            end,
+                            ..
+                        } if civil(end) == Some(to) => Ok(()),
+                        _ => Err("breakdown differs from selected interval".into()),
+                    };
+                }
                 let comparison = asset_history_scope(manifest, &inputs.scope, today)
                     .ok_or("asset history needs exact feature scope")?;
                 if period.bounds(today, None, comparison).is_none() {
@@ -1500,6 +1529,8 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
+            Self::AssetHistoryBreakdown if civil(&inputs.today)
+                .is_some_and(|today| changes_scope(manifest, &inputs.scope, today).is_some()) => Ok(()),
             Self::AssetHistory | Self::AssetHistoryBreakdown if civil(&inputs.today)
                 .is_some_and(|today|asset_history_scope(manifest,&inputs.scope,today).is_some()) => Ok(()),
             // The Assets overview's day change; the query narrows it to `day` ending today.
@@ -1508,6 +1539,7 @@ impl QueryKind {
             Self::AssetArchive if civil(&inputs.today).is_some() &&
                 [AssetArchiveKind::ArchivedAccounts,AssetArchiveKind::ClosedHoldings].into_iter().any(|kind|kind.scope(manifest,&inputs.scope)) => Ok(()),
             Self::AssetArchive => Err("asset archive requires exact semantic scope".into()),
+            Self::SnapshotDetail if civil(&inputs.today).is_some() && snapshot_detail_id(manifest, &inputs.scope).is_some() => Ok(()),
             Self::SnapshotHistory | Self::SnapshotDetail
                 if civil(&inputs.today).is_some_and(|today| snapshot_scope(manifest, &inputs.scope, today)) => Ok(()),
             Self::SnapshotHistory | Self::SnapshotDetail => {
@@ -1881,8 +1913,25 @@ impl Command {
             }
             Command::AssetHistoryAction { target } => {
                 let today = civil(&inputs.today).ok_or("invalid history day")?;
-                let comparison = asset_history_scope(manifest, &inputs.scope, today)
-                    .ok_or("asset history action requires exact feature scope")?;
+                let comparison = if let Some(range) = changes_scope(manifest, &inputs.scope, today)
+                {
+                    match target {
+                        AssetHistoryAction::OpenHolding {
+                            period: AssetHistoryPeriod::Comparison,
+                            end,
+                            ..
+                        }
+                        | AssetHistoryAction::OpenTransaction {
+                            period: AssetHistoryPeriod::Comparison,
+                            end,
+                            ..
+                        } if civil(end) == Some(range.1) => Some(range),
+                        _ => return Err("action outside selected breakdown".into()),
+                    }
+                } else {
+                    asset_history_scope(manifest, &inputs.scope, today)
+                        .ok_or("asset history action requires exact feature scope")?
+                };
                 target.check_scope(today, comparison)?;
             }
             Command::OpenAccount { .. }
@@ -1975,7 +2024,9 @@ impl Command {
             }
             Command::OpenReviewFinance { selection, target } => {
                 QueryKind::ReviewFinanceDetail.check_scope(manifest, granted, inputs)?;
-                if let ReviewFinanceTarget::Transaction { day, .. } = target {
+                if let ReviewFinanceTarget::Transaction { day, .. }
+                | ReviewFinanceTarget::SpendingDay { day } = target
+                {
                     crate::review::check_review_day(*selection, day, &inputs.today)?;
                 }
             }
@@ -1992,15 +2043,20 @@ impl Command {
                             tab: crate::PageTab::Records
                         }
                     )
+                    && !matches!(&inputs.scope, Scope::Feature { route, .. }
+                        if manifest.entry_point(crate::EntryPointKind::RecordsDay) == Some(route.as_str()))
                 {
-                    return Err("timeline date selection requires the Records tab".into());
+                    return Err(
+                        "timeline date selection requires the Records tab or day view".into(),
+                    );
                 }
-                if let RecordUtility::ChooseDay { day, .. }
+                if let RecordUtility::NewEntryOn { day }
+                | RecordUtility::ChooseDay { day, .. }
                 | RecordUtility::ChooseTimelineDay { day, .. } = target
                 {
-                    let date = civil(day).ok_or("invalid picker date")?;
+                    let date = civil(day).ok_or("invalid record date")?;
                     if date < first || date > last {
-                        return Err("date picker exceeds granted records dates".into());
+                        return Err("date exceeds granted records dates".into());
                     }
                 }
             }
@@ -2210,7 +2266,7 @@ mod tests {
             "debt_subtotal":{"minor":null,"missing_currencies":[]},
             "has_values":false,
             "unrealized":{"minor":null,"unavailable_count":0},
-            "allocation":{"total_minor":"0","debt_minor":"0","excluded_currencies":[],"negative_asset_accounts":0,"by_type":[],"by_currency":[]}
+            "allocation":{"total_minor":"0","debt_minor":"0","excluded_currencies":[],"negative_asset_accounts":0,"negative_balances":{},"by_type":[],"by_currency":[]}
         })
     }
 

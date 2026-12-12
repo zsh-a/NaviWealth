@@ -301,6 +301,7 @@ impl RecordFocus {
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum RecordUtility {
     NewEntry,
+    NewEntryOn { day: String },
     StatementImport,
     ReviewReceipts,
     AllDays,
@@ -515,6 +516,7 @@ impl RecordUtility {
     pub(crate) fn check(&self, spec: &RecordReadSpec) -> Result<(), String> {
         spec.check_day_index()?;
         match self {
+            Self::NewEntryOn { day } if civil(day).is_none() => Err("invalid entry date".into()),
             Self::ChooseDay { day, filter } | Self::ChooseTimelineDay { day, filter }
                 if civil(day).is_none()
                     || !filter.kinds().iter().all(|kind| spec.kinds.contains(kind)) =>
@@ -1196,6 +1198,9 @@ pub(crate) mod tests {
         };
         for target in [
             RecordUtility::NewEntry,
+            RecordUtility::NewEntryOn {
+                day: "2026-12-05".into(),
+            },
             RecordUtility::StatementImport,
             RecordUtility::ReviewReceipts,
             RecordUtility::AllDays,
@@ -1223,6 +1228,13 @@ pub(crate) mod tests {
             assert!(
                 effect
                     .check_context(&manifest, &[], &inputs, Some(&action))
+                    .is_err()
+            );
+        }
+        for day in ["2026-12-04", "2026-12-07", "not-a-day"] {
+            assert!(
+                utility(RecordUtility::NewEntryOn { day: day.into() })
+                    .check_context(&manifest, &grants, &selected, Some(&action))
                     .is_err()
             );
         }

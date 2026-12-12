@@ -389,7 +389,7 @@ fn review_generation_uses_the_same_selected_default_and_credentials() -> Result<
     app.press_ready("label:Back")?;
     app.press_ready("label:Review")?;
     common::review::press(&mut app, "id:extension-action-open-reading")?;
-    app.wait_for("text:AI 回顾")?;
+    app.wait_for("text:AI reading")?;
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
     common::review::press(&mut app, "id:extension-action-generate-reading")?;

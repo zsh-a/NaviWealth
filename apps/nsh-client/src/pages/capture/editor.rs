@@ -18,6 +18,14 @@ use nsh_core::{element::KeyboardType, prelude::*};
 
 use super::accounts::Choice;
 
+pub(super) fn day_conflict_error() -> String {
+    crate::i18n::catalog::copy(
+        "This would duplicate another entry in the draft. Choose another date or remove one entry.",
+        "这个日期与草稿里的另一条记录重复，请更换日期或移除一条。",
+    )
+    .into()
+}
+
 pub(super) fn edit_value(
     draft: Signal<Draft>,
     input: Signal<String>,
@@ -70,7 +78,7 @@ pub(super) fn edit_value(
         Record::Money { draft, .. } => draft.payee.clone(),
         _ => String::new(),
     });
-    let original_day = super::details::day(&record);
+    let original_day = record.day();
     let extra_day = signal(original_day);
     let meal_slot = signal(match &record {
         Record::Meal { slot, .. } => *slot,
@@ -169,7 +177,7 @@ pub(super) fn edit_value(
         let mut edited = Vec::new();
         let selected_day = extra_day.get_untracked();
         match next.records.get_mut(index) {
-            Some(Record::Money { day, draft, .. })
+            Some(Record::Money { draft, .. })
                 if money::parse(written, false).is_some_and(|n| n > 0) =>
             {
                 draft.amount = Some(written.into());
@@ -178,14 +186,8 @@ pub(super) fn edit_value(
                     draft.payee = p.trim().to_owned();
                     edited.push("payee");
                 }
-                *day = selected_day;
             }
-            Some(Record::Meal {
-                estimate,
-                slot,
-                day,
-                ..
-            }) => {
+            Some(Record::Meal { estimate, slot, .. }) => {
                 estimate.title = (!written.is_empty()).then(|| written.to_owned());
                 if *slot != meal_slot.get_untracked() {
                     *slot = meal_slot.get_untracked();
@@ -204,14 +206,12 @@ pub(super) fn edit_value(
                 if changed_grams {
                     edited.push("grams");
                 }
-                *day = selected_day;
             }
-            Some(Record::Weight { day, kg }) => match format::parse_number(written)
+            Some(Record::Weight { kg, .. }) => match format::parse_number(written)
                 .filter(|v| crate::domain::weight::valid_kg(*v))
             {
                 Some(v) => {
                     *kg = v;
-                    *day = selected_day;
                 }
                 None => {
                     error.set(Some(s().error_weight.into()));
@@ -290,14 +290,16 @@ pub(super) fn edit_value(
                 return;
             }
         }
-        if selected_day != original_day {
-            edited.push("day");
+        let date_changed = selected_day != original_day;
+        if date_changed && !next.choose_day(index, selected_day) {
+            error.set(Some(day_conflict_error()));
+            return;
         }
         if written != current {
             edited.push(key);
         }
         // Inspecting a field and tapping Done must not replace its source.
-        if !edited.is_empty() {
+        if date_changed || !edited.is_empty() {
             for field in edited {
                 next.mark_owner_field(index, field);
             }

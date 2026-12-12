@@ -57,6 +57,8 @@ pub struct Limits {
     pub no_future: bool,
     pub year_nav: bool,
     pub quick: bool,
+    /// Return from an exact-day view to the whole journal (navigation only).
+    pub all_days: Option<Rc<dyn Fn()>>,
     /// A caller's additional domain restriction (e.g. actual completed age).
     pub allowed: Option<Rc<dyn Fn(Day) -> bool>>,
     /// Navigation only: pressing an enabled day goes there at once and the
@@ -262,7 +264,9 @@ pub fn sheet(
     crate::ui::sheet::task_sheet(
         move || open.get(),
         close,
-        || crate::ui::sheet::SheetMode::Compact,
+        // A five- or six-week month needs the last row above the confirmation
+        // action even at large text sizes. Detail still fits to its content.
+        || crate::ui::sheet::SheetMode::Detail,
         crate::ui::sheet::sheet_header(title, None, || s().close.into(), close),
         body(state, limits, marks, pick),
         view().child(footer),
@@ -285,6 +289,8 @@ fn body(
             dynamic(move || {
                 view()
                     .flex_row()
+                    .flex_wrap()
+                    .items_center()
                     .gap_2()
                     .children([(0, s().today), (-1, s().yesterday)].into_iter().map(
                         |(back, label)| {
@@ -301,7 +307,11 @@ fn body(
                                     }
                                 })
                                 .min_w(px(56.0))
-                                .px_4()
+                                .px(px(if quick_limits.all_days.is_some() {
+                                    9.0
+                                } else {
+                                    16.0
+                                }))
                                 .min_h(px(CELL))
                                 .items_center()
                                 .justify_center()
@@ -323,6 +333,13 @@ fn body(
                                 }))
                         },
                     ))
+                    .child(quick_limits.all_days.clone().map(|show| {
+                        Btn::ghost()
+                            .size(crate::ui::Size::Small)
+                            .label(|| s().all_days.into())
+                            .on_press(move || show())
+                            .test_id("extension-action-all-days")
+                    }))
                     .into_element()
             })
         }))

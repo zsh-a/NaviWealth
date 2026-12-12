@@ -642,13 +642,18 @@ pub(super) fn command(
         Command::StopIntegration {} => super::integrations::stop(extension),
         Command::RecordUtility { target } => {
             match target {
-                RecordUtility::NewEntry => nav::push(Route::Assistant),
+                RecordUtility::NewEntry => today_action(TodayAction::NewEntry)?,
+                RecordUtility::NewEntryOn { day } => {
+                    crate::data::assistant::begin_record_day(day.parse()?)?;
+                    if crate::data::assistant::ready() {
+                        today_action(TodayAction::NewEntry)?;
+                    } else {
+                        nav::push(Route::Assistant);
+                    }
+                }
                 RecordUtility::StatementImport => nav::push(Route::StatementImport),
                 RecordUtility::ReviewReceipts => nav::push(Route::ReceiptReview),
-                RecordUtility::AllDays => {
-                    nav::truncate(0);
-                    nav::select(nav::Tab::Records);
-                }
+                RecordUtility::AllDays => nav::all_records(),
                 RecordUtility::ChooseDay { day, filter } => {
                     crate::pages::records_jump::open(
                         extension, scope, day, *filter, false, active,
@@ -678,6 +683,12 @@ pub(super) fn command(
             let owner = super::get(extension).ok_or("review extension no longer available")?;
             review_summary::finance_target(owner.manifest(), *selection, target)?;
             match target {
+                ReviewFinanceTarget::SpendingDay { day } => {
+                    nav::open_records_day(
+                        day.parse().map_err(|_| "invalid spending day")?,
+                        nav::RecordsFocus::Transactions,
+                    );
+                }
                 ReviewFinanceTarget::Budget => {
                     crate::presentation::present(crate::presentation::Task::Budget)
                 }

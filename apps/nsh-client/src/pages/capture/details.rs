@@ -13,20 +13,6 @@ use crate::{
 use navi_finance::{assets, holdings, recognition::Kind};
 use nsh_core::prelude::*;
 
-pub(super) fn day(record: &Record) -> crate::domain::meal::Day {
-    match record {
-        Record::Money { day, .. }
-        | Record::Meal { day, .. }
-        | Record::Weight { day, .. }
-        | Record::Trade { day, .. }
-        | Record::Balance { day, .. }
-        | Record::Price { day, .. }
-        | Record::Note { day, .. }
-        | Record::Account { day, .. }
-        | Record::Budget { day, .. } => *day,
-    }
-}
-
 pub(super) fn headline(record: &Record) -> (Icon, &'static str, String) {
     match record {
         Record::Money { draft, .. } => (
@@ -117,7 +103,7 @@ pub(super) fn extended(
         Record::Budget { .. } => copy("Monthly budget", "每月预算"),
         _ => return view().into_element(),
     };
-    let date = day(record);
+    let date = record.day();
     let body = view()
         .gap_2()
         .child(

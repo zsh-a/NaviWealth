@@ -1,13 +1,13 @@
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DateField } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, DateField } from "naviwealth-sdk/ui";
 import { batch, computed, fontScale, signal, View } from "nsh";
 import { dated } from "./format";
 import { tr } from "./i18n";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 import type { Selection } from "./selection";
-import { Action, Footnote, Label, PageStack, Panel, Resource, Rows, Stack } from "./ui";
+import { Footnote, Label, PageStack, Panel, Resource, Rows, Stack } from "./ui";
 
 export function NotesPage(props: PageProps) {
   const selection = signal(props.selection),
@@ -77,8 +77,8 @@ export function NotesPage(props: PageProps) {
                         : tr("添加所选日期笔记")
                     }
                     id="edit-note"
-                    tonal
-                    onPress={() => edit(day())}
+                    variant="tonal"
+                    run={() => edit(day())}
                   />
                 </View>
               </Panel>

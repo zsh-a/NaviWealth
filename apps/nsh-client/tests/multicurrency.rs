@@ -312,7 +312,10 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press_ready("label:Assets")?;
     app.wait_for(&format!("label:vs {first_complete}: CNY +7,000.00"))?;
-    let comparison = format!("text:vs {first_complete}: CNY +7,000.00");
+    let comparison = format!(
+        "text:vs {}: +¥7,000.00",
+        comparison_date(first_complete, today().0)
+    );
     tab::press(
         &mut app,
         "pane-assets",
@@ -322,14 +325,14 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:Opening entries")?;
     app.wait_for("text:+¥7,000.00")?;
-    action(&mut app, "breakdown-back")?;
+    app.press_ready("label:Back")?;
     assert!(!app.shows("text:/^缺少 USD 汇率/"));
     app.wait_for("label:Period: Last 30 days")?;
     app.press_ready("label:Period: Last 30 days")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:Missing USD rate")?;
     app.wait_for(&format!(
-        "id:extension-action-history-gap-0 >> text:{start} — {}",
-        first_complete.yesterday().unwrap()
+        "id:extension-action-history-gap-0 >> text:{}",
+        history_interval(start, first_complete.yesterday().unwrap())
     ))?;
     app.press_ready("label:Period: This comparison")?;
     app.wait_for(&comparison)?;

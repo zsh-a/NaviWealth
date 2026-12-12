@@ -142,7 +142,7 @@ function rowSource(source: NaviExtension.RecordOrigin): string | null {
   return source.kind === "manual" ? null : sourceName(source);
 }
 
-export function recordSubtitle(row: NaviExtension.RecordRow): string {
+export function recordSubtitle(row: NaviExtension.RecordRow, compact = false): string {
   const s = row.summary;
   switch (s.type) {
     case "transaction": {
@@ -159,6 +159,9 @@ export function recordSubtitle(row: NaviExtension.RecordRow): string {
       const v = { breakfast: tr("早餐"), lunch: tr("午餐"), dinner: tr("晚餐"), snack: tr("加餐") }[
         s.slot
       ];
+      if (compact) {
+        return v;
+      }
       return s.food_count === 1
         ? tr("%{v} · 1 项食物", { v })
         : tr("%{v} · %{food_count} 项食物", { v, food_count: s.food_count });

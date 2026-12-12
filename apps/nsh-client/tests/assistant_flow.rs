@@ -875,6 +875,45 @@ fn image_only_interruption_retries_one_user_turn_and_creates_one_card() -> Resul
 }
 
 #[test]
+fn backfill_requires_date_resolution_and_a_separate_save() -> Result<(), String> {
+    let yesterday = today().plus_days(-1);
+    for (choice, expected) in [("Selected", yesterday), ("Draft", today())] {
+        let provider = Provider::new(vec![propose(vec![json!({
+            "kind":"weight","day":today().to_string(),"weight_kg":68.2
+        })])]);
+        let dir = tempfile::tempdir().unwrap();
+        let mut entries = pasta_today();
+        entries.extend(provider.account());
+        let (mut app, _) = start_in(Some(dir.path()), entries, None);
+        open_backfill(&mut app)?;
+        assert!(provider.requests().is_empty());
+        send(&mut app, "Weight today: 68.2 kg")?;
+        wait_card(&mut app)?;
+        let request = &provider.requests()[0];
+        assert!(
+            request["messages"]
+                .to_string()
+                .contains(&format!("default record date: {yesterday}"))
+        );
+        assert!(!request["tools"].to_string().contains("revise_record"));
+        app.wait_for("text:Which date should this use?")?;
+        assert!(!app.screen().enabled("text:Confirm and save")?);
+        assert!(!app.shows("id:composer-date"));
+        app.press_ready(&format!("text:/^{choice} · /"))?;
+        app.wait_for_gone("text:Which date should this use?", GONE)?;
+        assert!(stored_weights(dir.path()).is_empty());
+        assert_eq!(
+            records(dir.path(), "capture_drafts")[0]["records"][0]["Weight"]["day"],
+            expected.to_string()
+        );
+        app.press_ready("text:Confirm and save")?;
+        app.wait_for("Saved 1 record")?;
+        assert_eq!(stored_weights(dir.path()), [(expected.to_string(), 68.2)]);
+    }
+    Ok(())
+}
+
+#[test]
 fn first_weight_from_today_requires_a_reviewed_conversation_card() -> Result<(), String> {
     let provider = Provider::new(vec![Reply::Tool(
         "call-weight",

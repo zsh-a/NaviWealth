@@ -60,6 +60,34 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   await app.waitUntil(() => app.accessibility("id:trend-date")?.label === "2026-12-04");
   await app.waitFor("text:Start of range");
   expect(!!app.layout("id:extension-action-hero-comparison")).toBe(false);
+  await app.waitFor("id:asset-current >> text:Current assets");
+  await app.press("id:extension-action-hero-full-history");
+  await app.waitFor("id:native-asset-history");
+  const historyDay = async (date: string, amount: string) => {
+    await app.waitUntil(() => app.accessibility("id:trend-date")?.label === date);
+    await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.label === amount);
+  };
+  await historyDay("2026-12-04", "CNY 100.00");
+  expect(app.accessibility("id:extension-control-history-period-all")?.selected).toBe(true);
+  await app.waitFor("text:End · Dec 5 · ¥200.00");
+  expect(app.shows("id:extension-action-history-breakdown")).toBe(false);
+  await app.press("id:extension-action-trend-reset");
+  await historyDay("2026-12-05", "CNY 200.00");
+  const week = "id:extension-control-history-period-week";
+  await app.press(week);
+  await app.waitFor("label:2026-11-29 — 2026-12-05");
+  for (const back of [() => app.press("label:Back"), () => app.back()]) {
+    await app.waitFor("id:extension-action-history-breakdown");
+    await app.press("id:extension-action-history-breakdown");
+    await app.waitFor("text:Sources of change");
+    await app.waitFor("label:CNY +100.00");
+    await back();
+    await app.waitFor("id:native-asset-history");
+    await historyDay("2026-12-05", "CNY 200.00");
+    expect(app.accessibility(week)?.selected).toBe(true);
+  }
+  await app.back();
+  await app.waitUntil(() => app.accessibility("id:asset-net-worth")?.label === "CNY 100.00");
   await app.press("id:extension-action-trend-reset");
   await app.waitFor("id:extension-action-hero-comparison >> label:vs 2026-12-04: CNY +100.00");
   await app.waitUntil(() => app.accessibility("id:asset-net-worth")?.label === "CNY 200.00");

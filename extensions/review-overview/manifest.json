@@ -1,7 +1,7 @@
 {
   "id": "review-overview",
   "name": "回顾总览",
-  "version": "2.1.37",
+  "version": "2.1.38",
   "api": "3",
   "slots": [
     "extension-page"
@@ -30,15 +30,18 @@
     {
       "id": "finance",
       "title": "财务详情",
+      "title_en": "Finances",
       "params": {
         "period": "text",
         "back": "integer",
-        "currency": "text"
+        "currency": "text",
+        "day": "text"
       }
     },
     {
       "id": "net-worth",
       "title": "财务详情",
+      "title_en": "Finances",
       "params": {
         "period": "text",
         "back": "integer",
@@ -48,24 +51,29 @@
     {
       "id": "body",
       "title": "身体详情",
+      "title_en": "Body & nutrition",
       "params": {
         "period": "text",
         "back": "integer",
-        "currency": "text"
+        "currency": "text",
+        "day": "text"
       }
     },
     {
       "id": "weight",
       "title": "身体详情",
+      "title_en": "Body & nutrition",
       "params": {
         "period": "text",
         "back": "integer",
-        "currency": "text"
+        "currency": "text",
+        "day": "text"
       }
     },
     {
       "id": "events",
       "title": "事件详情",
+      "title_en": "Events",
       "params": {
         "period": "text",
         "back": "integer",
@@ -75,6 +83,7 @@
     {
       "id": "finance-breakdown",
       "title": "财务分解",
+      "title_en": "Breakdown",
       "params": {
         "period": "text",
         "back": "integer",
@@ -86,6 +95,7 @@
     {
       "id": "body-trends",
       "title": "体重与体脂趋势",
+      "title_en": "Weight & body fat",
       "params": {
         "period": "text",
         "back": "integer",
@@ -95,6 +105,7 @@
     {
       "id": "event-records",
       "title": "事件记录",
+      "title_en": "Event log",
       "params": {
         "period": "text",
         "back": "integer",
@@ -107,6 +118,7 @@
     {
       "id": "event-association",
       "title": "事件与睡眠",
+      "title_en": "Events & sleep",
       "params": {
         "period": "text",
         "back": "integer",
@@ -118,6 +130,7 @@
     {
       "id": "notes",
       "title": "复盘笔记",
+      "title_en": "Notes",
       "params": {
         "period": "text",
         "back": "integer",
@@ -127,6 +140,7 @@
     {
       "id": "reading",
       "title": "AI 回顾",
+      "title_en": "AI reading",
       "params": {
         "period": "text",
         "back": "integer",

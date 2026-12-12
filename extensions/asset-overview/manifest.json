@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "5.0.25",
+  "version": "5.0.26",
   "api": "3",
   "slots": [
     "extension-page"
@@ -32,6 +32,7 @@
     {
       "id": "allocation",
       "title": "资产分布",
+      "title_en": "Asset allocation",
       "params": {
         "dimension": "text",
         "group": "text"
@@ -40,6 +41,7 @@
     {
       "id": "account",
       "title": "账户详情",
+      "title_en": "Account",
       "params": {
         "id": "text"
       }
@@ -47,6 +49,7 @@
     {
       "id": "holding",
       "title": "持仓详情",
+      "title_en": "Holding",
       "params": {
         "id": "text"
       }
@@ -54,24 +57,53 @@
     {
       "id": "archived-accounts",
       "title": "已停用账户",
+      "title_en": "Inactive accounts",
       "params": {}
     },
     {
       "id": "closed-holdings",
       "title": "清仓持仓",
+      "title_en": "Closed holdings",
       "params": {}
     },
     {
       "id": "history",
       "title": "净资产历史",
+      "title_en": "Net worth history",
       "params": {
         "from": "text",
         "to": "text"
       }
     },
     {
+      "id": "history-at",
+      "title": "净资产历史",
+      "title_en": "Net worth history",
+      "params": {
+        "day": "day"
+      }
+    },
+    {
+      "id": "changes",
+      "title": "资产变化来源",
+      "title_en": "Sources of change",
+      "params": {
+        "from": "day",
+        "to": "day"
+      }
+    },
+    {
+      "id": "snapshot",
+      "title": "快照明细",
+      "title_en": "Snapshot details",
+      "params": {
+        "id": "text"
+      }
+    },
+    {
       "id": "snapshots",
       "title": "净资产历史",
+      "title_en": "Net worth history",
       "params": {}
     }
   ],
@@ -95,6 +127,18 @@
     {
       "kind": "asset-history",
       "route": "history"
+    },
+    {
+      "kind": "asset-history-at",
+      "route": "history-at"
+    },
+    {
+      "kind": "asset-changes",
+      "route": "changes"
+    },
+    {
+      "kind": "snapshot-detail",
+      "route": "snapshot"
     },
     {
       "kind": "net-worth-snapshots",

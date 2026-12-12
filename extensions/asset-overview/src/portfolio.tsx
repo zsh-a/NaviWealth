@@ -174,7 +174,9 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
             <Button
               testID="extension-action-hero-full-history"
               accessibilityLabel={tr("查看净资产历史")}
-              onPress={() => action("hero-full-history")}
+              onPress={() =>
+                action("hero-full-history", past() ? { day: past()?.day ?? "" } : null)
+              }
               activeStyle={{ opacity: 0.65 }}
               style={{
                 minHeight: 48,
@@ -221,6 +223,43 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
           </DesignText>
         </View>
       )}
+      <If when={props.canHistory && known()}>
+        <HistoryOverview
+          period={props.period()}
+          points={props.history()}
+          comparison={comparison()}
+          loading={props.historyLoading}
+          error={props.historyError}
+          retry={props.historyRetry}
+          available={props.hasTrend}
+          inspection={inspection}
+          past={past()}
+        />
+      </If>
+      {data().has_values && !known() && (
+        <ActionRow label={tr("查看净资产历史")} action="hero-full-history" />
+      )}
+      {() => {
+        const value = comparison();
+        return value && !props.canHistory ? <Comparison {...value} linked /> : null;
+      }}
+      {past() && (
+        <Stack gap={8} testID="asset-current">
+          <Hairline />
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: 6,
+            }}
+          >
+            <DesignText variant="headline">{tr("当前资产")}</DesignText>
+            <Caption text={civilDate(data().day, undefined, true)} />
+          </View>
+        </Stack>
+      )}
       {partial() && (
         <Caption
           text={tr("缺少 %{v} 汇率，相关金额按原币展示，暂不计入合计。", {
@@ -242,26 +281,6 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
           ))}
         </Stack>
       )}
-      <If when={props.canHistory && known()}>
-        <HistoryOverview
-          period={props.period()}
-          points={props.history()}
-          comparison={comparison()}
-          loading={props.historyLoading}
-          error={props.historyError}
-          retry={props.historyRetry}
-          available={props.hasTrend}
-          inspection={inspection}
-          past={past()}
-        />
-      </If>
-      {data().has_values && !known() && (
-        <ActionRow label={tr("查看净资产历史")} action="hero-full-history" />
-      )}
-      {() => {
-        const value = comparison();
-        return value && !props.canHistory ? <Comparison {...value} linked /> : null;
-      }}
       {known() && data().debts.total > 0 && <PortfolioBalance data={data()} />}
     </Section>
   );

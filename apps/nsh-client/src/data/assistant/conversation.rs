@@ -99,11 +99,22 @@ fn edit_composer(
         session.title = change.title;
         session.updated_at_ms = change.updated_at_ms;
         session.composer = change.draft.text;
+        session.composer_day = change.draft.day;
         session.attachments = change.draft.attachments;
         session.editing_capture = change.draft.editing_capture;
         session.editing_extension = change.draft.editing_extension;
     });
     Ok(())
+}
+
+pub fn set_composer_day(day: Option<Day>) -> Result<(), String> {
+    edit_composer(false, |change| {
+        if change.draft.day == day {
+            return Ok(false);
+        }
+        change.draft.day = day;
+        Ok(true)
+    })
 }
 
 pub fn set_composer(text: String) -> Result<(), String> {
@@ -172,6 +183,12 @@ pub fn edit_capture(id: &str) -> Result<(), String> {
         ));
     }
     edit_composer(false, |change| {
+        if change.draft.day.is_some() {
+            return Err(copy(
+                "Clear the record date before revising another draft.",
+                "请先移除补记日期，再修改其他草稿。",
+            ));
+        }
         change.draft.editing_capture = Some(id.into());
         Ok(true)
     })
@@ -206,6 +223,19 @@ pub(super) fn refresh_sessions() -> Result<(), String> {
     Ok(())
 }
 
+/// Use the last message that actually changed this card. A later chat
+/// message, another card, or a newly selected composer day is unrelated.
+pub fn capture_day(id: &str) -> Option<Day> {
+    with_current(|session| {
+        session?
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.record_targets.iter().any(|target| target == id))?
+            .record_day
+    })
+}
+
 pub fn confirm_capture(draft: &Draft) -> Result<(), String> {
     if busy() {
         return Err(copy("Wait for the task to finish", "请等待任务结束"));
@@ -217,6 +247,9 @@ pub fn confirm_capture(draft: &Draft) -> Result<(), String> {
         .any(|m| m.capture_id.as_deref() == Some(&draft.id))
     {
         return Err("conversation_draft_missing".into());
+    }
+    if draft.needs_day_choice(capture_day(&draft.id)) {
+        return Err(copy("Choose which date to use", "请选择记入日期"));
     }
     let receipt = capture::confirm_review(draft)?;
     RECEIPTS.with(|r| r.borrow_mut().insert(draft.id.clone(), receipt));
@@ -467,7 +500,7 @@ pub(super) fn request_images(session: &Session) -> Result<Vec<String>, String> {
         .and_then(capture::get)
         .map(|d| d.sent_images())
         .unwrap_or_default();
-    if images.is_empty() && session.attachments.is_empty() {
+    if session.composer_day.is_none() && images.is_empty() && session.attachments.is_empty() {
         // Reuse only a recent, still-unsettled image exchange within two user turns.
         // Stale or already-confirmed photos are never silently re-sent on later turns.
         images = recent_reusable_images(session, clock::now_ms(), |id| capture::get(id).is_some());

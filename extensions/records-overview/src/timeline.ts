@@ -18,6 +18,7 @@ export type TimelineProjection = { items: TimelineItem[]; headers: number[] };
 export function timelineItems(
   pages: readonly NaviExtension.RecordsResult[],
   previous?: TimelineProjection,
+  focused = false,
 ): TimelineProjection {
   const rows = pages.flatMap((result) => result.page.items);
   const summaries = new Map<string, NaviExtension.RecordDay>();
@@ -36,7 +37,7 @@ export function timelineItems(
     const first = index === 0 || rows[index - 1].record.day !== day;
     const last = rows[index + 1]?.record.day !== day;
     const detail = summaries.get(day);
-    if (first) {
+    if (first && !focused) {
       const key = `day:${day}`;
       const prior = old.get(key);
       headers.push(items.length);

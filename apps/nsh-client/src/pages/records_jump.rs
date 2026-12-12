@@ -1,6 +1,6 @@
 //! The native Records date chooser. The mounted request carries the initiating
-//! scope and grant; browsing dates uses local marks, and pressing an enabled
-//! day alone navigates to the selected provider's exact-day entry.
+//! scope and grant. Browsing only reads local marks. A selection updates the
+//! timeline, changes the focused day, or leaves the day for the full timeline.
 
 use std::{collections::BTreeSet, rc::Rc};
 
@@ -37,11 +37,17 @@ impl PartialEq for Request {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Choice {
+    Date(Day),
+    AllDays,
+}
+
 #[derive(Clone, Copy)]
 struct Host {
     open: Signal<bool>,
     request: Signal<Option<Request>>,
-    selected: Signal<Option<Day>>,
+    selected: Signal<Option<Choice>>,
 }
 
 #[derive(Clone, Default)]
@@ -61,11 +67,22 @@ pub(crate) fn anchor() -> Option<serde_json::Value> {
     global::<Anchor>().with(|state| state.value.clone())
 }
 
-fn select_anchor(extension: &str, day: Day, filter: RecordFocus) {
+pub(crate) fn clear_dates() {
+    use extensions::providers::{ProviderKey, available};
+
+    if let Some(id) = available(ProviderKey::Records) {
+        select_anchor(&id, None);
+    }
+}
+
+fn select_anchor(extension: &str, target: Option<(Day, RecordFocus)>) {
+    let (day, filter) = target
+        .map(|(day, filter)| (day.to_string(), filter))
+        .unzip();
     global::<Anchor>().update(|state| {
         state.revision += 1;
         state.value = Some(serde_json::json!({
-            "revision":state.revision,"extension":extension,"day":day.to_string(),"filter":filter,
+            "revision":state.revision,"extension":extension,"day":day,"filter":filter,
         }));
     });
 }
@@ -151,6 +168,7 @@ pub(crate) fn host() -> impl IntoElement {
         move || host.open.get().then(|| host.request.get()).flatten(),
         move |request| {
             let state = Picker::new(Some(request.day), request.day);
+            let focused = request.timeline && matches!(request.origin, Scope::Feature { .. });
             let kinds = request.filter.kinds();
             let earliest = request.earliest;
             let latest = request.latest;
@@ -200,10 +218,16 @@ pub(crate) fn host() -> impl IntoElement {
                     quick: true,
                     year_nav: true,
                     immediate: true,
+                    all_days: focused.then(|| {
+                        Rc::new(move || {
+                            host.selected.set(Some(Choice::AllDays));
+                            host.open.set(false);
+                        }) as Rc<dyn Fn()>
+                    }),
                     ..Default::default()
                 },
                 Some(marks),
-                move |day| host.selected.set(Some(day)),
+                move |day| host.selected.set(Some(Choice::Date(day))),
             )
             .into_element()
         },
@@ -212,24 +236,45 @@ pub(crate) fn host() -> impl IntoElement {
             let selected = host.selected.get_untracked();
             // The origin stays leased until the actual native Close event.
             batch(|| {
-                if let (Some(request), Some(day)) = (request, selected) {
-                    if !(request.active)()
-                        || day < request.earliest
-                        || day > request.latest
-                        || day > clock::today()
-                    {
+                if let (Some(request), Some(choice)) = (request, selected) {
+                    let allowed = (request.active)()
+                        && match choice {
+                            Choice::AllDays => true,
+                            Choice::Date(day) => {
+                                day >= request.earliest
+                                    && day <= request.latest
+                                    && day <= clock::today()
+                            }
+                        };
+                    if !allowed {
                         show_toast(
                             copy("Records date is no longer available", "记录日期已不可用"),
                             None,
                         );
-                    } else if request.timeline {
-                        select_anchor(&request.extension, day, request.filter);
                     } else {
-                        if matches!(&request.origin, Scope::Feature { route, .. } if route == "record-day")
-                        {
-                            nav::pop();
+                        match choice {
+                            Choice::AllDays => nav::all_records(),
+                            Choice::Date(day)
+                                if request.timeline
+                                    && matches!(request.origin, Scope::Feature { .. }) =>
+                            {
+                                extensions::native_pages::feature_input(
+                                    &request.extension,
+                                    &request.origin,
+                                    serde_json::json!({"day":day.to_string()}),
+                                );
+                            }
+                            Choice::Date(day) if request.timeline => {
+                                select_anchor(&request.extension, Some((day, request.filter)))
+                            }
+                            Choice::Date(day) => {
+                                if matches!(&request.origin, Scope::Feature { route, .. } if route == "record-day")
+                                {
+                                    nav::pop();
+                                }
+                                nav::open_records_day(day, native_focus(request.filter));
+                            }
                         }
-                        nav::open_records_day(day, native_focus(request.filter));
                     }
                 }
                 host.selected.set(None);

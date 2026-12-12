@@ -295,6 +295,15 @@ impl RouteParamKind {
     }
 }
 
+/// Shell-drawn affordances. These only notify the active feature; they never
+/// grant access, run a command or intercept navigation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolbarAction {
+    Search,
+    More,
+}
+
 /// Stable identity, native header title, and exact argument contract for
 /// one page of this extension. A route cannot target a different package.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -302,15 +311,25 @@ impl RouteParamKind {
 pub struct RouteSpec {
     pub id: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub toolbar: Vec<ToolbarAction>,
     pub params: BTreeMap<String, RouteParamKind>,
 }
 
 impl RouteSpec {
     fn check(&self) -> Result<(), String> {
         if !valid_extension_id(&self.id)
-            || self.title.trim().is_empty()
-            || self.title.chars().count() > 80
-            || self.title.chars().any(char::is_control)
+            || std::iter::once(&self.title)
+                .chain(&self.title_en)
+                .any(|title| {
+                    title.trim().is_empty()
+                        || title.chars().count() > 80
+                        || title.chars().any(char::is_control)
+                })
+            || self.toolbar.len() > 2
+            || self.toolbar.windows(2).any(|pair| pair[0] == pair[1])
             || self.params.len() > 8
             || !self.params.keys().all(|key| valid_extension_id(key))
         {
@@ -342,7 +361,10 @@ pub enum EntryPointKind {
     ValuationMaintenance,
     HistoricalRate,
     NetWorthSnapshots,
+    SnapshotDetail,
     AssetHistory,
+    AssetHistoryAt,
+    AssetChanges,
     ArchivedAccounts,
     ClosedHoldings,
 }
@@ -471,6 +493,17 @@ impl Manifest {
             && crate::asset_history::asset_history_route_params(params).is_none()
         {
             return Err("invalid asset history route parameters".into());
+        }
+        if self.entry_point(EntryPointKind::AssetChanges) == Some(route)
+            && !matches!(crate::asset_history::asset_history_route_params(params), Some(Some((from, to))) if from < to)
+        {
+            return Err("asset changes require two distinct ordered dates".into());
+        }
+        if self.entry_point(EntryPointKind::SnapshotDetail) == Some(route) {
+            let Some(RouteParam::Text(id)) = params.get("id") else {
+                return Err("missing snapshot identity".into());
+            };
+            crate::snapshot::check_snapshot_id(id)?;
         }
         Ok(spec)
     }
@@ -884,6 +917,38 @@ impl Manifest {
                         return Err(ManifestError::Invalid("Garmin day entry requires the Garmin health series and exact day route".into()));
                     }
                 }
+                EntryPointKind::AssetHistoryAt
+                | EntryPointKind::AssetChanges
+                | EntryPointKind::SnapshotDetail => {
+                    let (permission, params) = match entry.kind {
+                        EntryPointKind::AssetHistoryAt => (
+                            Permission::ReadAssetHistory,
+                            BTreeMap::from([("day".into(), RouteParamKind::Day)]),
+                        ),
+                        EntryPointKind::AssetChanges => (
+                            Permission::ReadAssetHistory,
+                            BTreeMap::from([
+                                ("from".into(), RouteParamKind::Day),
+                                ("to".into(), RouteParamKind::Day),
+                            ]),
+                        ),
+                        _ => (
+                            Permission::ReadValuationSnapshots,
+                            BTreeMap::from([("id".into(), RouteParamKind::Text)]),
+                        ),
+                    };
+                    if !m.slots.contains(&Slot::ExtensionPage)
+                        || !m.permissions.contains(&permission)
+                        || !m
+                            .routes
+                            .iter()
+                            .any(|route| route.id == entry.route && route.params == params)
+                    {
+                        return Err(ManifestError::Invalid(
+                            "history drill-down requires its matching grant and exact route".into(),
+                        ));
+                    }
+                }
                 EntryPointKind::AssetHistory => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     if !m.slots.contains(&Slot::ExtensionPage)
@@ -1167,7 +1232,7 @@ mod tests {
         use serde_json::{Value, json};
         let wire = json!({"api":"3","id":"records","name":"Records","version":"1","slots":["extension-page"],"page_tab":"records","permissions":["read-records"],
             "inputs":{"records":{"days":3660,"day_index":true,"kinds":["transaction","meal","weight","garmin","event"]}},
-            "routes":[{"id":"day","title":"Day","params":{"day":"day","filter":"text"}}],
+            "routes":[{"id":"day","title":"单日记录","title_en":"Day","toolbar":["search","more"],"params":{"day":"day","filter":"text"}}],
             "entry_points":[{"kind":"records-day","route":"day"}]});
         let manifest = Manifest::parse(&wire.to_string()).unwrap();
         assert_eq!(
@@ -1194,6 +1259,9 @@ mod tests {
                 "/inputs/records/kinds",
                 json!(["transaction", "meal", "weight", "garmin"]),
             ),
+            ("/routes/0/title_en", json!("  ")),
+            ("/routes/0/toolbar", json!(["more", "more"])),
+            ("/routes/0/toolbar", json!(["back"])),
             ("/routes/0/params", json!({"day":"day","filter":"boolean"})),
             (
                 "/routes/0/params",

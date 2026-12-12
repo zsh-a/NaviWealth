@@ -1,5 +1,5 @@
 //! Favorites in the capture sheet: meals the owner eats often, as a row of
-//! photo tiles. A tap logs one today at once (with Undo on Today); the
+//! photo tiles. A tap logs one on the displayed day with Undo; the
 //! logged meal is adjusted like any other, from Today. Edit shows a remove
 //! mark on each tile (removing has Undo); nothing hides behind a long press.
 
@@ -10,7 +10,7 @@ use nsh_core::{Haptic, HapticImpact, HapticNotification, prelude::*};
 
 use crate::{
     data::{clock, favorites, meals, photos},
-    domain::{favorite::Favorite, format},
+    domain::{favorite::Favorite, format, meal::Day},
     i18n::s,
     nav,
     ui::{Icon, Type, Typo, color, icon, motion, radius, space, theme::size, toast::show_toast},
@@ -21,7 +21,10 @@ const TILE: f32 = 132.0;
 const PHOTO: f32 = 96.0;
 
 /// The favorites section, while there are any; `close` closes the sheet.
-pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
+fn favorites_row(
+    day: impl Fn() -> Option<Day> + Copy + 'static,
+    close: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
     let editing = signal(false);
     // Leaving with no favorites left ends editing.
     effect(move || {
@@ -40,10 +43,23 @@ pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
                     .gap_3()
                     .px(px(2.0))
                     .child(
-                        text(|| s().favorites)
-                            .typo(Type::Headline)
-                            .text_color(color::ink())
-                            .role(AccessibilityRole::Header),
+                        text(move || {
+                            day().map_or_else(
+                                || s().favorites.to_owned(),
+                                |d| {
+                                    format!(
+                                        "{} · {}",
+                                        s().favorites,
+                                        s().axis_date(d, d.0.year() != clock::today().0.year())
+                                    )
+                                },
+                            )
+                        })
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .typo(Type::Headline)
+                        .text_color(color::ink())
+                        .role(AccessibilityRole::Header),
                     )
                     .child(
                         button()
@@ -61,6 +77,7 @@ pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
             )
             .child(dynamic(move || {
                 let list = favorites::all();
+                let day = day();
                 untracked(move || {
                     scroll()
                         .horizontal()
@@ -72,7 +89,9 @@ pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
                                 .flex_row()
                                 .gap(px(10.0))
                                 .px(px(space::GUTTER))
-                                .children(list.into_iter().map(move |f| tile(f, close, editing))),
+                                .children(
+                                    list.into_iter().map(move |f| tile(f, day, close, editing)),
+                                ),
                         )
                 })
             }))
@@ -80,7 +99,10 @@ pub fn favorites_row(close: impl Fn() + Copy + 'static) -> impl IntoElement {
 }
 
 /// Shared quick-log sheet, whether opened from Today or the Agent composer.
-pub(in crate::pages) fn sheet(open: Signal<bool>) -> impl IntoElement {
+pub(in crate::pages) fn sheet(
+    open: Signal<bool>,
+    day: impl Fn() -> Option<Day> + Copy + 'static,
+) -> impl IntoElement {
     use crate::i18n::catalog::copy;
     use crate::ui::Btn;
     crate::ui::sheet::bottom_sheet(
@@ -93,12 +115,12 @@ pub(in crate::pages) fn sheet(open: Signal<bool>) -> impl IntoElement {
             .gap_3()
             .child(
                 when(favorites::any, move || {
-                    favorites_row(move || open.set(false))
+                    favorites_row(day, move || open.set(false))
                 })
                 .otherwise(|| {
                     text(copy(
                         "Save a meal as a favorite from its details, then log it again here.",
-                        "在餐食详情中收藏，之后就能在这里快速记录。",
+                        "在餐食详情中点「存为常吃」，下次就能在这里快速记录。",
                     ))
                     .typo(Type::Body)
                     .text_color(color::muted())
@@ -117,13 +139,14 @@ pub(crate) fn favorite_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
     let open = signal(true);
     crate::ui::sheet::retained_after_close(
         move || open.get().then_some(()),
-        move |_| sheet(open).into_element(),
+        move |_| sheet(open, || None).into_element(),
         closed,
     )
 }
 
 fn tile(
     favorite: Favorite,
+    day: Option<Day>,
     close: impl Fn() + Copy + 'static,
     editing: Signal<bool>,
 ) -> impl IntoElement {
@@ -145,10 +168,8 @@ fn tile(
         .on_press(move || {
             if editing.get_untracked() {
                 remove(&id);
-            } else {
-                if log(&id) {
-                    close();
-                }
+            } else if log(&id, day) {
+                close();
             }
         })
         .accessibility_label(move || {
@@ -224,9 +245,8 @@ fn photo(name: Option<String>) -> impl IntoElement {
         )
 }
 
-/// Logs the favorite `id` today, with Undo.
-fn log(id: &str) -> bool {
-    let meal = match favorites::log(id, clock::today()) {
+fn log(id: &str, day: Option<Day>) -> bool {
+    let meal = match favorites::log(id, day.unwrap_or_else(clock::today)) {
         Ok(Some(meal)) => meal,
         Ok(None) => return false,
         Err(error) => {
@@ -239,9 +259,18 @@ fn log(id: &str) -> bool {
         .map(|favorite| favorite.name())
         .unwrap_or_default();
     let logged = meal.id.clone();
-    nav::select(nav::Tab::Today);
+    let message = if let Some(day) = day {
+        format!(
+            "{} · {}",
+            s().logged(&name),
+            s().axis_date(day, day.0.year() != clock::today().0.year())
+        )
+    } else {
+        nav::select(nav::Tab::Today);
+        s().logged(&name)
+    };
     show_toast(
-        s().logged(&name),
+        message,
         Some((
             s().undo.into(),
             Rc::new(move || {

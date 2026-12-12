@@ -591,6 +591,15 @@ pub(crate) fn retarget_account_detail(old: &str, new: &str) {
     });
 }
 
+/// Leave the detail stack for all dates, including on a retained Records tab.
+pub(crate) fn all_records() {
+    batch(|| {
+        crate::pages::records_jump::clear_dates();
+        truncate(0);
+        select(Tab::Records);
+    });
+}
+
 /// Closes the top page.
 pub fn pop() {
     routes().update(|routes| {

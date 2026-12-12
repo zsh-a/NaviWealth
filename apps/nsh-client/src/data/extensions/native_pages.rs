@@ -23,6 +23,34 @@ use crate::{
 #[module]
 pub struct NativePages;
 
+/// Ephemeral input for an already-mounted feature. Keep it out of the
+/// module/scope key: a tap must not remount the page or reset its scroll.
+#[derive(Clone, Default, PartialEq)]
+struct FeatureInput {
+    revision: u64,
+    event: Option<Value>,
+}
+
+pub(crate) fn feature_input(id: &str, scope: &Scope, action: impl serde::Serialize) {
+    if !matches!(scope, Scope::Feature { .. }) || !active(id, scope) {
+        return;
+    }
+    let depth = nav::open()
+        .iter()
+        .filter(|route| {
+            matches!(
+                route,
+                Route::ExtensionPage(_) | Route::ExtensionFeature { .. }
+            )
+        })
+        .count()
+        - 1;
+    global::<FeatureInput>().update(|input| {
+        input.revision += 1;
+        input.event = Some(json!({"depth":depth,"revision":input.revision,"action":action}));
+    });
+}
+
 #[derive(Clone, Default)]
 struct HandlerLoader(Option<Callback<Value, Value>>);
 
@@ -980,6 +1008,7 @@ impl NativePages {
             json!({
                 "tab": providers::from_tab(nav::tab()),
                 "home": routes.is_empty(),
+                "feature_input": global::<FeatureInput>().with(|input| input.event.clone()),
                 "records_anchor": crate::pages::records_jump::anchor(),
                 "providers": {
                     "today": native_provider(Key::Today),

@@ -96,4 +96,8 @@ export const en: Readonly<Record<string, string>> = {
   iqr3oz: "Through %{day}",
   // 匹配 %{records} 条 · 全日汇总
   "1oyuhtj": "Matches: %{records} · full-day totals",
+  // 补记 %{date}
+  thwcwv: "Add for %{date}",
+  // 这一天还没有记录。
+  "1ozed8e": "No records for this day yet.",
 };

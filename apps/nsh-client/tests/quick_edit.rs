@@ -70,7 +70,7 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
     app.clear_ready("label:Monthly budget")?;
     app.type_ready("label:Monthly budget", "4500")?;
     app.press_ready("Save")?;
-    app.wait_for("text:/CNY 4,500.00/")?;
+    app.wait_for("text:¥4,500.00")?;
     assert_eq!(kept(&storage)["monthly_budget_minor"], 450_000);
     Ok(())
 }

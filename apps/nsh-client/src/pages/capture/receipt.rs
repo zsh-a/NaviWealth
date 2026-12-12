@@ -144,7 +144,7 @@ pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
         } else {
             format!("{kind} · {subject}")
         };
-        let date = date_label(details::day(record));
+        let date = date_label(record.day());
         let label = format!("{title}, {figure}, {date}");
         let id = capture::record_id(&batch, index);
         let record = record.clone();
@@ -200,7 +200,7 @@ pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
 /// receipt stays on that day even when a newer value exists on the account.
 pub(crate) fn observation_page(record: Rc<Record>) -> NavPage {
     let (_, kind, value) = details::headline(&record);
-    let day = details::day(&record);
+    let day = record.day();
     let mut body = view()
         .px(px(space::GUTTER))
         .py_4()

@@ -50,7 +50,7 @@ fn current_finance(app: &mut Headless) -> Result<(), String> {
 fn history(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Assets")?;
     common::tab::press(app, "pane-assets", "id:extension-action-hero-full-history")?;
-    app.wait_for("text:净资产历史")
+    app.wait_for("text:Net worth history")
 }
 
 #[test]
@@ -79,12 +79,12 @@ fn recorded_parts_explain_the_change_and_corrections_open_their_entry() -> Resul
     });
     current_finance(&mut app)?;
     app.wait_for("text:Net worth change (CNY)")?;
-    app.wait_for("text:CNY +4,948.50")?;
-    app.wait_for("text:CNY 1,000.00 → CNY 5,948.50")?;
-    app.wait_for("text:Economic change CNY +4,968.50")?;
-    app.wait_for("text:Bookkeeping adjustments CNY −20.00")?;
-    app.wait_for("text:CNY +5,000.00")?;
-    app.wait_for("text:CNY −31.50")?;
+    app.wait_for("text:+¥4,948.50")?;
+    app.wait_for("text:¥1,000.00 → ¥5,948.50")?;
+    app.wait_for("text:Economic change +¥4,968.50")?;
+    app.wait_for("text:Bookkeeping adjustments −¥20.00")?;
+    app.wait_for("text:+¥5,000.00")?;
+    app.wait_for("text:−¥31.50")?;
     action(&mut app, "open-adjustments")?;
     app.wait_for("text:Check")?;
     action(&mut app, "open-transaction-0")?;
@@ -118,7 +118,7 @@ fn investments_open_per_holding() -> Result<(), String> {
         }
     });
     current_finance(&mut app)?;
-    app.wait_for("text:CNY +200.00")?;
+    app.wait_for("text:+¥200.00")?;
     action(&mut app, "open-investment")?;
     app.wait_for("text:Test ETF")?;
     Ok(())
@@ -166,29 +166,38 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     });
     history(&mut app)?;
     let start_day = today().plus_days(-2).0;
-    app.wait_for(&format!("text:vs {start_day}: CNY −12.50"))?;
+    app.wait_for(&format!(
+        "text:vs {}: −¥12.50",
+        comparison_date(start_day, today().0)
+    ))?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("label:CNY −12.50")?;
     app.wait_for("text:−¥12.50")?;
     app.wait_for("text:Net worth change")?;
-    app.wait_for("text:CNY 100.00 → CNY 87.50")?;
+    app.wait_for("text:¥100.00 → ¥87.50")?;
     app.wait_for("text:−¥2.50")?;
     app.wait_for("text:−¥10.00")?;
     let correction = "id:extension-action-breakdown-row-0";
     app.wait_for(&format!("{correction} >> text:Correction"))?;
-    app.wait_for(&format!("{correction} >> text:{}", today().0))?;
+    app.wait_for(&format!(
+        "{correction} >> text:{}",
+        today().0.strftime("%b %-d, %Y")
+    ))?;
     app.wait_for(&format!("{correction} >> text:−¥10.00"))?;
     action(&mut app, "breakdown-row-0")?;
     app.wait_for("text:Balance adjustment")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for(&format!("{correction} >> text:Correction"))?;
-    action(&mut app, "breakdown-back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("text:Daily valuation")?;
     let day = today().plus_days(-1).0;
-    app.wait_for(&format!("id:extension-action-history-day-1 >> text:{day}"))?;
+    app.wait_for(&format!(
+        "id:extension-action-history-day-1 >> text:{}",
+        day.strftime("%b %-d, %Y")
+    ))?;
     action(&mut app, "history-day-1")?;
-    app.wait_for("text:CNY 100.00 → CNY 97.50")?;
+    app.wait_for("text:¥100.00 → ¥97.50")?;
     app.wait_for("text:−¥2.50")?;
     assert!(!app.shows("text:Correction"));
     Ok(())
@@ -256,11 +265,14 @@ fn disjoint_missing_currency_ranges_open_their_own_dates() -> Result<(), String>
         );
         let gap = format!("id:extension-action-history-gap-{index}");
         app.wait_for(&format!("{gap} >> text:Missing USD rate"))?;
-        app.wait_for(&format!("{gap} >> text:{span}"))?;
+        app.wait_for(&format!(
+            "{gap} >> text:{}",
+            history_interval(today().plus_days(from).0, today().plus_days(to).0)
+        ))?;
         action(&mut app, &format!("history-gap-{index}"))?;
         app.wait_for(&format!("text:Missing rate · {span}"))?;
         app.press_ready("label:Back")?;
-        app.wait_for("text:净资产历史")?;
+        app.wait_for("text:Net worth history")?;
     }
     Ok(())
 }

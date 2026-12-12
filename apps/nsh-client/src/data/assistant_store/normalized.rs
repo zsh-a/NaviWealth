@@ -46,6 +46,8 @@ impl SessionHeader {
 #[serde(deny_unknown_fields)]
 pub(in crate::data) struct Composer {
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<Day>,
     pub attachments: Vec<String>,
     pub editing_capture: Option<String>,
     pub editing_extension: Option<String>,
@@ -55,6 +57,7 @@ impl Composer {
     pub fn from_session(session: &Session) -> Self {
         Self {
             text: session.composer.clone(),
+            day: session.composer_day,
             attachments: session.attachments.clone(),
             editing_capture: session.editing_capture.clone(),
             editing_extension: session.editing_extension.clone(),
@@ -296,6 +299,7 @@ fn hydrate(connection: &Connection, header: SessionHeader) -> Result<Session, St
         model_target: run.model_target,
         context_summary: run.context_summary,
         composer: composer.text,
+        composer_day: composer.day,
         attachments: composer.attachments,
         editing_capture: composer.editing_capture,
         editing_extension: composer.editing_extension,

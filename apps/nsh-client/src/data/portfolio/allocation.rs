@@ -69,6 +69,7 @@ pub(crate) struct Allocation {
     pub by_currency: Vec<AllocationSlice>,
     pub excluded_currencies: Vec<Currency>,
     pub negative_asset_accounts: usize,
+    pub negative_balances: BTreeMap<Currency, i128>,
     pub debt_cny: i64,
 }
 
@@ -106,6 +107,7 @@ impl Allocation {
         let mut type_buckets: BTreeMap<TypeBucket, Vec<AllocationItem>> = BTreeMap::new();
         let mut currency_buckets: BTreeMap<Currency, Vec<AllocationItem>> = BTreeMap::new();
         let mut negative_asset_accounts = 0usize;
+        let mut negative_balances = BTreeMap::new();
         let mut debt_by_currency: BTreeMap<Currency, i128> = BTreeMap::new();
 
         for (account, &value) in balances {
@@ -116,6 +118,10 @@ impl Allocation {
                 AccountKind::Assets => {
                     if value < 0 {
                         negative_asset_accounts += 1;
+                        // Keep excluded balances in their own currencies. A
+                        // missing FX rate does not make a negative account zero.
+                        *negative_balances.entry(account.currency()).or_default() +=
+                            i128::from(value);
                         continue;
                     }
                     if value == 0 {
@@ -257,6 +263,7 @@ impl Allocation {
             by_currency,
             excluded_currencies: excluded,
             negative_asset_accounts,
+            negative_balances,
             debt_cny: i64::try_from(debt_cny)
                 .map_err(|_| "allocation debt exceeds native money range")?,
         })
@@ -289,4 +296,29 @@ fn assign_shares(slices: &mut [AllocationSlice], total: i64) -> Result<(), Strin
         slices[index].share_tenths += 1;
     }
     Ok(())
+}
+
+#[test]
+fn excluded_balances_keep_their_currency_without_diluting_positive_shares() {
+    let balances = BTreeMap::from([
+        (Account::parse("资产:Wallet").unwrap(), 45_000),
+        (Account::parse("资产:Checking").unwrap(), -3_450),
+        (Account::parse("资产/USD:One").unwrap(), -300),
+        (Account::parse("资产/USD:Two").unwrap(), -50),
+    ]);
+    let result = Allocation::from_values(
+        &balances,
+        &[],
+        &[],
+        &BTreeMap::new(),
+        jiff::civil::date(2026, 12, 5),
+    )
+    .unwrap();
+    assert_eq!(result.total_cny, 45_000);
+    assert_eq!(result.by_currency[0].share_tenths, 1000);
+    assert_eq!(result.negative_asset_accounts, 3);
+    assert_eq!(
+        result.negative_balances,
+        BTreeMap::from([(Currency::CNY, -3450), (Currency::USD, -350)])
+    );
 }
