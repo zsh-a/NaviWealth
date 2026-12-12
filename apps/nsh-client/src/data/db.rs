@@ -3542,15 +3542,23 @@ mod tests {
         let mut chat = assistant_session("source-chat");
         summarize_chat(&mut chat);
         chat.workspace.pause_memory = true;
-        use super::super::assistant::studio::{Dimension, Plan};
+        use super::super::assistant::studio::{Dimension, Link, Plan};
         chat.workspace.plan = Some(Plan {
             title: "Weekly review".into(),
-            steps: vec![Dimension::Category, Dimension::Sleep],
+            steps: vec![Dimension::Category, Dimension::Sleep, Dimension::Merchant],
             period: "week".into(),
             currency: navi_finance::currency::Currency::CNY,
             spending: Default::default(),
-            drill_down: false,
-            basis: None,
+            links: vec![Link {
+                step: Dimension::Merchant,
+                from: Dimension::Category,
+            }],
+            checkpoints: vec![
+                serde_json::from_value(serde_json::json!({
+                    "source":"category","leader":null,"revision":vec![1;32]
+                }))
+                .unwrap(),
+            ],
             anchor: Some("2026-11-27".parse().unwrap()),
             done: 1,
         });

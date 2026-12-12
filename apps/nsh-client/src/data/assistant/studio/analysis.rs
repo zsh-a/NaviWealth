@@ -50,6 +50,7 @@ pub struct Spending {
     pub exclude: String,
     pub omit_largest: bool,
     pub category: Option<Account>,
+    pub merchant: Option<String>,
 }
 
 impl Spending {
@@ -70,11 +71,16 @@ impl Spending {
                 _ => return Err("invalid_tool_arguments".into()),
             },
             category: None,
+            merchant: None,
         })
     }
     pub(super) fn valid(&self, currency: Currency) -> bool {
         self.filter.len() <= 300
             && self.exclude.len() <= 300
+            && self
+                .merchant
+                .as_ref()
+                .is_none_or(|s| !s.is_empty() && s.trim() == s && s.len() <= 1024)
             && self
                 .category
                 .as_ref()
@@ -139,14 +145,30 @@ pub struct Report {
     #[serde(default)]
     pub revision: Option<[u8; 32]>,
     #[serde(default)]
-    pub leading_category: Option<Account>,
+    pub leader: Option<Focus>,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Basis {
-    pub category: Option<Account>,
-    pub revision: [u8; 32],
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Focus {
+    Category(Account),
+    Merchant(String),
 }
+
+impl Focus {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Category(account) => crate::data::record_labels::category_label(account),
+            Self::Merchant(name) => name.clone(),
+        }
+    }
+    pub(super) fn apply(&self, spending: &mut Spending) {
+        match self {
+            Self::Category(account) => spending.category = Some(account.clone()),
+            Self::Merchant(name) => spending.merchant = Some(name.clone()),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Evidence {
     pub day: Day,
@@ -318,6 +340,7 @@ impl Request {
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>();
+        let mut largest: Option<(i128, &str)> = None;
         for t in entries.iter().rev() {
             let day = Day(t.at.date());
             if !(span.from..=span.to).contains(&day) {
@@ -365,6 +388,22 @@ impl Request {
                 let amount = parts.entry((key, category)).or_insert(0i128);
                 *amount += i128::from(p.amount);
             }
+            // Omit the same transaction throughout a chain. Narrowing the
+            // category or merchant must not drop a second largest item.
+            if self.spending.omit_largest {
+                let amount = parts.values().sum::<i128>();
+                if amount > 0 {
+                    largest = largest.max(Some((amount, t.id.as_str())));
+                }
+            }
+            if self
+                .spending
+                .merchant
+                .as_deref()
+                .is_some_and(|name| name != merchant)
+            {
+                continue;
+            }
             for ((key, category), value) in parts {
                 let value = navi_finance::money::saturate(value);
                 rows.push(Evidence {
@@ -381,18 +420,8 @@ impl Request {
                 });
             }
         }
-        if self.spending.omit_largest {
-            let mut amounts = BTreeMap::new();
-            for row in &rows {
-                *amounts.entry(row.id.clone()).or_insert(0i128) += i128::from(row.value);
-            }
-            if let Some((id, _)) = amounts
-                .into_iter()
-                .filter(|(_, n)| *n > 0)
-                .max_by_key(|(_, n)| *n)
-            {
-                rows.retain(|r| r.id != id);
-            }
+        if let Some((_, id)) = largest {
+            rows.retain(|r| r.id.as_deref() != Some(id));
         }
         if let Some(category) = &self.spending.category {
             rows.retain(|r| r.category.as_ref() == Some(category));
@@ -458,6 +487,21 @@ impl Request {
         ) {
             groups.retain(|g| g.now.count != 0);
         }
+        // Compute the winner over the entire population, before the display
+        // cap. Ties break on the stable account key or exact payee name.
+        let leader = match self.group {
+            Dimension::Category => by_category
+                .into_iter()
+                .filter(|(_, v)| *v > 0)
+                .max_by_key(|(_, v)| *v)
+                .map(|(account, _)| Focus::Category(account)),
+            Dimension::Merchant => groups
+                .iter()
+                .filter(|g| g.now.value > 0 && !g.name.is_empty())
+                .max_by_key(|g| (g.now.value, &g.name))
+                .map(|g| Focus::Merchant(g.name.clone())),
+            _ => None,
+        };
         let group_count = groups.len();
         groups.truncate(20);
         Ok(Report {
@@ -466,11 +510,7 @@ impl Request {
             before,
             groups,
             group_count,
-            leading_category: by_category
-                .into_iter()
-                .filter(|(_, v)| *v > 0)
-                .max_by_key(|(_, v)| *v)
-                .map(|(a, _)| a),
+            leader,
             revision: version.map(SourceRevision::finish),
         })
     }

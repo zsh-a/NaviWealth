@@ -15,7 +15,7 @@ use navi_finance::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod changes;
-pub use changes::{Edit, apply, duplicate, propose_edit};
+pub use changes::{Edit, apply, can_undo_edit, duplicate, propose_edit, undo_edit};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lens {
@@ -153,6 +153,9 @@ impl Lens {
                     crate::data::record_labels::category_label(&category)
                 ));
             }
+            if let Some(name) = v["merchant"].as_str() {
+                out.push_str(&format!(" · {name}"));
+            }
             if v["omit_largest"] == true {
                 out.push_str(&copy(" · without largest", " · 排除最大一笔"));
             }
@@ -248,9 +251,9 @@ pub fn attach_page() -> Result<(), String> {
 
 mod analysis;
 mod planning;
-use analysis::{Basis, periods};
 pub use analysis::{Dimension, Exhibit, Report, Request, Spending, Total};
-pub use planning::{Plan, advance, propose_plan};
+use analysis::{Focus, periods};
+pub use planning::{Link, Plan, advance, propose_plan};
 
 fn running(session_id: &str) -> Result<Session, String> {
     state()
@@ -274,7 +277,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         let r = &report.request;
         let selection = json!({
             "group": r.group, "filter": r.spending.filter, "exclude": r.spending.exclude,
-            "omit_largest": r.spending.omit_largest, "category":r.spending.category,
+            "omit_largest": r.spending.omit_largest, "category":r.spending.category,"merchant":r.spending.merchant,
         });
         s.workspace.lens = Some(Lens {
             label: r.group.title(),
@@ -369,6 +372,7 @@ fn refine(args: &Value, lens: Option<&Lens>, group: Dimension) -> Result<Request
     let mut request = Request::parse(&fields, group)?;
     if !group.health() && Some(request.currency) == lens.currency {
         request.spending.category = inherited.category;
+        request.spending.merchant = inherited.merchant;
     }
     Ok(request)
 }

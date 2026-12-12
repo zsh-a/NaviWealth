@@ -1181,6 +1181,33 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
     app.press_ready("text:Confirm changes (2)")?;
     app.wait_for("text:Categories updated")?;
     assert_eq!(totals(), 3800);
+    // A second writer can change a row while the UI still holds a snapshot.
+    let original = repository::transactions(&db).unwrap().remove(0);
+    let mut newer = original.clone();
+    newer.note = "Changed after confirmation".into();
+    repository::save(&db, &newer).unwrap();
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore categories".into()));
+    app.press_ready("text:Undo category changes")?;
+    app.wait_for("text:A record changed. No categories were modified.")?;
+    assert_eq!(totals(), 3800);
+    assert!(repository::transactions(&db).unwrap().contains(&newer));
+    repository::save(&db, &original).unwrap();
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
+    app.press_ready("text:Undo category changes")?;
+    assert_eq!(totals(), 3800);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore categories".into()));
+    app.press_ready("text:Undo category changes")?;
+    app.wait_for("text:Category changes undone")?;
+    assert_eq!(totals(), 0);
+    app.wait_for_gone("text:Undo category changes", GONE)?;
+    let chat = &records(dir.path(), "assistant_sessions")[0];
+    assert!(
+        chat["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["exhibit"]["Edit"]["undone_at_ms"].is_number())
+    );
     assert_eq!(provider.requests().len(), 4);
     Ok(())
 }

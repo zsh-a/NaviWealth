@@ -50,7 +50,7 @@ fn follow_up_and_dependent_review_keep_scope_and_recheck_sources() -> Result<(),
         Reply::Tool(
             "review",
             "propose_review_plan",
-            json!({"title":"Coffee check","steps":["category","merchant"],"period":"week","currency":"CNY","drill_down":true,"exclude":"skip"}),
+            json!({"title":"Coffee check","steps":["category","merchant"],"period":"week","currency":"CNY","links":[{"step":"merchant","from":"category"}],"exclude":"skip"}),
         ),
         Reply::Text("Plan ready."),
     ]);
@@ -238,5 +238,92 @@ fn preference_scope_and_expiry_survive_a_manual_correction() -> Result<(), Strin
     }
     app.press_ready("text:Expired")?;
     app.wait_for("text:No expired memories.")?;
+    Ok(())
+}
+
+#[test]
+fn linked_reports_chain_and_branch_without_leaking_scope() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    // Matching by substring, omitting twice, or forgetting the category
+    // all yield different values from the exact winning merchant.
+    for (id, payee, category, value) in [
+        ("a", "Ignore", "购物", 9000),
+        ("b", "Cafe", "餐饮", 2100),
+        ("c", "Cafe store", "餐饮", 800),
+        ("d", "Cafe", "购物", 1000),
+        ("e", "Cafe", "餐饮", 900),
+    ] {
+        let entry = Entry {
+            id: id.into(),
+            at: today().0.at(11, 10, 0, 0),
+            payee: payee.into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(entry, &cash, &defaults::expense(category), value).unwrap(),
+        )
+        .unwrap();
+    }
+    let model = Provider::new(vec![
+        Reply::Tool(
+            "review",
+            "propose_review_plan",
+            json!({
+                "title":"Check my top merchant","period":"week","currency":"CNY",
+                "steps":["category","sleep","merchant","day","account"],
+                "omit_largest":true,
+                "links":[{"step":"merchant","from":"category"},{"step":"day","from":"merchant"},{"step":"account","from":"category"}]
+            }),
+        ),
+        Reply::Text("Plan ready."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Review my top category and merchant.")?;
+    app.wait_for("text:Plan ready.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    for _ in 0..3 {
+        app.press_ready("id:assistant-scope")?;
+        app.press_ready("id:advance-review")?;
+    }
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    for _ in 0..2 {
+        app.press_ready("id:assistant-scope")?;
+        app.press_ready("id:advance-review")?;
+    }
+    let chat = &records(dir.path(), "assistant_sessions")[0];
+    let reports = chat["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["exhibit"].get("Report"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reports
+            .iter()
+            .map(|r| r["now"]["value"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [4800, 0, 3800, 3000, 3800]
+    );
+    assert_eq!(reports[3]["request"]["merchant"], "Cafe");
+    assert!(reports[4]["request"]["merchant"].is_null());
+    assert_eq!(model.requests().len(), 2);
     Ok(())
 }

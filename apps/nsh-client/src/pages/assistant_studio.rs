@@ -145,6 +145,9 @@ impl work::Spending {
         if let Some(category) = &self.category {
             parts.push(crate::data::record_labels::category_label(category));
         }
+        if let Some(name) = &self.merchant {
+            parts.push(format!("{} · {name}", copy("Merchant", "商家")));
+        }
         if !self.filter.is_empty() {
             parts.push(format!("{} {}", copy("Matching", "包含"), self.filter));
         }
@@ -156,6 +159,139 @@ impl work::Spending {
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
+}
+
+fn focus_name(source: Dimension) -> &'static str {
+    match source {
+        Dimension::Category => copy("Top category", "支出最高的分类"),
+        Dimension::Merchant => copy("Top named merchant", "支出最高的具名商家"),
+        _ => unreachable!("only categories and merchants can supply focus"),
+    }
+}
+fn step_label(step: Dimension, parent: Option<Dimension>) -> String {
+    match parent {
+        None => step.title(),
+        Some(source) => format!("{} · {}", step.title(), focus_name(source)),
+    }
+}
+
+fn step_editor(steps: Signal<Vec<Dimension>>, links: Signal<Vec<work::Link>>) -> impl IntoElement {
+    let open = signal(None::<Dimension>);
+    dynamic(move || {
+        let order = steps.get();
+        let dependencies = links.get();
+        let mut list = view().gap_1();
+        for (i, &step) in order.iter().enumerate() {
+            let parent = dependencies.iter().find(|l| l.step == step).map(|l| l.from);
+            let expanded = open.get() == Some(step);
+            let toggle = move || open.set((!expanded).then_some(step));
+            list = list.child(
+                row_button(toggle)
+                    .min_h(px(48.))
+                    .px_0()
+                    .gap_2()
+                    .child(note((i + 1).to_string()))
+                    .child(
+                        text(step_label(step, parent))
+                            .typo(Type::Body)
+                            .text_color(color::ink())
+                            .flex_1()
+                            .min_w(px(0.)),
+                    )
+                    .child(icon(
+                        if expanded {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        16.,
+                        color::muted(),
+                    )),
+            );
+            if !expanded {
+                continue;
+            }
+            let sources = order[..i]
+                .iter()
+                .copied()
+                .filter(|from| work::Link { step, from: *from }.valid(&order))
+                .collect::<Vec<_>>();
+            if !sources.is_empty() {
+                let choose = move |from: Option<Dimension>| {
+                    links.update(|all| {
+                        all.retain(|l| l.step != step);
+                        if let Some(from) = from {
+                            all.push(work::Link { step, from });
+                        }
+                    });
+                    open.set(None);
+                };
+                list = list.child(choice(
+                    copy("Full review scope", "复盘原范围").into(),
+                    move || parent.is_none(),
+                    move || choose(None),
+                ));
+                for source in sources {
+                    list = list.child(choice(
+                        focus_name(source).into(),
+                        move || parent == Some(source),
+                        move || choose(Some(source)),
+                    ));
+                }
+            }
+            let in_use = dependencies.iter().any(|l| l.from == step);
+            let mut controls = view().flex_row().flex_wrap();
+            for (target, title) in [
+                (i.checked_sub(1), copy("Move up", "上移")),
+                (
+                    (i + 1 < order.len()).then_some(i + 1),
+                    copy("Move down", "下移"),
+                ),
+            ] {
+                let Some(target) = target else { continue };
+                let mut changed = order.clone();
+                changed.swap(i, target);
+                if dependencies.iter().all(|l| l.valid(&changed)) {
+                    controls =
+                        controls.child(action(title.into(), move || steps.set(changed.clone())));
+                }
+            }
+            if in_use {
+                list = list.child(note(
+                    copy(
+                        "Remove dependent filters before removing this step.",
+                        "其他步骤引用了此结果，请先取消对应筛选。",
+                    )
+                    .into(),
+                ));
+            } else {
+                controls = controls.child(action(
+                    copy("Remove step", "移除步骤").into(),
+                    move || {
+                        links.update(|all| all.retain(|l| l.step != step));
+                        steps.update(|s| s.retain(|d| *d != step));
+                        open.set(None);
+                    },
+                ));
+            }
+            list = list.child(controls).child(hairline(0.));
+        }
+        if order.len() < Dimension::ALL.len() {
+            let available = Dimension::ALL.into_iter().filter(|d| !order.contains(d));
+            list = list.child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .children(available.map(move |d| {
+                        action(format!("＋ {}", d.title()), move || {
+                            steps.update(|s| s.push(d));
+                            open.set(Some(d));
+                        })
+                    })),
+            );
+        }
+        list
+    })
 }
 
 pub fn page() -> NavPage {
@@ -181,13 +317,15 @@ pub fn page() -> NavPage {
     let editing = signal(false);
     let filter = signal(selection.filter);
     let category = signal(selection.category);
+    let merchant = signal(selection.merchant);
     let omit = signal(selection.omit_largest);
-    let linked = signal(draft.drill_down);
+    let links = signal(draft.links);
     let custom = signal(
         !filter.get_untracked().is_empty()
             || !exclude.get_untracked().is_empty()
             || omit.get_untracked()
-            || category.get_untracked().is_some(),
+            || category.get_untracked().is_some()
+            || merchant.get_untracked().is_some(),
     );
     let use_lens = signal(
         initial
@@ -201,12 +339,7 @@ pub fn page() -> NavPage {
         exclude: exclude.get().trim().into(),
         omit_largest: omit.get(),
         category: category.get(),
-    };
-    let can_link = move || {
-        steps.with(|v| {
-            v.windows(2)
-                .any(|w| w == [Dimension::Category, Dimension::Merchant])
-        })
+        merchant: merchant.get(),
     };
     let request = move |group: Dimension| -> Result<Request, String> {
         let mut args = if period.get() == "quarter" {
@@ -241,8 +374,8 @@ pub fn page() -> NavPage {
             spending: spending(),
             anchor: None,
             done: 0,
-            drill_down: linked.get() && can_link(),
-            basis: None,
+            links: links.get(),
+            checkpoints: vec![],
         }
         .adjusted(ws.get().plan.as_ref())
     };
@@ -351,6 +484,14 @@ pub fn page() -> NavPage {
                         move || omit.update(|v| *v = !*v),
                     ))
                     .child(dynamic(move || {
+                        merchant.get().map(|name| {
+                            action(
+                                format!("{} · {name}", copy("Clear merchant", "清除商家")),
+                                move || merchant.set(None),
+                            )
+                        })
+                    }))
+                    .child(dynamic(move || {
                         category.get().map(|account| {
                             action(
                                 format!(
@@ -368,9 +509,7 @@ pub fn page() -> NavPage {
         ws.get().plan.filter(|_| !editing.get()).map(move |p| {
             let next = p.steps.get(p.done).copied();
             let completed = p.done;
-            let next_category = p.basis.as_ref()
-                .filter(|_| p.depends_on_category(completed))
-                .and_then(|basis|basis.category.as_ref());
+            let prerequisite = p.prerequisite();
             let mut body = view()
                 .gap_2()
                 .child(
@@ -386,11 +525,11 @@ pub fn page() -> NavPage {
                     p.steps.len()
                 )))
                 .child(p.spending.summary().map(note))
-                .child(next_category.map(|a| {
+                .child(prerequisite.and_then(|p| p.leader.as_ref()).map(|a| {
                     note(format!(
                         "{} · {}",
-                        copy("Next category", "下一步聚焦"),
-                        crate::data::record_labels::category_label(a)
+                        copy("Next focus", "下一步聚焦"),
+                        a.label()
                     ))
                 }))
                 .children(p.steps.iter().enumerate().map(|(i, step)| {
@@ -415,33 +554,54 @@ pub fn page() -> NavPage {
                             },
                         ))
                         .child(
-                            text(if p.depends_on_category(i) {
-                                copy("Merchants in top category", "最高支出分类下的商家").into()
-                            } else {
-                                step.title()
-                            })
-                            .typo(Type::Body)
-                            .text_color(color::body()),
+                            text(step_label(*step, p.parent(*step)))
+                                .typo(Type::Body)
+                                .text_color(color::body())
+                                .flex_1()
+                                .min_w(px(0.)),
+                        )
+                        .child(
+                            (i < completed && p.links.iter().any(|l| l.from == *step)).then(|| {
+                                let name = step.title();
+                                IconBtn::new(Icon::Refresh, move || {
+                                    format!("{} · {name}", copy("Return to step", "返回此步"))
+                                        .into()
+                                })
+                                .disabled(assistant::busy)
+                                .on_press(move || {
+                                    show(work::configure(|w| {
+                                        if let Some(p) = w.plan.as_mut() {
+                                            p.rewind_to(i)
+                                        }
+                                    }))
+                                })
+                            }),
                         )
                 }));
-            if p.basis.as_ref().is_some_and(|basis| basis.category.is_none()) {
-                let explanation = copy(
-                    "No category has positive net spending. Adjust the scope or compare all merchants.",
-                    "没有净支出为正的分类。请调整范围，或改为对比全部商家。",
-                );
+            if let Some(parent) = prerequisite.filter(|cp| cp.leader.is_none()) {
+                let explanation = if parent.source == Dimension::Merchant {
+                    copy(
+                        "No named merchant has positive net spending.",
+                        "没有净支出为正的具名商家。",
+                    )
+                } else {
+                    copy(
+                        "No category has positive net spending.",
+                        "没有净支出为正的分类。",
+                    )
+                };
                 let unlink = || {
                     show(work::configure(|w| {
                         if let Some(plan) = w.plan.as_mut() {
-                            plan.drill_down = false;
-                            plan.basis = None;
+                            plan.detach_next();
                         }
                     }))
                 };
                 body = body.child(note(explanation.into())).child(
                     Btn::tonal()
-                        .label(|| copy("Use all merchants", "改为全部商家").into())
+                        .label(|| copy("Use the full review scope", "改用复盘原范围").into())
                         .disabled(assistant::busy)
-                        .on_press(unlink)
+                        .on_press(unlink),
                 );
             } else if let Some(step) = next {
                 body = body.child(
@@ -491,7 +651,8 @@ pub fn page() -> NavPage {
                             omit.set(plan.spending.omit_largest);
                             category.set(plan.spending.category);
                             steps.set(plan.steps);
-                            linked.set(plan.drill_down);
+                            links.set(plan.links);
+                            merchant.set(plan.spending.merchant);
                             custom.set(true);
                         }
                         editing.set(true);
@@ -588,15 +749,6 @@ pub fn page() -> NavPage {
     let editor = when(
         move || editing.get(),
         move || {
-            let toggle_step = move |d| {
-                steps.update(|s| {
-                    if s.contains(&d) {
-                        s.retain(|v| *v != d)
-                    } else {
-                        s.push(d)
-                    }
-                })
-            };
             let save = move || {
                 let p = selected();
                 finish(work::configure(|w| w.plan = Some(p)));
@@ -605,28 +757,11 @@ pub fn page() -> NavPage {
                 "Changing the period, filters or completed steps restarts this review.",
                 "周期与支出筛选会一并保存。修改范围或已完成步骤后，复盘将从头开始。",
             );
-            let focus = copy(
-                "Focus merchants on the top spending category",
-                "商家分析只看支出最高的分类",
-            );
             view()
                 .gap_2()
                 .child(field(|| copy("Review name", "复盘名称"), text_input(title)))
                 .child(note(hint.into()))
-                .children(Dimension::ALL.into_iter().map(move |d| {
-                    choice(
-                        d.title(),
-                        move || steps.with(|s| s.contains(&d)),
-                        move || toggle_step(d),
-                    )
-                }))
-                .child(when(can_link, move || {
-                    choice(
-                        focus.into(),
-                        move || linked.get(),
-                        move || linked.update(|v| *v = !*v),
-                    )
-                }))
+                .child(step_editor(steps, links))
                 .child(
                     Btn::primary()
                         .label(|| copy("Use this plan", "采用此计划").into())
@@ -965,6 +1100,11 @@ fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoElement {
             .unwrap_or_else(|| e.rows.iter().map(|t| t.id.clone()).collect()),
     );
     let cancel = id.clone();
+    let allow_undo = !historical
+        && e.undone_at_ms.is_none()
+        && e.committed.as_ref().is_some_and(|v| !v.is_empty())
+        && work::can_undo_edit(&id);
+    let undo_id = id.clone();
     crate::ui::surface::card()
         .p_3()
         .gap_2()
@@ -997,6 +1137,30 @@ fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoElement {
                     .into_element()
                 }),
         )
+        .child(allow_undo.then(|| {
+            Btn::ghost()
+                .size(Size::Small)
+                .label(|| copy("Undo category changes", "撤销分类修改").into())
+                .disabled(assistant::busy)
+                .on_press(move || {
+                    let id = undo_id.clone();
+                    let count = selected.get_untracked().len();
+                    let answer = alert_dialog()
+                        .title(copy("Restore original categories?", "恢复原分类？"))
+                        .description(format!(
+                            "{} {count}",
+                            copy("Expenses affected:", "涉及支出笔数：")
+                        ))
+                        .action("undo", copy("Restore categories", "恢复分类"))
+                        .cancel("cancel", s().cancel)
+                        .show();
+                    spawn(async move {
+                        if answer.await.ok().and_then(|a| a.action).as_deref() == Some("undo") {
+                            show(work::undo_edit(&id));
+                        }
+                    });
+                })
+        }))
         .child(pending.then(|| {
             view()
                 .gap_2()
