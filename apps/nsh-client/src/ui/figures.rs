@@ -98,6 +98,7 @@ pub fn stat(
         .child(
             text(part(true))
                 .typo(Type::Display)
+                .text_size(px(Type::Display.metrics().0 * 0.74))
                 .tabular_nums()
                 .number_of_lines(1)
                 .text_color(color::muted()),

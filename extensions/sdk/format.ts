@@ -4,13 +4,18 @@ import { chinese } from "./i18n";
 import type { NaviExtension } from "./index";
 
 /** Civil-day labels are deterministic on native engines without a complete Intl locale table. */
-export function civilDate(day: string, language?: string, includeWeekday = false): string {
+export function civilDate(
+  day: string,
+  language?: string,
+  includeWeekday = false,
+  includeYear = false,
+): string {
   language ??= chinese() ? "zh" : "en";
   const date = new Date(`${day}T00:00:00Z`);
   const month = date.getUTCMonth();
   const weekday = date.getUTCDay();
   if (language.startsWith("zh")) {
-    return `${month + 1}月${date.getUTCDate()}日${includeWeekday ? `，周${"日一二三四五六"[weekday]}` : ""}`;
+    return `${includeYear ? `${date.getUTCFullYear()}年` : ""}${month + 1}月${date.getUTCDate()}日${includeWeekday ? `，周${"日一二三四五六"[weekday]}` : ""}`;
   }
   const months = [
     "Jan",
@@ -27,7 +32,7 @@ export function civilDate(day: string, language?: string, includeWeekday = false
     "Dec",
   ];
   const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  return `${months[month]} ${date.getUTCDate()}${includeWeekday ? `, ${weekdays[weekday]}` : ""}`;
+  return `${months[month]} ${date.getUTCDate()}${includeYear ? `, ${date.getUTCFullYear()}` : ""}${includeWeekday ? `, ${weekdays[weekday]}` : ""}`;
 }
 
 export function recordValue(row: NaviExtension.RecordRow): string {
@@ -117,18 +122,19 @@ export function sourceName(source: NaviExtension.RecordOrigin): string {
   }
 }
 
-/** A move between two own accounts in one currency: one amount, a direction. */
+/** Paired own-account movements: keep both signed amounts for an exchange. */
 export function ownTransfer(postings: NaviExtension.RecordPosting[]) {
-  if (postings.length !== 2 || postings[0].currency !== postings[1].currency) {
+  if (postings.length !== 2) {
     return null;
   }
   const [a, b] = postings.map((posting) => BigInt(posting.minor));
-  if (a + b !== 0n || a === 0n) {
+  const exchange = postings[0].currency !== postings[1].currency;
+  if (a * b >= 0n || (!exchange && a + b !== 0n)) {
     return null;
   }
   const [from, to] = a < 0n ? postings : [postings[1], postings[0]];
   const name = (posting: NaviExtension.RecordPosting) => posting.account.split(":").at(-1);
-  return { from: name(from), to: name(to), minor: to.minor, currency: to.currency };
+  return { from: name(from), to: name(to), minor: to.minor, currency: to.currency, exchange };
 }
 
 /** A row names its origin only when it is not the ordinary owner-confirmed record. */
@@ -149,13 +155,14 @@ export function recordSubtitle(row: NaviExtension.RecordRow): string {
       const account = s.postings[0]?.account.split(":").at(-1);
       return [account, rowSource(s.source)].filter(Boolean).join(" · ") || sourceName(s.source);
     }
-    case "meal":
-      return tr("%{v} · %{food_count} 项食物", {
-        v: { breakfast: tr("早餐"), lunch: tr("午餐"), dinner: tr("晚餐"), snack: tr("加餐") }[
-          s.slot
-        ],
-        food_count: s.food_count,
-      });
+    case "meal": {
+      const v = { breakfast: tr("早餐"), lunch: tr("午餐"), dinner: tr("晚餐"), snack: tr("加餐") }[
+        s.slot
+      ];
+      return s.food_count === 1
+        ? tr("%{v} · 1 项食物", { v })
+        : tr("%{v} · %{food_count} 项食物", { v, food_count: s.food_count });
+    }
     case "weight":
       return tr("体重记录");
     case "garmin":
@@ -173,7 +180,7 @@ export function recordDisplayValues(row: NaviExtension.RecordRow): string[] {
     return [recordValue(row)];
   }
   const transfer = ownTransfer(summary.postings);
-  return transfer
+  return transfer && !transfer.exchange
     ? [displayAmount(transfer.minor, transfer.currency)]
     : summary.postings.map((posting) => displayAmount(posting.minor, posting.currency));
 }

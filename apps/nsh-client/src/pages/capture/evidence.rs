@@ -43,6 +43,10 @@ fn label(field: &str) -> &str {
         "security" => s().security_name,
         "fee" => s().fee,
         "actual" => s().actual_balance,
+        "name" => s().account_name,
+        "purpose" => s().account_type,
+        "opening" => s().opening_balance,
+        "monthly" => copy("Monthly budget", "每月预算"),
         _ => field,
     }
 }
@@ -81,59 +85,52 @@ fn reason(item: &FieldEvidence) -> String {
 }
 
 fn sources(fields: &[FieldEvidence]) -> AnyElement {
-    let selected = signal(None::<usize>);
-    let reasons: Vec<_> = fields.iter().map(reason).collect();
     view()
-        .gap_1()
-        .child(
+        .children(fields.iter().map(|item| {
+            let field = label(&item.field).to_owned();
+            let source = source_label(&item.source);
+            let check = matches!(
+                item.source,
+                EvidenceSource::Inferred | EvidenceSource::History
+            );
+            let title = format!("{field} · {source}");
+            let why = reason(item);
+            let open = signal(false);
             view()
-                .flex_row()
-                .flex_wrap()
-                .gap_1()
-                .children(fields.iter().enumerate().map(|(index, item)| {
-                    let title = format!("{} · {}", label(&item.field), source_label(&item.source));
-                    let active = move || selected.get() == Some(index);
+                .child(
                     nsh_base::button()
-                        .accessibility_label({
-                            let title = title.clone();
-                            move || Some(title.clone().into())
-                        })
-                        .expanded(move || Some(active()))
-                        .on_press(move || {
-                            selected.update(|open| *open = (*open != Some(index)).then_some(index))
-                        })
-                        .min_h(px(30.0))
-                        .px(px(10.0))
-                        .rounded_full()
-                        .hit_slop(EdgeInsets {
-                            top: px(9.0),
-                            bottom: px(9.0),
-                            left: px(2.0),
-                            right: px(2.0),
-                        })
-                        .justify_center()
-                        .bg(move || {
-                            if active() {
-                                color::accent_soft()
-                            } else {
-                                color::surface_2()
-                            }
-                        })
+                        .accessibility_label(Some(title.into()))
+                        .expanded(move || Some(open.get()))
+                        .on_press(move || open.update(|v| *v = !*v))
+                        .min_h(px(48.0))
+                        .flex_row()
+                        .gap_2()
+                        .items_center()
+                        .active(|s| s.opacity(0.65))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
-                        .child(text(title).typo(Type::Caption).text_color(move || {
-                            if active() {
-                                color::accent_ink()
-                            } else {
-                                color::muted()
-                            }
+                        .child(
+                            text(field)
+                                .typo(Type::Subhead)
+                                .text_color(color::body())
+                                .flex_1()
+                                .min_w(px(0.0)),
+                        )
+                        .child(text(source).typo(Type::Subhead).text_color(if check {
+                            color::caution()
+                        } else {
+                            color::muted()
                         }))
-                })),
-        )
-        .child(dynamic(move || {
-            selected
-                .get()
-                .and_then(|i| reasons.get(i).cloned())
-                .map(|why| text(why).typo(Type::Subhead).text_color(color::body()))
+                        .child(crate::ui::surface::disclosure_chevron(open)),
+                )
+                .child(when(
+                    move || open.get(),
+                    move || {
+                        text(why.clone())
+                            .pb_2()
+                            .typo(Type::Subhead)
+                            .text_color(color::body())
+                    },
+                ))
         }))
         .into_element()
 }

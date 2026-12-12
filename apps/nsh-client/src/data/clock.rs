@@ -11,7 +11,7 @@ use navi_finance::{currency::Currency, market};
 use nsh_core::prelude::*;
 use std::time::Duration;
 
-use crate::domain::meal::Day;
+use crate::domain::{meal::Day, recognition::Lang};
 
 /// The time zone named `name`: an IANA zone, or an offset zone such as
 /// Android's `GMT+08:00`; else the system's, else UTC.
@@ -90,20 +90,38 @@ pub fn time_label(ms: i64) -> String {
 
 /// A wall-clock time in the user's 12- or 24-hour preference.
 pub fn clock_time(hour: u8, minute: u8) -> String {
-    format_time(hour, minute, locale_settings().hour_cycle.twelve_hour())
+    format_time(
+        hour,
+        minute,
+        locale_settings().hour_cycle.twelve_hour(),
+        crate::i18n::s().lang,
+    )
 }
 
-/// A time of day in 24- or 12-hour form.
-pub fn format_time(hour: u8, minute: u8, twelve_hour: bool) -> String {
-    if twelve_hour {
-        let suffix = if hour < 12 { "AM" } else { "PM" };
-        let hour = match hour % 12 {
-            0 => 12,
-            h => h,
-        };
-        format!("{hour}:{minute:02} {suffix}")
+fn format_time(hour: u8, minute: u8, twelve_hour: bool, lang: Lang) -> String {
+    if !twelve_hour {
+        return format!("{hour:02}:{minute:02}");
+    }
+    let displayed = if hour.is_multiple_of(12) {
+        12
     } else {
-        format!("{hour:02}:{minute:02}")
+        hour % 12
+    };
+    match lang {
+        Lang::En => format!(
+            "{displayed}:{minute:02} {}",
+            if hour < 12 { "AM" } else { "PM" }
+        ),
+        Lang::Zh => {
+            let period = match hour {
+                0..=5 => "凌晨",
+                6..=11 => "上午",
+                12 => "中午",
+                13..=17 => "下午",
+                _ => "晚上",
+            };
+            format!("{period}{displayed}:{minute:02}")
+        }
     }
 }
 
@@ -236,9 +254,13 @@ mod tests {
 
     #[test]
     fn times_read_in_both_cycles() {
-        assert_eq!(format_time(9, 5, false), "09:05");
-        assert_eq!(format_time(0, 30, true), "12:30 AM");
-        assert_eq!(format_time(13, 0, true), "1:00 PM");
+        assert_eq!(format_time(9, 5, false, Lang::En), "09:05");
+        assert_eq!(format_time(0, 30, true, Lang::En), "12:30 AM");
+        assert_eq!(format_time(13, 0, true, Lang::En), "1:00 PM");
+        assert_eq!(format_time(0, 30, true, Lang::Zh), "凌晨12:30");
+        assert_eq!(format_time(12, 0, true, Lang::Zh), "中午12:00");
+        assert_eq!(format_time(19, 9, true, Lang::Zh), "晚上7:09");
+        assert_eq!(format_time(21, 8, false, Lang::Zh), "21:08");
     }
 
     #[test]

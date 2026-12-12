@@ -2,6 +2,7 @@ import { chinese } from "naviwealth-sdk/i18n";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, IconAction, PillSwitch } from "naviwealth-sdk/ui";
 import { fontScale, View, windowSize } from "nsh";
+import { span } from "./format";
 import { tr } from "./i18n";
 import { MAX_BACK, periodLabel, type Selection } from "./selection";
 
@@ -14,27 +15,13 @@ type Summary = {
 /** `2026-11-30`–`2026-12-06` as 11月30日 – 12月6日; a whole month as 2026年11月. */
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export function rangeTitle(selection: Selection, span: NaviExtension.ReviewSpan): string {
-  const [fy, fm, fd] = span.from.split("-").map(Number);
-  const [ty, tm, td] = span.to.split("-").map(Number);
-  const crossYear = fy !== ty;
-  if (chinese()) {
-    // i18n-ignore: the Chinese calendar format itself.
-    if (selection.period === "month") {
-      return `${fy}年${fm}月`;
-    }
-    if (!crossYear && fm === tm && windowSize().width / fontScale() < 330) {
-      // i18n-ignore: the month applies to both dates in a narrow week header.
-      return `${fm}月${fd}日–${td}日`;
-    }
-    // i18n-ignore
-    return `${crossYear ? `${fy}年` : ""}${fm}月${fd}日 – ${crossYear ? `${ty}年` : ""}${tm}月${td}日`;
+function rangeTitle({ selection, current }: Summary): string {
+  if (selection.period === "week") {
+    return span(current, false, windowSize().width / fontScale() < 330);
   }
-  if (selection.period === "month") {
-    return `${MONTHS[fm - 1]} ${fy}`;
-  }
-  const end = fm === tm && !crossYear ? `${td}` : `${MONTHS[tm - 1]} ${td}`;
-  return `${MONTHS[fm - 1]} ${fd}${crossYear ? `, ${fy}` : ""} – ${end}${crossYear ? `, ${ty}` : ""}`;
+  const [year, month] = current.from.split("-").map(Number);
+  // i18n-ignore: month and year in the user's calendar order.
+  return chinese() ? `${year}年${month}月` : `${MONTHS[month - 1]} ${year}`;
 }
 
 export function PeriodSwitch(props: {
@@ -69,12 +56,10 @@ export function Period(props: {
   updating?: boolean;
 }) {
   const s = () => props.selection;
-  const title = () =>
-    props.summary ? rangeTitle(props.summary.selection, props.summary.current) : "…";
+  const title = () => (props.summary ? rangeTitle(props.summary) : "…");
   const caption = () =>
     [
       periodLabel(props.summary?.selection ?? s()),
-      (props.summary?.selection ?? s()).back === 0 ? tr("进行中") : null,
       props.pending ? (props.updating ? tr("更新中") : tr("更新未完成")) : null,
     ]
       .filter(Boolean)

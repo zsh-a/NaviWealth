@@ -86,6 +86,16 @@ function Fixture() {
           <Text>Empty</Text>
         </Button>
         <Button
+          onPress={() =>
+            display.set({
+              period: "flat",
+              points: short.points.map(({ day }) => ({ day, value: 8, amount: "CNY 8.00" })),
+            })
+          }
+        >
+          <Text>Flat</Text>
+        </Button>
+        <Button
           onPress={() => {
             display.set(undefined);
             previous.set(false);

@@ -24,7 +24,8 @@ pub fn settings_page() -> NavPage {
     page(
         || s().settings,
         view()
-            .gap(px(24.0))
+            .test_id("settings-index")
+            .gap(px(20.0))
             .child(super::settings_status::status_card())
             .child(section(
                 || copy("Records & goals", "记录与目标"),
@@ -48,11 +49,12 @@ pub fn settings_page() -> NavPage {
                         Icon::Conversation,
                         || copy("Saved memories", "已保存的记忆"),
                         || {
-                            format!(
-                                "{} {}",
-                                crate::data::assistant::memory_count(),
-                                copy("memories", "条")
-                            )
+                            let count = crate::data::assistant::memory_count();
+                            match count {
+                                0 => copy("None", "暂无").into(),
+                                1 => copy("1 memory", "1 条").into(),
+                                _ => format!("{count} {}", copy("memories", "条")),
+                            }
                         },
                         color::muted,
                         || nav::push(Route::SavedMemories),
@@ -312,12 +314,12 @@ fn extensions_row() -> impl IntoElement {
         || copy("Extensions", "扩展"),
         || {
             let status = crate::data::extensions::management_status();
-            format!(
-                "{}/{} {}",
-                status.running.len(),
-                status.installed,
-                copy("running", "个运行中")
-            )
+            let running = status.running.len();
+            if s().lang == crate::domain::recognition::Lang::Zh {
+                format!("运行中 {running}/{}", status.installed)
+            } else {
+                format!("{running}/{} running", status.installed)
+            }
         },
         color::muted,
         || nav::push(Route::Extensions),
@@ -396,9 +398,14 @@ fn consent_controls() -> impl IntoElement {
                 )),
         )
         .child(
-            text(|| copy("Check the text, photos, context and recipient. You can turn this off per conversation.", "确认文字、照片、上下文和接收方。可在单个对话中关闭。"))
-                .typo(Type::Subhead)
-                .text_color(color::muted())
-                .pl(px(compact::GLYPH_SLOT + compact::GAP)),
+            text(|| {
+                copy(
+                    "Review the recipient and shared content before sending.",
+                    "发送前核对接收方和分享内容。",
+                )
+            })
+            .typo(Type::Subhead)
+            .text_color(color::muted())
+            .pl(px(compact::GLYPH_SLOT + compact::GAP)),
         )
 }

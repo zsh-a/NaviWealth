@@ -5,7 +5,7 @@
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
-use super::{Icon, Type, Typo, icon, material, radius, theme};
+use super::{Icon, Type, icon, material, radius, theme};
 
 /// Theme roles shared by every native and extension surface.
 #[module]
@@ -60,15 +60,14 @@ impl Design {
             "onAction": hex(p.on_action),
             "positive": hex(p.positive),
             // Market direction follows the mainland convention: red rises, green falls.
-            "gain": hex(p.danger),
-            "loss": hex(p.positive),
+            "gain": hex(theme::market::GAIN),
+            "moneyMark": hex(theme::journal::MONEY),
+            "mealMark": hex(theme::journal::MEAL),
+            "bodyMark": hex(theme::journal::BODY),
+            "eventMark": hex(theme::journal::EVENT),
+            "loss": hex(theme::market::LOSS),
             "scrim": hex(p.scrim),
             "group": hex(p.group),
-            "glassTop": hex(p.group),
-            "glassBottom": hex(p.group),
-            "glassRim": hex(p.glass_rim),
-            "timelineTop": hex(p.timeline_top),
-            "timelineBottom": hex(p.timeline_bottom),
             "positiveSoft": hex(p.positive_soft),
             "track": hex(p.track),
             "allocation": p.allocation.map(hex),
@@ -85,11 +84,13 @@ impl Design {
         let mut styles = serde_json::Map::new();
         for (name, role) in [
             ("display", Type::Display),
+            ("report", Type::Report),
             ("lead", Type::Lead),
             ("largeTitle", Type::LargeTitle),
             ("title", Type::Title),
             ("figure", Type::Figure),
             ("headline", Type::Headline),
+            ("amount", Type::Amount),
             ("body", Type::Body),
             ("callout", Type::Callout),
             ("subhead", Type::Subhead),
@@ -98,7 +99,7 @@ impl Design {
         ] {
             let (size, line, weight, tracking) = role.metrics();
             let family = match role {
-                Type::Display | Type::Lead | Type::Figure => theme::font::DISPLAY,
+                Type::Display | Type::Report | Type::Lead | Type::Figure => theme::font::DISPLAY,
                 _ => theme::font::TEXT,
             };
             styles.insert(
@@ -245,68 +246,18 @@ pub fn DesignDateField(
     props: DesignDateFieldProps,
     cx: Scope<DesignDateFieldEvent>,
 ) -> impl IntoElement {
-    use super::date_picker::{Limits, Picker, sheet};
-    use crate::domain::meal::Day;
-    let day = |text: Option<String>| text.and_then(|text| text.parse::<Day>().ok());
-    let open = signal(false);
-    let state = Picker::new(
-        day(Some(props.value.get_untracked())),
-        crate::data::clock::today(),
-    );
-    let choose = move || {
-        state.reset(
-            day(Some(props.value.get_untracked())),
-            crate::data::clock::today(),
-        );
-        open.set(true);
-    };
-    let shown = move || {
-        day(Some(props.value.get()))
-            .map(|day| crate::i18n::s().short_date(day))
-            .unwrap_or_default()
-    };
-    view()
-        .child(
-            nsh_base::button()
-                .accessibility_label(move || Some(props.label.get().into()))
-                .on_press(choose)
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .min_h(px(48.0))
-                .px_4()
-                .rounded(px(radius::FIELD))
-                .bg(theme::color::sunken())
-                .active(|s| s.opacity(0.72))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(theme::color::ink()))
-                .child(
-                    text(shown)
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .number_of_lines(1)
-                        .typo(Type::Body)
-                        .tabular_nums()
-                        .text_color(theme::color::ink()),
-                )
-                .child(icon(Icon::Calendar, 18.0, theme::color::muted())),
-        )
-        .child(dynamic(move || {
-            let limits = Limits {
-                earliest: day(props.earliest.get()),
-                latest: day(props.latest.get()),
-                no_future: props.no_future.get(),
-                quick: true,
-                immediate: props.immediate.get(),
-                ..Default::default()
-            };
-            sheet(
-                open,
-                move || props.label.get().into(),
-                state,
-                limits,
-                None,
-                move |day| cx.emit(DesignDateFieldEvent::Change(day.to_string())),
-            )
-            .into_element()
-        }))
+    use super::date_picker::{Limits, field};
+    field(
+        move || props.label.get().into(),
+        move || props.value.get().parse().ok(),
+        move || Limits {
+            earliest: props.earliest.get().and_then(|v| v.parse().ok()),
+            latest: props.latest.get().and_then(|v| v.parse().ok()),
+            no_future: props.no_future.get(),
+            quick: true,
+            immediate: props.immediate.get(),
+            ..Default::default()
+        },
+        move |day| cx.emit(DesignDateFieldEvent::Change(day.to_string())),
+    )
 }

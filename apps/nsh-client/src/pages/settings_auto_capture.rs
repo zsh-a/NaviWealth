@@ -118,7 +118,7 @@ impl Overview {
 
     fn label(self) -> String {
         if self.available == 0 {
-            return copy("Android only", "仅支持 Android").into();
+            return copy("Unavailable on this device", "此设备暂不可用").into();
         }
         if self.running == 0 && self.attention == 0 {
             return copy("Off", "未开启").into();
@@ -169,8 +169,8 @@ fn summary() -> String {
 
 pub(super) fn auto_capture_row() -> impl IntoElement {
     entry_list_row(
-        Icon::Bolt,
-        || copy("Auto-capture receipts", "自动记账"),
+        Icon::Receipt,
+        || copy("Auto-capture receipts", "凭证采集"),
         summary,
         || overview().tint(),
         || nav::push(Route::AutoCaptureSettings),
@@ -331,7 +331,7 @@ pub fn auto_capture_page() -> NavPage {
     sms_capture::refresh_status();
     payment_notices::refresh_status();
     settings_kit::page(
-        || copy("Auto-capture receipts", "自动记账"),
+        || copy("Auto-capture receipts", "凭证采集"),
         view().gap_4()
             .child(view().gap_2()
                 .child(text(summary).typo(Type::Headline).text_color(|| overview().tint()))
@@ -375,7 +375,7 @@ pub fn auto_capture_page() -> NavPage {
                     )).child(super::settings::row_divider())))
                     .child(entry_list_row(
                         Icon::Pulse,
-                        || copy("View capture diagnostics", "查看记账诊断"),
+                        || copy("View capture diagnostics", "查看采集诊断"),
                         || copy("Recent activity", "最近活动").into(),
                         color::muted,
                         || nav::push(Route::Diagnostics(Some("payment".into()))),
@@ -389,7 +389,7 @@ fn screen_channel() -> impl IntoElement {
         screen_state,
         || accessibility::status().enabled,
         |enabled| accessibility::set_config(enabled, untracked(accessibility::status).notify),
-        || copy("Enable auto-capture", "开启无障碍自动记账").into(),
+        || copy("Enable auto-capture", "开启支付页面采集").into(),
         || {
             copy(
                 "WeChat Pay and Alipay payment-success and bill-detail pages only. Screen text is not saved or uploaded.",
@@ -421,7 +421,7 @@ fn notice_channel() -> impl IntoElement {
         notice_state,
         || payment_notices::status().enabled,
         payment_notices::set_enabled,
-        || copy("Capture payment notifications", "开启支付通知记账").into(),
+        || copy("Capture payment notifications", "开启支付通知采集").into(),
         || {
             copy(
                 "Supported completed WeChat Pay and Alipay notices, including renewals. Android grants broad access; only supported new payment notices are processed, never history or original content.",
@@ -460,7 +460,7 @@ fn sms_channel() -> impl IntoElement {
         sms_state,
         || sms_capture::status().enabled,
         sms_capture::set_enabled,
-        || copy("Capture bank purchase SMS", "开启短信自动记账").into(),
+        || copy("Capture bank purchase SMS", "开启银行短信采集").into(),
         || copy("Supported RMB purchase alerts from CMB, CCB, ICBC, BOC and ABC. Inbox history, original messages and verification codes are not retained.", "支持招行、建行、工行、中行、农行的部分人民币消费提醒。不读取历史短信，不保存原文或验证码。"),
         view().gap_2()
             .child(when(|| sms_capture::status().available && !sms_capture::status().permission_granted, || note(|| copy(

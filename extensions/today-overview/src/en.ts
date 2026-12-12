@@ -66,18 +66,6 @@ export const en: Readonly<Record<string, string>> = {
   "1q4zpop": "Record from a photo",
   // 请授权读取今日汇总。可在扩展权限中更改授权。
   "1vpx2ce": "Allow reading today's summary. You can change this in extension permissions.",
-  // 待确认 · %{count} 项
-  "16qxeyg": "To confirm · %{count}",
-  // 账单审核
-  "18czjl1": "Statement review",
-  // 继续未完成的导入
-  "12tr294": "Continue the unfinished import",
-  // 支付凭证 · %{receipt_count} 笔
-  "91dcjo": "Payment receipts · %{receipt_count}",
-  // 先完成当前账单审核
-  "1smw8hv": "Finish the current statement review first",
-  // 核对后入账
-  "12249mv": "Check, then record",
   // AI 草稿 · %{pending_count} 条
   "15a7g65": "AI drafts · %{pending_count}",
   // 、
@@ -99,12 +87,6 @@ export const en: Readonly<Record<string, string>> = {
   fwxsbn: "Allow reading today's records. You can change this in extension permissions.",
   // 今日尚无记录。
   "8p4go1": "No records today.",
-  // 今日记录 · %{total} 条
-  "14uyqnk": "Today's records · %{total}",
-  // 配置模型账户
-  "12nr52d": "Set up a model account",
-  // 配置后可使用 AI 识别与解读。
-  "1ireal": "Needed for AI recognition and readings.",
   // 今天
   "1aoxkkc": "Today",
   // 设置
@@ -121,4 +103,16 @@ export const en: Readonly<Record<string, string>> = {
   po537l: "Nutrients",
   // 导入账单
   "1gtim8j": "Import statement",
+  // %{count} 笔支出
+  szpuuq: "Expenses: %{count}",
+  // 今天暂无支出
+  "4m0o3v": "No expenses today",
+  // 设置模型
+  "1qoa59p": "Set up model",
+  // 今日记录
+  "1lnnizr": "Recent",
+  // 设置热量目标
+  xxu9ve: "Set energy goal",
+  // 查看全部 (%{total})
+  bsvuur: "View all (%{total})",
 };

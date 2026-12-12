@@ -40,22 +40,24 @@ pub(crate) fn dock_top_inset() -> f32 {
     dock::bar_height() + DOCK_GAP + safe_area().bottom.0
 }
 
-/// Only shade the gesture inset. A strong wash above the dock would both
-/// mute usable rows and starve the live glass of its moving backdrop.
+/// Fade the last partial line near the cutouts and gesture inset. Keep the
+/// middle translucent so both silhouettes still sample the moving page.
 fn dock_fade() -> View {
     view()
         .absolute()
         .left_0()
         .right_0()
         .bottom_0()
-        .h(move || px(dock_top_inset() + 12.0))
+        .h(move || px(dock_top_inset() + 24.0))
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
         .gradient_from(|| crate::ui::color::canvas().opacity(0.0))
-        .gradient_via(|| color::canvas().opacity(0.28))
-        .gradient_to(|| color::canvas().opacity(0.95))
+        .gradient_via(|| color::canvas().opacity(0.46))
+        .gradient_via_position(percentage(0.38))
+        .gradient_to(|| color::canvas().opacity(0.98))
+        .gradient_to_position(percentage(0.86))
 }
 
 /// Root-owned record sheets are also available above pushed pages.
@@ -133,8 +135,15 @@ fn open_shared(sheets: Sheets) {
                 Opened::Statement => nav::push(Route::StatementImport),
                 Opened::ReceiptQueued => show_toast(
                     crate::i18n::statement_import::copy(
-                        "Payment receipt processed",
-                        "支付回执已处理",
+                        "Receipt added for review. Not saved yet.",
+                        "支付凭证已加入待确认，尚未记账",
+                    ),
+                    None,
+                ),
+                Opened::ReceiptDuplicate => show_toast(
+                    crate::i18n::statement_import::copy(
+                        "Duplicate receipt. Nothing added.",
+                        "凭证重复，未新增记录",
                     ),
                     None,
                 ),

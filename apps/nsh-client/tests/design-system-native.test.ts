@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { choosePeriod } from "./review-flow";
 
 // NW_PREVIEW=account,meals,finance,assets,holdings,goal,weights,event-review nsh test --target linux tests/design-system-native.test.ts
 // Exercise the actual tab providers with the app’s synthetic local preview data.
@@ -23,8 +24,7 @@ test("shared visual system across tabs and asset details", async () => {
     await app.screenshot(`.nsh/design-system-records-${colorScheme}.png`);
     await app.press("label:资产");
     await app.waitFor("id:asset-net-worth");
-    await app.press("id:extension-action-toggle-trend");
-    await app.waitFor("id:extension-trend-readout");
+    await app.waitFor("id:trend-inspector");
     await app.screenshot(`.nsh/design-system-assets-${colorScheme}.png`);
     await app.press("id:extension-action-open-allocation");
     await app.waitFor("id:allocation-total");
@@ -41,6 +41,8 @@ test("shared visual system across tabs and asset details", async () => {
     await app.back();
     await app.waitFor("id:asset-net-worth");
     await app.press("label:回顾");
+    // The local preview seeds its meals today, not in the default prior week.
+    await choosePeriod(app, "本周");
     await app.waitFor("id:review-metric-intake");
     await app.waitFor("id:extension-action-open-body");
     expect(app.layout("label:回顾")?.clipped).toBe(false);

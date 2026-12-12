@@ -2,7 +2,8 @@ import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, palette } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View } from "nsh";
-import { measured, span, weight } from "./format";
+import { DailyPlot } from "./daily";
+import { dated, measured, span, weight } from "./format";
 import { chartable, intake, oneDecimal, sleep } from "./health-format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
@@ -15,7 +16,6 @@ import {
   Figure,
   Footnote,
   Heatmap,
-  IntakeWeek,
   Label,
   MoreLink,
   PageStack,
@@ -147,11 +147,14 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
           />
         </If>
         <If when={!monthly()}>
-          <IntakeWeek
-            points={points()}
+          <DailyPlot
+            points={points().map(({ day, value }) => ({
+              day,
+              value,
+              amount: value === null ? null : `${Math.round(value)} kcal`,
+            }))}
             marks={marks()}
             goal={health().goal_kcal}
-            average={health().current.average?.kcal ?? null}
             onDay={props.onDay}
           />
         </If>
@@ -160,7 +163,7 @@ function Intake(props: { summary: NaviExtension.ReviewBodyDetail; onDay: (day: s
         <Footnote>{tr("以下保留各日实测记录；未测日期不填零。")}</Footnote>
         <Rows
           items={observed().map((row) => ({
-            title: row.day,
+            title: dated(row.day),
             value: `${measured(row.kcal, "kcal")} / ${measured(row.weight_kg, "kg", 1)}`,
             id: `day-${row.day}`,
             onPress: () => props.onDay(row.day),
@@ -292,7 +295,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean }) {
                 }
                 caption={
                   single()
-                    ? observations()[0]?.day
+                    ? dated(observations()[0]?.day)
                     : tr("前期 %{v} · 本期 %{weight_days} 天 / 前期 %{weight_days1} 天有体重观测", {
                         v: weight(prior().weight_change_kg),
                         weight_days: current().weight_days,
@@ -303,7 +306,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean }) {
               {!single() && trend().latest && (
                 <Footnote>
                   {tr("最近实测 %{day} · %{v}", {
-                    day: trend().latest?.day,
+                    day: dated(trend().latest?.day),
                     v: measured(trend().latest?.kg ?? null, "kg", 1),
                   })}
                 </Footnote>
@@ -417,7 +420,9 @@ function FatChart(props: { trend: WeightTrend }) {
         <Label>{group()?.label}</Label>
         <Figure
           value={`${latest()?.percent.toFixed(1)} %`}
-          caption={tr("最近体脂估计 · %{day}", { day: latest()?.day })}
+          caption={tr("最近体脂估计 · %{day}", {
+            day: dated(latest()?.day),
+          })}
         />
       </If>
       <Trend
@@ -492,7 +497,10 @@ export function TrendsPage(props: PageProps) {
   const presentedMeta = () => {
     const result = query.display();
     return result
-      ? tr("%{v} · 回顾至 %{to}", { v: periodLabel(result.selection), to: result.current.to })
+      ? tr("%{v} · 回顾至 %{to}", {
+          v: periodLabel(result.selection),
+          to: dated(result.current.to),
+        })
       : undefined;
   };
   return (
@@ -535,7 +543,9 @@ export function TrendsPage(props: PageProps) {
                   <Stack gap={4}>
                     <Figure
                       value={measured(latest()?.kg ?? null, "kg", 1)}
-                      caption={tr("最近实测 · %{v}", { v: latest()?.day ?? "" })}
+                      caption={tr("最近实测 · %{v}", {
+                        v: dated(latest()?.day),
+                      })}
                     />
                     {(latest()?.day ?? "") < trend().from && (
                       <Footnote>{tr("最近实测早于所选趋势窗口。")}</Footnote>
@@ -557,7 +567,7 @@ export function TrendsPage(props: PageProps) {
                       ? [
                           {
                             title: tr("查看最近实测"),
-                            sub: latest()?.day,
+                            sub: dated(latest()?.day),
                             id: "open-latest-weight",
                             onPress: () =>
                               utility({ type: "weight-day", day: latest()?.day ?? "" }),
@@ -605,7 +615,7 @@ export function TrendsPage(props: PageProps) {
                         <Rows
                           items={[
                             {
-                              title: row().day,
+                              title: dated(row().day),
                               value: measured(row().kg, "kg", 1),
                               id: `weight-day-${row().day}`,
                               onPress: () => utility({ type: "weight-day", day: row().day }),

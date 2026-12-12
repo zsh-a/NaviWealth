@@ -456,6 +456,25 @@ pub fn active_fields() -> &'static LightFields {
     fields_for(settings::theme())
 }
 
+/// Market changes are not errors or successes, regardless of theme.
+/// Use the same mainland convention on a jade or terracotta interface.
+pub mod market {
+    use super::{AdaptiveColor, rgb};
+
+    pub const GAIN: AdaptiveColor = rgb(0xB12D47, 0xFF97AA);
+    pub const LOSS: AdaptiveColor = rgb(0x096646, 0x75D8AD);
+}
+
+/// Timeline marks distinguish the kind of a saved fact, never its sign.
+pub mod journal {
+    use super::{AdaptiveColor, rgb};
+
+    pub const MONEY: AdaptiveColor = rgb(0x5268B3, 0xAFC0FF);
+    pub const MEAL: AdaptiveColor = rgb(0xAF632C, 0xF1B47F);
+    pub const BODY: AdaptiveColor = rgb(0x25816C, 0x78CEB0);
+    pub const EVENT: AdaptiveColor = rgb(0x81659F, 0xC6ABEC);
+}
+
 /// The Iris palette's color roles: the default theme's constants. Screens
 /// read [`color`] instead, which follows the chosen theme.
 pub mod iris {
@@ -466,38 +485,38 @@ pub mod iris {
     }
 
     /// The page: a cool near-white / a deep blue-black.
-    pub const CANVAS: AdaptiveColor = c(0xF8F9FA, 0x101214);
+    pub const CANVAS: AdaptiveColor = c(0xF7F8FA, 0x101216);
     /// Objects on the page: sheets, the rows of a group, a pending draft.
-    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x191C20);
+    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x191C22);
     /// A well inside a surface: detail rows, chips, quiet buttons.
-    pub const SURFACE_2: AdaptiveColor = c(0xEFF1F3, 0x22262B);
+    pub const SURFACE_2: AdaptiveColor = c(0xEFF1F5, 0x22262E);
     /// Fields: recessed beneath SURFACE in both appearances.
     pub const SUNKEN: AdaptiveColor = c(0xEBEEF2, 0x13161A);
     /// Hairlines.
-    pub const LINE: AdaptiveColor = c(0xE0E4E9, 0x30353B);
+    pub const LINE: AdaptiveColor = c(0xE3E6EB, 0x2A2F38);
     /// Stronger edges: unchecked boxes, the grabber.
     pub const LINE_STRONG: AdaptiveColor = c(0xC7CAD4, 0x414752);
 
     /// Titles and figures.
-    pub const INK: AdaptiveColor = c(0x171A1F, 0xF1F3F5);
+    pub const INK: AdaptiveColor = c(0x171A21, 0xF1F3F7);
     /// Copy.
     pub const BODY: AdaptiveColor = c(0x353B45, 0xD2D7DE);
     /// Secondary text.
-    pub const MUTED: AdaptiveColor = c(0x5B6471, 0xA2ABB7);
+    pub const MUTED: AdaptiveColor = c(0x606978, 0xA4ADBD);
     /// Tertiary marks and inactive controls; readable secondary text uses MUTED.
     pub const FAINT: AdaptiveColor = c(0x8B8F9B, 0x747B89);
 
     /// The accent: iris, for what can be pressed and for "now" (as a glyph).
-    pub const ACCENT: AdaptiveColor = c(0x3F51A3, 0xA5B4FF);
+    pub const ACCENT: AdaptiveColor = c(0x4055A5, 0xAAB9FF);
     /// The accent as text or a glyph on light fills (the soft platter
     /// included), a step deeper so small labels keep their contrast.
     pub const ACCENT_INK: AdaptiveColor = c(0x35498E, 0xB8C6FF);
     /// A soft accent fill: the chosen tab's platter, an accent chip.
-    pub const ACCENT_SOFT: AdaptiveColor = c(0xE9EDFB, 0x252D49);
+    pub const ACCENT_SOFT: AdaptiveColor = c(0xEAEFFC, 0x252E48);
 
     /// The primary action's fill: iris, a deeper step than the dark-appearance
     /// glyph accent so white text keeps 4.5:1 on it.
-    pub const ACTION: AdaptiveColor = c(0x3F51A3, 0x455CA8);
+    pub const ACTION: AdaptiveColor = c(0x4055A5, 0x455CA8);
     /// Its pressed fill.
     pub const ACTION_PRESSED: AdaptiveColor = c(0x324483, 0x374B92);
     /// The top of its sheen.
@@ -511,14 +530,14 @@ pub mod iris {
     /// The dock has its own optical face, independent of sheets and toasts.
     pub const DOCK_TOP: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFFFFFFCB).to_hsla(),
-        dark: super::rgba(0x35415BD9).to_hsla(),
+        dark: super::rgba(0x323C50D9).to_hsla(),
     };
     pub const DOCK_CENTER: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xF6F9FFB0).to_hsla(),
-        dark: super::rgba(0x222C40C7).to_hsla(),
+        light: super::rgba(0xF5F8FDB0).to_hsla(),
+        dark: super::rgba(0x222B3BC9).to_hsla(),
     };
     pub const DOCK_BOTTOM: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xE0E8F7C6).to_hsla(),
+        light: super::rgba(0xE2E9F5C6).to_hsla(),
         dark: super::rgba(0x131B29D5).to_hsla(),
     };
     /// Neutral perimeter around the reflected top edge.
@@ -529,11 +548,11 @@ pub mod iris {
     /// The selection lens sits above the sampled glass, without a second blur.
     pub const LENS_TOP: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFAFCFFDC).to_hsla(),
-        dark: super::rgba(0x404E72E8).to_hsla(),
+        dark: super::rgba(0x424F68E6).to_hsla(),
     };
     pub const LENS_BOTTOM: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xBECFFAD4).to_hsla(),
-        dark: super::rgba(0x23365ACC).to_hsla(),
+        light: super::rgba(0xD5DEF5D6).to_hsla(),
+        dark: super::rgba(0x2D3B58CE).to_hsla(),
     };
     pub const LENS_EDGE: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFFFFFFF0).to_hsla(),
@@ -548,7 +567,7 @@ pub mod iris {
     /// A content group sits on the reading plane, without elevation.
     pub const GROUP: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xFFFFFFE8).to_hsla(),
-        dark: super::rgba(0x191C20F5).to_hsla(),
+        dark: super::rgba(0x191C22F5).to_hsla(),
     };
     /// Floating glass: dense enough for text over moving content, but still translucent.
     pub const GLASS_2_TOP: AdaptiveColor = AdaptiveColor {
@@ -561,8 +580,8 @@ pub mod iris {
     };
     /// A date band is part of the reading plane, not elevated floating glass.
     pub const TIMELINE_TOP: AdaptiveColor = AdaptiveColor {
-        light: super::rgba(0xF8F9FAF2).to_hsla(),
-        dark: super::rgba(0x101214F2).to_hsla(),
+        light: super::rgba(0xF7F8FAF2).to_hsla(),
+        dark: super::rgba(0x101216F2).to_hsla(),
     };
     pub const TIMELINE_BOTTOM: AdaptiveColor = AdaptiveColor {
         light: super::rgba(0xF2F3F7E6).to_hsla(),
@@ -775,6 +794,8 @@ pub mod material {
 pub enum Type {
     /// The one headline number of a page: large and light.
     Display,
+    /// A selected chart value, between paired figures and the net balance.
+    Report,
     /// A section's or a record's lead figure: light, a step under Display.
     Lead,
     /// A page's title.
@@ -785,6 +806,8 @@ pub enum Type {
     Figure,
     /// Row titles, buttons, section headers.
     Headline,
+    /// Right-aligned amounts in journal rows.
+    Amount,
     /// Copy.
     Body,
     /// Secondary copy.
@@ -802,21 +825,23 @@ impl Type {
     /// numbers are light and small labels medium, so the figures lead
     /// without shouting.
     ///
-    /// Only the numeric roles (Display, Lead, Figure) tighten their tracking.
+    /// Only the numeric roles (Display, Report, Lead, Figure) tighten their tracking.
     /// Text roles carry CJK, which may break before any character, and the
     /// pinned Android text runtime measures negatively tracked runs narrower
     /// than its line breaker needs, so a short title would drop its last
     /// character onto a second line ("精品手冲咖 / 啡").
     pub const fn metrics(self) -> (f32, f32, u16, f32) {
         match self {
-            Type::Display => (46.0, 54.0, 400, -1.3),
-            Type::Lead => (32.0, 39.0, 400, -0.9),
-            Type::LargeTitle => (27.0, 34.0, 600, 0.0),
+            Type::Display => (48.0, 56.0, 400, -1.3),
+            Type::Report => (38.0, 46.0, 400, -1.0),
+            Type::Lead => (34.0, 42.0, 400, -0.9),
+            Type::LargeTitle => (28.0, 36.0, 600, 0.0),
             Type::Title => (19.0, 25.0, 560, 0.0),
             Type::Figure => (22.0, 28.0, 400, -0.3),
-            Type::Headline => (16.0, 22.0, 560, 0.0),
+            Type::Headline => (17.0, 23.0, 560, 0.0),
+            Type::Amount => (16.0, 22.0, 520, 0.0),
             Type::Body => (15.0, 22.0, 400, 0.0),
-            Type::Callout => (14.5, 20.0, 500, 0.0),
+            Type::Callout => (15.0, 21.0, 500, 0.0),
             Type::Subhead => (13.0, 18.0, 400, 0.0),
             Type::Label => (12.0, 16.0, 600, 0.2),
             Type::Caption => (13.0, 18.0, 400, 0.0),
@@ -892,10 +917,18 @@ pub mod shadow {
         color: rgba(0xFFFFFF33).to_packed(),
         inset: true,
     };
-    pub const LENS: [BoxShadow; 2] = [SPECULAR, layer(2.0, 5.0, -1.0, 0x2635602B)];
+    pub const LENS: [BoxShadow; 2] = [SPECULAR, layer(2.5, 6.0, -1.0, 0x26356030)];
     pub const LENS_DARK: [BoxShadow; 2] = [SPECULAR_DARK, layer(2.0, 5.0, -1.0, 0x00000052)];
-    pub const GLASS_2: [BoxShadow; 2] = [SPECULAR, layer(7.0, 18.0, -5.0, 0x202D4A32)];
-    pub const GLASS_2_DARK: [BoxShadow; 2] = [SPECULAR_DARK, FLOAT_DARK[0]];
+    pub const GLASS_2: [BoxShadow; 3] = [
+        SPECULAR,
+        layer(1.5, 3.0, -1.0, 0x202D4A18),
+        layer(8.0, 19.0, -6.0, 0x202D4A30),
+    ];
+    pub const GLASS_2_DARK: [BoxShadow; 3] = [
+        SPECULAR_DARK,
+        layer(1.5, 3.0, -1.0, 0x00000038),
+        FLOAT_DARK[0],
+    ];
 }
 
 /// Typefaces. The engine resolves a family from the app's registered font
@@ -1056,6 +1089,8 @@ mod tests {
                 ("body", p.body),
                 ("muted", p.muted),
                 ("accent_ink", p.accent_ink),
+                ("gain", super::market::GAIN),
+                ("loss", super::market::LOSS),
                 ("positive", p.positive),
                 ("danger", p.danger),
                 ("caution", p.caution),

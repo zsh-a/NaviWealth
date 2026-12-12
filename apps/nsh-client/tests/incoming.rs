@@ -121,7 +121,10 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
         today()
     );
     let (dir, mut app) = share(&text, vec![]);
+    app.wait_for("text:Receipt added for review. Not saved yet.")?;
     app.wait_for("id:extension-action-review-receipts")?;
+    app.send_host_event("share.received", json!({"text":text,"files":[]}))?;
+    app.wait_for("text:Duplicate receipt. Nothing added.")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
     assert!(navi_finance::import::store::active(&db).unwrap().is_none());
@@ -747,9 +750,9 @@ fn bank_sms_manual_and_automatic_evidence_share_the_queue_and_require_confirmati
     app.wait_for("task-sheet >> label:Account name")?;
     app.type_ready("task-sheet >> label:Account name", "SMS card")?;
     app.press_ready("Use account")?;
-    app.wait_for("id:import-summary >> text:Import 2")?;
+    app.wait_for("id:import-summary >> text:Confirm 2")?;
     assert!(repository::transactions(&db).unwrap().is_empty());
-    app.press_ready("id:import-summary >> text:Import 2")?;
+    app.press_ready("id:import-summary >> text:Confirm 2")?;
     app.wait_for("2 records saved")?;
     let entries = repository::transactions(&db).unwrap();
     let card = Account::parse("负债:SMS card").unwrap();
@@ -762,7 +765,9 @@ fn bank_sms_manual_and_automatic_evidence_share_the_queue_and_require_confirmati
         -10050
     );
     assert_eq!(receipts::count(&db).unwrap(), 0);
-    app.press_ready("Undo import")?;
+    assert!(!app.shows("text:payment-receipts.txt"));
+    app.wait_for("text:Payment summary")?;
+    app.press_ready("Undo")?;
     app.wait_until("bank receipt undo", GONE, |_| {
         repository::transactions(&db).unwrap().is_empty() && receipts::count(&db).unwrap() == 2
     })?;
@@ -887,7 +892,7 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
     )?;
     app.wait_for("text:1/2 running · 1 needs attention")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:/^Check auto-capture, /")?;
+    app.wait_for("id:settings-status >> label:/^Check auto-capture, /")?;
     app.press_ready("label:/^Check auto-capture, /")?;
     app.press_ready("label:Capture payment notifications")?;
     app.wait_for("text:1/2 running")?;

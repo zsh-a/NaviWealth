@@ -213,10 +213,11 @@ fn chat_toolbar(
     view()
         .flex_row()
         .items_center()
-        .gap_2()
+        .gap_1()
         .pt_safe_area_plus(px(6.0))
         .pb(px(6.0))
-        .px(px(space::GUTTER))
+        .pl(px(space::GUTTER))
+        .pr(px(space::GUTTER - 10.0))
         .style_with(crate::ui::material::page_header_face)
         .z_index(1)
         .child(
@@ -227,6 +228,7 @@ fn chat_toolbar(
             view()
                 .flex_1()
                 .min_w(px(0.0))
+                .pl_1()
                 .gap(px(2.0))
                 .child(
                     text(conversation_title)
@@ -265,20 +267,14 @@ fn chat_toolbar(
                             left: px(0.0),
                             right: px(0.0),
                         })
-                        .child(
+                        .child(when(assistant::busy, || {
                             view()
                                 .size(px(6.0))
                                 .rounded_full()
                                 .flex_shrink_0()
-                                .bg(|| {
-                                    if assistant::busy() {
-                                        color::accent()
-                                    } else {
-                                        color::muted()
-                                    }
-                                })
-                                .accessibility_elements_hidden(true),
-                        )
+                                .bg(color::accent())
+                                .accessibility_elements_hidden(true)
+                        }))
                         .child(
                             text(|| {
                                 if assistant::busy() {
@@ -291,7 +287,7 @@ fn chat_toolbar(
                                     super::model_picker::active_name()
                                 }
                             })
-                            .flex_1()
+                            .flex_shrink(1.0)
                             .min_w(px(0.0))
                             .typo(Type::Caption)
                             .text_color(color::muted())
@@ -304,23 +300,15 @@ fn chat_toolbar(
                 ),
         )
         .child(
-            crate::ui::toolbar::ToolbarIcon::new(Icon::Plus, || {
-                copy("New topic", "新建主题").into()
-            })
-            .on_press(move || {
-                if !assistant::busy() {
-                    start();
-                }
-            }),
+            IconBtn::new(Icon::Plus, || copy("New topic", "新建主题").into())
+                .disabled(assistant::busy)
+                .on_press(start),
         )
         .child(
             view()
                 .relative()
                 .child(
-                    crate::ui::toolbar::ToolbarIcon::new(Icon::List, || {
-                        copy("Threads", "主题").into()
-                    })
-                    .on_press(directory),
+                    IconBtn::new(Icon::List, || copy("Threads", "主题").into()).on_press(directory),
                 )
                 .child(when(
                     move || pending_total.get() > 0,
@@ -824,7 +812,8 @@ fn empty(
     // Measure the space between the toolbar and composer. An overlay IME
     // and a resized Android root leave different amounts of room here.
     let room = move || thread_height.get() / font_scale();
-    let room_for_help = move || room() >= 330.0;
+    let drafting = move || has_composer_content(input);
+    let room_for_help = move || room() >= 330.0 && !drafting();
     let starter = move |glyph, label: &'static str, prompt: &'static str| {
         button()
             .disabled(move || !input.with(|value| value.trim().is_empty()))
@@ -881,88 +870,100 @@ fn empty(
                 .typo(Type::Body)
                 .text_color(color::muted())
         }))
-        .child(when(assistant::ready, move || {
-            view().w_full().pt_2().gap_1().children(
-                match tab {
-                    nav::Tab::Assets => [
-                        (
-                            Icon::CreditCard,
-                            copy("Add an account", "加一个账户"),
-                            copy("Add a credit card account ", "加一个信用卡账户，"),
-                        ),
-                        (
-                            Icon::Chart,
-                            copy("Log a buy", "记一笔买入"),
-                            copy("I bought ", "昨天买了"),
-                        ),
-                        (
-                            Icon::Target,
-                            copy("Change budget", "改预算"),
-                            copy("Change my monthly budget to ", "每月预算改成"),
-                        ),
-                    ],
-                    nav::Tab::Review => [
-                        (
-                            Icon::Wallet,
-                            copy("Where did my money go?", "钱都花在哪了？"),
-                            copy("Where did my money go?", "钱都花在哪了？"),
-                        ),
-                        (
-                            Icon::Moon,
-                            copy("How has my sleep been?", "最近睡得怎么样？"),
-                            copy("How has my sleep been?", "最近睡得怎么样？"),
-                        ),
-                        (
-                            Icon::Chart,
-                            copy("Compare to two weeks ago", "和上上周比呢？"),
-                            copy("Compare this week to two weeks ago", "这周和上上周比呢？"),
-                        ),
-                    ],
-                    _ => [
-                        (
-                            Icon::Utensils,
-                            copy("Log a meal", "记一顿饭"),
-                            meal_starter_prompt(),
-                        ),
-                        (
-                            Icon::Receipt,
-                            copy("Log an expense", "记一笔支出"),
-                            copy("Spent ", "刚花了"),
-                        ),
-                        (
-                            Icon::Calendar,
-                            copy("How was my week?", "这周过得怎么样？"),
-                            copy("How was my week?", "这周过得怎么样？"),
-                        ),
-                    ],
-                }
-                .into_iter()
-                .map(move |(glyph, label, prompt)| starter(glyph, label, prompt)),
-            )
-        }))
+        .child(when(
+            move || assistant::ready() && !drafting(),
+            move || {
+                view().w_full().pt_2().gap_1().children(
+                    match tab {
+                        nav::Tab::Assets => [
+                            (
+                                Icon::CreditCard,
+                                copy("Add an account", "加一个账户"),
+                                copy("Add a credit card account ", "加一个信用卡账户，"),
+                            ),
+                            (
+                                Icon::Chart,
+                                copy("Log a buy", "记一笔买入"),
+                                copy("I bought ", "昨天买了"),
+                            ),
+                            (
+                                Icon::Target,
+                                copy("Change budget", "改预算"),
+                                copy("Change my monthly budget to ", "每月预算改成"),
+                            ),
+                        ],
+                        nav::Tab::Review => [
+                            (
+                                Icon::Wallet,
+                                copy("Where did my money go?", "钱都花在哪了？"),
+                                copy("Where did my money go?", "钱都花在哪了？"),
+                            ),
+                            (
+                                Icon::Moon,
+                                copy("How has my sleep been?", "最近睡得怎么样？"),
+                                copy("How has my sleep been?", "最近睡得怎么样？"),
+                            ),
+                            (
+                                Icon::Chart,
+                                copy("Compare to two weeks ago", "和上上周比呢？"),
+                                copy("Compare this week to two weeks ago", "这周和上上周比呢？"),
+                            ),
+                        ],
+                        _ => [
+                            (
+                                Icon::Utensils,
+                                copy("Log a meal", "记一顿饭"),
+                                meal_starter_prompt(),
+                            ),
+                            (
+                                Icon::Receipt,
+                                copy("Log an expense", "记一笔支出"),
+                                copy("Spent ", "刚花了"),
+                            ),
+                            (
+                                Icon::Calendar,
+                                copy("How was my week?", "这周过得怎么样？"),
+                                copy("How was my week?", "这周过得怎么样？"),
+                            ),
+                        ],
+                    }
+                    .into_iter()
+                    .map(move |(glyph, label, prompt)| starter(glyph, label, prompt)),
+                )
+            },
+        ))
         .child(when(
             || !assistant::ready(),
             move || {
                 view()
                     .w_full()
                     .gap(px(20.0))
-                    .child(
-                        view().items_start().child(
-                            Btn::tonal()
-                                .icon(Icon::Sliders)
-                                .label(|| copy("Set up model", "设置模型").into())
-                                .on_press(|| {
-                                    dismiss_keyboard();
-                                    nav::push(Route::ModelSettings);
-                                }),
-                        ),
-                    )
+                    .child(when(
+                        move || !drafting(),
+                        || {
+                            view().items_start().child(
+                                Btn::tonal()
+                                    .icon(Icon::Sliders)
+                                    .label(|| copy("Set up model", "设置模型").into())
+                                    .on_press(configure_model),
+                            )
+                        },
+                    ))
                     .child(when(
                         move || room() >= 230.0 && !tools.menu.get() && assistant::can_compose(),
                         move || local_shortcuts(tools.favorites),
                     ))
             },
         ))
+}
+
+fn configure_model() {
+    dismiss_keyboard();
+    nav::push(Route::ModelSettings);
+}
+
+fn has_composer_content(input: Signal<String>) -> bool {
+    input.with(|text| !text.trim().is_empty()) || !assistant::attachments().is_empty()
 }
 
 fn conversation_hint(tab: nav::Tab) -> &'static str {
@@ -1422,10 +1423,14 @@ fn composer(
             });
         }
     }
-    let empty_input =
-        move || input.with(|text| text.trim().is_empty()) && assistant::attachments().is_empty();
+    let empty_input = move || !has_composer_content(input);
     let submit = move || {
-        if assistant::busy() || empty_input() || asking.get_untracked() || picking.get_untracked() {
+        if !assistant::ready()
+            || assistant::busy()
+            || empty_input()
+            || asking.get_untracked()
+            || picking.get_untracked()
+        {
             return;
         }
         if assistant::consented() {
@@ -1607,15 +1612,7 @@ fn composer(
                         .active(|s| s.bg(color::sunken()))
                         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
                         .disabled_style(|s| s.opacity(0.4))
-                        .child(
-                            view()
-                                .size(px(36.0))
-                                .rounded(px(12.0))
-                                .bg(color::surface_2())
-                                .items_center()
-                                .justify_center()
-                                .child(icon(glyph, 18.0, color::ink())),
-                        )
+                        .child(icon(glyph, 21.0, color::accent_ink()))
                         .child(
                             text(label)
                                 .typo(Type::Caption)
@@ -1628,44 +1625,49 @@ fn composer(
                 };
                 appear(
                     0,
-                    card().rounded(px(radius::WELL)).p_2().gap_1().child(
-                        view()
-                            .flex_row()
-                            .style_when(stacked, |s| s.flex_col())
-                            .gap_1()
-                            .child(tile(
-                                Icon::Photo,
-                                || copy("Add photos", "添加照片"),
-                                Some(std::rc::Rc::new(move || {
-                                    picking.get()
-                                        || assistant::busy()
-                                        || assistant::attachments().len()
-                                            >= crate::domain::capture::MAX_ATTACHMENTS
-                                })),
-                                Box::new(move || {
-                                    options.set(false);
-                                    pick_photos(picking, error);
-                                }),
-                            ))
-                            .child(tile(
-                                Icon::Bookmark,
-                                || copy("Favorite meals", "收藏餐食"),
-                                None,
-                                Box::new(move || {
-                                    options.set(false);
-                                    favorites.set(true);
-                                }),
-                            ))
-                            .child(tile(
-                                Icon::Receipt,
-                                crate::i18n::statement_import::title,
-                                None,
-                                Box::new(move || {
-                                    options.set(false);
-                                    nav::push(Route::StatementImport);
-                                }),
-                            )),
-                    ),
+                    view()
+                        .rounded(px(radius::WELL))
+                        .border_curve(BorderCurve::Continuous)
+                        .style_with(crate::ui::material::glass_float)
+                        .p_2()
+                        .child(
+                            view()
+                                .flex_row()
+                                .style_when(stacked, |s| s.flex_col())
+                                .gap_1()
+                                .child(tile(
+                                    Icon::Photo,
+                                    || copy("Add photos", "添加照片"),
+                                    Some(std::rc::Rc::new(move || {
+                                        picking.get()
+                                            || assistant::busy()
+                                            || assistant::attachments().len()
+                                                >= crate::domain::capture::MAX_ATTACHMENTS
+                                    })),
+                                    Box::new(move || {
+                                        options.set(false);
+                                        pick_photos(picking, error);
+                                    }),
+                                ))
+                                .child(tile(
+                                    Icon::Bookmark,
+                                    || copy("Favorite meals", "收藏餐食"),
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        favorites.set(true);
+                                    }),
+                                ))
+                                .child(tile(
+                                    Icon::Receipt,
+                                    crate::i18n::statement_import::title,
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        nav::push(Route::StatementImport);
+                                    }),
+                                )),
+                        ),
                 )
             },
         ))
@@ -1693,6 +1695,37 @@ fn composer(
                 .transition_colors()
                 .duration(motion::FAST)
                 .focus_within(|s| s.border_color(|| color::accent().opacity(0.6)))
+                .child(when(
+                    move || !assistant::ready() && !empty_input(),
+                    || {
+                        button()
+                            .test_id("composer-setup")
+                            .accessibility_label(|| {
+                                Some(copy("Not sent. Set up a model", "尚未发送，设置模型").into())
+                            })
+                            .on_press(configure_model)
+                            .min_h(px(size::TOUCH))
+                            .px_4()
+                            .gap_2()
+                            .flex_row()
+                            .items_center()
+                            .active(|s| s.opacity(0.65))
+                            .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+                            .child(
+                                text(copy("Not sent", "尚未发送"))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::muted())
+                                    .min_w(px(0.0))
+                                    .flex_1(),
+                            )
+                            .child(
+                                text(copy("Set up model", "设置模型"))
+                                    .typo(Type::Callout)
+                                    .text_color(color::accent_ink()),
+                            )
+                            .child(icon(Icon::ChevronRight, 14.0, color::accent_ink()))
+                    },
+                ))
                 .child(when(
                     || !assistant::attachments().is_empty(),
                     move || {
@@ -1792,8 +1825,12 @@ fn composer(
                             .expanded(move || Some(options.get()))
                             .style_when(move || options.get(), |s| s.bg(color::accent_soft())),
                         )
-                        .child(
-                            IconBtn::new(Icon::Photo, || copy("Attach photo", "添加照片").into())
+                        .child(when(
+                            move || empty_input() && !options.get(),
+                            move || {
+                                IconBtn::new(Icon::Photo, || {
+                                    copy("Attach photo", "添加照片").into()
+                                })
                                 .variant(Variant::Ghost)
                                 .disabled(move || {
                                     picking.get()
@@ -1804,8 +1841,9 @@ fn composer(
                                 .on_press(move || {
                                     options.set(false);
                                     pick_photos(picking, error);
-                                }),
-                        )
+                                })
+                            },
+                        ))
                         .child(
                             composer_input(input)
                                 .element_ref(&composer_focus)

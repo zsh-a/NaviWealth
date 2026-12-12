@@ -12,7 +12,7 @@ pub(crate) fn first_use() -> bool {
 pub(crate) fn today_spending(
     entries: &[navi_finance::journal::Transaction],
     day: Day,
-) -> Vec<(i128, navi_finance::currency::Currency)> {
+) -> (u32, Vec<navi_extensions::RecordDaySpending>) {
     use navi_finance::{
         currency::Currency,
         review::{FlowKind, flow_in},
@@ -20,13 +20,28 @@ pub(crate) fn today_spending(
     let start = entries.partition_point(|entry| entry.at.date() < day.0);
     let end = entries.partition_point(|entry| entry.at.date() <= day.0);
     let entries = &entries[start..end];
-    Currency::ALL
+    // A split transaction can include expenses in more than one currency.
+    // Count each entry once, independently of its number of postings.
+    let count = entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .postings
+                .iter()
+                .any(|p| p.account.kind() == navi_finance::account::AccountKind::Expenses)
+        })
+        .count();
+    let spending = Currency::ALL
         .into_iter()
         .filter_map(|currency| {
             let spending = flow_in(entries, day.0, day.0, currency, FlowKind::Spending);
-            (spending.records > 0).then_some((spending.total, currency))
+            (spending.records > 0).then(|| navi_extensions::RecordDaySpending {
+                currency: currency.code().into(),
+                minor: spending.total.to_string(),
+            })
         })
-        .collect()
+        .collect();
+    (u32::try_from(count).unwrap_or(u32::MAX), spending)
 }
 
 /// The optional monthly CNY budget's even pace for `day`: what the month has

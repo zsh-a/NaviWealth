@@ -1,12 +1,7 @@
 import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
 import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
-import {
-  civilDate,
-  kindNames,
-  recordDisplayValues,
-  recordSubtitle,
-  recordValue,
-} from "naviwealth-sdk/format";
+import { civilDate } from "naviwealth-sdk/format";
+import { JournalRow, PendingWork } from "naviwealth-sdk/journal";
 import { command, type NativePageProps, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
@@ -29,7 +24,9 @@ import { Button } from "nsh/base";
 import { tr } from "./i18n";
 
 const ID = "today-overview";
-const PAGE_SIZE = 2;
+// The current weigh-in already has its own editable summary.
+const PREVIEW = 3;
+const PAGE_SIZE = PREVIEW + 1;
 type Summary = NaviExtension.TodaySummary;
 
 function measure(value: number, unit: string, decimals = 0) {
@@ -75,10 +72,10 @@ function hasSpending(s: Summary) {
 // A formatted amount must always fit, including currency prefixes and cents.
 function paired(s: Summary) {
   const first = s.spending[0];
-  const digits = first ? displayAmount(first.minor, first.currency).length : 1;
-  return (
-    hasSpending(s) && wideMetrics() && digits * 18 * fontScale() <= (windowSize().width - 76) / 2
-  );
+  const room = (windowSize().width - 64) / (2 * fontScale());
+  const spend = first ? displayAmount(first.minor, first.currency).length * 18 : 34;
+  const intake = s.nutrition ? grouped(s.nutrition.kcal).length * 20 + 30 : 86;
+  return hasSpending(s) && wideMetrics() && Math.max(spend, intake) <= room;
 }
 
 function Column(props: { children?: JSX.Element; testID: string; paired: boolean }) {
@@ -113,6 +110,38 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
     const n = props.summary.nutrition;
     const goal = props.summary.goal_kcal;
     const single = !hasSpending(props.summary);
+    if (!n && single && props.summary.first_use) {
+      return (
+        <View
+          testID="today-intake"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            flexWrap: "wrap",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <View style={{ gap: 2 }}>
+            <DesignText variant="headline">{tr("今日摄入")}</DesignText>
+            <Note>{tr("尚未记录饮食")}</Note>
+          </View>
+          <Action
+            label={goal === null ? tr("设置热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
+            accessibilityLabel={
+              goal === null
+                ? tr("设置每日热量目标")
+                : tr("每日目标 %{v} · 修改", { v: measure(goal, "kcal") })
+            }
+            id="calorie-goal"
+            variant="quiet"
+            size="compact"
+            leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
+            run={() => props.action("calorie-goal")}
+          />
+        </View>
+      );
+    }
     return (
       <Column testID="today-intake" paired={paired(props.summary)}>
         {n ? (
@@ -128,21 +157,11 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
               gap: 3,
             }}
           >
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                flexWrap: "wrap",
-                columnGap: 12,
-              }}
-            >
-              <FigureLabel label={tr("今日摄入")} rotate={props.expanded ? "-90deg" : "90deg"} />
-              {single && <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>}
-            </View>
+            <FigureLabel label={tr("今日摄入")} rotate={props.expanded ? "-90deg" : "90deg"} />
             <Metric
               value={grouped(n.kcal)}
               unit="kcal"
-              scale={single ? "display" : "lead"}
+              scale={single ? "report" : "lead"}
               accessibilityLabel={`${grouped(n.kcal)} kcal`}
             />
           </Button>
@@ -156,47 +175,47 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
             </DesignText>
           </View>
         )}
-        {n && !single && goal === null && (
-          <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>
-        )}
-        <Button
-          testID="extension-action-calorie-goal"
-          accessibilityLabel={
-            goal === null
-              ? tr("设置每日热量目标")
-              : tr("每日目标 %{v} · 修改", { v: measure(goal, "kcal") })
-          }
-          onPress={() => props.action("calorie-goal")}
-          style={{
-            minHeight: palette()().touch,
-            alignItems: "stretch",
-            gap: 3,
-            justifyContent: "center",
-            backgroundColor: "transparent",
-          }}
-          activeStyle={{ opacity: 0.65 }}
-        >
-          {n && goal !== null && goal > 0 && (
-            <Track ratio={n.kcal / goal} over={n.kcal > goal} label={tr("热量目标进度")} />
-          )}
-          <View
-            style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 8 }}
+        {n && <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>}
+        {(goal !== null || props.summary.first_use) && (
+          <Button
+            testID="extension-action-calorie-goal"
+            accessibilityLabel={
+              goal === null
+                ? tr("设置每日热量目标")
+                : tr("每日目标 %{v} · 修改", { v: measure(goal, "kcal") })
+            }
+            onPress={() => props.action("calorie-goal")}
+            style={{
+              minHeight: palette()().touch,
+              alignItems: "stretch",
+              gap: 3,
+              justifyContent: "center",
+              backgroundColor: "transparent",
+            }}
+            activeStyle={{ opacity: 0.65 }}
           >
             {n && goal !== null && goal > 0 && (
-              <DesignText variant="caption" tone={n.kcal > goal ? "caution" : "muted"}>
-                {n.kcal > goal
-                  ? tr("超出 %{v}", { v: grouped(n.kcal - goal) })
-                  : tr("还差 %{v}", { v: grouped(goal - n.kcal) })}
-              </DesignText>
+              <Track ratio={n.kcal / goal} over={n.kcal > goal} label={tr("热量目标进度")} />
             )}
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-              <DesignText variant="caption" tone={goal === null ? "accent" : "muted"}>
-                {goal === null ? tr("设置每日热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
-              </DesignText>
-              <DesignIcon icon="pencil" size={13} tone={goal === null ? "accent" : "muted"} />
+            <View
+              style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 8 }}
+            >
+              {n && goal !== null && goal > 0 && (
+                <DesignText variant="caption" tone={n.kcal > goal ? "caution" : "muted"}>
+                  {n.kcal > goal
+                    ? tr("超出 %{v}", { v: grouped(n.kcal - goal) })
+                    : tr("还差 %{v}", { v: grouped(goal - n.kcal) })}
+                </DesignText>
+              )}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                <DesignText variant="caption" tone={goal === null ? "accent" : "muted"}>
+                  {goal === null ? tr("设置每日热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
+                </DesignText>
+                <DesignIcon icon="pencil" size={13} tone={goal === null ? "accent" : "muted"} />
+              </View>
             </View>
-          </View>
-        </Button>
+          </Button>
+        )}
       </Column>
     );
   };
@@ -234,8 +253,7 @@ function Spending(props: TodayActions) {
         >
           <FigureLabel label={tr("今日支出")} />
           <Metric
-            value={digits?.slice(0, -3) ?? "—"}
-            fraction={digits?.slice(-3)}
+            value={digits ?? "—"}
             scale="lead"
             accessibilityLabel={first ? amount(first.minor, first.currency) : undefined}
           />
@@ -247,6 +265,11 @@ function Spending(props: TodayActions) {
             />
           ))}
         </Button>
+        <Note>
+          {s.spending_count
+            ? tr("%{count} 笔支出", { count: s.spending_count })
+            : tr("今天暂无支出")}
+        </Note>
         {allowance !== null && balance !== null && budget && (
           <>
             {allowance > 0n && (
@@ -316,10 +339,55 @@ function Body(props: TodayActions) {
       b?.weekly_change_kg != null
         ? tr("近 7 天趋势 %{v}", { v: measure(b.weekly_change_kg, "kg", 1) })
         : undefined;
-    const wide = wideMetrics() && figures.length <= 2;
-    const inlineWeight = wideMetrics() && !wide;
+    const single = figures.length === 0;
+    const count = figures.length + Number(!!b);
+    const columns = count <= 2 ? count : count === 3 && wideMetrics() ? 3 : 2;
+    const basis = () => (columns === 3 ? ("29%" as const) : ("45%" as const));
+    const weight = b && (
+      <Button
+        testID="extension-action-body"
+        accessibilityLabel={[tr("查看身体指标"), measure(b.kg, "kg", 1), measuredOn, trend]
+          .filter(Boolean)
+          .join(", ")}
+        onPress={() => props.action("body")}
+        style={{
+          flexGrow: 1,
+          flexBasis: single
+            ? undefined
+            : !wideMetrics() || (!!trend && columns === 3)
+              ? "100%"
+              : basis(),
+          minWidth: 0,
+          minHeight: 48,
+          gap: 3,
+          backgroundColor: "transparent",
+          alignItems: "stretch",
+        }}
+        activeStyle={{ opacity: 0.65 }}
+      >
+        <View
+          style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", columnGap: 8 }}
+        >
+          <DesignText variant="caption" tone="muted">
+            {tr("体重")}
+          </DesignText>
+          <DesignText variant="caption" tone="muted" accessibilityLabel={measuredOn}>
+            {civilDate(b.day, locale(), false, b.day.slice(0, 4) !== props.summary.day.slice(0, 4))}
+          </DesignText>
+        </View>
+        <Metric value={b.kg.toFixed(1)} unit="kg" scale="tile" />
+        {b.weekly_change_kg !== null && (
+          <DesignText variant="caption" tone="muted" accessibilityLabel={trend}>
+            {tr("7 天 %{v}%{v1}", {
+              v: b.weekly_change_kg > 0 ? "+" : "",
+              v1: measure(b.weekly_change_kg, "kg", 1),
+            })}
+          </DesignText>
+        )}
+      </Button>
+    );
     return (
-      <View testID="today-body" style={{ gap: 4 }}>
+      <View testID="today-body" style={{ gap: 6 }}>
         <View
           style={{
             flexDirection: "row",
@@ -329,10 +397,14 @@ function Body(props: TodayActions) {
             gap: 8,
           }}
         >
-          <View style={{ gap: 2 }}>
-            <DesignText variant="headline">{tr("身体")}</DesignText>
-            {!b && <Note>{tr("尚未记录体重。")}</Note>}
-          </View>
+          {single && weight ? (
+            weight
+          ) : (
+            <View style={{ gap: 2 }}>
+              <DesignText variant="headline">{tr("身体")}</DesignText>
+              {!b && <Note>{tr("尚未记录体重。")}</Note>}
+            </View>
+          )}
           <Action
             label={tr("记录体重")}
             id="log-weight"
@@ -342,67 +414,18 @@ function Body(props: TodayActions) {
             run={() => props.action("log-weight")}
           />
         </View>
-        <View style={{ flexDirection: wide ? "row" : "column", gap: 12 }}>
-          {b && (
-            <Button
-              testID="extension-action-body"
-              accessibilityLabel={[tr("查看身体指标"), measure(b.kg, "kg", 1), measuredOn, trend]
-                .filter(Boolean)
-                .join(", ")}
-              onPress={() => props.action("body")}
-              style={{
-                flex: wide ? 1.2 : undefined,
-                minHeight: palette()().touch,
-                flexDirection: inlineWeight ? "row" : "column",
-                alignItems: inlineWeight ? "center" : "flex-start",
-                gap: inlineWeight ? 12 : 2,
-                backgroundColor: "transparent",
-              }}
-              activeStyle={{ opacity: 0.65 }}
-            >
-              <Metric label={tr("体重")} value={b.kg.toFixed(1)} unit="kg" scale="tile" />
-              <View
-                style={{
-                  flexDirection: inlineWeight ? "column" : "row",
-                  alignItems: inlineWeight ? "flex-end" : "flex-start",
-                  flexWrap: "wrap",
-                  columnGap: 12,
-                }}
-              >
-                <DesignText variant="caption" tone="muted" accessibilityLabel={measuredOn}>
-                  {civilDate(b.day, locale())}
-                </DesignText>
-                {b.weekly_change_kg !== null && (
-                  <DesignText variant="caption" tone="muted" accessibilityLabel={trend}>
-                    {tr("7 天 %{v}%{v1}", {
-                      v: b.weekly_change_kg > 0 ? "+" : "",
-                      v1: measure(b.weekly_change_kg, "kg", 1),
-                    })}
-                  </DesignText>
-                )}
+        {!single && (
+          <View
+            style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 12 }}
+          >
+            {weight}
+            {figures.map((item) => (
+              <View style={{ flexBasis: basis(), flexGrow: 1, minWidth: 0 }}>
+                <Metric {...item} scale="tile" />
               </View>
-            </Button>
-          )}
-          {figures.length > 0 && (
-            <View
-              style={{
-                flex: wide ? 2 : undefined,
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: 8,
-                alignItems: "flex-start",
-              }}
-            >
-              {figures.map((item) => (
-                <View
-                  style={{ flexBasis: fontScale() > 1.2 ? "45%" : "30%", flexGrow: 1, minWidth: 0 }}
-                >
-                  <Metric {...item} scale="compact" />
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
+            ))}
+          </View>
+        )}
       </View>
     );
   };
@@ -504,39 +527,22 @@ export function Page(props: NativePageProps) {
         return (
           <>
             {props.scope.type !== "tab" && date(s)}
-            {s.pending_count + s.receipt_count + Number(s.statement_pending) > 0 && (
-              <Surface padding={12} gap={4}>
-                <DesignText variant="headline">
-                  {tr("待确认 · %{count} 项", {
-                    count: s.pending_count + s.receipt_count + Number(s.statement_pending),
-                  })}
-                </DesignText>
-                {s.statement_pending && (
-                  <ActionRow
-                    label={tr("账单审核")}
-                    subtitle={tr("继续未完成的导入")}
-                    id="resume-statement"
-                    run={() => action("statement-import")}
-                  />
-                )}
-                {s.receipt_count > 0 && (
-                  <ActionRow
-                    label={tr("支付凭证 · %{receipt_count} 笔", { receipt_count: s.receipt_count })}
-                    subtitle={s.statement_pending ? tr("先完成当前账单审核") : tr("核对后入账")}
-                    id="review-receipts"
-                    run={() => action("statement-import")}
-                  />
-                )}
-                {s.pending_count > 0 && (
-                  <ActionRow
-                    label={tr("AI 草稿 · %{pending_count} 条", { pending_count: s.pending_count })}
-                    subtitle={s.pending_names.join(tr("、")) || tr("确认后才写入")}
-                    id="records"
-                    run={() => action("records")}
-                  />
-                )}
-              </Surface>
-            )}
+            <PendingWork
+              drafts={s.pending_count}
+              receipts={s.receipt_count}
+              statement={s.statement_pending}
+              resume={() => action("statement-file")}
+              review={() => action("statement-import")}
+            >
+              {s.pending_count > 0 && (
+                <ActionRow
+                  label={tr("AI 草稿 · %{pending_count} 条", { pending_count: s.pending_count })}
+                  subtitle={s.pending_names.join(tr("、")) || tr("确认后才写入")}
+                  id="records"
+                  run={() => action("records")}
+                />
+              )}
+            </PendingWork>
             {s.first_use && s.pending_count === 0 && !s.receipt_count && !s.statement_pending && (
               <View style={{ gap: 12, paddingVertical: 12 }}>
                 <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
@@ -553,10 +559,10 @@ export function Page(props: NativePageProps) {
                     run={() => action("new-entry")}
                   />
                 ) : (
-                  <View style={{ gap: 4, paddingTop: 8 }}>
+                  <View style={{ gap: 4 }}>
                     <Action
                       primary
-                      label={tr("配置模型账户")}
+                      label={tr("设置模型")}
                       id="setup-model"
                       run={() => action("model-settings")}
                     />
@@ -573,10 +579,9 @@ export function Page(props: NativePageProps) {
             {s.first_use ? <Hairline /> : <CaptureBar summary={s} action={action} />}
             <View style={{ gap: 8 }}>
               <View
-                style={{ flexDirection: paired(s) ? "row" : "column", gap: paired(s) ? 18 : 12 }}
+                style={{ flexDirection: paired(s) ? "row" : "column", gap: paired(s) ? 24 : 16 }}
               >
                 <Spending summary={s} action={action} />
-                {paired(s) && <View style={{ width: 0.5, backgroundColor: palette()().line }} />}
                 <Intake
                   summary={s}
                   action={action}
@@ -615,24 +620,38 @@ export function Page(props: NativePageProps) {
                   if (page.total === 0) {
                     return <Note>{tr("今日尚无记录。")}</Note>;
                   }
-                  // Keep the two most recent entries within reach for quick corrections.
+                  const preview = page.items
+                    .filter((row) => row.record.kind !== "weight" || row.record.day !== s.body?.day)
+                    .slice(0, PREVIEW);
                   return (
                     <>
-                      <ActionRow
-                        label={tr("今日记录 · %{total} 条", { total: page.total })}
-                        id="all-today-records"
-                        run={() => action("day-records")}
-                      />
-                      {page.items.map((latest, index) => (
-                        <ActionRow
-                          label={latest.title || kindNames[latest.record.kind]}
-                          subtitle={[latest.time?.slice(0, 5), recordSubtitle(latest)]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          value={recordDisplayValues(latest).join(" · ")}
-                          accessibilityLabel={`${latest.title || kindNames[latest.record.kind]} · ${recordValue(latest)}`}
-                          id={index === 0 ? "latest-record" : "previous-record"}
-                          disabled={!latest.actions.includes("open")}
+                      <Button
+                        testID="extension-action-all-today-records"
+                        onPress={() => action("day-records")}
+                        style={{
+                          minHeight: 52,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          gap: 4,
+                          backgroundColor: "transparent",
+                        }}
+                        activeStyle={{ opacity: 0.68 }}
+                      >
+                        <DesignText variant="headline">{tr("今日记录")}</DesignText>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                          <DesignText variant="caption" tone="muted">
+                            {tr("查看全部 (%{total})", { total: page.total })}
+                          </DesignText>
+                          <DesignIcon icon="chevron" size={15} tone="muted" />
+                        </View>
+                      </Button>
+                      {preview.map((latest, index) => (
+                        <JournalRow
+                          row={latest}
+                          id={["latest-record", "previous-record", "earlier-record"][index]}
+                          last={index === preview.length - 1}
                           run={() =>
                             run({ type: "record-action", record: latest.record, action: "open" })
                           }
@@ -643,43 +662,41 @@ export function Page(props: NativePageProps) {
                 }}
               </View>
             )}
-            <TodaySuggestions extension={ID} scope={props.scope} />
-            {s.has_favorites && (
-              <View style={{ alignItems: "flex-start" }}>
-                <Action
-                  label={tr("收藏餐食")}
-                  id="favorite-meals"
-                  size="compact"
-                  leading={<DesignIcon icon="meal" size={15} tone="accent" />}
-                  run={() => action("favorite-meals")}
-                />
-              </View>
-            )}
-            <Contribution
-              kind="today"
-              extension={ID}
-              scope={props.scope}
-              nativePlacement="quick-log"
-            />
-            {s.review_ready && !s.first_use && (
-              <ActionRow
-                label={tr("可生成上周解读")}
-                leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
-                id="review"
-                run={() => action("review")}
+            <View style={{ gap: 6 }}>
+              <TodaySuggestions extension={ID} scope={props.scope} />
+              {s.has_favorites && (
+                <View style={{ alignItems: "flex-start" }}>
+                  <Action
+                    label={tr("收藏餐食")}
+                    id="favorite-meals"
+                    size="compact"
+                    leading={<DesignIcon icon="meal" size={15} tone="accent" />}
+                    run={() => action("favorite-meals")}
+                  />
+                </View>
+              )}
+              <Contribution
+                kind="today"
+                extension={ID}
+                scope={props.scope}
+                nativePlacement="quick-log"
               />
-            )}
-            {!s.account_ready && !s.first_use && (
-              <View style={{ gap: 0 }}>
-                <Hairline />
+              {s.review_ready && !s.first_use && (
                 <ActionRow
-                  label={tr("配置模型账户")}
-                  subtitle={tr("配置后可使用 AI 识别与解读。")}
-                  id="setup-model"
-                  run={() => action("model-settings")}
+                  label={tr("可生成上周解读")}
+                  leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
+                  id="review"
+                  run={() => action("review")}
                 />
-              </View>
-            )}
+              )}
+              {!s.first_use && s.goal_kcal === null && (
+                <ActionRow
+                  label={tr("设置每日热量目标")}
+                  id="calorie-goal"
+                  run={() => action("calorie-goal")}
+                />
+              )}
+            </View>
           </>
         );
       }}

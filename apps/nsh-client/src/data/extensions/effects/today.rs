@@ -4,9 +4,7 @@ use crate::{
     data::{clock, ext_inputs, finance, meals, settings, today_projection as today, wearable},
     domain::meal::Day,
 };
-use navi_extensions::{
-    RecordDaySpending, TodayNutrition, TodaySummary, TodayWearable, WearableDayInput,
-};
+use navi_extensions::{TodayNutrition, TodaySummary, TodayWearable, WearableDayInput};
 
 use std::sync::Arc;
 
@@ -73,6 +71,7 @@ impl TodaySnapshot {
             review_ready,
             account_ready,
             ledger_present: !entries.is_empty(),
+            spending_count: 0,
             spending: Vec::new(),
             nutrition,
             goal_kcal: settings::goal(),
@@ -115,13 +114,8 @@ impl TodaySnapshot {
     }
 
     pub(super) fn project(mut self) -> TodaySummary {
-        self.summary.spending = today::today_spending(&self.entries, self.day)
-            .into_iter()
-            .map(|(amount, currency)| RecordDaySpending {
-                currency: currency.code().into(),
-                minor: amount.to_string(),
-            })
-            .collect();
+        (self.summary.spending_count, self.summary.spending) =
+            today::today_spending(&self.entries, self.day);
         self.summary.budget = today::budget_pace(&self.entries, self.day, self.monthly_budget);
         self.summary
     }
@@ -150,6 +144,7 @@ mod tests {
             nutrition::{Food, FoodSource, Nutrients},
         },
     };
+    use navi_extensions::RecordDaySpending;
     use navi_finance::{
         account::{Account, AccountKind},
         currency::Currency,
@@ -297,12 +292,14 @@ mod tests {
         let ledger = checked();
         assert!(!ledger.first_use && ledger.ledger_present && ledger.review_ready);
         assert!(ledger.spending.is_empty());
+        assert_eq!(ledger.spending_count, 0);
         assert!(ledger.nutrition.is_none());
         spend("paid", day, Currency::CNY, 100);
         spend("refunded", day, Currency::CNY, -100);
         spend("large", day, Currency::USD, i64::MAX);
         spend("extra", day, Currency::USD, 1);
         let exact = checked();
+        assert_eq!(exact.spending_count, 4);
         assert_eq!(
             exact.spending,
             vec![

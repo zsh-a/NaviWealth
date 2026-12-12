@@ -135,9 +135,12 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
         &ApproxTextEngine.prepare(&full_text),
         Some(content.content.size.width),
     );
+    // The headless layout snaps the line box to whole pixels (18 × 1.3 → 23).
     assert!(
-        measured.height.0 <= content.content.size.height.0 + 0.1,
-        "caption fits without ellipsis with Garmin too"
+        measured.width.0 <= content.content.size.width.0
+            && measured.height.0.round() <= content.content.size.height.0,
+        "caption fits on a single untruncated line with Garmin too: {measured:?} in {:?}",
+        content.content
     );
 
     review_body(&mut app)?;
@@ -146,7 +149,7 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     app.wait_for("text:Weight and body composition")?;
     app.wait_for("id:review-presented-period >> text:Last week")?;
     action(&mut app, "newer")?;
-    app.wait_for("text:/^This week · .*In progress$/")?;
+    app.wait_for("text:Week to date")?;
     assert!(!app.screen().enabled("id:extension-action-newer")?);
     common::review::choose(&mut app, "Last month")?;
     app.wait_for("id:review-presented-period >> text:Last month")?;
@@ -219,7 +222,12 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     action(&mut app, "open-body-trends")?;
     ready(&mut app, "label:Trend window: Last 90 days")?;
     let (start, end) = (today().plus_days(-89).0, today().0);
-    app.wait_for(&format!("text:{start} — {end}"))?;
+    let start = start.strftime(if start.year() == end.year() {
+        "%b %-d"
+    } else {
+        "%b %-d, %Y"
+    });
+    app.wait_for(&format!("text:{start} – {}", end.strftime("%b %-d, %Y")))?;
     app.wait_for("id:extension-sparkline")?;
     ready(&mut app, "label:Curve: Body fat estimate")?;
     app.wait_for("text:18.3 %")?;

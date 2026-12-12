@@ -6,6 +6,10 @@ use crate::ui::{Btn, Icon, Type, Typo, color, icon, surface::hairline};
 
 /// An icon tile, the object's name and what it is.
 pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
+    let (fill, mark) = match glyph {
+        Icon::Check => (color::positive_soft(), color::positive()),
+        _ => (color::surface_2(), color::ink()),
+    };
     view()
         .flex_row()
         .items_center()
@@ -15,10 +19,10 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
                 .w(px(40.0))
                 .h(px(40.0))
                 .rounded(px(crate::ui::radius::WELL))
-                .bg(color::surface_2())
+                .bg(fill)
                 .items_center()
                 .justify_center()
-                .child(icon(glyph, 20.0, color::ink())),
+                .child(icon(glyph, 20.0, mark)),
         )
         .child(
             view()

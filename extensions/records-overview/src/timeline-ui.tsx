@@ -1,26 +1,11 @@
 import { RecordPhoto } from "naviwealth/native";
 import { displayAmount } from "naviwealth-sdk/assets/money";
-import {
-  draftStatus,
-  kindNames,
-  recordDisplayValues,
-  recordSubtitle,
-  recordValue,
-} from "naviwealth-sdk/format";
+import { draftStatus, recordValue } from "naviwealth-sdk/format";
+import { JournalRow, PendingWork } from "naviwealth-sdk/journal";
 import type { InfiniteQueryResource, PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import {
-  Action,
-  ActionRow,
-  ContinuousList,
-  DesignIcon,
-  DesignText,
-  InfiniteContent,
-  palette,
-  Surface,
-} from "naviwealth-sdk/ui";
-import { fontScale, View, windowSize } from "nsh";
-import { Button } from "nsh/base";
+import { Action, ContinuousList, DesignText, InfiniteContent, palette } from "naviwealth-sdk/ui";
+import { fontScale, View } from "nsh";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import { ID, type Kind } from "./queries";
@@ -83,67 +68,46 @@ export function Drafts(props: {
   const drafts = props.resource;
   const receipts = () => drafts.pages()[0]?.receipt_count ?? 0;
   const statement = () => drafts.pages()[0]?.statement_pending ?? false;
-  const total = () => (drafts.total() ?? 0) + receipts() + (statement() ? 1 : 0);
   const utility = (type: "review-receipts" | "statement-import") =>
     props.run({ type: "record-utility", target: { type } });
   return (
     <InfiniteContent
       query={drafts}
       render={() => (
-        <If when={total() > 0}>
-          <Surface padding={16} gap={8} radius={18}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <View
-                style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }}
-              />
-              <View style={{ flexGrow: 1 }}>
-                <DesignText variant="headline">{tr("待确认 · %{v} 项", { v: total() })}</DesignText>
+        <PendingWork
+          drafts={drafts.total() ?? 0}
+          receipts={receipts()}
+          statement={statement()}
+          resume={() => utility("statement-import")}
+          review={() => utility("review-receipts")}
+        >
+          {(drafts.total() ?? 0) > 0 && (statement() || receipts() > 0) && (
+            <DesignText variant="caption" tone="muted">
+              {tr("AI 草稿 · %{v} 条", { v: drafts.total() })}
+            </DesignText>
+          )}
+          <ContinuousList
+            items={drafts.items()}
+            keyExtractor={(row) => row.record.id}
+            resource={drafts}
+            testID="drafts"
+            moreLabel={tr("查看更多草稿")}
+            estimatedItemSize={100}
+          >
+            {(row, index) => () => (
+              <View style={{ gap: 0 }}>
+                {index() > 0 && <View style={{ height: 0.5, backgroundColor: p().line }} />}
+                <DraftRow
+                  row={row()}
+                  index={index()}
+                  run={(action) =>
+                    props.run({ type: "record-action", record: row().record, action })
+                  }
+                />
               </View>
-              {(drafts.total() ?? 0) > 0 && (
-                <DesignText variant="caption" tone="muted">
-                  {tr("AI 草稿 · %{v} 条", { v: drafts.total() })}
-                </DesignText>
-              )}
-            </View>
-            {statement() && (
-              <ActionRow
-                label={tr("账单审核")}
-                subtitle={tr("继续未完成的导入")}
-                id="resume-statement"
-                run={() => utility("statement-import")}
-              />
             )}
-            {receipts() > 0 && (
-              <ActionRow
-                label={tr("支付凭证 · %{v} 笔", { v: receipts() })}
-                subtitle={statement() ? tr("先完成当前账单审核") : tr("核对后入账")}
-                id="review-receipts"
-                run={() => utility("review-receipts")}
-              />
-            )}
-            <ContinuousList
-              items={drafts.items()}
-              keyExtractor={(row) => row.record.id}
-              resource={drafts}
-              testID="drafts"
-              moreLabel={tr("查看更多草稿")}
-              estimatedItemSize={100}
-            >
-              {(row, index) => () => (
-                <View style={{ gap: 0 }}>
-                  {index() > 0 && <View style={{ height: 0.5, backgroundColor: p().line }} />}
-                  <DraftRow
-                    row={row()}
-                    index={index()}
-                    run={(action) =>
-                      props.run({ type: "record-action", record: row().record, action })
-                    }
-                  />
-                </View>
-              )}
-            </ContinuousList>
-          </Surface>
-        </If>
+          </ContinuousList>
+        </PendingWork>
       )}
     />
   );
@@ -182,8 +146,9 @@ export function DateBand(props: {
         : null,
     ].filter((value): value is string => value !== null);
   const p = palette();
-  // A single unfiltered result needs one summary, not a count and another line.
-  const inline = () => !props.filtered && props.day.records === 1 && totals().length === 1;
+  // A search may hide other rows; its full-day totals must stay identified.
+  const single = () => props.day.records === 1 && !props.filtered;
+  const inline = () => !single() && !props.filtered && totals().length === 1;
   return (
     <View
       testID={`extension-timeline-day-${props.day.day}`}
@@ -193,7 +158,7 @@ export function DateBand(props: {
         borderBottomWidth: 0.5,
         borderColor: p().line,
         paddingHorizontal: p().gutter,
-        paddingTop: 12,
+        paddingTop: 10,
         paddingBottom: 8,
         gap: 4,
       }}
@@ -207,21 +172,32 @@ export function DateBand(props: {
           gap: 4,
         }}
       >
-        <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "baseline",
+            flexShrink: 0,
+            maxWidth: "100%",
+            flexWrap: fontScale() > 1.3 ? "wrap" : "nowrap",
+            gap: 8,
+          }}
+        >
           <DesignText variant="headline">{label().date}</DesignText>
           <DesignText variant="caption" tone={label().relative ? "accent" : "muted"}>
             {label().relative ?? label().weekday}
           </DesignText>
         </View>
-        <DesignText variant="caption" tone="muted" numeric>
-          {inline()
-            ? totals()[0]
-            : props.filtered
-              ? tr("当日符合筛选 %{records} 条 · 全日汇总", { records: props.day.records })
-              : tr("%{records} 条记录", { records: props.day.records })}
-        </DesignText>
+        {!single() && (
+          <DesignText variant="caption" tone="muted" numeric>
+            {inline()
+              ? totals()[0]
+              : props.filtered
+                ? tr("匹配 %{records} 条 · 全日汇总", { records: props.day.records })
+                : tr("%{records} 条记录", { records: props.day.records })}
+          </DesignText>
+        )}
       </View>
-      {!inline() && totals().length > 0 && (
+      {!single() && !inline() && totals().length > 0 && (
         <View
           style={{
             flexDirection: fontScale() > 1.3 ? "column" : "row",
@@ -247,96 +223,25 @@ export function TimelineRow(props: {
   row: NaviExtension.RecordRow;
   scope: PageScope;
   index: number;
-  summarized: boolean;
   last: boolean;
   run: () => void;
 }) {
-  const p = palette();
-  const timeWidth = () => 40 * fontScale();
-  const values = () => (props.summarized ? [] : recordDisplayValues(props.row));
-  const large = () =>
-    !props.summarized &&
-    (fontScale() > 1.2 ||
-      values().some(
-        (v) => v.length * 8 * fontScale() > (windowSize().width - timeWidth() - 60) * 0.48,
-      ));
-  const subtitle = () => (props.row.record.kind === "weight" ? "" : recordSubtitle(props.row));
-  const time = () => props.row.time?.slice(0, 5);
   return (
-    <Button
-      testID={`extension-action-record-${props.index}`}
-      accessibilityLabel={[
-        props.row.title || kindNames[props.row.record.kind],
-        recordValue(props.row),
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-      disabled={!props.row.actions.includes("open")}
-      onPress={props.run}
-      style={{
-        flexDirection: "row",
-        alignItems: "stretch",
-        gap: 8,
-        minHeight: 56,
-        paddingHorizontal: p().gutter,
-        backgroundColor: "transparent",
-      }}
-      activeStyle={{ backgroundColor: p().well }}
+    <JournalRow
+      row={props.row}
+      id={`record-${props.index}`}
+      last={props.last}
+      inset
+      run={props.run}
     >
-      <View style={{ width: timeWidth(), paddingTop: 12, flexShrink: 0 }}>
-        <DesignText variant="caption" tone="muted" numeric>
-          {time() ?? "—"}
-        </DesignText>
-      </View>
-      <View style={{ alignItems: "center", width: 6, gap: 4 }}>
-        <View style={{ width: 0.5, height: 4 + 10 * fontScale(), backgroundColor: p().line }} />
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p().muted }} />
-        {!props.last && <View style={{ width: 0.5, flex: 1, backgroundColor: p().line }} />}
-      </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 8, paddingLeft: 4, paddingVertical: 10 }}>
-        <View
-          style={{
-            flexDirection: large() ? "column" : "row",
-            alignItems: props.summarized ? "center" : large() ? "stretch" : "baseline",
-            gap: 6,
-          }}
-        >
-          <View style={{ flex: large() ? undefined : 1, minWidth: 0, gap: 2 }}>
-            <DesignText variant="headline">
-              {props.row.title || kindNames[props.row.record.kind]}
-            </DesignText>
-            {!!subtitle() && (
-              <DesignText variant="caption" tone="muted">
-                {subtitle()}
-              </DesignText>
-            )}
-          </View>
-          <View
-            style={{
-              maxWidth: large() ? "100%" : "48%",
-              alignItems: large() ? "flex-start" : "flex-end",
-              gap: 2,
-            }}
-          >
-            {props.summarized && props.row.actions.includes("open") && (
-              <DesignIcon icon="chevron" size={15} tone="muted" />
-            )}
-            {values().map((value) => (
-              <DesignText variant="callout" numeric>
-                {value}
-              </DesignText>
-            ))}
-          </View>
-        </View>
-        {props.row.summary.type === "meal" && props.row.summary.has_photo && (
-          <RecordPhoto
-            extension={ID}
-            scope={JSON.stringify(props.scope)}
-            record={JSON.stringify(props.row.record)}
-            height={124}
-          />
-        )}
-      </View>
-    </Button>
+      {props.row.summary.type === "meal" && props.row.summary.has_photo && (
+        <RecordPhoto
+          extension={ID}
+          scope={JSON.stringify(props.scope)}
+          record={JSON.stringify(props.row.record)}
+          height={124}
+        />
+      )}
+    </JournalRow>
   );
 }

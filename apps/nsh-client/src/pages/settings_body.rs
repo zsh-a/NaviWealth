@@ -60,13 +60,7 @@ pub(super) fn profile_row() -> impl IntoElement {
             }
             parts.join(" · ")
         },
-        move || {
-            if is_complete() {
-                color::positive()
-            } else {
-                color::caution()
-            }
-        },
+        color::muted,
         open_body_profile,
     )
 }

@@ -185,6 +185,62 @@ impl DraftPicker {
     }
 }
 
+/// A named date and one calendar. The caller owns the draft value; closing
+/// the sheet without choosing a day leaves that value intact.
+pub(crate) fn field(
+    label: impl Fn() -> SharedString + Copy + 'static,
+    value: impl Fn() -> Option<Day> + Copy + 'static,
+    limits: impl Fn() -> Limits + 'static,
+    change: impl Fn(Day) + Copy + 'static,
+) -> impl IntoElement {
+    let open = signal(false);
+    let state = Picker::new(untracked(value), clock::today());
+    let choose = move || {
+        dismiss_keyboard();
+        state.reset(untracked(value), clock::today());
+        open.set(true);
+    };
+    let shown = move || {
+        value()
+            .map(|day| {
+                if day.0.year() == clock::today().0.year() {
+                    s().short_date(day)
+                } else {
+                    s().axis_date(day, true)
+                }
+            })
+            .unwrap_or_default()
+    };
+    view()
+        .child(
+            nsh_base::button()
+                .accessibility_label(move || Some(label()))
+                .on_press(choose)
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_h(px(48.0))
+                .px_4()
+                .rounded(px(super::radius::FIELD))
+                .bg(color::sunken())
+                .active(|s| s.opacity(0.72))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+                .child(
+                    text(shown)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .number_of_lines(1)
+                        .typo(Type::Body)
+                        .tabular_nums()
+                        .text_color(color::ink()),
+                )
+                .child(icon(Icon::Calendar, 18.0, color::muted())),
+        )
+        .child(dynamic(move || {
+            sheet(open, label, state, limits(), None, change).into_element()
+        }))
+}
+
 /// Date-only sheet: no estimated keyboard reserve. The day grid can scroll
 /// on very small screens while Cancel and the exact-date action stay fixed.
 pub fn sheet(

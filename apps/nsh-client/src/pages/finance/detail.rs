@@ -122,20 +122,12 @@ pub(super) fn body(
             sub,
         ))
         .children(figures.into_iter().map(|(value, amount)| {
-            let digits = value.chars().count() as f32;
-            let room = || (window().width.0 - 2.0 * crate::ui::space::GUTTER) / font_scale();
-            text(value)
-                .typo(Type::Display)
-                .style_when(move || digits * 24.0 > room(), |s| s.typo(Type::Lead))
-                .style_when(move || digits * 17.0 > room(), |s| s.typo(Type::Figure))
-                .tabular_nums()
-                .text_color(
-                    if amount > 0 && parsed.as_ref().is_some_and(|p| p.0 == Kind::Income) {
-                        color::positive()
-                    } else {
-                        color::ink()
-                    },
-                )
+            let tint = if amount > 0 && parsed.as_ref().is_some_and(|p| p.0 == Kind::Income) {
+                color::positive()
+            } else {
+                color::ink()
+            };
+            currency::headline(value, Type::Display, tint)
         }))
         .child(
             text(format!("{date} · {source}"))

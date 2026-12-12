@@ -86,7 +86,6 @@ pub struct Strings {
     pub capture_review: &'static str,
     pub capture_reading: &'static str,
     pub capture_edit_amount: &'static str,
-    pub capture_edit_meal: &'static str,
     pub capture_choose_account: &'static str,
     pub capture_no_accounts: &'static str,
     pub goal_unset: &'static str,

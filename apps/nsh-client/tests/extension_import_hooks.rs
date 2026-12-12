@@ -71,7 +71,7 @@ fn commit(app: &mut Headless) -> Result<(), String> {
     app.press_ready("id:import-summary >> text:Import 1")?;
     app.wait_for("task-sheet >> text:Import 1?")?;
     app.press_ready("task-sheet >> text:Confirm import")?;
-    app.wait_for("1 records saved")?;
+    app.wait_for("1 record saved")?;
     Ok(())
 }
 fn pending(db: &Connection) -> i64 {

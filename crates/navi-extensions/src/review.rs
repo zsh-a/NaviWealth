@@ -501,7 +501,9 @@ pub struct ReviewFinance {
 #[serde(deny_unknown_fields)]
 pub struct ReviewFlowDay {
     pub day: String,
-    pub minor: String,
+    /// Null means no spending record. "0" can be a purchase offset by a refund.
+    #[serde(deserialize_with = "required_nullable")]
+    pub minor: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1275,6 +1277,7 @@ impl ReviewFinance {
         self.income.check()?;
         let mut previous: Option<&str> = None;
         let mut daily_total = 0i128;
+        let mut recorded_days = 0;
         for day in &self.spending_daily {
             if day.day.len() != 10
                 || day.day.parse::<jiff::civil::Date>().is_err()
@@ -1282,13 +1285,20 @@ impl ReviewFinance {
             {
                 return Err("Review daily spending days must be ordered ISO dates".into());
             }
-            daily_total += flow_amount(&day.minor)?;
+            if let Some(minor) = &day.minor {
+                daily_total = daily_total
+                    .checked_add(flow_amount(minor)?)
+                    .ok_or("Review daily spending overflow")?;
+                recorded_days += 1;
+            }
             previous = Some(&day.day);
         }
         if !self.spending_daily.is_empty()
-            && daily_total != flow_amount(&self.spending.current_minor)?
+            && (daily_total != flow_amount(&self.spending.current_minor)?
+                || recorded_days > self.spending.current_records
+                || (recorded_days == 0) != (self.spending.current_records == 0))
         {
-            return Err("Review daily spending must add up to the period total".into());
+            return Err("Review daily spending must match the period records and total".into());
         }
         if let Some(budget) = &self.budget_minor
             && (amount(budget)? <= 0

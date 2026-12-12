@@ -8,8 +8,6 @@ export const en: Readonly<Record<string, string>> = {
   "9pqo6z": "%{v}h %{v1}m",
   // kcal/日
   "13typfe": "kcal/day",
-  // 本周
-  b16qhl: "This week",
   // 上周
   "1t7y8kv": "Last week",
   // 前 %{back} 周
@@ -387,42 +385,28 @@ export const en: Readonly<Record<string, string>> = {
   "10oznrb": "Edit note for %{day}",
   // 本期还没有笔记。
   "1awnpyc": "No notes this period yet.",
-  // 持平 %{suffix}
-  "4u4499": "Flat %{suffix}",
   // 较前一周
-  "1frbh0t": "vs the week before",
+  "1frbh0t": "vs. prior week",
   // 较前一月
-  p79jv1: "vs the month before",
+  p79jv1: "vs. prior month",
   // 查看明细
   "1s0strl": "Details",
   // 本期无记录
   e53wsb: "No records this period",
-  // 支出 · %{currency}
-  "4k1k2f": "Spending · %{currency}",
   // 对比期无记录
   "163p580": "No records in the comparison period",
   // 净资产变化
   "962u48": "Net worth change",
   // 缺少汇率
   u71abu: "Missing rates",
-  // 期初至期末
-  "3vxfy0": "start to end",
   // 日均摄入
   "1q62azm": "Daily intake",
-  // 高于目标 %{v}
-  "6idi2p": "%{v} above goal",
-  // 低于目标 %{v}
-  agmjz3: "%{v} below goal",
   // 体重
   shkpx9: "Weight",
   // %{v} 本期趋势
   ol7x7: "%{v} trend this period",
-  // 本期体重
-  "1wxq40g": "Weight this period",
   // 最大支出 · %{name}
   ez9tm6: "Largest spending · %{name}",
-  // %{v}（%{versus} %{v1}）
-  "3g5y0c": "%{v} (%{versus} %{v1})",
   // 增加最多 · %{name}
   "1gecztm": "Biggest increase · %{name}",
   // 摄入最高
@@ -433,16 +417,12 @@ export const en: Readonly<Record<string, string>> = {
   bw3irn: " (%{minutes} min less)",
   // %{v} 小时 %{v1} 分%{versusSleep}
   ka0g5v: "%{v}h %{v1}m%{versusSleep}",
-  // 本期要点
-  xiuxay: "Highlights",
   // 笔记
   hjdmfd: "Notes",
   // 全部笔记
   "1x0av2p": "All notes",
   // 写一条
   "1aes5bb": "Write one",
-  // 一句话记下这一期的观察。
-  "16oih8l": "Note one observation about this period.",
   // 事件
   q8rrsk: "Events",
   // 全部事件
@@ -456,8 +436,6 @@ export const en: Readonly<Record<string, string>> = {
   "1i2m7ot": "Review",
   // 设置
   "1vmubx9": "Settings",
-  // 进行中
-  "1tclykd": "In progress",
   // 更新中
   bqaxak: "Updating",
   // 更新未完成
@@ -490,12 +468,6 @@ export const en: Readonly<Record<string, string>> = {
   "1q9ilsd": "More detail",
   // 继续追问
   t5nlfi: "Follow up",
-  // 从记录一周开始。回顾会比较各期支出、摄入、体重与净资产变化。
-  "1dn57ei":
-    "Start by recording for a week. Review compares spending, intake, weight and net worth across periods.",
-  // 这一期仍在进行中；结束后可生成解读，也可以查看上周或上月。
-  "1cv57ja":
-    "This period is still in progress; generate a reading when it ends, or look at last week or month.",
   // 正在准备扩展汇总数字…
   ftkbrm: "Preparing summary figures…",
   // 只发送两期汇总数字；数字由应用计算。
@@ -538,24 +510,8 @@ export const en: Readonly<Record<string, string>> = {
   // 提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。
   "35d7u5":
     "A question opens an unsent conversation; type “Note: …” to add a note on the period's last day after confirming.",
-  // 本期日均
-  "1aqvrh0": "Daily average",
-  // 高于
-  cx48ej: "Above",
-  // 低于
-  "115tz0t": "Below",
-  // 达到
-  "1bvp5j7": "Met",
   // 目标 %{v} kcal
   yv0rxi: "Goal %{v} kcal",
-  // 未记录摄入
-  s949x5: "No intake logged",
-  //  · 有体重记录
-  "7tg2hc": " · weight logged",
-  // 尚未设定热量目标 · 显示实际摄入
-  "1mi4fv7": "No energy goal set · showing actual intake",
-  // 目标 %{goal} kcal · 上方超出，下方低于
-  a797e8: "Goal %{goal} kcal · above means over, below means under",
   // 查看当天记录
   "1y579hi": "Records for this day",
   // 日
@@ -573,7 +529,7 @@ export const en: Readonly<Record<string, string>> = {
   // 六
   "1sgquew": "S",
   // 未记录
-  japs06: "Not logged",
+  japs06: "No entry",
   // 低于或达到目标
   "1js0b9g": "At or below goal",
   // 高于目标
@@ -590,4 +546,42 @@ export const en: Readonly<Record<string, string>> = {
   "1tfcqg0": "previous week",
   // 前一月
   "374gg0": "previous month",
+  // 前一天
+  cfc7qr: "Previous day",
+  // 后一天
+  "97qwgu": "Next day",
+  // %{versus}持平
+  "1qht2oa": "Unchanged %{versus}",
+  // %{versus}多 %{amount}
+  ygdhjf: "%{amount} more %{versus}",
+  // %{versus}少 %{amount}
+  "1uajgwa": "%{amount} less %{versus}",
+  // 较期初
+  "1edjny6": "vs. opening",
+  // 较目标
+  "1r54skp": "vs. target",
+  // 逐日对比
+  "1h8md0j": "Daily values",
+  // 收起未记录的指标
+  z4sh5r: "Hide unrecorded metrics",
+  // 查看未记录的指标 · %{n}
+  "1qhmuq": "Unrecorded metrics · %{n}",
+  // 记录支出、饮食或体重后，就能在这里比较每周和每月的变化。
+  "2aan97": "Record spending, meals or weight to compare weeks and months.",
+  // 本期结束后可生成解读。
+  "14sxi46": "Readings are available once this period ends.",
+  // 有体重记录
+  iew7pj: "Weigh-in",
+  // 本期暂无可比较的指标
+  wu419k: "No metrics to compare yet",
+  // 周报要点
+  "1evbatg": "Weekly highlights",
+  // 月报要点
+  "8fx2jo": "Monthly highlights",
+  // 未记录：%{names}
+  "9edltb": "No entries: %{names}",
+  // 本周 · 进行中
+  "3mgf1e": "Week to date",
+  // 本月 · 进行中
+  "17jqfwi": "Month to date",
 };

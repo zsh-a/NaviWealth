@@ -79,6 +79,14 @@ pub fn text_input(value: Signal<String>) -> Input {
     .focus(|s| s.border_color(color::accent()).bg(color::surface()))
 }
 
+/// Android's decimal pad omits the minus key. Both an overdrawn account
+/// and a credit on a liability can have a negative displayed balance.
+pub fn balance_input(value: Signal<String>) -> Input {
+    text_input(value)
+        .keyboard_type(KeyboardType::Numeric)
+        .tabular_nums()
+}
+
 /// A 24-hour time of day bound to `value` (`"HH:MM"`, empty while unset):
 /// NSH's `TimeField` edits the hour and minute as segments on the numeric
 /// keypad, so a typed time is always well formed. It shares a text field's

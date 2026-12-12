@@ -21,14 +21,11 @@ pub(super) fn amount_in(
     style: Type,
     currency: navi_finance::currency::Currency,
 ) -> impl IntoElement {
-    text(crate::ui::currency::format(value, currency))
-        .typo(style)
-        .number_of_lines(1)
-        .shrink_to_fit(0.65)
-        .min_w(px(0.0))
-        .flex_shrink(1.0_f32)
-        .tabular_nums()
-        .text_color(color::ink())
+    crate::ui::currency::headline(
+        crate::ui::currency::format(value, currency),
+        style,
+        color::ink(),
+    )
 }
 
 /// A task-only native route from an extension detail. The existing guarded

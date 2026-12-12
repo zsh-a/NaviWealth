@@ -16,3 +16,32 @@ pub fn amount(value: String, currency: Currency, style: Type, tint: AdaptiveColo
             .flex_shrink(1.0_f32),
     )
 }
+
+/// Keep the sign, currency and cents in one text run for selection and speech.
+/// A long balance steps down through the figure scale without losing digits.
+pub fn headline(written: String, preferred: Type, tint: AdaptiveColor) -> impl IntoElement {
+    let (whole, fraction) = super::figures::split_decimals(&written);
+    let prefix_len = whole.find(|c: char| c.is_ascii_digit()).unwrap_or_default();
+    let (prefix, major) = whole.split_at(prefix_len);
+    let ems = (prefix.chars().count() + major.len()) as f32 * 0.58 + fraction.len() as f32 * 0.4;
+    let (prefix, major, fraction) = (prefix.to_owned(), major.to_owned(), fraction.to_owned());
+    dynamic(move || {
+        let room = (window().width.0 - 2.0 * super::space::GUTTER) / font_scale();
+        let role = [preferred, Type::Lead, Type::Figure]
+            .into_iter()
+            .find(|role| role.metrics().0 * ems <= room)
+            .unwrap_or(Type::Figure);
+        let size = role.metrics().0;
+        text("")
+            .typo(role)
+            .tabular_nums()
+            .text_color(tint)
+            .child(text(prefix.clone()).text_size(px(size * 0.76)))
+            .child(text(major.clone()))
+            .child(
+                text(fraction.clone())
+                    .text_size(px(size * 0.74))
+                    .text_color(super::color::body()),
+            )
+    })
+}

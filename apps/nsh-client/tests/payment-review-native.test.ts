@@ -37,6 +37,11 @@ test("Payment receipt uses the compact native confirmation path", async () => {
     await app.waitFor("text:/→ 零钱/");
     await app.screenshot(`.nsh/payment-ready-${colorScheme}.png`);
     await app.press("id:import-summary >> text:确认记账");
-    await app.waitFor("text:1 条已写入");
+    await app.waitFor("text:已记账 1 笔");
+    await app.waitFor("text:记账结果");
+    await app.waitFor("text:/示例餐厅 · /");
+    expect(app.shows("text:payment-receipts.txt")).toBe(false);
+    await app.press("text:撤销记账");
+    await app.waitFor("id:extension-action-review-receipts");
   }
 }, 120000);

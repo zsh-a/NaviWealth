@@ -25,6 +25,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
             })
         })
     });
+    let was_editing = stored(false);
     let outcome = computed(move || {
         assistant::with_current(|session| {
             session.and_then(|session| {
@@ -41,6 +42,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
         .child(dynamic(move || {
             if let Some((has_records, failed)) = available.get() {
                 if has_records && let Some(snapshot) = untracked(|| id.with(|id| capture::get(id))) {
+                    was_editing.replace(true);
                     return untracked(move || editor(snapshot, error)).into_element();
                 }
                 return if failed {
@@ -63,7 +65,8 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 RecordStatus::Discarded => (Icon::Trash, color::muted()),
                 RecordStatus::Undone => (Icon::Refresh, color::muted()),
             };
-            view()
+            let receipt = view()
+                .test_id("record-receipt")
                 .py_2()
                 .gap_1()
                 .child(
@@ -71,7 +74,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                         .flex_row()
                         .items_center()
                         .gap_2()
-                        .child(icon(glyph, 15.0, tint))
+                        .child(icon(glyph, 18.0, tint))
                         .child(
                             text(label)
                                 .typo(Type::Subhead)
@@ -105,7 +108,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            Btn::tonal()
+                            Btn::ghost()
                                 .size(Size::Small)
                                 .label(|| copy("View", "查看").into())
                                 .on_press(move || {
@@ -125,7 +128,12 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                             },
                         ))
                 }))
-                .into_element()
+                .into_element();
+            if was_editing.replace(false) {
+                crate::ui::feedback::appear(0,receipt).into_element()
+            } else {
+                receipt
+            }
         }))
         .child(when(
             move || error.get().is_some(),
@@ -154,32 +162,47 @@ fn editor(
     let input = signal(String::new());
     summary::track_revisions(draft);
     card()
-        .p_4()
-        .gap_2()
+        .test_id("record-proposal")
+        .px_4()
+        .pt_1()
+        .pb_3()
+        .gap_1()
         .child(
             view()
                 .flex_row()
-                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .child(
                     text(copy("Review before saving", "待确认"))
-                        .typo(Type::Label)
+                        .typo(Type::Callout)
+                        .flex_1()
+                        .min_w(px(0.0))
                         .text_color(color::accent_ink()),
                 )
                 .child(when(
-                    move || draft.with(|d| d.records.len() > 1),
+                    move || choosing.get().is_none(),
                     move || {
-                        text(move || {
-                            let count = draft.with(|d| d.records.len());
-                            if s().lang == crate::domain::recognition::Lang::Zh {
-                                format!("{count} 条记录")
-                            } else {
-                                format!("{count} records")
-                            }
-                        })
-                        .typo(Type::Caption)
-                        .text_color(color::muted())
+                        view().child(
+                            Btn::ghost()
+                                .size(Size::Small)
+                                .label(move || {
+                                    let count = draft.with(|d| d.records.len());
+                                    if count > 1 {
+                                        format!("{} ({count})", copy("Discard draft", "放弃草稿"))
+                                            .into()
+                                    } else {
+                                        copy("Discard draft", "放弃草稿").into()
+                                    }
+                                })
+                                .disabled(assistant::busy)
+                                .on_press(move || {
+                                    error.set(
+                                        assistant::discard_capture(&draft.get_untracked().id).err(),
+                                    )
+                                })
+                                .px_1()
+                                .min_h(px(48.0)),
+                        )
                     },
                 )),
         )
@@ -195,7 +218,7 @@ fn editor(
                     accounts::category_picker(draft, input, error, choosing, index).into_element()
                 }
                 Some(accounts::Choice::Value(index)) => {
-                    summary::edit_value(draft, input, error, choosing, index)
+                    super::editor::edit_value(draft, input, error, choosing, index)
                 }
                 None => summary::records(&snapshot, choosing, draft, input, error),
             })
@@ -203,82 +226,72 @@ fn editor(
         .child(when(
             move || choosing.get().is_some(),
             move || {
-                Btn::ghost()
-                    .label(|| s().back.into())
-                    .on_press(move || choosing.set(None))
+                Btn::ghost().label(|| s().back.into()).on_press(move || {
+                    dismiss_keyboard();
+                    error.set(None);
+                    choosing.set(None);
+                })
             },
         ))
         .child(when(
             move || choosing.get().is_none(),
             move || {
-                view()
-                    .gap_2()
-                    .child(hairline(0.0))
-                    .child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_2()
-                            .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-                            .child(
-                                Btn::ghost()
-                                    .size(Size::Small)
-                                    .label(move || {
-                                        let count = draft.with(|d| d.records.len());
-                                        if count > 1 {
-                                            format!(
-                                                "{} ({count})",
-                                                copy("Discard draft", "放弃草稿")
-                                            )
-                                            .into()
-                                        } else {
-                                            copy("Discard draft", "放弃草稿").into()
-                                        }
-                                    })
-                                    .disabled(assistant::busy)
-                                    .on_press(move || {
-                                        error.set(
-                                            assistant::discard_capture(&draft.get_untracked().id)
-                                                .err(),
-                                        )
-                                    })
-                                    .flex_grow(1.0)
-                                    .min_h(px(48.0)),
-                            )
-                            .child(
-                                Btn::ghost()
-                                    .size(Size::Small)
-                                    .label(|| copy("Modify this record", "用对话修改").into())
-                                    .disabled(assistant::busy)
-                                    .on_press(move || {
-                                        error.set(
-                                            assistant::edit_capture(&draft.get_untracked().id)
-                                                .err(),
-                                        )
-                                    })
-                                    .flex_grow(1.0)
-                                    .min_h(px(48.0)),
-                            ),
-                    )
-                    .child(
-                        Btn::primary()
-                            .size(Size::Small)
-                            .label(move || {
-                                let count = draft.with(|d| d.records.len());
-                                if count > 1 {
-                                    format!("{} ({count})", copy("Confirm and save", "确认保存"))
-                                        .into()
+                view().gap_2().child(hairline(0.0)).child(
+                    view()
+                        .flex_row()
+                        .gap_2()
+                        .style_when(
+                            || {
+                                let threshold = if s().lang == crate::domain::recognition::Lang::Zh
+                                {
+                                    312.0
                                 } else {
-                                    copy("Confirm and save", "确认保存").into()
-                                }
-                            })
-                            .disabled(move || assistant::busy() || !capture::ready(&draft.get()))
-                            .on_press(move || {
-                                error.set(assistant::confirm_capture(&draft.get_untracked()).err())
-                            })
-                            .flex_grow(1.0)
-                            .min_h(px(48.0)),
-                    )
+                                    370.0
+                                };
+                                window().width.0 / font_scale() < threshold
+                            },
+                            |s| s.flex_col(),
+                        )
+                        .child(
+                            Btn::ghost()
+                                .size(Size::Small)
+                                .label(|| copy("Edit in chat", "用对话修改").into())
+                                .disabled(assistant::busy)
+                                .on_press(move || {
+                                    error.set(
+                                        assistant::edit_capture(&draft.get_untracked().id).err(),
+                                    )
+                                })
+                                .px_2()
+                                .min_h(px(48.0)),
+                        )
+                        .child(
+                            Btn::primary()
+                                .size(Size::Small)
+                                .label(move || {
+                                    let count = draft.with(|d| d.records.len());
+                                    if count > 1 {
+                                        format!(
+                                            "{} ({count})",
+                                            copy("Confirm and save", "确认保存")
+                                        )
+                                        .into()
+                                    } else {
+                                        copy("Confirm and save", "确认保存").into()
+                                    }
+                                })
+                                .disabled(move || {
+                                    assistant::busy() || !capture::ready(&draft.get())
+                                })
+                                .on_press(move || {
+                                    error.set(
+                                        assistant::confirm_capture(&draft.get_untracked()).err(),
+                                    )
+                                })
+                                .flex_grow(1.0)
+                                .min_h(px(48.0)),
+                        ),
+                )
             },
         ))
 }

@@ -114,7 +114,15 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     },
     () => props.active !== false,
   );
-  const trendOpen = signal(false);
+  const allocationDimension = computed(() => {
+    const summary = accounts.first()?.allocation;
+    return (
+      dimension() ??
+      (summary && summary.by_type.length < 2 && summary.by_currency.length > 1
+        ? "currency"
+        : "type")
+    );
+  });
   const toolbarTools = computed(() => {
     const data = accounts.first();
     return data && emptyPortfolio(data) ? [] : entryTools;
@@ -147,7 +155,14 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       return;
     }
     if (id === "open-allocation" || id.startsWith("overview-slice-")) {
-      native.run({ type: "open-page", route: "allocation", params: {} });
+      native.run({
+        type: "open-page",
+        route: "allocation",
+        params: {
+          dimension: allocationDimension(),
+          group: typeof data.key === "string" ? data.key : "",
+        },
+      });
       return;
     }
     if (id === "retry-portfolio-quotes") {
@@ -196,13 +211,15 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
             historyError={history.error()}
             historyRetry={history.retry}
             todayChange={todayChange.data() ?? null}
-            trendOpen={trendOpen}
-            toggleTrend={() => trendOpen.set(!trendOpen())}
+            hasTrend={
+              (history.data()?.points.filter((p) => p.status === "complete" && p.net_minor !== null)
+                .length ?? 0) >= 2
+            }
             accounts={accounts}
             holdings={holdings}
             debts={debts}
             canHistory={props.canHistory}
-            dimension={dimension}
+            dimension={allocationDimension}
           />
         )}
       />
@@ -379,9 +396,14 @@ function Holding(props: AssetPageProps) {
     />
   ));
 }
-function Allocation(props: AssetPageProps) {
-  const dimension = signal<NaviExtension.PortfolioAllocationDimension>("type"),
-    key = signal<string | null>(null);
+function Allocation(props: AssetPageProps & { scope: Feature }) {
+  const params = props.scope.params;
+  const dimension = signal<NaviExtension.PortfolioAllocationDimension>(
+    params.dimension === "currency" ? "currency" : "type",
+  );
+  const key = signal<string | null>(
+    typeof params.group === "string" && params.group ? params.group : null,
+  );
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
   const request = (page: NaviExtension.PageRequest): NaviExtension.Query => ({
@@ -407,11 +429,14 @@ function Allocation(props: AssetPageProps) {
   );
   effect(() => {
     const data = query.data();
-    if (
-      data &&
-      key() !== null &&
-      !slices(data.allocation, dimension()).some((slice) => slice.key === key())
-    ) {
+    if (!data || data.dimension !== dimension()) {
+      return;
+    }
+    const rows = slices(data.allocation, dimension());
+    // A lone group has no competing choice. Open its members directly.
+    if (rows.length === 1) {
+      key.set(rows[0].key);
+    } else if (key() !== null && !rows.some((slice) => slice.key === key())) {
       key.set(null);
     }
   });
@@ -425,13 +450,9 @@ function Allocation(props: AssetPageProps) {
     } else if (!query.data()) {
       return;
     } else if (name === "allocation-all") {
-      batch(() => {
-        key.set(null);
-      });
+      key.set(null);
     } else if (/^allocation-slice-\d+$/.test(name) && typeof data.key === "string") {
-      batch(() => {
-        key.set(data.key as string);
-      });
+      key.set(data.key);
     } else if (/^allocation-account-\d+$/.test(name) && typeof data.id === "string") {
       native.run({ type: "open-account", id: data.id });
     } else if (/^allocation-holding-\d+$/.test(name) && typeof data.id === "string") {
@@ -529,7 +550,7 @@ export function Page(props: NativePageProps): JSX.Element {
         />
       );
     case "allocation":
-      return <Allocation scope={props.scope} active={props.active} />;
+      return <Allocation scope={feature} active={props.active} />;
     case "archived-accounts":
       return <Archive scope={props.scope} active={props.active} kind="archived-accounts" />;
     case "closed-holdings":

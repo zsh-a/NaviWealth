@@ -10,7 +10,7 @@ use common::*;
 fn an_empty_day_explains_what_to_do() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.wait_for("text:No meals yet")?;
-    assert!(app.screen().enabled("text:Set up a model account")?);
+    assert!(app.screen().enabled("text:Set up model")?);
     assert!(app.screen().enabled("text:Import statement")?);
     assert!(!app.shows("text:Start recording"));
     app.wait_for("Set up a model to record by text or photo, or import a statement without one.")?;
@@ -232,7 +232,7 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
 
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
     // Today counts both meals; it shows only the latest row.
-    app.wait_for("text:Today's records · 2")?;
+    app.wait_for("id:extension-action-all-today-records >> text:View all (2)")?;
     assert!(
         !storage.entries().contains_key("meals.v1"),
         "the legacy entry goes once the meals are in the database"
@@ -242,7 +242,7 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     // Today counts both meals; it shows only the latest row.
-    app.wait_for("text:Today's records · 2")?;
+    app.wait_for("id:extension-action-all-today-records >> text:View all (2)")?;
     Ok(())
 }
 
@@ -289,7 +289,6 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     app.wait_for("label:/^Model account, Anthropic · /")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:Personal Agent")?;
-    app.wait_for_gone("Connect a model account", GONE)?;
     let entries = storage.entries();
     let settings = entries.get("settings.v1").cloned().unwrap_or_default();
     let value: Value = serde_json::from_str(&settings).unwrap();

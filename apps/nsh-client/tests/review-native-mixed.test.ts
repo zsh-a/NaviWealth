@@ -37,11 +37,26 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("label:Personal Agent");
   await app.press("label:Review");
   await app.waitFor("id:native-review-overview");
-  await app.waitFor("id:extension-action-open-body");
-  await choosePeriod(app, "This week");
-  await app.waitFor("text:/This week.*In progress/");
+  await app.waitFor("id:extension-action-toggle-unrecorded");
+  expect(app.shows("id:extension-action-open-body")).toBe(false);
+  const reveal = async (id: string) => {
+    const selector = "id:extension-action-" + id;
+    if (!app.shows(selector)) {
+      await app.press("id:extension-action-toggle-unrecorded");
+    }
+    await app.waitFor(selector);
+  };
+  await choosePeriod(app, "Week to date");
+  await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
+  await app.waitFor("id:review-daily-plot >> label:2026-12-04");
+  await app.waitFor("id:review-daily-plot >> text:300 kcal");
+  await app.press("id:extension-action-next-day");
+  await app.waitFor("id:review-daily-plot >> label:2026-12-05");
+  await app.waitFor("id:review-daily-plot >> text:No entry");
+  await app.press("id:extension-action-previous-day");
+  await app.waitFor("id:review-daily-plot >> text:300 kcal");
   await app.press("id:extension-action-open-intake");
   await app.waitFor("id:native-review-body");
   await app.waitFor("text:Meals and intake");
@@ -49,17 +64,16 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   const weightHeading = "text:Weight and body composition";
   expect(app.layout(mealsHeading)!.y).toBeLessThan(app.layout(weightHeading)!.y);
   await app.waitFor("text:300 kcal/day");
-  await app.waitFor("id:extension-action-day-2026-12-04");
-  expect(app.shows("id:extension-action-day-2026-11-24")).toBe(false);
+  await app.waitFor("id:review-intake-week >> label:2026-12-04");
+  expect(app.shows("id:review-intake-week >> label:2026-11-24")).toBe(false);
   expect(app.shows("label:Currency: CNY")).toBe(false);
-  await app.press("id:extension-action-day-2026-12-04");
-  await app.waitFor("text:2026-12-04 · 300 kcal");
+  await app.waitFor("id:review-intake-week >> text:300 kcal");
   await app.press("id:extension-action-open-intake-day");
   await app.waitFor("text:本周午餐");
   await app.back();
   await app.waitFor("id:native-review-body");
   await app.back();
-  await app.waitFor("id:extension-action-open-body");
+  await reveal("open-body");
   await app.press("id:extension-action-open-body");
   await app.waitFor(weightHeading);
   expect(app.layout(weightHeading)!.y).toBeLessThan(app.layout(mealsHeading)!.y);
@@ -68,30 +82,31 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("text:Weight and body fat trends");
   await app.waitFor("label:Trend window: Last 90 days");
   await app.press("label:Trend window: Last 90 days");
-  await app.waitFor("text:2026-09-07 — 2026-12-05");
+  await app.waitFor("text:Sep 7 – Dec 5, 2026");
   await app.back();
   await app.waitFor("text:300 kcal/day");
   await app.back();
-  await app.waitFor("text:/This week.*In progress/");
+  await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.press("label:Today");
   await app.press("label:Review");
-  await app.waitFor("text:/This week.*In progress/");
+  await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
+  await reveal("open-net-worth");
   await app.press("id:extension-action-open-net-worth");
   await app.waitFor("text:Net worth change (CNY)");
   expect(app.layout("text:Net worth change (CNY)")!.y).toBeLessThan(
     app.layout("text:Recorded spending")!.y,
   );
   await app.back();
-  await app.waitFor("id:extension-action-open-finance");
+  await reveal("open-finance");
   await app.press("id:extension-action-open-finance");
   await app.waitFor("id:native-review-finance");
   await app.waitFor("text:Recorded spending");
   await app.waitFor("text:Cash flow");
   await app.back();
-  await app.waitFor("text:/This week.*In progress/");
+  await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   const notes = "id:extension-action-open-notes";
   await app.waitFor(notes);

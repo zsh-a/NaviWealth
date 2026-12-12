@@ -1,5 +1,6 @@
 import { percentTenths } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
+import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionButton,
   ActionRow,
@@ -14,7 +15,7 @@ import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignIcon, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, fontScale, reduceMotion, View } from "nsh";
+import { computed, fontScale, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { AllocationOverview } from "./allocation";
 import type { AssetPages } from "./continuous";
@@ -86,8 +87,7 @@ type HeroProps = {
   historyError: string | null;
   historyRetry: () => void;
   todayChange: NaviExtension.AssetHistoryBreakdownResult | null;
-  trendOpen: () => boolean;
-  toggleTrend: () => void;
+  hasTrend: boolean;
 };
 
 /** Today's change since yesterday: market moves vs. money in and out. */
@@ -131,60 +131,6 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
   };
 }
 
-function TrendToggle(props: { open: boolean; toggle: () => void }) {
-  const action = AssetActions();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-      <Button
-        testID="extension-action-toggle-trend"
-        accessibilityLabel={props.open ? tr("收起净资产走势") : tr("展开净资产走势")}
-        onPress={props.toggle}
-        activeStyle={{ opacity: 0.65 }}
-        style={{
-          minHeight: 48,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 4,
-          backgroundColor: "transparent",
-        }}
-      >
-        <DesignText variant="subhead" tone="accent">
-          {props.open ? tr("收起走势") : tr("净资产走势")}
-        </DesignText>
-        <View
-          style={{
-            transform: [{ rotate: props.open ? "-90deg" : "90deg" }],
-            transitionProperty: "transform",
-            transitionDuration: reduceMotion() ? 0 : 180,
-          }}
-        >
-          <DesignIcon icon="chevron" size={14} tone="accent" />
-        </View>
-      </Button>
-      {!props.open && (
-        <Button
-          testID="extension-action-hero-full-history"
-          accessibilityLabel={tr("查看净资产历史")}
-          onPress={() => action("hero-full-history")}
-          activeStyle={{ opacity: 0.65 }}
-          style={{
-            minHeight: 48,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-            backgroundColor: "transparent",
-          }}
-        >
-          <DesignText variant="subhead" tone="accent">
-            {tr("完整历史")}
-          </DesignText>
-          <DesignIcon icon="chevron" size={14} tone="accent" />
-        </Button>
-      )}
-    </View>
-  );
-}
-
 function PortfolioTotals(props: HeroProps): JSX.Element {
   const data = () => props.data;
   const partial = computed(() => data().missing_currencies.length > 0);
@@ -201,42 +147,83 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
         }
       : null;
   });
+  const inspection = signal<Inspection | null>(null);
+  const past = computed(() => {
+    const point = inspection();
+    return point && point.key === props.period() && point.day !== data().day && props.hasTrend
+      ? props.history().find((p) => p.day === point.day)
+      : undefined;
+  });
+  const action = AssetActions();
   return (
     <Section>
-      <Stack gap={3}>
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "baseline",
-            flexWrap: "wrap",
-            gap: 6,
-          }}
-        >
-          <DesignText variant="caption" tone="muted">
-            {partial() ? tr("可折算净资产") : tr("净资产")}
+      {known() ? (
+        <Stack gap={2}>
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 4,
+            }}
+          >
+            <DesignText variant="subhead" tone="muted">
+              {past() ? tr("历史估算净资产") : partial() ? tr("可折算净资产") : tr("净资产")}
+            </DesignText>
+            <Button
+              testID="extension-action-hero-full-history"
+              accessibilityLabel={tr("查看净资产历史")}
+              onPress={() => action("hero-full-history")}
+              activeStyle={{ opacity: 0.65 }}
+              style={{
+                minHeight: 48,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 3,
+                backgroundColor: "transparent",
+              }}
+            >
+              <DesignText variant="subhead" tone="muted">
+                {tr("完整历史")}
+              </DesignText>
+              <DesignIcon icon="chevron" size={15} tone="muted" />
+            </Button>
+          </View>
+          <MoneyMetric
+            minor={past() ? (past()?.minor ?? null) : data().net_minor}
+            currency={data().currency}
+            scale="display"
+            testID="asset-net-worth"
+          />
+          <View
+            style={{ minHeight: props.hasTrend ? 20 * fontScale() : 0, justifyContent: "center" }}
+          >
+            {past() ? (
+              <DesignText
+                testID="trend-date"
+                accessibilityLabel={past()?.day}
+                tone="accent"
+                variant="subhead"
+              >
+                {civilDate(past()?.day ?? data().day, undefined, true, true)}
+                {past()?.minor === null ? tr(" · 当日缺少估值") : ""}
+              </DesignText>
+            ) : (
+              <TodayChange result={props.todayChange} />
+            )}
+          </View>
+        </Stack>
+      ) : (
+        <View testID="asset-net-worth">
+          <DesignText variant="headline">
+            {data().has_values ? tr("暂无可折算的资产或负债金额。") : tr("未设置起始余额")}
           </DesignText>
-          <TodayChange result={props.todayChange} />
         </View>
-        <MoneyMetric
-          minor={known() ? data().net_minor : null}
-          currency={data().currency}
-          scale="display"
-          testID="asset-net-worth"
-        />
-      </Stack>
-      {!known() && (
-        <Caption
-          text={
-            data().has_values
-              ? tr("暂无可折算的资产或负债金额。")
-              : tr("尚无已确认资产余额或估值。")
-          }
-        />
       )}
       {partial() && (
         <Caption
-          text={tr("缺少 %{v} 汇率，以上仅为可折算部分。明细保留原币金额。", {
+          text={tr("缺少 %{v} 汇率，相关金额按原币展示，暂不计入合计。", {
             v: data().missing_currencies.join(tr("、")),
           })}
         />
@@ -255,34 +242,27 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
           ))}
         </Stack>
       )}
-      {data().has_values && <PortfolioBalance data={data()} />}
       <If when={props.canHistory && known()}>
-        <Stack gap={0}>
-          {() =>
-            props.trendOpen() ? (
-              <HistoryOverview
-                period={props.period()}
-                points={props.history()}
-                comparison={comparison()}
-                loading={props.historyLoading}
-                error={props.historyError}
-                retry={props.historyRetry}
-              />
-            ) : (
-              comparison() && <Comparison {...(comparison() as PeriodComparison)} />
-            )
-          }
-          <TrendToggle open={props.trendOpen()} toggle={props.toggleTrend} />
-        </Stack>
+        <HistoryOverview
+          period={props.period()}
+          points={props.history()}
+          comparison={comparison()}
+          loading={props.historyLoading}
+          error={props.historyError}
+          retry={props.historyRetry}
+          available={props.hasTrend}
+          inspection={inspection}
+          past={past()}
+        />
       </If>
-      <If when={data().has_values && (!props.canHistory || !known())}>
+      {data().has_values && !known() && (
         <ActionRow label={tr("查看净资产历史")} action="hero-full-history" />
-      </If>
+      )}
       {() => {
         const value = comparison();
-        return value && !props.canHistory ? <Comparison {...value} /> : null;
+        return value && !props.canHistory ? <Comparison {...value} linked /> : null;
       }}
-      {!data().comparison && !known() && <Caption text={data().day} />}
+      {known() && data().debts.total > 0 && <PortfolioBalance data={data()} />}
     </Section>
   );
 }
@@ -291,7 +271,6 @@ function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
   return () => {
     const { data } = props;
     const partial = data.missing_currencies.length > 0;
-    const known = knownBalance(data);
     const assetsKnown =
       data.cash_subtotal.minor !== null ||
       data.holdings_subtotal.minor !== null ||
@@ -302,18 +281,17 @@ function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
     const balances = [
       {
         label: partial ? tr("可折算资产合计") : tr("资产合计"),
-        amount: known && assetsKnown ? displayAmount(data.assets_minor, data.currency) : "—",
+        amount: assetsKnown ? displayAmount(data.assets_minor, data.currency) : "—",
       },
       {
         label: partial ? tr("可折算负债合计") : tr("负债合计"),
-        amount: known && debtKnown ? displayAmount(data.debt_minor, data.currency) : "—",
+        amount: debtKnown ? displayAmount(data.debt_minor, data.currency) : "—",
       },
     ];
-    const stacked = fontScale() > 1.2 || balances.some((row) => row.amount.length > 13);
     return (
-      <View style={{ flexDirection: stacked ? "column" : "row", gap: 12, paddingTop: 6 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingTop: 6 }}>
         {balances.map((row) => (
-          <View style={{ flex: stacked ? undefined : 1, minWidth: 0, gap: 3 }}>
+          <View style={{ flexGrow: 1, minWidth: "46%", maxWidth: "100%", gap: 3 }}>
             <DesignText variant="caption" tone="muted">
               {row.label}
             </DesignText>
@@ -347,20 +325,16 @@ function GroupHeader(props: {
         >
           <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
             <DesignText variant="headline">{title}</DesignText>
-            <DesignText tone="muted" variant="caption">
-              {String(count)}
-            </DesignText>
+            {count > 1 && <Caption text={String(count)} />}
           </View>
-          <DesignText variant="body" numeric>
-            {value.minor === null ? "—" : displayAmount(value.minor, "CNY")}
-          </DesignText>
+          {count > 1 && value.minor !== null && (
+            <DesignText variant="body" numeric>
+              {displayAmount(value.minor, "CNY")}
+            </DesignText>
+          )}
         </View>
-        {value.missing_currencies.length > 0 && (
-          <Caption
-            text={tr("合计仅为可折算部分：缺少 %{v} 汇率；原币明细仍保留。", {
-              v: value.missing_currencies.join(tr("、")),
-            })}
-          />
+        {count > 1 && value.minor !== null && value.missing_currencies.length > 0 && (
+          <Caption text={tr("合计仅含可折算部分")} />
         )}
       </Stack>
     );
@@ -420,8 +394,12 @@ function AccountRow(props: { row: Account; index: number }): JSX.Element {
           ? tr("负债账户")
           : tr("资金账户"),
       row.archived ? tr("已归档") : "",
-      row.checked_day ? "" : tr("未核对"),
-      row.currency !== "CNY" && !row.fx_day ? tr("缺少汇率") : row.currency,
+      row.balance_minor === null || row.checked_day ? "" : tr("未核对"),
+      row.currency !== "CNY" && !row.fx_day && row.balance_minor !== null
+        ? tr("缺少汇率")
+        : row.currency === "CNY"
+          ? ""
+          : row.currency,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -431,7 +409,7 @@ function AccountRow(props: { row: Account; index: number }): JSX.Element {
         subtitle={details}
         value={
           row.balance_minor === null
-            ? tr("尚无确认余额")
+            ? tr("未设置余额")
             : formatNativeAmount(row.balance_minor, row.currency)
         }
         icon={row.kind === "liability" ? "card" : row.purpose === "bank" ? "bank" : "wallet"}
@@ -497,7 +475,7 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
 
 export function PortfolioPage(
   props: HeroProps & {
-    dimension: () => NaviExtension.PortfolioAllocationDimension | null;
+    dimension: () => NaviExtension.PortfolioAllocationDimension;
     accounts: AssetPages<Account>;
     holdings: AssetPages<Holding>;
     debts: AssetPages<Account>;
@@ -530,8 +508,7 @@ export function PortfolioPage(
           historyError={props.historyError}
           historyRetry={props.historyRetry}
           todayChange={props.todayChange}
-          trendOpen={props.trendOpen}
-          toggleTrend={props.toggleTrend}
+          hasTrend={props.hasTrend}
         />
         <AllocationOverview allocation={data().allocation} dimension={props.dimension()} />
       </If>

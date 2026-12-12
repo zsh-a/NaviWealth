@@ -403,7 +403,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.press_ready("id:extension-action-toggle-filters")?;
     app.type_ready("label:Search records", "Search note 09")?;
     app.wait_for("text:Records: 1")?;
-    app.wait_for("text:Matching today: 1 · whole-day totals")?;
+    app.wait_for("text:Matches: 1 · full-day totals")?;
     app.wait_for("text:To confirm · 1")?;
     app.press_ready("Ledger item 09")?;
     app.wait_for("task-sheet >> text:Details")?;
@@ -650,7 +650,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     // Navigation writes nothing: pressing an enabled day goes there at once.
     assert!(!app.screen().matches("task-actions >> text:/^Choose /")?);
     app.press_ready("id:date-2026-12-02")?;
-    app.wait_for("text:/From 2026-12-02 back/")?;
+    app.wait_for("text:/Through 2 Dec/")?;
     assert!(!app.shows("id:native-records-record-day"));
     app.wait_for("text:To confirm · 5")?;
     // The Body filter survives the jump; the empty selected day leads into the
@@ -670,10 +670,11 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-open-calendar")?;
     app.press_ready("id:date-2026-12-05")?;
     app.wait_for("Calendar expense")?;
-    app.wait_for("text:Net spent ¥4.50")?;
+    app.wait_for("id:extension-action-record-0 >> text:−¥4.50")?;
     app.press_ready("id:extension-action-clear-record-filters")?;
     app.wait_for("id:native-records-overview")?;
     app.press_ready("id:extension-action-toggle-filters")?;
+    app.press_ready("id:extension-action-toggle-record-period")?;
     app.wait_for("id:extension-action-period-30")?;
 
     app.press_records_utility("statement-import")?;

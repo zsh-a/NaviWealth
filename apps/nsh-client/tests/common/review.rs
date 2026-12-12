@@ -2,6 +2,19 @@
 use super::Headless;
 
 pub fn press(app: &mut Headless, selector: &str) -> Result<(), String> {
+    if matches!(
+        selector,
+        "id:extension-action-open-finance"
+            | "id:extension-action-open-body"
+            | "id:extension-action-open-net-worth"
+            | "id:extension-action-open-intake"
+    ) && !app.screen().matches(selector)?
+        && app
+            .screen()
+            .matches("id:extension-action-toggle-unrecorded")?
+    {
+        super::tab::press(app, "pane-review", "id:extension-action-toggle-unrecorded")?;
+    }
     super::tab::press(app, "pane-review", selector)
 }
 
@@ -22,9 +35,9 @@ fn shown(texts: Vec<&str>) -> Option<(&'static str, u32)> {
     texts.into_iter().find_map(|text| {
         let name = text.split(" · ").next()?;
         Some(match name {
-            "This week" | "本周" => ("week", 0),
+            "Week to date" | "本周" => ("week", 0),
             "Last week" | "上周" => ("week", 1),
-            "This month" | "本月" => ("month", 0),
+            "Month to date" | "本月" => ("month", 0),
             "Last month" | "上月" => ("month", 1),
             other => {
                 if let Some((count, unit)) =

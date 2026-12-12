@@ -26,7 +26,7 @@ use crate::{
 
 const MODULES: &[(&str, &str, &str)] = &[
     ("", "All modules", "全部模块"),
-    ("payment", "Automatic payment", "自动记账"),
+    ("payment", "Payment capture", "凭证采集"),
     ("payment.accessibility", "Payment screens", "支付页面"),
     ("payment.notification", "Payment notifications", "支付通知"),
     ("payment.sms", "Bank SMS", "银行短信"),
@@ -432,7 +432,7 @@ fn payment_services() -> impl IntoElement {
             .child(
                 Btn::ghost()
                     .size(Size::Small)
-                    .label(|| copy("Capture settings", "自动记账设置").into())
+                    .label(|| copy("Capture settings", "凭证采集设置").into())
                     .on_press(|| nav::push(Route::AutoCaptureSettings))
                     .self_start(),
             ),

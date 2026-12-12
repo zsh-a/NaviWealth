@@ -19,7 +19,7 @@ test("V5 subscription account-move proposal", async () => {
     await app.press("id:import-summary >> text:Import 1");
     await app.waitFor("task-sheet >> text:Confirm import");
     await app.press("task-sheet >> text:Confirm import");
-    await app.waitFor("1 records saved");
+    await app.waitFor("1 record saved");
     if (colorScheme === "dark") {
       await app.press("Undo import");
       await app.press("label:Today");

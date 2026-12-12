@@ -105,7 +105,7 @@ fn current_month_compares_only_elapsed_days() -> Result<(), String> {
     common::review::choose(&mut app, "Last month")?;
     app.wait_for("id:extension-action-newer")?;
     action(&mut app, "newer")?;
-    app.wait_for("text:/^This month · .*In progress$/")?;
+    app.wait_for("text:Month to date")?;
     app.wait_for("text:Previous — · records: 1 / 0")?;
     Ok(())
 }

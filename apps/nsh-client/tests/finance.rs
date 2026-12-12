@@ -172,7 +172,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     }
     app.wait_for(&format!("id:date-{previous}"))?;
     app.press_ready(&format!("id:date-{previous}"))?;
-    app.wait_for(&format!("text:From {previous} back"))?;
+    app.wait_for("text:/^Through /")?;
     app.press_ready("text:Lunch shop")?;
     app.wait_for("text:Details")?;
     assert!(!app.shows("label:Amount"));

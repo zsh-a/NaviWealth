@@ -8,14 +8,14 @@
       "category": "health",
       "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
       "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "api": "3",
       "min_app_version": "0.31.27",
       "dependencies": [],
-      "package": "afu-wl-scale-1.0.11-67985963aa3a9822ff2f9f19d9b94d534640d842108f2483e1a6082d8620fd0f.nshpkg",
-      "root": "mXWcWtS4sMd7LuXJszSJP34/4HFeiM9RbazhwqRojVM=",
-      "bytes": 54641,
-      "sha256": "67985963aa3a9822ff2f9f19d9b94d534640d842108f2483e1a6082d8620fd0f"
+      "package": "afu-wl-scale-1.0.12-c335d7472638ff8b7d988e31b5d18e03bd876c29028484623498beec68e594c6.nshpkg",
+      "root": "0c+GPZSTOvgT9buJlYvTDskOvldnzBC8E5Bmuc23X5A=",
+      "bytes": 54925,
+      "sha256": "c335d7472638ff8b7d988e31b5d18e03bd876c29028484623498beec68e594c6"
     },
     {
       "id": "ccb",
@@ -53,14 +53,14 @@
       "category": "health",
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.22",
+      "version": "1.0.23",
       "api": "3",
       "min_app_version": "0.31.29",
       "dependencies": [],
-      "package": "garmin-health-1.0.22-1bddda6d122ce1cea4315e038d4ba5df3420034df8d42ea4af8c7afb02f01136.nshpkg",
-      "root": "A3gc3PgVjx9T76rq1W8mRrzahA2+BN+3STh8EiMGbn0=",
-      "bytes": 58062,
-      "sha256": "1bddda6d122ce1cea4315e038d4ba5df3420034df8d42ea4af8c7afb02f01136"
+      "package": "garmin-health-1.0.23-8aa2c0fec6649ef890f59904283bb3518f32c6530226e14d6706c9b12a245093.nshpkg",
+      "root": "F8HUK1239+tXli9kwK6OC6SnoZQy4w+B4rCLxsS34qo=",
+      "bytes": 59118,
+      "sha256": "8aa2c0fec6649ef890f59904283bb3518f32c6530226e14d6706c9b12a245093"
     },
     {
       "id": "subs",
@@ -68,14 +68,14 @@
       "category": "finance",
       "description_en": "Track recurring charges and upcoming renewals.",
       "description_zh": "跟踪周期性扣款和即将续费的订阅。",
-      "version": "2.0.17",
+      "version": "2.0.18",
       "api": "3",
       "min_app_version": "0.31.24",
       "dependencies": [],
-      "package": "subs-2.0.17-30ff86d19d022a7387fbc9bb5e620f8d9a4df56d53f86a73b73a27acbc328f0d.nshpkg",
-      "root": "dL/l3LhM+BHwuw0X/68rCRu2Yd/vSwaTPcDib5OPu+I=",
-      "bytes": 28753,
-      "sha256": "30ff86d19d022a7387fbc9bb5e620f8d9a4df56d53f86a73b73a27acbc328f0d"
+      "package": "subs-2.0.18-4a527447c49a590da4c7fad74dfca798700ebe59365a4ee5a27ab5381efb0e62.nshpkg",
+      "root": "meYuzBi5d2hyGCvodFE0cI41kQJJZgi0dAWLjZIHQWg=",
+      "bytes": 29565,
+      "sha256": "4a527447c49a590da4c7fad74dfca798700ebe59365a4ee5a27ab5381efb0e62"
     }
   ]
 }

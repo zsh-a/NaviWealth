@@ -1,4 +1,4 @@
-import { formatNativeAmount } from "naviwealth-sdk/assets/money";
+import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
@@ -47,9 +47,9 @@ function share(slice: Slice): string {
 export function slices(allocation: Allocation, dimension: Dimension): Slice[] {
   return dimension === "type" ? allocation.by_type : allocation.by_currency;
 }
-function exclusions(allocation: Allocation, debt = true): JSX.Element[] {
+function exclusions(allocation: Allocation, detail = true): JSX.Element[] {
   const rows: JSX.Element[] = [];
-  if (allocation.excluded_currencies.length) {
+  if (detail && allocation.excluded_currencies.length) {
     rows.push(
       <Caption
         text={tr("缺少 %{v} 汇率，相关资产未计入分布。", {
@@ -67,11 +67,9 @@ function exclusions(allocation: Allocation, debt = true): JSX.Element[] {
       />,
     );
   }
-  if (debt && allocation.debt_minor !== "0") {
+  if (detail && allocation.debt_minor !== "0") {
     rows.push(
-      <Caption
-        text={tr("负债另计 %{v}", { v: formatNativeAmount(allocation.debt_minor, "CNY") })}
-      />,
+      <Caption text={tr("负债另计 %{v}", { v: displayAmount(allocation.debt_minor, "CNY") })} />,
     );
   }
   return rows;
@@ -89,41 +87,31 @@ const DETAIL_DIMENSIONS = DIMENSIONS.map((item) => ({ ...item, id: `allocation-$
 
 export function AllocationOverview(props: {
   allocation: Allocation;
-  dimension: Dimension | null;
+  dimension: Dimension;
 }): JSX.Element | null {
   const p = palette();
   const action = AssetActions();
   const allocation = () => props.allocation;
-  const active = computed(
-    () =>
-      props.dimension ??
-      (allocation().by_type.length >= 2
-        ? "type"
-        : allocation().by_currency.length >= 2
-          ? "currency"
-          : "type"),
-  );
+  const active = () => props.dimension;
   const rows = computed(() => slices(allocation(), active()));
   const notes = () => exclusions(allocation(), false);
   const narrow = () => windowSize().width < 360 * fontScale();
-  const visible = computed(
-    () =>
-      rows().length > 0 ||
-      allocation().excluded_currencies.length > 0 ||
-      allocation().negative_asset_accounts > 0,
-  );
+  const distributed = () => allocation().by_type.length > 1 || allocation().by_currency.length > 1;
+  const visible = () => rows().length > 0;
   return (
     <If when={visible()}>
       <Stack gap={6}>
         <View style={{ height: 0.5, backgroundColor: p().line }} />
-        <View
-          style={{
-            flexDirection: narrow() ? "column" : "row",
-            justifyContent: "space-between",
-            alignItems: narrow() ? "stretch" : "center",
-          }}
-        >
-          {rows().length > 0 ? (
+        {!distributed() ? (
+          <ActionRow label={tr("资产分布")} value={name(rows()[0].key)} action="open-allocation" />
+        ) : (
+          <View
+            style={{
+              flexDirection: narrow() ? "column" : "row",
+              justifyContent: "space-between",
+              alignItems: narrow() ? "stretch" : "center",
+            }}
+          >
             <Button
               testID="extension-action-open-allocation"
               accessibilityLabel={tr("资产分布")}
@@ -140,18 +128,16 @@ export function AllocationOverview(props: {
               <DesignText variant="headline">{tr("资产分布")}</DesignText>
               <DesignIcon icon="chevron" size={15} tone="muted" />
             </Button>
-          ) : (
-            <DesignText variant="headline">{tr("资产分布")}</DesignText>
-          )}
-          <View style={{ width: narrow() ? "100%" : 172 }}>
-            <Tabs
-              selected={active()}
-              options={OVERVIEW_DIMENSIONS}
-              onChange={(value) => action(`overview-allocation-${value}`)}
-            />
+            <View style={{ width: narrow() ? "100%" : 172 }}>
+              <Tabs
+                selected={active()}
+                options={OVERVIEW_DIMENSIONS}
+                onChange={(value) => action(`overview-allocation-${value}`)}
+              />
+            </View>
           </View>
-        </View>
-        {rows().length > 0 ? (
+        )}
+        {rows().length > 1 && (
           <Ribbon
             detailed={narrow()}
             items={rows().map((slice) => ({
@@ -163,9 +149,8 @@ export function AllocationOverview(props: {
               payload: { key: slice.key },
             }))}
           />
-        ) : (
-          <Caption text={tr("暂无可折算的正资产。")} />
         )}
+        {distributed() && rows().length === 1 && <Caption text={name(rows()[0].key)} />}
         {notes()}
       </Stack>
     </If>
@@ -281,7 +266,9 @@ function allocationFlow(
       if (node.startsWith("slice-") || node.startsWith("aggregate-")) {
         const index = Number(node.split("-").at(-1));
         if (index === selectedIndex) {
-          action("allocation-all");
+          if (rows.length > 1) {
+            action("allocation-all");
+          }
         } else if (rows[index]) {
           showSlice(index);
         }
@@ -329,8 +316,11 @@ export function AllocationPage(props: {
   const allocation = () => data().allocation;
   const rows = computed(() => slices(allocation(), data().dimension));
   const selected = computed(() => rows().find((slice) => slice.key === data().key));
+  const hasSplit = () => rows().length > 1 || (data().members?.total ?? 0) > 1;
   const chart = computed(() =>
-    allocationFlow(allocation(), data().dimension, data().key, data().members, action),
+    hasSplit()
+      ? allocationFlow(allocation(), data().dimension, data().key, data().members, action)
+      : null,
   );
   const periodStatus = () => {
     if (!props.previous) {
@@ -371,7 +361,7 @@ export function AllocationPage(props: {
           options={DETAIL_DIMENSIONS}
           onChange={(value) => action(`allocation-${value}`)}
         />
-        {rows().length > 0 ? (
+        {rows().length > 1 && (
           <>
             <Ribbon
               detailed
@@ -389,9 +379,8 @@ export function AllocationPage(props: {
               <ActionButton label={tr("全部分组")} action="allocation-all" variant="ghost" />
             )}
           </>
-        ) : (
-          <Caption text={tr("没有可折算的正资产。")} />
         )}
+        {rows().length === 0 && <Caption text={tr("没有可折算的正资产。")} />}
         {exclusions(allocation())}
       </Section>
       <If when={chart() !== null}>
@@ -411,7 +400,7 @@ export function AllocationPage(props: {
           }}
         </Section>
       </If>
-      {chart() === null && rows().length > 0 && (
+      {chart() === null && hasSplit() && (
         <Caption text={tr("金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。")} />
       )}
       {() => {
@@ -420,7 +409,9 @@ export function AllocationPage(props: {
         return slice && members ? (
           <>
             <Hairline />
-            <Section title={name(slice.key)}>
+            <Section
+              title={rows().length === 1 ? `${name(slice.key)} · ${share(slice)}` : name(slice.key)}
+            >
               {props.previous ? (
                 <Caption text={tr("正在读取所选分组…")} />
               ) : (

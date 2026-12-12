@@ -116,7 +116,6 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
     app.wait_for("label:CNY 840.00")?;
-    action(&mut app, "toggle-trend")?;
     app.wait_for("id:extension-sparkline")?;
     action(&mut app, "hero-week")?;
     app.wait_for("label:vs 2026-11-29: CNY +40.00")?;

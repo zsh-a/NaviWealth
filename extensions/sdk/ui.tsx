@@ -66,11 +66,13 @@ export function palette() {
 
 export type TextRole =
   | "display"
+  | "report"
   | "lead"
   | "largeTitle"
   | "title"
   | "figure"
   | "headline"
+  | "amount"
   | "body"
   | "callout"
   | "subhead"
@@ -289,23 +291,37 @@ export function Metric(props: {
   label?: string;
   value: string;
   unit?: string;
-  fraction?: string;
   caption?: string;
-  scale?: "display" | "lead" | "tile" | "compact";
+  scale?: "display" | "report" | "lead" | "tile" | "compact";
   labelAfter?: boolean;
   tone?: Tone;
   testID?: string;
   accessibilityLabel?: string;
 }) {
   const p = palette();
-  const role = () =>
-    props.scale === "display"
-      ? "display"
-      : props.scale === "lead"
+  // Only style isolated values. Prose, ranges and dates stay untouched.
+  const parts = computed(() =>
+    /^([+−-]?(?:¥|US\$|HK\$|[A-Z]{3} )?[+−-]?)([0-9,]+)(\.\d+)?( ?(?:kcal|kg|g|%))?$/.exec(
+      props.value,
+    ),
+  );
+  const role = computed((): TextRole => {
+    const scale = props.scale;
+    if (scale === "compact") {
+      return "body";
+    }
+    if (scale === "tile" || !scale) {
+      return "figure";
+    }
+    const width = (windowSize().width - p().gutter * 2) / fontScale();
+    const ems = props.value.length * 0.56;
+    return ems * Number(textStyle(scale).fontSize) <= width
+      ? scale
+      : ems * Number(textStyle("lead").fontSize) <= width
         ? "lead"
-        : props.scale === "compact"
-          ? "body"
-          : "figure";
+        : "figure";
+  });
+  const small = () => role() === "body";
   const label = () =>
     props.label && (
       <DesignText variant="caption" tone="muted">
@@ -326,21 +342,29 @@ export function Metric(props: {
           color: toneColor(p(), props.tone ?? "ink"),
         }}
       >
-        {props.value}
-        {props.fraction && (
-          <Text style={{ color: p().muted, fontSize: "0.72em" }}>{props.fraction}</Text>
+        {parts()?.[1] && (
+          <Text style={{ fontSize: small() ? "1em" : "0.76em" }}>{parts()?.[1]}</Text>
         )}
-        {props.unit && (
+        {parts()?.[2] ?? props.value}
+        {parts()?.[3] && (
+          <Text
+            style={{ color: small() ? undefined : p().body, fontSize: small() ? "1em" : "0.74em" }}
+          >
+            {parts()?.[3]}
+          </Text>
+        )}
+        {(props.unit || parts()?.[4]) && (
           <Text
             style={{
               fontSize: textStyle("caption").fontSize,
               fontWeight: textStyle("caption").fontWeight,
-              // Android lays mixed-size spans into one native paragraph.
-              // Keep the figure's leading, not the caption's small line box.
               lineHeight: textStyle(role()).lineHeight,
+              letterSpacing: 0,
               color: p().muted,
             }}
-          >{` ${props.unit}`}</Text>
+          >
+            {props.unit ? ` ${props.unit}` : parts()?.[4]}
+          </Text>
         )}
       </Text>
       {props.labelAfter && label()}
@@ -1064,6 +1088,7 @@ export function ContinuousList<T>(props: {
   autoLoad?: boolean;
   estimatedItemSize?: number;
   stickyHeaderIndices?: number[];
+  stickyHeaderOffset?: number;
   ref?: ListRef | ((node: ListRef) => void);
   testID?: string;
   empty?: JSX.Element;
@@ -1084,6 +1109,7 @@ export function ContinuousList<T>(props: {
         keyExtractor={props.keyExtractor}
         estimatedItemSize={props.estimatedItemSize ?? 60}
         stickyHeaderIndices={props.stickyHeaderIndices}
+        stickyHeaderOffset={props.stickyHeaderOffset}
         loadMoreThreshold={1}
         onLoadMore={
           props.autoLoad !== false && resource() ? () => resource()?.loadMore() : undefined

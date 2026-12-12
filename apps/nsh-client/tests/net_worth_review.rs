@@ -329,7 +329,12 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
     action(&mut app, "account-checks-toggle")?;
     app.wait_for("text:/.*Matched when checked/")?;
     app.wait_for("text:/.*¥100[.]00.*/")?;
-    app.wait_for("text:/.*CNY 125[.]00.*/")?;
+    let check = "id:extension-action-account-check-correction-0";
+    app.wait_for(&format!("{check} >> text:¥125.00"))?;
+    app.wait_for(&format!("{check} >> text:Adjustment +¥25.00"))?;
+    app.wait_for(&format!(
+        "{check} >> text:/.*12:00:00 · Check entry created/"
+    ))?;
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("text:Balance adjustment")?;
     app.wait_for("label:Revoke balance entry")?;

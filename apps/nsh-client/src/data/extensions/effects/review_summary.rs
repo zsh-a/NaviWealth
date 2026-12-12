@@ -655,12 +655,11 @@ impl FinanceSnapshot {
         let mut spending_daily = Vec::new();
         let mut day = from;
         while day <= to {
-            let total =
-                finance_review::flow_in(&self.entries, day.0, day.0, selected, FlowKind::Spending)
-                    .total;
+            let flow =
+                finance_review::flow_in(&self.entries, day.0, day.0, selected, FlowKind::Spending);
             spending_daily.push(navi_extensions::ReviewFlowDay {
                 day: day.to_string(),
-                minor: total.to_string(),
+                minor: (flow.records > 0).then(|| flow.total.to_string()),
             });
             day = day.plus_days(1);
         }
@@ -1440,6 +1439,32 @@ mod tests {
     }
 
     #[test]
+    fn daily_spending_keeps_offsetting_transactions_distinct_from_absence() {
+        let cash = Account::parse("资产:Cash").unwrap();
+        let meals = Account::parse("支出:Meals").unwrap();
+        let spend = |id| journal::spend(entry(id, "2026-12-02"), &cash, &meals, 700).unwrap();
+        let mut refund = spend("refund");
+        for posting in &mut refund.postings {
+            posting.amount = -posting.amount;
+        }
+        let (manifest, snapshot, selection) = finance_fixture(vec![spend("meal"), refund], vec![]);
+        let mut summary = snapshot.summary(selection);
+        summary.check(&manifest, "2026-12-03").unwrap();
+        let finance = summary.finance.as_mut().unwrap();
+        assert_eq!(finance.spending.current_records, 2);
+        assert_eq!(
+            finance
+                .spending_daily
+                .iter()
+                .map(|d| d.minor.as_deref())
+                .collect::<Vec<_>>(),
+            [None, Some("0"), None]
+        );
+        finance.spending_daily[1].minor = None;
+        assert!(summary.check(&manifest, "2026-12-03").is_err());
+    }
+
+    #[test]
     fn finance_detail_pages_include_zero_and_prior_only_categories_with_exact_wide_amounts() {
         let cash = Account::parse("资产:Cash").unwrap();
         let spend = |id: &str, date: &str, name: &str, amount: i64| {
@@ -1487,7 +1512,8 @@ mod tests {
         let sum: i128 = finance
             .spending_daily
             .iter()
-            .map(|d| d.minor.parse::<i128>().unwrap())
+            .filter_map(|d| d.minor.as_deref())
+            .map(|minor| minor.parse::<i128>().unwrap())
             .sum();
         assert_eq!(sum.to_string(), finance.spending.current_minor);
         let spending = finance.spending;

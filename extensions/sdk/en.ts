@@ -41,7 +41,7 @@ export const en: Readonly<Record<string, string>> = {
   // 来源未记录
   fsmmhp: "Source not recorded",
   // %{v} · %{food_count} 项食物
-  x0wwex: "%{v} · foods: %{food_count}",
+  x0wwex: "%{v} · %{food_count} items",
   // 早餐
   kqo6d8: "Breakfast",
   // 午餐
@@ -128,4 +128,20 @@ export const en: Readonly<Record<string, string>> = {
   "1rjnd9i": "CMB credit card",
   // 银行短信
   ersulx: "Bank SMS",
+  // 待确认 · %{n} 项
+  "12qr1wv": "To confirm · %{n}",
+  // 账单审核
+  "18czjl1": "Review statement",
+  // 继续未完成的导入
+  "12tr294": "Continue the unfinished import",
+  // 支付凭证 · %{n} 笔
+  "1s9fwn6": "Payment receipts · %{n}",
+  // 支付凭证，核对后入账
+  "1gtzvns": "Check payment receipts before saving",
+  // 先完成当前账单审核
+  "1smw8hv": "Finish reviewing the current statement first",
+  // 核对后入账
+  "12249mv": "Check before saving",
+  // %{v} · 1 项食物
+  ml10cd: "%{v} · 1 item",
 };

@@ -89,6 +89,9 @@ function Timeline(props: {
     }, 180);
   }
   const filterOpen = signal(false);
+  const rangeOpen = signal(false);
+  const typing = signal(false);
+  const tabsHeight = signal(48);
   const toolsOpen = signal(false);
   const weightsOnly = signal(false);
   const drafts = useInfiniteQuery<NaviExtension.PendingDraftsResult, NaviExtension.RecordRow>(
@@ -121,7 +124,7 @@ function Timeline(props: {
     16,
     (value) => value.page,
   );
-  const filtered = () => kind() !== "all" || !!search().trim();
+  const filtered = () => !!search().trim();
   const projection = computed<TimelineProjection>((previous) =>
     timelineItems(query.pages(), previous),
   );
@@ -168,7 +171,7 @@ function Timeline(props: {
     [
       searchInput().trim() ? tr("搜索：%{v}", { v: searchInput().trim() }) : null,
       period() !== HISTORY_DAYS ? tr("近 %{v} 天", { v: period() }) : null,
-      end() && !focus ? tr("%{v} 及以前", { v: end() }) : null,
+      end() && !focus ? tr("截至 %{day}", { day: dateLabel(to() ?? "", current()).date }) : null,
       weightsOnly() && kind() === "body" ? tr("仅有体重的日期") : null,
     ].filter(Boolean);
   function resetFilters() {
@@ -176,6 +179,7 @@ function Timeline(props: {
       changeSearch("");
       search.set("");
       period.set(HISTORY_DAYS);
+      rangeOpen.set(false);
       weightsOnly.set(false);
       if (!focus) {
         end.set(undefined);
@@ -217,6 +221,7 @@ function Timeline(props: {
         id="toggle-filters"
         run={() => {
           toolsOpen.set(false);
+          rangeOpen.set(false);
           filterOpen.set(!filterOpen());
         }}
       />
@@ -272,7 +277,7 @@ function Timeline(props: {
       {focus && (
         <View style={{ gap: 4 }}>
           <Row>
-            <DesignText variant="headline">{to()}</DesignText>
+            <DesignText variant="headline">{dateLabel(to() ?? "", current()).date}</DesignText>
             <IconAction
               icon="back"
               label={tr("上一记录日")}
@@ -306,26 +311,39 @@ function Timeline(props: {
           </Row>
         </View>
       )}
-      <Tabs
-        label={tr("记录类型")}
-        options={(["all", "transaction", "meal", "body", "event"] as Kind[]).map((k) => ({
-          value: k,
-          label:
-            k === "all"
-              ? tr("全部")
-              : k === "body"
-                ? tr("身体")
-                : k === "transaction"
-                  ? tr("收支")
-                  : kindNames[k],
-          accessibilityLabel: tr("记录类型: %{v}", {
-            v: k === "all" ? tr("全部") : k === "body" ? tr("身体") : kindNames[k],
-          }),
-          id: `kind-${k}`,
-        }))}
-        selected={kind() === "weight" || kind() === "garmin" ? "body" : kind()}
-        onChange={(value) => select(value as Kind)}
-      />
+      <View
+        testID="records-kind-strip"
+        onLayout={(e) => tabsHeight.set(e.bounds.size.height)}
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 3,
+          backgroundColor: p().canvas,
+          marginHorizontal: -p().gutter,
+          paddingHorizontal: p().gutter,
+        }}
+      >
+        <Tabs
+          label={tr("记录类型")}
+          options={(["all", "transaction", "meal", "body", "event"] as Kind[]).map((k) => ({
+            value: k,
+            label:
+              k === "all"
+                ? tr("全部")
+                : k === "body"
+                  ? tr("身体")
+                  : k === "transaction"
+                    ? tr("收支")
+                    : kindNames[k],
+            accessibilityLabel: tr("记录类型: %{v}", {
+              v: k === "all" ? tr("全部") : k === "body" ? tr("身体") : kindNames[k],
+            }),
+            id: `kind-${k}`,
+          }))}
+          selected={kind() === "weight" || kind() === "garmin" ? "body" : kind()}
+          onChange={(value) => select(value as Kind)}
+        />
+      </View>
       {["body", "weight", "garmin"].includes(kind()) && (
         <Row>
           {(["body", "weight", "garmin"] as Kind[]).map((k) => (
@@ -370,6 +388,11 @@ function Timeline(props: {
             <Input
               accessibilityLabel={tr("搜索记录")}
               placeholder={tr("搜索记录")}
+              autoFocus
+              returnKeyType="search"
+              submitBehavior="blurAndSubmit"
+              onFocus={() => typing.set(true)}
+              onBlur={() => typing.set(false)}
               value={searchInput()}
               maxLength={120}
               onChange={(event) => changeSearch(event.value)}
@@ -381,15 +404,68 @@ function Timeline(props: {
                 paddingHorizontal: 12,
                 paddingVertical: 10,
                 borderRadius: 12,
-                backgroundColor: p().surface2,
-                borderWidth: 0.5,
-                borderColor: p().line,
+                backgroundColor: typing() ? p().surface : p().surface2,
+                borderWidth: 1,
+                borderColor: typing() ? p().accent : p().line,
                 color: p().ink,
                 placeholderColor: p().muted,
                 caretColor: p().accentInk,
               }}
             />
-            {activeFilters().length > 0 && (
+            {!focus && (
+              <Action
+                label={
+                  period() === HISTORY_DAYS ? tr("全部日期") : tr("%{days}天", { days: period() })
+                }
+                accessibilityLabel={tr("日期范围")}
+                id="toggle-record-period"
+                leading={
+                  <DesignIcon icon="filter" size={16} tone={rangeOpen() ? "accent" : "muted"} />
+                }
+                size="compact"
+                variant="quiet"
+                run={() => rangeOpen.set(!rangeOpen())}
+              />
+            )}
+          </View>
+          {!focus && rangeOpen() && (
+            <PillSwitch
+              label={tr("日期范围")}
+              idPrefix="period"
+              stretch
+              options={[HISTORY_DAYS, 7, 30, 90, 365].map((days) => ({
+                value: days === HISTORY_DAYS ? "all" : String(days),
+                label: days === HISTORY_DAYS ? tr("全部") : tr("%{days}天", { days }),
+                accessibilityLabel:
+                  days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days }),
+              }))}
+              selected={period() === HISTORY_DAYS ? "all" : String(period())}
+              onChange={(value) => {
+                period.set(value === "all" ? HISTORY_DAYS : Number(value));
+                rangeOpen.set(false);
+              }}
+            />
+          )}
+          {activeFilters().length > 0 && (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                alignItems: "center",
+                columnGap: 6,
+              }}
+            >
+              {!focus && (end() || period() !== HISTORY_DAYS) && (
+                <Note>
+                  {end() && period() === HISTORY_DAYS
+                    ? tr("截至 %{day}", { day: dateLabel(end() ?? "", current()).date })
+                    : `${dateLabel(from() ?? "", current()).date} – ${dateLabel(to() ?? "", current()).date}`}
+                </Note>
+              )}
+              {end() && !focus && (
+                <Action label={tr("回到今天")} id="range-today" size="compact" run={returnToday} />
+              )}
               <Action
                 label={tr("清除筛选")}
                 id="clear-record-filters"
@@ -397,39 +473,7 @@ function Timeline(props: {
                 variant="quiet"
                 run={resetFilters}
               />
-            )}
-          </View>
-          {!focus && (
-            <>
-              <PillSwitch
-                label={tr("日期范围")}
-                idPrefix="period"
-                stretch
-                options={[HISTORY_DAYS, 7, 30, 90, 365].map((days) => ({
-                  value: days === HISTORY_DAYS ? "all" : String(days),
-                  label: days === HISTORY_DAYS ? tr("全部") : tr("%{days}天", { days }),
-                  accessibilityLabel:
-                    days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days }),
-                }))}
-                selected={period() === HISTORY_DAYS ? "all" : String(period())}
-                onChange={(value) => period.set(value === "all" ? HISTORY_DAYS : Number(value))}
-              />
-              {(end() || period() !== HISTORY_DAYS) && (
-                <Row>
-                  <Note>
-                    {from()} – {to()}
-                  </Note>
-                  {end() && (
-                    <Action
-                      label={tr("回到今天")}
-                      id="range-today"
-                      size="compact"
-                      run={returnToday}
-                    />
-                  )}
-                </Row>
-              )}
-            </>
+            </View>
           )}
         </View>
       )}
@@ -500,6 +544,7 @@ function Timeline(props: {
           resource={query}
           keyExtractor={(item) => item.key}
           stickyHeaderIndices={projection().headers}
+          stickyHeaderOffset={tabsHeight()}
           estimatedItemSize={64}
           moreLabel={tr("加载更早记录")}
           loadingLabel={tr("正在加载更早记录…")}
@@ -542,7 +587,6 @@ function Timeline(props: {
                 row={item.row}
                 scope={props.scope}
                 index={item.index}
-                summarized={!filtered() && item.singleMeal}
                 last={item.last}
                 run={() => openRecord(item.row)}
               />

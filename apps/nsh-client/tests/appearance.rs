@@ -107,15 +107,15 @@ fn color_theme_selection_persists_across_restart() -> Result<(), String> {
 }
 
 #[test]
-fn settings_lead_with_status_and_open_each_fix() -> Result<(), String> {
+fn optional_setup_stays_in_its_own_row_and_opens_the_right_editor() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
-    app.wait_for("id:settings-status")?;
-    app.wait_for("text:2 items need attention")?;
-    app.press_ready("label:/^Connect a model account, /")?;
+    app.wait_for("id:settings-index")?;
+    assert!(!app.shows("id:settings-status"));
+    app.press_ready("label:Model account, Not set up")?;
     app.wait_for("label:Back")?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:/^Back up your data, /")?;
+    app.press_ready("label:Backup & restore, No backup yet")?;
     app.press_ready("label:Back")?;
     for group in [
         "text:Records & goals",
@@ -190,7 +190,7 @@ fn independent_settings_pages_reflow_and_return_to_index_with_large_text() -> Re
         assert!(!header.clipped && header.bounds.size.width.0 <= 360.0);
         app.wait_for(control)?;
         app.back()?;
-        app.wait_for("id:settings-status")?;
+        app.wait_for("id:settings-index")?;
     }
     app.back()?;
     app.wait_for("label:Personal Agent")?;
@@ -236,7 +236,7 @@ fn optional_hardware_provider_owns_its_today_and_settings_entries() -> Result<()
 fn saved_memories_are_available_directly_from_settings_without_a_model() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Saved memories, 0 /")?;
+    app.press_ready("label:Saved memories, None")?;
     app.wait_for("text:No saved memories.")?;
     app.press_ready("text:Add memory")?;
     app.type_ready("label:Memory text", "Tea without sugar")?;
@@ -319,7 +319,7 @@ fn tab_switches_and_root_back_keep_one_active_pane_at_large_text() -> Result<(),
     }
     // A pushed page still owns Back before the tab-level listener.
     app.press_ready("label:Settings")?;
-    app.wait_for("id:settings-status")?;
+    app.wait_for("id:settings-index")?;
     app.back()?;
     app.wait_for("label:Settings")?;
     Ok(())

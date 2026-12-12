@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { context, fontScale, Text, View, windowSize } from "nsh";
+import { context, fontScale, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "../copy";
 import type { NaviExtension } from "../index";
@@ -21,7 +21,7 @@ import {
   type Tone,
   textStyle,
 } from "../ui";
-import { currencySymbol, displayMoneyLabel, formatNativeAmount, minorParts } from "./money";
+import { displayAmount, displayMoneyLabel, formatNativeAmount } from "./money";
 
 export const ASSET_PERIODS: readonly {
   value: NaviExtension.HoldingPeriod;
@@ -123,31 +123,15 @@ export function MoneyMetric(props: {
 }) {
   return () => {
     const { minor, currency, label, caption, scale, testID, signed } = props;
-    if (minor === null) {
-      return (
-        <DesignMetric value="—" label={label} caption={caption} scale={scale} testID={testID} />
-      );
-    }
-    const { sign, decimal } = minorParts(minor);
-    const [whole, fraction] = decimal.split(".");
-    const symbol = currencySymbol(currency);
-    // A long balance changes type role, never precision or currency.
-    const width = (windowSize().width - 40) / fontScale();
-    const digits = whole.length + symbol.length + sign.length + 2.5;
-    const role =
-      scale === "display" && digits * 27 > width ? (digits * 19 > width ? "tile" : "lead") : scale;
     return (
       <DesignMetric
-        value={`${signed && BigInt(minor) > 0n ? "+" : sign}${symbol}${whole}`}
-        fraction={`.${fraction}`}
+        value={minor === null ? "—" : displayAmount(minor, currency, signed)}
         label={label}
         caption={caption}
-        scale={role}
+        scale={scale}
         testID={testID}
         accessibilityLabel={
-          signed && BigInt(minor) > 0n
-            ? `${currency} +${decimal}`
-            : formatNativeAmount(minor, currency)
+          minor === null ? undefined : formatNativeAmount(minor, currency, signed)
         }
       />
     );

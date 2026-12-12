@@ -159,6 +159,8 @@ export function Contribution(props){
                 .is_some_and(|text| text.text.text == "Checking")
     }));
     app.wait_for("label:CNY 993.00")?;
+    app.wait_for("id:trend-inspector")?;
+    app.wait_for("text:vs 30 days ago")?;
     app.wait_for("text:Account contribution 资产:Checking")?;
     app.wait_for("text:Balance check history")?;
     assert!(!app.shows("unrelated private note"));

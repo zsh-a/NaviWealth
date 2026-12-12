@@ -13,9 +13,9 @@ const NAMED: Record<string, Shown> = {
   上周: { unit: "week", back: 1 },
   本月: { unit: "month", back: 0 },
   上月: { unit: "month", back: 1 },
-  "This week": { unit: "week", back: 0 },
+  "Week to date": { unit: "week", back: 0 },
   "Last week": { unit: "week", back: 1 },
-  "This month": { unit: "month", back: 0 },
+  "Month to date": { unit: "month", back: 0 },
   "Last month": { unit: "month", back: 1 },
 };
 

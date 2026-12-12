@@ -39,7 +39,10 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
     app.wait_for("Choose statement file")?;
     app.press_ready("Choose statement file")?;
     app.wait_for("text:/^alipay.csv · /")?;
-    app.press_ready("label:Map 余额")?;
+    assert!(!app.shows("text:Import 0"));
+    app.wait_for("id:import-row-0")?;
+    assert!(!app.shows("id:import-row-0 >> text:Choose account"));
+    app.press_ready("id:import-summary >> text:Choose payment account")?;
     // Balance is a wallet by default; the saved purpose remains explicit in the draft.
     app.wait_for("task-sheet >> label:Account type, Digital wallet")?;
     app.type_ready("label:Account name", "Import wallet")?;
@@ -69,7 +72,7 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
     assert!(repository::transactions(&db).unwrap().is_empty());
     assert_eq!(repository::rules(&db).unwrap(), Rules::default());
     app.press_ready("task-sheet >> text:Confirm import")?;
-    app.wait_for("1 records saved")?;
+    app.wait_for("1 record saved")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 1);
     assert!(store::active(&db).unwrap().is_none());
     assert_eq!(
@@ -86,8 +89,11 @@ fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Resul
     app.wait_for("Choose statement file")?;
     app.press_ready("Choose statement file")?;
     app.wait_for("text:/Already imported/")?;
-    assert!(app.shows("Import 0"));
-    assert!(!app.screen().enabled("id:import-summary >> text:Import 0")?);
+    app.wait_for("id:import-summary >> text:No new transactions")?;
+    assert!(
+        !app.screen()
+            .enabled("id:import-summary >> text:No new transactions")?
+    );
     assert!(
         !app.screen()
             .enabled("id:import-row-0 >> label:Select Statement lunch")?
@@ -132,7 +138,7 @@ fn review_filters_keep_original_row_selection_and_do_not_preselect_possible_dupl
     app.press_ready("task-sheet >> text:Use account")?;
     app.press_ready("id:import-summary >> text:Import 1")?;
     app.press_ready("task-sheet >> text:Confirm import")?;
-    app.wait_for("1 records saved")?;
+    app.wait_for("1 record saved")?;
     app.press_ready("Done")?;
 
     let second = text().replace("id-one,order-one", "id-other,order-other")
@@ -177,7 +183,7 @@ fn review_filters_keep_original_row_selection_and_do_not_preselect_possible_dupl
     app.press_ready("id:import-summary >> text:Import 1")?;
     app.wait_for("task-sheet >> text:Includes 1 selected records outside this filter.")?;
     app.press_ready("task-sheet >> text:Confirm import")?;
-    app.wait_for("1 records saved")?;
+    app.wait_for("1 record saved")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let saved = repository::transactions(&db).unwrap();
     assert_eq!(saved.len(), 2);
@@ -265,7 +271,7 @@ fn canonical_import_reuses_legacy_rules_and_fingerprint_after_resuming_an_old_dr
     app.wait_for("text:/^legacy.csv · /")?;
     app.press_ready("id:import-summary >> text:Import 1")?;
     app.press_ready("task-sheet >> text:Confirm import")?;
-    app.wait_for("1 records saved")?;
+    app.wait_for("1 record saved")?;
     app.press_ready("Done")?;
     assert_eq!(
         repository::transactions(&db).unwrap()[0].id,
@@ -405,7 +411,7 @@ fn persisted_external_report_remains_reviewable_without_its_parser() -> Result<(
     app.wait_for("id:import-summary >> text:Income ¥12,000.00")?;
     app.press_ready("id:import-summary >> text:Import 1")?;
     app.press_ready("task-sheet >> text:Confirm import")?;
-    app.wait_for("1 records saved")?;
+    app.wait_for("1 record saved")?;
     let entries = repository::transactions(&db).unwrap();
     assert_eq!(entries[0].id, "ext:ccb:b1");
     assert_eq!(entries[0].amount_in(&own), 1200000);

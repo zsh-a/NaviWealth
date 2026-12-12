@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "5.0.24",
+  "version": "5.0.25",
   "api": "3",
   "slots": [
     "extension-page"
@@ -32,7 +32,10 @@
     {
       "id": "allocation",
       "title": "资产分布",
-      "params": {}
+      "params": {
+        "dimension": "text",
+        "group": "text"
+      }
     },
     {
       "id": "account",

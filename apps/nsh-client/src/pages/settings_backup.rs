@@ -86,12 +86,22 @@ fn summary() -> String {
     }
 }
 
+fn backup_recommended() -> bool {
+    if backup::status() != Status::Idle || !crate::data::record_projection::has_records() {
+        return false;
+    }
+    backup::last_backup_ms()
+        .max(backup::last_export_ms())
+        .is_none_or(|last| clock::today().days_since(clock::day_of(last)) > 30)
+}
+
 fn latest_summary() -> String {
     match (backup::last_backup_ms(), backup::last_export_ms()) {
         (Some(remote), local) if local.is_none_or(|ms| remote >= ms) => {
             s().backup_last(&s().short_date(clock::day_of(remote)))
         }
         (_, Some(local)) => s().backup_last_export(&s().short_date(clock::day_of(local))),
+        _ if backup_recommended() => copy("Create a first backup", "建议首次备份").to_owned(),
         _ => s().backup_never.to_owned(),
     }
 }
@@ -112,6 +122,7 @@ fn cloud_summary() -> String {
 fn tint() -> AdaptiveColor {
     match backup::status() {
         Status::Failed(_) => color::danger(),
+        Status::Idle if backup_recommended() => color::caution(),
         Status::Idle
             if backup::last_backup_ms()
                 .max(backup::last_export_ms())

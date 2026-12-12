@@ -300,8 +300,8 @@ fn task_sheet_for(
                 .test_id("task-header")
                 .flex_shrink(0.0)
                 .px(px(space::GUTTER))
-                .pt_1()
-                .pb(px(8.0))
+                .pt(move || px(if tight() { 0.0 } else { 4.0 }))
+                .pb(move || px(if tight() { 4.0 } else { 8.0 }))
                 .child(header),
         )
         .child(hairline(0.0))

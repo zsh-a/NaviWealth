@@ -14,6 +14,7 @@ test("V5 native record and asset details", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
+    await app.waitFor("label:Records");
     await app.press("label:Records");
     await app.waitFor("text:Lunch");
     await app.press("text:Lunch");
@@ -38,7 +39,15 @@ test("V5 native record and asset details", async () => {
     await app.screenshot(`.nsh/v5-account-${colorScheme}.png`);
     await app.press("label:Back");
     await app.waitFor("text:Holdings");
-    await app.press("text:CSI 300 ETF");
+    const holding = "id:extension-action-holding-0";
+    await app.waitFor(holding + " >> text:CSI 300 ETF");
+    const row = app.layout(holding)!;
+    const dock = app.layout("id:floating-dock-bar")!;
+    if (row.y + row.height > dock.y) {
+      await app.scroll("id:pane-assets", row.y + row.height - dock.y + 16);
+    }
+    expect(app.layout(holding)!.y + row.height).toBeLessThan(dock.y);
+    await app.press(holding);
     await app.waitFor("id:native-assets-holding");
     await app.screenshot(`.nsh/v5-holding-${colorScheme}.png`);
   }

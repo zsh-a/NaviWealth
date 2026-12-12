@@ -9,6 +9,42 @@ pub fn title() -> &'static str {
 pub fn count_label(action: &str, count: usize) -> String {
     format!("{action} {count}{}", copy("", " 笔"))
 }
+pub fn pending(count: usize, has_selection: bool) -> String {
+    match s().lang {
+        Lang::Zh if has_selection => format!("另有 {count} 笔待处理，本次不会导入。"),
+        Lang::Zh => format!("{count} 笔交易待处理"),
+        Lang::En if has_selection => format!("Excluded from this import: {count} pending"),
+        Lang::En => format!("Pending review: {count}"),
+    }
+}
+pub fn receipt_batch(total: usize, queued: usize) -> String {
+    match s().lang {
+        Lang::Zh if queued > total => format!("本批 {total} 笔 · 共 {queued} 笔待确认"),
+        Lang::Zh => format!("待确认的付款 · {total} 笔"),
+        Lang::En if queued > total => format!("Pending receipts · {total} of {queued}"),
+        Lang::En => format!("Pending receipts · {total}"),
+    }
+}
+pub fn file_rows(name: &str, count: usize) -> String {
+    match s().lang {
+        Lang::Zh => format!("{name} · {count} 行"),
+        Lang::En if count == 1 => format!("{name} · 1 line"),
+        Lang::En => format!("{name} · {count} lines"),
+    }
+}
+pub fn linked_methods(count: usize) -> String {
+    match s().lang {
+        Lang::Zh => format!("已关联 {count} 项"),
+        Lang::En => format!("Linked: {count}"),
+    }
+}
+pub fn saved(count: usize) -> String {
+    match s().lang {
+        Lang::Zh => format!("已记账 {count} 笔"),
+        Lang::En if count == 1 => "1 record saved".into(),
+        Lang::En => format!("{count} records saved"),
+    }
+}
 pub fn confirm_title(count: usize) -> String {
     match s().lang {
         Lang::Zh => format!("导入 {count} 笔交易？"),

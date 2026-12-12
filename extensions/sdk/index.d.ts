@@ -623,7 +623,8 @@ export declare namespace NaviExtension {
   type ReviewFinance = {
     spending: ReviewFlow;
     /** Recorded spending of each current day, oldest first; adds up to `spending.current_minor`. */
-    spending_daily: { day: string; minor: string }[];
+    /** Null means no record; a recorded zero is the exact string "0". */
+    spending_daily: { day: string; minor: string | null }[];
     income: ReviewFlow;
     budget_minor: string | null;
     net_worth: ReviewNetWorth;
@@ -827,6 +828,8 @@ export declare namespace NaviExtension {
     review_ready: boolean;
     account_ready: boolean;
     ledger_present: boolean;
+    /** Number of saved expense/refund entries, not currencies or postings. */
+    spending_count: number;
     spending: { currency: CurrencyCode; minor: string }[];
     nutrition: {
       meals: number;

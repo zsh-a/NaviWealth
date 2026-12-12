@@ -24,6 +24,8 @@ pub struct TodaySummary {
     pub review_ready: bool,
     pub account_ready: bool,
     pub ledger_present: bool,
+    /// Distinct saved expense/refund transactions, across currencies and splits.
+    pub spending_count: u32,
     pub spending: Vec<RecordDaySpending>,
     #[serde(deserialize_with = "required_nullable")]
     pub nutrition: Option<TodayNutrition>,
@@ -163,6 +165,7 @@ impl TodaySummary {
             return Err("invalid Today pending count or bounded draft names".into());
         }
         if !check_day_spending(&self.spending)
+            || (self.spending_count == 0) != self.spending.is_empty()
             || (!self.ledger_present && !self.spending.is_empty())
         {
             return Err("invalid Today spending or missing ledger".into());
@@ -242,7 +245,7 @@ mod tests {
     fn summary() -> TodaySummary {
         serde_json::from_value(json!({
             "day":"2026-12-06","first_use":false,"pending_count":3,"pending_names":["Lunch","Walk"],
-            "review_ready":true,"account_ready":true,"ledger_present":true,
+            "review_ready":true,"account_ready":true,"ledger_present":true,"spending_count":2,
             "spending":[{"currency":"CNY","minor":"170141183460469231731687303715884105727"},{"currency":"HKD","minor":"-200"}],
             "nutrition":{"meals":2,"kcal":750,"protein_g":45,"carbs_g":90,"fat_g":25},"goal_kcal":1800,
             "body":{"day":"2026-11-30","kg":65.2,"weekly_change_kg":-0.2,"bmi":22.1,"body_fat_percent":null},
@@ -301,6 +304,7 @@ mod tests {
             ("/pending_names/0", json!("A\nB")),
             ("/pending_count", json!(1)),
             ("/ledger_present", json!(false)),
+            ("/spending_count", json!(0)),
             ("/first_use", json!(true)),
             (
                 "/spending/0/minor",
@@ -344,6 +348,7 @@ mod tests {
         first.first_use = true;
         first.ledger_present = false;
         first.spending.clear();
+        first.spending_count = 0;
         first.body = None;
         first.nutrition = None;
         first.garmin.connected = false;

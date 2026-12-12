@@ -204,7 +204,9 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     verify(&mut app, "0.00", false)?;
     app.wait_for("label:CNY 0.00")?;
     app.wait_for("text:Balance source")?;
-    app.wait_for("id:trend-inspector")?;
+    app.wait_for("text:/^Checked /")?;
+    assert!(!app.shows("text:vs 30 days ago"));
+    assert!(!app.shows("id:trend-inspector"));
     app.wait_for("text:Check balance")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(repository::balance_checks(&db).unwrap().len(), 1);
@@ -469,7 +471,7 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
 
-    // A single account still has an accurate distribution legend.
+    // A lone category links to the detailed breakdown without a redundant 100% chart.
     let bank = Account::new_in(AccountKind::Assets, "CMB", Currency::CNY).unwrap();
     repository::create_account(&db, &bank).unwrap();
     repository::set_account_purpose(&db, &bank, Some(AccountPurpose::Bank)).unwrap();
@@ -495,10 +497,15 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         None,
     );
     app.press_ready("label:Assets")?;
-    app.wait_for("label:/.*100[.]0% · CNY 3,000[.]00/")?;
+    app.wait_for("id:extension-action-open-allocation >> text:Bank account")?;
+    app.wait_for("id:asset-net-worth >> text:¥3,000.00")?;
+    assert!(!app.shows("id:extension-action-overview-allocation-type"));
+    action(&mut app, "open-allocation")?;
+    app.wait_for("text:Bank account · 100.0%")?;
+    app.wait_for("id:extension-action-allocation-account-0 >> text:CMB")?;
+    assert!(!app.shows("id:extension-sankey"));
     drop(app);
 
-    // Add a CNY holding (¥7,000.00), a USD wallet ($1,000 @ 7.0 = ¥7,000.00? Use $1,000? Let's make exact clean numbers:
     // Bank ¥3,000 + Holding ¥3,000 + USD Brokerage $500 * 8 = ¥4,000 => Gross ¥10,000.00 (40% Brokerage, 30% Bank, 30% Holdings; 60% CNY, 40% USD)
     // Plus a Debt card ¥1,500 and a missing-FX HKD account (excluded explicitly).
     let sec = Security::new("csi300", "CSI 300 ETF").unwrap();
@@ -594,14 +601,28 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
     action(&mut app, "overview-allocation-currency")?;
     app.wait_for("label:/.*60[.]0% · CNY 6,000[.]00/")?;
+    action(&mut app, "overview-slice-USD")?;
+    app.wait_for("id:extension-action-allocation-account-0 >> text:IBKR")?;
+    assert!(
+        app.screen()
+            .accessibility(Some("id:extension-action-allocation-currency"))?
+            .unwrap()
+            .selected
+    );
+    app.press_ready("label:Back")?;
+    app.wait_for("id:extension-action-overview-slice-USD")?;
     action(&mut app, "overview-allocation-type")?;
     action(&mut app, "open-allocation")?;
     app.wait_for("label:CNY 10,000.00")?;
     app.wait_for("text:Missing HKD rates; affected assets are left out of the allocation.")?;
-    app.wait_for("text:Liabilities counted separately: CNY 1,500.00")?;
+    app.wait_for("text:Liabilities counted separately: ¥1,500.00")?;
     app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
-    action(&mut app, "allocation-slice-0")?;
+    app.press_ready("id:allocation-node-slice-0")?;
     app.wait_for("IBKR")?;
+    app.press_ready("id:allocation-node-member-0")?;
+    app.wait_for("id:native-assets-account")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:extension-action-allocation-account-0 >> text:IBKR")?;
     action(&mut app, "allocation-currency")?;
     app.wait_for("label:/.*60[.]0% · CNY 6,000[.]00/")?;
     action(&mut app, "allocation-slice-0")?;

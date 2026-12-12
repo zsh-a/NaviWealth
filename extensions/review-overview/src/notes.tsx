@@ -2,6 +2,7 @@ import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DateField } from "naviwealth-sdk/ui";
 import { batch, computed, fontScale, signal, View } from "nsh";
+import { dated } from "./format";
 import { tr } from "./i18n";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -95,7 +96,7 @@ export function NotesPage(props: PageProps) {
                           items={[
                             {
                               title: item().text,
-                              sub: item().day,
+                              sub: dated(item().day),
                               accessibilityLabel: tr("编辑 %{day} 笔记", { day: item().day }),
                               id: `edit-note-${i()}`,
                               onPress: () => edit(item().day),

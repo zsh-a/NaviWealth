@@ -1,0 +1,148 @@
+import type { JSX } from "nsh";
+import { computed, fontScale, View, windowSize } from "nsh";
+import { Button } from "nsh/base";
+import { tr } from "./copy";
+import { kindNames, recordDisplayValues, recordSubtitle, recordValue } from "./format";
+import type { NaviExtension } from "./index";
+import { ActionRow, DesignIcon, DesignText, palette, Surface } from "./ui";
+
+/** The same time, kind, title and exact value on Today and the full timeline. */
+export function JournalRow(props: {
+  row: NaviExtension.RecordRow;
+  id: string;
+  run: () => void;
+  last: boolean;
+  inset?: boolean;
+  children?: JSX.Element;
+}) {
+  const p = palette();
+  const kind = () => props.row.record.kind;
+  const mark = () => {
+    switch (kind()) {
+      case "transaction":
+        return p().moneyMark;
+      case "meal":
+        return p().mealMark;
+      case "event":
+        return p().eventMark;
+      default:
+        return p().bodyMark;
+    }
+  };
+  const timeWidth = () => 38 * fontScale();
+  const values = computed(() => recordDisplayValues(props.row));
+  const title = () => props.row.title || kindNames[kind()];
+  const subtitle = () => (kind() === "weight" ? "" : recordSubtitle(props.row));
+  const stacked = computed(() => {
+    const room = windowSize().width - 2 * p().gutter - timeWidth() - 28;
+    return values().some((v) => (v.length * 9 + 72) * fontScale() > room);
+  });
+  return (
+    <Button
+      testID={`extension-action-${props.id}`}
+      accessibilityLabel={[title(), recordValue(props.row), props.row.time?.slice(0, 5), subtitle()]
+        .filter(Boolean)
+        .join(" · ")}
+      disabled={!props.row.actions.includes("open")}
+      onPress={props.run}
+      style={{
+        flexDirection: "row",
+        alignItems: "stretch",
+        gap: 9,
+        minHeight: 54,
+        paddingHorizontal: props.inset ? p().gutter : 0,
+        backgroundColor: "transparent",
+      }}
+      activeStyle={{ backgroundColor: p().well }}
+    >
+      <View style={{ width: timeWidth(), paddingTop: 12, flexShrink: 0 }}>
+        <DesignText variant="caption" tone="muted" numeric>
+          {props.row.time?.slice(0, 5) ?? "—"}
+        </DesignText>
+      </View>
+      <View style={{ width: 8, alignItems: "center" }} accessibilityElementsHidden>
+        <View style={{ width: 1, height: 8 + 9 * fontScale(), backgroundColor: p().line }} />
+        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: mark() }} />
+        {!props.last && <View style={{ width: 1, flex: 1, backgroundColor: p().line }} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: 8, paddingVertical: 10 }}>
+        <View
+          style={{
+            flexDirection: stacked() ? "column" : "row",
+            alignItems: stacked() ? "stretch" : "baseline",
+            gap: 6,
+          }}
+        >
+          <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 2 }}>
+            <DesignText variant="headline">{title()}</DesignText>
+            {!!subtitle() && (
+              <DesignText variant="caption" tone="muted">
+                {subtitle()}
+              </DesignText>
+            )}
+          </View>
+          <View style={{ alignItems: "flex-end", maxWidth: "100%", gap: 2 }}>
+            {values().map((value) => (
+              <DesignText variant="amount" numeric>
+                {value}
+              </DesignText>
+            ))}
+          </View>
+        </View>
+        {props.children}
+      </View>
+    </Button>
+  );
+}
+
+/** A single receipt queue is one tap target. Mixed work shares a count and
+ * retains its source-specific destinations; drafts never enter saved totals. */
+export function PendingWork(props: {
+  drafts: number;
+  receipts: number;
+  statement: boolean;
+  review: () => void;
+  resume: () => void;
+  children?: JSX.Element;
+}) {
+  const p = palette();
+  const total = () => props.drafts + props.receipts + Number(props.statement);
+  const title = () => tr("待确认 · %{n} 项", { n: total() });
+  const onlyReceipts = () => props.receipts > 0 && props.receipts === total();
+  return (
+    <If when={total() > 0}>
+      <Surface padding={12} gap={4} radius={18}>
+        {!onlyReceipts() && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }} />
+            <DesignText variant="headline">{title()}</DesignText>
+          </View>
+        )}
+        {props.statement && (
+          <ActionRow
+            label={tr("账单审核")}
+            subtitle={tr("继续未完成的导入")}
+            id="resume-statement"
+            run={props.resume}
+          />
+        )}
+        {props.receipts > 0 && (
+          <ActionRow
+            leading={onlyReceipts() && <DesignIcon icon="import" size={20} tone="caution" />}
+            label={onlyReceipts() ? title() : tr("支付凭证 · %{n} 笔", { n: props.receipts })}
+            subtitle={
+              onlyReceipts()
+                ? tr("支付凭证，核对后入账")
+                : props.statement
+                  ? tr("先完成当前账单审核")
+                  : tr("核对后入账")
+            }
+            id="review-receipts"
+            run={props.review}
+          />
+        )}
+        {props.children}
+      </Surface>
+    </If>
+  );
+}

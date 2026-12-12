@@ -123,9 +123,9 @@ function ReadingContent(props: {
     const status = props.status;
     switch (status.status) {
       case "empty":
-        return <Label>{tr("从记录一周开始。回顾会比较各期支出、摄入、体重与净资产变化。")}</Label>;
+        return <Label>{tr("记录支出、饮食或体重后，就能在这里比较每周和每月的变化。")}</Label>;
       case "in-progress":
-        return <Label>{tr("这一期仍在进行中；结束后可生成解读，也可以查看上周或上月。")}</Label>;
+        return <Label>{tr("本期结束后可生成解读。")}</Label>;
       case "preparing":
         return <Label>{tr("正在准备扩展汇总数字…")}</Label>;
       case "idle":

@@ -106,13 +106,13 @@ export function matches(a: Selection, b: Selection): boolean {
 export function periodLabel(selection: Selection): string {
   if (selection.period === "week") {
     return selection.back === 0
-      ? tr("本周")
+      ? tr("本周 · 进行中")
       : selection.back === 1
         ? tr("上周")
         : tr("前 %{back} 周", { back: selection.back });
   }
   return selection.back === 0
-    ? tr("本月")
+    ? tr("本月 · 进行中")
     : selection.back === 1
       ? tr("上月")
       : tr("前 %{back} 月", { back: selection.back });

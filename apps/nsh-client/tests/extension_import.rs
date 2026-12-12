@@ -137,7 +137,8 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     pick(&mut app, "ccb-statement.csv", CSV);
     app.press_ready("label:Choose 建设银行导入")?;
     app.wait_for(&provenance)?;
-    app.wait_for("id:import-summary >> text:Selected 0")?;
+    app.wait_for("id:import-summary >> text:Pending review: 5")?;
+    app.wait_for("id:import-summary >> text:Choose payment account")?;
     assert_eq!(parse_count(), 1);
     app.press_ready("label:Map 建设银行储蓄卡(0457)")?;
     app.wait_for("task-sheet >> label:Account type, Bank account")?;

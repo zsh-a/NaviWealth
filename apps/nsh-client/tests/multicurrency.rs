@@ -126,7 +126,8 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     app.wait_for_gone("Save transaction", GONE)?;
     // Transfers now lay out each currency on its own baseline. Both exact
     // amounts must remain on the same accessible record row.
-    app.wait_for("label:Transfer · USD −100.00 · CNY 700.00")?;
+    app.wait_for("label:Transfer · USD −100.00 · CNY 700.00 · 12:00 · Dollar bank → Yuan bank")?;
+    app.wait_for("id:extension-action-record-0 >> text:Dollar bank → Yuan bank")?;
     app.wait_for("id:extension-action-record-0 >> text:−US$100.00")?;
     app.wait_for("id:extension-action-record-0 >> text:¥700.00")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -155,8 +156,11 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     seed(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press_ready("label:Assets")?;
-    app.wait_for("text:Convertible assets")?;
-    app.wait_for("text:Convertible liabilities")?;
+    app.wait_for("id:asset-net-worth >> text:No convertible asset or liability amounts yet.")?;
+    app.wait_for("text:Missing USD rates. Affected balances stay in their original currencies and are excluded from totals.")?;
+    app.wait_for("text:US$1,000.00")?;
+    assert!(!app.shows("text:Convertible liabilities"));
+    assert!(!app.shows("id:extension-action-open-allocation"));
     action(&mut app, "missing-rate-usd")?;
     app.wait_for("1 USD in CNY")?;
     app.wait_for("text:Dollar bank")?;

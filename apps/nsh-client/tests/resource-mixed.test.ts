@@ -20,6 +20,14 @@ test("continuous resource preserves chart instance and plot geometry through pen
   expect(app.layout("id:trend-inspector")?.y).toBe(initial.y);
   expect(app.layout("id:trend-inspector")?.height).toBe(initial.height);
   expect(app.layout("id:after-resource")?.y).toBe(after);
+  expect(app.shows("text:最高")).toBe(true);
+  expect(app.shows("text:最低")).toBe(true);
+  await app.press("Flat");
+  await app.waitFor("label:CNY 8.00");
+  expect(app.shows("text:最高")).toBe(false);
+  expect(app.shows("text:最低")).toBe(false);
+  expect(app.layout("id:trend-inspector")?.y).toBe(initial.y);
+  expect(app.layout("id:after-resource")?.y).toBe(after);
   await app.press("Empty");
   await app.waitFor("text:暂无完整估值");
   expect(app.shows("text:Mount 1")).toBe(true);

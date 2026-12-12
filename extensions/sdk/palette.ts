@@ -27,6 +27,10 @@ export interface Palette {
   gain: string;
   /** A fall in price, value or P&L (green). */
   loss: string;
+  moneyMark: string;
+  mealMark: string;
+  bodyMark: string;
+  eventMark: string;
   scrim: string;
   group: string;
   positiveSoft: string;
@@ -61,6 +65,12 @@ const paletteKeys = {
   actionPressed: true,
   onAction: true,
   positive: true,
+  gain: true,
+  loss: true,
+  moneyMark: true,
+  mealMark: true,
+  bodyMark: true,
+  eventMark: true,
   scrim: true,
   group: true,
   positiveSoft: true,
@@ -68,15 +78,7 @@ const paletteKeys = {
 } satisfies Record<
   Exclude<
     keyof Palette,
-    | "theme"
-    | "sheetRadius"
-    | "cardRadius"
-    | "gutter"
-    | "cardInset"
-    | "touch"
-    | "allocation"
-    | "gain"
-    | "loss"
+    "theme" | "sheetRadius" | "cardRadius" | "gutter" | "cardInset" | "touch" | "allocation"
   >,
   true
 >;
@@ -100,12 +102,7 @@ function isPalette(value: unknown): value is Palette {
 export function readPalette(dark: boolean): Palette {
   const value = Design.palette(dark);
   if (!isPalette(value)) {
-    throw new Error("invalid_scale_palette");
+    throw new Error("invalid_design_palette");
   }
-  // Hosts before the market-direction roles: rise red, fall green.
-  return {
-    ...value,
-    gain: typeof value.gain === "string" ? value.gain : value.danger,
-    loss: typeof value.loss === "string" ? value.loss : value.positive,
-  };
+  return value;
 }

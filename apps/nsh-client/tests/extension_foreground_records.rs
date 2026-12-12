@@ -163,7 +163,7 @@ fn import_activity_is_emitted_after_commit_and_undo_or_restart_never_replays() -
         app.press_ready("id:import-summary >> text:Import 1")?;
         app.wait_for("task-sheet >> text:Import 1?")?;
         app.press_ready("task-sheet >> text:Confirm import")?;
-        app.wait_for("1 records saved")
+        app.wait_for("1 record saved")
     };
     open_and_commit(&mut app)?;
     app.press_ready("Undo import")?;

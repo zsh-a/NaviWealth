@@ -10,9 +10,9 @@ export function minorParts(minor: string): { sign: string; decimal: string } {
 }
 
 /** Render an exact amount in its native currency, with a currency code. */
-export function formatNativeAmount(minor: string, currency: string): string {
+export function formatNativeAmount(minor: string, currency: string, signed = false): string {
   const { sign, decimal } = minorParts(minor);
-  return `${currency} ${sign}${decimal}`;
+  return `${currency} ${signed && BigInt(minor) > 0n ? "+" : sign}${decimal}`;
 }
 
 /** A compact, locale-independent symbol for visible financial figures. */

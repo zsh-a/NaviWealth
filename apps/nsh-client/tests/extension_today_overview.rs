@@ -296,6 +296,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:500 kcal")?;
     app.wait_for("text:1,300 to go")?;
     app.wait_for("text:¥74.04")?;
+    app.wait_for("text:Expenses: 7")?;
     app.wait_for("text:Monthly budget used up · ¥74.04 over")?;
     app.wait_for("text:HK$12.34")?;
     app.wait_for("label:Latest weight · 2026-12-04")?;
@@ -333,6 +334,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("Today's lunch"));
     app.press_ready("label:Back")?;
     app.wait_for("text:¥74.04")?;
+    app.wait_for("text:Expenses: 7")?;
     app.press_ready("label:Settings")?;
     app.wait_for("text:Personal Agent")?;
     app.scroll("text:Personal Agent", Points(500.0))?;
@@ -343,10 +345,11 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
-    // Today previews the latest two entries; Records owns the list.
-    app.wait_for("text:Today's records · 10")?;
+    // Today previews recent entries without repeating the current weight.
+    app.wait_for("id:extension-action-all-today-records >> text:View all (10)")?;
     app.wait_for("id:extension-action-latest-record")?;
     app.wait_for("id:extension-action-previous-record")?;
+    app.wait_for("id:extension-action-earlier-record")?;
     assert!(!app.shows("Yesterday only"));
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large Today text", |e| e.font_scale = 1.3)?;
@@ -378,7 +381,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("Yesterday only"));
     app.press_ready("label:Back")?;
     app.wait_for("id:native-today-overview")?;
-    app.wait_for("text:Today's records · 10")?;
+    app.wait_for("id:extension-action-all-today-records >> text:View all (10)")?;
     ready(&mut app, "all-today-records")?;
     app.wait_for("id:native-records-record-day")?;
     app.press_ready("Expense today-7")?;

@@ -4,7 +4,7 @@ use crate::{
     i18n::{catalog::copy, s},
     ui::{
         Btn, Type, Typo, account_purpose, color,
-        field::{field, note, number_input, text_input},
+        field::{balance_input, field, note, number_input, text_input},
         segmented::{Segment, pill_segmented},
         sheet::{
             SheetMode, initial_focus, retained_after_close, sheet_header, step_header, task_sheet,
@@ -543,30 +543,24 @@ pub(super) fn balance_editor_after_close(
                                 )
                                 .into_element();
                         }
+                        // A single field heading leaves the date above the IME, even with large text.
                         view()
-                            .gap_4()
-                            .child(
-                                text(crate::ui::currency::account_label(&a))
-                                    .typo(Type::Headline)
-                                    .text_color(color::ink()),
-                            )
-                            // Default keyboard permits a leading minus for credit/overdrawn balances.
+                            .gap_2()
                             .child(field(
-                                title,
-                                text_input(value)
+                                format!("{} · {title}", crate::ui::currency::account_label(&a)),
+                                balance_input(value)
                                     .label(title)
                                     .placeholder("0.00")
-                                    .element_ref(&focus)
-                                    .tabular_nums(),
+                                    .element_ref(&focus),
                             ))
+                            .child(date_row(day, s().transaction_date, move || {
+                                dismiss_keyboard();
+                                date_panel.set(true);
+                            }))
                             .child((a.kind() == AccountKind::Liabilities).then(|| {
                                 text(|| s().debt_hint)
                                     .typo(Type::Subhead)
                                     .text_color(color::muted())
-                            }))
-                            .child(date_row(day, s().transaction_date, move || {
-                                dismiss_keyboard();
-                                date_panel.set(true);
                             }))
                             .child(
                                 text(if opening.get_untracked() && latest < today {
@@ -748,6 +742,13 @@ pub(crate) fn create_account_host() -> AnyElement {
                     error.set(None);
                 });
 
+                let balance_label = move || {
+                    if purpose.get().kind() == AccountKind::Liabilities {
+                        copy("Current balance owed", "当前待还金额")
+                    } else {
+                        copy("Current balance", "当前余额")
+                    }
+                };
                 let body = view()
                     .gap_4()
                     .child(field(
@@ -772,17 +773,14 @@ pub(crate) fn create_account_host() -> AnyElement {
                     ))
                     .child(field(
                         move || {
-                            if purpose.get().kind() == AccountKind::Liabilities {
-                                copy("Current balance owed (optional)", "当前待还金额（选填）")
-                            } else {
-                                copy("Current balance (optional)", "当前余额（选填）")
-                            }
+                            format!(
+                                "{} · {}{}",
+                                balance_label(),
+                                currency.get().code(),
+                                copy(" (optional)", "（选填）")
+                            )
                         },
-                        number_input(
-                            opening,
-                            move || SharedString::from(currency.get().code()),
-                            || SharedString::from(copy("Current balance", "当前余额")),
-                        ),
+                        balance_input(opening).label(balance_label),
                     ))
                     .child(
                         Btn::ghost()

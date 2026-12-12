@@ -82,7 +82,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     expect(app.shows(`id:date-mark-${yesterday}`)).toBe(true);
     expect(app.shows("task-actions >> text:/^Choose /")).toBe(false);
     await app.press(`id:date-${yesterday}`);
-    await app.waitFor(`text:From ${yesterday} back`);
+    await app.waitFor("text:Through Dec 4");
     await app.waitFor("text:Meal yesterday 13");
     await app.press("id:extension-action-clear-record-filters");
     await app.waitFor("id:extension-action-open-calendar");
@@ -94,8 +94,8 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.press("label:Review");
     await app.waitFor("id:native-review-overview");
     await app.waitFor("id:pane-assets", { state: "gone" });
-    await choosePeriod(app, "This week");
-    await app.waitFor("text:/This week.*In progress/");
+    await choosePeriod(app, "Week to date");
+    await app.waitFor("text:Week to date");
     expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
     await app.back();
     await app.waitFor("id:pane-today");

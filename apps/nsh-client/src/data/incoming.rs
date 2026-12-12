@@ -72,6 +72,8 @@ pub enum Opened {
     Statement,
     /// Validated payment evidence was retained without interrupting a review.
     ReceiptQueued,
+    /// The same evidence has already been captured. Nothing was added.
+    ReceiptDuplicate,
     /// A review was already in progress; it is kept and the file declined
     /// with a notice.
     StatementBusy,
@@ -192,9 +194,13 @@ async fn open(shared: Shared) -> Opened {
         && statements.is_empty()
         && receipt_untruncated
         && receipt_text(&text)
-        && statement_import::enqueue_receipt(&text).await.is_ok()
+        && let Ok(added) = statement_import::enqueue_receipt(&text).await
     {
-        return Opened::ReceiptQueued;
+        return if added {
+            Opened::ReceiptQueued
+        } else {
+            Opened::ReceiptDuplicate
+        };
     }
     if text.is_empty() && statements.is_empty() && one_shared_file && images.len() == 1 {
         let path = &images[0].path;
@@ -214,10 +220,10 @@ async fn open(shared: Shared) -> Opened {
                     Ok(added) => {
                         if added {
                             operation.finish_as("success", "ocr.receipt_queued");
-                        } else {
-                            operation.finish_as("skipped", "ocr.receipt_duplicate");
+                            return Opened::ReceiptQueued;
                         }
-                        return Opened::ReceiptQueued;
+                        operation.finish_as("skipped", "ocr.receipt_duplicate");
+                        return Opened::ReceiptDuplicate;
                     }
                     Err(_) => operation.finish_as("failed", "ocr.receipt_rejected"),
                 }

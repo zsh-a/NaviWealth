@@ -281,7 +281,7 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     open_reading(&mut app)?;
     app.wait_for("id:review-presented-period")?;
     common::review::choose(&mut app, "This week")?;
-    app.wait_for("text:/^This period is still in progress/")?;
+    app.wait_for("text:Readings are available once this period ends.")?;
     common::review::choose(&mut app, "Last week")?;
     extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:No model account yet")?;
@@ -396,8 +396,7 @@ fn month(back: i32) -> (Day, Day) {
 fn choose_previous_month(app: &mut Headless) -> Result<(), String> {
     app.wait_for("id:review-presented-period")?;
     common::review::choose(app, "Last month")?;
-    common::review::selected(app, "month-1")?;
-    app.wait_for("id:review-metric-intake")
+    common::review::selected(app, "month-1")
 }
 
 #[test]
@@ -653,7 +652,7 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     open_reading(&mut app)?;
     app.wait_for("id:review-presented-period")?;
     common::review::choose(&mut app, "This week")?;
-    app.wait_for("text:/^This period is still in progress/")?;
+    app.wait_for("text:Readings are available once this period ends.")?;
     type_question(&mut app, "How is my weight trending?")?;
     extension_action(&mut app, "reading-ask")?;
     app.wait_for("label:Message")?;

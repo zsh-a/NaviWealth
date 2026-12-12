@@ -96,7 +96,7 @@ fn quick_result_stays_in_the_conversation() -> Result<(), String> {
     wait_card(&mut app)?;
     app.wait(Duration::from_millis(800))?;
     app.wait_for("label:Message")?;
-    assert!(!app.shows("text:Today's records"));
+    assert!(!app.shows("id:extension-action-all-today-records"));
     Ok(())
 }
 

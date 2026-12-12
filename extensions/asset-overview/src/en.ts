@@ -66,18 +66,10 @@ export const en: Readonly<Record<string, string>> = {
   "1xi00av": "Backfill opening balance",
   // 金额超出图形精确范围，以下保留每日完整金额。
   "1r48w9x": "Amounts exceed the chart's exact range; full daily amounts are kept below.",
-  // 这段期间没有余额观测。
-  "1mtrjdj": "No balance observations in this period.",
   // 近 30 天余额
   "1cmbtc6": "Balance, last 30 days",
-  // 首个账本或核对记录之前的日期留空，不填零。
-  "1r4chna": "Days before the first ledger or check entry stay blank, not zero.",
   // 查看交易
   "1ea4p90": "View transaction",
-  // 核对 · %{day}
-  "4l54a8": "Check · %{day}",
-  // 实测余额 %{actual} · %{subtitle}
-  "1stdtjz": "Actual balance %{actual} · %{subtitle}",
   // 账户交易记录
   rczqng: "Account transactions",
   // 共 %{total} 笔交易
@@ -104,8 +96,6 @@ export const en: Readonly<Record<string, string>> = {
   "1c6uody": "By currency",
   // 资产分布
   "13w2u6v": "Allocation",
-  // 暂无可折算的正资产。
-  "2maxlt": "No convertible positive assets yet.",
   // 可折算正资产构成
   df2tqh: "Convertible positive assets",
   // 正资产
@@ -171,8 +161,6 @@ export const en: Readonly<Record<string, string>> = {
   oj8ud4: "1Y",
   // 今年
   "1penkcr": "YTD",
-  // 全部 ›
-  xhcpmf: "All ›",
   // 较 %{from}：%{v}
   "1npn5tk": "vs %{from}: %{v}",
   // 较 %{v}：%{v1}
@@ -185,10 +173,6 @@ export const en: Readonly<Record<string, string>> = {
   "905pf9": "Amounts exceed the chart's safe precision; asset history keeps full amounts.",
   // 正在读取趋势…
   "1q40ef5": "Reading the trend…",
-  // 本期间暂无完整估值。
-  "1moj0g4": "No complete valuation in this period.",
-  // 期间变动 —
-  "1mo7sga": "Change —",
   // 净资产走势
   "18sh1ob": "Net worth trend",
   // 重试趋势
@@ -461,12 +445,6 @@ export const en: Readonly<Record<string, string>> = {
   dcd4ul: "Other",
   // 今日
   u2by7c: "Today",
-  // 收起净资产走势
-  "50d5re": "Collapse net worth trend",
-  // 展开净资产走势
-  "15b3184": "Expand net worth trend",
-  // 收起走势
-  "60k2yb": "Hide trend",
   // 查看净资产历史
   "1gb86l2": "Net worth history",
   // 完整历史
@@ -477,11 +455,6 @@ export const en: Readonly<Record<string, string>> = {
   et0klu: "Net worth",
   // 暂无可折算的资产或负债金额。
   "1bo88p7": "No convertible asset or liability amounts yet.",
-  // 尚无已确认资产余额或估值。
-  scauo2: "No confirmed balances or valuations yet.",
-  // 缺少 %{v} 汇率，以上仅为可折算部分。明细保留原币金额。
-  "1y333xr":
-    "Missing %{v} rates; the figure above covers only convertible amounts. Details keep original currencies.",
   // 查看 %{currency} 汇率
   "1qww6yj": "View %{currency} rate",
   // 可折算资产合计
@@ -492,9 +465,6 @@ export const en: Readonly<Record<string, string>> = {
   o1bfpl: "Convertible liabilities",
   // 负债合计
   "52q96v": "Liabilities",
-  // 合计仅为可折算部分：缺少 %{v} 汇率；原币明细仍保留。
-  mzz36z:
-    "Totals cover only convertible amounts: missing %{v} rates; original-currency details are kept.",
   // 已知未实现盈亏
   hycr91: "Known unrealized P&L",
   // %{unavailable} 个持仓缺少可用报价或汇率，未计入盈亏。
@@ -544,4 +514,25 @@ export const en: Readonly<Record<string, string>> = {
   // 添加账户并确认余额，或导入账单。净资产会随记录更新。
   "17tbxwg":
     "Add an account and confirm its balance, or import a statement. Net worth updates with your records.",
+  // 本期间可用估值不足两天。
+  "1u8pdoi": "Fewer than two dated values in this period.",
+  // 历史估算净资产
+  sy4a79: "Estimated net worth",
+  //  · 当日缺少估值
+  "1yley3p": " · No valuation for this date",
+  // 未设置余额
+  lfe42j: "No balance set",
+  // 无法比较
+  "1n23vyf": "Comparison unavailable",
+  // 区间起点
+  ardeiv: "Start of range",
+  // 缺少 %{v} 汇率，相关金额按原币展示，暂不计入合计。
+  mp084y:
+    "Missing %{v} rates. Affected balances stay in their original currencies and are excluded from totals.",
+  // 合计仅含可折算部分
+  z1n35g: "Total excludes unconverted amounts",
+  // 实测余额 · %{day}
+  "1r6lofu": "Actual balance · %{day}",
+  // 调整 %{v}
+  "1wr9ruv": "Adjustment %{v}",
 };

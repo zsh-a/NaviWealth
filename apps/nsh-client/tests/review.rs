@@ -13,7 +13,7 @@ fn current_week(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
     common::review::choose(app, "This week")?;
     common::review::selected(app, "week-0")?;
-    app.wait_for("text:/^This week .*In progress/")
+    app.wait_for("text:Week to date")
 }
 fn open_note(app: &mut Headless) -> Result<(), String> {
     current_week(app)?;

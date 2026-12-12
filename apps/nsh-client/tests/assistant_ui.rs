@@ -25,6 +25,27 @@ fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), 
 }
 
 #[test]
+fn unconfigured_composer_opens_settings_without_sending_or_losing_the_draft() -> Result<(), String>
+{
+    let (mut app, _) = start(Vec::new(), None);
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for("label:Message")?;
+    assert!(!app.shows("id:composer-setup"));
+    app.type_ready("label:Message", "Lunch 32")?;
+    app.wait_for("id:composer-setup >> text:Not sent")?;
+    assert!(!app.screen().enabled("label:Send message")?);
+    app.press_ready("id:composer-setup")?;
+    app.wait_for("text:Add model")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:composer-setup")?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some("Lunch 32"));
+    app.clear_ready("label:Message")?;
+    app.wait_for_gone("id:composer-setup", GONE)?;
+    app.wait_for("text:Use a favorite meal")?;
+    Ok(())
+}
+
+#[test]
 fn empty_conversation_suggestions_follow_the_tab_and_preserve_unsent_text() -> Result<(), String> {
     let (mut app, _) = start(account(true), None);
     app.press_ready("label:Assets")?;

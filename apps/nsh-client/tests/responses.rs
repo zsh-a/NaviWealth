@@ -345,7 +345,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
     app.press_ready("text:Remove model")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:/^Connect a model account, /")?;
+    app.wait_for("label:Model account, Not set up")?;
     assert!(!storage.entries().contains_key("secret.model-key.v1"));
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert!(saved["models"].as_array().is_none_or(Vec::is_empty));

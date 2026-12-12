@@ -25,6 +25,22 @@ fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Resu
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("id:extension-action-account-check-balance")?;
     app.wait_for("label:Actual debt")?;
+    app.set_viewport(Size::new(Points(320.0), Points(640.0)))?;
+    app.set_environment("large text with keyboard", |e| {
+        e.font_scale = 1.3;
+        e.keyboard_height = Points(280.0);
+    })?;
+    let screen = app.screen();
+    let date = screen.layout("label:/^Date, /")?.unwrap().bounds;
+    let footer = screen.layout("id:task-actions")?.unwrap().bounds;
+    assert!(date.size.height.0 >= 48.0);
+    assert!(
+        date.origin.y.0 + date.size.height.0 <= footer.origin.y.0,
+        "{date:?} {footer:?}"
+    );
+    assert!(footer.origin.y.0 + footer.size.height.0 <= 360.5);
+    app.set_environment("keyboard dismissed", |e| e.keyboard_height = Points(0.0))?;
+    app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.set_environment("large text", |e| e.font_scale = 1.3)?;

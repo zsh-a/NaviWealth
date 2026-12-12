@@ -43,7 +43,7 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     app.wait_for_gone("task-sheet", GONE)?;
 
     // Today keeps only today's meal.
-    app.wait_for("text:Today's records · 1")?;
+    app.wait_for("id:extension-action-all-today-records >> text:View all (1)")?;
     let kept = stored_meals(dir.path());
     let rice = kept
         .iter()
@@ -52,16 +52,15 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     assert_eq!(rice["day"], yesterday.to_string());
 
     app.press_ready("label:Records")?;
-    app.wait_for("text:Meals 300 kcal")?;
+    app.wait_for("id:extension-action-record-0 >> text:300 kcal")?;
     app.wait_for(&format!(
         "id:extension-timeline-day-{yesterday} >> text:/Yesterday$/"
     ))?;
-    app.wait_for("text:Meals 260 kcal")?;
+    app.wait_for("id:extension-action-record-1 >> text:260 kcal")?;
     app.wait_for("Rice")?;
-    // One meal on each day: show its energy only in the day header, but
-    // keep the full amount in the accessible name of the tappable row.
+    // A single meal keeps its own amount, not a second copy in the date band.
     app.wait_for("label:/Rice.*260 kcal/")?;
-    assert!(!app.shows("id:extension-action-record-1 >> text:260 kcal"));
+    assert!(!app.shows("text:Meals 260 kcal"));
     Ok(())
 }
 
@@ -119,7 +118,7 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
         app.press_ready("label:Previous month")?;
     }
     app.press_ready(&format!("id:date-{d2}"))?;
-    app.wait_for(&format!("text:From {d2} back"))?;
+    app.wait_for("text:/^Through /")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:6,500")?;
     // A phone without Garmin Health still opens an exact read-only receipt.
@@ -235,10 +234,13 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
             .is_ok_and(|row| row.is_some_and(|row| !row.clipped))
     })?;
     action(&mut app, "toggle-filters")?;
+    assert!(!app.shows("id:extension-action-period-30"));
+    action(&mut app, "toggle-record-period")?;
     action(&mut app, "period-30")?;
     app.wait_for("text:Records: 48")?;
     app.type_ready("label:Search records", "Older lunch")?;
     app.wait_for("text:No records match this range and filters.")?;
+    action(&mut app, "toggle-record-period")?;
     action(&mut app, "period-all")?;
     app.wait_for("text:Records: 1")?;
     app.wait_for("Older lunch")?;

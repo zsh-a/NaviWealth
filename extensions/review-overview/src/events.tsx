@@ -4,7 +4,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, InfiniteContent } from "naviwealth-sdk/ui";
 import { batch, computed, signal, View } from "nsh";
 import { eventAmount, eventRef, originalValue, sameEvent, sleepMinutes } from "./event-format";
-import { chartMinor, short, span } from "./format";
+import { chartMinor, dated, short, span } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -93,7 +93,7 @@ function EventSeries(props: {
         <Stack gap={6}>
           <Rows
             items={observed().map((day) => ({
-              title: day.day,
+              title: dated(day.day),
               value: eventAmount(day.value, item().unit),
               id: monthly() && safe() ? undefined : `event-day-${day.day}`,
               onPress: monthly() && safe() ? undefined : () => openRecords(day.day),
@@ -242,7 +242,7 @@ function EventRecords(
     <PageStack>
       <ContextHeader
         title={detail().name}
-        meta={`${detail().owner_name} · ${periodLabel(summary().selection)} · ${detail().day ?? span(summary().current)}`}
+        meta={`${detail().owner_name} · ${periodLabel(summary().selection)} · ${detail().day ? dated(detail().day ?? undefined) : span(summary().current)}`}
       />
       {rows().length ? (
         <Stack gap={8}>
@@ -259,7 +259,7 @@ function EventRecords(
                 topHairline
                 items={[
                   {
-                    title: `${row().day} ${row().time}`,
+                    title: `${dated(row().day)} · ${row().time}`,
                     sub: `${row().owner_name} · ${row().name}`,
                     value: originalValue(row().value, detail().value),
                     id: `open-event-record-${index()}`,

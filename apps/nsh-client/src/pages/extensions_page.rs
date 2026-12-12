@@ -830,7 +830,7 @@ mod enabled {
             move |chosen| {
                 if chosen {
                     if bundled {
-                        copy("Current default provider", "当前默认提供者").to_owned()
+                        format!("{} · {}", copy("Main page", "主页"), tab_label(tab))
                     } else {
                         copy("Use built-in provider", "使用内置提供者").to_owned()
                     }
@@ -854,13 +854,19 @@ mod enabled {
         provider_choice(key, id, error, move |chosen| {
             if chosen {
                 return if bundled {
-                    copy("Current default provider", "当前默认提供者")
-                } else {
-                    if key.is_core() {
-                        copy("Use built-in provider", "使用内置提供者")
-                    } else {
-                        copy("Use default provider", "使用默认提供者")
+                    match key {
+                        ProviderKey::ValuationMaintenance => {
+                            copy("Default for prices and rates", "价格与汇率的默认扩展")
+                        }
+                        ProviderKey::GarminHealth => {
+                            copy("Default for Garmin health", "Garmin 健康的默认扩展")
+                        }
+                        _ => unreachable!("standalone feature choice"),
                     }
+                } else if key.is_core() {
+                    copy("Use built-in provider", "使用内置提供者")
+                } else {
+                    copy("Use default provider", "使用默认提供者")
                 }
                 .into();
             }
@@ -1104,7 +1110,8 @@ mod enabled {
             "review-overview" => Icon::TabReview,
             "valuation-maintenance" | "asset-history" | "recorded-net-worth" => Icon::Chart,
             "events" | "subs" => Icon::Calendar,
-            "ccb" | "statement-importers" => Icon::Receipt,
+            "ccb-import" | "statement-importers" => Icon::Receipt,
+            "afu-wl-scale" => Icon::Scale,
             "garmin-health" => Icon::Watch,
             _ => match category {
                 "finance" => Icon::Wallet,
@@ -1138,145 +1145,131 @@ mod enabled {
         busy: Signal<bool>,
         error: Signal<Option<String>>,
     ) -> impl IntoElement {
-        let count = move || {
-            extensions::installed()
-                .iter()
+        let items = computed(move || {
+            let mut group = extensions::installed()
+                .into_iter()
                 .filter(|ext| is_core_extension(&ext.manifest().id) == core)
-                .count()
-        };
+                .collect::<Vec<_>>();
+            if core {
+                // The tab providers follow the same reading order as the Dock.
+                group.sort_by_key(|ext| {
+                    ProviderKey::ALL
+                        .iter()
+                        .position(|key| key.default_id() == ext.manifest().id)
+                        .unwrap_or(usize::MAX)
+                });
+            }
+            group
+        });
         when(
-            move || count() > 0,
+            move || items.with(|group| !group.is_empty()),
             move || {
                 view()
                     .gap_2()
-                    .child(
-                        text(move || {
-                            format!(
-                                "{} · {}",
-                                if core {
-                                    copy("Built-in features", "内置功能")
-                                } else {
-                                    copy("Installed add-ons", "已安装扩展")
-                                },
-                                count()
-                            )
-                        })
-                        .typo(Type::Subhead)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color::muted())
-                        .role(AccessibilityRole::Header)
-                        .px_1(),
-                    )
-                    .child(card().px(px(space::CARD)).child(each(
-                        move || {
-                            extensions::installed()
-                                .into_iter()
-                                .filter(|ext| is_core_extension(&ext.manifest().id) == core)
-                                .collect::<Vec<_>>()
-                        },
+                    .child(crate::ui::surface::group_label(move || {
+                        let title = if core {
+                            copy("Built-in features", "内置功能")
+                        } else {
+                            copy("Installed add-ons", "已安装扩展")
+                        };
+                        format!("{} · {}", title, items.with(Vec::len))
+                    }))
+                    .child(card().overflow_hidden().child(each(
+                        move || items.get(),
                         |ext| ext.manifest().id.clone(),
                         move |ext, index| {
-                            let id = ext.get_untracked().manifest().id.clone();
-                            let detail_id = id.clone();
-                            let glyph = extension_icon(&id, "");
                             view()
                                 .child(when(
                                     move || index.get() > 0,
-                                    || {
-                                        crate::ui::surface::inset_hairline(
-                                            compact::GLYPH_SLOT + compact::GAP,
-                                            0.0,
-                                        )
-                                    },
+                                    super::super::settings::row_divider,
                                 ))
-                                .child(
-                                    view()
-                                        .test_id(&format!("extension-{id}"))
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_2()
-                                        .min_h(px(compact::ROW))
-                                        .child(
-                                            nsh_base::button()
-                                                .on_press(move || {
-                                                    nav::push(Route::ExtensionDetail(
-                                                        detail_id.clone(),
-                                                    ))
-                                                })
-                                                .flex_1()
-                                                .min_w(px(0.0))
-                                                .min_h(px(compact::ROW))
-                                                .flex_row()
-                                                .items_center()
-                                                .gap(px(compact::GAP))
-                                                .py_3()
-                                                .rounded(px(crate::ui::radius::FIELD))
-                                                .active(|s| s.bg(color::sunken()))
-                                                .child(compact::glyph(glyph))
-                                                .child(
-                                                    view()
-                                                        .flex_1()
-                                                        .min_w(px(0.0))
-                                                        .gap(px(2.0))
-                                                        .child(
-                                                            text(move || {
-                                                                ext.with(|e| {
-                                                                    e.manifest().name.clone()
-                                                                })
-                                                            })
-                                                            .typo(Type::Body)
-                                                            .text_color(color::ink()),
-                                                        )
-                                                        .child(
-                                                            view()
-                                                                .flex_row()
-                                                                .flex_wrap()
-                                                                .items_center()
-                                                                .gap_2()
-                                                                .child(
-                                                                    text(move || {
-                                                                        ext.with(|e| {
-                                                                            format!(
-                                                                                "v{}",
-                                                                                e.manifest()
-                                                                                    .version
-                                                                            )
-                                                                        })
-                                                                    })
-                                                                    .typo(Type::Caption)
-                                                                    .text_color(color::muted()),
-                                                                )
-                                                                .child(status_label(
-                                                                    move || ext.with(status),
-                                                                    move || ext.with(status_tint),
-                                                                )),
-                                                        ),
-                                                )
-                                                .child(icon(
-                                                    Icon::ChevronRight,
-                                                    14.0,
-                                                    color::faint(),
-                                                )),
-                                        )
-                                        .child(compact_switch(
-                                            move || ext.with(|e| e.enabled),
-                                            move |on| set_enabled(id.clone(), on, busy, error),
-                                            move || {
-                                                ext.with(|e| {
-                                                    format!(
-                                                        "{} {}",
-                                                        copy("Enable", "启用"),
-                                                        e.manifest().name
-                                                    )
-                                                    .into()
-                                                })
-                                            },
-                                        )),
-                                )
+                                .child(installed_row(ext, core, busy, error))
                         },
                     )))
             },
         )
+    }
+
+    /// Core pages are switched on or off deliberately from their details. An
+    /// add-on keeps a separate quick toggle beside the package detail target.
+    fn installed_row(
+        ext: ReadSignal<Extension>,
+        core: bool,
+        busy: Signal<bool>,
+        error: Signal<Option<String>>,
+    ) -> AnyElement {
+        let id = ext.get_untracked().manifest().id.clone();
+        let detail_id = id.clone();
+        let name = move || ext.with(|e| e.manifest().name.clone());
+        let version = move || ext.with(|e| format!("v{}", e.manifest().version));
+        let running = move || ext.with(|e| extensions::management_running(&e.manifest().id));
+        let row = compact::row(move || nav::push(Route::ExtensionDetail(detail_id.clone())))
+            .accessibility_label(move || {
+                Some(format!("{}, {}, {}", name(), version(), ext.with(status)).into())
+            })
+            .child(compact::glyph(extension_icon(&id, "")));
+        if core {
+            return row
+                .test_id(&format!("extension-{id}"))
+                .child(compact::title_status(
+                    name,
+                    move || {
+                        if running() {
+                            version()
+                        } else {
+                            ext.with(status).to_owned()
+                        }
+                    },
+                    move || {
+                        if running() {
+                            color::muted()
+                        } else {
+                            ext.with(status_tint)
+                        }
+                    },
+                ))
+                .child(icon(Icon::ChevronRight, 15.0, color::faint()))
+                .into_element();
+        }
+        view()
+            .test_id(&format!("extension-{id}"))
+            .flex_row()
+            .items_center()
+            .pr(px(compact::INSET))
+            .child(
+                row.flex_1()
+                    .min_w(px(0.0))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(2.0))
+                            .child(text(name).typo(Type::Body).text_color(color::ink()))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        text(version)
+                                            .typo(Type::Caption)
+                                            .text_color(color::muted()),
+                                    )
+                                    .child(status_label(
+                                        move || ext.with(status),
+                                        move || ext.with(status_tint),
+                                    )),
+                            ),
+                    )
+                    .child(icon(Icon::ChevronRight, 15.0, color::faint())),
+            )
+            .child(compact_switch(
+                move || ext.with(|e| e.enabled),
+                move |on| set_enabled(id.clone(), on, busy, error),
+                move || format!("{} {}", copy("Enable", "启用"), name()).into(),
+            ))
+            .into_element()
     }
 
     #[derive(Clone, PartialEq)]
@@ -1727,7 +1720,7 @@ mod enabled {
         view()
             .test_id(&format!("store-{id}"))
             .gap_1()
-            .py_3()
+            .py_2()
             .child(
                 view()
                     .flex_row()
@@ -1738,7 +1731,10 @@ mod enabled {
                         view()
                             .flex_1()
                             .min_w(px(0.0))
-                            .gap(px(2.0))
+                            .flex_row()
+                            .items_baseline()
+                            .flex_wrap()
+                            .gap_2()
                             .child(
                                 text(entry.name)
                                     .typo(Type::Headline)
@@ -1868,13 +1864,8 @@ mod enabled {
                                     .collect::<Vec<_>>();
                                 (!group.is_empty()).then(|| {
                                     view()
-                                        .gap_2()
-                                        .child(
-                                            text(store_category(category))
-                                                .typo(Type::Headline)
-                                                .text_color(color::ink())
-                                                .role(AccessibilityRole::Header),
-                                        )
+                                        .gap_1()
+                                        .child(crate::ui::surface::group_label(store_category(category)))
                                         .child(view().children(group.into_iter().enumerate().map(
                                             move |(index, entry)| {
                                                 view()
@@ -1975,9 +1966,9 @@ mod enabled {
                     .child(management(ui.busy, ui.error))
                     .child(view().flex_row().gap_2()
                         .style_when(|| font_scale() > 1.2 || window().width.0 < 420.0, |s| s.flex_col().items_stretch())
-                        .child(Btn::tonal().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))).flex_grow(1.0))
+                        .child(Btn::ghost().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::pages::assistant::ask(copy("Create an extension that ","制作一个扩展，用来"))).flex_grow(1.0))
                         .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None)).flex_grow(1.0)))
-                    .child(note(copy("Native extensions share the application's runtime; install only code you trust. Review each package's declared access before enabling it.", "原生扩展与应用共用运行时，请只安装你信任的代码。启用前请检查扩展声明的权限。"))).into_element()
+                    .child(note(copy("Extensions run inside the app. Install only trusted code and review its permissions before enabling it.", "扩展在应用内运行。请只安装可信代码，启用前核对权限。"))).into_element()
     }
 
     /// The shell can recover a disabled, revoked or removed provider without
@@ -2608,7 +2599,6 @@ mod enabled {
         let data_id = id.clone();
         let has_kinds = !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds;
         let summary_id = stored(id.clone());
-        let version = stored(manifest.version.clone());
         let permission_body = view()
             .gap_3()
             .child(
@@ -2823,11 +2813,8 @@ mod enabled {
                     Btn::primary().label(||copy("Open extension page","打开扩展页面").into()).on_press(move || if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); })
                 })))))
             .children(manifest.slots.contains(&Slot::Settings).then(|| use_context::<crate::native_slots::NativeSlots>().and_then(|slots| slots.settings).map(|slot| slot.element().into_element())).flatten())
-            .children((manifest.page_tab.is_some() || manifest.entry_points.iter().any(|entry| extensions::providers::selectable_entry(entry.kind).is_some())).then(|| {
-                detail_kit::group(copy("Default provider", "默认提供者"), view().gap_2()
-                    .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
-                    .children(manifest.entry_points.iter().filter_map(|entry| extensions::providers::selectable_entry(entry.kind)).map(|key| entry_choice(key, id.clone(), error))))
-            }))
+            .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
+            .children(manifest.entry_points.iter().filter_map(|entry| extensions::providers::selectable_entry(entry.kind)).map(|key| entry_choice(key, id.clone(), error)))
             .children(manifest.owner_defined_kinds.then(|| Btn::secondary()
                 .label(|| copy("Manage event kinds", "管理事件类型").into())
                 .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
@@ -2852,7 +2839,7 @@ mod enabled {
                     || copy("Package & versions", "扩展包与版本"),
                     move || summary_id.with(|id| {
                         let update = extensions::bundled_update(id).is_some() || (can_download && store::update_available(id));
-                        if update { copy("Update available", "有可用更新").into() } else { version.with(|v| format!("v{v}")) }
+                        if update { copy("Update available", "有可用更新").into() } else { copy("Details & history","详情与历史").into() }
                     }),
                     move || summary_id.with(|id| if extensions::bundled_update(id).is_some() || (can_download && store::update_available(id)) { color::caution() } else { color::muted() }),
                     disclosures.package,

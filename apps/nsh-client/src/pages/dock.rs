@@ -3,8 +3,9 @@
 
 use nsh_base::{tab, tabs};
 use nsh_core::{
-    Haptic, TouchEvent, TouchPhase,
+    Haptic, TouchEvent, TouchPhase, TransformKind,
     element::{AnimatedValue, ElementRef, LayoutTransition, Spring},
+    input::VelocityTracker,
     prelude::*,
 };
 
@@ -125,6 +126,8 @@ pub(super) fn dock() -> impl IntoElement {
     let lens_tab = move || pressed.get().unwrap_or_else(nav::tab);
     let bar_width = stored(0.0_f32);
     let drift = animated_value(0.0);
+    let stretch = animated_value(0.0);
+    let speed = stored(VelocityTracker::default());
     let steer = stored(Steer::default());
     view()
         .absolute()
@@ -141,7 +144,7 @@ pub(super) fn dock() -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .pointer_events(PointerEvents::BoxNone)
-                .gap(px(8.0))
+                .gap(px(10.0))
                 .child(
                     // The touches of the whole bar steer the lens; the tabs inside
                     // keep their own presses.
@@ -162,6 +165,13 @@ pub(super) fn dock() -> impl IntoElement {
                             // only left inset; do not subtract its layout origin twice.
                             let x = point.page.x.0 - untracked(gutter);
                             let under = tab_at(x, width);
+                            let velocity = speed.with(|tracker| {
+                                if e.phase == TouchPhase::Start {
+                                    *tracker = VelocityTracker::default();
+                                }
+                                tracker.add(e.timestamp, point.page);
+                                tracker.velocity().0.abs()
+                            });
                             let was = pressed.get_untracked();
                             let (now, commit) = steer.with(|steer| steer.touch(e.phase, under));
                             if !untracked(reduce_motion) {
@@ -178,10 +188,22 @@ pub(super) fn dock() -> impl IntoElement {
                                 }
                             } else {
                                 drift.set(0.0);
+                                stretch.set(0.0);
                             }
                             if now != was {
                                 if was.is_some() && now.is_some() {
                                     haptic(Haptic::Selection);
+                                    // One optical impulse per boundary, at finger speed. The lens
+                                    // relaxes even when the drag pauses without lifting.
+                                    if !untracked(reduce_motion) {
+                                        stretch.spring(
+                                            0.0,
+                                            Spring {
+                                                velocity: Some((velocity / 260.0).min(4.6)),
+                                                ..motion::PRESS
+                                            },
+                                        );
+                                    }
                                 }
                                 pressed.set(now);
                             }
@@ -197,7 +219,7 @@ pub(super) fn dock() -> impl IntoElement {
                                 .p(px(PAD))
                                 .test_id("floating-dock-bar")
                                 .style_with(material::dock_face)
-                                .child(lens(targets, pressed, lens_tab, drift))
+                                .child(lens(targets, pressed, lens_tab, drift, stretch))
                                 .children(
                                     Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
                                         tab_item(*tab_of, target, lens_tab)
@@ -246,6 +268,7 @@ fn lens(
     pressed: Signal<Option<Tab>>,
     lens_tab: impl Fn() -> Tab + Copy + 'static,
     drift: AnimatedValue,
+    stretch: AnimatedValue,
 ) -> impl IntoElement {
     // Only the optical layer moves. Hit areas and label baselines stay fixed.
     let lift = animated_value(0.0);
@@ -253,6 +276,8 @@ fn lens(
         let down = pressed.get().is_some();
         if reduce_motion() {
             lift.set(0.0);
+            drift.set(0.0);
+            stretch.set(0.0);
         } else {
             lift.spring(if down { 1.0 } else { 0.0 }, motion::PRESS);
         }
@@ -269,7 +294,16 @@ fn lens(
         .test_id("floating-dock-lens")
         .style_with(material::dock_lens)
         .bind_translate_x(&drift)
-        .bind_scale(&lift.interpolate(&[0.0, 1.0], &[1.0, 1.085]))
+        .bind_transform(
+            TransformKind::ScaleX,
+            &lift.interpolate(&[0.0, 1.0], &[1.0, 1.085]).add(&stretch),
+        )
+        .bind_transform(
+            TransformKind::ScaleY,
+            &lift
+                .interpolate(&[0.0, 1.0], &[1.0, 1.085])
+                .sub(&stretch.mul(0.35)),
+        )
         .bind_translate_y(&lift.interpolate(&[0.0, 1.0], &[0.0, -1.5]))
 }
 

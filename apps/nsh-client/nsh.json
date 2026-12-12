@@ -43,6 +43,7 @@
       "accessibility.setConfig",
       "accessibility.openSettings",
       "accessibility.drain",
+      "accessibility.clearReminder",
       "sms.status",
       "sms.setEnabled",
       "paymentNotices.status",

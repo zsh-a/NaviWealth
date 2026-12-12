@@ -1,4 +1,4 @@
-import { computed, effect, locale, signal, View } from "nsh";
+import { computed, effect, locale, type Signal, signal, View } from "nsh";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
@@ -21,7 +21,10 @@ type TrendProps = {
   connect_observed?: boolean;
   reference?: { value: number; label: string; amount?: string };
 };
+export type Inspection = { day: string; key?: string };
 type InspectionProps = TrendProps & {
+  /** The page owns the reading above the plot, instead of a second amount below. */
+  headline?: Signal<Inspection | null>;
   selectionKey?: string;
   /** An empty or pending state is drawn inside the existing plot geometry. */
   status?: string | null;
@@ -191,14 +194,70 @@ export function Sparkline(props: TrendProps) {
   );
 }
 
+/** Tap or drag on a normalized horizontal axis; leave vertical motion to the page. */
+export function InspectionLayer(props: { testID: string; onInspect: (fraction: number) => void }) {
+  let width = 0;
+  let origin: { x: number; y: number; locked: boolean } | null = null;
+  function inspect(x: number) {
+    if (width > 0) {
+      props.onInspect(Math.max(0, Math.min(1, x / width)));
+    }
+  }
+  return (
+    <View
+      testID={props.testID}
+      onLayout={(e) => {
+        width = e.bounds.size.width;
+      }}
+      focusable={false}
+      onPress={(event) => inspect(event.position.x)}
+      style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
+      onTouchStart={(e) => {
+        origin = { x: e.locationX, y: e.locationY, locked: false };
+      }}
+      onMoveShouldSetResponder={(_e, g) =>
+        g.numberActiveTouches === 1 && Math.abs(g.dx) > 4 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5
+      }
+      onResponderGrant={(e) => {
+        if (origin) {
+          origin.locked = true;
+        }
+        inspect(e.locationX);
+        return true;
+      }}
+      onResponderMove={(e) => inspect(e.locationX)}
+      onResponderRelease={(e) => {
+        inspect(e.locationX);
+        origin = null;
+      }}
+      onResponderTerminate={() => {
+        origin = null;
+      }}
+      onTouchEnd={(e) => {
+        if (
+          origin &&
+          !origin.locked &&
+          Math.abs(e.locationX - origin.x) < 8 &&
+          Math.abs(e.locationY - origin.y) < 8
+        ) {
+          inspect(e.locationX);
+        }
+        origin = null;
+      }}
+      onTouchCancel={() => {
+        origin = null;
+      }}
+    />
+  );
+}
+
 /** Keep the selected civil day, including an explicit missing observation, after release.
  * Native Plot supplies keyboard/screen-reader inspection; the touch layer claims only
  * horizontal gestures, so vertical scrolling remains owned by the containing page. */
 export function InteractiveTrend(props: InspectionProps) {
   const p = palette();
   const model = usePlotModel(props);
-  const width = signal(0);
-  const selection = signal<{ day: string; key?: string } | null>(null);
+  const selection = props.headline ?? signal<Inspection | null>(null);
   let previousKey = props.selectionKey;
   effect(() => {
     const key = props.selectionKey;
@@ -225,7 +284,6 @@ export function InteractiveTrend(props: InspectionProps) {
   const status = () => props.status ?? (empty() ? tr("暂无可用数据") : null);
   const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
   const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
-  let origin: { x: number; y: number; locked: boolean } | null = null;
   function select(index: number) {
     const row = model().rows[index];
     if (row && (row.day !== selection()?.day || props.selectionKey !== selection()?.key)) {
@@ -233,11 +291,7 @@ export function InteractiveTrend(props: InspectionProps) {
       props.onSelectionChange?.(row.day);
     }
   }
-  function inspect(x: number) {
-    if (width() <= 0 || model().rows.length === 0) {
-      return;
-    }
-    const target = Math.max(0, Math.min(1, x / width()));
+  function inspect(target: number) {
     let nearest = 0;
     for (let i = 1; i < model().rows.length; i++) {
       if (
@@ -253,7 +307,7 @@ export function InteractiveTrend(props: InspectionProps) {
     const rows = model().rows;
     return rows[0]?.day.slice(0, 4) === rows.at(-1)?.day.slice(0, 4)
       ? civilDate(day, locale())
-      : day;
+      : civilDate(day, locale(), false, true);
   };
   const readout = (compact: boolean) => (
     <View style={{ gap: 2, flex: 1, minWidth: 0, alignItems: compact ? "flex-end" : "flex-start" }}>
@@ -277,15 +331,18 @@ export function InteractiveTrend(props: InspectionProps) {
   );
   // The range labels name themselves and sit on the leading edge, so they
   // never stack against the trailing selected readout in compact charts.
+  // Keep the same line heights for a flat series, but let its selected
+  // readout show the amount once rather than labelling identical extremes.
+  const hasRange = () => model().high?.value !== model().low?.value;
   const extreme = (name: string, amount: string | null | undefined) => (
     <View style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
-      {!empty() && (
+      {hasRange() && (
         <DesignText tone="muted" variant="caption">
           {name}
         </DesignText>
       )}
       <DesignText tone="muted" variant="caption">
-        {empty() ? blank : displayMoneyLabel(amount ?? "—")}
+        {hasRange() ? displayMoneyLabel(amount ?? "—") : blank}
       </DesignText>
     </View>
   );
@@ -310,25 +367,24 @@ export function InteractiveTrend(props: InspectionProps) {
           </View>
         </>
       )}
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "baseline",
-          gap: 6,
-        }}
-      >
-        {extreme(tr("最高"), model().high?.amount)}
-        {props.reference && (
-          <DesignText tone="muted" variant="caption">
-            {[props.reference.label, props.reference.amount].filter(Boolean).join(" · ")}
-          </DesignText>
-        )}
-      </View>
-      <View
-        style={{ height: props.compact ? 104 : 144, position: "relative" }}
-        onLayout={(e) => width.set(e.bounds.size.width)}
-      >
+      {!props.headline && (
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+            gap: 6,
+          }}
+        >
+          {extreme(tr("最高"), model().high?.amount)}
+          {props.reference && (
+            <DesignText tone="muted" variant="caption">
+              {[props.reference.label, props.reference.amount].filter(Boolean).join(" · ")}
+            </DesignText>
+          )}
+        </View>
+      )}
+      <View style={{ height: props.height ?? (props.compact ? 104 : 144), position: "relative" }}>
         <TrendMarks
           model={model()}
           interactive={true}
@@ -387,51 +443,11 @@ export function InteractiveTrend(props: InspectionProps) {
             </DesignText>
           </View>
         </If>
-        <View
-          testID="trend-inspector"
-          focusable={false}
-          onPress={(event) => inspect(event.position.x)}
-          style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
-          onTouchStart={(e) => {
-            origin = { x: e.locationX, y: e.locationY, locked: false };
-          }}
-          onMoveShouldSetResponder={(_e, g) =>
-            g.numberActiveTouches === 1 &&
-            Math.abs(g.dx) > 4 &&
-            Math.abs(g.dx) > Math.abs(g.dy) * 1.5
-          }
-          onResponderGrant={(e) => {
-            if (origin) {
-              origin.locked = true;
-            }
-            inspect(e.locationX);
-            return true;
-          }}
-          onResponderMove={(e) => inspect(e.locationX)}
-          onResponderRelease={(e) => {
-            inspect(e.locationX);
-            origin = null;
-          }}
-          onResponderTerminate={() => {
-            origin = null;
-          }}
-          onTouchEnd={(e) => {
-            if (
-              origin &&
-              !origin.locked &&
-              Math.abs(e.locationX - origin.x) < 8 &&
-              Math.abs(e.locationY - origin.y) < 8
-            ) {
-              inspect(e.locationX);
-            }
-            origin = null;
-          }}
-          onTouchCancel={() => {
-            origin = null;
-          }}
-        />
+        <InspectionLayer testID="trend-inspector" onInspect={inspect} />
       </View>
-      <View style={{ alignItems: "flex-start" }}>{extreme(tr("最低"), model().low?.amount)}</View>
+      {!props.headline && (
+        <View style={{ alignItems: "flex-start" }}>{extreme(tr("最低"), model().low?.amount)}</View>
+      )}
       <View
         style={{
           flexDirection: "row",
@@ -444,7 +460,8 @@ export function InteractiveTrend(props: InspectionProps) {
         <DesignText tone="muted" variant="caption">
           {model().rows[0] && !empty() ? dateLabel(model().rows[0].day) : blank}
         </DesignText>
-        {props.compact ? (
+        {props.headline && historical() && reset()}
+        {props.compact && !props.headline ? (
           <>
             {readout(true)}
             {!empty() && historical() && reset()}

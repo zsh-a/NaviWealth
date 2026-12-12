@@ -11,6 +11,7 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
@@ -36,6 +37,8 @@ const STATUS: Record<NaviExtension.AccountCheckRow["status"], string> = {
   unavailable: tr("原核对凭证不可用"),
 };
 
+const dated = (day: string) => civilDate(day, undefined, false, true);
+
 function AccountSummary(props: { data: Detail }): JSX.Element {
   return () => {
     const { account, change_30d_minor: change } = props.data;
@@ -47,35 +50,40 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
         <Caption
           text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? tr(" · 已归档") : ""}`}
         />
-        <MoneyMetric
-          scale="display"
-          minor={account.balance_minor}
-          currency={currency}
-          label={account.kind === "liability" ? tr("负债余额") : tr("当前余额")}
-          testID="asset-account-balance"
-        />
+        {account.balance_minor !== null && (
+          <MoneyMetric
+            scale="display"
+            minor={account.balance_minor}
+            currency={currency}
+            label={account.kind === "liability" ? tr("负债余额") : tr("当前余额")}
+            testID="asset-account-balance"
+          />
+        )}
         {account.balance_minor === null ? (
-          <Caption text={tr("未设置起始余额")} />
+          <DesignText variant="title" testID="asset-account-balance">
+            {tr("未设置起始余额")}
+          </DesignText>
         ) : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
-            <Caption text={tr("较 30 天前")} />
-            <DesignText
-              variant="callout"
-              tone={
-                change !== null && BigInt(change) > 0n
-                  ? "gain"
-                  : change !== null && BigInt(change) < 0n
-                    ? "loss"
-                    : "muted"
-              }
-            >
-              {change === null ? "—" : displayAmount(change, currency, true)}
-            </DesignText>
+            {change !== null && (
+              <>
+                <Caption text={tr("较 30 天前")} />
+                <DesignText
+                  variant="callout"
+                  numeric
+                  tone={BigInt(change) > 0n ? "gain" : BigInt(change) < 0n ? "loss" : "muted"}
+                >
+                  {displayAmount(change, currency, true)}
+                </DesignText>
+              </>
+            )}
             <Caption
               text={
                 account.checked_day === null
                   ? tr("尚未核对")
-                  : tr("%{checked_day} 核对", { checked_day: account.checked_day })
+                  : tr("%{checked_day} 核对", {
+                      checked_day: dated(account.checked_day),
+                    })
               }
             />
           </View>
@@ -118,17 +126,20 @@ function AccountFacts(props: {
             items={[
               {
                 title: tr("起始余额"),
-                sub: opening === null ? tr("尚无独立起始余额记录") : opening.day,
+                sub: opening === null ? tr("尚无独立起始余额记录") : dated(opening.day),
                 value: opening === null ? "—" : formatNativeAmount(opening.minor, account.currency),
               },
-              { title: tr("余额来源"), value: tr("账本记录 · %{day}", { day: props.data.day }) },
+              {
+                title: tr("余额来源"),
+                value: tr("账本记录 · %{day}", { day: dated(props.data.day) }),
+              },
             ]}
           />
           <Hairline />
           <HistoryDisclosure
             title={tr("余额核对历史")}
             subtitle={tr("%{v}%{v1} · %{total} 次核对", {
-              v: account.checked_day ?? tr("尚未核对"),
+              v: account.checked_day ? dated(account.checked_day) : tr("尚未核对"),
               v1: latest?.status === "matched" ? tr(" · 相符") : "",
               total: props.data.checks.total,
             })}
@@ -172,49 +183,40 @@ function chartAmount(minor: string): number | null {
   return value >= -CHART_MAX_MINOR && value <= CHART_MAX_MINOR ? Number(value) / 100 : null;
 }
 function Trend(props: { data: Detail }): JSX.Element {
-  const trend = computed(() => props.data.trend, {
-    equals: (old, next) => JSON.stringify(old) === JSON.stringify(next),
-  });
-  const observed = computed(() => trend().filter((point) => point.minor !== null));
-  const unsafe = computed(() =>
-    observed().some((point) => point.minor !== null && chartAmount(point.minor) === null),
+  // The host guarantees that only days before the account's first
+  // observation can be absent. Start the axis on that first dated value.
+  const points = computed(
+    () =>
+      props.data.trend.flatMap(({ day, minor }) =>
+        minor === null
+          ? []
+          : [
+              {
+                day,
+                value: chartAmount(minor),
+                amount: formatNativeAmount(minor, props.data.account.currency),
+              },
+            ],
+      ),
+    { equals: (old, next) => JSON.stringify(old) === JSON.stringify(next) },
   );
-  const points = computed(() =>
-    !unsafe() && observed().length
-      ? trend().map((point) => ({
-          day: point.day,
-          value: point.minor === null ? null : chartAmount(point.minor),
-          amount:
-            point.minor === null
-              ? null
-              : formatNativeAmount(point.minor, props.data.account.currency),
-        }))
-      : [],
-  );
+  const safe = computed(() => points().every((point) => point.value !== null));
   return (
-    <Stack gap={6}>
-      {points().length > 0 && (
-        <InteractiveTrend label={tr("近 30 天余额")} points={points()} compact />
-      )}
-      {observed().length === 0 && <Caption text={tr("这段期间没有余额观测。")} />}
-      <If when={unsafe()}>
-        <Caption text={tr("金额超出图形精确范围，以下保留每日完整金额。")} />
-        {[trend().slice(0, 16), trend().slice(16)].map((points) => (
-          <Facts
-            items={points.map((point) => ({
-              title: point.day,
-              value:
-                point.minor === null
-                  ? "—"
-                  : formatNativeAmount(point.minor, props.data.account.currency),
-            }))}
-          />
-        ))}
-      </If>
-      {observed().length > 0 && observed().length < trend().length && (
-        <Caption text={tr("首个账本或核对记录之前的日期留空，不填零。")} />
-      )}
-    </Stack>
+    <If
+      when={safe()}
+      else={
+        <Stack gap={6}>
+          <Caption text={tr("金额超出图形精确范围，以下保留每日完整金额。")} />
+          {[points().slice(0, 16), points().slice(16)].map((group) => (
+            <Facts
+              items={group.map((point) => ({ title: dated(point.day), value: point.amount }))}
+            />
+          ))}
+        </Stack>
+      }
+    >
+      <InteractiveTrend label={tr("近 30 天余额")} points={points()} compact />
+    </If>
   );
 }
 
@@ -231,7 +233,7 @@ function TransactionRow(props: {
         label={label}
         action={`account-transaction-${index}`}
         payload={{ id: row.id, day: row.day }}
-        subtitle={`${row.day} ${row.time.slice(0, 5)}`}
+        subtitle={`${dated(row.day)} · ${row.time.slice(0, 5)}`}
         value={signedNativeAmount(row.minor, account.currency)}
       />
     );
@@ -245,18 +247,28 @@ function CheckRow(props: {
   return () => {
     const { row, account, index } = props;
     const correction = row.correction;
-    const subtitle = `${row.checked_at.replace("T", " ")} · ${STATUS[row.status]}`;
+    const checkedDay = row.checked_at.slice(0, 10);
+    const time = row.checked_at.slice(11, 19);
+    const when = checkedDay === row.day ? time : `${dated(checkedDay)} ${time}`;
+    const title = tr("实测余额 · %{day}", { day: dated(row.day) });
+    const subtitle = `${when} · ${STATUS[row.status]}`;
     const actual = formatNativeAmount(row.actual_minor, account.currency);
-    return correction ? (
+    if (!correction) {
+      return <Facts items={[{ title, sub: subtitle, value: actual }]} />;
+    }
+    const adjustment = tr("调整 %{v}", {
+      v: displayAmount(correction.minor, account.currency, true),
+    });
+    return (
       <ActionRow
-        label={tr("核对 · %{day}", { day: row.day })}
-        subtitle={tr("实测余额 %{actual} · %{subtitle}", { actual, subtitle })}
-        value={signedNativeAmount(correction.minor, account.currency)}
+        label={title}
+        subtitle={subtitle}
+        value={actual}
+        valueDetail={adjustment}
+        accessibilityLabel={`${title}, ${actual}, ${adjustment}, ${subtitle}`}
         action={`account-check-correction-${index}`}
         payload={{ id: correction.id, day: correction.day }}
       />
-    ) : (
-      <Facts items={[{ title: row.day, sub: subtitle, value: actual }]} />
     );
   };
 }
@@ -267,14 +279,16 @@ export function AccountPage(props: {
   checks: AssetPages<NaviExtension.AccountCheckRow>;
 }): JSX.Element {
   const data = () => props.data;
-  // An unused account has no ledger date or curve. An explicit zero has both.
   const hasBalance = () => data().account.balance_minor !== null;
+  // The host supplies consecutive observations ending today. A first
+  // balance (including zero) is dated above; a curve needs a second day.
+  const hasTrend = () => data().trend.at(-2)?.minor != null;
   return (
     <Stack testID="native-assets-account" gap={20}>
       <Stack gap={12}>
         <AccountSummary data={data()} />
         <AccountActions data={data()} />
-        {hasBalance() && <Trend data={data()} />}
+        {hasTrend() && <Trend data={data()} />}
       </Stack>
       {hasBalance() && (
         <>

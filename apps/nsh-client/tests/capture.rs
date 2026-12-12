@@ -121,9 +121,25 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     db.execute_batch("DROP TRIGGER reject_draft").unwrap();
     app.press_ready("label:Cash, Bank account · CNY")?;
     app.wait_for("label:Account, Cash")?;
+    let before = records(dir.path(), "capture_drafts");
+    app.press_ready("Edit amount")?;
+    app.press_ready("Done")?;
+    app.wait_for("Edit amount")?;
+    assert_eq!(
+        records(dir.path(), "capture_drafts"),
+        before,
+        "viewing the amount leaves its original source intact"
+    );
     app.press_ready("Edit amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "35.05")?;
+    app.press_ready("label:Date")?;
+    app.press_ready("task-sheet >> text:Yesterday")?;
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("label:Date")?;
+    app.press_ready("task-sheet >> text:Yesterday")?;
+    app.press_ready("task-actions >> text:/^Choose /")?;
     app.press_ready("Done")?;
     app.wait_for("text:−¥35.05")?;
     assert!(app.screen().enabled("Confirm and save")?);
@@ -157,10 +173,9 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     app.press_ready("View")?;
     app.wait_for("text:Details")?;
     app.wait_for("text:−¥35.05")?;
-    assert_eq!(
-        navi_finance::repository::transactions(&db).unwrap().len(),
-        1
-    );
+    let saved = navi_finance::repository::transactions(&db).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].at.date(), today().plus_days(-1).0);
     assert_eq!(model.requests().len(), 1);
     Ok(())
 }
@@ -447,7 +462,7 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "Lunch, noodles and today's weight")?;
     wait_card(&mut app)?;
-    app.press_ready("text:Modify this record")?;
+    app.press_ready("text:Edit in chat")?;
     send(&mut app, "Use Cash; amount is 32 yuan")?;
     wait_card(&mut app)?;
     app.wait_for("text:−¥32.00")?;
@@ -455,9 +470,16 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     if app.shows("Use this account · Cash") {
         app.press_ready("Use this account · Cash")?;
     }
-    press_thread_action(&mut app, "Edit meal name")?;
+    press_thread_action(&mut app, "Edit meal")?;
     app.clear_ready("label:Name")?;
     app.type_ready("label:Name", "Lunch noodles")?;
+    let portion = "label:Beef noodle soup, Amount eaten";
+    app.clear_ready(portion)?;
+    app.type_ready(portion, "5001")?;
+    app.press_ready("Done")?;
+    app.wait_for("text:/Beef noodle soup · Enter/")?;
+    app.clear_ready(portion)?;
+    app.type_ready(portion, "185.5")?;
     app.press_ready("Done")?;
     app.press_ready("Edit weight")?;
     app.clear_ready("label:Weight")?;
@@ -479,7 +501,9 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     app.press_ready("text:/^Confirm and save/")?;
     app.wait_for("Saved 3 records")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 74.3)]);
-    assert_eq!(stored_meals(dir.path())[0]["title"], "Lunch noodles");
+    let meals = stored_meals(dir.path());
+    assert_eq!(meals[0]["title"], "Lunch noodles");
+    assert_eq!(meals[0]["foods"][0]["grams"], 185.5);
     assert_eq!(
         navi_finance::repository::transactions(&db).unwrap().len(),
         1
@@ -656,7 +680,7 @@ fn review_controls_fit_width_and_large_text() -> Result<(), String> {
         for (width, scale) in [(390.0, 1.0), (320.0, 1.0), (390.0, 1.35)] {
             app.set_viewport(Size::new(Points(width), Points(844.0)))?;
             app.set_environment("text", |e| e.font_scale = scale)?;
-            for label in ["Modify this record", "Confirm and save", "Discard draft"] {
+            for label in ["Edit in chat", "Confirm and save", "Discard draft"] {
                 let nodes = app.screen().layout_nodes();
                 let text = nodes
                     .iter()

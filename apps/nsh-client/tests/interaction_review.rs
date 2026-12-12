@@ -171,7 +171,7 @@ fn opening_an_old_pending_card_loads_and_scrolls_to_it_then_returns_to_latest() 
         "target card is in the viewport: {:?}",
         card.bounds
     );
-    app.press_ready("text:Modify this record")?;
+    app.press_ready("text:Edit in chat")?;
     app.wait_for("id:conversation-composer >> text:/72.3 kg/")?;
     app.press_ready("text:Locate")?;
     app.wait(Duration::from_millis(100))?;

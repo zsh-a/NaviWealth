@@ -1,6 +1,7 @@
 //! Shared conversation record cards and saved-record receipts.
 mod accounts;
 mod details;
+mod editor;
 mod evidence;
 pub(in crate::pages) mod favorites;
 mod inline;

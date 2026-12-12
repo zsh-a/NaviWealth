@@ -297,7 +297,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     app.press_ready("label:Review")?;
     common::review::choose(&mut app, "This week")?;
     ready(&mut app, "id:extension-action-open-body")?;
-    ready(&mut app, &format!("id:extension-action-day-{selected_day}"))?;
+    app.wait_for(&format!("id:review-intake-week >> label:{selected_day}"))?;
     ready(&mut app, "id:extension-action-open-intake-day")?;
     app.wait_for("id:extension-action-all-days")?;
     app.wait_for("text:Semantic lunch")?;
@@ -389,6 +389,18 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
             pair[0].bounds.origin.y.0 + pair[0].bounds.size.height.0 <= pair[1].bounds.origin.y.0
         );
     }
+    let plot = "id:review-day-inspector";
+    let before = app.screen().layout(plot)?.unwrap();
+    ready(&mut app, "id:extension-action-show-intake")?;
+    app.wait_for("id:review-metric-intake >> text:500 kcal")?;
+    assert_eq!(
+        before.bounds.origin,
+        app.screen().layout(plot)?.unwrap().bounds.origin
+    );
+    ready(&mut app, "id:extension-action-show-weight")?;
+    app.wait_for("id:review-daily-plot >> text:/kg$/")?;
+    ready(&mut app, "id:extension-action-show-spending")?;
+    app.wait_for("id:review-daily-plot >> text:¥120.55")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:Previous CNY 80.00 · records: 1 / 1")?;
     app.press_ready("label:Back")?;
@@ -435,16 +447,21 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         );
     }
     let before = visible_node(&app, "native-review-overview", "review-metric-spending")?;
-    common::review::choose(&mut app, "This week")?;
-    common::review::selected(&mut app, "week-0")?;
-    app.wait_for("text:Nov 30 – Dec 5")?;
+    ready(&mut app, "id:extension-action-older")?;
+    common::review::selected(&mut app, "week-2")?;
+    app.wait_for("id:review-metric-spending >> text:¥80.00")?;
     let after = visible_node(&app, "native-review-overview", "review-metric-spending")?;
     assert_eq!(
         before.id, after.id,
         "period change remounted the overview metrics"
     );
+    common::review::choose(&mut app, "This week")?;
+    common::review::selected(&mut app, "week-0")?;
+    app.wait_for("text:Nov 30 – Dec 5")?;
+    app.wait_for("id:extension-action-toggle-unrecorded")?;
+    assert!(!app.shows("id:review-metric-spending"));
     ready(&mut app, "id:extension-action-open-finance")?;
-    app.wait_for("text:Compared with: 2026-11-23 — 2026-11-28")?;
+    app.wait_for("text:Compared with: Nov 23 – 28, 2026")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-0")?;
     app.wait_for("text:Nov 30 – Dec 5")?;
@@ -561,18 +578,15 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert!(!app.shows("id:extension-action-sync-garmin"));
     ready(&mut app, "id:extension-action-open-body-trends")?;
     app.wait_for("text:Weight and body fat trends")?;
-    app.wait_for("text:2026-11-01 — 2026-11-30")?;
+    app.wait_for("text:Nov 1 – 30, 2026")?;
     app.wait_for("text:7-day rolling weight trend")?;
     app.wait_for("id:trend-value")?;
     app.wait_for("text:−2.0 kg")?;
     app.wait_for("text:+2.0 kg")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large trend text", |e| e.font_scale = 1.3)?;
-    app.wait_for("text:2026-11-01 — 2026-11-30")?;
-    for selector in [
-        "text:2026-11-01 — 2026-11-30",
-        "label:Trend window: Last 30 days",
-    ] {
+    app.wait_for("text:Nov 1 – 30, 2026")?;
+    for selector in ["text:Nov 1 – 30, 2026", "label:Trend window: Last 30 days"] {
         let layout = app.screen().layout(selector)?.unwrap();
         assert!(!layout.hidden && !layout.clipped, "{selector}: {layout:?}");
         assert!(
@@ -582,7 +596,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     }
     let before = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     ready(&mut app, "label:Trend window: Last 90 days")?;
-    app.wait_for("text:2026-09-02 — 2026-11-30")?;
+    app.wait_for("text:Sep 2 – Nov 30, 2026")?;
     let after = visible_node(&app, "native-review-body-trends", "trend-inspector")?;
     assert_eq!(
         before.id, after.id,
@@ -618,7 +632,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("task-sheet >> label:Back")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Weight and body fat trends")?;
-    app.wait_for("text:2026-09-02 — 2026-11-30")?;
+    app.wait_for("text:Sep 2 – Nov 30, 2026")?;
     // The oldest observed day of the 90-day window is directly available,
     // even though the preceding implementation required several pages.
     scroll_to_loaded(
@@ -663,7 +677,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for(DEFAULT_WEEK)?;
     ready(&mut app, "label:/^(Selected · )?咖啡 · 通用事件$/")?;
     app.wait_for("text:/^通用事件 ·/")?;
-    app.wait_for("text:2026-11-24")?;
+    app.wait_for("text:Nov 24, 2026")?;
     app.wait_for("id:extension-sparkline")?;
     assert!(!app.shows("id:extension-action-open-native"));
     ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
@@ -1158,7 +1172,7 @@ fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_e
         "read-only Review must not start Garmin transport"
     );
     ready(&mut app, "id:extension-action-open-body-trends")?;
-    app.wait_for("text:2026-10-31 — 2026-11-29")?;
+    app.wait_for("text:Oct 31 – Nov 29, 2026")?;
     app.wait_for("text:The latest weigh-in is older than this trend window.")?;
     app.wait_for("text:70.5 kg")?;
     app.wait_for("text:No weigh-ins to plot in this trend window.")?;
@@ -1393,7 +1407,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("text:事件记录")?;
     app.wait_for("text:Records: 11")?;
     app.wait_for("text:Original B · Original B12")?;
-    app.wait_for("text:2026-11-27 12:00:00")?;
+    app.wait_for("text:Nov 27, 2026 · 12:00:00")?;
     scroll_to_loaded(
         &mut app,
         "id:event-record-list",
@@ -1441,7 +1455,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("text:66 ml")?;
     ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
     app.wait_for("text:Records: 5")?;
-    app.wait_for("text:2026-11-24 08:00:00")?;
+    app.wait_for("text:Nov 24, 2026 · 08:00:00")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:事件详情")?;
     ready(&mut app, "id:extension-action-open-event-association")?;

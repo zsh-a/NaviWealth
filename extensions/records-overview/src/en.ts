@@ -74,18 +74,6 @@ export const en: Readonly<Record<string, string>> = {
   "1mlyifa": "Discard draft",
   // 检查草稿
   "42orim": "Check draft",
-  // 待确认 · %{v} 项
-  "1v82wfr": "To confirm · %{v}",
-  // 账单审核
-  "18czjl1": "Statement review",
-  // 继续未完成的导入
-  "12tr294": "Continue the unfinished import",
-  // 支付凭证 · %{v} 笔
-  "4zdjxm": "Payment receipts · %{v}",
-  // 先完成当前账单审核
-  "1smw8hv": "Finish the current statement review first",
-  // 核对后入账
-  "12249mv": "Check, then record",
   // AI 草稿 · %{v} 条
   mk7kv6: "AI drafts · %{v}",
   // 查看更多草稿
@@ -98,14 +86,14 @@ export const en: Readonly<Record<string, string>> = {
   "15139x1": "Weight %{weight_kg} kg",
   // 有 Garmin 记录
   "1hc6z51": "Garmin data",
-  // 当日符合筛选 %{records} 条 · 全日汇总
-  m8bk5b: "Matching today: %{records} · whole-day totals",
   // %{records} 条记录
   "1bj8hm0": "Records: %{records}",
-  // %{v} 及以前
-  x9nysc: "From %{v} back",
   // 日期范围
   in3gfu: "Date range",
   // %{days}天
   "1w97k1c": "%{days}d",
+  // 截至 %{day}
+  iqr3oz: "Through %{day}",
+  // 匹配 %{records} 条 · 全日汇总
+  "1oyuhtj": "Matches: %{records} · full-day totals",
 };

@@ -46,7 +46,7 @@ fn first_use_has_a_record_entry_and_local_setup_shortcuts() -> Result<(), String
     app.wait_for("id:extension-action-tool-create-account")?;
     app.press_ready("label:Review")?;
     app.wait_for("id:review-presented-period")?;
-    app.wait_for("text:Start by recording for a week. Review compares spending, intake, weight and net worth across periods.")?;
+    app.wait_for("text:Record spending, meals or weight to compare weeks and months.")?;
     assert!(!app.shows("Generate reading"));
     assert!(!app.shows("Where did the money go?"));
     assert!(!app.shows("text:Finance"));

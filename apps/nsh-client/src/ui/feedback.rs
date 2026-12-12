@@ -31,8 +31,6 @@ pub enum Tone {
     Neutral,
     /// Worth a look.
     Caution,
-    /// Completed, synced, healthy.
-    Positive,
 }
 
 impl Tone {
@@ -40,7 +38,6 @@ impl Tone {
         match self {
             Tone::Neutral => (color::surface_2(), color::muted(), color::muted()),
             Tone::Caution => (color::caution_soft(), color::caution(), color::caution()),
-            Tone::Positive => (color::positive_soft(), color::positive(), color::positive()),
         }
     }
 }

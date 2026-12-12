@@ -8,7 +8,7 @@ import {
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, InfiniteContent, palette } from "naviwealth-sdk/ui";
 import { computed, effect, fontScale, signal, View } from "nsh";
-import { chartMinor, flowAmount, money, short, signedMoney, span } from "./format";
+import { chartMinor, dated, flowAmount, money, short, signedMoney, span } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -764,7 +764,7 @@ function BreakdownRows(
                   : row.minor,
                 row.currency,
               ),
-              sub: row.day,
+              sub: dated(row.day),
               id: `open-transaction-${i}`,
               actionLabel: tr("查看记录 · %{v}", { v: short(row.title, 46) }),
             };

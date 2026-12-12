@@ -72,9 +72,9 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:Review");
-    await choosePeriod(app, "This week");
+    await choosePeriod(app, "Week to date");
     await app.waitFor("id:extension-action-open-events");
-    await reveal(app, "id:extension-action-open-finance", 600);
+    await reveal(app, "id:extension-action-open-events", 600);
     await snap("review");
     await app.press("label:Today");
     await app.press("label:Settings");
