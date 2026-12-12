@@ -93,7 +93,12 @@ pub(super) fn analysis(r: Report) -> impl IntoElement {
             let name_key = g.name.clone();
             let day_group = matches!(
                 request.group,
-                Dimension::Day | Dimension::Nutrition | Dimension::Sleep
+                Dimension::Day
+                    | Dimension::Nutrition
+                    | Dimension::Sleep
+                    | Dimension::Weight
+                    | Dimension::Steps
+                    | Dimension::Protein
             );
             let before = (!day_group && g.before.count > 0).then(|| {
                 let mut label =
@@ -180,7 +185,11 @@ pub(super) fn analysis(r: Report) -> impl IntoElement {
             "Only days with both observations. Grouped by sleep duration, not causality.",
             "只比较同时有饮食与睡眠记录的日期，分组差异不代表因果。",
         ),
-        Dimension::Nutrition | Dimension::Sleep => copy(
+        Dimension::Nutrition
+        | Dimension::Sleep
+        | Dimension::Weight
+        | Dimension::Steps
+        | Dimension::Protein => copy(
             "Unlogged days are excluded from the average.",
             "仅按有记录的天数计算日均值。",
         ),

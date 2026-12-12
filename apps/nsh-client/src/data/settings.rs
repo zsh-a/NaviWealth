@@ -115,6 +115,8 @@ pub struct Settings {
     #[serde(default, rename = "account", skip_serializing)]
     legacy_account: Option<ModelAccount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insight_options: Option<super::assistant::studio::insights::Options>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_kcal: Option<f64>,
     #[serde(default)]
     pub ledger: LedgerDefaults,
@@ -210,6 +212,21 @@ fn persist(value: &Settings) {
 /// The settings (tracked).
 pub fn current() -> Settings {
     settings().get()
+}
+
+pub(crate) fn insight_options() -> super::assistant::studio::insights::Options {
+    settings().with(|s| s.insight_options.clone().unwrap_or_default())
+}
+pub(crate) fn edit_insight_options(
+    change: impl FnOnce(&mut super::assistant::studio::insights::Options),
+) -> Result<(), String> {
+    let mut next = settings().get_untracked();
+    change(next.insight_options.get_or_insert_default());
+    let raw = serde_json::to_string(&next).map_err(|_| "settings_format")?;
+    Storage::set_item(KEY, raw)
+        .map_err(|_| crate::i18n::catalog::copy("Could not save preferences", "偏好保存失败"))?;
+    settings().set(next);
+    Ok(())
 }
 
 /// The daily goal in kcal, when set (tracked).

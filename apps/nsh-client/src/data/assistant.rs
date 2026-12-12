@@ -248,7 +248,6 @@ struct ReadSelectors {
     error: Memo<Option<String>>,
     status: Memo<String>,
     composer: Memo<String>,
-    muted_until: Memo<Option<Day>>,
     composer_day: Memo<Option<Day>>,
     attachments: Memo<Vec<String>>,
     editing_capture: Memo<Option<String>>,
@@ -277,7 +276,6 @@ fn reads() -> ReadSelectors {
             composer: computed(|| {
                 with_current(|s| s.map(|s| s.composer.clone()).unwrap_or_default())
             }),
-            muted_until: computed(|| with_current(|s| s.and_then(|s| s.workspace.muted_until))),
             composer_day: computed(|| with_current(|s| s.and_then(|s| s.composer_day))),
             attachments: computed(|| {
                 with_current(|s| s.map(|s| s.attachments.clone()).unwrap_or_default())
@@ -715,7 +713,8 @@ pub fn delete_topic(id: &str) -> Result<(), String> {
 mod memory;
 use memory::refresh_memories;
 pub use memory::{
-    delete_memory, memories, memory_count, related_memory, save_memory, set_memory_policy,
+    active_preferences, clear_expired, delete_memory, memories, memory_count, related_memory,
+    resolve_overlap, review_overlap, save_memory, set_memory_policy,
 };
 pub fn ready() -> bool {
     settings::ready_account().is_some()

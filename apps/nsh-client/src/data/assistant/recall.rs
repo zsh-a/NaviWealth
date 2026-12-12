@@ -163,6 +163,60 @@ fn scores(db: &Connection, query: &str, scores: &mut [Score]) -> Result<(), Stri
     Ok(())
 }
 
+/// User-initiated comparison of approved memories. Compare like-for-like
+/// policies only: keeping one entry must not silently change its scope.
+pub(super) fn overlap(
+    rows: &Memories,
+    thread: &str,
+    today: Day,
+    ignored: &[(String, String)],
+) -> Result<Option<(Memory, Memory)>, String> {
+    let mut cache = rows.1.lock().map_err(|_| "assistant_memory_index")?;
+    if cache.is_none() {
+        *cache = Some(index(&rows.0, &CancellationToken::new())?);
+    }
+    let mut query = cache
+        .as_ref()
+        .unwrap()
+        .prepare(
+            "SELECT b.rowid-1, 1-vec_distance_cosine(a.embedding,b.embedding)
+         FROM recall a,recall b WHERE a.rowid=?1 AND b.rowid>a.rowid
+         AND a.embedding IS NOT NULL AND b.embedding IS NOT NULL",
+        )
+        .map_err(index_error)?;
+    let mut best = None;
+    let mut threshold = 0.82;
+    let ignored = ignored
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect::<std::collections::HashSet<_>>();
+    for (i, a) in rows.0.iter().enumerate() {
+        if a.thread.as_deref().is_some_and(|t| t != thread) || a.through.is_some_and(|d| d < today)
+        {
+            continue;
+        }
+        let candidates = query
+            .query_map([i as i64 + 1], |r| {
+                Ok((r.get::<_, i64>(0)? as usize, r.get::<_, f64>(1)?))
+            })
+            .map_err(index_error)?;
+        for candidate in candidates {
+            let (j, score) = candidate.map_err(index_error)?;
+            let b = &rows.0[j];
+            if score > threshold
+                && a.thread == b.thread
+                && a.through == b.through
+                && a.preference == b.preference
+                && !ignored.contains(&(a.id.as_str(), b.id.as_str()))
+            {
+                best = Some((a, b));
+                threshold = score;
+            }
+        }
+    }
+    Ok(best.map(|(a, b)| (a.clone(), b.clone())))
+}
+
 fn rank<'a>(
     rows: &'a Memories,
     query: &str,
@@ -207,6 +261,9 @@ fn rank<'a>(
     }
     hits.sort_by(|a, b| {
         b.1.cmp(&a.1)
+            .then_with(|| {
+                (b.0.preference && !query.is_empty()).cmp(&(a.0.preference && !query.is_empty()))
+            })
             .then(a.2.total_cmp(&b.2))
             .then(b.3.total_cmp(&a.3))
     });
@@ -296,6 +353,31 @@ mod tests {
             through: None,
         }
     }
+    #[test]
+    fn semantic_review_is_limited_to_matching_policies_and_explicit_choices() {
+        let day: Day = "2026-12-12".parse().unwrap();
+        let first = item("My monthly coffee budget is 300.");
+        let second = item("My monthly coffee budget is 250.");
+        let mut hidden = first.clone();
+        hidden.thread = Some("private".into());
+        let mut expired = first.clone();
+        expired.through = Some(day.plus_days(-1));
+        let mut other = first.clone();
+        other.preference = true;
+        let saved = Memories(
+            vec![first.clone(), hidden, expired, other, second.clone()].into(),
+            Default::default(),
+        );
+        assert_eq!(
+            overlap(&saved, "here", day, &[]).unwrap(),
+            Some((first.clone(), second.clone()))
+        );
+        assert_eq!(
+            overlap(&saved, "here", day, &[(first.id, second.id)]).unwrap(),
+            None
+        );
+    }
+
     #[test]
     fn semantic_neighbors_are_bounded_and_scoped_before_selection() {
         let day: Day = "2026-12-12".parse().unwrap();

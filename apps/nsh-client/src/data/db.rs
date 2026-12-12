@@ -3550,9 +3550,11 @@ mod tests {
             currency: navi_finance::currency::Currency::CNY,
             spending: Default::default(),
             links: vec![Link {
+                when: Default::default(),
                 step: Dimension::Merchant,
                 from: Dimension::Category,
             }],
+            skipped: vec![],
             checkpoints: vec![
                 serde_json::from_value(serde_json::json!({
                     "source":"category","leader":null,"revision":vec![1;32]

@@ -194,6 +194,8 @@ pub struct Workspace {
     pub pause_memory: bool,
     pub plan: Option<Plan>,
     pub routines: Vec<Plan>,
+    // Do not reject a saved conversation containing the retired thread mute.
+    #[serde(skip_serializing)]
     pub muted_until: Option<Day>,
 }
 impl Workspace {
@@ -253,7 +255,7 @@ mod analysis;
 mod planning;
 pub use analysis::{Dimension, Exhibit, Report, Request, Spending, Total};
 use analysis::{Focus, periods};
-pub use planning::{Link, Plan, advance, propose_plan};
+pub use planning::{Link, Plan, When, advance, other_routines, propose_plan, skip};
 
 fn running(session_id: &str) -> Result<Session, String> {
     state()
@@ -419,34 +421,7 @@ pub fn local_report(request: Request) -> Result<(), String> {
     }
     show_report(&selected_segment().ok_or("session_missing")?, request).map(drop)
 }
-pub fn insight() -> Option<Request> {
-    if super::reads()
-        .muted_until
-        .get()
-        .is_some_and(|d| d >= clock::today())
-    {
-        return None;
-    }
-    let r = Request::parse(&json!({"period":"week"}), Dimension::Category).ok()?;
-    let result = r.aggregate(false).ok()?;
-    if result.before.count >= 2
-        && result.now.count >= 2
-        && result.before.value > 0
-        && i128::from(result.now.value) * 4 > i128::from(result.before.value) * 5
-    {
-        return Some(r);
-    }
-    let r = Request {
-        group: Dimension::Sleep,
-        ..r
-    };
-    let result = r.aggregate(false).ok()?;
-    (result.now.count >= 3
-        && result.before.count >= 3
-        && result.now.value / result.now.count as i64 + 1800
-            < result.before.value / result.before.count as i64)
-        .then_some(r)
-}
+pub(crate) mod insights;
 
 pub fn has_report(session: &Session) -> bool {
     session

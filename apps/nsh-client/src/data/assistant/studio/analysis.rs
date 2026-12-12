@@ -10,11 +10,14 @@ pub enum Dimension {
     Account,
     Repeat,
     Nutrition,
+    Protein,
+    Weight,
+    Steps,
     Sleep,
     Paired,
 }
 impl Dimension {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::Category,
         Self::Merchant,
         Self::Weekday,
@@ -22,6 +25,9 @@ impl Dimension {
         Self::Account,
         Self::Repeat,
         Self::Nutrition,
+        Self::Protein,
+        Self::Weight,
+        Self::Steps,
         Self::Sleep,
         Self::Paired,
     ];
@@ -34,12 +40,23 @@ impl Dimension {
             Self::Account => copy("Spending by account", "账户支出"),
             Self::Repeat => copy("Repeat merchants", "多次消费的商家"),
             Self::Nutrition => copy("Daily intake", "日均摄入"),
+            Self::Protein => copy("Daily protein", "日均蛋白质"),
+            Self::Weight => copy("Average weight", "平均体重"),
+            Self::Steps => copy("Daily steps", "日均步数"),
             Self::Sleep => copy("Average sleep", "平均睡眠"),
             Self::Paired => copy("Intake on days with sleep data", "有睡眠记录日的摄入"),
         }
     }
     pub fn health(self) -> bool {
-        matches!(self, Self::Nutrition | Self::Sleep | Self::Paired)
+        matches!(
+            self,
+            Self::Nutrition
+                | Self::Sleep
+                | Self::Paired
+                | Self::Steps
+                | Self::Protein
+                | Self::Weight
+        )
     }
 }
 /// The same scope travels through a report, a follow-up and a saved routine.
@@ -118,6 +135,21 @@ impl Total {
             return "—".into();
         }
         match request.group {
+            Dimension::Steps => {
+                format!("{} {}", self.value / self.count as i64, copy("steps", "步"))
+            }
+            Dimension::Weight => {
+                format!(
+                    "{:.1} kg",
+                    ((self.value as f64 / self.count as f64).round() / 10.)
+                )
+            }
+            Dimension::Protein => {
+                format!(
+                    "{:.1} g",
+                    ((self.value as f64 / self.count as f64).round() / 10.)
+                )
+            }
             Dimension::Sleep => format!("{} min", self.value / self.count as i64 / 60),
             Dimension::Nutrition | Dimension::Paired => format!(
                 "{} kcal",
@@ -213,16 +245,27 @@ impl SourceRevision {
         self.add(rows.len())?;
         if group.health() {
             let observations = wearable::snapshot();
-            if group != Dimension::Nutrition && !rows.is_empty() {
+            let device = matches!(
+                group,
+                Dimension::Sleep | Dimension::Paired | Dimension::Steps
+            );
+            if device && !rows.is_empty() {
                 self.add(wearable::selected_source())?;
             }
             for row in rows {
                 self.add(row.day)?;
-                if group != Dimension::Nutrition {
+                if device {
                     self.add(observations.get(&row.day))?;
                 }
-                if group != Dimension::Sleep {
+                if matches!(
+                    group,
+                    Dimension::Paired | Dimension::Nutrition | Dimension::Protein
+                ) {
                     self.add(meals::on(row.day))?;
+                }
+                if group == Dimension::Weight {
+                    let w = crate::data::weights::on(row.day).ok_or("analysis_source")?;
+                    self.add((w.kg, w.logged_at_ms))?;
                 }
             }
         } else {
@@ -298,7 +341,14 @@ impl Request {
                 .filter_map(|n| {
                     let day = span.from.plus_days(n);
                     let sleep = observations.get(&day).and_then(|d| d.sleep_seconds);
-                    let (value, key) = if self.group == Dimension::Sleep {
+                    let (value, key) = if self.group == Dimension::Steps {
+                        (i64::from(observations.get(&day)?.steps?), day.to_string())
+                    } else if self.group == Dimension::Weight {
+                        (
+                            (crate::data::weights::on(day)?.kg * 10.0).round() as i64,
+                            day.to_string(),
+                        )
+                    } else if self.group == Dimension::Sleep {
                         (i64::from(sleep?), day.to_string())
                     } else {
                         let meal = meals::summary(day);
@@ -314,7 +364,14 @@ impl Request {
                         } else {
                             day.to_string()
                         };
-                        (meal.total.kcal.round() as i64, key)
+                        (
+                            if self.group == Dimension::Protein {
+                                (meal.total.protein * 10.0).round() as i64
+                            } else {
+                                meal.total.kcal.round() as i64
+                            },
+                            key,
+                        )
                     };
                     Some(Evidence {
                         day,
@@ -433,19 +490,14 @@ impl Request {
         if !self.valid() {
             return Err("invalid_date".into());
         }
-        self.aggregate(true)
-    }
-    pub(super) fn aggregate(&self, bind_sources: bool) -> Result<Report, String> {
         let mut groups = BTreeMap::<String, (Total, Total)>::new();
         let mut by_category = BTreeMap::<Account, i128>::new();
-        let mut version = bind_sources.then(SourceRevision::default);
+        let mut version = SourceRevision::default();
         let mut sum = |span, prior| -> Result<Total, String> {
             let mut sum = Total::default();
             let mut ids = std::collections::HashSet::new();
             let rows = self.rows(span);
-            if let Some(v) = version.as_mut() {
-                v.bind(self.group, &rows)?;
-            }
+            version.bind(self.group, &rows)?;
             for row in rows {
                 if !prior && let Some(category) = row.category {
                     *by_category.entry(category).or_default() += i128::from(row.value);
@@ -473,7 +525,12 @@ impl Request {
             .collect::<Vec<_>>();
         if matches!(
             self.group,
-            Dimension::Day | Dimension::Nutrition | Dimension::Sleep
+            Dimension::Day
+                | Dimension::Nutrition
+                | Dimension::Sleep
+                | Dimension::Weight
+                | Dimension::Steps
+                | Dimension::Protein
         ) {
             groups.sort_by(|a, b| b.name.cmp(&a.name));
         } else {
@@ -483,7 +540,12 @@ impl Request {
         }
         if matches!(
             self.group,
-            Dimension::Nutrition | Dimension::Sleep | Dimension::Day
+            Dimension::Nutrition
+                | Dimension::Sleep
+                | Dimension::Day
+                | Dimension::Weight
+                | Dimension::Steps
+                | Dimension::Protein
         ) {
             groups.retain(|g| g.now.count != 0);
         }
@@ -511,7 +573,7 @@ impl Request {
             groups,
             group_count,
             leader,
-            revision: version.map(SourceRevision::finish),
+            revision: Some(version.finish()),
         })
     }
 }

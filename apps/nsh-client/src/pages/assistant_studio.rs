@@ -168,10 +168,30 @@ fn focus_name(source: Dimension) -> &'static str {
         _ => unreachable!("only categories and merchants can supply focus"),
     }
 }
-fn step_label(step: Dimension, parent: Option<Dimension>) -> String {
+fn link_label(link: work::Link) -> String {
+    if link.when == work::When::Top {
+        return focus_name(link.from).into();
+    }
+    let metric = if link.from.health() {
+        link.from.title()
+    } else {
+        copy("total spending", "支出总额").into()
+    };
+    let increasing = link.when == work::When::Increased;
+    if s().lang == super::Lang::Zh {
+        format!("仅当{metric}{}", if increasing { "上升" } else { "下降" })
+    } else {
+        format!(
+            "Only if {metric} {}",
+            if increasing { "increases" } else { "decreases" }
+        )
+    }
+}
+
+fn step_label(step: Dimension, parent: Option<work::Link>) -> String {
     match parent {
         None => step.title(),
-        Some(source) => format!("{} · {}", step.title(), focus_name(source)),
+        Some(link) => format!("{} · {}", step.title(), link_label(link)),
     }
 }
 
@@ -182,7 +202,7 @@ fn step_editor(steps: Signal<Vec<Dimension>>, links: Signal<Vec<work::Link>>) ->
         let dependencies = links.get();
         let mut list = view().gap_1();
         for (i, &step) in order.iter().enumerate() {
-            let parent = dependencies.iter().find(|l| l.step == step).map(|l| l.from);
+            let parent = dependencies.iter().find(|l| l.step == step).copied();
             let expanded = open.get() == Some(step);
             let toggle = move || open.set((!expanded).then_some(step));
             list = list.child(
@@ -211,18 +231,40 @@ fn step_editor(steps: Signal<Vec<Dimension>>, links: Signal<Vec<work::Link>>) ->
             if !expanded {
                 continue;
             }
-            let sources = order[..i]
+            let in_use = dependencies.iter().any(|l| l.from == step);
+            let mut choices = order[..i]
                 .iter()
-                .copied()
-                .filter(|from| work::Link { step, from: *from }.valid(&order))
+                .map(|&from| work::Link {
+                    step,
+                    from,
+                    when: work::When::Top,
+                })
+                .filter(|l| {
+                    l.valid(&order)
+                        && !dependencies
+                            .iter()
+                            .any(|d| d.step == l.from && d.when != work::When::Top)
+                })
                 .collect::<Vec<_>>();
-            if !sources.is_empty() {
-                let choose = move |from: Option<Dimension>| {
+            if !in_use
+                && i > 0
+                && !dependencies
+                    .iter()
+                    .any(|d| d.step == order[i - 1] && d.when != work::When::Top)
+            {
+                choices.extend([work::When::Increased, work::When::Decreased].map(|when| {
+                    work::Link {
+                        step,
+                        from: order[i - 1],
+                        when,
+                    }
+                }));
+            }
+            if !choices.is_empty() {
+                let choose = move |link: Option<work::Link>| {
                     links.update(|all| {
                         all.retain(|l| l.step != step);
-                        if let Some(from) = from {
-                            all.push(work::Link { step, from });
-                        }
+                        all.extend(link);
                     });
                     open.set(None);
                 };
@@ -231,15 +273,14 @@ fn step_editor(steps: Signal<Vec<Dimension>>, links: Signal<Vec<work::Link>>) ->
                     move || parent.is_none(),
                     move || choose(None),
                 ));
-                for source in sources {
+                for link in choices {
                     list = list.child(choice(
-                        focus_name(source).into(),
-                        move || parent == Some(source),
-                        move || choose(Some(source)),
+                        link_label(link),
+                        move || parent == Some(link),
+                        move || choose(Some(link)),
                     ));
                 }
             }
-            let in_use = dependencies.iter().any(|l| l.from == step);
             let mut controls = view().flex_row().flex_wrap();
             for (target, title) in [
                 (i.checked_sub(1), copy("Move up", "上移")),
@@ -375,11 +416,11 @@ pub fn page() -> NavPage {
             anchor: None,
             done: 0,
             links: links.get(),
+            skipped: vec![],
             checkpoints: vec![],
         }
         .adjusted(ws.get().plan.as_ref())
     };
-    let insight = computed(work::insight);
     let controls = view()
         .gap_2()
         .child(heading(copy("Period", "分析范围")))
@@ -539,7 +580,7 @@ pub fn page() -> NavPage {
                         .items_center()
                         .py_1()
                         .child(icon(
-                            if i < completed {
+                            if p.skipped.contains(step){Icon::Minus}else if i < completed {
                                 Icon::Check
                             } else if i == completed {
                                 Icon::ChevronRight
@@ -554,7 +595,11 @@ pub fn page() -> NavPage {
                             },
                         ))
                         .child(
-                            text(step_label(*step, p.parent(*step)))
+                            text(if p.skipped.contains(step) {
+                                format!("{} · {}",step.title(),copy("Skipped","已跳过"))
+                            } else {
+                                step_label(*step, p.link(*step))
+                            })
                                 .typo(Type::Body)
                                 .text_color(color::body())
                                 .flex_1()
@@ -578,7 +623,26 @@ pub fn page() -> NavPage {
                             }),
                         )
                 }));
-            if let Some(parent) = prerequisite.filter(|cp| cp.leader.is_none()) {
+            if p.unmet() {
+                let explanation = copy(
+                    "Condition not met or a period has no entries. Skip this step or remove its condition.",
+                    "未满足条件或缺少一期记录。可跳过此步，或移除条件后再运行。",
+                );
+                body = body
+                    .child(note(explanation.into()))
+                    .child(Btn::tonal()
+                        .label(|| copy("Skip step", "跳过此步").into())
+                        .disabled(assistant::busy)
+                        .on_press(|| show(work::skip()))
+                        .test_id("skip-review"))
+                    .child(action(copy("Remove condition","移除条件").into(), || {
+                        show(work::configure(|w| {
+                            if let Some(p) = w.plan.as_mut() {
+                                p.detach_next()
+                            }
+                        }))
+                    }));
+            } else if let Some(parent) = prerequisite.filter(|cp| cp.leader.is_none()) {
                 let explanation = if parent.source == Dimension::Merchant {
                     copy(
                         "No named merchant has positive net spending.",
@@ -665,43 +729,7 @@ pub fn page() -> NavPage {
             .child(hairline(0.))
         })
     });
-    let notice = dynamic(move || {
-        insight.get().map(move |r| {
-            view()
-                .gap_1()
-                .child(
-                    text(if r.group.health() {
-                        copy(
-                            "Sleep is down by over 30 minutes on recorded days this week.",
-                            "本周有记录的日子，平均睡眠比上周同期少了半小时以上。",
-                        )
-                    } else {
-                        copy(
-                            "Recorded CNY spending is up over 25% from this point last week.",
-                            "本周已记人民币支出较上周同期增加超过 25%。",
-                        )
-                    })
-                    .typo(Type::Callout)
-                    .text_color(color::ink()),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .child(action(
-                            copy("Review change", "查看变化").into(),
-                            move || finish(work::local_report(r.clone())),
-                        ))
-                        .child(action(
-                            copy("Pause for a week", "暂停一周").into(),
-                            || {
-                                show(work::configure(|w| {
-                                    w.muted_until = Some(clock::today().plus_days(6))
-                                }))
-                            },
-                        )),
-                )
-        })
-    });
+    let notice = insights::studio_panel();
     let single = when(
         move || !editing.get(),
         move || {
@@ -728,7 +756,8 @@ pub fn page() -> NavPage {
                                 Dimension::Day => Icon::List,
                                 Dimension::Account => Icon::Wallet,
                                 Dimension::Repeat => Icon::Refresh,
-                                Dimension::Nutrition => Icon::Utensils,
+                                Dimension::Nutrition | Dimension::Protein => Icon::Utensils,
+                                Dimension::Steps | Dimension::Weight => Icon::Pulse,
                                 Dimension::Sleep => Icon::Moon,
                                 Dimension::Paired => Icon::Pulse,
                             },
@@ -852,6 +881,81 @@ pub fn page() -> NavPage {
                 }))
         })
     });
+    let others = signal(None::<Vec<(String, Plan)>>);
+    let reuse = dynamic(move || {
+        (ws.get().plan.is_none() && !editing.get() && assistant::thread_list().len() > 1).then(
+            || {
+                let templates = others.get();
+                let label = if templates.is_some() {
+                    copy("Hide other routines", "收起其他主题")
+                } else {
+                    copy("Use a routine from another thread", "复用其他主题的复盘")
+                };
+                let mut picker = view().gap_2().child(action(label.into(), move || {
+                    if others.get_untracked().is_some() {
+                        others.set(None);
+                        return;
+                    }
+                    match work::other_routines() {
+                        Ok(list) => others.set(Some(list)),
+                        Err(e) => show_toast(e, None),
+                    }
+                }));
+                if let Some(items) = templates {
+                    if items.is_empty() {
+                        return picker.child(note(
+                            copy(
+                                "No saved routines in other threads.",
+                                "其他主题还没有常用复盘。",
+                            )
+                            .into(),
+                        ));
+                    }
+                    picker = picker.child(note(
+                        copy(
+                            "Copies the steps and filters only. Review before running.",
+                            "仅复制步骤和筛选条件，确认后再逐步运行。",
+                        )
+                        .into(),
+                    ));
+                    for (source, p) in items {
+                        let title = format!("{source} · {}", p.title);
+                        let steps = p
+                            .steps
+                            .iter()
+                            .map(|&s| step_label(s, p.link(s)))
+                            .collect::<Vec<_>>()
+                            .join(" → ");
+                        let detail = format!(
+                            "{} · {} · {steps}{}",
+                            period_label(&p.period),
+                            p.currency,
+                            p.spending
+                                .summary()
+                                .map(|v| format!("\n{v}"))
+                                .unwrap_or_default()
+                        );
+                        picker = picker.child(
+                            row_button(move || {
+                                finish(work::configure(|w| w.plan = Some(p.restart())))
+                            })
+                            .test_id("reuse-routine")
+                            .disabled(assistant::busy)
+                            .px_0()
+                            .child(
+                                view()
+                                    .gap_1()
+                                    .flex_1()
+                                    .child(text(title).typo(Type::Body).text_color(color::ink()))
+                                    .child(note(detail)),
+                            ),
+                        );
+                    }
+                }
+                picker
+            },
+        )
+    });
     let memory_state = move || {
         if ws.get().pause_memory {
             copy(
@@ -900,6 +1004,7 @@ pub fn page() -> NavPage {
         .child(editor)
         .child(create)
         .child(routines)
+        .child(reuse)
         .child(hairline(0.))
         .child(heading(copy("Conversation context", "对话上下文")))
         .child(memory_control)
@@ -1183,65 +1288,6 @@ fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoElement {
         }))
 }
 
-/// Only the local domain is consulted. A tap opens a native comparison,
-/// without activating an LLM, creating a task or writing to the ledger.
-pub(crate) fn today_notice() -> impl IntoElement {
-    let change = computed(work::insight);
-    dynamic(move || {
-        change.get().map(|request| {
-            let label = if request.group.health() {
-                copy(
-                    "Sleep is down by over 30 min on recorded days",
-                    "本周有记录的日子，平均睡眠减少超过半小时",
-                )
-            } else {
-                copy(
-                    "CNY spending is up over 25% this week",
-                    "本周已记人民币支出增加超过 25%",
-                )
-            };
-            view()
-                .flex_row()
-                .items_center()
-                .child(
-                    row_button(move || {
-                        if !assistant::busy() {
-                            match work::local_report(request.clone()) {
-                                Ok(()) => nav::push(Route::Assistant),
-                                Err(err) => show_toast(err, None),
-                            }
-                        }
-                    })
-                    .disabled(assistant::busy)
-                    .flex_1()
-                    .min_w(px(0.))
-                    .px_0()
-                    .child(icon(Icon::Chart, 18., color::accent_ink()))
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .gap_1()
-                            .child(text(label).typo(Type::Callout).text_color(color::ink()))
-                            .child(note(
-                                copy(
-                                    "Compared with last week so far · See records",
-                                    "与上周同期相比 · 查看依据",
-                                )
-                                .into(),
-                            )),
-                    ),
-                )
-                .child(
-                    IconBtn::new(Icon::Close, || {
-                        copy("Pause for seven days", "暂停七天").into()
-                    })
-                    .on_press(|| {
-                        show(work::configure(|w| {
-                            w.muted_until = Some(clock::today().plus_days(6))
-                        }))
-                    }),
-                )
-        })
-    })
-}
+#[path = "assistant_insights.rs"]
+mod insights;
+pub(crate) use insights::today_notice;

@@ -38,6 +38,78 @@ fn active(m: &Memory, topic: &str, today: Day) -> bool {
     m.thread.as_deref().is_none_or(|t| t == topic) && m.through.is_none_or(|day| day >= today)
 }
 
+pub fn active_preferences() -> Vec<String> {
+    let topic = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
+    let today = clock::today();
+    memory_state().with(|rows| {
+        rows.0
+            .iter()
+            .filter(|m| m.preference && active(m, &topic, today))
+            .take(3)
+            .map(|m| m.text.clone())
+            .collect()
+    })
+}
+
+pub async fn review_overlap(
+    ignored: Vec<(String, String)>,
+) -> Result<Option<(Memory, Memory)>, String> {
+    let rows = memory_state().get_untracked();
+    let version = rows.1.clone();
+    let topic = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
+    let today = clock::today();
+    let result = blocking(move || recall::overlap(&rows, &topic, today, &ignored))
+        .await
+        .map_err(|_| "assistant_memory_index")??;
+    if clock::today() != today
+        || !memory_state().with_untracked(|rows| Arc::ptr_eq(&version, &rows.1))
+    {
+        return Err(copy(
+            "Memories changed. Check again.",
+            "记忆已变更，请重新核对。",
+        ));
+    }
+    Ok(result)
+}
+
+/// Refuse stale dialogs after edits, restore, or expiration at midnight.
+pub fn resolve_overlap(keep: &Memory, remove: &Memory) -> Result<(), String> {
+    let topic = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
+    let day = clock::today();
+    edit(|tx| {
+        let rows = store::memories(tx)?;
+        if keep.id == remove.id
+            || keep.thread != remove.thread
+            || ![keep, remove]
+                .iter()
+                .all(|m| active(m, &topic, day) && rows.contains(m))
+        {
+            return Err(copy(
+                "Memories changed. Check again.",
+                "记忆已变更，请重新核对。",
+            ));
+        }
+        store::delete_memory(tx, &remove.id)
+    })
+}
+
+pub fn clear_expired(selected: &[Memory]) -> Result<(), String> {
+    let today = clock::today();
+    edit(|tx| {
+        let rows = store::memories(tx)?;
+        for m in selected {
+            if m.through.is_none_or(|end| end >= today) || !rows.contains(m) {
+                return Err(copy(
+                    "Memories changed. Check again.",
+                    "记忆已变更，请重新核对。",
+                ));
+            }
+            store::delete_memory(tx, &m.id)?;
+        }
+        Ok(())
+    })
+}
+
 pub fn related_memory(text: &str) -> Option<Memory> {
     let topic = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
     let today = clock::today();

@@ -172,6 +172,66 @@ pub(crate) fn memories_page() -> NavPage {
     )
 }
 
+fn overlap_control(error: Signal<Option<String>>) -> impl IntoElement {
+    let ignored = signal(Vec::<(String, String)>::new());
+    let scanning = signal(false);
+    Btn::ghost()
+        .label(move || {
+            if scanning.get() {
+                copy("Comparing…", "正在对比…").into()
+            } else {
+                copy("Check similar memories", "核对相似记忆").into()
+            }
+        })
+        .disabled(move || scanning.get() || assistant::busy())
+        .on_press(move || {
+            scanning.set(true);
+            error.set(None);
+            spawn(async move {
+                let pair = assistant::review_overlap(ignored.get_untracked()).await;
+                scanning.set(false);
+                let (new, old) = match pair {
+                    Err(e) => {
+                        error.set(Some(e));
+                        return;
+                    }
+                    Ok(None) => {
+                        crate::ui::toast::show_toast(
+                            copy(
+                                "No more similar memories in this thread.",
+                                "当前主题没有其他相似记忆。",
+                            ),
+                            None,
+                        );
+                        return;
+                    }
+                    Ok(Some(pair)) => pair,
+                };
+                let answer = alert_dialog()
+                    .title(copy("Possible overlap", "可能重复的记忆"))
+                    .description(format!(
+                        "{}\n\n{}\n{}\n\n{}\n{}",
+                        studio::memory_scope(&new),
+                        copy("Newer", "较新"),
+                        new.text,
+                        copy("Older", "较早"),
+                        old.text
+                    ))
+                    .destructive("old", copy("Delete older", "删除较早的一条"))
+                    .destructive("new", copy("Delete newer", "删除较新的一条"))
+                    .cancel("keep", copy("Keep both", "都保留"))
+                    .show();
+                match answer.await.ok().and_then(|r| r.action).as_deref() {
+                    Some("old") => report(error, assistant::resolve_overlap(&new, &old)),
+                    Some("new") => report(error, assistant::resolve_overlap(&old, &new)),
+                    Some("keep") => ignored.update(|list| list.push((new.id, old.id))),
+                    _ => {}
+                }
+            });
+        })
+        .test_id("review-memories")
+}
+
 fn memory_list(
     error: Signal<Option<String>>,
     input: Signal<String>,
@@ -282,6 +342,17 @@ fn memory_list(
                         move || filter.get(),
                         move |f| filter.set(f),
                     ))
+                    .child(when(move ||filter.get()==Filter::All && saved.with(|items|items.len()>1),move ||overlap_control(error)))
+                    .child(when(move ||filter.get()==Filter::Expired && !visible.with(Vec::is_empty),move ||{
+                        Btn::ghost().label(||copy("Clear expired memories","清理已过期记忆").into())
+                            .disabled(assistant::busy)
+                            .on_press(move ||{
+                                let rows=visible.get();
+                                delete_confirmation(copy("Delete expired memories?","删除已过期的记忆？"),
+                                    format!("{} {}",rows.len(),copy("expired memories across all threads","条已过期记忆，包含所有主题")),
+                                    move ||assistant::clear_expired(&rows),error)
+                            })
+                    }))
                     .child(when(
                         move || visible.with(Vec::is_empty),
                         move || {

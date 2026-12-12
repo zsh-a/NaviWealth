@@ -1,5 +1,14 @@
-//! Owner-driven execution. Only a committed report advances the cursor.
+//! Owner-driven execution. A committed report or explicit skip advances the cursor.
 use super::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum When {
+    #[default]
+    Top,
+    Increased,
+    Decreased,
+}
 
 /// Each child reads one earlier result. Step names are unique, so a link
 /// remains unambiguous when independent steps move around it.
@@ -8,16 +17,23 @@ use super::*;
 pub struct Link {
     pub step: Dimension,
     pub from: Dimension,
+    #[serde(default)]
+    pub when: When,
 }
 
 impl Link {
     pub fn valid(&self, steps: &[Dimension]) -> bool {
-        !self.step.health()
-            && matches!(self.from, Dimension::Category | Dimension::Merchant)
-            && steps
-                .iter()
-                .position(|d| *d == self.step)
-                .is_some_and(|n| steps[..n].contains(&self.from))
+        let Some(i) = steps.iter().position(|s| *s == self.step) else {
+            return false;
+        };
+        match self.when {
+            When::Top => {
+                !self.step.health()
+                    && matches!(self.from, Dimension::Category | Dimension::Merchant)
+                    && steps[..i].contains(&self.from)
+            }
+            _ => steps[..i].last() == Some(&self.from),
+        }
     }
 }
 
@@ -26,12 +42,33 @@ impl Link {
 pub struct Checkpoint {
     pub source: Dimension,
     pub leader: Option<Focus>,
+    /// None when either period has no observations, or the values are equal.
+    #[serde(default)]
+    change: Option<When>,
     revision: [u8; 32],
 }
 
 impl Checkpoint {
     fn from_report(report: &Report) -> Result<Self, String> {
+        let (a, b) = (&report.now, &report.before);
+        let change = if a.count == 0 || b.count == 0 {
+            None
+        } else {
+            let comparison = if report.request.group.health() {
+                // Compare recorded-day means without rounding either period.
+                (i128::from(a.value) * b.count as i128)
+                    .cmp(&(i128::from(b.value) * a.count as i128))
+            } else {
+                a.value.cmp(&b.value)
+            };
+            match comparison {
+                std::cmp::Ordering::Greater => Some(When::Increased),
+                std::cmp::Ordering::Less => Some(When::Decreased),
+                std::cmp::Ordering::Equal => None,
+            }
+        };
         Ok(Self {
+            change,
             source: report.request.group,
             leader: report.leader.clone(),
             revision: report.revision.ok_or("analysis_source")?,
@@ -39,6 +76,9 @@ impl Checkpoint {
     }
 
     fn valid(&self, currency: Currency) -> bool {
+        if self.change == Some(When::Top) {
+            return false;
+        }
         match (&self.leader, self.source) {
             (None, _) => true,
             (Some(Focus::Category(a)), Dimension::Category) => {
@@ -65,6 +105,7 @@ fn read_links<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Link>, D::Er
         Stored::Links(links) => links,
         Stored::CategoryToMerchant(false) => vec![],
         Stored::CategoryToMerchant(true) => vec![Link {
+            when: Default::default(),
             step: Dimension::Merchant,
             from: Dimension::Category,
         }],
@@ -88,6 +129,7 @@ fn read_checkpoints<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Checkp
         Stored::Category(None) => vec![],
         Stored::Category(Some(result)) => vec![Checkpoint {
             source: Dimension::Category,
+            change: None,
             leader: result.category.map(Focus::Category),
             revision: result.revision,
         }],
@@ -109,10 +151,25 @@ pub struct Plan {
     pub links: Vec<Link>,
     #[serde(default, alias = "basis", deserialize_with = "read_checkpoints")]
     pub checkpoints: Vec<Checkpoint>,
+    #[serde(default)]
+    pub skipped: Vec<Dimension>,
 }
 impl Plan {
-    pub fn parent(&self, step: Dimension) -> Option<Dimension> {
-        self.links.iter().find(|l| l.step == step).map(|l| l.from)
+    pub fn link(&self, step: Dimension) -> Option<Link> {
+        self.links.iter().find(|l| l.step == step).copied()
+    }
+
+    fn matches(&self, link: Link) -> bool {
+        self.checkpoint(link.from).is_some_and(|p| match link.when {
+            When::Top => p.leader.is_some(),
+            when => p.change == Some(when),
+        })
+    }
+    pub fn unmet(&self) -> bool {
+        self.steps
+            .get(self.done)
+            .and_then(|s| self.link(*s))
+            .is_some_and(|l| l.when != When::Top && !self.matches(l))
     }
 
     fn checkpoint(&self, source: Dimension) -> Option<&Checkpoint> {
@@ -120,7 +177,9 @@ impl Plan {
     }
 
     pub fn prerequisite(&self) -> Option<&Checkpoint> {
-        self.checkpoint(self.parent(*self.steps.get(self.done)?)?)
+        let link = self.link(*self.steps.get(self.done)?)?;
+        self.checkpoint(link.from)
+            .filter(|_| link.when == When::Top)
     }
 
     pub fn detach_next(&mut self) {
@@ -140,11 +199,12 @@ impl Plan {
             })
             && old.steps[..old.done]
                 .iter()
-                .all(|&step| self.parent(step) == old.parent(step))
+                .all(|&step| self.link(step) == old.link(step))
         {
             self.done = old.done;
             self.anchor = old.anchor;
             self.checkpoints = old.checkpoints.clone();
+            self.skipped = old.skipped.clone();
         }
         self
     }
@@ -153,6 +213,8 @@ impl Plan {
     }
     pub fn rewind_to(&mut self, index: usize) {
         self.done = self.done.min(index);
+        self.skipped
+            .retain(|step| self.steps[..self.done].contains(step));
         self.checkpoints
             .retain(|p| self.steps[..self.done].contains(&p.source));
         if self.done == 0 {
@@ -176,13 +238,14 @@ impl Plan {
             spending: Spending::default(),
             anchor: None,
             links: vec![],
+            skipped: vec![],
             checkpoints: vec![],
         }
     }
     pub(super) fn valid(&self) -> bool {
         !self.title.trim().is_empty()
             && self.title.len() <= 240
-            && (1..=9).contains(&self.steps.len())
+            && (1..=Dimension::ALL.len()).contains(&self.steps.len())
             && self.done <= self.steps.len()
             && matches!(self.period.as_str(), "week" | "month" | "quarter")
             && self.spending.valid(self.currency)
@@ -193,12 +256,14 @@ impl Plan {
                 .all(|(i, s)| !self.steps[..i].contains(s))
             && self.links.len() < self.steps.len()
             && self.links.iter().enumerate().all(|(i, l)| {
-                l.valid(&self.steps) && !self.links[..i].iter().any(|prev| prev.step == l.step)
+                l.valid(&self.steps)
+                    && (l.when == When::Top || !self.links.iter().any(|other| other.from == l.step))
+                    && !self.links[..i].iter().any(|prev| prev.step == l.step)
             })
             && (self.done == 0) == self.anchor.is_none()
-            && self.checkpoints.len() <= 2
+            && self.checkpoints.len() + self.skipped.len() <= self.done
             && self.checkpoints.iter().enumerate().all(|(i, p)| {
-                matches!(p.source, Dimension::Category | Dimension::Merchant)
+                !self.skipped.contains(&p.source)
                     && self.steps[..self.done].contains(&p.source)
                     && !self.checkpoints[..i]
                         .iter()
@@ -208,17 +273,21 @@ impl Plan {
             && self.links.iter().all(|l| {
                 !self.steps[..self.done].contains(&l.from) || self.checkpoint(l.from).is_some()
             })
+            && self.skipped.iter().enumerate().all(|(i, s)| {
+                self.steps[..self.done].contains(s)
+                    && !self.skipped[..i].contains(s)
+                    && self.link(*s).is_some_and(|l| l.when != When::Top)
+            })
             && self.steps[..self.done].iter().all(|step| {
-                self.parent(*step).is_none_or(|parent| {
-                    self.checkpoint(parent)
-                        .is_some_and(|cp| cp.leader.is_some())
-                })
+                self.link(*step)
+                    .is_none_or(|link| self.matches(link) != self.skipped.contains(step))
             })
     }
     pub fn restart(&self) -> Self {
         Self {
             done: 0,
             anchor: None,
+            skipped: vec![],
             checkpoints: vec![],
             ..self.clone()
         }
@@ -247,11 +316,19 @@ impl Plan {
         // uses exactly the same narrowed population as its original step.
         let mut ancestors = Vec::new();
         let mut node = group;
-        while let Some(source) = self.parent(node) {
-            ancestors.push(self.checkpoint(source).ok_or("invalid_plan")?);
-            node = source;
+        while let Some(link) = self.link(node) {
+            ancestors.push((link, self.checkpoint(link.from).ok_or("invalid_plan")?));
+            node = link.from;
         }
-        for saved in ancestors.into_iter().rev() {
+        let original = request.spending.clone();
+        if !ancestors.is_empty() {
+            request.spending = if node.health() {
+                Spending::default()
+            } else {
+                self.spending.clone()
+            };
+        }
+        for (link, saved) in ancestors.into_iter().rev() {
             let actual = Request {
                 group: saved.source,
                 ..request.clone()
@@ -263,6 +340,11 @@ impl Plan {
                     copy("Records changed. Revisit", "记录已变化，请重算"),
                     saved.source.title()
                 ));
+            }
+            if link.when != When::Top {
+                // Conditions decide eligibility, never carry a narrowed population.
+                request.spending = original.clone();
+                break;
             }
             saved
                 .leader
@@ -277,6 +359,48 @@ impl Plan {
         }
         Ok(request)
     }
+}
+
+/// Read only saved templates, never messages, drafts or previous findings.
+pub fn other_routines() -> Result<Vec<(String, Plan)>, String> {
+    let current = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
+    let topics = thread_list();
+    local(|c| {
+        let mut query = c
+            .prepare(
+                "SELECT json_extract(body,'$.workspace.routines')
+            FROM assistant_composers WHERE session_id=?1",
+            )
+            .map_err(|_| "assistant_storage")?;
+        let mut output = Vec::new();
+        for topic in topics.iter().filter(|t| t.id != current) {
+            let Some(head) = &topic.active_segment else {
+                continue;
+            };
+            let data: Option<String> = query
+                .query_row([head], |r| r.get(0))
+                .map_err(|_| "assistant_storage")?;
+            let Some(data) = data else { continue };
+            let plans: Vec<Plan> = serde_json::from_str(&data).map_err(|_| "invalid_plan")?;
+            for plan in plans {
+                if !plan.valid() {
+                    return Err("invalid_plan".into());
+                }
+                let template = plan.restart();
+                if !output.iter().any(|(_, p)| p == &template) {
+                    output.push((
+                        if topic.main {
+                            copy("Main", "主对话")
+                        } else {
+                            topic.title.clone()
+                        },
+                        template,
+                    ));
+                }
+            }
+        }
+        Ok(output)
+    })
 }
 
 pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
@@ -317,6 +441,7 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
             .transpose()
             .map_err(|_| "invalid_links")?
             .unwrap_or_default(),
+        skipped: vec![],
         checkpoints: vec![],
         done: 0,
         anchor: None,
@@ -332,6 +457,12 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
     )
 }
 pub fn advance() -> Result<(), String> {
+    progress(false)
+}
+pub fn skip() -> Result<(), String> {
+    progress(true)
+}
+fn progress(skip: bool) -> Result<(), String> {
     if busy() {
         return Err(copy("Wait for the current task", "请等待任务结束"));
     }
@@ -341,15 +472,19 @@ pub fn advance() -> Result<(), String> {
     }
     let p = s.workspace.plan.as_mut().ok_or("plan_missing")?;
     p.anchor.get_or_insert_with(clock::today);
-    let report = p.next()?.calculate()?;
-    if matches!(
-        report.request.group,
-        Dimension::Category | Dimension::Merchant
-    ) {
-        p.checkpoints.push(Checkpoint::from_report(&report)?);
+    let request = p.next()?;
+    if p.unmet() != skip {
+        return Err(copy("Review the condition again", "请重新核对条件"));
     }
     p.done += 1;
-    append(&mut s, Exhibit::Report(report))?;
+    if skip {
+        p.skipped.push(request.group);
+        local(|c| store::save_session(c, &s))?;
+    } else {
+        let report = request.calculate()?;
+        p.checkpoints.push(Checkpoint::from_report(&report)?);
+        append(&mut s, Exhibit::Report(report))?;
+    }
     publish(s);
     Ok(())
 }
@@ -375,6 +510,41 @@ mod tests {
     }
 
     #[test]
+    fn conditional_reviews_compare_means_only_for_health_and_require_two_periods() {
+        let day: Day = "2026-12-12".parse().unwrap();
+        let mut report = Report {
+            request: Request {
+                current: Span { from: day, to: day },
+                previous: Span {
+                    from: day.plus_days(-1),
+                    to: day.plus_days(-1),
+                },
+                currency: Currency::CNY,
+                group: Dimension::Steps,
+                spending: Spending::default(),
+            },
+            now: Total {
+                count: 3,
+                value: 15002,
+            },
+            before: Total {
+                count: 2,
+                value: 10002,
+            },
+            groups: Vec::new(),
+            group_count: 0,
+            leader: None,
+            revision: Some([1; 32]),
+        };
+        let change = |report: &Report| Checkpoint::from_report(report).unwrap().change;
+        assert_eq!(change(&report), Some(When::Decreased));
+        report.request.group = Dimension::Day;
+        assert_eq!(change(&report), Some(When::Increased));
+        report.before = Total::default();
+        assert_eq!(change(&report), None);
+    }
+
+    #[test]
     fn dependencies_are_ordered_unique_and_money_only() {
         use Dimension::*;
         let mut plan = Plan {
@@ -386,6 +556,7 @@ mod tests {
             spending: Spending::default(),
             anchor: None,
             links: vec![],
+            skipped: vec![],
             checkpoints: vec![],
         };
         for (step, from) in [
@@ -395,21 +566,28 @@ mod tests {
             (Day, Sleep),
             (Account, Category),
         ] {
-            plan.links = vec![Link { step, from }];
+            plan.links = vec![Link {
+                when: Default::default(),
+                step,
+                from,
+            }];
             assert!(!plan.valid(), "{step:?} from {from:?}");
         }
         plan.links = vec![
             Link {
+                when: Default::default(),
                 step: Merchant,
                 from: Category,
             },
             Link {
+                when: Default::default(),
                 step: Day,
                 from: Merchant,
             },
         ];
         assert!(plan.valid());
         plan.links.push(Link {
+            when: Default::default(),
             step: Day,
             from: Category,
         });
@@ -424,6 +602,7 @@ mod tests {
         plan.checkpoints.push(Checkpoint {
             source: Category,
             leader: None,
+            change: None,
             revision: [1; 32],
         });
         assert!(plan.valid());

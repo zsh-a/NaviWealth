@@ -1,0 +1,163 @@
+use super::*;
+use navi_finance::{
+    account::defaults,
+    journal::{self, Entry, Source},
+};
+use navi_health::wearable::WearableDay;
+
+fn snapshot() -> Snapshot {
+    Snapshot {
+        today: "2026-12-28".parse().unwrap(),
+        zh: false,
+        entries: Default::default(),
+        book: Default::default(),
+        rates: Default::default(),
+        meals: Default::default(),
+        wearable: Default::default(),
+        weights: Default::default(),
+        budget: None,
+        kcal_goal: None,
+        kg_goal: None,
+    }
+}
+fn spend(day: Day, name: &str, amount: i64) -> Transaction {
+    let entry = Entry {
+        id: format!("{name}-{day}"),
+        at: day.0.at(10, 0, 0, 0),
+        payee: name.into(),
+        note: String::new(),
+        source: Source::Manual,
+    };
+    journal::spend(
+        entry,
+        &Account::new(AccountKind::Assets, "Cash").unwrap(),
+        &defaults::expense("餐饮"),
+        amount,
+    )
+    .unwrap()
+}
+
+#[test]
+fn spending_signals_keep_exact_minor_units_and_respect_feedback() {
+    let mut data = snapshot();
+    let today = data.today;
+    let mut txs = (7..=15)
+        .rev()
+        .map(|i| spend(today.plus_days(-i), "Cafe", 1001))
+        .collect::<Vec<_>>();
+    txs.extend([0, 7, 14].map(|i| spend(today.plus_days(-i), "Bus", 800)));
+    txs.push(spend(today, "Lunch", 12000));
+    let mut refund = spend(today, "Refund", 1500);
+    for p in &mut refund.postings {
+        p.amount = -p.amount;
+    }
+    txs.push(refund);
+    txs.sort_by_key(|t| t.at);
+    data.entries = Arc::new(txs);
+    data.budget = Some(20000);
+    let report = data.analyze();
+    let mut prefs = Options::default();
+    let ranked = prefs.ranked(&report.findings, today, true);
+    assert_eq!(
+        ranked.iter().map(|f| f.kind).collect::<Vec<_>>(),
+        [Kind::Budget, Kind::Large, Kind::Regular, Kind::Category]
+    );
+    assert!(ranked[0].title.ends_with(&money(1909)));
+    assert!(ranked[1].basis.contains(&money(1001)));
+    assert_eq!(ranked[2].evidence.len(), 3);
+    assert!(ranked[3].title.ends_with(&money(3493)));
+    prefs.dismissed = Some(today);
+    prefs.respond(Kind::Regular, Feedback::Prefer, today);
+    assert!(prefs.ranked(&report.findings, today, true).is_empty());
+    assert_eq!(
+        prefs.ranked(&report.findings, today, false)[0].kind,
+        Kind::Budget
+    );
+    prefs.respond(Kind::Budget, Feedback::Pause, today);
+    assert_eq!(
+        prefs.ranked(&report.findings, today.plus_days(1), true)[0].kind,
+        Kind::Regular
+    );
+    prefs.respond(Kind::Regular, Feedback::Hide, today);
+    let restored: Options = serde_json::from_value(json!(prefs)).unwrap();
+    assert_eq!(
+        restored.ranked(&report.findings, today.plus_days(6), true)[0].kind,
+        Kind::Large
+    );
+    assert_eq!(
+        restored.ranked(&report.findings, today.plus_days(7), true)[0].kind,
+        Kind::Budget
+    );
+    prefs.respond(Kind::Budget, Feedback::Reset, today);
+    prefs.dismissed = None;
+    assert_eq!(
+        prefs.ranked(&report.findings, today, true)[0].kind,
+        Kind::Budget
+    );
+    prefs.disabled = true;
+    assert!(prefs.ranked(&report.findings, today, false).is_empty());
+}
+
+#[test]
+fn incomplete_days_do_not_create_alerts_and_pairs_require_matching_evidence() {
+    let mut data = snapshot();
+    assert!(snapshot().analyze().findings.is_empty());
+    let mut entries = Vec::new();
+    for i in (0..=35).rev() {
+        let day = data.today.plus_days(-i);
+        let mut meal = DaySummary {
+            meals: 1,
+            ..Default::default()
+        };
+        meal.total.kcal = if i == 0 {
+            9000.
+        } else if i <= 7 {
+            2200.
+        } else {
+            1600.
+        };
+        Arc::make_mut(&mut data.meals).insert(day, meal);
+        entries.push(spend(
+            day,
+            if i <= 7 { "food delivery" } else { "Cafe" },
+            500,
+        ));
+        Arc::make_mut(&mut data.wearable).insert(
+            day,
+            WearableDay {
+                day: day.to_string(),
+                steps: Some(if i % 2 == 0 { 9000 } else { 4000 }),
+                sleep_seconds: Some(if i % 2 == 1 { 8 * 3600 } else { 7 * 3600 }),
+                ..Default::default()
+            },
+        );
+    }
+    data.entries = Arc::new(entries);
+    let result = data.analyze();
+    let get = |kind| result.findings.iter().find(|f| f.kind == kind).unwrap();
+    assert_eq!(
+        get(Kind::Energy).title,
+        "Energy intake · 1600 kcal → 2200 kcal"
+    );
+    assert_eq!(get(Kind::Delivery).evidence.len(), 35);
+    let activity = get(Kind::ActivitySleep);
+    assert_eq!(activity.evidence.len(), 34);
+    assert!(activity.detail.contains("420 min / 480 min"));
+    assert!(
+        !result
+            .findings
+            .iter()
+            .any(|f| matches!(f.kind, Kind::Sleep | Kind::Gap | Kind::Weight))
+    );
+    let mut sparse = snapshot();
+    let last = sparse.today.plus_days(-1);
+    Arc::make_mut(&mut sparse.wearable).insert(
+        last,
+        WearableDay {
+            day: last.to_string(),
+            steps: Some(20),
+            ..Default::default()
+        },
+    );
+    assert!(sparse.analyze().findings.is_empty());
+}
