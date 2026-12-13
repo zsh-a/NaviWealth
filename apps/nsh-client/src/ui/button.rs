@@ -60,7 +60,7 @@ impl Variant {
     fn surface<E: Styled>(self, element: E) -> E {
         match self {
             Variant::Primary => element.bg(color::action),
-            Variant::Tonal => element.bg(color::accent_soft),
+            Variant::Tonal => element.bg(color::tonal),
             Variant::Secondary => control_face(element),
             Variant::Ghost => element.bg(AdaptiveColor::TRANSPARENT),
             Variant::Danger => element.bg(|| super::theme::active().danger_soft),
@@ -203,6 +203,25 @@ impl Btn {
 
     /// The button, calling `press` when pressed.
     pub fn on_press(self, press: impl Fn() + 'static) -> ButtonElement {
+        let primary = self.variant == Variant::Primary;
+        self.build(move || {
+            if primary {
+                haptic(Haptic::Impact(HapticImpact::Light));
+            }
+            press();
+        })
+    }
+
+    /// Synchronous saves signal the outcome rather than the tap.
+    pub fn on_save(self, save: impl Fn() -> bool + 'static) -> ButtonElement {
+        self.build(move || {
+            if save() {
+                haptic(Haptic::Notification(HapticNotification::Success));
+            }
+        })
+    }
+
+    fn build(self, press: impl Fn() + 'static) -> ButtonElement {
         let Btn {
             variant,
             size,
@@ -230,7 +249,9 @@ impl Btn {
         let tint = {
             let dim = dim.clone();
             move || {
-                if dim() {
+                if dim() && variant == Variant::Primary {
+                    color::muted()
+                } else if dim() {
                     super::theme::active().faint
                 } else {
                     variant.ink()
@@ -245,12 +266,7 @@ impl Btn {
             .on_press_up(move || {
                 press_motion(scale, false, motion::PRESS_SCALE);
             })
-            .on_press(move || {
-                if variant == Variant::Primary {
-                    haptic(Haptic::Impact(HapticImpact::Light));
-                }
-                press();
-            })
+            .on_press(press)
             .bind_scale(&scale)
             .flex_row()
             .items_center()
@@ -272,7 +288,7 @@ impl Btn {
         if variant == Variant::Primary {
             element = element.bg(move || {
                 if dim() {
-                    color::sunken()
+                    color::accent().opacity(0.09)
                 } else {
                     color::action()
                 }

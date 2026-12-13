@@ -15,7 +15,7 @@ use crate::{
     },
     ui::{
         Btn, Type, Typo, color,
-        field::{field, note},
+        field::{note, solo_number},
         sheet::{SheetMode, retained, sheet_back, sheet_close, task_dismiss, task_sheet},
         toast::show_toast,
     },
@@ -88,6 +88,7 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
                     move || bmi_text().is_some(),
                     move || {
                         text(move || bmi_text().unwrap_or_default())
+                            .text_center()
                             .typo(Type::Subhead)
                             .tabular_nums()
                             .text_color(color::muted())
@@ -109,6 +110,7 @@ pub fn weight_editor(open: Signal<Option<Day>>, overview: Signal<Option<Day>>) -
 fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) -> impl IntoElement {
     let existing = weights::on(day);
     let start = existing
+        .as_ref()
         .map(|entry| field_number(entry.kg))
         .unwrap_or_default();
     let initial = stored(start.clone());
@@ -138,10 +140,11 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
         if let Some(kg) = untracked(parsed).filter(|kg| valid_kg(*kg)) {
             if weights::set(day, kg) {
                 open.set(None);
-            } else {
-                write_error.set(Some(s().error_transaction_storage));
+                return true;
             }
+            write_error.set(Some(s().error_transaction_storage));
         }
+        false
     };
     let nested = overview.get_untracked().is_some();
     let header = view()
@@ -155,13 +158,19 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
                 .min_w(px(0.0))
                 .gap(px(2.0))
                 .child(
-                    text(|| s().weight)
-                        .typo(Type::Title)
-                        .text_color(color::ink())
-                        .role(AccessibilityRole::Header),
+                    text(move || {
+                        if existing.is_some() {
+                            s().edit_weight
+                        } else {
+                            s().log_weight
+                        }
+                    })
+                    .typo(Type::Title)
+                    .text_color(color::ink())
+                    .role(AccessibilityRole::Header),
                 )
                 .child(
-                    text(move || s().long_date(day))
+                    text(move || s().short_date(day))
                         .typo(Type::Subhead)
                         .text_color(color::muted()),
                 ),
@@ -169,32 +178,26 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
         .child((!nested).then(|| sheet_close(|| s().close.into(), move || leave(false))));
     let kg_focus = crate::ui::sheet::initial_focus();
     let body = view()
-        .gap_5()
-        .child(
-            field(
-                || s().weight,
-                crate::ui::field::primary_number(value, || "kg", || s().weight, kg_focus)
-                    .style_when(error, |s| s.border_color(color::danger())),
-            )
-            .child(note(
-                move || {
-                    if error() {
-                        Some(s().error_weight.into())
-                    } else {
-                        write_error.get().map(Into::into)
-                    }
-                },
-                || true,
-            )),
-        )
+        .gap_2()
+        .child(solo_number(value, || "kg", || s().weight, kg_focus, error))
+        .child(note(
+            move || {
+                if error() {
+                    Some(s().error_weight.into())
+                } else {
+                    write_error.get().map(Into::into)
+                }
+            },
+            || true,
+        ))
         .child(scale_details(day, move || value.with(|v| parse_number(v))));
     let actions = Btn::primary()
         .label(|| s().save_weight.into())
-        .on_press(save);
+        .on_save(save);
     task_sheet(
         move || open.get().is_some(),
         move || leave(false),
-        || SheetMode::Editor,
+        || SheetMode::Compact,
         header,
         body,
         actions,

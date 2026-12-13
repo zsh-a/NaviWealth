@@ -78,10 +78,10 @@ export const en: Readonly<Record<string, string>> = {
   "1vkudda": "Weigh-ins",
   // 所选趋势区间没有可绘制的体重观测。
   "1a0h4hk": "No weigh-ins to plot in this trend window.",
-  // 趋势由原生七日测量计算；缺测趋势保持断开。
-  "3v7pol": "The trend comes from the native 7-day calculation; gaps stay broken.",
-  // 仅连接实际实测点，未测日期不填值。
-  is43kr: "Only actual weigh-ins are connected; unmeasured days stay empty.",
+  // 趋势取七日滚动值，缺测处断开。
+  "1fioovb": "The 7-day rolling trend leaves gaps for missing values.",
+  // 只连接实测点，未测日期不补值。
+  "180t84l": "Only weigh-ins are connected. Missing days stay empty.",
   // 最近体脂估计 · %{day}
   x2ty5e: "Latest body fat estimate · %{day}",
   // 同算法体脂趋势
@@ -98,14 +98,14 @@ export const en: Readonly<Record<string, string>> = {
   "1kuir9y": "Previous body fat algorithm",
   // 下一个体脂算法
   l9jaip: "Next body fat algorithm",
-  // %{v} · 回顾至 %{to}
-  ll6qho: "%{v} · through %{to}",
+  // 收起说明
+  "8ie6i4": "Hide notes",
   // 更新中 · 当前显示
   "1ajo4cx": "Updating · showing ",
   // 更新未完成 · 当前显示
   "1adw39o": "Update incomplete · showing ",
-  // 正在读取趋势窗口
-  "1u81kxz": "Reading the trend window",
+  // 图表说明
+  os5yyh: "Chart notes",
   // 趋势窗口
   "16qt6vl": "Trend window",
   // 近 30 天

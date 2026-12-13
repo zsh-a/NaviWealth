@@ -650,7 +650,10 @@ pub(super) fn balance_editor_after_close(
                     close,
                     || SheetMode::Compact,
                     header,
-                    body,
+                    crate::ui::feedback::panel_stack(
+                        move || u8::from(date_panel.get() || preview.get().is_some()),
+                        body,
+                    ),
                     actions,
                 )
                 .into_element()

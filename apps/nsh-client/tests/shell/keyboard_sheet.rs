@@ -91,7 +91,8 @@ fn the_sheet_fits_a_tall_keyboard_using_actual_overlap() -> Result<(), String> {
 }
 
 #[test]
-fn editor_resizes_with_the_available_surface_even_without_keyboard_overlap() -> Result<(), String> {
+fn compact_weight_editor_fits_the_available_surface_even_without_keyboard_overlap()
+-> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     drop(start_in(Some(dir.path()), Vec::new(), None));
     seed_weight(dir.path(), 70.0);
@@ -107,11 +108,15 @@ fn editor_resizes_with_the_available_surface_even_without_keyboard_overlap() -> 
     app.set_viewport(Size::new(Points(WIDTH), Points(short)))?;
     let resized = node(&app, "task-sheet").bounds;
     assert!((resized.origin.y.0 + resized.size.height.0 - short).abs() <= 1.0);
-    assert!(resized.size.height.0 < resting.size.height.0);
+    assert!(resized.size.height.0 <= resting.size.height.0 + 1.0);
     assert!(
-        resized.size.height.0 > short * 0.7,
-        "editor uses resized surface, {resized:?}"
+        resized.size.height.0 < short * 0.7,
+        "a single value should fit its content, {resized:?}"
     );
+    for selector in ["label:Weight", "text:Save weight"] {
+        let layout = app.screen().layout(selector)?.unwrap();
+        assert!(!layout.clipped && !layout.hidden, "{selector}: {layout:?}");
+    }
     assert!(bottom(&app, "task-actions") <= short + 1.0);
     Ok(())
 }

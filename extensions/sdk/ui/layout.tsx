@@ -258,7 +258,7 @@ export function Metric(props: {
         }}
       >
         {parts()?.[1] && (
-          <Text style={{ fontSize: small() ? "1em" : "0.66em" }}>{parts()?.[1]}</Text>
+          <Text style={{ fontSize: small() ? "1em" : "0.60em" }}>{parts()?.[1]}</Text>
         )}
         {duration() ? (
           <>
@@ -271,11 +271,7 @@ export function Metric(props: {
           (parts()?.[2] ?? props.value)
         )}
         {parts()?.[3] && (
-          <Text
-            style={{ color: small() ? undefined : p().body, fontSize: small() ? "1em" : "0.74em" }}
-          >
-            {parts()?.[3]}
-          </Text>
+          <Text style={{ fontSize: small() ? "1em" : "0.70em" }}>{parts()?.[3]}</Text>
         )}
         {(props.unit || parts()?.[4]) && (
           <Text style={unitStyle()}>{props.unit ? ` ${props.unit}` : parts()?.[4]}</Text>

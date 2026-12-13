@@ -110,7 +110,7 @@ export function Tabs<T extends string>(props: {
   );
 }
 
-function selectionHaptic() {
+export function selectionHaptic() {
   try {
     Haptics.selection();
   } catch {

@@ -46,20 +46,20 @@ colors:
   action-pressed-dark: "#34499A"
   accent-dark: "#A6B6FF"
   accent-ink-dark: "#B8C6FF"
-  accent-soft-dark: "#1E2A47"
-  canvas-dark: "#10151F"
-  surface-dark: "#1A212A"
-  surface-2-dark: "#202833"
-  group-dark: "#1A212AD6"
-  sunken-dark: "#1B242E"
-  line-dark: "#2A343F"
+  accent-soft-dark: "#151E34"
+  canvas-dark: "#0A0E16"
+  surface-dark: "#181F2A"
+  surface-2-dark: "#202937"
+  group-dark: "#181F2AD6"
+  sunken-dark: "#111722"
+  line-dark: "#27303E"
   line-strong-dark: "#435365"
   ink-dark: "#EDF1F6"
   body-dark: "#D2D7DE"
-  muted-dark: "#AFB7C4"
+  muted-dark: "#B4C0D2"
   faint-dark: "#747B89"
-  dock-dark: "#1A212AE0"
-  dock-selection-dark: "#1E2A47"
+  dock-dark: "#181F2AE0"
+  dock-selection-dark: "#151E34"
   on-glass-muted-dark: "#DCE3F0"
   danger-dark: "#F0ADA3"
   danger-soft-dark: "#2A1715"
@@ -148,7 +148,7 @@ Use bundled [Adwaita Sans](assets/AdwaitaSans-Regular.ttf) with system sans fall
 
 - **Display** leads a page with one number. **Report** anchors a chart readout or the editable amount. **Lead** anchors a proposal or detail. **Figure** compares several values. Use tabular digits and reserve negative tracking for these four roles; tightening Chinese titles can wrap their last character.
 - **LargeTitle** names a tab, **PageTitle** a pushed page and **Title** a sheet, date range or empty state. Use **Headline** for rows and sections, **Body** and **Callout** for prose and controls. **Subhead** and **Caption** carry metadata and units; **Label** marks compact field names.
-- Align whole amounts, smaller decimals and units on one baseline when using a split figure. Expose the complete value and currency as one accessible label. Keep grouped money, exact signs and two decimal places. Compact journal rows use unambiguous symbols (−¥68.00, +US$100.00); a currency code can lead the digits in a native detail (+USD 100.00). Keep decimal input ungrouped. Quantity and unit prices may need six decimal places.
+- Align the currency prefix (60%), whole amount, decimals (70%) and unit on one baseline in a large figure. Keep the sign, amount and decimals in the same semantic color. Expose the complete value and currency as one accessible label. Keep grouped money, exact signs and two decimal places. Compact journal rows use unambiguous symbols (−¥68.00, +US$100.00); a currency code can lead the digits in a native detail (+USD 100.00). Keep decimal input ungrouped. Quantity and unit prices may need six decimal places.
 
 **The Missing Value Rule.** Show an unknown as a dash or a short explanation. Leave a gap in a trend. Only a confirmed zero deserves a zero.
 
@@ -200,13 +200,13 @@ The [dock](src/shell/dock.rs) holds Today, Records, Assets and Review in one nat
 
 A drag moves the lens within each tab. Each boundary crossing gives one tick and a horizontal spring impulse proportional to finger speed. The optical layer settles even if the finger stops mid-drag. Release commits the destination. Taps and keyboard selection remain native. Re-tapping the active tab returns to the top. Retain each tab’s scroll position and exclude hidden pages from touch and accessibility during the 120 ms exit and 240 ms entrance. Back dismisses the current task first; on Records it clears local context before returning to Today.
 
-Use 90 ms for press feedback, 160 ms for control changes, 240 ms for a proposal changing depth and a 280 ms spring for disclosures. Use a 340 ms spring for the dock lens. Buttons press to 97%, icon buttons to 96%. Under reduced motion skip the press spring, lens lift and dock travel, and show results without staged movement. Show the true first value immediately.
+Use 90 ms for press feedback, 160 ms for control changes, theme changes and steps within a transaction, 240 ms for a proposal changing depth and a 280 ms spring for disclosures. Use a 340 ms spring for the dock lens. Buttons press to 97%, icon buttons to 96%. Under reduced motion skip the press spring, lens lift and dock travel, and show results without staged movement. Show the true first value immediately.
 
 ### Controls, fields and sheets
 
 - **Actions:** use one primary per decision. Native small, medium and large buttons have minimum heights of 38, 50 and 56 pt. Tonal actions use accent ink on a soft tint; secondary actions have a quiet edge; ghost actions recede. Use danger for destructive actions and the media variant over photos. Keep 48 pt touch targets for compact actions. Keyboard focus uses a 2 pt ink outline; disabled primary actions use faint on sunken.
 - **Choices:** use a sliding surface on a soft track for Records filters and time ranges. Use the SDK `PillSwitch` for compact period choices. Use shared action icons for search, import, calendar and navigation.
-- **Fields:** use transparent fields with a 1 pt edge and a visible label for sustained forms. Put amounts and inline edits directly on a baseline with only a bottom rule. Focus changes the edge to the active accent. Use a decimal keypad for amounts and measurements; balance fields also need a minus sign. Put a specific error and an alert glyph beside the affected input. Filter long account or category lists in the same sheet. In a form scroll, a control acts on the first tap with the keyboard open. Tapping empty space or dragging dismisses the keyboard.
+- **Fields:** use transparent fields with a 1 pt edge and a visible label for sustained forms. Put amounts and inline edits directly on a baseline with only a bottom rule. Keep short profile values opposite their labels, stacking at narrow widths or large type. Place Reveal inside the secret field. Focus changes the edge to the active accent. Use a decimal keypad for amounts and measurements; balance fields also need a minus sign. Put a specific error and an alert glyph beside the affected input. Filter long account or category lists in the same sheet. In a form scroll, a control acts on the first tap with the keyboard open. Tapping empty space or dragging dismisses the keyboard.
 - **Tasks:** push sustained reading and management pages. Use a Compact, Detail or Editor task sheet for a bounded choice, receipt or edit. Keep the title and footer fixed above the keyboard while only the body scrolls. Back from a nested picker returns to the draft. Guard unsaved edits and destructive actions; offer Undo beside the result when available.
 - **Dates:** use the shared calendar and SDK `DateField` with named dates, record marks and disabled out-of-range days. Jumping to a day takes one tap. Saving a date requires confirmation.
 
@@ -217,12 +217,13 @@ Use 90 ms for press feedback, 160 ms for control changes, 240 ms for a proposal 
 - **Lists and forms:** keep 28 pt between groups. Set the muted label 8 pt above a group. Each 54 pt row has a two-tone icon, a Callout label and a trailing state. Long states move below the label. Use an inset separator for dense lists. Use an unclipped form group with 16 pt vertical insets for sustained inputs. Keep calendars outside any clipped list. Place errors near their field and keep the commitment above the keyboard.
 - **Extension details:** lead with the service, its latest dated reading or the action needed to connect it. A running package is not evidence of a connection. Use a contextual navigation row for the feature. Put the launch action with package status. Keep the provider, permissions, version history and activity together under Management. Show the version beside package origin. Keep uninstall inside Package & versions with its export, retention and deletion choices. In installation review show grants and shared access before technical metadata.
 - **Receipts:** use a trailing Close for a root receipt. Back from a nested edit returns to the same receipt, after confirming discard if dirty. A direct edit has no receipt to return to. Name the object in delete actions.
-- **Editors:** give the main numeric input Report type and a quiet unit outside the editable string. Use Figure for paired prices, quantities and portions. Keep the same label, value and chevron order when opening a picker from a saved transaction, a meal or a proposal. A selection inside an open proposal edit stays local to that edit; Cancel discards it. Done editing changes the draft, and only Confirm and save posts the record.
+- **Editors:** give the main numeric input Report type and a quiet unit outside the editable string. For a single weight, budget or daily target, use a Compact sheet. The title names the input once. Center the Display value, reducing to Lead for long amounts. Signal a successful save only after accepting the value. Use Figure for paired prices, quantities and portions. Keep the same label, value and chevron order when opening a picker from a saved transaction, a meal or a proposal. A selection inside an open proposal edit stays local to that edit; Cancel discards it. Done editing changes the draft, and only Confirm and save posts the record.
 - **Choices and confirmation:** keep selection visible with a check mark. Keep the keyboard clear of the final action. In a restore preview put the before/after counts and verification results above the explicit replacement acknowledgement.
+- **Loading:** use quiet line placeholders for the initial figure or list. On refresh keep the authorized result mounted for the same subject, with dates tied to its data until the next result arrives. Keep errors and Retry together.
 
 ### Daily journal and reports
 
-For pushed analytics, put the selected reading and plot in one focus band. Keep range controls with the plot, actions below it and secondary evidence on the page. Label raw observations separately from rolling values. On narrow Review pages, share one wrapping row for week/month and currency below the date. Keep the comparison dates attached to the displayed result.
+For pushed analytics, put the selected reading and plot in one focus band. Keep range controls with the plot, actions below it and secondary evidence on the page. Label raw observations separately from rolling values. Put calculation notes behind Chart notes; leave missing data and fallback notices visible. The cursor follows horizontal inspection without taking vertical scroll. On narrow Review pages, share one wrapping row for week/month and currency below the date. Keep the comparison dates attached to the displayed result.
 
 - **Today:** show the civil date and outstanding reviews first. On first use without a model, offer setup and direct statement-file import. With a model, offer the first entry. For returning users, put text and photo capture below the daily brief. When there are no expenses or meals but body observations exist, lead with them. Keep pace and goal information compact, macros expandable and body facts dated. When intake has a full row, put goal setup beside the figure. Link the full-day count to Records. Show up to three recent entries on the same time rail, without repeating a weigh-in or a wearable summary shown above.
 - **Records:** pin pending drafts independently of saved totals. Keep the kind filter pinned above sticky dates. Focus search on open; expand period choices on demand. Show time, a category mark and the exact amount in each row. For a single unfiltered entry omit the redundant day total; filtered results retain their full-day context. Align time, title, metadata and signed amounts; resolve meal photos locally. Retain active filters across day jumps. On a single day, keep Search and More in the title bar. Put the calendar and date between two fixed previous/next record-day targets. Put All dates inside the calendar. Omit the repeated day heading, cross-day options and end marker. Empty days are selectable and offer an entry for that date; an unfiltered empty timeline also offers statement import.

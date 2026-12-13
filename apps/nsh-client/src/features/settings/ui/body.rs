@@ -15,7 +15,7 @@ use crate::{
     shell::{nav, nav::Route, presentation, presentation::Task},
     ui::{
         Icon, Type, Typo, color,
-        field::{field, note, number_input, text_input},
+        field::{field, inline_field, note, text_input},
         icon,
         segmented::{Segment, segmented},
     },
@@ -170,51 +170,60 @@ fn profile_form() -> impl IntoElement {
                 .text_color(color::muted()),
         )
         .child(
-            field(
-                || s().height,
-                number_input(height, || "cm", || s().height)
+            view()
+                .gap_1()
+                .child(
+                    inline_field(
+                        || s().height,
+                        text_input(height)
+                            .keyboard_type(nsh_core::element::KeyboardType::Decimal)
+                            .tabular_nums(),
+                        Some(
+                            text("cm")
+                                .typo(Type::Body)
+                                .text_color(color::muted())
+                                .into_element(),
+                        ),
+                    )
                     .style_when(height_error, |s| s.border_color(color::danger())),
-            )
-            .child(note(
-                move || height_error().then(|| s().error_height.into()),
-                height_error,
-            )),
+                )
+                .child(note(
+                    move || height_error().then(|| s().error_height.into()),
+                    height_error,
+                )),
         )
         .child(
-            field(
-                || s().birth_date,
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
+            view()
+                .gap_1()
+                .child(
+                    inline_field(
+                        || s().birth_date,
                         text_input(birth_date)
-                            .label(|| s().birth_date)
                             .placeholder("YYYY-MM-DD")
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .style_when(date_error, |s| s.border_color(color::danger())),
+                            .tabular_nums(),
+                        Some(birth_date_picker(birth_date).into_element()),
                     )
-                    .child(birth_date_picker(birth_date)),
-            )
-            .child(note(
-                move || {
-                    Some(if date_error() {
-                        s().error_birth_date.into()
-                    } else if settings::birth_date().is_none()
-                        && let Some(age) = settings::age_years()
-                    {
-                        format!("{}: {age}. {}", s().legacy_age, s().birth_date_legacy_note).into()
-                    } else if let Ok(Some(date)) = date_value()
-                        && let Some(age) = settings::age_on(date, clock::today())
-                    {
-                        format!("{} · {age}", s().age_years).into()
-                    } else {
-                        return None;
-                    })
-                },
-                date_error,
-            )),
+                    .style_when(date_error, |s| s.border_color(color::danger())),
+                )
+                .child(note(
+                    move || {
+                        Some(if date_error() {
+                            s().error_birth_date.into()
+                        } else if settings::birth_date().is_none()
+                            && let Some(age) = settings::age_years()
+                        {
+                            format!("{}: {age}. {}", s().legacy_age, s().birth_date_legacy_note)
+                                .into()
+                        } else if let Ok(Some(date)) = date_value()
+                            && let Some(age) = settings::age_on(date, clock::today())
+                        {
+                            format!("{} · {age}", s().age_years).into()
+                        } else {
+                            return None;
+                        })
+                    },
+                    date_error,
+                )),
         )
         .child(field(
             || s().sex,

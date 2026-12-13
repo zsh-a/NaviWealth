@@ -372,6 +372,24 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
   );
 }
 
+function ChartNote(props: { text: string }) {
+  const open = signal(false);
+  return (
+    <View style={{ alignItems: "flex-start" }}>
+      <Action
+        label={open() ? tr("收起说明") : tr("图表说明")}
+        variant="quiet"
+        size="compact"
+        id="chart-note"
+        run={() => open.set(!open())}
+      />
+      <If when={open()}>
+        <Footnote>{props.text}</Footnote>
+      </If>
+    </View>
+  );
+}
+
 function WeightChart(props: { trend: WeightTrend; mode: "trend" | "raw" }) {
   const useRolling = () =>
     props.mode === "trend" && props.trend.points.some((row) => row.trend_kg !== null);
@@ -403,11 +421,11 @@ function WeightChart(props: { trend: WeightTrend; mode: "trend" | "raw" }) {
         status={safe() ? null : tr("所选趋势区间没有可绘制的体重观测。")}
         selectionKey={`${props.trend.from}:${props.trend.to}:${props.mode}`}
       />
-      <Label small muted>
-        {useRolling()
-          ? tr("趋势由原生七日测量计算；缺测趋势保持断开。")
-          : tr("仅连接实际实测点，未测日期不填值。")}
-      </Label>
+      <ChartNote
+        text={
+          useRolling() ? tr("趋势取七日滚动值，缺测处断开。") : tr("只连接实测点，未测日期不补值。")
+        }
+      />
     </Stack>
   );
 }
@@ -467,7 +485,7 @@ function FatChart(props: { trend: WeightTrend }) {
         }
         selectionKey={`${props.trend.from}:${props.trend.to}:${group()?.algorithm}`}
       />
-      <Footnote>{tr("不同算法分别显示，不拼接为同一趋势。")}</Footnote>
+      <ChartNote text={tr("不同算法分别显示，不拼接为同一趋势。")} />
       {algorithms().length > 1 && (
         <View
           style={{
@@ -522,21 +540,14 @@ export function TrendsPage(props: PageProps) {
     const result = query.display();
     return result ? span(result.trend) : "";
   };
-  const presentedMeta = () => {
-    const result = query.display();
-    return result
-      ? tr("%{v} · 回顾至 %{to}", {
-          v: periodLabel(result.selection),
-          to: dated(result.current.to),
-        })
-      : undefined;
-  };
   return (
     <PageStack>
       <Stack gap={6}>
-        <Footnote>{presentedMeta()}</Footnote>
+        <If when={!!query.display()}>
+          <Footnote>{periodLabel(query.display()!.selection)}</Footnote>
+        </If>
         <DesignText variant="headline" numeric>
-          {`${query.previous() ? (query.loading() ? tr("更新中 · 当前显示 ") : tr("更新未完成 · 当前显示 ")) : ""}${presentedWindow() || tr("正在读取趋势窗口")}`}
+          {`${query.previous() ? (query.loading() ? tr("更新中 · 当前显示 ") : tr("更新未完成 · 当前显示 ")) : ""}${presentedWindow()}`}
         </DesignText>
         <Tabs
           label={tr("趋势窗口")}

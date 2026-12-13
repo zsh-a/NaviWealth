@@ -3,6 +3,7 @@ import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
 import { Action, DesignText, palette } from "../ui";
+import { selectionHaptic } from "../ui/selection";
 import { displayMoneyLabel } from "./money";
 
 /** Numeric values are chart coordinates only; the caller owns each exact label. */
@@ -177,7 +178,7 @@ function TrendMarks(props: {
             y0={props.model.yDomain[0]}
             curve="linear"
             backgroundStyle={{
-              backgroundImage: `linear-gradient(to bottom,${props.color.slice(0, 7)}26,${props.color.slice(0, 7)}00)`,
+              backgroundImage: `linear-gradient(to bottom,${props.color.slice(0, 7)}20,${props.color.slice(0, 7)}00)`,
             }}
           />
         ))}
@@ -310,9 +311,19 @@ export function InteractiveTrend(props: InspectionProps) {
   const status = () => props.status ?? (empty() ? tr("暂无可用数据") : null);
   const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
   const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
+  let lastTick = 0;
   function select(index: number) {
     const row = model().rows[index];
-    if (row && (row.day !== selection()?.day || props.selectionKey !== selection()?.key)) {
+    if (
+      !empty() &&
+      row &&
+      (row.day !== selection()?.day || props.selectionKey !== selection()?.key)
+    ) {
+      const now = Date.now();
+      if (row.day !== selected()?.day && now - lastTick >= 80) {
+        selectionHaptic();
+        lastTick = now;
+      }
       selection.set({ day: row.day, key: props.selectionKey });
       props.onSelectionChange?.(row.day);
     }
@@ -434,6 +445,7 @@ export function InteractiveTrend(props: InspectionProps) {
               bottom: 0,
               left: selectedX(),
               width: 1,
+              opacity: 0.58,
               backgroundColor: historical()
                 ? props.health
                   ? p().bodyMark
@@ -449,13 +461,13 @@ export function InteractiveTrend(props: InspectionProps) {
               position: "absolute",
               top: selectedY(),
               left: selectedX(),
-              marginLeft: -6,
-              marginTop: -6,
-              width: 12,
-              height: 12,
-              borderRadius: 6,
+              marginLeft: -7,
+              marginTop: -7,
+              width: 14,
+              height: 14,
+              borderRadius: 7,
               backgroundColor: props.health ? p().bodyMark : p().accent,
-              borderWidth: 2,
+              borderWidth: historical() ? 2 : 3,
               borderColor: p().canvas,
             }}
           />

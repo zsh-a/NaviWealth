@@ -29,7 +29,9 @@ pub fn headline(
     let (whole, fraction) = crate::ui::figures::split_decimals(&written);
     let prefix_len = whole.find(|c: char| c.is_ascii_digit()).unwrap_or_default();
     let (prefix, major) = whole.split_at(prefix_len);
-    let ems = (prefix.chars().count() + major.len()) as f32 * 0.58 + fraction.len() as f32 * 0.4;
+    let ems = prefix.chars().count() as f32 * 0.42
+        + major.len() as f32 * 0.59
+        + fraction.len() as f32 * 0.44;
     let (prefix, major, fraction) = (prefix.to_owned(), major.to_owned(), fraction.to_owned());
     dynamic(move || {
         let room = (window().width.0 - 2.0 * crate::ui::space::GUTTER - reserved) / font_scale();
@@ -42,12 +44,12 @@ pub fn headline(
             .typo(role)
             .tabular_nums()
             .text_color(tint)
-            .child(text(prefix.clone()).text_size(px(size * 0.66)))
+            .child(text(prefix.clone()).text_size(px(size * 0.60)))
             .child(text(major.clone()))
             .child(
                 text(fraction.clone())
-                    .text_size(px(size * 0.74))
-                    .text_color(crate::ui::color::body()),
+                    .text_size(px(size * 0.70))
+                    .text_color(tint.opacity(0.84)),
             )
     })
 }

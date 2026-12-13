@@ -1,9 +1,29 @@
-import { type Accessor, computed, List, View } from "nsh";
+import { type Accessor, computed, List, reduceMotion, View } from "nsh";
 import type { JSX, ListRef } from "nsh/types";
 import { tr } from "../copy";
 import type { InfiniteQueryResource, QueryResource } from "../runtime";
 import { Action } from "./actions";
 import { Footnote, Note } from "./layout";
+import { palette } from "./primitives";
+
+function Loading(props: { list?: boolean }) {
+  const p = palette();
+  return (
+    <View accessibilityLabel={tr("正在读取…")} style={{ gap: 14, paddingVertical: 16 }}>
+      {(props.list ? [76, 58, 86] : [32, 64, 48]).map((width, i) => (
+        <View
+          style={{
+            height: props.list ? 26 : i === 1 ? 30 : 12,
+            width: `${width}%` as const,
+            borderRadius: 6,
+            backgroundColor: p().line,
+            opacity: 0.66,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
 
 /** Stable content owner: parameter edits preserve the mounted result subtree
  * while the next authorized projection loads. The callback receives a reactive
@@ -14,7 +34,14 @@ export function QueryContent<T>(props: {
 }) {
   const ready = computed(() => props.query.display() !== undefined);
   return (
-    <View style={{ gap: 4 }}>
+    <View
+      style={{
+        gap: 4,
+        opacity: ready() && props.query.loading() ? 0.72 : 1,
+        transitionProperty: "opacity",
+        transitionDuration: reduceMotion() ? 0 : 160,
+      }}
+    >
       <If when={ready()}>{props.render(() => props.query.display() as T)}</If>
       <ResourceState resource={props.query} />
     </View>
@@ -31,7 +58,7 @@ export function ResourceState<T>(props: { resource: QueryResource<T> }) {
         </View>
       </If>
       <If when={props.resource.loading() && props.resource.display() === undefined}>
-        <Note>{tr("正在读取…")}</Note>
+        <Loading />
       </If>
     </>
   );
@@ -90,10 +117,10 @@ export function ContinuousList<T>(props: {
           );
         }
         if (state?.loading()) {
-          return (
-            <Note>
-              {props.items.length ? (props.loadingLabel ?? tr("正在加载…")) : tr("正在读取…")}
-            </Note>
+          return props.items.length ? (
+            <Note>{props.loadingLabel ?? tr("正在加载…")}</Note>
+          ) : (
+            <Loading list />
           );
         }
         if (!props.items.length) {
@@ -132,7 +159,7 @@ export function InfiniteContent<T>(props: {
         <Action label={tr("重试")} run={props.query.retry} />
       </If>
       <If when={!ready() && props.query.loading()}>
-        <Note>{tr("正在读取…")}</Note>
+        <Loading list />
       </If>
     </View>
   );

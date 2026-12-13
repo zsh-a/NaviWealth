@@ -17,7 +17,7 @@ pub fn glyph(glyph: Icon) -> View {
         .items_center()
         .justify_center()
         .rounded(px(10.0))
-        .bg(color::accent_soft)
+        .bg(color::tonal)
         .child(icon(glyph, 18.0, color::accent_ink))
 }
 

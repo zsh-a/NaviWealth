@@ -322,6 +322,14 @@ fn editor(
             Panel::Details => details_panel(form).into_element(),
         })
     });
+    let body = crate::ui::feedback::panel_stack(
+        move || match panel.get() {
+            Panel::Detail => 0,
+            Panel::Main => 1,
+            _ => 2,
+        },
+        body,
+    );
     effect(move || {
         let _ = (
             form.amount.get(),

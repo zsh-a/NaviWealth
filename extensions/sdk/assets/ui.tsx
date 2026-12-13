@@ -254,37 +254,8 @@ export function Facts(props: { items: { title: string; sub?: string; value: stri
   return (
     <Stack gap={0}>
       {props.items.map((item, index) => (
-        <View
-          style={{
-            minHeight: 44,
-            paddingVertical: 8,
-            borderTopWidth: index === 0 ? 0 : 0.5,
-            borderColor: p().line,
-            flexDirection: fontScale() > 1.3 ? "column" : "row",
-            justifyContent: "space-between",
-            alignItems: fontScale() > 1.3 ? "stretch" : "baseline",
-            gap: 8,
-          }}
-        >
-          <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
-            <Caption text={item.title} />
-            <If when={item.sub}>
-              <Caption text={item.sub} />
-            </If>
-          </View>
-          <View style={{ maxWidth: fontScale() > 1.3 ? "100%" : "62%", flexShrink: 1 }}>
-            <Text
-              accessibilityLabel={item.value}
-              style={{
-                ...textStyle("body"),
-                color: p().ink,
-                fontVariant: ["tabular-nums"],
-                textAlign: fontScale() > 1.3 ? "left" : "right",
-              }}
-            >
-              {displayMoneyLabel(item.value)}
-            </Text>
-          </View>
+        <View style={{ borderTopWidth: index === 0 ? 0 : 0.5, borderColor: p().line }}>
+          <InfoRow label={item.title} subtitle={item.sub} value={item.value} />
         </View>
       ))}
     </Stack>

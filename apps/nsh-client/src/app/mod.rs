@@ -96,6 +96,16 @@ pub(crate) fn ready_content(native_slots: crate::shell::native_slots::NativeSlot
     // Screens capture theme colors while they are built; a new theme
     // rebuilds the shell. Navigation lives in globals, so the open route stays.
     let theme = computed(settings::theme);
+    let tint = animated_value(1.0);
+    let previous = stored(untracked(|| (settings::theme(), settings::appearance())));
+    effect(move || {
+        let current = (theme.get(), settings::appearance());
+        let changed = previous.replace(current) != current;
+        if changed && !reduce_motion() {
+            tint.set(0.88);
+            tint.timing(1.0, crate::ui::motion::FAST, crate::ui::motion::SETTLE);
+        }
+    });
     dynamic(move || {
         let _ = theme.get();
         untracked(|| {
@@ -103,7 +113,12 @@ pub(crate) fn ready_content(native_slots: crate::shell::native_slots::NativeSlot
                 .flex_1()
                 .bg(color::canvas())
                 .text_color(color::body())
-                .child(shell::shell(native_slots))
+                .child(
+                    view()
+                        .flex_1()
+                        .bind_opacity(&tint)
+                        .child(shell::shell(native_slots)),
+                )
                 .into_element()
         })
     })

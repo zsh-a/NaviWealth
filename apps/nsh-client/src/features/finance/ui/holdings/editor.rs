@@ -451,7 +451,7 @@ pub(super) fn price_editor_after_close(
                     close,
                     || SheetMode::Compact,
                     header,
-                    body,
+                    crate::ui::feedback::panel_stack(move || u8::from(calendar.get()), body),
                     action,
                 )
                 .into_element()
@@ -1039,7 +1039,10 @@ pub(super) fn trade_edit_editor_after_close(
                         }
                     },
                     header,
-                    body,
+                    crate::ui::feedback::panel_stack(
+                        move || u8::from(panel.get() != EditPanel::Main),
+                        body,
+                    ),
                     action,
                 )
                 .into_element()

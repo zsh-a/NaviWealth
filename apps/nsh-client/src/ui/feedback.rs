@@ -187,6 +187,24 @@ pub fn appear(index: u32, child: impl IntoElement) -> View {
         .child(child)
 }
 
+/// Move only the body of a retained task when its navigation depth changes.
+/// The sheet itself owns presentation, dismissal and keyboard movement.
+pub fn panel_stack(depth: impl Fn() -> u8 + 'static, child: impl IntoElement) -> View {
+    let previous = stored(untracked(&depth));
+    let shift = animated_value(0.0);
+    effect(move || {
+        let next = depth();
+        let old = previous.replace(next);
+        if reduce_motion() {
+            shift.set(0.0);
+        } else if next != old {
+            shift.set(if next > old { 10.0 } else { -10.0 });
+            shift.timing(0.0, motion::FAST, motion::SETTLE);
+        }
+    });
+    view().bind_translate_x(&shift).child(child)
+}
+
 /// All manual editors use the same exit choices after a change.
 pub fn confirm_discard(asking: Signal<bool>, leave: impl FnOnce() + 'static) {
     if asking.get_untracked() {

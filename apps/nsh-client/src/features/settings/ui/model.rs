@@ -32,7 +32,7 @@ use crate::{
     },
     ui::{
         Btn, Icon, Size, Type, Typo, color, compact,
-        field::{field, note, select_input, text_input},
+        field::{field, inline_field, note, select_input, text_input},
         icon,
     },
 };
@@ -444,18 +444,17 @@ pub fn model_editor(id: Option<String>) -> NavPage {
     );
     let form = view()
         .gap_3()
-        .child(field(
+        .child(inline_field(
             || copy("Profile name", "配置名称"),
-            text_input(name)
-                .label(|| copy("Profile name", "配置名称"))
-                .placeholder(move || {
-                    let model = model.get();
-                    if model.trim().is_empty() {
-                        copy("Use model name", "默认使用模型名").into()
-                    } else {
-                        model
-                    }
-                }),
+            text_input(name).placeholder(move || {
+                let model = model.get();
+                if model.trim().is_empty() {
+                    copy("Use model name", "默认使用模型名").into()
+                } else {
+                    model
+                }
+            }),
+            None,
         ))
         .child(protocol)
         .child(url)

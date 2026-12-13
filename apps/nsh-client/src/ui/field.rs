@@ -142,10 +142,12 @@ fn bound_input(value: Signal<String>) -> Input {
     .bg(AdaptiveColor::TRANSPARENT)
 }
 
-/// Align an editable name with the values in the picker rows underneath it.
-pub fn inline_text(
-    value: Signal<String>,
+/// Short settings values share the picker baseline. Stack when labels
+/// would crowd the value; trailing actions remain part of the same field.
+pub fn inline_field(
     label: impl Fn() -> &'static str + Copy + 'static,
+    control: Input,
+    trailing: Option<AnyElement>,
 ) -> View {
     let stack = || window().width.0 / font_scale() < 350.0;
     view()
@@ -155,16 +157,36 @@ pub fn inline_text(
         .style_when(stack, |s| s.flex_col().items_start().gap_1())
         .border_b(px(1.0))
         .border_color(color::line())
+        .transition_colors()
+        .duration(super::motion::INSTANT)
         .focus_within(|s| s.border_color(color::accent()))
         .child(text(label).typo(Type::Body).text_color(color::muted()))
         .child(
-            bound_input(value)
-                .label(label)
-                .px_0()
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
                 .min_w(px(0.0))
                 .style_when(stack, |s| s.w_full())
-                .style_when(move || !stack(), |s| s.flex_1().text_right()),
+                .style_when(move || !stack(), |s| s.flex_1())
+                .child(
+                    control
+                        .label(label)
+                        .border(px(0.0))
+                        .px_0()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .style_when(move || !stack(), |s| s.text_right()),
+                )
+                .child(trailing),
         )
+}
+
+pub fn inline_text(
+    value: Signal<String>,
+    label: impl Fn() -> &'static str + Copy + 'static,
+) -> View {
+    inline_field(label, bound_input(value), None)
 }
 
 /// The principal editable value. Keep the unit out of the editable string;
@@ -392,6 +414,74 @@ fn numeric_field(
                 .text_color(color::muted())
                 .pr_1(),
         )
+}
+
+/// A sheet with one value has no other rows competing for the baseline.
+/// Use the full width for long budgets instead of squeezing digits to fit.
+pub fn solo_number(
+    value: Signal<String>,
+    unit: impl IntoReactive<SharedString>,
+    label: impl IntoReactive<SharedString>,
+    focus: nsh_core::element::ElementRef,
+    invalid: impl Fn() -> bool + Copy + 'static,
+) -> View {
+    // Reserve the cursor, not a whole extra digit. The separator is
+    // narrower than a tabular digit; include it in the visual center.
+    let width = move |role: Type| {
+        let ems = value.with(|v| {
+            v.chars()
+                .map(|c| match c {
+                    '.' | ',' => 0.30,
+                    _ => 0.62,
+                })
+                .sum::<f32>()
+        });
+        (ems * role.metrics().0 * font_scale() + 10.0).max(48.0)
+    };
+    let compact = move || {
+        width(Type::Display) > window().width.0 - 2.0 * super::space::GUTTER - 84.0 * font_scale()
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .py_1()
+        .border_b(px(1.0))
+        .border_color(move || {
+            if invalid() {
+                color::danger()
+            } else {
+                color::line()
+            }
+        })
+        .transition_colors()
+        .duration(super::motion::INSTANT)
+        .focus_within(move |s| {
+            s.border_color(move || {
+                if invalid() {
+                    color::danger()
+                } else {
+                    color::accent()
+                }
+            })
+        })
+        .child(
+            bound_input(value)
+                .keyboard_type(KeyboardType::Decimal)
+                .element_ref(&focus)
+                .label(label)
+                .typo(Type::Display)
+                .tabular_nums()
+                .text_right()
+                .px_0()
+                .min_h(move || px(20.0 + Type::Display.metrics().1 * font_scale()))
+                .w(move || px(width(if compact() { Type::Lead } else { Type::Display })))
+                .flex_shrink(1.0)
+                .min_w(px(0.0))
+                .style_when(compact, |s| s.typo(Type::Lead)),
+        )
+        .child(text(unit).typo(Type::Headline).text_color(color::muted()))
 }
 
 pub fn primary_number(

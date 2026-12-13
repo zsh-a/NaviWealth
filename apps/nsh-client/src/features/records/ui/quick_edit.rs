@@ -1,6 +1,5 @@
-//! The daily intake goal and the monthly budget, changed where they are read (V5): Today's goal
-//! line and Review's budget line open a compact modal over their caller. Invalid input is never applied; Save
-//! keeps a valid value (an empty one clears it).
+//! Optional targets share a compact editor. A blank value clears the
+//! target; each caller supplies its own parser and range.
 
 use crate::{
     features::settings::preferences as settings,
@@ -11,36 +10,88 @@ use crate::{
     },
     ui::{
         Btn,
-        field::{note, primary_number},
+        field::{note, solo_number},
         sheet::{SheetMode, initial_focus, retained_after_close, sheet_header, task_sheet},
         toast::show_toast,
     },
 };
 use nsh_core::prelude::*;
 
-fn form(
-    open: Signal<bool>,
+struct Target {
     title: &'static str,
-    body: impl IntoElement,
-    save: impl Fn() + 'static,
-    valid: impl Fn() -> bool + Copy + 'static,
+    unit: &'static str,
+    hint: &'static str,
+    error: &'static str,
+    saved: &'static str,
+}
+
+fn form<T: 'static>(
+    open: Signal<bool>,
+    target: Target,
+    current: Option<String>,
+    parse: impl Fn(&str) -> Option<T> + Copy + 'static,
+    save: impl Fn(Option<T>) + 'static,
 ) -> impl IntoElement {
+    let draft = signal(current.unwrap_or_default());
+    let value = move || {
+        draft.with(|text| {
+            if text.trim().is_empty() {
+                Ok(None)
+            } else {
+                parse(text).map(Some).ok_or(())
+            }
+        })
+    };
+    let invalid = move || value().is_err();
+    let initial = stored(draft.get_untracked());
+    let asking = signal(false);
     let close = move || {
         dismiss_keyboard();
         open.set(false);
     };
+    let cancel = move || {
+        if draft.with_untracked(|text| initial.with(|saved| saved != text)) {
+            crate::ui::feedback::confirm_discard(asking, close);
+        } else {
+            close();
+        }
+    };
+    let Target {
+        title,
+        unit,
+        hint,
+        error,
+        saved,
+    } = target;
     task_sheet(
         move || open.get(),
-        close,
+        cancel,
         || SheetMode::Compact,
-        sheet_header(move || title.into(), None, || s().close.into(), close),
-        body,
+        sheet_header(move || title.into(), None, || s().close.into(), cancel),
+        view()
+            .gap_2()
+            .child(solo_number(
+                draft,
+                move || unit,
+                move || title,
+                initial_focus(),
+                invalid,
+            ))
+            .child(note(
+                move || Some(if invalid() { error } else { hint }.into()),
+                invalid,
+            )),
         Btn::primary()
             .label(|| copy("Save", "保存").into())
-            .disabled(move || !valid())
-            .on_press(move || {
-                save();
+            .disabled(invalid)
+            .on_save(move || {
+                let Ok(next) = untracked(value) else {
+                    return false;
+                };
+                save(next);
+                show_toast(saved, None);
                 close();
+                true
             }),
     )
 }
@@ -56,54 +107,18 @@ pub fn goal_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
 }
 
 fn goal_form(open: Signal<bool>) -> impl IntoElement {
-    let text_of = signal(
-        untracked(settings::goal)
-            .map(field_number)
-            .unwrap_or_default(),
-    );
-    let value = move || -> Result<Option<f64>, ()> {
-        text_of.with(|text| {
-            if text.trim().is_empty() {
-                return Ok(None);
-            }
-            parse_number(text)
-                .filter(|v| settings::GOAL_RANGE.contains(v))
-                .map(Some)
-                .ok_or(())
-        })
-    };
-    let focus = initial_focus();
     form(
         open,
-        s().daily_goal,
-        view()
-            .gap_2()
-            .child(primary_number(
-                text_of,
-                || s().kcal,
-                || s().daily_goal,
-                focus,
-            ))
-            .child(note(
-                move || {
-                    Some(
-                        if value().is_err() {
-                            s().error_goal
-                        } else {
-                            s().goal_note
-                        }
-                        .into(),
-                    )
-                },
-                move || value().is_err(),
-            )),
-        move || {
-            if let Ok(goal) = untracked(value) {
-                settings::save_goal(goal);
-                show_toast(copy("Daily goal saved", "每日目标已保存"), None);
-            }
+        Target {
+            title: s().daily_goal,
+            unit: s().kcal,
+            hint: s().goal_note,
+            error: s().error_goal,
+            saved: copy("Daily goal saved", "每日目标已保存"),
         },
-        move || value().is_ok(),
+        untracked(settings::goal).map(field_number),
+        |text| parse_number(text).filter(|v| settings::GOAL_RANGE.contains(v)),
+        settings::save_goal,
     )
 }
 
@@ -118,49 +133,18 @@ pub fn weight_goal_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
 }
 
 fn weight_goal_form(open: Signal<bool>) -> impl IntoElement {
-    let text_of = signal(
-        untracked(settings::goal_kg)
-            .map(field_number)
-            .unwrap_or_default(),
-    );
-    let value = move || -> Result<Option<f64>, ()> {
-        text_of.with(|text| {
-            if text.trim().is_empty() {
-                return Ok(None);
-            }
-            parse_number(text)
-                .filter(|v| navi_health::weight::records::valid_kg(*v))
-                .map(Some)
-                .ok_or(())
-        })
-    };
-    let focus = initial_focus();
     form(
         open,
-        s().goal_weight,
-        view()
-            .gap_2()
-            .child(primary_number(text_of, || "kg", || s().goal_weight, focus))
-            .child(note(
-                move || {
-                    Some(
-                        if value().is_err() {
-                            s().error_weight
-                        } else {
-                            s().goal_weight_note
-                        }
-                        .into(),
-                    )
-                },
-                move || value().is_err(),
-            )),
-        move || {
-            if let Ok(goal) = untracked(value) {
-                settings::save_goal_kg(goal);
-                show_toast(copy("Goal weight saved", "目标体重已保存"), None);
-            }
+        Target {
+            title: s().goal_weight,
+            unit: "kg",
+            hint: s().goal_weight_note,
+            error: s().error_weight,
+            saved: copy("Goal weight saved", "目标体重已保存"),
         },
-        move || value().is_ok(),
+        untracked(settings::goal_kg).map(field_number),
+        |text| parse_number(text).filter(|v| navi_health::weight::records::valid_kg(*v)),
+        settings::save_goal_kg,
     )
 }
 
@@ -175,56 +159,26 @@ pub fn budget_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
 }
 
 fn budget_form(open: Signal<bool>) -> impl IntoElement {
-    let text_of = signal(
-        untracked(settings::monthly_budget)
-            .map(navi_finance::money::format)
-            .unwrap_or_default(),
-    );
-    let value = move || -> Result<Option<i64>, ()> {
-        text_of.with(|raw| {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return Ok(None);
-            }
-            navi_finance::money::parse(trimmed, false)
-                .filter(|v| crate::features::capture::model::valid_budget(*v))
-                .map(Some)
-                .ok_or(())
-        })
-    };
-    let focus = initial_focus();
-    let title = copy("Monthly budget", "每月预算");
     form(
         open,
-        title,
-        view()
-            .gap_2()
-            .child(primary_number(text_of, || "CNY", move || title, focus))
-            .child(note(
-                move || {
-                    Some(
-                        if value().is_err() {
-                            copy(
-                                "Enter an amount like 6000 or 6000.50.",
-                                "请输入金额，例如 6000 或 6000.50。",
-                            )
-                        } else {
-                            copy(
-                                "Spending in CNY each calendar month. Leave empty to remove it.",
-                                "每个自然月的人民币支出。留空则移除。",
-                            )
-                        }
-                        .into(),
-                    )
-                },
-                move || value().is_err(),
-            )),
-        move || {
-            if let Ok(budget) = untracked(value) {
-                settings::save_monthly_budget(budget);
-                show_toast(copy("Monthly budget saved", "每月预算已保存"), None);
-            }
+        Target {
+            title: copy("Monthly budget", "每月预算"),
+            unit: "CNY",
+            hint: copy(
+                "Spending in CNY each calendar month. Leave empty to remove it.",
+                "每个自然月的人民币支出。留空则移除。",
+            ),
+            error: copy(
+                "Enter an amount like 6000 or 6000.50.",
+                "请输入金额，例如 6000 或 6000.50。",
+            ),
+            saved: copy("Monthly budget saved", "每月预算已保存"),
         },
-        move || value().is_ok(),
+        untracked(settings::monthly_budget).map(navi_finance::money::format),
+        |text| {
+            navi_finance::money::parse(text.trim(), false)
+                .filter(|v| crate::features::capture::model::valid_budget(*v))
+        },
+        settings::save_monthly_budget,
     )
 }
