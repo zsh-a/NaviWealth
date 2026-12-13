@@ -671,6 +671,44 @@ fn bank_sms_receipt(reference: &str, amount: &str) -> String {
 }
 
 #[test]
+fn undo_while_reviewing_the_next_channel_restores_only_the_saved_batch() -> Result<(), String> {
+    use navi_finance::{
+        account::Account,
+        import::{Rules, receipts, store},
+        repository,
+        statement::Provider,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let wallet = Account::parse("资产:Wallet").unwrap();
+    repository::create_account(&db, &wallet).unwrap();
+    let mut rules = Rules::default();
+    rules.remember_method(Provider::WechatPay, "零钱", wallet);
+    repository::save_rules(&db, &rules).unwrap();
+    let text = format!(
+        "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:15\n实付金额：¥38.50\n交易单号：first-payment\n交易对方：Lunch\n支付方式：零钱",
+        today()
+    );
+    let mut app = share_in(dir.path(), &text, vec![]);
+    app.wait_for("id:extension-action-review-receipts")?;
+    let sms = bank_sms_receipt("sms-00000000000000000000000000000003", "38.50");
+    app.send_host_event("share.received", json!({"text":sms,"files":[]}))?;
+    app.wait_until("two channels", GONE, |_| receipts::count(&db).unwrap() == 2)?;
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.press_ready("id:import-summary >> text:Confirm payment")?;
+    app.wait_for("id:import-summary >> text:Choose payment account")?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+    app.press_ready("text:Undo")?;
+    app.wait_for("text:Receipts returned to pending review")?;
+    let draft = store::active(&db).unwrap().unwrap();
+    assert_eq!(draft.parsed.provider.key(), "bank-sms");
+    assert!(draft.journal.is_empty());
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    assert_eq!(receipts::count(&db).unwrap(), 2);
+    Ok(())
+}
+
+#[test]
 fn payment_notice_spool_reaches_review_with_observed_time_and_local_identity() -> Result<(), String>
 {
     use navi_finance::{import::receipts, repository};

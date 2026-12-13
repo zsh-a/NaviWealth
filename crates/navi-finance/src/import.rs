@@ -3,10 +3,11 @@
 //! then remembered per provider); its payee or the statement's category
 //! picks the expense or income account. Each candidate is new, a duplicate
 //! (its provider id is already in the journal or earlier in the statement)
-//! or a possible duplicate (the same amount on the same own account within
-//! a day, as when an Alipay purchase paid by card is also on the card's
-//! statement). Nothing is kept here; the client keeps what is confirmed.
+//! or a possible duplicate (the same amount on the same account within a
+//! day, or near-simultaneous wallet and bank evidence). Nothing is kept
+//! here; the client keeps what is confirmed.
 
+mod payment_match;
 pub mod receipts;
 pub mod store;
 use crate::currency::Currency;
@@ -75,41 +76,41 @@ impl Rules {
     }
 
     /// Resolves `method` for `provider`: prefers an exact mapping on `provider`,
-    /// then falls back to an unambiguous bank-card match (same 4-digit suffix and
-    /// compatible card kind) remembered under another provider.
+    /// then falls back to one unambiguous card, including a different spelling
+    /// of a known bank's name in a receipt and a statement.
     pub fn resolve_method(&self, provider: &Provider, method: &str) -> Option<Account> {
         if let Some(exact) = self.methods.get(provider.key()).and_then(|m| m.get(method)) {
             return Some(exact.clone());
         }
         let target = card_signature(method)?;
         let mut matched: Option<&Account> = None;
+        let bank = sms_bank(method);
         for (other_provider, methods) in &self.methods {
-            if other_provider == provider.key() {
-                continue;
-            }
             for (other_method, account) in methods {
                 let Some(candidate) = card_signature(other_method) else {
                     continue;
                 };
-                // A bank SMS names a specific institution. Suffix and card kind
-                // alone are not enough to infer a mapping from another bank or
-                // an unnamed card. Preserve the old statement-only matching.
-                if (provider.key() == "bank-sms" || other_provider == "bank-sms")
-                    && (sms_bank(method).is_none()
-                        || sms_bank(method) != sms_bank(other_method)
-                        || candidate.kind != target.kind)
+                if !candidate.matches(target) {
+                    continue;
+                }
+                // Same-provider spelling variants and SMS evidence require
+                // an explicit, matching bank and card type.
+                let other_bank = sms_bank(other_method);
+                if bank.zip(other_bank).is_some_and(|(a, b)| a != b)
+                    || ((other_provider == provider.key()
+                        || provider.key() == "bank-sms"
+                        || other_provider == "bank-sms")
+                        && (bank.is_none()
+                            || bank != other_bank
+                            || target.kind == CardKind::Unknown
+                            || candidate.kind != target.kind))
                 {
                     continue;
                 }
-                if candidate.matches(target) {
-                    if let Some(prev) = matched {
-                        if prev != account {
-                            return None;
-                        }
-                    } else {
-                        matched = Some(account);
-                    }
+                if matched.is_some_and(|prev| prev != account) {
+                    return None;
                 }
+                matched = Some(account);
             }
         }
         matched.cloned()
@@ -168,6 +169,9 @@ fn card_signature(method: &str) -> Option<CardSignature> {
                 i += 1;
             }
             if i - start == 4 {
+                if last4.is_some() {
+                    return None;
+                }
                 last4 = Some([
                     bytes[start],
                     bytes[start + 1],
@@ -198,11 +202,9 @@ pub fn method_of(provider: &Provider, row: &Row) -> String {
         .unwrap_or_else(|| provider.key().to_owned())
 }
 
-/// The category of `row`: the payee's remembered one, else the statement's
-/// hint, else `支出:其他` / `收入:其他`.
-pub fn category_of(rules: &Rules, row: &Row) -> Account {
-    let remembered = row
-        .payee
+/// Only an owner-confirmed merchant rule with a compatible direction.
+pub fn remembered_category(rules: &Rules, row: &Row) -> Option<Account> {
+    row.payee
         .as_ref()
         .and_then(|payee| rules.payees.get(payee))
         .filter(|a| {
@@ -211,9 +213,14 @@ pub fn category_of(rules: &Rules, row: &Row) -> Account {
                     Kind::Income => AccountKind::Income,
                     _ => AccountKind::Expenses,
                 }
-        });
-    if let Some(account) = remembered {
-        return account.in_currency(Currency::parse(&row.currency).unwrap_or_default());
+        })
+        .map(|account| account.in_currency(Currency::parse(&row.currency).unwrap_or_default()))
+}
+
+/// Prefer the remembered category, then the statement hint, then Other.
+pub fn category_of(rules: &Rules, row: &Row) -> Account {
+    if let Some(account) = remembered_category(rules, row) {
+        return account;
     }
     let category = match (row.kind, row.category_hint.as_deref()) {
         (Kind::Income, Some("salary")) => defaults::income("工资"),
@@ -277,7 +284,9 @@ fn fingerprint(row: &Row, method: &str, seen: &mut HashMap<String, usize>) -> St
 
 /// The candidates of `report` against the kept `journal`.
 pub fn prepare(report: &Report, rules: &Rules, journal: &[Transaction]) -> Vec<Candidate> {
-    prepare_indexed(report, rules, &DuplicateIndex::new(journal))
+    let mut rows = prepare_indexed(report, rules, &DuplicateIndex::new(journal));
+    mark_possible_observation_batch_duplicates(&report.provider, &mut rows);
+    rows
 }
 
 /// Index the committed journal once for a complete import review. Exact
@@ -285,6 +294,7 @@ pub fn prepare(report: &Report, rules: &Rules, journal: &[Transaction]) -> Vec<C
 /// independent; reviewing thousands of rows no longer scans the whole ledger
 /// once or twice per candidate.
 struct DuplicateIndex<'a> {
+    payments: payment_match::Index,
     ids: HashSet<&'a str>,
     references: HashSet<(&'a str, &'a str)>,
     postings: HashMap<&'a Account, HashMap<i64, HashSet<Date>>>,
@@ -293,11 +303,13 @@ struct DuplicateIndex<'a> {
 impl<'a> DuplicateIndex<'a> {
     fn new(journal: &'a [Transaction]) -> Self {
         let mut index = Self {
+            payments: payment_match::Index::default(),
             ids: HashSet::new(),
             references: HashSet::new(),
             postings: HashMap::new(),
         };
-        for entry in journal {
+        for (i, entry) in journal.iter().enumerate() {
+            index.payments.add(i, entry);
             index.ids.insert(entry.id.as_str());
             if let Source::Statement { provider, id } = &entry.source {
                 index.references.insert((provider.as_str(), id.as_str()));
@@ -324,19 +336,20 @@ impl<'a> DuplicateIndex<'a> {
         let day = candidate.at.date();
         let previous = day.yesterday().ok();
         let next = day.tomorrow().ok();
-        candidate.own_postings().any(|posting| {
-            let Some(days) = self
-                .postings
-                .get(&posting.account)
-                .and_then(|amounts| amounts.get(&posting.amount))
-            else {
-                return false;
-            };
-            // Preserve within_a_day's civil-date boundary behavior.
-            previous.is_some_and(|day| days.contains(&day))
-                || next.is_some() && days.contains(&day)
-                || next.is_some_and(|day| days.contains(&day))
-        })
+        self.payments.possible(candidate, None)
+            || candidate.own_postings().any(|posting| {
+                let Some(days) = self
+                    .postings
+                    .get(&posting.account)
+                    .and_then(|amounts| amounts.get(&posting.amount))
+                else {
+                    return false;
+                };
+                // Preserve within_a_day's civil-date boundary behavior.
+                previous.is_some_and(|day| days.contains(&day))
+                    || next.is_some() && days.contains(&day)
+                    || next.is_some_and(|day| days.contains(&day))
+            })
     }
 }
 
@@ -344,7 +357,7 @@ fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -
     let provider = &report.provider;
     let mut in_file = HashSet::new();
     let mut seen = HashMap::new();
-    let mut candidates: Vec<_> = report
+    report
         .rows
         .iter()
         .map(|row| {
@@ -387,9 +400,7 @@ fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -
                 transaction,
             }
         })
-        .collect();
-    mark_possible_observation_batch_duplicates(provider, &mut candidates);
-    candidates
+        .collect()
 }
 
 /// Local SMS/payment notification identities distinguish observations, not
@@ -400,17 +411,22 @@ pub(super) fn mark_possible_observation_batch_duplicates(
     rows: &mut [Candidate],
 ) {
     let bank_sms = provider.key() == "bank-sms";
-    let is_notice = |row: &Candidate| row.row.is_payment_notice();
-    if !bank_sms && !rows.iter().any(is_notice) {
+    if !bank_sms
+        && !rows.iter().any(|row| {
+            row.row.is_payment_notice() || receipts::is_observation(provider.key(), &row.id)
+        })
+    {
         return;
     }
     let mut seen: HashMap<_, Vec<usize>> = HashMap::new();
     let mut ambiguous = HashSet::new();
+    let mut payments = payment_match::Index::default();
     for (i, c) in rows.iter().enumerate() {
         if !matches!(c.status, Status::New | Status::PossibleDuplicate) {
             continue;
         }
         if let Some(t) = &c.transaction {
+            payments.add(i, t);
             for p in t.own_postings() {
                 let members = seen
                     .entry((p.account.clone(), p.amount, t.at.date()))
@@ -430,7 +446,7 @@ pub(super) fn mark_possible_observation_batch_duplicates(
         }
         // Notification delivery can happen across midnight from the payment.
         // Use the same adjacent-day window as committed duplicate review.
-        if !members.iter().any(|&i| is_notice(&rows[i])) {
+        if !members.iter().any(|&i| rows[i].row.is_payment_notice()) {
             continue;
         }
         for match_day in [day.yesterday().ok(), Some(*day), day.tomorrow().ok()]
@@ -445,8 +461,16 @@ pub(super) fn mark_possible_observation_batch_duplicates(
             }
         }
     }
-    for i in ambiguous {
-        rows[i].status = Status::PossibleDuplicate;
+    for (i, row) in rows.iter_mut().enumerate() {
+        if row.status == Status::New
+            && (ambiguous.contains(&i)
+                || row
+                    .transaction
+                    .as_ref()
+                    .is_some_and(|t| payments.possible(t, Some(i))))
+        {
+            row.status = Status::PossibleDuplicate;
+        }
     }
 }
 
@@ -498,12 +522,21 @@ pub fn matching_kept<'a>(
     candidate: &'a Transaction,
     journal: &'a [Transaction],
 ) -> impl Iterator<Item = &'a Transaction> {
-    journal.iter().filter(move |kept| {
-        within_a_day(kept.at, candidate.at)
-            && candidate.own_postings().any(|posting| {
-                kept.own_postings()
-                    .any(|p| p.account == posting.account && p.amount == posting.amount)
-            })
+    journal
+        .iter()
+        .filter(move |kept| possible_match(candidate, kept))
+}
+
+pub fn possible_match(candidate: &Transaction, other: &Transaction) -> bool {
+    payment_match::related(candidate, other)
+        || within_a_day(other.at, candidate.at) && same_posting(candidate, other)
+}
+
+pub fn same_posting(candidate: &Transaction, other: &Transaction) -> bool {
+    candidate.own_postings().any(|posting| {
+        other
+            .own_postings()
+            .any(|p| p.account == posting.account && p.amount == posting.amount)
     })
 }
 
@@ -857,6 +890,18 @@ mod tests {
         let mut rules = Rules::default();
         rules.remember_method(Provider::Alipay, "招商银行信用卡(8803)", card.clone());
         rules.remember_method(Provider::Alipay, "余额", wallet.clone());
+        assert_eq!(
+            rules.resolve_method(&Provider::Alipay, "招行信用卡（8803）"),
+            Some(card.clone())
+        );
+        assert_eq!(
+            rules.resolve_method(&Provider::WechatPay, "工行信用卡(8803)"),
+            None
+        );
+        assert_eq!(
+            rules.resolve_method(&Provider::Alipay, "招行信用卡(1234/8803)"),
+            None
+        );
 
         // Same card (4-digit suffix + compatible kind) resolves cleanly on WeChat.
         assert_eq!(

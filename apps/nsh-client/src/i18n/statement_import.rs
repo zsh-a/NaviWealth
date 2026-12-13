@@ -10,6 +10,12 @@ pub fn title() -> &'static str {
 pub fn count_label(action: &str, count: usize) -> String {
     format!("{action} {count}{}", copy("", " 笔"))
 }
+pub fn outside_filter(count: usize) -> String {
+    match s().lang {
+        Lang::Zh => format!("包含当前筛选外的 {count} 笔已选交易。"),
+        Lang::En => format!("Includes {count} selected records outside this filter."),
+    }
+}
 pub fn pending(count: usize, has_selection: bool) -> String {
     match s().lang {
         Lang::Zh if has_selection => format!("另有 {count} 笔待处理，本次不会导入。"),

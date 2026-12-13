@@ -131,10 +131,7 @@ pub(super) fn review_body(
             let sub = if remembered {
                 Some(tr::copy("Remembered", "已记住"))
             } else if cross_matched {
-                Some(tr::copy(
-                    "Matched from another source",
-                    "已跨渠道自动匹配同卡",
-                ))
+                Some(tr::copy("Matched by card details", "已根据银行卡信息匹配"))
             } else if account.is_some() {
                 Some(tr::copy("Linked for this import", "本次已关联"))
             } else if method_purpose(provider, &method) == Some(AccountPurpose::Credit) {
@@ -358,7 +355,14 @@ pub(super) fn review_body(
         transactions = transactions.child(card().px_2().py_1().child(list));
     }
     if duplicates > 0 && matches!(current_filter, ReviewFilter::Duplicates | ReviewFilter::All) {
-        transactions = transactions.child(text(tr::copy("Possible duplicates match an amount on the same account within a day. Review the existing records before selecting them.", "同一账户相隔一天以内的相同金额为疑似重复。选中前请核对已有记录。")).typo(Type::Caption).text_color(color::muted()));
+        transactions = transactions.child(
+            text(tr::copy(
+                "Check payments with matching amounts and nearby times, even across accounts.",
+                "同额、时间接近的付款可能来自不同渠道，请核对后再选。",
+            ))
+            .typo(Type::Caption)
+            .text_color(color::muted()),
+        );
     }
     if show_issues && skipped > 0 {
         transactions = transactions.child(
@@ -491,8 +495,8 @@ pub(super) fn review_row(
             })
             .unwrap_or_else(|| {
                 tr::copy(
-                    "Same account and amount on nearby dates in this batch",
-                    "本批次含同账户、同金额、相近日期的凭证",
+                    "Another receipt in this batch has the same amount",
+                    "本批还有相同金额的付款凭证",
                 )
                 .into()
             })

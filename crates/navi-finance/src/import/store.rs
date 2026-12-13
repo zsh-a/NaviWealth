@@ -64,6 +64,32 @@ fn empty_old_text<'de, D: serde::Deserializer<'de>>(
 }
 
 impl Draft {
+    // Receipt line numbers are local to the open review. Reindex the owner's
+    // choices with the retained evidence, never with a newly arrived batch.
+    fn keep_receipts(&mut self, keep: &[usize]) {
+        fn remap<T>(map: &mut BTreeMap<usize, T>, keep: &[usize]) {
+            *map = keep
+                .iter()
+                .enumerate()
+                .filter_map(|(new, old)| map.remove(old).map(|value| (new, value)))
+                .collect();
+        }
+        remap(&mut self.selected, keep);
+        remap(&mut self.corrections, keep);
+        remap(&mut self.payee_overrides, keep);
+        self.parsed.rows = keep
+            .iter()
+            .enumerate()
+            .map(|(new, &old)| {
+                let mut row = self.parsed.rows[old].clone();
+                row.line = Some(new + 1);
+                row
+            })
+            .collect();
+        self.parsed.candidates = keep.len();
+        self.prune_pending_purposes();
+    }
+
     pub fn prune_pending_purposes(&mut self) {
         if self.pending_purposes.is_empty() {
             return;
@@ -149,12 +175,8 @@ impl Draft {
                 c.category = crate::currency::Currency::parse(&c.row.currency)
                     .map(|currency| edit.category.in_currency(currency))
                     .unwrap_or_else(|| edit.category.clone());
-                let own = self
-                    .rules
-                    .methods
-                    .get(report.provider.key())
-                    .and_then(|m| m.get(&c.method));
-                c.transaction = own.and_then(|own| {
+                let own = self.rules.resolve_method(&report.provider, &c.method);
+                c.transaction = own.as_ref().and_then(|own| {
                     if own.currency().code() != c.row.currency {
                         return None;
                     }
@@ -686,6 +708,56 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+/// Evidence removed by the owner after comparing it with a saved transaction.
+/// Dismissing a receipt never commits a draft mapping or touches the journal.
+pub struct Dismissed(super::receipts::Evidence);
+
+impl Dismissed {
+    pub fn restore(&self, connection: &Connection) -> Result<(), Error> {
+        super::receipts::restore(connection, &self.0)
+    }
+    pub fn trace_id(&self) -> Option<&str> {
+        self.0.trace_id.as_deref()
+    }
+}
+
+pub fn dismiss_duplicate(
+    connection: &Connection,
+    expected: &Draft,
+    index: usize,
+) -> Result<(Dismissed, Option<Draft>), Error> {
+    let tx = connection.unchecked_transaction()?;
+    let mut draft = active(&tx)?.ok_or(Error::RecordChanged)?;
+    if !draft.receipt_batch || &draft != expected || repository::transactions(&tx)? != draft.journal
+    {
+        return Err(Error::RecordChanged);
+    }
+    super::receipts::validate_batch(&tx, &draft.parsed)?;
+    let rows = draft.review();
+    let row = rows.get(index).ok_or(Error::RecordChanged)?;
+    if row.status != Status::PossibleDuplicate
+        || !row
+            .transaction
+            .as_ref()
+            .is_some_and(|t| super::matching_kept(t, &draft.journal).next().is_some())
+    {
+        return Err(Error::Invalid("receipt needs a saved match"));
+    }
+    let evidence = super::receipts::remove(&tx, draft.parsed.provider.key(), &row.id)?
+        .ok_or(Error::RecordChanged)?;
+    let remaining = if rows.len() == 1 {
+        tx.execute("DELETE FROM finance_import_drafts", [])?;
+        None
+    } else {
+        let keep = (0..rows.len()).filter(|&i| i != index).collect::<Vec<_>>();
+        draft.keep_receipts(&keep);
+        save(&tx, &draft)?;
+        Some(draft)
+    };
+    tx.commit()?;
+    Ok((Dismissed(evidence), remaining))
+}
+
 /// The exact, committed import batch. Undo keeps its owner-confirmed mappings
 /// and accounts (they may already be used by subsequent records).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -734,6 +806,11 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
     }
     for evidence in &receipt.consumed_receipts {
         super::receipts::restore(&tx, evidence)?;
+    }
+    // The next receipt batch may already be on screen when Undo is tapped.
+    if let Some(mut draft) = active(&tx)?.filter(|d| d.receipt_batch) {
+        draft.refresh(&tx)?;
+        save(&tx, &draft)?;
     }
     tx.commit()?;
     Ok(())
@@ -806,10 +883,28 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
         }
     }
     repository::save_rules_in_transaction(&tx, &draft.rules)?;
-    tx.execute(
-        "DELETE FROM finance_import_drafts WHERE singleton=?1",
-        params![1],
-    )?;
+    let pending = if draft.receipt_batch {
+        rows.iter()
+            .enumerate()
+            .filter_map(|(i, row)| (!draft.is_selected(i, row)).then_some(i))
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    if pending
+        .iter()
+        .any(|i| draft.corrections.contains_key(i) || draft.payee_overrides.contains_key(i))
+    {
+        let mut remaining = draft.clone();
+        remaining.keep_receipts(&pending);
+        remaining.refresh(&tx)?;
+        save(&tx, &remaining)?;
+    } else {
+        tx.execute(
+            "DELETE FROM finance_import_drafts WHERE singleton=?1",
+            params![1],
+        )?;
+    }
     let receipt = Receipt {
         name: draft.name.clone(),
         entries: selected

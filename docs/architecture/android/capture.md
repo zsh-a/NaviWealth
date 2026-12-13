@@ -35,6 +35,27 @@ the ordinary unsent conversation. No device screen, other application window,
 or remote OCR endpoint is accessed. Receipt recognition coverage and latency on
 the owner's actual images remain a physical-device acceptance item.
 
+## Reviewing the same payment across channels
+
+Today and Records open the same pending queue. Review preselects ready new
+payments, not possible duplicates. A receipt with a known payment account
+keeps that account when the owner corrects its category. A card label such as
+`招行信用卡（1234）` can reuse a remembered `招商银行信用卡(1234)` mapping;
+conflicting matches require a choice.
+
+For example, a WeChat payment at 12:10:43 and a bank SMS at 12:10:00 for
+¥38.50 can refer to one purchase even if the wallet and card were mapped to
+different accounts. The [import review](../extension-platform.md#9-unified-statement-import)
+shows the saved entry alongside the receipt. **Already recorded** removes only
+that receipt from the queue. **Select payment** includes it as a separate
+transaction for the next explicit confirmation. If neither payment has been
+saved yet, confirm the correct one first; no time match silently drops evidence.
+
+When another batch follows, Undo remains available beside the saved count.
+Undo returns the consumed evidence to the queue and removes only unchanged
+entries from that batch. Undo after removing a duplicate restores only its
+receipt. Both actions preserve unrelated pending work.
+
 ## Accessibility auto-capture
 
 `PaymentAccessibilityService` is an opt-in, local-only Android

@@ -1,0 +1,110 @@
+//! A notification may name a wallet while the bank reports the funding card.
+//! A short time match is a reason to ask, never an identity or a queue key.
+use super::{AccountKind, Currency, DateTime, Source, Transaction};
+use std::collections::{BTreeSet, HashMap};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Channel {
+    Bank,
+    Alipay,
+    AlipayObservation,
+    Wechat,
+    WechatObservation,
+}
+
+impl Channel {
+    fn counterparts(self) -> &'static [Self] {
+        use Channel::*;
+        match self {
+            Bank => &[Alipay, AlipayObservation, Wechat, WechatObservation],
+            Alipay => &[Bank, AlipayObservation],
+            Wechat => &[Bank, WechatObservation],
+            AlipayObservation => &[Bank, Alipay, AlipayObservation],
+            WechatObservation => &[Bank, Wechat, WechatObservation],
+        }
+    }
+}
+
+struct Payment {
+    channel: Channel,
+    amount: i64,
+    at: DateTime,
+}
+
+impl Payment {
+    fn from_entry(entry: &Transaction) -> Option<Self> {
+        let Source::Statement { provider, id } = &entry.source else {
+            return None;
+        };
+        let observed = id.starts_with("notice-") || super::receipts::is_observation(provider, id);
+        let channel = match provider.as_str() {
+            "bank-sms" => Channel::Bank,
+            "alipay" if observed => Channel::AlipayObservation,
+            "wechat" if observed => Channel::WechatObservation,
+            "alipay" => Channel::Alipay,
+            "wechat" => Channel::Wechat,
+            _ => return None,
+        };
+        let own = entry.own_postings().next()?;
+        if own.amount >= 0
+            || own.account.currency() != Currency::CNY
+            || !entry
+                .postings
+                .iter()
+                .any(|p| p.account.kind() == AccountKind::Expenses)
+        {
+            return None;
+        }
+        Some(Self {
+            channel,
+            amount: own.amount,
+            at: entry.at,
+        })
+    }
+
+    fn window(&self) -> (DateTime, DateTime) {
+        // SMS timestamps can omit seconds. Allow for rounding and delivery lag.
+        let span = jiff::Span::new().minutes(2);
+        (self.at.saturating_sub(span), self.at.saturating_add(span))
+    }
+}
+
+pub(super) fn related(a: &Transaction, b: &Transaction) -> bool {
+    let (Some(a), Some(b)) = (Payment::from_entry(a), Payment::from_entry(b)) else {
+        return false;
+    };
+    let (start, end) = a.window();
+    a.amount == b.amount
+        && a.channel.counterparts().contains(&b.channel)
+        && (start..=end).contains(&b.at)
+}
+
+#[derive(Default)]
+pub(super) struct Index {
+    times: HashMap<(Channel, i64), BTreeSet<(DateTime, usize)>>,
+}
+
+impl Index {
+    pub(super) fn add(&mut self, i: usize, entry: &Transaction) {
+        if let Some(p) = Payment::from_entry(entry) {
+            self.times
+                .entry((p.channel, p.amount))
+                .or_default()
+                .insert((p.at, i));
+        }
+    }
+
+    pub(super) fn possible(&self, entry: &Transaction, exclude: Option<usize>) -> bool {
+        let Some(p) = Payment::from_entry(entry) else {
+            return false;
+        };
+        let (start, end) = p.window();
+        p.channel.counterparts().iter().any(|&channel| {
+            self.times.get(&(channel, p.amount)).is_some_and(|times| {
+                times
+                    .range((start, 0)..=(end, usize::MAX))
+                    .any(|(_, i)| Some(*i) != exclude)
+            })
+        })
+    }
+}

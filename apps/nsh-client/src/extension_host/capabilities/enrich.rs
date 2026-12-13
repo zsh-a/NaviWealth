@@ -105,9 +105,10 @@ fn input(target: &Target) -> Option<EnrichmentInput> {
     })
 }
 fn proposed_fields(
-    row: &Candidate,
+    target: &Target,
     suggestion: &EnrichmentSuggestion,
 ) -> (Option<String>, Option<Account>) {
+    let row = &target.row;
     let payee = suggestion
         .payee
         .as_ref()
@@ -118,6 +119,19 @@ fn proposed_fields(
                 && !payee.chars().any(char::is_control)
         })
         .cloned();
+    // Keep this lookup local. The reader sees neither the owner's rules nor
+    // their matched category. Preview the exact change before applying it.
+    if let Some(name) = &payee
+        && matches!(row.row.kind, Kind::Expense | Kind::Income)
+        && let Some(draft) = data::current()
+        && !draft.corrections.contains_key(&target.index)
+    {
+        let mut proposed = row.row.clone();
+        proposed.payee = Some(name.clone());
+        if let Some(category) = import::remembered_category(&draft.rules, &proposed) {
+            return (payee, (category != row.category).then_some(category));
+        }
+    }
     let category = suggestion.category_hint.as_ref().and_then(|hint| {
         let valid = match row.row.kind {
             Kind::Income => matches!(hint.as_str(), "salary" | "other"),
@@ -206,7 +220,7 @@ pub async fn enrich_row(index: usize) -> Result<Vec<EnrichmentCard>, String> {
             audit(&id, "statement-enriched");
             settled += 1;
             for suggestion in output.suggestions {
-                let (payee, category) = proposed_fields(&target.row, &suggestion);
+                let (payee, category) = proposed_fields(&target, &suggestion);
                 if payee.is_none() && category.is_none() {
                     continue;
                 }
@@ -249,7 +263,7 @@ pub fn apply_enrichment(card: &EnrichmentCard) -> Result<(), String> {
     {
         return Err(stale());
     }
-    let (payee, category) = proposed_fields(&card.target.row, &card.suggestion);
+    let (payee, category) = proposed_fields(&card.target, &card.suggestion);
     if payee != card.payee || category != card.category || payee.is_none() && category.is_none() {
         return Err(stale());
     }

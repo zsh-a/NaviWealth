@@ -98,7 +98,7 @@ impl EnqueueOutcome {
 
 // Successful payment screens without an order number carry a local observation
 // ID. Real order IDs remain authoritative; notices have their own review policy.
-fn is_observation(provider: &str, reference: &str) -> bool {
+pub(super) fn is_observation(provider: &str, reference: &str) -> bool {
     let prefix = match provider {
         "alipay" => "auto-ali-result-",
         "wechat" => "auto-wx-result-",
@@ -569,6 +569,139 @@ mod tests {
         let bank = store::open_receipts(&db).unwrap().unwrap();
         assert_eq!(bank.report.provider.key(), "bank-sms");
         assert_eq!(bank.rows[0].status, Status::PossibleDuplicate);
+    }
+
+    #[test]
+    fn card_inference_survives_corrections_and_explicit_merchant_rules() {
+        use crate::account::defaults;
+        let db = db();
+        let report = sms(4, -1850);
+        enqueue(&db, &report).unwrap();
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        let card = Account::parse("负债:信用卡").unwrap();
+        draft
+            .rules
+            .remember_method(Provider::Alipay, "招行信用卡(1234)", card.clone());
+        draft
+            .rules
+            .remember_payee("Lunch", defaults::expense("餐饮"));
+        let entry = draft.review().pop().unwrap().transaction.unwrap();
+        assert_eq!(entry.amount_in(&defaults::expense("餐饮")), 1850);
+        draft.corrections.insert(
+            0,
+            store::Correction {
+                kind: Kind::Expense,
+                category: defaults::expense("购物"),
+                other: None,
+            },
+        );
+        store::save(&db, &draft).unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(saved.entries()[0].amount_in(&card), -1850);
+        assert_eq!(
+            saved.entries()[0].amount_in(&defaults::expense("购物")),
+            1850
+        );
+        assert_eq!(saved.entries()[0].payee, "Lunch");
+    }
+
+    #[test]
+    fn cross_account_evidence_requires_review_in_either_order_only_near_payment_time() {
+        use crate::import::{Rules, Status, matching_kept, prepare};
+        let mut rules = Rules::default();
+        let mut bank = sms(1, -3850);
+        let mut file = formal_statement(-3850);
+        rules.remember_method(
+            bank.provider.clone(),
+            "招商银行信用卡(1234)",
+            Account::parse("负债:信用卡").unwrap(),
+        );
+        rules.remember_method(
+            file.provider.clone(),
+            "Wallet",
+            Account::parse("资产:零钱").unwrap(),
+        );
+        bank.rows[0].at = "2026-12-08T23:59:00".parse().unwrap();
+        file.rows[0].at = "2026-12-09T00:01:00".parse().unwrap();
+        for (first, later) in [(&bank, &file), (&file, &bank)] {
+            let journal = [prepare(first, &rules, &[]).remove(0).transaction.unwrap()];
+            let row = prepare(later, &rules, &journal).remove(0);
+            assert_eq!(row.status, Status::PossibleDuplicate);
+            assert!(!row.selected());
+            assert_eq!(
+                matching_kept(row.transaction.as_ref().unwrap(), &journal).next(),
+                Some(&journal[0])
+            );
+        }
+        let journal = [prepare(&bank, &rules, &[]).remove(0).transaction.unwrap()];
+        file.rows[0].at = "2026-12-09T00:01:01".parse().unwrap();
+        assert_eq!(prepare(&file, &rules, &journal)[0].status, Status::New);
+        file.rows[0].at = bank.rows[0].at;
+        file.rows[0].amount = -3851;
+        assert_eq!(prepare(&file, &rules, &journal)[0].status, Status::New);
+    }
+
+    #[test]
+    fn resolving_one_notice_preserves_other_edits_and_undo_restores_evidence() {
+        use crate::import::Status;
+        let db = db();
+        let screen = receipt(CanonicalSource::Wechat, "order", -1850);
+        let mut notice = receipt(
+            CanonicalSource::Wechat,
+            "notice-0123456789abcdef0123456789abcdef",
+            -1850,
+        );
+        notice.rows[0].payment_method = None;
+        notice.rows[0].item = Some("通知时间（实际付款时间待核对）".into());
+        let trace = "22222222222222222222222222222222";
+        enqueue(&db, &screen).unwrap();
+        enqueue_traced(&db, &notice, Some(trace)).unwrap();
+        enqueue(&db, &receipt(CanonicalSource::Wechat, "other", -1280)).unwrap();
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        draft.rules.remember_method(
+            Provider::WechatPay,
+            "Wallet",
+            Account::parse("资产:钱包").unwrap(),
+        );
+        draft.rules.remember_method(
+            Provider::WechatPay,
+            "wechat",
+            Account::parse("负债:信用卡").unwrap(),
+        );
+        draft.payee_overrides.insert(2, "Edited".into());
+        draft.selected.insert(2, false);
+        store::save(&db, &draft).unwrap();
+        let rows = draft.review();
+        assert!(
+            rows[..2]
+                .iter()
+                .all(|row| row.status == Status::PossibleDuplicate && !row.selected())
+        );
+        assert!(store::dismiss_duplicate(&db, &draft, 1).is_err());
+        draft.selected.insert(0, true);
+        store::save(&db, &draft).unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        let pending = store::active(&db).unwrap().unwrap();
+        assert_eq!(pending.review()[0].status, Status::PossibleDuplicate);
+        assert!(store::dismiss_duplicate(&db, &draft, 1).is_err());
+        assert!(store::dismiss_duplicate(&db, &pending, 1).is_err());
+        let (dismissed, remaining) = store::dismiss_duplicate(&db, &pending, 0).unwrap();
+        let remaining = remaining.unwrap();
+        assert_eq!(dismissed.trace_id(), Some(trace));
+        assert_eq!(remaining.review()[0].row.payee.as_deref(), Some("Edited"));
+        assert!(!remaining.is_selected(0, &remaining.review()[0]));
+        assert_eq!(store::active(&db).unwrap(), Some(remaining));
+        assert_eq!(repository::transactions(&db).unwrap(), saved.entries());
+        assert_eq!(count(&db).unwrap(), 1);
+        dismissed.restore(&db).unwrap();
+        assert_eq!(
+            trace_ids(&db, &notice.provider, &notice.rows).unwrap(),
+            [trace]
+        );
+        store::undo(&db, &saved).unwrap();
+        assert_eq!(count(&db).unwrap(), 3);
+        assert!(store::active(&db).unwrap().unwrap().journal.is_empty());
+        store::validate(&db).unwrap();
     }
 
     #[test]

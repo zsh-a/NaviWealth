@@ -1,22 +1,41 @@
 use super::*;
+use navi_finance::journal::Transaction;
 pub(super) fn panel_actions(
     p: Panel,
     panel: Signal<Option<Panel>>,
     error: Signal<Option<String>>,
+    dismiss: impl Fn(&Draft, usize) + 'static,
 ) -> impl IntoElement {
     let close = move || panel.set(None);
     if let Panel::Row(i) = p
-        && data::rows()
-            .get(i)
-            .is_some_and(|c| c.status == Status::PossibleDuplicate)
+        && let Some(draft) = data::current()
+        && let Some(row) = data::rows().get(i)
+        && row.status == Status::PossibleDuplicate
     {
+        let receipt = draft.receipt_batch;
+        let saved_match = receipt
+            && row
+                .transaction
+                .as_ref()
+                .is_some_and(|t| matching_kept(t, &draft.journal).next().is_some());
         return view()
             .flex_row()
+            .style_when(|| window().width.0 / font_scale() < 370.0, |s| s.flex_col())
             .gap_2()
             .child(
                 Btn::ghost()
-                    .label(|| tr::copy("Keep unselected", "保持不导入").into())
+                    .label(move || {
+                        if saved_match {
+                            tr::copy("Already recorded", "已记过，移出").into()
+                        } else {
+                            tr::copy("Keep unselected", "保持不导入").into()
+                        }
+                    })
                     .on_press(move || {
+                        if saved_match {
+                            dismiss(&draft, i);
+                            return;
+                        }
                         fail(
                             error,
                             data::update(|d| {
@@ -29,7 +48,13 @@ pub(super) fn panel_actions(
             .child(
                 view().flex_1().child(
                     Btn::tonal()
-                        .label(|| tr::copy("Import anyway", "仍然导入").into())
+                        .label(move || {
+                            if receipt {
+                                tr::copy("Select payment", "选为另一笔").into()
+                            } else {
+                                tr::copy("Import anyway", "仍然导入").into()
+                            }
+                        })
                         .on_press(move || {
                             fail(
                                 error,
@@ -243,22 +268,23 @@ pub(super) fn edit_panel(
             }
             if d.receipt_batch
                 && let Some(reference) = &c.row.reference
+                && !c.row.is_payment_notice()
+                && !reference.starts_with("auto-")
+                && provider.key() != "bank-sms"
             {
                 facts.push((
-                    if c.row.is_payment_notice() {
-                        tr::copy("Local notice ID", "本地通知编号")
-                    } else if reference.starts_with("auto-") {
-                        tr::copy("Local receipt ID", "本地凭证编号")
-                    } else {
-                        tr::copy("Transaction reference", "交易单号")
-                    }
-                    .into(),
+                    tr::copy("Transaction reference", "交易单号").into(),
                     reference.clone(),
                 ));
             }
             body = body.child(detail_kit::facts(
                 if d.receipt_batch {
-                    tr::copy("New receipt", "本次凭证")
+                    match provider.key() {
+                        "bank-sms" => tr::copy("Bank SMS", "银行短信"),
+                        "alipay" => tr::copy("Alipay", "支付宝"),
+                        "wechat" => tr::copy("WeChat Pay", "微信支付"),
+                        _ => tr::copy("New receipt", "本次凭证"),
+                    }
                 } else {
                     tr::copy("Statement row", "账单记录")
                 },
@@ -288,125 +314,38 @@ pub(super) fn edit_panel(
             if c.status == Status::PossibleDuplicate
                 && let Some(t) = &c.transaction
             {
-                let matches: Vec<_> = matching_kept(t, &d.journal).collect();
-                let mut list = view();
-                for (idx, kept) in matches.iter().enumerate() {
-                    let account_label = kept
-                        .own_postings()
-                        .map(|p| {
-                            format!(
-                                "{} {}",
-                                selected_account_label(&p.account),
-                                crate::features::finance::ui::currency::signed(
-                                    p.amount,
-                                    p.account.currency()
-                                )
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    let categories = kept
-                        .postings
-                        .iter()
-                        .filter(|p| {
-                            matches!(
-                                p.account.kind(),
-                                AccountKind::Expenses | AccountKind::Income
-                            )
-                        })
-                        .map(|p| {
-                            crate::features::finance::ui::transactions::category_label(&p.account)
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    if idx > 0 {
-                        list = list.child(hairline(0.0));
-                    }
-                    list = list.child(
-                        view()
-                            .py_2()
-                            .gap_1()
-                            .child(
-                                text(if kept.payee.is_empty() {
-                                    kept.note.clone()
-                                } else {
-                                    kept.payee.clone()
-                                })
-                                .typo(Type::Headline)
-                                .text_color(color::ink()),
-                            )
-                            .child(
-                                text(kept.at.to_string())
-                                    .typo(Type::Caption)
-                                    .tabular_nums()
-                                    .text_color(color::muted()),
-                            )
-                            .child(
-                                text(account_label)
-                                    .typo(Type::Body)
-                                    .tabular_nums()
-                                    .text_color(color::ink()),
-                            )
-                            .child((!categories.is_empty()).then(|| {
-                                text(categories)
-                                    .typo(Type::Caption)
-                                    .text_color(color::muted())
-                            })),
-                    );
-                }
+                let matches = matching_kept(t, &d.journal).collect::<Vec<_>>();
                 if !matches.is_empty() {
-                    body = body.child(detail_kit::group(tr::copy("Existing records", "已有的记录"), list))
-                        .child(text(tr::copy("Same own account, amount and day or neighbouring day. Select Import anyway only if these are different transactions.", "同一自有账户、相同金额、相隔一天以内。确认不是同一笔后再选择仍然导入。")).typo(Type::Subhead).text_color(color::muted()));
+                    let note = if d.receipt_batch {
+                        tr::copy(
+                            "Already recorded removes this receipt only. The saved record stays unchanged.",
+                            "「已记过，移出」只移除这张凭证，不改动已有记录。",
+                        )
+                    } else {
+                        tr::copy(
+                            "Check the account and time. Import only if this is a different transaction.",
+                            "请核对账户和时间，确认是另一笔交易后再导入。",
+                        )
+                    };
+                    body = body
+                        .child(detail_kit::group(
+                            tr::copy("Existing records", "已有的记录"),
+                            comparisons(t, &matches),
+                        ))
+                        .child(text(note).typo(Type::Subhead).text_color(color::muted()));
                 }
-                let other_receipts: Vec<_> = data::rows()
+                let rows = data::rows();
+                let related = rows
                     .iter()
                     .enumerate()
-                    .filter(|(index, candidate)| {
-                        *index != i && candidate.status == Status::PossibleDuplicate
-                    })
-                    .filter_map(|(_, candidate)| candidate.transaction.clone())
-                    .collect();
-                let related: Vec<_> = matching_kept(t, &other_receipts).collect();
+                    .filter(|(index, row)| *index != i && row.status == Status::PossibleDuplicate)
+                    .filter_map(|(_, row)| row.transaction.as_ref())
+                    .filter(|entry| navi_finance::import::possible_match(t, entry))
+                    .collect::<Vec<_>>();
                 if !related.is_empty() {
-                    let mut comparisons = view();
-                    for (index, entry) in related.into_iter().enumerate() {
-                        if index > 0 {
-                            comparisons = comparisons.child(hairline(0.0));
-                        }
-                        let amounts = entry
-                            .own_postings()
-                            .map(|posting| {
-                                format!(
-                                    "{} {}",
-                                    selected_account_label(&posting.account),
-                                    crate::features::finance::ui::currency::signed(
-                                        posting.amount,
-                                        posting.account.currency()
-                                    )
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                            .join(" · ");
-                        comparisons = comparisons.child(
-                            view()
-                                .py_2()
-                                .gap_1()
-                                .child(
-                                    text(entry.payee.clone())
-                                        .typo(Type::Headline)
-                                        .text_color(color::ink()),
-                                )
-                                .child(
-                                    text(entry.at.to_string())
-                                        .typo(Type::Caption)
-                                        .text_color(color::muted()),
-                                )
-                                .child(text(amounts).typo(Type::Body).text_color(color::ink())),
-                        );
-                    }
                     body = body.child(detail_kit::group(
                         tr::copy("Other pending receipts", "同批待确认凭证"),
-                        comparisons,
+                        comparisons(t, &related),
                     ));
                 }
             }
@@ -558,6 +497,88 @@ pub(super) fn edit_panel(
         }
     }
     body
+}
+
+fn comparisons(candidate: &Transaction, entries: &[&Transaction]) -> View {
+    use crate::features::finance::ui::{currency::signed, transactions::category_label};
+    let mut list = view();
+    for (i, entry) in entries.iter().enumerate() {
+        let accounts = entry
+            .own_postings()
+            .map(|p| {
+                format!(
+                    "{} {}",
+                    selected_account_label(&p.account),
+                    signed(p.amount, p.account.currency())
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let categories = entry
+            .postings
+            .iter()
+            .filter(|p| {
+                matches!(
+                    p.account.kind(),
+                    AccountKind::Expenses | AccountKind::Income
+                )
+            })
+            .map(|p| category_label(&p.account))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let date = transaction_date(entry.at, true, true);
+        let context = match &entry.source {
+            navi_finance::journal::Source::Statement { provider, .. } => {
+                format!("{} · {date}", tr::provider_name(provider))
+            }
+            _ => date,
+        };
+        let name = if entry.payee.is_empty() {
+            &entry.note
+        } else {
+            &entry.payee
+        };
+        let different_account = !navi_finance::import::same_posting(candidate, entry);
+        if i > 0 {
+            list = list.child(hairline(0.0));
+        }
+        list = list.child(
+            view()
+                .py_2()
+                .gap_1()
+                .child((!name.is_empty()).then(|| {
+                    text(name.clone())
+                        .typo(Type::Headline)
+                        .text_color(color::ink())
+                }))
+                .child(
+                    text(context)
+                        .typo(Type::Caption)
+                        .tabular_nums()
+                        .text_color(color::muted()),
+                )
+                .child(
+                    text(accounts)
+                        .typo(Type::Body)
+                        .tabular_nums()
+                        .text_color(color::ink()),
+                )
+                .child((!categories.is_empty()).then(|| {
+                    text(categories)
+                        .typo(Type::Caption)
+                        .text_color(color::muted())
+                }))
+                .child(different_account.then(|| {
+                    text(tr::copy(
+                        "Same amount within two minutes, different accounts",
+                        "金额相同，时间相差不超过 2 分钟，账户不同",
+                    ))
+                    .typo(Type::Subhead)
+                    .text_color(color::caution())
+                })),
+        );
+    }
+    list
 }
 
 pub(super) fn enrichment_panel(index: usize, error: Signal<Option<String>>) -> impl IntoElement {

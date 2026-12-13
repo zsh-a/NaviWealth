@@ -822,6 +822,53 @@ pub fn discard() -> Result<(), String> {
     publish_state(State::new(None));
     refresh_receipts()
 }
+
+fn refresh_review() -> Result<(), String> {
+    let current = db::with(|c| -> Result<_, repository::Error> {
+        let mut draft = store::active(c)?.ok_or(repository::Error::RecordChanged)?;
+        draft.refresh(c)?;
+        store::save(c, &draft)?;
+        Ok(draft)
+    })
+    .ok_or("database unavailable")?
+    .map_err(|e| e.to_string())?;
+    publish_state(State::new(Some(current)));
+    Ok(())
+}
+
+pub fn dismiss_duplicate(
+    expected: &Draft,
+    index: usize,
+) -> Result<Option<store::Dismissed>, String> {
+    let (dismissed, remaining) = match db::with(|c| store::dismiss_duplicate(c, expected, index))
+        .ok_or("database unavailable")?
+    {
+        Ok(result) => result,
+        Err(repository::Error::RecordChanged) => {
+            refresh_review()?;
+            return Ok(None);
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    receipt_event(
+        "review.discarded",
+        "success",
+        None,
+        dismissed.trace_id(),
+        true,
+    );
+    publish_state(State::new(remaining));
+    refresh_receipts()?;
+    Ok(Some(dismissed))
+}
+
+pub fn restore_dismissed(dismissed: &store::Dismissed) -> Result<(), String> {
+    db::with(|c| dismissed.restore(c))
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
+    refresh_receipts()
+}
+
 /// A stale review is retained and refreshed; the owner must confirm again.
 pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
     let draft = untracked(current).ok_or("no import draft")?;
@@ -873,14 +920,7 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
             attempted.iter().map(String::as_str),
             draft.receipt_batch,
         );
-        let mut draft = (*draft).clone();
-        db::with(|c| -> Result<(), repository::Error> {
-            draft.refresh(c)?;
-            store::save(c, &draft)
-        })
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
-        publish_state(State::new(Some(draft)));
+        refresh_review()?;
     } else if let Some(receipt) = result.as_ref() {
         receipt_event(
             "ledger.committed",
@@ -889,11 +929,10 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
             receipt.trace_ids(),
             draft.receipt_batch,
         );
-        let reflected = batch(|| {
-            publish_state(State::new(None));
-            finance::reflect_import(receipt.entries(), true)
+        let (reflected, refreshed) = batch(|| {
+            let refreshed = load();
+            (finance::reflect_import(receipt.entries(), true), refreshed)
         });
-        let refreshed = refresh_receipts();
         let success = reflected && refreshed.is_ok();
         receipt_event(
             "records.refreshed",
@@ -927,7 +966,7 @@ pub fn undo(receipt: &Receipt) -> Result<(), String> {
     undone?;
     crate::extension_host::cancel_undo(receipt);
     let reflected = finance::reflect_import(receipt.entries(), false);
-    let refreshed = refresh_receipts();
+    let refreshed = load();
     let success = reflected && refreshed.is_ok();
     receipt_event(
         "records.refreshed",

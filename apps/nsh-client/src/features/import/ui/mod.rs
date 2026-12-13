@@ -159,6 +159,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
         });
     };
     if receipts_first && untracked(data::receipt_count) > 0 {
+        crate::ui::toast::clear_notice();
         review_receipts();
     }
     let open_panel = move |next| {
@@ -166,6 +167,52 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
         panel.set(Some(next));
     };
     let close_panel = move || panel.set(None);
+    let dismiss_duplicate = move |draft: &Draft, i| {
+        let dismissed = match data::dismiss_duplicate(draft, i) {
+            Ok(Some(dismissed)) => dismissed,
+            Ok(None) => {
+                close_panel();
+                error.set(Some(tr::stale().into()));
+                return;
+            }
+            Err(_) => {
+                error.set(Some(
+                    tr::copy(
+                        "Could not remove the receipt. Try again.",
+                        "未能移除凭证，请重试。",
+                    )
+                    .into(),
+                ));
+                return;
+            }
+        };
+        close_panel();
+        filter.set(ReviewFilter::All);
+        if !data::has_draft() {
+            if data::receipt_count() == 0 {
+                nav::pop();
+            } else {
+                review_receipts();
+            }
+        }
+        crate::ui::toast::show_toast(
+            tr::copy(
+                "Receipt removed. Journal unchanged.",
+                "已移出这张凭证，账本未变",
+            ),
+            Some((
+                tr::copy("Undo", "撤销").into(),
+                Rc::new(move || {
+                    let message = if data::restore_dismissed(&dismissed).is_ok() {
+                        tr::copy("Receipt returned to pending review", "凭证已退回待确认")
+                    } else {
+                        tr::copy("Could not restore this receipt", "未能恢复这张凭证")
+                    };
+                    crate::ui::toast::show_toast(message, None);
+                }),
+            )),
+        );
+    };
     let back_panel = move || {
         if let Some(Panel::Other(index)) = panel.get_untracked() {
             panel.set(Some(Panel::Row(index)));
@@ -250,17 +297,24 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         }
                         entry_body(pick, busy, review_receipts).into_element()
                     }))))
+            .child(when(move || panel.get().is_none() && confirmation.get().is_none(), crate::ui::toast::toast_inline))
             .child(when(move || data::current().is_some() && receipt.get().is_none(), move || {
                 dynamic(move || {
                     let summary = data::selected_summary();
                     let rows = data::rows();
                     let pending = rows.iter().filter(|c| ReviewFilter::Attention.matches(c.status)).count();
                     let count = summary.count;
+                    let is_receipt_batch = data::current().is_some_and(|draft| draft.receipt_batch);
+                    let visible = filter.get();
+                    let outside_filter = if visible == ReviewFilter::All { 0 } else {
+                        data::current().map_or(0, |draft| rows.iter().enumerate()
+                            .filter(|(i,c)| draft.is_selected(*i,c) && !visible.matches(c.status)).count())
+                    };
                     let discard = move || {
                         tasks::spawn_app(async move {
                             if destructive(
-                                tr::copy("Discard import?", "放弃导入？"),
-                                tr::copy("No transactions have been saved. The draft and its unconfirmed mappings will be removed.", "尚未记账。将删除草稿和未确认的账户关联。"),
+                                if is_receipt_batch { tr::copy("Discard all receipts in this batch?", "放弃本批全部凭证？") } else { tr::copy("Discard import?", "放弃导入？") },
+                                if is_receipt_batch { tr::copy("This removes even unselected receipts from pending review. Saved records stay unchanged.", "包括未勾选的凭证，都会从待确认中移除。已记账的记录不受影响。") } else { tr::copy("No transactions have been saved. The draft and its unconfirmed mappings will be removed.", "尚未记账。将删除草稿和未确认的账户关联。") },
                                 s().cancel,
                                 tr::copy("Discard", "放弃"),
                             ).await {
@@ -271,7 +325,6 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                             }
                         });
                     };
-                    let is_receipt_batch = data::current().is_some_and(|draft| draft.receipt_batch);
                     let single = is_receipt_batch && rows.len() == 1;
                     let required = if count == 0 { next_review(&rows) } else { None };
                     let primary_label = if let Some((_, label)) = &required { (*label).to_owned() }
@@ -287,6 +340,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                                 .child(text(tr::count_label(tr::copy("Selected", "已选"), count)).typo(Type::Headline).tabular_nums().text_color(color::ink()))
                                 .child(summary_lines(&summary).into_element())))
                             .child((!single && pending > 0).then(|| text(tr::pending(pending, count > 0)).typo(Type::Caption).text_color(color::caution())))
+                            .child((is_receipt_batch && outside_filter > 0).then(|| text(tr::outside_filter(outside_filter)).typo(Type::Caption).text_color(color::caution())))
                             .child(view().flex_row().gap_2().items_center()
                                 .child(Btn::ghost().label(|| tr::copy("Discard", "放弃").into()).on_press(discard))
                                 .child(view().flex_1().child(Btn::primary().label(move || primary_label.clone().into())
@@ -300,14 +354,16 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                                                 Ok(Some(saved)) => {
                                                     let remaining = untracked(data::receipt_count);
                                                     if remaining > 0 {
-                                                        let saved_count = saved.summary().count;
                                                         crate::ui::toast::show_toast(
-                                                            format!(
-                                                                "{} {saved_count} · {} {remaining}",
-                                                                tr::copy("Saved", "已记账"),
-                                                                tr::copy("next pending", "继续审核剩余")
-                                                            ),
-                                                            None,
+                                                            tr::saved(saved.entries().len()),
+                                                            Some((tr::copy("Undo", "撤销记账").into(), Rc::new(move || {
+                                                                let message = if data::undo(&saved).is_ok() {
+                                                                    tr::copy("Receipts returned to pending review", "凭证已退回待确认")
+                                                                } else {
+                                                                    tr::copy("Could not undo. Check the saved records.", "未能撤销，请核对已记账的记录。")
+                                                                };
+                                                                crate::ui::toast::show_toast(message, None);
+                                                            }))),
                                                         );
                                                         filter.set(ReviewFilter::All);
                                                         review_receipts();
@@ -319,7 +375,6 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                                                 Err(_) => error.set(Some(tr::failed().into())),
                                             }
                                         } else {
-                                            let outside_filter = data::rows().iter().enumerate().filter(|(i,c)| draft.is_selected(*i,c) && !filter.get_untracked().matches(c.status)).count();
                                             confirmation.set(Some(Confirmation { draft, summary: data::selected_summary(), outside_filter }));
                                         }
                                     }))))
@@ -345,7 +400,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                     }, None, || s().close.into(), close_panel).flex_1()),
                     view().gap_3().child(when(move || error.get().is_some(), move || error_message(error)))
                         .child(dynamic(move || edit_panel(body_panel.clone(), panel, error).into_element())),
-                    dynamic(move || panel_actions(p.clone(), panel, error).into_element()),
+                    dynamic(move || panel_actions(p.clone(), panel, error, dismiss_duplicate).into_element()),
                 ).into_element()
             }))
             .child(retained(move || confirmation.get(), move |review| {
@@ -359,7 +414,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                     view().gap_4()
                         .child(card().p_3().child(summary_lines(&summary)))
                         .child(detail_kit::facts(tr::copy("Affected accounts", "写入账户"), vec![(tr::copy("Accounts", "账户").into(), accounts)]))
-                        .child((outside_filter > 0).then(|| text(format!("{} {outside_filter} {}", tr::copy("Includes", "包括"), tr::copy("selected records outside this filter.", "条当前筛选外的已选记录。"))).typo(Type::Body).text_color(color::caution())))
+                        .child((outside_filter > 0).then(|| text(tr::outside_filter(outside_filter)).typo(Type::Body).text_color(color::caution())))
                     .child(text(tr::copy("Only selected records will be saved. You can undo the entire batch.", "仅写入已选记录，导入后可整批撤销。")).typo(Type::Subhead).text_color(color::muted())),
                     Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press(move || {
                             match data::confirm(&review.draft) {

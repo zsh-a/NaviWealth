@@ -217,12 +217,25 @@ fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() ->
 
 #[test]
 fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Result<(), String> {
+    check_enrichment(None, "买菜日用")
+}
+
+#[test]
+fn enrichment_previews_the_owners_remembered_category_for_a_matched_merchant() -> Result<(), String>
+{
+    check_enrichment(Some("购物"), "购物")
+}
+
+fn check_enrichment(remembered: Option<&str>, expected: &str) -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     let new = Account::parse("资产:New wallet").unwrap();
     repository::create_account(&db, &new).unwrap();
     let mut rules = Rules::default();
     rules.remember_method(Provider::Alipay, "余额", new.clone());
+    if let Some(category) = remembered {
+        rules.remember_payee("Fresh Market", defaults::expense(category));
+    }
     repository::save_rules(&db, &rules).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     pick_extension_source(
@@ -243,6 +256,9 @@ fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Res
     app.press_ready("label:Review FRESH MARKET #0457")?;
     app.press_ready("text:Get extension suggestions")?;
     app.wait_for("text:Merchant → Fresh Market")?;
+    if remembered.is_some() {
+        app.wait_for("text:Category → Shopping")?;
+    }
     assert!(repository::transactions(&db).unwrap().is_empty());
     assert!(
         store::active(&db)
@@ -267,6 +283,6 @@ fn enrichment_is_explicit_durable_draft_edit_and_preserves_exact_source() -> Res
     assert_eq!(entries[0].id, "alipay:new-1");
     assert_eq!(entries[0].payee, "Fresh Market");
     assert_eq!(entries[0].amount_in(&new), -8250);
-    assert_eq!(entries[0].amount_in(&defaults::expense("买菜日用")), 8250);
+    assert_eq!(entries[0].amount_in(&defaults::expense(expected)), 8250);
     Ok(())
 }
