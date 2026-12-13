@@ -9,7 +9,7 @@ use crate::{
     infrastructure::clock,
     platform::{updates, updates::Check},
     shell::{nav, nav::Route},
-    ui::{Btn, Icon, Size, Type, Typo, color, field::note, space, surface::card},
+    ui::{Btn, Icon, Size, Type, Typo, color, field::note},
 };
 
 pub(crate) fn updates_row() -> impl IntoElement {
@@ -25,8 +25,7 @@ pub(crate) fn updates_row() -> impl IntoElement {
 pub(crate) fn updates_page() -> nsh_core::element::NavPage {
     crate::features::settings::ui::kit::page(
         || copy("Version & updates", "版本与更新"),
-        view()
-            .gap(px(24.0))
+        crate::features::settings::ui::kit::groups()
             .child(
                 view()
                     .gap_1()
@@ -43,7 +42,7 @@ pub(crate) fn updates_page() -> nsh_core::element::NavPage {
             )
             .child(crate::features::settings::ui::kit::section(
                 || s().update,
-                card().p(px(space::CARD)).child(update_controls()),
+                view().child(update_controls()),
             )),
     )
 }

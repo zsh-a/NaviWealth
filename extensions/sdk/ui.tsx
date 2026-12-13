@@ -12,6 +12,7 @@ export {
 export {
   ContextHeader,
   Figure,
+  FocusBand,
   Footnote,
   Hairline,
   Metric,
@@ -20,6 +21,7 @@ export {
   Row,
   Screen,
   Section,
+  SettingsGroup,
   Surface,
 } from "./ui/layout";
 export {

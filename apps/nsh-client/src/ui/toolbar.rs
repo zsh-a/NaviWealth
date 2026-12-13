@@ -24,7 +24,7 @@ fn press_motion(scale: nsh_core::element::AnimatedValue, down: bool, pressed: f3
     }
 }
 
-/// A circular 40 pt (48 pt touch) light-surface icon button for page headers.
+/// A circular 40 pt (48 pt touch) translucent icon button for page headers.
 pub struct ToolbarIcon {
     glyph: Icon,
     label: Label,
@@ -52,6 +52,7 @@ impl ToolbarIcon {
             .items_center()
             .justify_center()
             .rounded_full()
+            .bg(|| super::theme::active().surface.opacity(0.76))
             .transition_colors()
             .duration(motion::INSTANT)
             .hover(|s| s.bg(|| super::theme::active().surface_2))
@@ -60,7 +61,6 @@ impl ToolbarIcon {
                 s.outline(px(2.0))
                     .outline_color(|| super::theme::active().ink)
             });
-        super::material::glass_control_face(control)
-            .child(icon(glyph, 19.0, || super::theme::active().ink))
+        control.child(icon(glyph, 19.0, || super::theme::active().ink))
     }
 }

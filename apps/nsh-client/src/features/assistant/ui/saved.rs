@@ -272,18 +272,7 @@ fn memory_list(
     });
 
     let has_draft = move || editing.get().is_some() || input.with(|text| !text.is_empty());
-    view()
-        .gap_4()
-        .child(
-            text(|| {
-                copy(
-                    "Use recall settings to mark preferences, limit a memory to one thread or set an expiry.",
-                    "点记忆旁的设置，标记偏好、限定主题或设置有效期。",
-                )
-            })
-            .typo(Type::Subhead)
-            .text_color(color::muted()),
-        )
+    crate::features::settings::ui::kit::groups()
         .child(
             view()
                 .gap_2()
@@ -346,6 +335,16 @@ fn memory_list(
             move || {
                 view()
                     .gap_2()
+                    .child(
+                        text(|| {
+                            copy(
+                                "Use recall settings to mark preferences, limit a memory to one thread or set an expiry.",
+                                "点记忆旁的设置，标记偏好、限定主题或设置有效期。",
+                            )
+                        })
+                        .typo(Type::Subhead)
+                        .text_color(color::muted()),
+                    )
                     .child(segmented(
                         vec![
                             Segment::new(Filter::All, || copy("All", "全部").into()),

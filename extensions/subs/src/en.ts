@@ -57,8 +57,6 @@ export const en: Readonly<Record<string, string>> = {
   "1re5yah": "Past charges · account change confirmed",
   // 全部订阅
   "7bk8y0": "All subscriptions",
-  // 订阅设置
-  k2wfwc: "Subscription settings",
   // 请在扩展设置中允许读取近期人民币交易。
   v2zfa6: "Allow reading recent CNY transactions in extension settings.",
   // 暂无可识别的月度订阅。按近期实际扣款自动识别。

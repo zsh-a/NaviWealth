@@ -63,7 +63,9 @@ pub(crate) fn account_option_with_purpose(
     row_button(move || choose(&account))
         .accessibility_label(Some(format!("{name}, {detail}").into()))
         .selected(selected)
-        .px_0()
+        .rounded(px(crate::ui::radius::FIELD))
+        .style_when(move || selected, |s| s.bg(color::accent_soft()))
+        .px_2()
         .min_h(px(56.0))
         .py_2()
         .gap_2()
@@ -75,7 +77,7 @@ pub(crate) fn account_option_with_purpose(
                 .child(text(name).typo(Type::Body).text_color(color::ink()))
                 .child(text(detail).typo(Type::Subhead).text_color(color::muted())),
         )
-        .child(selected.then(|| crate::ui::icon(crate::ui::Icon::Check, 18.0, color::ink())))
+        .child(selected.then(|| crate::ui::icon(crate::ui::Icon::Check, 18.0, color::accent_ink())))
 }
 
 /// A ledger row for Today and Records. Transfers explicitly say Transfer and

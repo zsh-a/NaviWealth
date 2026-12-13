@@ -228,17 +228,22 @@ fn step_label(step: Dimension, parent: Option<work::Link>) -> String {
 
 fn step_editor(steps: Signal<Vec<Dimension>>, links: Signal<Vec<work::Link>>) -> impl IntoElement {
     let open = signal(None::<Dimension>);
+    let adding = signal(false);
     dynamic(move || {
         let order = steps.get();
         let dependencies = links.get();
-        let mut list = view().gap_1();
+        let mut list = crate::ui::surface::card().overflow_hidden().px_4();
         for (i, &step) in order.iter().enumerate() {
             let parent = dependencies.iter().find(|l| l.step == step).copied();
             let expanded = open.get() == Some(step);
-            let toggle = move || open.set((!expanded).then_some(step));
-            list = list.child(
+            let toggle = move || {
+                adding.set(false);
+                open.set((!expanded).then_some(step));
+            };
+            list = list.child((i > 0).then(|| hairline(0.))).child(
                 row_button(toggle)
-                    .min_h(px(48.))
+                    .expanded(Some(expanded))
+                    .min_h(px(crate::ui::compact::ROW))
                     .px_0()
                     .gap_2()
                     .child(note((i + 1).to_string()))
@@ -346,21 +351,45 @@ fn step_editor(steps: Signal<Vec<Dimension>>, links: Signal<Vec<work::Link>>) ->
                     },
                 ));
             }
-            list = list.child(controls).child(hairline(0.));
+            list = list.child(controls);
         }
         if order.len() < Dimension::ALL.len() {
-            let available = Dimension::ALL.into_iter().filter(|d| !order.contains(d));
-            list = list.child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .children(available.map(move |d| {
-                        action(format!("＋ {}", d.title()), move || {
-                            steps.update(|s| s.push(d));
-                            open.set(Some(d));
-                        })
-                    })),
+            list = list.child((!order.is_empty()).then(|| hairline(0.))).child(
+                row_button(move || {
+                    open.set(None);
+                    adding.update(|v| *v = !*v);
+                })
+                .px_0()
+                .expanded(move || Some(adding.get()))
+                .child(icon(Icon::Plus, 18., color::accent_ink()))
+                .child(
+                    text(copy("Add step", "添加步骤"))
+                        .typo(Type::Callout)
+                        .text_color(color::accent_ink())
+                        .flex_1(),
+                )
+                .child(crate::ui::surface::disclosure_chevron(adding)),
             );
+            if adding.get() {
+                for step in Dimension::ALL.into_iter().filter(|d| !order.contains(d)) {
+                    list = list.child(
+                        row_button(move || {
+                            adding.set(false);
+                            steps.update(|s| s.push(step));
+                            open.set(Some(step));
+                        })
+                        .min_h(px(48.))
+                        .pl_3()
+                        .child(
+                            text(step.title())
+                                .typo(Type::Body)
+                                .text_color(color::ink())
+                                .flex_1()
+                                .min_w(px(0.)),
+                        ),
+                    );
+                }
+            }
         }
         list
     })
@@ -863,7 +892,10 @@ pub fn page() -> NavPage {
                 .gap_2()
                 .child(field(|| copy("Review name", "复盘名称"), text_input(title)))
                 .child(note(hint.into()))
-                .child(step_editor(steps, links))
+                .child(crate::features::settings::ui::kit::section(
+                    || copy("Review steps", "复盘步骤"),
+                    step_editor(steps, links),
+                ))
                 .child(
                     Btn::primary()
                         .label(|| copy("Use this plan", "采用此计划").into())
@@ -1093,8 +1125,7 @@ pub fn page() -> NavPage {
             copy("Manage saved memories", "管理已保存的记忆").into(),
             || nav::push(Route::SavedMemories),
         ));
-    let plans = view()
-        .gap_4()
+    let plans = crate::features::settings::ui::kit::groups()
         .style_when(move || section.get() != Section::Plans, |s| s.hidden())
         .child(plan_panel)
         .child(editor)

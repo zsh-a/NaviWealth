@@ -224,7 +224,6 @@ fn questions(
                         .px_3()
                         .py_2()
                         .rounded(px(radius::FIELD))
-                        .bg(color::surface_2())
                         .border(px(1.0))
                         .border_color(color::line())
                         .transition_colors()

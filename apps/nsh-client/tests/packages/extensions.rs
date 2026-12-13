@@ -666,6 +666,7 @@ export function Contribution({extension,scope}) {
     app.open_extension_section("Package & versions")?;
     app.wait_for("text:Compatibility and tests")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Local example", GONE)?;
     assert_eq!(
@@ -840,6 +841,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     open_extensions(&mut app)?;
     app.press_ready("text:Water logging")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 1);
@@ -857,6 +859,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     app.wait_for("text:Water logging")?;
     app.press_ready("text:Water logging")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 0);

@@ -1,7 +1,7 @@
 import { NativePages } from "naviwealth/native";
 import { type MeasurementPreview, measurementClient } from "naviwealth-sdk/measurements";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
-import { ActionRow, Note } from "naviwealth-sdk/ui";
+import { ActionRow, DesignIcon, DesignText, Note, SettingsGroup } from "naviwealth-sdk/ui";
 import { cleanup, effect, locale, signal, View } from "nsh";
 import { copy } from "./copy";
 import { ScalePanel } from "./panel";
@@ -64,9 +64,12 @@ function LastMeasurement(props: NativePageProps) {
   return (
     <If when={latest()}>
       {(reading) => (
-        <Note>
-          {reading().day} · {(reading().measurement.weight_grams / 1000).toFixed(2)} kg
-        </Note>
+        <View style={{ gap: 4 }}>
+          <Note>{reading().day}</Note>
+          <DesignText variant="figure">
+            {(reading().measurement.weight_grams / 1000).toFixed(2)} kg
+          </DesignText>
+        </View>
       )}
     </If>
   );
@@ -85,23 +88,29 @@ export function Contribution(props: NativePageProps) {
       .catch((problem: unknown) => error.set(String(problem)))
       .finally(() => opening.set(false));
   };
+  const link = (settings: boolean) => (
+    <ActionRow
+      id="scale"
+      label={labels.title}
+      leading={settings ? <DesignIcon icon="scale" tone="accent" size={19} /> : undefined}
+      subtitle={labels.device}
+      disabled={opening()}
+      run={open}
+    />
+  );
   return (
     <View testID="scale-contribution" style={{ gap: 8 }}>
       <If when={authorized(props)} else={<PermissionNotice />}>
-        <ActionRow
-          id="scale"
-          label={labels.title}
-          subtitle={labels.device}
-          disabled={opening()}
-          run={open}
-        />
-        <If when={props.scope.type === "settings"}>
-          <LastMeasurement
-            extension={props.extension}
-            scope={props.scope}
-            active={props.active}
-            granted={props.granted}
-          />
+        <If when={props.scope.type === "settings"} else={link(false)}>
+          <SettingsGroup>
+            <LastMeasurement
+              extension={props.extension}
+              scope={props.scope}
+              active={props.active}
+              granted={props.granted}
+            />
+            {link(true)}
+          </SettingsGroup>
         </If>
       </If>
       {error() && <Note error>{error()}</Note>}

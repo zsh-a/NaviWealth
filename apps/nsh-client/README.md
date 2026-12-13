@@ -11,7 +11,7 @@ Engineering guide for NaviWealth's native shell on [NSH](https://github.com/long
 
 ## Shell Responsibilities & Layout
 
-The client provides the native shell (four fixed semantic tabs, floating glass dock with a draggable selection lens, Personal Agent, Settings, Extension Manager/Store, confirmation dialogs, credential forms and native recovery) and bridges Rust crates (`navi-finance`, `navi-health`, `navi-storage`, `navi-assistant`, `navi-extensions`) to the installed TypeScript/TSX feature modules. Local receipt OCR runs in `navi-ocr` when the owner shares a single image.
+The client provides the native shell (four fixed semantic tabs, floating dock with a draggable selection, Personal Agent, Settings, Extension Manager/Store, confirmation dialogs, credential forms and native recovery) and bridges Rust crates (`navi-finance`, `navi-health`, `navi-storage`, `navi-assistant`, `navi-extensions`) to the installed TypeScript/TSX feature modules. Local receipt OCR runs in `navi-ocr` when the owner shares a single image.
 
 ```text
 apps/nsh-client/
@@ -97,7 +97,7 @@ Desktop GTK previews and emulator runs are development checks—they do not repl
 
 ## Official NSH 0.9.0 Reuse & Host Exceptions
 
-Built against [NSH 0.9.0](https://github.com/longbridge/nsh/tree/v0.9.0). Controls, sheets, selectors, calendars, plots and toasts wrap `nsh-base` while keeping NaviWealth's Porcelain & Ink styles and transactional guarantees:
+Built against [NSH 0.9.0](https://github.com/longbridge/nsh/tree/v0.9.0). Controls, sheets, selectors, calendars, plots and toasts wrap `nsh-base` while keeping NaviWealth's Mineral Ink styles and transactional guarantees:
 
 | Area | Official NSH API | App-Specific Contract Retained |
 |---|---|---|

@@ -21,8 +21,7 @@ pub fn field(label: impl IntoReactive<SharedString>, control: impl IntoElement) 
             text(label)
                 .typo(Type::Subhead)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(color::muted())
-                .pl(px(4.0)),
+                .text_color(color::muted()),
         )
         .child(control)
 }
@@ -65,18 +64,93 @@ pub fn note(
 
 /// A single-line text input bound to `value`.
 pub fn text_input(value: Signal<String>) -> Input {
+    bound_input(value)
+        .px_3()
+        .rounded(px(radius::FIELD))
+        .border(px(1.0))
+        .border_color(color::line_strong())
+        .focus(|s| s.border_color(color::accent()))
+}
+
+fn bound_input(value: Signal<String>) -> Input {
     styled(
         input()
             .value(move || value.get())
             .on_change(move |text: &str| value.set(text.to_owned())),
     )
     .min_h(px(size::MEDIUM + 2.0))
-    .px_4()
-    .bg(color::surface_2())
-    .rounded(px(radius::FIELD))
-    .border(px(1.5))
-    .border_color(AdaptiveColor::TRANSPARENT)
-    .focus(|s| s.border_color(color::accent()).bg(color::surface()))
+    .bg(AdaptiveColor::TRANSPARENT)
+}
+
+/// Align an editable name with the values in the picker rows underneath it.
+pub fn inline_text(
+    value: Signal<String>,
+    label: impl Fn() -> &'static str + Copy + 'static,
+) -> View {
+    let stack = || window().width.0 / font_scale() < 350.0;
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .style_when(stack, |s| s.flex_col().items_start().gap_1())
+        .border_b(px(1.0))
+        .border_color(color::line())
+        .focus_within(|s| s.border_color(color::accent()))
+        .child(text(label).typo(Type::Body).text_color(color::muted()))
+        .child(
+            bound_input(value)
+                .label(label)
+                .px_0()
+                .min_w(px(0.0))
+                .style_when(stack, |s| s.w_full())
+                .style_when(move || !stack(), |s| s.flex_1().text_right()),
+        )
+}
+
+/// The principal editable value. Keep the unit out of the editable string;
+/// use the same field in a draft, a saved record and a single-value task.
+pub fn value_editor(control: Input, unit: impl IntoReactive<SharedString>) -> View {
+    let unit = unit.into_reactive();
+    let unit = computed(move || unit.get());
+    let currency = move || matches!(unit.get().as_ref(), "CNY" | "HKD" | "USD");
+    view()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .border_b(px(1.0))
+        .border_color(color::line_strong())
+        .transition_colors()
+        .duration(super::theme::motion::INSTANT)
+        .focus_within(|s| s.border_color(color::accent()))
+        .child(when(currency, move || {
+            text(move || match unit.get().as_ref() {
+                "CNY" => "¥",
+                "HKD" => "HK$",
+                _ => "US$",
+            })
+            .typo(Type::Title)
+            .text_color(color::accent_ink())
+        }))
+        .child(
+            control
+                .px_0()
+                .rounded(px(0.0))
+                .border(px(0.0))
+                .typo(Type::Report)
+                .tabular_nums()
+                .min_h(move || px((Type::Report.metrics().1 * font_scale() + 16.0).max(64.0)))
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(when(
+            move || !currency(),
+            move || {
+                text(move || unit.get())
+                    .typo(Type::Callout)
+                    .text_color(color::muted())
+                    .pr_1()
+            },
+        ))
 }
 
 /// Android's decimal pad omits the minus key. Both an overdrawn account
@@ -108,11 +182,11 @@ pub fn time_input(
         .min_h(px(size::MEDIUM + 2.0))
         .px_4()
         .items_center()
-        .bg(color::surface_2())
+        .bg(AdaptiveColor::TRANSPARENT)
         .rounded(px(radius::FIELD))
-        .border(px(1.5))
-        .border_color(AdaptiveColor::TRANSPARENT)
-        .focus_within(|s| s.border_color(color::accent()).bg(color::surface()))
+        .border(px(1.0))
+        .border_color(color::line_strong())
+        .focus_within(|s| s.border_color(color::accent()))
         .typo(Type::Body)
         .tabular_nums()
         .text_color(color::ink())
@@ -168,10 +242,10 @@ pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
                 .min_h(px(size::MEDIUM + 2.0))
                 .px_4()
                 .py_2()
-                .bg(color::surface_2())
+                .bg(AdaptiveColor::TRANSPARENT)
                 .rounded(px(radius::FIELD))
-                .border(px(1.5))
-                .border_color(AdaptiveColor::TRANSPARENT)
+                .border(px(1.0))
+                .border_color(color::line_strong())
                 .focus_visible(|s| s.border_color(color::accent()))
                 .child(
                     text(label)
@@ -208,15 +282,23 @@ pub fn number_input(
     unit: impl IntoReactive<SharedString>,
     accessibility_label: impl IntoReactive<SharedString>,
 ) -> View {
-    number_input_focused(value, unit, accessibility_label, None)
+    numeric_field(value, unit, accessibility_label, Type::Body)
 }
 
-/// Like [`number_input`], wiring an optional [`ElementRef`] for `initial_focus`.
-pub fn number_input_focused(
+/// Portion inputs and paired trade figures have less room than a single value.
+pub fn figure_input(
+    value: Signal<String>,
+    unit: impl IntoReactive<SharedString>,
+    label: impl IntoReactive<SharedString>,
+) -> View {
+    numeric_field(value, unit, label, Type::Figure)
+}
+
+fn numeric_field(
     value: Signal<String>,
     unit: impl IntoReactive<SharedString>,
     accessibility_label: impl IntoReactive<SharedString>,
-    focus: Option<nsh_core::element::ElementRef>,
+    role: Type,
 ) -> View {
     let field = styled(
         input()
@@ -230,24 +312,78 @@ pub fn number_input_focused(
     .min_h(px(size::MEDIUM))
     .px_4()
     .tabular_nums();
-    let field = match focus {
-        Some(el) => field.element_ref(&el),
-        None => field,
-    };
+    let field = field.typo(role);
     view()
         .flex_row()
         .items_center()
         .min_h(px(size::MEDIUM + 2.0))
         .pr_4()
-        .bg(color::surface_2())
+        .bg(AdaptiveColor::TRANSPARENT)
         .rounded(px(radius::FIELD))
-        .border(px(1.5))
-        .border_color(AdaptiveColor::TRANSPARENT)
+        .border(px(1.0))
+        .border_color(color::line_strong())
         .transition_colors()
         .duration(super::theme::motion::INSTANT)
-        .focus_within(|s| s.border_color(color::accent()).bg(color::surface()))
+        .focus_within(|s| s.border_color(color::accent()))
         .child(field)
-        .child(text(unit).typo(Type::Callout).text_color(color::muted()))
+        .child(
+            text(unit)
+                .typo(Type::Callout)
+                .text_color(color::muted())
+                .pr_1(),
+        )
+}
+
+pub fn primary_number(
+    value: Signal<String>,
+    unit: impl IntoReactive<SharedString>,
+    label: impl IntoReactive<SharedString>,
+    focus: nsh_core::element::ElementRef,
+) -> View {
+    value_editor(
+        text_input(value)
+            .keyboard_type(KeyboardType::Decimal)
+            .label(label)
+            .element_ref(&focus),
+        unit,
+    )
+}
+
+/// One selection target. Long values take the next line without changing
+/// the label, press area or navigation affordance.
+pub fn picker_row(
+    label: impl Fn() -> &'static str + Copy + 'static,
+    value: impl Fn() -> String + 'static,
+    press: impl Fn() + 'static,
+) -> nsh_base::ButtonElement {
+    let value = computed(value);
+    let stack = move || {
+        font_scale() > 1.2
+            || window().width.0 / font_scale() < 350.0
+            || value.with(|v| v.chars().count() > 18)
+    };
+    super::surface::row_button(press)
+        .accessibility_label(move || Some(label().into()))
+        .px_0()
+        .min_h(px(super::compact::ROW))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_row()
+                .gap_3()
+                .items_center()
+                .style_when(stack, |s| s.flex_col().items_start().gap_1())
+                .child(text(label).typo(Type::Body).text_color(color::muted()))
+                .child(
+                    text(move || value.get())
+                        .typo(Type::Callout)
+                        .text_color(color::ink())
+                        .min_w(px(0.0))
+                        .style_when(move || !stack(), |s| s.flex_1().text_right()),
+                ),
+        )
+        .child(icon(Icon::ChevronRight, 15.0, color::faint()))
 }
 
 fn styled(input: Input) -> Input {

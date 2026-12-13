@@ -349,7 +349,7 @@ pub(super) fn proposal_card(
                 .items_start()
                 .gap_3()
                 .child(
-                    crate::ui::material::glass_card_face(
+                    crate::ui::material::card_face(
                         view()
                             .size(px(44.0))
                             .rounded(px(12.0))

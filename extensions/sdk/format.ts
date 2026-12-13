@@ -59,8 +59,12 @@ export function recordValue(row: NaviExtension.RecordRow): string {
       }
     case "garmin":
       return [
-        s.summary.steps === undefined ? null : tr("%{steps} 步", { steps: s.summary.steps }),
-        s.summary.burned_kcal === undefined ? null : `${s.summary.burned_kcal} kcal`,
+        s.summary.steps === undefined
+          ? null
+          : tr("%{steps} 步", { steps: s.summary.steps.toLocaleString("en-US") }),
+        s.summary.burned_kcal === undefined
+          ? null
+          : `${s.summary.burned_kcal.toLocaleString("en-US")} kcal`,
       ]
         .filter(Boolean)
         .join(" · ");

@@ -5,7 +5,9 @@ import { type NativePageProps, useDay } from "naviwealth-sdk/runtime";
 import {
   Action,
   ActionRow,
+  DesignIcon,
   DesignText,
+  FocusBand,
   Hairline,
   IconAction,
   Metric,
@@ -13,6 +15,7 @@ import {
   PillSwitch,
   ResourceState,
   Section,
+  SettingsGroup,
   Tabs,
 } from "naviwealth-sdk/ui";
 import { computed, fontScale, locale, signal, View } from "nsh";
@@ -199,25 +202,37 @@ function SettingsContribution(props: NativePageProps) {
   const status = useGarminStatus(props);
   const actions = useGarminActions(props);
   return (
-    <Section title={tr("Garmin 健康")}>
+    <View style={{ gap: 16 }}>
       <If when={canRead(props)} else={<PermissionNotice />}>
-        <Connection
-          owner={props}
-          actions={actions}
-          status={status}
-          today={clock.day()}
-          range={range()}
-          backfill
-        />
-        <ActionRow
-          id="garmin-settings-dashboard"
-          label={tr("健康趋势")}
-          run={actions.openDashboard}
-          disabled={actions.pending()}
-        />
+        <FocusBand>
+          <Connection
+            owner={props}
+            actions={actions}
+            status={status}
+            today={clock.day()}
+            range={range()}
+            backfill
+          />
+        </FocusBand>
+        <SettingsGroup>
+          <ActionRow
+            leading={<DesignIcon icon="calendar" tone="accent" size={19} />}
+            id="garmin-settings-day"
+            label={tr("日记录")}
+            run={() => actions.openDay(clock.day())}
+            disabled={!clock.day() || actions.pending()}
+          />
+          <ActionRow
+            leading={<DesignIcon icon="chart" tone="accent" size={19} />}
+            id="garmin-settings-dashboard"
+            label={tr("健康趋势")}
+            run={actions.openDashboard}
+            disabled={actions.pending()}
+          />
+        </SettingsGroup>
       </If>
       {actions.error() && <Note error>{actions.error()}</Note>}
-    </Section>
+    </View>
   );
 }
 
@@ -287,7 +302,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
         <If when={row()}>
           {(day) => (
             <>
-              <Section title={tr("睡眠")}>
+              <FocusBand>
                 <View
                   style={{
                     flexDirection: "row",
@@ -310,8 +325,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
                     testID="garmin-metric-sleep_score"
                   />
                 </View>
-              </Section>
-              <Hairline />
+              </FocusBand>
               <Section title={tr("恢复")}>
                 <DailyMetrics row={day()} specs={recovery} />
               </Section>
@@ -362,7 +376,7 @@ const TREND_OPTIONS: { value: MetricKey; label: string; id: string }[] = [
   { value: "burned_kcal", label: tr("消耗"), id: "garmin-trend-energy" },
 ];
 type Period = (typeof PERIODS)[number]["value"];
-function Dashboard(props: NativePageProps) {
+function Dashboard(props: NativePageProps & { openDay: () => void }) {
   const clock = useDay();
   const period = signal<Period>("7");
   const offset = signal(0);
@@ -416,6 +430,54 @@ function Dashboard(props: NativePageProps) {
     <View testID="native-garmin-dashboard" style={{ gap: 20 }}>
       <If when={canRead(props)} else={<PermissionNotice />}>
         <Section>
+          <Tabs
+            options={TREND_OPTIONS}
+            label={tr("健康指标")}
+            selected={chosen()}
+            onChange={(value) => {
+              chosen.set(value);
+              selected.set(null);
+            }}
+          />
+          <FocusBand>
+            <View
+              style={{ flexDirection: "row", alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}
+            >
+              <View style={{ flexGrow: 1, minWidth: 150 }}>
+                <Measure
+                  spec={spec()}
+                  label={tr("平均%{label}", { label: spec().label })}
+                  measured={summary().mean}
+                  average
+                  caption={tr("%{count} / %{days} 天有测量%{v}", {
+                    count: summary().count,
+                    days: points().length,
+                    v: resource.previous() ? tr(" · 上次结果") : "",
+                  })}
+                  scale="lead"
+                  testID="garmin-trend-average"
+                />
+              </View>
+              <Action
+                id="garmin-tab-day"
+                variant="quiet"
+                label={tr("日记录")}
+                run={props.openDay}
+                leading={<DesignIcon icon="calendar" size={16} tone="accent" />}
+              />
+            </View>
+          </FocusBand>
+          <InteractiveTrend
+            compact
+            height={158}
+            observations
+            health
+            label={tr("%{label} · 每日观测", { label: spec().label })}
+            points={points()}
+            status={!current() && resource.loading() ? tr("正在读取…") : null}
+            selectionKey={selectionKey()}
+            onSelectionChange={(day) => selected.set(day)}
+          />
           <View style={{ gap: 4, alignItems: "center" }}>
             <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "stretch" }}>
               <IconAction
@@ -447,36 +509,6 @@ function Dashboard(props: NativePageProps) {
               {range()?.from ?? "—"} – {range()?.to ?? "—"}
             </DesignText>
           </View>
-          <Tabs
-            options={TREND_OPTIONS}
-            label={tr("健康指标")}
-            selected={chosen()}
-            onChange={(value) => {
-              chosen.set(value);
-              selected.set(null);
-            }}
-          />
-          <View style={{ minHeight: 64 * fontScale() }}>
-            <Measure
-              spec={spec()}
-              label={tr("平均%{label}", { label: spec().label })}
-              measured={summary().mean}
-              average
-              caption={tr("%{count} 天有测量%{v}", {
-                count: summary().count,
-                v: resource.previous() ? tr(" · 上次结果") : "",
-              })}
-              scale="lead"
-              testID="garmin-trend-average"
-            />
-          </View>
-          <InteractiveTrend
-            label={tr("%{label} · 每日观测", { label: spec().label })}
-            points={points()}
-            status={!current() && resource.loading() ? tr("正在读取…") : null}
-            selectionKey={selectionKey()}
-            onSelectionChange={(day) => selected.set(day)}
-          />
           <Hairline />
           <ActionRow
             label={tr("查看选中日期")}
@@ -582,8 +614,8 @@ export function Page(props: NativePageProps) {
   const day = () => initialDay || clock.day();
   return (
     <View style={{ gap: 16 }}>
-      <Tabs options={VIEW_TABS} label={tr("视图")} selected={view()} onChange={view.set} />
       <If when={view() === "day"}>
+        <Tabs options={VIEW_TABS} label={tr("视图")} selected={view()} onChange={view.set} />
         <If when={day()}>
           {(target) => (
             <DayPage
@@ -598,6 +630,7 @@ export function Page(props: NativePageProps) {
       </If>
       <If when={view() === "dashboard"}>
         <Dashboard
+          openDay={() => view.set("day")}
           extension={props.extension}
           active={props.active}
           scope={props.scope}

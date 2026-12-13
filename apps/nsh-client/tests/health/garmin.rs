@@ -64,7 +64,7 @@ fn absent_or_disabled_garmin_provider_keeps_history_and_never_syncs() -> Result<
         assert!(!app.shows("text:Data flow"));
         app.press_ready("label:Back")?;
         app.press_ready("label:Records")?;
-        app.wait_for("text:4321 steps")?;
+        app.wait_for("text:4,321 steps")?;
         assert!(network.requests().is_empty());
         assert_eq!(stored_secret(&storage).as_deref(), Some("GCDC-fixture-key"));
     }
@@ -156,13 +156,14 @@ fn revoking_management_discards_inflight_sync_and_disabling_hides_settings() -> 
     app.press_ready("text:Extensions")?;
     app.press_ready("text:Garmin 健康")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Garmin 健康", GONE)?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("label:Garmin 健康", GONE)?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
-    app.wait_for("text:4321 steps")?;
+    app.wait_for("text:4,321 steps")?;
     assert_eq!(
         network
             .requests()

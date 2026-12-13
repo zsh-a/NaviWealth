@@ -4,7 +4,7 @@ use crate::{
     infrastructure::clock,
     ui::{
         Btn, Type, Typo, color,
-        field::{balance_input, field, note, number_input, text_input},
+        field::{balance_input, field, figure_input, note, text_input, value_editor},
         segmented::{Segment, pill_segmented},
         sheet::{
             SheetMode, initial_focus, retained_after_close, sheet_header, step_header, task_sheet,
@@ -79,24 +79,8 @@ fn account_value_row(
     value: impl Fn() -> String + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    row_button(press)
+    crate::ui::field::picker_row(label, value, press)
         .accessibility_label(move || Some(format!("{}, {}", label(), value()).into()))
-        .mx(px(-crate::shell::components::rows::PRESS_BLEED))
-        .px(px(crate::shell::components::rows::PRESS_BLEED))
-        .rounded(px(crate::ui::radius::FIELD))
-        .min_h(px(48.0))
-        .child(
-            text(label)
-                .typo(Type::Body)
-                .text_color(color::ink())
-                .flex_1(),
-        )
-        .child(text(value).typo(Type::Body).text_color(color::muted()))
-        .child(crate::ui::icon(
-            crate::ui::Icon::ChevronRight,
-            15.0,
-            color::faint(),
-        ))
 }
 
 fn payment_methods_section(
@@ -552,10 +536,13 @@ pub(super) fn balance_editor_after_close(
                                     "{} · {title}",
                                     crate::features::finance::ui::currency::account_label(&a)
                                 ),
-                                balance_input(value)
-                                    .label(title)
-                                    .placeholder("0.00")
-                                    .element_ref(&focus),
+                                value_editor(
+                                    balance_input(value)
+                                        .label(title)
+                                        .placeholder("0.00")
+                                        .element_ref(&focus),
+                                    a.currency().code(),
+                                ),
                             ))
                             .child(date_row(day, s().transaction_date, move || {
                                 dismiss_keyboard();
@@ -778,15 +765,10 @@ pub(crate) fn create_account_host() -> AnyElement {
                         ),
                     ))
                     .child(field(
-                        move || {
-                            format!(
-                                "{} · {}{}",
-                                balance_label(),
-                                currency.get().code(),
-                                copy(" (optional)", "（选填）")
-                            )
-                        },
-                        balance_input(opening).label(balance_label),
+                        move || format!("{}{}", balance_label(), copy(" (optional)", "（选填）")),
+                        value_editor(balance_input(opening).label(balance_label), move || {
+                            currency.get().code()
+                        }),
                     ))
                     .child(
                         Btn::ghost()
@@ -958,7 +940,7 @@ pub(crate) fn repay_account_host() -> AnyElement {
                                     if active.get() {
                                         color::accent_soft()
                                     } else {
-                                        color::surface_2()
+                                        AdaptiveColor::TRANSPARENT
                                     }
                                 })
                                 .child(
@@ -1007,7 +989,7 @@ pub(crate) fn repay_account_host() -> AnyElement {
                             .gap_2()
                             .child(field(
                                 || copy("Repayment amount", "还款金额"),
-                                number_input(
+                                figure_input(
                                     amount,
                                     move || SharedString::from(currency.code()),
                                     || SharedString::from(copy("Repayment amount", "还款金额")),

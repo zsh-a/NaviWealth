@@ -6,34 +6,46 @@ pub(super) fn provider_choice(
     title: impl Fn(bool) -> String + 'static,
 ) -> AnyElement {
     use extensions::registry::providers;
-    dynamic(move || {
-        let chosen = providers::selected(key).as_deref() == Some(&id);
-        let label = title(chosen);
-        if chosen && id == key.default_id() {
-            return view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .py_2()
-                .child(icon(Icon::Check, 16.0, color::positive()))
-                .child(text(label).typo(Type::Subhead).text_color(color::muted()))
-                .into_element();
-        }
-        let id = id.clone();
-        Btn::secondary()
-            .label(move || label.clone().into())
-            .on_press(move || {
+    view()
+        .child(dynamic(move || {
+            let chosen = providers::selected(key).as_deref() == Some(&id);
+            let label = title(chosen);
+            if chosen && id == key.default_id() {
+                return view()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .py_2()
+                    .min_h(px(compact::ROW))
+                    .child(compact::glyph(Icon::Check))
+                    .child(
+                        text(label)
+                            .typo(Type::Body)
+                            .flex_1()
+                            .text_color(color::ink()),
+                    )
+                    .into_element();
+            }
+            let id = id.clone();
+            compact::row(move || {
                 let next =
                     (providers::selected(key).as_deref() != Some(&id)).then_some(id.as_str());
                 if let Err(problem) = providers::choose(key, next) {
                     error.set(Some(problem));
                 }
             })
+            .accessibility_label(Some(label.clone().into()))
+            .child(compact::glyph(Icon::Sliders))
+            .child(
+                text(label)
+                    .typo(Type::Body)
+                    .flex_1()
+                    .text_color(color::accent_ink()),
+            )
             .into_element()
-    })
-    .into_element()
+        }))
+        .into_element()
 }
-
 pub(super) fn tab_choice(
     tab: navi_extensions::PageTab,
     id: String,

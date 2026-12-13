@@ -18,8 +18,6 @@ use crate::{
         field::{field, note, number_input, text_input},
         icon,
         segmented::{Segment, segmented},
-        space,
-        surface::card,
     },
 };
 use navi_health::{bodycomp::Sex, meal::Day};
@@ -70,28 +68,23 @@ pub(crate) fn profile_row() -> impl IntoElement {
 pub(crate) fn body_profile_page() -> NavPage {
     page(
         title,
-        view()
-            .gap(px(20.0))
+        crate::features::settings::ui::kit::groups()
             .child(section(
                 || s().body_profile,
-                card()
-                    .p(px(space::CARD))
-                    .gap_3()
-                    .child(profile_form())
-                    .child(
-                        text(|| {
-                            copy(
-                                "Valid changes save automatically.",
-                                "有效的修改会自动保存。",
-                            )
-                        })
-                        .typo(Type::Subhead)
-                        .text_color(color::muted()),
-                    ),
+                view().py_2().gap_3().child(profile_form()).child(
+                    text(|| {
+                        copy(
+                            "Valid changes save automatically.",
+                            "有效的修改会自动保存。",
+                        )
+                    })
+                    .typo(Type::Subhead)
+                    .text_color(color::muted()),
+                ),
             ))
             .child(section(
                 || copy("Goals", "目标"),
-                card()
+                view()
                     .overflow_hidden()
                     .child(crate::features::settings::ui::overview::entry_list_row(
                         Icon::Target,
@@ -258,7 +251,7 @@ fn birth_date_picker(date: Signal<String>) -> impl IntoElement {
                 .size(px(48.0))
                 .items_center()
                 .justify_center()
-                .bg(color::sunken())
+                .active(|s| s.bg(color::sunken()))
                 .rounded(px(12.0))
                 .child(icon(Icon::Calendar, 20.0, color::ink()))
                 .on_press(move || {

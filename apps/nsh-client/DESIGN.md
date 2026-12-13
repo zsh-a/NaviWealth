@@ -1,34 +1,34 @@
 ---
 name: NaviWealth
-description: "Porcelain & Ink — a personal journal for Android."
+description: "Mineral Ink — a personal journal for Android."
 colors:
-  action: "#4055A5"
-  action-pressed: "#324483"
+  action: "#304DB2"
+  action-pressed: "#233B90"
   on-action: "#FFFFFF"
-  accent: "#4055A5"
-  accent-ink: "#35498E"
-  accent-soft: "#EAEFFC"
-  canvas: "#F7F8FA"
+  accent: "#304DB2"
+  accent-ink: "#273F96"
+  accent-soft: "#E9EEFF"
+  canvas: "#F4F6FC"
   surface: "#FFFFFF"
-  surface-2: "#EFF1F5"
-  group: "#FFFFFFE8"
-  sunken: "#EBEEF2"
-  line: "#E3E6EB"
-  line-strong: "#C7CAD4"
-  ink: "#171A21"
-  body: "#353B45"
-  muted: "#606978"
+  surface-2: "#F6F8FB"
+  group: "#FFFFFFD6"
+  sunken: "#F0F3F7"
+  line: "#E6E9ED"
+  line-strong: "#C9D2DE"
+  ink: "#182331"
+  body: "#354558"
+  muted: "#59687B"
   faint: "#8B8F9B"
-  dock: "#F5F8FDB0"
-  dock-selection: "#D5DEF5D6"
+  dock: "#FFFFFFE0"
+  dock-selection: "#E9EEFF"
   on-glass-muted: "#30394A"
-  money-mark: "#5268B3"
+  money-mark: "#304DB2"
   meal-mark: "#AF632C"
-  body-mark: "#25816C"
+  body-mark: "#265E61"
   event-mark: "#81659F"
   money-mark-dark: "#AFC0FF"
   meal-mark-dark: "#F1B47F"
-  body-mark-dark: "#78CEB0"
+  body-mark-dark: "#88D3CE"
   event-mark-dark: "#C6ABEC"
   gain: "#B12D47"
   loss: "#096646"
@@ -42,24 +42,24 @@ colors:
   positive-soft: "#E1EFE8"
   track: "#DFE1E8"
   media-mask: "rgba(5, 5, 6, 0.64)"
-  action-dark: "#455CA8"
-  action-pressed-dark: "#374B92"
-  accent-dark: "#AAB9FF"
+  action-dark: "#4059B4"
+  action-pressed-dark: "#34499A"
+  accent-dark: "#A6B6FF"
   accent-ink-dark: "#B8C6FF"
-  accent-soft-dark: "#252E48"
-  canvas-dark: "#101216"
-  surface-dark: "#191C22"
-  surface-2-dark: "#22262E"
-  group-dark: "#191C22F5"
-  sunken-dark: "#13161A"
-  line-dark: "#2A2F38"
-  line-strong-dark: "#414752"
-  ink-dark: "#F1F3F7"
+  accent-soft-dark: "#1E2A47"
+  canvas-dark: "#10151F"
+  surface-dark: "#1A212A"
+  surface-2-dark: "#202833"
+  group-dark: "#1A212AD6"
+  sunken-dark: "#1B242E"
+  line-dark: "#2A343F"
+  line-strong-dark: "#435365"
+  ink-dark: "#EDF1F6"
   body-dark: "#D2D7DE"
-  muted-dark: "#A4ADBD"
+  muted-dark: "#AFB7C4"
   faint-dark: "#747B89"
-  dock-dark: "#222B3BC9"
-  dock-selection-dark: "#2D3B58CE"
+  dock-dark: "#1A212AE0"
+  dock-selection-dark: "#1E2A47"
   on-glass-muted-dark: "#DCE3F0"
   danger-dark: "#F0ADA3"
   danger-soft-dark: "#2A1715"
@@ -69,29 +69,30 @@ colors:
   positive-soft-dark: "#13261E"
   track-dark: "#292D37"
 typography:
-  display: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "48px", lineHeight: "56px", fontWeight: 400, letterSpacing: "-1.3px" }
-  report: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "38px", lineHeight: "46px", fontWeight: 400, letterSpacing: "-1px" }
-  lead: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "34px", lineHeight: "42px", fontWeight: 400, letterSpacing: "-0.9px" }
-  largeTitle: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "28px", lineHeight: "36px", fontWeight: 600 }
+  display: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "48px", lineHeight: "56px", fontWeight: 500, letterSpacing: "-1.3px" }
+  report: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "38px", lineHeight: "46px", fontWeight: 500, letterSpacing: "-1px" }
+  lead: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "34px", lineHeight: "42px", fontWeight: 500, letterSpacing: "-0.9px" }
+  largeTitle: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "30px", lineHeight: "38px", fontWeight: 600 }
+  page-title: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "22px", lineHeight: "29px", fontWeight: 600 }
   title: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "19px", lineHeight: "25px", fontWeight: 560 }
-  figure: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "22px", lineHeight: "28px", fontWeight: 400, letterSpacing: "-0.3px" }
+  figure: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "24px", lineHeight: "30px", fontWeight: 500, letterSpacing: "-0.3px" }
   headline: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "17px", lineHeight: "23px", fontWeight: 560 }
   amount: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "16px", lineHeight: "22px", fontWeight: 520 }
   body: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "15px", lineHeight: "22px", fontWeight: 400 }
   callout: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "15px", lineHeight: "21px", fontWeight: 500 }
   subhead: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "13px", lineHeight: "18px", fontWeight: 400 }
-  label: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "12px", lineHeight: "16px", fontWeight: 600, letterSpacing: "0.2px" }
+  label: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "13px", lineHeight: "18px", fontWeight: 600 }
   caption: { fontFamily: "Adwaita Sans, sans-serif", fontSize: "13px", lineHeight: "18px", fontWeight: 400 }
 rounded:
-  sheet: "28px"
+  sheet: "32px"
   dock: "28px"
-  composer: "26px"
-  card: "16px"
-  control: "15px"
+  composer: "28px"
+  card: "22px"
+  control: "999px"
   well: "14px"
   field: "12px"
   thumb: "12px"
-  compact: "11px"
+  compact: "10px"
   badge: "6px"
   pill: "999px"
 spacing:
@@ -102,14 +103,14 @@ spacing:
   gutter: "20px"
 components:
   button-primary: { backgroundColor: "{colors.action}", textColor: "{colors.on-action}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
-  button-tonal: { backgroundColor: "{colors.surface-2}", textColor: "{colors.ink}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
-  button-secondary: { backgroundColor: "{colors.surface-2}", textColor: "{colors.ink}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
+  button-tonal: { backgroundColor: "{colors.accent-soft}", textColor: "{colors.accent-ink}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
+  button-secondary: { borderColor: "{colors.line-strong}", textColor: "{colors.ink}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
   button-ghost: { textColor: "{colors.ink}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
   button-danger: { backgroundColor: "{colors.danger-soft}", textColor: "{colors.danger}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
   button-media: { backgroundColor: "{colors.media-mask}", textColor: "{colors.on-action}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
-  field: { backgroundColor: "{colors.surface-2}", textColor: "{colors.ink}", typography: "{typography.body}", rounded: "{rounded.field}", height: "52px", padding: "0px 16px" }
+  field: { borderColor: "{colors.line-strong}", textColor: "{colors.ink}", typography: "{typography.body}", rounded: "{rounded.field}", height: "52px", padding: "0px 12px" }
   chip-selected: { backgroundColor: "{colors.accent-soft}", textColor: "{colors.accent-ink}", rounded: "{rounded.pill}", height: "38px", padding: "0px 16px" }
-  group: { backgroundColor: "{colors.group}", textColor: "{colors.ink}", rounded: "{rounded.card}", padding: "{spacing.card}" }
+  group: { backgroundColor: "{colors.group}", textColor: "{colors.ink}", rounded: "{rounded.card}", padding: "4px 12px" }
   dock: { backgroundColor: "{colors.dock}", textColor: "{colors.on-glass-muted}", rounded: "{rounded.dock}", height: "56px", padding: "{spacing.step}" }
   dock-selected: { backgroundColor: "{colors.dock-selection}", textColor: "{colors.accent-ink}", rounded: "{rounded.pill}", height: "48px" }
   pencil: { backgroundColor: "{colors.action}", textColor: "{colors.on-action}", rounded: "{rounded.pill}", size: "52px" }
@@ -119,24 +120,24 @@ components:
 
 ## Overview
 
-**Creative North Star: "Porcelain & Ink"**
+**Creative North Star: "Mineral Ink"**
 
-A purchase and a meal belong on the same journal page. Put each amount beside the entry it describes. Use dates, generous margins and fine rules to separate days. Keep the page bright in daylight and charcoal after dark.
+A purchase and a meal belong on the same journal page. Put each amount beside the entry it describes. Use dates, generous margins and fine rules to separate days. Set the page in deep ink on porcelain by day and pale ink on midnight blue at night. Lead with the most useful recorded figure, then give its context: remaining allowance, observed days or change since yesterday.
 
-Use a stronger boundary when a decision is pending. An editable proposal has a frame and one clear way to save. Its receipt returns to the quieter rhythm of the conversation.
+A pending proposal has a translucent surface and one clear way to save. Editing switches to a solid work surface; completing the edit returns to review. Its receipt returns to the quieter rhythm of the conversation.
 
 **Key Characteristics:**
 
 - Open rows with aligned amounts and dates.
-- Regular-weight Adwaita numerals with quieter units.
+- Medium-weight Adwaita numerals with quieter units.
 - Indigo actions, softly tinted selections and a separate pencil for writing.
 
 ## Colors
 
-The tokens describe the default **Iris** theme. A `-dark` suffix gives the night value; unchanged roles share one token. [Rust tokens](src/ui/theme.rs) drive the [design bridge](src/ui/design.rs) and match the base roles in [theme.json](theme.json). Use the active palette in Rust and the [shared SDK](../../extensions/sdk/ui.tsx) in TSX. Jade, Parchment, Terracotta and Graphite keep their own colors and ambient fields. Theme and Light / Dark / System are independent choices.
+The tokens describe the default **Mineral Ink** theme (ID `iris`). A `-dark` suffix gives the night value; unchanged roles share one token. [Rust tokens](src/ui/theme.rs) drive the [design bridge](src/ui/design.rs) and match the base roles in [theme.json](theme.json). Use the active palette in Rust and the [shared SDK](../../extensions/sdk/ui.tsx) in TSX. Jade, Parchment, Terracotta and Graphite keep their own accent and paper tints. Theme and Light / Dark / System are independent choices.
 
 - **Indigo:** use `action` with white `on-action` for the main commitment. Use `accent` for marks and `accent-ink` for links or selected labels on `accent-soft`. In dark appearance the action stays deep while the glyph brightens.
-- **Porcelain and charcoal:** read on `canvas`; use `surface` for objects, `surface-2` for quiet controls and fields, and `sunken` for pressed rows. Separate rows with `line`. Use `ink` for titles and amounts, `body` for prose and `muted` for readable context. Reserve `faint` for decoration or inactive controls.
+- **Porcelain and midnight:** read on `canvas`; use `surface` for menus and sheets, `surface-2` for interaction feedback, and `sunken` for pressed rows. Separate rows with `line`. Use `ink` for titles and amounts, `body` for prose and `muted` for readable context. Reserve `faint` for decoration or inactive controls.
 - **Status:** pair amber caution, red danger and green success with words or symbols. Use the matching soft fill when the state needs a background. Keep ordinary text and dock labels at least 4.5:1 against their tested backgrounds.
 
 **The Signed Amount Rule.** Keep absolute balances neutral. Give a change its sign and label even when colored. Market direction uses the dedicated gain and loss roles: red for a rise, green for a fall.
@@ -145,31 +146,29 @@ The tokens describe the default **Iris** theme. A `-dark` suffix gives the night
 
 Use bundled [Adwaita Sans](assets/AdwaitaSans-Regular.ttf) with system sans fallback for Chinese and other scripts. Frontmatter sizes are NSH logical points expressed as CSS pixels for previews. Apply the native font scale at runtime.
 
-- **Display** leads a page with one number. **Report** anchors a chart readout. **Lead** pairs two daily figures or anchors a detail. **Figure** compares several values. Use tabular digits and reserve negative tracking for these four roles; tightening Chinese titles can wrap their last character.
-- **LargeTitle** names the page; **Title** names a sheet, date range or empty state. Use **Headline** for rows and sections, **Body** and **Callout** for prose and controls. **Subhead** and **Caption** carry metadata and units; **Label** marks compact field names.
+- **Display** leads a page with one number. **Report** anchors a chart readout or the editable amount. **Lead** anchors a proposal or detail. **Figure** compares several values. Use tabular digits and reserve negative tracking for these four roles; tightening Chinese titles can wrap their last character.
+- **LargeTitle** names a tab, **PageTitle** a pushed page and **Title** a sheet, date range or empty state. Use **Headline** for rows and sections, **Body** and **Callout** for prose and controls. **Subhead** and **Caption** carry metadata and units; **Label** marks compact field names.
 - Align whole amounts, smaller decimals and units on one baseline when using a split figure. Expose the complete value and currency as one accessible label. Keep grouped money, exact signs and two decimal places. Compact journal rows use unambiguous symbols (−¥68.00, +US$100.00); a currency code can lead the digits in a native detail (+USD 100.00). Keep decimal input ungrouped. Quantity and unit prices may need six decimal places.
 
 **The Missing Value Rule.** Show an unknown as a dash or a short explanation. Leave a gap in a trend. Only a confirmed zero deserves a zero.
 
 ## Layout
 
-Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page gutters and a 16 pt standard group inset. Line up titles and values with the page and start inset dividers at the row title. Let long text grow vertically and stack amounts before sacrificing precision.
+Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page gutters and a 16 pt inset inside a separate object. Line up titles and values with the page and start inset dividers at the row title. Let long text grow vertically and stack amounts before sacrificing precision.
 
 - Today pairs spending and intake when width divided by font scale is at least 350 pt, scale is at most 1.2× and the full monetary value fits. Otherwise stack them. On both Today and Records, keep the time rail aligned. If the name and exact amount would compete for width, give the name its own line and pair the meal slot or account with a trailing value below it.
 - Review keeps the week/month switch in the tab header from 340 pt of scaled width. When placed beside the period, move it below the date range under 420 pt or for long titles. Keep the status caption below the dates.
-- The shell owns safe areas, Back, the dock and overlays. Signed tab providers own headings, actions, scroll content and page insets. Full pages need no provider frame; contributions retain attribution. Keep the final row clear of the dock by 16 pt beyond its full bottom inset.
+- The shell owns safe areas, Back, the dock and overlays. Signed tab providers own headings, actions, scroll content and page insets. Today, Assets and Review use a pinned heading that contracts after 24 pt of scrolling. Records pins its filters instead. Full pages need no provider frame; contributions retain attribution. Keep the final row clear of the dock by 16 pt beyond its full bottom inset.
 
 ## Elevation & Depth
 
-**The Reading Plane Rule.** Keep figures, timelines and charts flat. Draw a boundary around a task or a related group of controls, not around every fact.
+**Group by task.** The fixed background runs from the theme’s pale accent to canvas. In light mode the lower edge blends into surface-2. Put related controls on one 84% surface tint with a 22 pt continuous radius. Use a `FocusBand` for a figure with its chart, or a connection with its controls. Keep content inside the panel flat. Avoid a separate face for each row.
 
-[Native materials](src/ui/material.rs) give groups a matte face and a half-point edge. The default page has no ambient light field. The dock and pencil each sample the content behind their own silhouette (16 pt blur, 1.55× saturation). A bright inner edge, translucent middle and cooler base follow the curve. The dock tokens above describe the middle tint and the base of the selection lens. A press raises the lens 1.5 pt and enlarges it by 8.5% without moving the labels or adding a second blur.
-
-A primary press settles from the action shadow to a contact shadow. Reserve the denser floating finish for overlapping surfaces such as the composer. Sticky dates must stay legible over passing rows; dialogs use a dense face above a scrim. Use the media mask behind white controls on photos.
+[Native materials](src/ui/material.rs) use solid colors, including the primary action and the pencil. A press changes color and scale. The dock and composer float on an 88% surface tint with 24 pt background blur. The selected tab is a flat accent tint. Reserve a single diffuse shadow for floating controls, menus and transient notices. Dates and headers are opaque; sheets have a solid face above a scrim. Use the media mask behind white controls on photos.
 
 ## Shapes
 
-Use a capsule for the dock and continuous corners on sheets, the composer and task groups. Regular buttons have softly squared corners; compact SDK actions and chips are round-ended. Keep icon buttons circular. Use the shared [line glyphs](src/ui/icons.rs) on a 24 pt grid with 1.8 pt round strokes, visible labels for tabs and localized accessible names for actions.
+Use a capsule for the dock and continuous corners on sheets, the composer and task groups. Buttons, chips and exclusive choices are round-ended. Keep icon buttons circular. Use the shared [line glyphs](src/ui/icons.rs) on a 24 pt grid with 1.8 pt round strokes, visible labels for tabs and localized accessible names for actions.
 
 ### App mark: Threshold · 门径
 
@@ -199,27 +198,35 @@ behavior.
 
 The [dock](src/shell/dock.rs) holds Today, Records, Assets and Review in one native tab list. Keep all four 19 pt glyphs and 12 pt labels visible while scrolling. The bar starts at 56 pt, grows with the text scale, and sits 14 pt above the safe area, with a 10 pt gap to the 52 pt primary pencil. The pencil opens Personal Agent with the composer focused. Settings remains a corner action on every tab.
 
-A drag moves the lens within each tab. Each boundary crossing gives one tick and a horizontal spring impulse proportional to finger speed. The optical layer settles even if the finger stops mid-drag. Release commits the destination. Taps and keyboard selection remain native. Re-tapping the active tab returns to the top. Retain each tab’s scroll position and exclude hidden pages from touch and accessibility during the 120 ms exit and 180 ms entrance. Back dismisses the current task first; on Records it clears local context before returning to Today.
+A drag moves the lens within each tab. Each boundary crossing gives one tick and a horizontal spring impulse proportional to finger speed. The optical layer settles even if the finger stops mid-drag. Release commits the destination. Taps and keyboard selection remain native. Re-tapping the active tab returns to the top. Retain each tab’s scroll position and exclude hidden pages from touch and accessibility during the 120 ms exit and 240 ms entrance. Back dismisses the current task first; on Records it clears local context before returning to Today.
 
-Use 120 ms for color feedback, 180 ms for control changes and 300 ms for reveals. Buttons and chips press to 98%, icon buttons to 96%. Under reduced motion skip the press spring, lens lift and dock travel, and show results without staged movement. Show the true first value immediately.
+Use 90 ms for press feedback, 160 ms for control changes, 240 ms for a proposal changing depth and a 280 ms spring for disclosures. Use a 340 ms spring for the dock lens. Buttons press to 97%, icon buttons to 96%. Under reduced motion skip the press spring, lens lift and dock travel, and show results without staged movement. Show the true first value immediately.
 
 ### Controls, fields and sheets
 
-- **Actions:** use one primary per decision. Native small, medium and large buttons have minimum heights of 38, 50 and 56 pt. Tonal and secondary controls share the quiet edged face; ghost actions recede. Use danger for destructive actions and the media variant over photos. Keep 48 pt touch targets for compact actions. Keyboard focus uses a 2 pt ink outline; disabled primary actions use faint on sunken.
-- **Choices:** underline the selected Records filter. Use a soft accent fill for selected chips. Use the SDK `PillSwitch` for short period choices, with a raised selection on a recessed track. Use shared action icons for search, import, calendar and navigation.
-- **Fields:** keep the label visible above the recessed field. Focus changes the fill to surface and the edge to the active accent. Use a decimal keypad for amounts and measurements; balance fields also need a minus sign. Put a specific error and an alert glyph beside the affected input. Filter long account or category lists in the same sheet. In a form scroll, a control acts on the first tap with the keyboard open. Tapping empty space or dragging dismisses the keyboard.
+- **Actions:** use one primary per decision. Native small, medium and large buttons have minimum heights of 38, 50 and 56 pt. Tonal actions use accent ink on a soft tint; secondary actions have a quiet edge; ghost actions recede. Use danger for destructive actions and the media variant over photos. Keep 48 pt touch targets for compact actions. Keyboard focus uses a 2 pt ink outline; disabled primary actions use faint on sunken.
+- **Choices:** use a sliding surface on a soft track for Records filters and time ranges. Use the SDK `PillSwitch` for compact period choices. Use shared action icons for search, import, calendar and navigation.
+- **Fields:** use transparent fields with a 1 pt edge and a visible label for sustained forms. Put amounts and inline edits directly on a baseline with only a bottom rule. Focus changes the edge to the active accent. Use a decimal keypad for amounts and measurements; balance fields also need a minus sign. Put a specific error and an alert glyph beside the affected input. Filter long account or category lists in the same sheet. In a form scroll, a control acts on the first tap with the keyboard open. Tapping empty space or dragging dismisses the keyboard.
 - **Tasks:** push sustained reading and management pages. Use a Compact, Detail or Editor task sheet for a bounded choice, receipt or edit. Keep the title and footer fixed above the keyboard while only the body scrolls. Back from a nested picker returns to the draft. Guard unsaved edits and destructive actions; offer Undo beside the result when available.
 - **Dates:** use the shared calendar and SDK `DateField` with named dates, record marks and disabled out-of-range days. Jumping to a day takes one tap. Saving a date requires confirmation.
 
+### Secondary pages and inline edits
+
+- **Settings hub:** start with search. Match group names, actions and active device names locally. Show actionable service failures before the grouped rows. Settings and extension titles contract after 24 pt of reading.
+- **Lists and forms:** keep 28 pt between groups. Set the muted label 8 pt above a group. Each 54 pt row has a two-tone icon, a Callout label and a trailing state. Long states move below the label. Use an inset separator for dense lists. In a form, place errors near their field and keep the commitment above the keyboard.
+- **Extension details:** lead with the service, its latest dated reading or the action needed to connect it. A running package is not evidence of a connection. Use a contextual navigation row for the feature. Keep package status, provider, permissions, version history and activity together under Management. Show the version beside package origin. Keep uninstall inside Package & versions with its export, retention and deletion choices. In installation review show grants and shared access before technical metadata.
+- **Editors:** give the main numeric input Report type and a quiet unit outside the editable string. Use Figure for paired prices, quantities and portions. Keep the same label, value and chevron order when opening a picker from a saved transaction, a meal or a proposal. A selection inside an open proposal edit stays local to that edit; Cancel discards it. Done editing changes the draft, and only Confirm and save posts the record.
+- **Choices and confirmation:** keep selection visible with a check mark. Keep the keyboard clear of the final action. In a restore preview put the before/after counts and verification results above the explicit replacement acknowledgement.
+
 ### Daily journal and reports
 
-- **Today:** show the civil date and outstanding reviews first. On first use without a model, offer setup and direct statement-file import. With a model, offer the first entry. For returning users, put text and photo capture above the paired figures. Keep pace and goal information compact, macros expandable and body facts dated. When intake has a full row, put goal setup beside the figure. Link the full-day count to Records. Show up to three recent entries on the same time rail, without repeating a weigh-in already shown above.
+- **Today:** show the civil date and outstanding reviews first. On first use without a model, offer setup and direct statement-file import. With a model, offer the first entry. For returning users, put text and photo capture below the daily brief. When there are no expenses or meals but body observations exist, lead with them. Keep pace and goal information compact, macros expandable and body facts dated. When intake has a full row, put goal setup beside the figure. Link the full-day count to Records. Show up to three recent entries on the same time rail, without repeating a weigh-in or a wearable summary shown above.
 - **Records:** pin pending drafts independently of saved totals. Keep the kind filter pinned above sticky dates. Focus search on open; expand period choices on demand. Show time, a category mark and the exact amount in each row. For a single unfiltered entry omit the redundant day total; filtered results retain their full-day context. Align time, title, metadata and signed amounts; resolve meal photos locally. Retain active filters across day jumps. On a single day, keep Search and More in the title bar. Put the calendar and date between two fixed previous/next record-day targets. Put All dates inside the calendar. Omit the repeated day heading, cross-day options and end marker. Empty days are selectable and offer an entry for that date; an unfiltered empty timeline also offers statement import.
 - **Assets:** start an empty portfolio with New account and Import statement. Distinguish an unset balance from a confirmed zero. Lead with net worth and dated change. Draw the trend from two complete days; scrubbing replaces the headline, date and comparison together. Return to the latest value in one tap. When inspecting the past, label the current accounts and allocation separately. Full history opens at the inspected date without narrowing the range. Show its closing amount once, with the end value secondary when different. Name the start of the range instead of offering a comparison with itself. Change sources and snapshot details each push one level; either Back returns to the same range, cursor and scroll position. Distinguish estimates from saved snapshots. Show asset/debt totals when there is debt. A tapped allocation group opens its members with the same dimension selected. Reserve ribbons for multiple groups and Sankey flows for actual splits; show a single group’s members directly. Align cash, holding and debt rows. Preserve native currencies, dated price sources, cost fallback, unchecked balances and missing FX links. Keep closed holdings, inactive accounts and valuation tools reachable below the list.
 - **Account details:** date the first balance and draw the curve from that observation once a second day exists. Compare with 30 days ago only when both endpoints are known. In check history, put the signed adjustment below the measured balance. Show the check date separately if it differs from the effective date. Link the row to the original entry.
 - **Trends:** draw measured segments in the active accent. Keep gaps for missing observations unless the series explicitly links observations. Omit matching high and low labels on a flat series without moving the plot. In the body report, show a lone weigh-in with its date instead of an empty chart or an implied change.
 - **Review:** use one period across the report and its details. Link spending, net-worth change, intake and weight to their evidence. Switch between observed series above one interactive daily plot. Use full tint for the selected day, dots for missing days and a short bar for measured zero. Place the dated value between adjacent-day controls. It opens that day’s records; the period figure opens the corresponding report with the inspected date selected. Name a lone missing metric; collapse several missing metrics together without losing their detail routes. Show coverage and matching elapsed-day comparisons where available. Put factual highlights, notes and events before the optional reading. The owner requests the reading; the host supplies every figure and its calculation link.
-- **Inspection:** horizontal scrubbing, tapping and keyboard stepping update the same dated readout. Keep selection after release and leave vertical scroll to the page. Static sparklines pass touches through. Keep isolated points visible and body-fat curves separate by algorithm. Use the allocation ramp for distributions and dim unrelated paths when inspecting a flow.
+- **Inspection:** horizontal scrubbing, tapping and keyboard stepping update the same dated readout. Keep selection after release and leave vertical scroll to the page. Static sparklines pass touches through. For daily Garmin series, lead with the metric and measured-day coverage. Draw one or two observations as separate points at their real dates. Keep isolated points visible and body-fat curves separate by algorithm. Use the allocation ramp for distributions and dim unrelated paths when inspecting a flow.
 
 ### Proposals, receipts and recovery
 

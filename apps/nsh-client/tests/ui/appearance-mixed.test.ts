@@ -33,18 +33,21 @@ test("saved appearance drives the native shell and installed extension text toge
     host: { params: { testMode: true } },
   });
   await app.waitFor("text:1,720 kcal");
-  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#171a21ff");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#182331ff");
   const figure = app.layout("text:1,720 kcal")!;
   // Single-metric intake uses the Report figure (38 pt on a 46 pt line), never shortened.
   expect(figure.height >= 46).toBe(true);
   expect(figure.clipped).toBe(false);
   await app.press("label:Settings");
+  await app.type("id:settings-search", "theme");
+  await app.waitFor("label:/^Appearance, /");
+  expect(app.shows("label:/^Monthly budget, /")).toBe(false);
   await app.press("label:/^Appearance, /");
   await app.press("text:Dark");
   await app.back();
   await app.back();
   await app.waitFor("text:1,720 kcal");
-  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#f1f3f7ff");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#edf1f6ff");
   await app.press("label:Settings");
   await app.press("label:/^Appearance, /");
   await app.press("text:Match system");
@@ -52,7 +55,7 @@ test("saved appearance drives the native shell and installed extension text toge
   await app.back();
   await app.setColorScheme("light");
   await app.waitFor("text:1,720 kcal");
-  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#171a21ff");
+  expect(app.spanStyle("id:pane-today >> text:/^Today$/").color.toLowerCase()).toBe("#182331ff");
   const goal = app.layout("id:extension-action-calorie-goal")!;
   expect(goal.clipped).toBe(false);
   expect(goal.y).toBeLessThan(app.layout("id:extension-action-latest-record")!.y);

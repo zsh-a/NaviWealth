@@ -250,6 +250,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
         Some("Export readable data?") => DialogAnswer::Press("Export readable data".into()),
         title => panic!("unexpected dialog: {title:?}"),
     });
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for("text:Extension data exported")?;
     let paths = shared_paths(&mut app)?;
@@ -317,6 +318,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
 
     // A separate destructive confirmation is required; the shared handoff survives it.
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Export test", GONE)?;
     assert!(!installed());

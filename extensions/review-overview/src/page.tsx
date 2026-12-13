@@ -114,6 +114,7 @@ export function Page(props: NativePageProps) {
     <Screen
       title={tr("回顾")}
       testID="native-review-overview"
+      pinTitle
       actions={
         <>
           {headerSwitch() && <PeriodSwitch selection={selection()} onChange={selection.set} />}

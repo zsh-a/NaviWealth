@@ -12,8 +12,7 @@ type TabOption<T extends string> = {
   accessibilityLabel?: string;
   disabled?: boolean;
 };
-/** A compact pill switch on NSH's Tabs: a sunken track holding a raised
- * pill under the chosen option, for two or three short choices. */
+/** A tonal selection moving along a single quiet track. */
 export function PillSwitch<T extends string>(props: {
   label: string;
   options: readonly { value: T; label: string; accessibilityLabel?: string }[];
@@ -22,98 +21,47 @@ export function PillSwitch<T extends string>(props: {
   idPrefix: string;
   stretch?: boolean;
 }) {
-  const p = palette();
   return (
-    <Tabs_
-      orientation="horizontal"
-      accessibilityLabel={props.label}
-      style={{
-        flexDirection: "row",
-        padding: 2,
-        borderRadius: 16,
-        backgroundColor: p().well,
-        alignSelf: props.stretch ? "stretch" : "center",
-      }}
-      indicatorStyle={{
-        top: 2,
-        bottom: 2,
-        borderRadius: 14,
-        backgroundColor: p().surface,
-      }}
-    >
-      {props.options.map((option) => (
-        <Tab
-          testID={`extension-action-${props.idPrefix}-${option.value}`}
-          accessibilityLabel={option.accessibilityLabel ?? `${props.label}: ${option.label}`}
-          selected={option.value === props.selected}
-          onPress={() => {
-            if (option.value !== props.selected) {
-              selectionHaptic();
-              props.onChange(option.value);
-            }
-          }}
-          hitSlop={4}
-          style={{
-            flex: props.stretch ? 1 : undefined,
-            minWidth: 48,
-            minHeight: 40,
-            paddingHorizontal: props.stretch ? 2 : 12,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: "transparent",
-          }}
-        >
-          <DesignText
-            variant="callout"
-            fit
-            tone={option.value === props.selected ? "accent" : "muted"}
-          >
-            {option.label}
-          </DesignText>
-        </Tab>
-      ))}
-    </Tabs_>
+    <Tabs
+      options={props.options.map((o) => ({ ...o, id: `${props.idPrefix}-${o.value}` }))}
+      label={props.label}
+      selected={props.selected}
+      onChange={props.onChange}
+      compact={!props.stretch}
+    />
   );
 }
 
-/** Exclusive choices on NSH's own `Tabs`: the same row as the native
- * segmented control (centered semibold labels, accent ink when selected, a
- * hairline track and a 2 pt underline that slides between tabs), with the
- * list's arrow-key navigation and selected-tab semantics. `alignment: "start"`
- * leads each label and its underline from the tab's leading edge. */
+/** Both dense switches and full-width filters use one native sliding lens. */
 export function Tabs<T extends string>(props: {
   options: readonly TabOption<T>[];
   selected: T;
   onChange: (value: T) => void;
   label?: string;
-  alignment?: "start" | "center";
+  compact?: boolean;
 }) {
   const p = palette();
-  const start = () => props.alignment === "start";
+
   // Keep the labels on one baseline instead of shrinking only the longest tab.
   const compactLabels = () =>
     windowSize().width / fontScale() < props.options.length * 64 &&
     props.options.some((item) => item.label.length >= 5);
-  // Margins resolve against the whole row: a third of a tab on each side
-  // centered, or the trailing two thirds when labels lead.
-  const inset = () => 100 / (3 * Math.max(1, props.options.length));
   return (
     <Tabs_
       orientation="horizontal"
       accessibilityLabel={props.label}
       style={{
         flexDirection: "row",
-        alignItems: "stretch",
-        borderBottomWidth: 0.5,
-        borderColor: p().line,
+        alignSelf: props.compact ? "center" : "stretch",
+        backgroundColor: p().well,
+        borderRadius: 999,
       }}
       indicatorStyle={{
-        bottom: 0,
-        height: 2,
-        borderRadius: 1,
-        marginLeft: start() ? 0 : `${inset()}%`,
-        marginRight: `${start() ? 2 * inset() : inset()}%`,
-        backgroundColor: p().accent,
+        top: 3,
+        bottom: 3,
+        marginHorizontal: 3,
+        borderRadius: 999,
+        backgroundColor: p().lens,
       }}
     >
       {props.options.map((option) => (
@@ -133,10 +81,11 @@ export function Tabs<T extends string>(props: {
           }}
           activeStyle={{ opacity: 0.72 }}
           style={{
-            flex: 1,
-            minWidth: 0,
+            flex: props.compact ? undefined : 1,
+            minWidth: props.compact ? p().touch : 0,
+            paddingHorizontal: props.compact ? 10 : 2,
             minHeight: p().touch,
-            alignItems: start() ? "flex-start" : "center",
+            alignItems: "center",
             justifyContent: "center",
             gap: 2,
             paddingVertical: 8,

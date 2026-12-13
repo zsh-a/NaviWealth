@@ -1,4 +1,4 @@
-//! Exclusive choices with a native sliding underline.
+//! Native sliding selections on a shared pill track.
 
 use std::rc::Rc;
 
@@ -6,10 +6,17 @@ use nsh_base::{tab, tabs};
 use nsh_core::{Haptic, prelude::*};
 
 use super::{
-    Lift, Typo,
-    surface::HAIRLINE,
-    theme::{Type, motion, shadow, size},
+    Typo,
+    theme::{Type, motion, size},
 };
+
+fn lens<S: Styled>(s: S) -> S {
+    s.top(px(3.0))
+        .bottom(px(3.0))
+        .mx(px(3.0))
+        .rounded_full()
+        .bg(|| super::theme::active().lens())
+}
 
 /// One choice: its value and its label (read in a binding).
 pub struct Segment<T> {
@@ -33,21 +40,12 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
     selected: impl Fn() -> T + Copy + 'static,
     select: impl Fn(T) + Copy + 'static,
 ) -> impl IntoElement {
-    // Margins resolve against the whole row. Inset by one third of a tab
-    // on either side so the mark scales from a header switch to a full row.
     let count = segments.len();
-    let inset = relative(1.0 / (3.0 * count.max(1) as f32));
     tabs()
         .flex_row()
-        .border_b(px(HAIRLINE))
-        .border_color(|| super::theme::active().line)
-        .indicator_style(move |s| {
-            s.bottom(px(0.0))
-                .h(px(2.0))
-                .mx(inset)
-                .rounded_full()
-                .bg(|| super::theme::active().accent)
-        })
+        .rounded_full()
+        .bg(|| super::theme::active().sunken.opacity(0.82))
+        .indicator_style(lens)
         .children(segments.into_iter().map(move |segment| {
             let value = segment.value;
             let label = segment.label;
@@ -95,8 +93,7 @@ pub fn segmented<T: Copy + PartialEq + 'static>(
         }))
 }
 
-/// Compact pill segmented switcher: an inset track holding a crisp elevated
-/// pill for the chosen option. Ideal for 2–3 choices in headers and Settings
+/// A tonal selection on a quiet track. Ideal for 2–3 choices in headers and Settings
 /// (Week / Month, Appearance), keeping native `Tabs` accessibility semantics.
 pub fn pill_segmented<T: Copy + PartialEq + 'static>(
     segments: Vec<Segment<T>>,
@@ -108,10 +105,8 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
         .items_center()
         .p(px(3.0))
         .rounded_full()
-        .bg(|| super::theme::active().surface_2)
-        .border(px(HAIRLINE))
-        .border_color(|| super::theme::active().line)
-        .indicator_style(|s| s.hidden())
+        .bg(|| super::theme::active().sunken.opacity(0.82))
+        .indicator_style(lens)
         .children(segments.into_iter().map(move |segment| {
             let value = segment.value;
             let label = segment.label;
@@ -146,16 +141,6 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
                     s.outline(px(2.0))
                         .outline_color(|| super::theme::active().ink)
                 })
-                .style_when(is_selected, |s| {
-                    s.bg(|| super::theme::active().surface)
-                        .border(px(HAIRLINE))
-                        .border_color(|| super::theme::active().line)
-                        .lift(&shadow::CONTACT)
-                        .dark(|d| {
-                            d.bg(|| super::theme::active().surface)
-                                .border_color(|| super::theme::active().line_strong)
-                        })
-                })
                 .child(
                     text(move || label())
                         .typo(Type::Subhead)
@@ -164,7 +149,7 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
                         .text_center()
                         .text_color(move || {
                             let p = super::theme::active();
-                            if is_selected() { p.ink } else { p.muted }
+                            if is_selected() { p.accent_ink } else { p.muted }
                         }),
                 )
         }))

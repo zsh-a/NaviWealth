@@ -56,6 +56,7 @@ pub(super) fn review_body(
                 row_amount(row),
                 Type::Lead,
                 color::ink(),
+                0.0,
             ))
             .child(
                 text(format!("{source} · {}", row_date(row, true)))

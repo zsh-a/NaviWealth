@@ -330,11 +330,16 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
                             .side(48.0)
                             .on_press(move || step(-1.0)),
                     )
-                    .child(view().flex_1().child(number_input(
-                        grams,
-                        || s().grams_unit,
-                        || s().amount_eaten,
-                    )))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(crate::ui::field::figure_input(
+                                grams,
+                                || s().grams_unit,
+                                || s().amount_eaten,
+                            )),
+                    )
                     .child(
                         IconBtn::new(Icon::Plus, || s().increase.into())
                             .variant(Variant::Tonal)

@@ -22,6 +22,13 @@ test("V5 pending conversation card", async () => {
     await app.press("text:Wallet");
     await app.waitUntil(() => app.enabled("text:Confirm and save"));
     await app.screenshot(`.nsh/assistant-${colorScheme}-card-ready.png`);
+    await app.press("label:Edit amount");
+    await app.waitFor("label:Amount");
+    await app.waitFor("label:Account, Wallet");
+    expect(app.shows("text:Confirm and save")).toBe(false);
+    await app.screenshot(`.nsh/assistant-${colorScheme}-edit.png`);
+    await app.press("text:Cancel");
+    await app.waitFor("text:−¥32.00");
     // The updated card must stay actionable above the composer without an
     // extra scroll, including on the narrow dark viewport.
     await app.press("text:Confirm and save");

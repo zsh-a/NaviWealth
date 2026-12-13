@@ -22,22 +22,35 @@ pub fn top_bar(
     back: impl Fn() + 'static,
     trailing: Option<AnyElement>,
 ) -> View {
+    reading_bar(title, back, trailing, || false)
+}
+
+/// A hub or detail title contracts in place. Action hit areas never move.
+pub fn reading_bar(
+    title: impl Fn() -> SharedString + 'static,
+    back: impl Fn() + 'static,
+    trailing: Option<AnyElement>,
+    large: impl Fn() -> bool + 'static,
+) -> View {
     view()
         .flex_row()
         .items_center()
-        .gap_2()
-        .pt_safe_area_plus(px(6.0))
-        .pb(px(6.0))
-        .px(px(space::GUTTER))
+        .gap_3()
+        .pt_safe_area_plus(px(8.0))
+        .pb(px(8.0))
+        .pl(px(space::GUTTER - 4.0))
+        .pr(px(space::GUTTER))
         .style_with(crate::ui::material::page_header_face)
         .z_index(1)
         .child(ToolbarIcon::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
         .child(
             text(title)
                 .test_id("page-title")
-                .typo(Type::Title)
+                .typo(Type::PageTitle)
+                .style_when(large, |s| s.typo(Type::LargeTitle))
+                .number_of_lines(2)
+                .shrink_to_fit(0.78)
                 .text_color(color::ink())
-                .number_of_lines(1)
                 .flex_1()
                 .min_w(px(0.0))
                 .role(AccessibilityRole::Header),
@@ -71,11 +84,11 @@ pub(crate) fn task_footer(content: impl IntoElement) -> View {
     view()
         .flex_shrink_0()
         .border_t(px(crate::ui::surface::HAIRLINE))
-        .border_color(color::line())
+        .border_color(color::surface())
         .px(px(space::GUTTER))
         .pt_3()
         .pb_safe_area_plus(px(12.0))
-        .bg(color::canvas())
+        .bg(color::surface().opacity(0.88))
         .child(content)
 }
 

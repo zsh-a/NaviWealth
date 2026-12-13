@@ -12,7 +12,8 @@ Start with a [working package](../../extensions/README.md#quickstart-native-comp
 
 [`sdk/nsh.json`](../../extensions/sdk/nsh.json) publishes `naviwealth-sdk` as an NSH TSX module (`nshm`), pinned by `apps/nsh-client/nsh.json`. Import from explicit subpaths rather than sibling paths:
 - `naviwealth-sdk/runtime` — `useQuery`, `useInfiniteQuery`, `QueryContent`, `useExtensionData`, `setPreference`, `NativePages`
-- `naviwealth-sdk/ui` — optional Porcelain & Ink helpers (`Screen`, `Surface`, `ContinuousList`, `InfiniteContent`, `DesignText`, `DesignIcon`, `Metric`, `Tabs`, `PillSwitch`, `Action`, `Note`, `InteractiveTrend`, `Sparkline`, `RecordPhoto`)
+- `naviwealth-sdk/ui` — Mineral Ink helpers (`Screen`, `FocusBand`, `Surface`, `ContinuousList`, `InfiniteContent`, `DesignText`, `DesignIcon`, `Metric`, `Tabs`, `PillSwitch`, `Action`, `Note`)
+- `naviwealth-sdk/assets/trend` — `InteractiveTrend`, `Sparkline`
 - `naviwealth-sdk/contributions` — `<Contribution />` helper for mounting child scoped contributions (`today`, `review`, `account`, `holding`)
 - `naviwealth-sdk/ble` — `createBleSession` for declared GATT profiles
 - `naviwealth-sdk/measurements` — source-bound body measurement draft submission
@@ -21,6 +22,26 @@ Start with a [working package](../../extensions/README.md#quickstart-native-comp
 The shell owns safe-area viewport, dock, outer scroll and Back. Tab providers (`page_tab`) own their header, controls, gutters and layout. `NativePageProps` delivers `{ extension, scope, granted, active }`.
 
 ## Core SDK Patterns
+
+### Reading a page
+
+For tabs, use `<Screen pinTitle>` to keep the title and actions visible. The title shrinks after the first 24 points of scrolling. Put a date in `context` and toolbar buttons in `actions`.
+
+Use a `FocusBand` inside the page gutter for a related set of figures, a chart with its readout, or a connection. It uses the same translucent surface as native groups. Keep rows within the group flat. `Tabs` and `PillSwitch` use the same moving selection; choose `PillSwitch` for compact headers. Pass exact strings to `Metric`, including sign and currency. Use `scale="report"` for a summary, `tile` for comparisons. For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/assets/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
+
+### Settings contributions
+
+The host supplies the extension title, page margins, package controls and permissions. Use `SettingsGroup` from `naviwealth-sdk/ui` for related controls in the `settings` slot. Each group draws its own surface within the page gutter. Separate rows with `Hairline` rather than nesting another surface. Lead with connection status or a useful measurement. For a module with an `extension-page`, include a named `ActionRow` to open it. When a settings contribution is present, the generic open action moves into Package & versions.
+
+For example, [Garmin Health](../../extensions/garmin-health/src/page.tsx) puts connection controls before the trend link:
+
+```tsx
+<FocusBand>{connectionControls}</FocusBand>
+<SettingsGroup>
+  <ActionRow label={tr("日记录")} run={() => actions.openDay(clock.day())} disabled={!clock.day() || actions.pending()} />
+  <ActionRow label={tr("健康趋势")} run={actions.openDashboard} disabled={actions.pending()} />
+</SettingsGroup>
+```
 
 ### Reactive Queries (`useQuery` + `QueryContent`)
 

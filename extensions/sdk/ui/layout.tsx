@@ -1,4 +1,4 @@
-import { DesignNotices, DesignSurface } from "naviwealth/native";
+import { DesignNotices, DesignSurface, DesignTitle } from "naviwealth/native";
 import { computed, fontScale, Text, View, windowSize } from "nsh";
 import type { JSX } from "nsh/types";
 import {
@@ -11,7 +11,7 @@ import {
   toneColor,
 } from "./primitives";
 
-/** The shared optical material is rendered by the same native primitive as the host. */
+/** Use the native host’s surfaces for independent objects and overlays. */
 export function Surface(
   props: Children & {
     kind?: "content" | "control" | "floating" | "date" | "flat";
@@ -32,6 +32,26 @@ export function Surface(
   );
 }
 
+/** One surface for a reading and the controls that explain it. */
+export function FocusBand(props: Children & { gap?: number; testID?: string }) {
+  const p = palette();
+  return (
+    <View
+      testID={props.testID}
+      style={{
+        marginHorizontal: -8,
+        paddingHorizontal: 12,
+        paddingVertical: 16,
+        gap: props.gap ?? 10,
+        borderRadius: p().cardRadius,
+        backgroundColor: p().group,
+      }}
+    >
+      {props.children}
+    </View>
+  );
+}
+
 /** A default composition, not a constraint: extensions can render arbitrary NSH views. */
 export function Screen(
   props: Children & {
@@ -39,13 +59,27 @@ export function Screen(
     context?: JSX.Element;
     actions?: JSX.Element;
     testID?: string;
+    pinTitle?: boolean;
     notices?: "today" | "none";
   },
 ) {
   const p = palette();
   return (
     <View testID={props.testID} style={{ paddingHorizontal: p().gutter, paddingTop: 4 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", minHeight: p().touch, gap: 8 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          minHeight: p().touch,
+          gap: 8,
+          position: props.pinTitle ? "sticky" : "relative",
+          top: 0,
+          zIndex: 2,
+          backgroundColor: p().accentSoft,
+          marginHorizontal: -p().gutter,
+          paddingHorizontal: p().gutter,
+        }}
+      >
         <View
           style={{
             flex: 1,
@@ -54,18 +88,25 @@ export function Screen(
             alignItems: "baseline",
             flexWrap: "wrap",
             columnGap: 12,
-            rowGap: 2,
           }}
         >
-          <DesignText variant="largeTitle" fit>
-            {props.title}
-          </DesignText>
+          <DesignTitle title={props.title} pinned={!!props.pinTitle} />
           {props.context}
         </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>{props.actions}</View>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 2,
+            borderRadius: 999,
+            backgroundColor: p().group,
+          }}
+        >
+          {props.actions}
+        </View>
       </View>
       {props.notices !== "none" && <DesignNotices today={props.notices === "today"} />}
-      <View style={{ gap: 16, paddingTop: 4 }}>{props.children}</View>
+      <View style={{ gap: 20, paddingTop: 10 }}>{props.children}</View>
     </View>
   );
 }
@@ -125,6 +166,19 @@ export function ContextHeader(props: {
   );
 }
 
+export function SettingsGroup(props: Children & { title?: string }) {
+  return (
+    <View style={{ gap: 8 }}>
+      {props.title && (
+        <DesignText variant="label" tone="muted">
+          {props.title}
+        </DesignText>
+      )}
+      <FocusBand gap={2}>{props.children}</FocusBand>
+    </View>
+  );
+}
+
 export function Section(props: Children & { title?: string; glass?: boolean }) {
   const content = () => (
     <>
@@ -175,6 +229,14 @@ export function Metric(props: {
         : "figure";
   });
   const small = () => role() === "body";
+  const duration = computed(() => /^(\d+)(\s*(?:时|h)\s*)(\d+)(\s*(?:分|m))$/.exec(props.value));
+  const unitStyle = () => ({
+    fontSize: textStyle("caption").fontSize,
+    fontWeight: textStyle("caption").fontWeight,
+    lineHeight: textStyle(role()).lineHeight,
+    letterSpacing: 0,
+    color: p().muted,
+  });
   const label = () =>
     props.label && (
       <DesignText variant="caption" tone="muted">
@@ -196,9 +258,18 @@ export function Metric(props: {
         }}
       >
         {parts()?.[1] && (
-          <Text style={{ fontSize: small() ? "1em" : "0.76em" }}>{parts()?.[1]}</Text>
+          <Text style={{ fontSize: small() ? "1em" : "0.66em" }}>{parts()?.[1]}</Text>
         )}
-        {parts()?.[2] ?? props.value}
+        {duration() ? (
+          <>
+            {duration()?.[1]}
+            <Text style={unitStyle()}>{duration()?.[2]}</Text>
+            {duration()?.[3]}
+            <Text style={unitStyle()}>{duration()?.[4]}</Text>
+          </>
+        ) : (
+          (parts()?.[2] ?? props.value)
+        )}
         {parts()?.[3] && (
           <Text
             style={{ color: small() ? undefined : p().body, fontSize: small() ? "1em" : "0.74em" }}
@@ -207,17 +278,7 @@ export function Metric(props: {
           </Text>
         )}
         {(props.unit || parts()?.[4]) && (
-          <Text
-            style={{
-              fontSize: textStyle("caption").fontSize,
-              fontWeight: textStyle("caption").fontWeight,
-              lineHeight: textStyle(role()).lineHeight,
-              letterSpacing: 0,
-              color: p().muted,
-            }}
-          >
-            {props.unit ? ` ${props.unit}` : parts()?.[4]}
-          </Text>
+          <Text style={unitStyle()}>{props.unit ? ` ${props.unit}` : parts()?.[4]}</Text>
         )}
       </Text>
       {props.labelAfter && label()}

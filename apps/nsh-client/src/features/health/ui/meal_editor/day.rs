@@ -1,48 +1,19 @@
-//! The day a meal counts toward: a chip and a confirmed calendar choice.
+//! The day a meal counts toward: a row and a confirmed calendar choice.
 
-use nsh_base::button;
 use nsh_core::prelude::*;
 
 use super::draft::Draft;
-use crate::{
-    i18n::s,
-    infrastructure::clock,
-    ui::{Icon, Type, Typo, color, icon},
-};
+use crate::{i18n::s, infrastructure::clock};
 
-/// The day the meal counts toward, as a chip that opens the date picker.
-pub fn day_chip(draft: Draft) -> impl IntoElement {
-    view().flex_row().child(
-        button()
-            .on_press(move || draft.choosing_day.set(true))
-            .flex_row()
-            .items_center()
-            .gap(px(6.0))
-            .h(px(36.0))
-            .pl(px(12.0))
-            .pr(px(10.0))
-            .rounded_full()
-            .hit_slop(EdgeInsets {
-                top: px(6.0),
-                bottom: px(6.0),
-                left: px(2.0),
-                right: px(2.0),
-            })
-            .bg(color::surface_2())
-            .active(|s| s.bg(color::sunken()))
-            .accessibility_label(move || {
-                Some(format!("{}, {}", s().meal_day, s().long_date(draft.day.get())).into())
-            })
-            .child(icon(Icon::Calendar, 16.0, color::muted()))
-            .child(
-                text(move || s().day_title(draft.day.get(), clock::today()))
-                    .typo(Type::Subhead)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .tabular_nums()
-                    .text_color(color::body()),
-            )
-            .child(icon(Icon::ChevronDown, 16.0, color::muted())),
+pub fn day_row(draft: Draft) -> impl IntoElement {
+    crate::ui::field::picker_row(
+        || s().meal_day,
+        move || s().day_title(draft.day.get(), clock::today()),
+        move || draft.choosing_day.set(true),
     )
+    .accessibility_label(move || {
+        Some(format!("{}, {}", s().meal_day, s().long_date(draft.day.get())).into())
+    })
 }
 
 /// A date choice stays local until confirmed; saving the meal is separate.

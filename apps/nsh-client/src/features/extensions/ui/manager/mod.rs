@@ -132,7 +132,7 @@ fn status(ext: &Extension) -> &'static str {
     } else if !extensions::management_running(&ext.manifest().id) {
         copy("Waiting for dependency", "等待依赖扩展")
     } else {
-        copy("Running", "运行中")
+        copy("Extension enabled", "扩展已启用")
     }
 }
 fn status_tint(ext: &Extension) -> AdaptiveColor {
@@ -190,7 +190,7 @@ fn extension_icon(id: &str, category: &str) -> Icon {
 
 fn management(busy: Signal<bool>, error: Signal<Option<String>>) -> AnyElement {
     view()
-        .gap_4()
+        .gap(px(space::SECTION))
         .child(when(
             || extensions::installed().is_empty(),
             || {
@@ -239,7 +239,7 @@ fn installed_group(
                     };
                     format!("{} · {}", title, items.with(Vec::len))
                 }))
-                .child(card().overflow_hidden().child(each(
+                .child(crate::ui::surface::group().child(each(
                     move || items.get(),
                     |ext| ext.manifest().id.clone(),
                     move |ext, index| {
@@ -300,7 +300,6 @@ fn installed_row(
         .test_id(&format!("extension-{id}"))
         .flex_row()
         .items_center()
-        .pr(px(compact::INSET))
         .child(
             row.flex_1()
                 .min_w(px(0.0))
@@ -749,7 +748,7 @@ fn installed_body(ui: ReviewUi) -> AnyElement {
                     ))))
                     .child(management(ui.busy, ui.error))
                     .child(view().flex_row().gap_2()
-                        .style_when(|| font_scale() > 1.2 || window().width.0 < 420.0, |s| s.flex_col().items_stretch())
+                        .style_when(|| window().width.0 / font_scale() < 450.0, |s| s.flex_col().items_stretch())
                         .child(Btn::ghost().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::features::assistant::ui::ask(copy("Create an extension that ","制作一个扩展，用来"))).flex_grow(1.0))
                         .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || ui.pick(None)).flex_grow(1.0)))
                     .child(note(copy("Extensions run inside the app. Install only trusted code and review its permissions before enabling it.", "扩展在应用内运行。请只安装可信代码，启用前核对权限。"))).into_element()

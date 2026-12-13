@@ -174,6 +174,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
         .unwrap()
     );
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("id:extension-ccb", GONE)?;
     drop(app);

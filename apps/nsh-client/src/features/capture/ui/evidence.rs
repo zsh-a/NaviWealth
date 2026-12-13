@@ -99,41 +99,36 @@ fn sources(fields: &[FieldEvidence]) -> AnyElement {
             let title = format!("{field} · {source}");
             let why = reason(item);
             let open = signal(false);
-            view()
-                .child(
-                    nsh_base::button()
-                        .accessibility_label(Some(title.into()))
-                        .expanded(move || Some(open.get()))
-                        .on_press(move || open.update(|v| *v = !*v))
-                        .min_h(px(48.0))
-                        .flex_row()
-                        .gap_2()
-                        .items_center()
-                        .active(|s| s.opacity(0.65))
-                        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
-                        .child(
-                            text(field)
-                                .typo(Type::Subhead)
-                                .text_color(color::body())
-                                .flex_1()
-                                .min_w(px(0.0)),
-                        )
-                        .child(text(source).typo(Type::Subhead).text_color(if check {
-                            color::caution()
-                        } else {
-                            color::muted()
-                        }))
-                        .child(crate::ui::surface::disclosure_chevron(open)),
-                )
-                .child(when(
-                    move || open.get(),
-                    move || {
-                        text(why.clone())
-                            .pb_2()
+            crate::ui::surface::reveal(
+                open,
+                text(why)
+                    .pb_2()
+                    .typo(Type::Subhead)
+                    .text_color(color::body()),
+                nsh_base::button()
+                    .accessibility_label(Some(title.into()))
+                    .expanded(move || Some(open.get()))
+                    .on_press(move || open.update(|v| *v = !*v))
+                    .min_h(px(48.0))
+                    .flex_row()
+                    .gap_2()
+                    .items_center()
+                    .active(|s| s.opacity(0.65))
+                    .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+                    .child(
+                        text(field)
                             .typo(Type::Subhead)
                             .text_color(color::body())
-                    },
-                ))
+                            .flex_1()
+                            .min_w(px(0.0)),
+                    )
+                    .child(text(source).typo(Type::Subhead).text_color(if check {
+                        color::caution()
+                    } else {
+                        color::muted()
+                    }))
+                    .child(crate::ui::surface::disclosure_chevron(open)),
+            )
         }))
         .into_element()
 }
@@ -223,24 +218,24 @@ pub(super) fn field_sources(
         }
         if !supplied.is_empty() {
             let open = signal(false);
-            pane = pane
-                .child(
-                    nsh_base::button()
-                        .expanded(move || Some(open.get()))
-                        .on_press(move || open.update(|value| *value = !*value))
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .min_h(px(48.0))
-                        .active(|s| s.opacity(0.65))
-                        .child(
-                            text(copy("Field sources", "查看来源"))
-                                .typo(Type::Subhead)
-                                .text_color(color::muted()),
-                        )
-                        .child(crate::ui::surface::disclosure_chevron(open)),
-                )
-                .child(when(move || open.get(), move || sources(&supplied)));
+            pane = pane.child(crate::ui::surface::reveal(
+                open,
+                sources(&supplied),
+                nsh_base::button()
+                    .expanded(move || Some(open.get()))
+                    .on_press(move || open.update(|value| *value = !*value))
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .min_h(px(48.0))
+                    .active(|s| s.opacity(0.65))
+                    .child(
+                        text(copy("Field sources", "查看来源"))
+                            .typo(Type::Subhead)
+                            .text_color(color::muted()),
+                    )
+                    .child(crate::ui::surface::disclosure_chevron(open)),
+            ));
         }
     }
     let record = &draft.records[index];

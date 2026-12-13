@@ -65,7 +65,8 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 RecordStatus::Discarded => (Icon::Trash, color::muted()),
                 RecordStatus::Undone => (Icon::Refresh, color::muted()),
             };
-            let receipt = view()
+            let receipt = card()
+                .px_4()
                 .test_id("record-receipt")
                 .py_2()
                 .gap_1()
@@ -161,63 +162,128 @@ fn editor(
     });
     let choosing = signal(None::<accounts::Choice>);
     let input = signal(String::new());
+    let save = accounts::commit_choice(draft, input, error, choosing);
     summary::track_revisions(draft);
+    let proposal = element_ref();
+    let previous = stored(None);
+    effect(move || {
+        let next = choosing.get();
+        if previous.replace(next) != next && !reduce_motion() {
+            proposal.animate_layout(nsh_core::element::LayoutTransition::new(
+                nsh_core::element::LayoutCurve::EaseOut,
+                crate::ui::motion::REFLOW,
+            ));
+        }
+    });
     card()
+        .element_ref(&proposal)
         .test_id("record-proposal")
+        .bg(move || {
+            if choosing.get().is_some() {
+                color::surface()
+            } else {
+                color::surface().opacity(0.88)
+            }
+        })
+        .border_color(move || {
+            if choosing.get().is_some() {
+                color::accent().opacity(0.36)
+            } else {
+                color::surface().opacity(0.84)
+            }
+        })
+        .transition_colors()
+        .duration(crate::ui::motion::FAST)
         .px_4()
         .pt_1()
         .pb_3()
         .gap_1()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    text(copy("Review before saving", "待确认"))
-                        .typo(Type::Callout)
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .text_color(color::accent_ink()),
-                )
-                .child(when(
-                    move || choosing.get().is_none(),
-                    move || {
-                        view().child(
-                            Btn::ghost()
-                                .size(Size::Small)
-                                .label(move || {
-                                    let count = draft.with(|d| d.records.len());
-                                    if count > 1 {
-                                        format!("{} ({count})", copy("Discard draft", "放弃草稿"))
-                                            .into()
-                                    } else {
-                                        copy("Discard draft", "放弃草稿").into()
+        .child(when(
+            move || !matches!(choosing.get(), Some(accounts::Choice::Value(_))),
+            move || {
+                view()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                text(move || match choosing.get() {
+                                    Some(accounts::Choice::Category(_)) => s().category,
+                                    Some(accounts::Choice::Account {
+                                        destination: true, ..
+                                    }) => s().to_account,
+                                    Some(accounts::Choice::Account { .. }) => s().own_account,
+                                    None | Some(accounts::Choice::Value(_)) => {
+                                        copy("Review before saving", "待确认")
                                     }
                                 })
-                                .disabled(assistant::busy)
-                                .on_press(move || {
-                                    error.set(
-                                        assistant::discard_capture(&draft.get_untracked().id).err(),
+                                .typo(Type::Label)
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .text_color(color::accent_ink()),
+                            )
+                            .child(when(
+                                move || choosing.get().is_none(),
+                                move || {
+                                    view().child(
+                                        Btn::ghost()
+                                            .size(Size::Small)
+                                            .label(move || {
+                                                let count = draft.with(|d| d.records.len());
+                                                if count > 1 {
+                                                    format!(
+                                                        "{} ({count})",
+                                                        copy("Discard draft", "放弃草稿")
+                                                    )
+                                                    .into()
+                                                } else {
+                                                    copy("Discard draft", "放弃草稿").into()
+                                                }
+                                            })
+                                            .disabled(assistant::busy)
+                                            .on_press(move || {
+                                                error.set(
+                                                    assistant::discard_capture(
+                                                        &draft.get_untracked().id,
+                                                    )
+                                                    .err(),
+                                                )
+                                            })
+                                            .px_1()
+                                            .min_h(px(48.0)),
                                     )
-                                })
-                                .px_1()
-                                .min_h(px(48.0)),
-                        )
-                    },
-                )),
-        )
+                                },
+                            ))
+                            .child(when(
+                                move || choosing.get().is_some(),
+                                move || {
+                                    Btn::ghost()
+                                        .size(Size::Small)
+                                        .label(|| s().back.into())
+                                        .on_press(move || {
+                                            dismiss_keyboard();
+                                            error.set(None);
+                                            choosing.set(None);
+                                        })
+                                        .min_h(px(48.0))
+                                        .px_1()
+                                },
+                            )),
+                    )
+                    .child(hairline(0.0))
+            },
+        ))
         .child(dynamic(move || {
             let snapshot = draft.get();
             let choice = choosing.get();
             let day = requested.get();
             untracked(move || match choice {
                 Some(accounts::Choice::Account { index, destination }) => {
-                    accounts::picker(draft, input, error, choosing, index, destination)
-                        .into_element()
+                    accounts::picker(draft, save, index, destination).into_element()
                 }
                 Some(accounts::Choice::Category(index)) => {
-                    accounts::category_picker(draft, input, error, choosing, index).into_element()
+                    accounts::category_picker(draft, save, index).into_element()
                 }
                 Some(accounts::Choice::Value(index)) => {
                     super::editor::edit_value(draft, input, error, choosing, index)
@@ -225,16 +291,6 @@ fn editor(
                 None => summary::records(&snapshot, choosing, draft, input, error, day),
             })
         }))
-        .child(when(
-            move || choosing.get().is_some(),
-            move || {
-                Btn::ghost().label(|| s().back.into()).on_press(move || {
-                    dismiss_keyboard();
-                    error.set(None);
-                    choosing.set(None);
-                })
-            },
-        ))
         .child(when(
             move || choosing.get().is_none(),
             move || {

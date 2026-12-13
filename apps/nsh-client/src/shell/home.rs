@@ -56,7 +56,7 @@ fn dock_fade() -> View {
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
         .gradient_from(|| crate::ui::color::canvas().opacity(0.0))
-        .gradient_via(|| color::canvas().opacity(0.46))
+        .gradient_via(|| color::canvas().opacity(0.25))
         .gradient_via_position(percentage(0.38))
         .gradient_to(|| color::canvas().opacity(0.98))
         .gradient_to_position(percentage(0.86))
@@ -229,9 +229,6 @@ pub fn home_page() -> NavPage {
     };
     provide_context(sheets);
     open_shared(sheets);
-    // A tab's content and its light field use the same animated handle. A
-    // switch schedules one transition/timer per tab, not a second set of
-    // frame updates for the backdrop.
     let fades = Tab::ALL.map(|tab| fade_tab(tab, TAB_FADE_MS));
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::app::preview::home_opened(sheets.finance);
@@ -240,7 +237,7 @@ pub fn home_page() -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            crate::ui::surface::viewport_with_field(home_field(sheets, fades))
+            crate::ui::surface::viewport()
                 .children(
                     Tab::ALL
                         .into_iter()
@@ -351,10 +348,13 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                     })
             })
     };
+    nav::set_reading(tab, false);
     let content = crate::ui::surface::form_scroll()
+        .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+            nav::set_reading(tab, event.offset.y.0 > 24.0);
+        })
         .flex_1()
         .element_ref(&list)
-        .on_scroll(dock::follow_scroll(tab))
         .child(
             view()
                 // Reserve clearance at the end of the scroll content, not at
@@ -437,7 +437,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .into_element()
 }
 
-const TAB_FADE_MS: f32 = crate::ui::motion::FAST;
+const TAB_FADE_MS: f32 = crate::ui::motion::REFLOW;
 
 /// Each layer remains visible through its departure, but only the selected
 /// pane is interactive. A retap or a quick switch never resets its scroll.
@@ -507,88 +507,6 @@ fn pane_id(tab: Tab) -> &'static str {
     }
 }
 
-fn field_offset(scroll: f32, height: f32) -> f32 {
-    -(scroll.max(0.0) * 0.22).min(height.max(0.0) * 0.06)
-}
-
-// The diffuse field has no sub-point features. Half-point transform steps
-// bound the resampling rate without changing the live glass or its motion.
-fn field_sample_offset(scroll: f32, height: f32) -> f32 {
-    ((field_offset(scroll, height) * 2.0).round() * 0.5).max(-height.max(0.0) * 0.06)
-}
-
-/// Static radial canvases are composited rather than repainted during motion.
-/// The overhang keeps all four edges behind the viewport even on long lists.
-fn home_field(sheets: Sheets, fades: [(Signal<bool>, AnimatedValue); 4]) -> impl IntoElement {
-    let height = signal(0.0_f32);
-    let field_y = computed(move || {
-        if reduce_motion() {
-            0.0
-        } else {
-            field_sample_offset(dock::scroll_offset(nav::tab()), height.get())
-        }
-    });
-    // A 48-second drift moves at most 0.27 pt between these quarter-second
-    // samples. That is imperceptible on the broad radial light, and avoids
-    // invalidating Android's backdrop layers at display refresh while idle.
-    const DRIFT_STEPS: u32 = 192;
-    let phase = signal(0_u32);
-    let drift = move || (std::f32::consts::TAU * phase.get() as f32 / DRIFT_STEPS as f32).sin();
-    effect(move || {
-        let active = crate::features::settings::preferences::theme()
-            != crate::features::settings::preferences::Theme::Iris
-            && nav::open().is_empty()
-            && !sheets.any_open()
-            && lifecycle() == nsh_core::platform::Lifecycle::Active
-            && !reduce_motion()
-            && os() != nsh_core::platform::Os::Android;
-        if active {
-            let interval = set_interval(std::time::Duration::from_millis(250), move || {
-                phase.update(|step| *step = (*step + 1) % DRIFT_STEPS);
-            });
-            cleanup(move || interval.cancel());
-        } else if reduce_motion() {
-            phase.set(0);
-        }
-    });
-    view()
-        .test_id("home-light-field")
-        .absolute()
-        .inset_0()
-        .overflow_hidden()
-        .pointer_events(PointerEvents::None)
-        .accessibility_elements_hidden(true)
-        .on_layout(move |bounds: &Bounds<Points>| {
-            let h = bounds.size.height.0;
-            if height.get_untracked() != h {
-                height.set(h);
-            }
-        })
-        .child(
-            view()
-                .absolute()
-                .top(relative(-0.08))
-                .bottom(relative(-0.08))
-                .left(relative(-0.04))
-                .right(relative(-0.04))
-                .translate_y(move || px(field_y.get()))
-                .child(
-                    view()
-                        .absolute()
-                        .inset_0()
-                        .translate_x(move || px(6.0 * drift()))
-                        .translate_y(move || px(8.0 * drift()))
-                        .children(Tab::ALL.into_iter().zip(fades).map(
-                            |(tab, (visible, shown))| {
-                                crate::ui::surface::light_field_for(tab)
-                                    .bind_opacity(&shown)
-                                    .style_when(move || !visible.get(), |s| s.hidden())
-                            },
-                        )),
-                ),
-        )
-}
-
 /// A held core-provider update: the bundled revision asks to read more than
 /// the owner has granted, so the tab names what is waiting instead of a bare
 /// button. Granting stays an explicit owner decision on the extension page.
@@ -633,31 +551,4 @@ fn provider_review_notice(
             )
             .child(crate::ui::icon(Icon::ChevronRight, 16.0, color::muted())),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{field_offset, field_sample_offset};
-    #[test]
-    fn parallax_is_proportional_and_stays_inside_the_overhang() {
-        assert_eq!(field_offset(-40.0, 640.0), 0.0);
-        assert_eq!(field_offset(100.0, 640.0), -22.0);
-        assert!((field_offset(1600.0, 640.0) + 38.4).abs() < 0.001);
-        assert_eq!(field_offset(1600.0, 0.0), 0.0);
-    }
-    #[test]
-    fn diffuse_field_samples_only_visible_changes_and_never_exceeds_overhang() {
-        assert_eq!(
-            field_sample_offset(100.0, 640.0),
-            field_sample_offset(100.5, 640.0)
-        );
-        assert_eq!(
-            field_sample_offset(1000.0, 640.0),
-            field_sample_offset(1600.0, 640.0)
-        );
-        for scroll in 0..400 {
-            let y = scroll as f32;
-            assert!((field_sample_offset(y, 640.0) - field_offset(y, 640.0)).abs() <= 0.251);
-        }
-    }
 }

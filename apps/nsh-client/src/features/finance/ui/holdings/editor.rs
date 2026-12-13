@@ -38,6 +38,7 @@ fn guarded(
 }
 
 fn decimal(
+    role: Type,
     value: Signal<String>,
     label: impl Fn() -> &'static str + Copy + 'static,
 ) -> impl IntoElement {
@@ -47,9 +48,11 @@ fn decimal(
             .keyboard_type(KeyboardType::Decimal)
             .label(label)
             .placeholder("0")
-            .tabular_nums(),
+            .tabular_nums()
+            .typo(role),
     )
 }
+
 struct TradeAmounts {
     quantity: i64,
     price: i64,
@@ -275,12 +278,7 @@ pub(super) fn price_editor_after_close(
                             )
                             .child(field(
                                 || s().holding_price,
-                                text_input(value)
-                                    .element_ref(&focus)
-                                    .keyboard_type(KeyboardType::Decimal)
-                                    .label(|| s().holding_price)
-                                    .placeholder("0")
-                                    .tabular_nums(),
+                                crate::ui::field::primary_number(value,sec_currency.code(),||s().holding_price,focus),
                             ))
                             .child(
                                 row_button(move || {
@@ -843,7 +841,8 @@ pub(super) fn trade_edit_editor_after_close(
                                         .text_color(color::muted()),
                                 )
                                 .child(if is_dividend {
-                                    decimal(dividend, || s().dividend_amount).into_element()
+                                    decimal(Type::Figure, dividend, || s().dividend_amount)
+                                        .into_element()
                                 } else {
                                     let price_label = if is_opening {
                                         || s().unit_cost
@@ -853,19 +852,20 @@ pub(super) fn trade_edit_editor_after_close(
                                     view()
                                         .flex_row()
                                         .gap_3()
-                                        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-                                        .child(
-                                            view()
-                                                .flex_1()
-                                                .min_w(px(0.0))
-                                                .child(decimal(quantity, || s().quantity)),
+                                        .style_when(
+                                            || window().width.0 / font_scale() < 380.0,
+                                            |s| s.flex_col(),
                                         )
-                                        .child(
-                                            view()
-                                                .flex_1()
-                                                .min_w(px(0.0))
-                                                .child(decimal(price, price_label)),
-                                        )
+                                        .child(view().flex_1().min_w(px(0.0)).child(decimal(
+                                            Type::Figure,
+                                            quantity,
+                                            || s().quantity,
+                                        )))
+                                        .child(view().flex_1().min_w(px(0.0)).child(decimal(
+                                            Type::Figure,
+                                            price,
+                                            price_label,
+                                        )))
                                         .into_element()
                                 })
                                 .child((!is_opening).then(|| {
@@ -936,7 +936,7 @@ pub(super) fn trade_edit_editor_after_close(
                                         color::faint(),
                                     )),
                                 )
-                                .child((!is_opening).then(|| decimal(fee, || s().fee)))
+                                .child((!is_opening).then(|| decimal(Type::Body, fee, || s().fee)))
                                 .into_element()
                         }
                     })
@@ -1134,7 +1134,7 @@ pub(crate) fn add_trade_host() -> AnyElement {
                                     if active.get() {
                                         color::accent_soft()
                                     } else {
-                                        color::surface_2()
+                                        AdaptiveColor::TRANSPARENT
                                     }
                                 })
                                 .child(
@@ -1166,26 +1166,27 @@ pub(crate) fn add_trade_host() -> AnyElement {
                     ))
                     .child(dynamic(move || {
                         if kind.get() == Kind::Dividend {
-                            decimal(dividend, || copy("Dividend amount", "分红金额"))
+                            decimal(Type::Figure, dividend, || copy("Dividend amount", "分红金额"))
                                 .into_element()
                         } else {
                             view()
                                 .flex_row()
                                 .gap_3()
+                                .style_when(|| window().width.0 / font_scale() < 380.0, |s| s.flex_col())
                                 .child(
                                     view()
                                         .flex_1()
-                                        .child(decimal(quantity, || s().quantity)),
+                                        .child(decimal(Type::Figure, quantity, || s().quantity)),
                                 )
                                 .child(
-                                    view().flex_1().child(decimal(price, || {
+                                    view().flex_1().child(decimal(Type::Figure, price, || {
                                         copy("Unit price", "成交单价")
                                     })),
                                 )
                                 .into_element()
                         }
                     }))
-                    .child(decimal(fee, || copy("Fee (optional)", "手续费（选填）")))
+                    .child(decimal(Type::Body, fee, || copy("Fee (optional)", "手续费（选填）")))
                     .child(field(
                         move || -> SharedString {
                             format!(

@@ -19,7 +19,7 @@ use crate::{
     i18n::{catalog::copy, s},
     infrastructure::{backup::format::EXTENSION, clock, tasks},
     shell::{nav, nav::Route},
-    ui::{Btn, Type, Typo, color, space, surface::card, toggle::switch_row},
+    ui::{Btn, Type, Typo, color, toggle::switch_row},
 };
 
 fn last_export() -> String {
@@ -87,8 +87,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
     };
 
     let blocked = move || busy.get() || backup::status() == Status::Running;
-    card()
-        .p(px(space::CARD))
+    view()
         .gap_3()
         .child(text(last_export).typo(Type::Subhead).text_color(color::muted()))
         .child(switch_row(photos, || s().backup_include_photos().into()))

@@ -22,7 +22,7 @@ pub use model_profiles::{
 pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 500.0..=10_000.0;
 
 /// Built-in curated color themes. Every theme ships a WCAG AA-verified
-/// light and dark palette, matching ambient light field and chart ramps.
+/// light and dark palette, including chart ramps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Theme {
@@ -71,7 +71,7 @@ impl Theme {
     pub fn label(self) -> &'static str {
         use crate::i18n::catalog::copy;
         match self {
-            Self::Iris => copy("Iris", "鸢尾蓝"),
+            Self::Iris => copy("Mineral Ink", "矿物墨蓝"),
             Self::Jade => copy("Jade", "松石青"),
             Self::Parchment => copy("Parchment", "暖纸琥珀"),
             Self::Terracotta => copy("Terracotta", "赤陶霞红"),

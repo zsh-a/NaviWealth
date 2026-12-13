@@ -334,6 +334,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
                 <>
                   <DayLink id="open-weight-day" point={selected()} onDay={openDay} />
                   <InteractiveTrend
+                    health
                     label={tr("本期实测体重")}
                     points={points()}
                     compact
@@ -392,6 +393,7 @@ function WeightChart(props: { trend: WeightTrend; mode: "trend" | "raw" }) {
         </Label>
       )}
       <Trend
+        health
         label={useRolling() ? tr("七日滚动体重趋势") : tr("实测体重")}
         unit="kg"
         points={safe() ? points() : []}
@@ -450,6 +452,7 @@ function FatChart(props: { trend: WeightTrend }) {
         />
       </If>
       <Trend
+        health
         label={tr("同算法体脂趋势")}
         unit="%"
         points={safe() ? points() : []}
@@ -543,7 +546,6 @@ export function TrendsPage(props: PageProps) {
         />
         <Tabs
           label={tr("趋势窗口")}
-          alignment="start"
           selected={`days-${days()}` as "days-30" | "days-90"}
           options={[
             { value: "days-30", label: tr("近 30 天") },
@@ -610,7 +612,6 @@ export function TrendsPage(props: PageProps) {
               <Panel title={tr("观察曲线")}>
                 <Tabs<Mode>
                   label={tr("曲线")}
-                  alignment="start"
                   selected={hasFat() || mode() !== "fat" ? mode() : "trend"}
                   options={[
                     { value: "trend", label: tr("体重趋势") },

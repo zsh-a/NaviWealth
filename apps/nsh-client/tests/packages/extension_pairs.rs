@@ -117,7 +117,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     assert!(!app.shows("text:/^Reader count /"));
     detail(&mut app, "Provider package")?;
     app.press_ready("Enable")?;
-    app.wait_for("text:Running")?;
+    app.wait_for("text:Extension enabled")?;
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     detail(&mut app, "Reader package")?;
@@ -156,6 +156,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     );
     detail(&mut app, "Provider package")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Provider package", GONE)?;
     assert!(!granted(&db));

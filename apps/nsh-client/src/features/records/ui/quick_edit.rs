@@ -11,7 +11,7 @@ use crate::{
     },
     ui::{
         Btn,
-        field::{note, number_input_focused},
+        field::{note, primary_number},
         sheet::{SheetMode, initial_focus, retained_after_close, sheet_header, task_sheet},
         toast::show_toast,
     },
@@ -78,11 +78,11 @@ fn goal_form(open: Signal<bool>) -> impl IntoElement {
         s().daily_goal,
         view()
             .gap_2()
-            .child(number_input_focused(
+            .child(primary_number(
                 text_of,
                 || s().kcal,
                 || s().daily_goal,
-                Some(focus),
+                focus,
             ))
             .child(note(
                 move || {
@@ -140,12 +140,7 @@ fn weight_goal_form(open: Signal<bool>) -> impl IntoElement {
         s().goal_weight,
         view()
             .gap_2()
-            .child(number_input_focused(
-                text_of,
-                || "kg",
-                || s().goal_weight,
-                Some(focus),
-            ))
+            .child(primary_number(text_of, || "kg", || s().goal_weight, focus))
             .child(note(
                 move || {
                     Some(
@@ -204,12 +199,7 @@ fn budget_form(open: Signal<bool>) -> impl IntoElement {
         title,
         view()
             .gap_2()
-            .child(number_input_focused(
-                text_of,
-                || "CNY",
-                move || title,
-                Some(focus),
-            ))
+            .child(primary_number(text_of, || "CNY", move || title, focus))
             .child(note(
                 move || {
                     Some(

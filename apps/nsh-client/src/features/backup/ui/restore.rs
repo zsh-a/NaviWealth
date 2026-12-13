@@ -19,7 +19,6 @@ use crate::{
     ui::{
         Btn, Icon, Type, Typo, Variant, color, icon,
         sheet::{SheetMode, retained_after_close, sheet_header, task_sheet},
-        surface::card,
         toggle::checkbox_row,
     },
 };
@@ -296,9 +295,9 @@ fn row(label: &'static str, backup: i64, current: i64) -> impl IntoElement {
 }
 
 fn impact(backup: Contents, current: Contents) -> impl IntoElement {
-    card()
-        .p_3()
-        .gap_2()
+    view()
+        .py_3()
+        .gap_3()
         .child(
             view()
                 .flex_row()
@@ -348,14 +347,15 @@ fn review(preview: Preview, understood: Signal<bool>) -> impl IntoElement {
         .child(impact(preview.backup, preview.current))
         // These rows are rendered only after the actual authenticated
         // decryption + integrity + migration/validation dry-run has succeeded.
-        .child(card().p_3().gap_2().children([
+        .child(view().gap_2().children([
             copy("Decrypt backup", "解密备份"),
             copy("Check integrity", "校验完整性"),
             copy("Check version compatibility", "检查版本兼容"),
             copy("Dry run · no writes", "预演恢复 · 不写入"),
         ].into_iter().map(|label| {
             view().flex_row().items_center().gap_2()
-                .child(icon(Icon::Check, 16.0, color::positive()))
+                .child(view().size(px(22.0)).rounded_full().bg(color::positive_soft())
+                    .items_center().justify_center().child(icon(Icon::Check, 15.0, color::positive())))
                 .child(text(label).typo(Type::Subhead).text_color(color::ink()).flex_1())
                 .child(text(copy("Passed", "通过")).typo(Type::Caption).text_color(color::positive()))
         })))
@@ -363,7 +363,7 @@ fn review(preview: Preview, understood: Signal<bool>) -> impl IntoElement {
             "Before replacing, a safety copy of the current data is kept on this phone. Older backups may cover only some data.",
             "替换前，会在本机保留一份当前数据的安全副本。旧版备份可能仅涵盖部分数据。"
         )).typo(Type::Caption).text_color(color::muted()))
-        .child(card().p_3().child(checkbox_row(understood, || copy(
+        .child(view().p_3().child(checkbox_row(understood, || copy(
             "I understand the data on this phone will be replaced", "我了解本机数据将被替换"
         ).into())))
 }

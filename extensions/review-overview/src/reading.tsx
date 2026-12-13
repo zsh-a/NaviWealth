@@ -417,7 +417,9 @@ function AskComposer(props: {
   return (
     <Stack gap={4}>
       {props.inline ? (
-        <View style={{ borderRadius: 16, padding: 4, backgroundColor: p().well }}>{input()}</View>
+        <View style={{ borderRadius: 12, padding: 4, borderWidth: 1, borderColor: p().lineStrong }}>
+          {input()}
+        </View>
       ) : (
         <Surface kind="floating" radius={28} padding={4} gap={0}>
           {input()}
@@ -462,7 +464,7 @@ export function ReadingPage(props: PageProps) {
         updating={reading.loading() && !reading.first()}
         onChange={selection.set}
       />
-      <Panel title={tr("本期解读")} glass>
+      <Panel title={tr("本期解读")} first>
         <InfiniteContent
           query={reading}
           render={(value) => (

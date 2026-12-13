@@ -71,6 +71,16 @@ export function observations(rows: readonly Day[], key: MetricKey) {
 }
 
 export function formatHrv(status: string) {
+  switch (status.toUpperCase()) {
+    case "BALANCED":
+      return tr("平衡");
+    case "UNBALANCED":
+      return tr("不平衡");
+    case "LOW":
+      return tr("偏低");
+    case "POOR":
+      return tr("较差");
+  }
   return status
     .toLowerCase()
     .replaceAll("_", " ")

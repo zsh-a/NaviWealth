@@ -16,6 +16,7 @@ import {
   Note,
   palette,
   Section,
+  SettingsGroup,
   Tabs,
 } from "naviwealth-sdk/ui";
 import { fontScale, signal, View, windowSize } from "nsh";
@@ -295,9 +296,11 @@ function AccountCard(props: { extension: string; data: NativeData }) {
 
 function SettingsCard(props: NativePageProps & { data: NativeData }) {
   return (
-    <Section title={tr("订阅设置")}>
+    <SettingsGroup title={tr("提前提醒")}>
       <LeadControl {...props} hideTitle />
-    </Section>
+      <Hairline />
+      <OpenSubscriptions extension={props.extension} label={tr("全部订阅")} />
+    </SettingsGroup>
   );
 }
 

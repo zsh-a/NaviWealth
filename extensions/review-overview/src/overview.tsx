@@ -3,15 +3,16 @@ import { civilDate } from "naviwealth-sdk/format";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
+  Action,
   ActionRow,
   DesignIcon,
   DesignText,
-  Hairline,
+  FocusBand,
   Metric,
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
-import { computed, effect, reduceMotion, signal, View } from "nsh";
+import { computed, effect, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { DailyPlot, dayIndex, type Observation } from "./daily";
 
@@ -208,54 +209,58 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
   return (
     <View>
       {series().length > 1 && (
-        <Tabs
-          label={tr("逐日对比")}
-          options={series().map((c) => ({ value: c.id, id: `show-${c.id}`, label: c.label }))}
-          selected={lead()?.id ?? ""}
-          onChange={(v) => choice.set(v)}
-        />
+        <View style={{ marginBottom: 12 }}>
+          <Tabs
+            label={tr("逐日对比")}
+            options={series().map((c) => ({ value: c.id, id: `show-${c.id}`, label: c.label }))}
+            selected={lead()?.id ?? ""}
+            onChange={(v) => choice.set(v)}
+          />
+        </View>
       )}
       <If when={!!lead()}>
-        <Button
-          testID={`extension-action-${lead()?.action}`}
-          accessibilityLabel={[lead()?.label, lead()?.value, lead()?.note, tr("查看明细")]
-            .filter(Boolean)
-            .join(" · ")}
-          onPress={openLead}
-          activeStyle={{ opacity: 0.65 }}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingVertical: 12,
-            backgroundColor: "transparent",
-          }}
-        >
-          <View testID={`review-metric-${lead()?.id}`} style={{ flex: 1, minWidth: 0 }}>
-            <Metric
-              label={series().length === 1 ? lead()?.label : undefined}
-              value={lead()?.value ?? ""}
-              scale="report"
-              caption={lead()?.note ?? undefined}
-            />
-          </View>
-          <DesignIcon icon="chevron" size={16} tone="muted" />
-        </Button>
-        <DailyPlot
-          points={lead()?.points ?? []}
-          day={day()}
-          onInspect={day.set}
-          onDay={openDay}
-          dots={lead()?.id === "weight"}
-          goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
-        />
-        <Hairline />
+        <FocusBand gap={4}>
+          <Button
+            testID={`extension-action-${lead()?.action}`}
+            accessibilityLabel={[lead()?.label, lead()?.value, lead()?.note, tr("查看明细")]
+              .filter(Boolean)
+              .join(" · ")}
+            onPress={openLead}
+            activeStyle={{ opacity: 0.65 }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingVertical: 4,
+              backgroundColor: "transparent",
+            }}
+          >
+            <View testID={`review-metric-${lead()?.id}`} style={{ flex: 1, minWidth: 0 }}>
+              <Metric
+                label={series().length === 1 ? lead()?.label : undefined}
+                value={lead()?.value ?? ""}
+                scale="report"
+                caption={lead()?.note ?? undefined}
+              />
+            </View>
+            <DesignIcon icon="chevron" size={16} tone="muted" />
+          </Button>
+          <DailyPlot
+            points={lead()?.points ?? []}
+            day={day()}
+            onInspect={day.set}
+            onDay={openDay}
+            dots={lead()?.id === "weight"}
+            goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
+          />
+        </FocusBand>
       </If>
       {() =>
         all()
           .filter((c) => c.value && c !== lead())
           .map(row)
       }
+      <Highlights summary={props.summary} open={props.open} featured={!lead()} />
       {() => inactive().length === 1 && row(inactive()[0])}
       {inactive().length > 1 && (
         <View>
@@ -267,44 +272,16 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
             !props.summary.health?.current.recovery.burned_days && (
               <DesignText variant="title">{tr("本期暂无可比较的指标")}</DesignText>
             )}
-          <Button
-            testID="extension-action-toggle-unrecorded"
-            accessibilityLabel={
+          <Action
+            id="toggle-unrecorded"
+            variant="quiet"
+            label={
               expanded()
                 ? tr("收起未记录的指标")
                 : tr("查看未记录的指标 · %{n}", { n: inactive().length })
             }
-            style={{
-              minHeight: 48,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              backgroundColor: "transparent",
-            }}
-            activeStyle={{ opacity: 0.68 }}
-            onPress={() => expanded.set(!expanded())}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <DesignText variant="subhead" tone="muted">
-                {expanded()
-                  ? tr("未记录")
-                  : tr("未记录：%{names}", {
-                      names: inactive()
-                        .map((c) => c.label)
-                        .join(tr("、")),
-                    })}
-              </DesignText>
-            </View>
-            <View
-              style={{
-                transform: [{ rotate: expanded() ? "-90deg" : "90deg" }],
-                transitionProperty: "transform",
-                transitionDuration: reduceMotion() ? 0 : 180,
-              }}
-            >
-              <DesignIcon icon="chevron" size={15} tone="muted" />
-            </View>
-          </Button>
+            run={() => expanded.set(!expanded())}
+          />
           {expanded() && inactive().map(row)}
         </View>
       )}
@@ -386,26 +363,32 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   return items;
 }
 
-function Highlights(props: { summary: Summary; open: Open }) {
+function Highlights(props: { summary: Summary; open: Open; featured: boolean }) {
   const items = computed(() => highlights(props.summary, props.open));
-  return () =>
-    items().length ? (
-      <Panel
-        first
-        title={props.summary.selection.period === "week" ? tr("周报要点") : tr("月报要点")}
-      >
-        <Rows
-          items={items().map(({ id, label, value, sub, onPress }) => ({
-            id: `highlight-${id}`,
-            title: label,
-            value,
-            sub,
-            accessibilityLabel: [label, value, sub].filter(Boolean).join(" · "),
-            onPress,
-          }))}
-        />
+  return () => {
+    if (!items().length) {
+      return null;
+    }
+    const rows = (
+      <Rows
+        items={items().map(({ id, label, value, sub, onPress }) => ({
+          id: `highlight-${id}`,
+          title: label,
+          value,
+          sub,
+          onPress,
+          accessibilityLabel: [label, value, sub].filter(Boolean).join(" · "),
+        }))}
+      />
+    );
+    return props.featured ? (
+      <FocusBand>{rows}</FocusBand>
+    ) : (
+      <Panel title={props.summary.selection.period === "week" ? tr("周报要点") : tr("月报要点")}>
+        {rows}
       </Panel>
-    ) : null;
+    );
+  };
 }
 
 function Journal(props: { summary: Summary; open: Open }) {
@@ -513,7 +496,6 @@ export function Overview(
           return (
             <PageStack>
               <Metrics summary={value()} open={open} run={props.run} />
-              <Highlights summary={value()} open={open} />
               <Journal summary={value()} open={open} />
               <ReadingOverview {...props} active={props.active} selection={value().selection} />
               {props.contributions?.(value().selection)}

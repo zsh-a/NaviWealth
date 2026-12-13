@@ -26,6 +26,7 @@ pub(crate) fn amount_in(
         crate::features::finance::ui::currency::format(value, currency),
         style,
         color::ink(),
+        0.0,
     )
 }
 

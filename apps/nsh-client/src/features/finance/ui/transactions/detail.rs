@@ -134,7 +134,7 @@ pub(super) fn body(
             } else {
                 color::ink()
             };
-            currency::headline(value, Type::Display, tint)
+            currency::headline(value, Type::Display, tint, 0.0)
         }))
         .child(
             text(format!("{date} · {source}"))

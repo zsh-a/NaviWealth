@@ -14,8 +14,8 @@ use nsh_core::{
 };
 
 use super::{
-    Lift, Typo,
-    theme::{Type, color, motion, shadow},
+    Typo,
+    theme::{Type, color, motion},
 };
 
 /// How long a message stays, including its entrance.
@@ -238,9 +238,7 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
         .pr(px(if initial.action.is_some() { 8.0 } else { 20.0 }))
         .min_h(px(52.0))
         .rounded_full()
-        .style_with(super::material::glass_float)
-        .lift(&shadow::FLOAT)
-        .dark(|s| s.shadow(shadow::FLOAT_DARK))
+        .style_with(super::material::floating)
         .child(
             text(initial.text)
                 .typo(Type::Callout)

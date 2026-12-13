@@ -10,11 +10,11 @@ use nsh_base::{ButtonElement, ToggleElement, button, toggle};
 use nsh_core::{Haptic, HapticImpact, prelude::*};
 
 use super::{
-    Lift, Typo,
+    Typo,
     feedback::spinner,
     icons::{Icon, icon},
-    material::glass_control_face,
-    theme::{Type, color, material, motion, shadow, size},
+    material::control_face,
+    theme::{Type, color, material, motion, size},
 };
 
 /// What a button means.
@@ -50,22 +50,18 @@ impl Variant {
         let p = super::theme::active();
         match self {
             Variant::Primary => p.on_action,
-            Variant::Tonal | Variant::Secondary | Variant::Ghost => p.ink,
+            Variant::Tonal => p.accent_ink,
+            Variant::Secondary | Variant::Ghost => p.ink,
             Variant::Danger => p.danger,
             Variant::Glass => p.on_media,
         }
     }
 
-    /// Fill, sheen, edge and lift: the parts that make the surface.
-    fn surface<E: Styled + Sized>(self, element: E) -> E {
+    fn surface<E: Styled>(self, element: E) -> E {
         match self {
-            Variant::Primary => element
-                .bg(color::action)
-                .bg_linear_to_b()
-                .gradient_from(color::action_sheen)
-                .gradient_to(color::action)
-                .lift(&shadow::ACTION),
-            Variant::Tonal | Variant::Secondary => glass_control_face(element),
+            Variant::Primary => element.bg(color::action),
+            Variant::Tonal => element.bg(color::accent_soft),
+            Variant::Secondary => control_face(element),
             Variant::Ghost => element.bg(AdaptiveColor::TRANSPARENT),
             Variant::Danger => element.bg(|| super::theme::active().danger_soft),
             Variant::Glass => element
@@ -77,24 +73,17 @@ impl Variant {
                 .backdrop_blur(px(18.0)),
         }
     }
-
-    /// A pressed primary loses its sheen and settles closer to the surface.
-    fn pressed_surface<E: Styled>(self, element: E) -> E {
-        let element = element.bg(move || self.pressed_fill());
-        match self {
-            Variant::Primary | Variant::Tonal | Variant::Secondary => {
-                element.bg_gradient_none().lift(&shadow::CONTACT)
-            }
-            _ => element,
-        }
-    }
 }
 
 fn press_motion(scale: nsh_core::element::AnimatedValue, down: bool, pressed: f32) {
     if reduce_motion() {
         scale.set(1.0);
     } else {
-        scale.spring(if down { pressed } else { 1.0 }, motion::PRESS);
+        scale.timing(
+            if down { pressed } else { 1.0 },
+            if down { motion::INSTANT } else { 200.0 },
+            motion::SETTLE,
+        );
     }
 }
 
@@ -269,10 +258,10 @@ impl Btn {
             .gap(px(if size == Size::Small { 6.0 } else { 8.0 }))
             .min_h(px(size.height()))
             .px(px(size.padding()))
-            .rounded(px(if size == Size::Small { 11.0 } else { 15.0 }))
+            .rounded_full()
             .transition_colors()
             .duration(motion::INSTANT)
-            .active(move |s| variant.pressed_surface(s))
+            .active(move |s| s.bg(variant.pressed_fill()))
             .hover(move |s| s.bg(variant.pressed_fill()))
             .focus_visible(|s| {
                 s.outline(px(2.0))
@@ -281,13 +270,13 @@ impl Btn {
             });
         element = variant.surface(element);
         if variant == Variant::Primary {
-            let quiet = move |dim: bool, on: AdaptiveColor| if dim { color::sunken() } else { on };
-            let (bg, from, to) = (dim.clone(), dim.clone(), dim.clone());
-            element = element
-                .bg(move || quiet(bg(), color::action()))
-                .gradient_from(move || quiet(from(), color::action_sheen()))
-                .gradient_to(move || quiet(to(), color::action()))
-                .disabled_style(|s| s.shadow_none());
+            element = element.bg(move || {
+                if dim() {
+                    color::sunken()
+                } else {
+                    color::action()
+                }
+            });
         }
         if size == Size::Small {
             let slop = (size::TOUCH - size.height()) / 2.0;
@@ -405,7 +394,7 @@ impl IconBtn {
             .transition_colors()
             .duration(motion::INSTANT)
             .hover(move |s| s.bg(variant.pressed_fill()))
-            .active(move |s| variant.pressed_surface(s))
+            .active(move |s| s.bg(variant.pressed_fill()))
             .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
             .child(icon(
                 glyph,
@@ -414,19 +403,13 @@ impl IconBtn {
             ));
         element = variant.surface(element);
         if variant == Variant::Primary {
-            let quiet = move |dim: bool, on: AdaptiveColor| {
-                if dim {
-                    super::theme::active().sunken
+            element.bg(move || {
+                if is_disabled() {
+                    color::sunken()
                 } else {
-                    on
+                    color::action()
                 }
-            };
-            let (bg, from, to) = (is_disabled.clone(), is_disabled.clone(), is_disabled);
-            element
-                .bg(move || quiet(bg(), super::theme::active().action))
-                .gradient_from(move || quiet(from(), super::theme::active().action_sheen))
-                .gradient_to(move || quiet(to(), super::theme::active().action))
-                .disabled_style(|s| s.shadow_none())
+            })
         } else {
             element.disabled_style(|s| s.opacity(0.35))
         }
@@ -484,7 +467,7 @@ pub fn suggestion_chip(
     selected: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> ToggleElement {
-    chip(label, selected, press).bg(|| super::theme::active().surface_2)
+    control_face(chip(label, selected, press))
 }
 
 #[cfg(test)]

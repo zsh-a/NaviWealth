@@ -439,7 +439,7 @@ pub(super) fn composer(
                     view()
                         .rounded(px(radius::WELL))
                         .border_curve(BorderCurve::Continuous)
-                        .style_with(crate::ui::material::glass_float)
+                        .style_with(crate::ui::material::floating)
                         .p_2()
                         .child(
                             view()
@@ -511,12 +511,15 @@ pub(super) fn composer(
         ))
         .child(
             view()
-                .rounded(px(26.0))
+                .rounded(px(28.0))
                 .border_curve(BorderCurve::Continuous)
-                .style_with(crate::ui::material::glass_float)
+                .style_with(crate::ui::material::floating)
                 .transition_colors()
                 .duration(motion::FAST)
-                .focus_within(|s| s.border_color(|| color::accent().opacity(0.6)))
+                .focus_within(|s| {
+                    s.bg(color::surface())
+                        .border_color(|| color::accent().opacity(0.42))
+                })
                 .child(studio::context_bar(error))
                 .child(sources::bar(preview))
                 .child(when(

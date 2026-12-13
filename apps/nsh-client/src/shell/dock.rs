@@ -1,4 +1,4 @@
-//! Four labeled tabs share a sliding glass lens and a separate writing action.
+//! Four labeled tabs share a sliding selection and a separate writing action.
 //! A drag previews its destination; ordinary taps and keyboard selection stay native.
 
 use nsh_base::{tab, tabs};
@@ -32,29 +32,7 @@ fn gutter() -> f32 {
 /// The bar's padding around the lens.
 const PAD: f32 = 4.0;
 fn travel() -> LayoutTransition {
-    LayoutTransition::spring(Spring::new(510.0).damping_ratio(0.89))
-}
-
-/// Each mounted tab retains its own scroll reading. A hidden pane finishing
-/// a programmatic scroll must not move the active tab's dock or light field.
-#[derive(Clone, Copy, Default, PartialEq)]
-struct ScrollOffsets([f32; 4]);
-
-pub(crate) fn scroll_offset(tab: Tab) -> f32 {
-    global::<ScrollOffsets>().get().0[tab_index(tab)]
-}
-
-/// A tab scroll's handler: records the pane's reading position. The dock
-/// keeps its size and labels while reading; icons alone are ambiguous.
-pub(crate) fn follow_scroll(tab: Tab) -> impl Fn(&ScrollEvent) + 'static {
-    move |event: &ScrollEvent| {
-        let y = event.offset.y.0.max(0.0);
-        let offsets = global::<ScrollOffsets>();
-        let index = tab_index(tab);
-        if offsets.get_untracked().0[index] != y {
-            offsets.update(|offsets| offsets.0[index] = y);
-        }
-    }
+    LayoutTransition::spring(Spring::new(motion::LENS).damping_ratio(0.94))
 }
 
 pub(crate) fn tab_name(tab: Tab) -> &'static str {
@@ -235,7 +213,7 @@ pub(crate) fn dock() -> impl IntoElement {
                     view()
                         .relative()
                         .child(
-                            // The separate glass action opens the focused composer.
+                            // The separate writing action opens the focused composer.
                             IconBtn::new(Icon::Pencil, || {
                                 crate::features::assistant::ui::title().into()
                             })

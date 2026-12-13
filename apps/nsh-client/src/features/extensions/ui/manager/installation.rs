@@ -269,10 +269,14 @@ pub(super) fn install_review(p: Prepared, ui: ReviewUi, proposal: bool) -> AnyEl
     let permission_body = permission_review(&p, ui.selected);
     let pair_body = pair_review(&p, ui.selected_pairs);
     view().gap_4()
+        .child(view().gap_2()
         .child(detail_kit::identity(extension_icon(&manifest.id, ""), manifest.name.clone(), subtitle))
         .children(ui.plan.get_untracked().map(|plan| text(format!("{} {}/{}", copy("Installation plan", "安装计划"), plan.next + 1, plan.entries.len())).typo(Type::Subhead).text_color(color::muted())))
         .child(note(copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")))
         .child(p.replacing_incompatible().then(|| note(copy("This replaces unreadable package code and incompatible archived revisions. Your retained extension data stays. Choose access again; previous grants are not reused.", "这会替换无法读取的扩展代码，并移除不兼容的历史版本。保留扩展数据，请重新选择权限；不会沿用以前的授权。"))))
+        )
+        .child(permission_body)
+        .child(pair_body)
         .child(detail_kit::facts(copy("Mounts", "挂载位置"), mounts(manifest, None)))
         .children((!manifest.record_kinds.is_empty()).then(|| detail_kit::facts(copy("Record kinds", "记录类型"), kind_rows(manifest))))
         .children(manifest.private_data.as_ref().map(|schema| {
@@ -280,10 +284,8 @@ pub(super) fn install_review(p: Prepared, ui: ReviewUi, proposal: bool) -> AnyEl
             rows.extend(schema.tables.iter().map(|table| (table.name.clone(),format!("{} {} · {} {}",table.fields.len(),copy("fields","字段"),table.indexes.len(),copy("indexes","索引")))));
             detail_kit::facts(copy("Private tables", "自有数据表"),rows)
         }))
-        .child(permission_body)
-        .child(pair_body)
         .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into()), (copy("Verified signing root", "已验证签名根密钥").into(), root)]))
-        .child(Btn::tonal().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
+        .child(Btn::ghost().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
         .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::body())).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::body()))))
         .into_element()
 }

@@ -165,6 +165,22 @@ fn tab_slot(tab: Tab) -> usize {
     }
 }
 
+/// Store the threshold crossing, never a stream of pixel offsets.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Reading([bool; 4]);
+
+pub(super) fn set_reading(tab: Tab, scrolled: bool) {
+    let state = global::<Reading>();
+    let index = tab_slot(tab);
+    if state.get_untracked().0[index] != scrolled {
+        state.update(|value| value.0[index] = scrolled);
+    }
+}
+
+pub(crate) fn compact_heading() -> bool {
+    global::<Reading>().get().0[tab_slot(tab())]
+}
+
 /// The chosen tab (tracked).
 pub fn tab() -> Tab {
     global::<Chosen>().get().0

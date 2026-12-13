@@ -41,7 +41,7 @@ export function Action(props: ActionProps) {
     if (props.disabled) {
       return "faint";
     }
-    if (selectedChip() || variant() === "quiet") {
+    if (variant() === "tonal" || variant() === "quiet") {
       return "accent";
     }
     return variant() === "primary" ? "onAction" : "ink";
@@ -68,14 +68,11 @@ export function Action(props: ActionProps) {
     if (props.disabled) {
       return v === "ghost" || v === "quiet" ? "transparent" : p().well;
     }
-    if (selectedChip()) {
+    if (v === "tonal") {
       return p().accentSoft;
     }
     if (v === "primary") {
       return p().action;
-    }
-    if (v === "tonal") {
-      return p().surface2;
     }
     return "transparent";
   };
@@ -89,10 +86,8 @@ export function Action(props: ActionProps) {
         minHeight: pillHeight(),
         paddingHorizontal: pillPaddingX(),
         paddingVertical: size() === "compact" ? 4 : 6,
-        borderRadius: selectedChip() || size() === "compact" ? 999 : 15,
+        borderRadius: 999,
         backgroundColor: variant() === "glass" ? "transparent" : pillBackground(),
-        borderWidth: variant() === "tonal" && !selectedChip() && !props.disabled ? 0.5 : 0,
-        borderColor: p().line,
       }}
     >
       {props.leading}
@@ -120,9 +115,9 @@ export function Action(props: ActionProps) {
         justifyContent: "center",
         backgroundColor: "transparent",
         transitionProperty: "transform",
-        transitionDuration: reduceMotion() ? 0 : 120,
+        transitionDuration: reduceMotion() ? 0 : 90,
       }}
-      activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.98 }] }}
+      activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.97 }] }}
     >
       {variant() === "glass" ? (
         <Surface kind="control" padding={0} gap={0} radius={999}>
@@ -179,7 +174,7 @@ export function IconAction(props: {
       activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.96 }] }}
       style={{
         transitionProperty: "transform",
-        transitionDuration: reduceMotion() ? 0 : 120,
+        transitionDuration: reduceMotion() ? 0 : 90,
         width: p().touch,
         height: p().touch,
         borderRadius: p().touch / 2,

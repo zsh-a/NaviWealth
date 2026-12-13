@@ -31,8 +31,7 @@ use crate::{
         Btn, Icon, Type, Typo, color, confirm,
         feedback::{Tone, badge},
         field::{field, note, text_input},
-        space,
-        surface::{card, row_button},
+        surface::row_button,
     },
 };
 
@@ -210,8 +209,8 @@ pub fn backup_page() -> NavPage {
             }
         });
     });
-    let cloud = card().overflow_hidden()
-        .child(when(backup::has_folder, move || view().p(px(space::CARD)).gap_2()
+    let cloud = view().overflow_hidden()
+        .child(when(backup::has_folder, move || view().py_3().gap_2()
             .child(text(move || {
                 if backup::configured() { cloud_summary() }
                 else { copy("Backup passphrase required", "需要备份口令").into() }
@@ -255,7 +254,7 @@ pub fn backup_page() -> NavPage {
     settings_kit::page_with_overlay(
         || s().backup,
         back,
-        view().gap(px(20.0))
+        crate::features::settings::ui::kit::groups()
             .child(view().gap_1()
                 .child(text(|| {
                     backup::last_backup_ms().max(backup::last_export_ms()).map_or_else(
@@ -278,7 +277,7 @@ pub fn backup_page() -> NavPage {
             .child(settings_kit::section(|| copy("WebDAV backups", "WebDAV 备份"), view().gap_2().child(cloud)
                 .child(text(|| copy("Only encrypted backups are uploaded to your WebDAV folder. Restore downloads the file you choose.", "仅上传加密备份至你的 WebDAV 文件夹；恢复时下载你选择的备份。"))
                     .typo(Type::Subhead).text_color(color::muted()).px_1())))
-            .child(settings_kit::section(|| copy("Protection", "备份保护"), card().overflow_hidden()
+            .child(settings_kit::section(|| copy("Protection", "备份保护"), view().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || s().backup_passphrase,
                     || if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { s().not_set_up.to_owned() },
                     color::muted, || nav::push(Route::BackupEncryption)))
@@ -322,18 +321,18 @@ pub fn encryption_page() -> NavPage {
     };
     settings_kit::form_page(
         || s().backup_passphrase, back,
-        view().gap_4()
+        settings_kit::groups()
             .child(crate::features::settings::ui::connections::status(
                 move || if saved.get() && !dirty() { copy("Backup passphrase saved", "备份口令已保存").into() }
                     else if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { s().not_set_up.to_owned() },
                 || if backup::has_passphrase() { color::positive() } else { color::muted() },
             ))
-            .child(card().p(px(space::CARD)).gap_3()
+            .child(view().gap_3()
                 .child(secure_field(|| s().backup_passphrase, passphrase, signal(false), || {
                     if backup::has_passphrase() { copy("New passphrase", "新口令").to_owned() } else { String::new() }
                 }, short))
-                .child(secure_field(|| copy("Confirm backup passphrase", "确认备份口令"), repeated, signal(false), String::new, mismatch))
                 .child(note(|| Some(s().backup_passphrase_note.into()), short))
+                .child(secure_field(|| copy("Confirm backup passphrase", "确认备份口令"), repeated, signal(false), String::new, mismatch))
                 .child(note(move || mismatch().then(|| copy("The passphrases do not match.", "两次输入的口令不一致。").into()), || true)))
             .child(text(|| copy("Changing the passphrase affects future backups only. Older backups still need their original passphrase.",
                 "更改口令仅影响之后的备份。旧备份仍需使用当时的口令。")).typo(Type::Subhead).text_color(color::muted())),
@@ -388,12 +387,12 @@ pub fn webdav_page() -> NavPage {
     };
     settings_kit::form_page(
         || s().webdav_url, back,
-        view().gap_4()
+        settings_kit::groups()
             .child(crate::features::settings::ui::connections::status(
                 || if backup::has_folder() { copy("Configured", "已配置").into() } else { s().not_set_up.to_owned() },
                 color::muted,
             ))
-            .child(settings_kit::section(|| copy("Connection", "连接配置"), card().p(px(space::CARD)).gap_3()
+            .child(settings_kit::section(|| copy("Connection", "连接配置"), view().gap_3()
                 .child(field(|| s().webdav_url, text_input(url)
                     .label(|| s().webdav_url)
                     .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())
@@ -401,7 +400,7 @@ pub fn webdav_page() -> NavPage {
                 .child(field(|| s().webdav_user, text_input(username).label(|| s().webdav_user).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
                 .child(secure_field(|| s().webdav_password, password, signal(false), String::new, || false))
                 .child(note(move || (!snapshot().is_complete() || !backup::has_passphrase()).then(|| s().backup_not_configured.into()), || false))))
-            .child(when(|| !backup::has_passphrase(), || card().overflow_hidden()
+            .child(when(|| !backup::has_passphrase(), || view().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || copy("Set backup passphrase", "设置备份口令"),
                     || copy("Required for backups", "备份需要口令").into(), color::caution,
                     || nav::push(Route::BackupEncryption)))))

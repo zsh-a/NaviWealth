@@ -37,7 +37,10 @@ class Checks:
         self.run("cargo", "test", "--locked", *([test_filter] if test_filter else []), cwd=workspace)
 
     def ui(self, path):
-        if path == "tests/ui/scale-mixed.test.ts":
+        if path == "tests/ui/assistant-card-native.test.ts":
+            self.app("env", "NW_PREVIEW=finance,account", "NW_PREVIEW_ROUTE=assistant-missing",
+                     "nsh", "test", "--target", "linux", path)
+        elif path == "tests/ui/scale-mixed.test.ts":
             self.app("env", "NW_PREVIEW=afu-wl-scale", "nsh", "test", path)
         elif path.endswith("-mixed.test.ts") or path in NATIVE_FLOWS:
             self.app("nsh", "test", path)

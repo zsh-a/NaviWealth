@@ -145,7 +145,7 @@ fn chat_toolbar(
     view()
         .flex_row()
         .items_center()
-        .gap_1()
+        .gap_2()
         .pt_safe_area_plus(px(6.0))
         .pb(px(6.0))
         .pl(px(space::GUTTER))
@@ -160,11 +160,14 @@ fn chat_toolbar(
             view()
                 .flex_1()
                 .min_w(px(0.0))
-                .pl_1()
+                .rounded(px(22.0))
+                .bg(|| color::surface().opacity(0.76))
+                .px_3()
+                .py_1()
                 .gap(px(2.0))
                 .child(
                     text(conversation_title)
-                        .typo(Type::Title)
+                        .typo(Type::Headline)
                         .style_when(|| window().width.0 < 350.0, |s| s.typo(Type::Headline))
                         .text_color(color::ink())
                         .role(AccessibilityRole::Header)
@@ -234,47 +237,55 @@ fn chat_toolbar(
                 ),
         )
         .child(
-            IconBtn::new(Icon::Plus, || copy("New topic", "新建主题").into())
-                .disabled(assistant::busy)
-                .on_press(start),
-        )
-        .child(
             view()
-                .relative()
+                .flex_row()
+                .items_center()
+                .rounded_full()
+                .bg(|| color::surface().opacity(0.76))
                 .child(
-                    IconBtn::new(Icon::List, || copy("Threads", "主题").into()).on_press(directory),
+                    IconBtn::new(Icon::Plus, || copy("New topic", "新建主题").into())
+                        .disabled(assistant::busy)
+                        .on_press(start),
                 )
-                .child(when(
-                    move || pending_total.get() > 0,
-                    move || {
-                        view()
-                            .absolute()
-                            .top(px(4.0))
-                            .right(px(4.0))
-                            .min_w(px(16.0))
-                            .h(px(16.0))
-                            .px(px(4.0))
-                            .rounded_full()
-                            .bg(color::accent())
-                            .items_center()
-                            .justify_center()
-                            .pointer_events(PointerEvents::None)
-                            .accessibility_elements_hidden(true)
-                            .child(
-                                text(move || {
-                                    let count = pending_total.get();
-                                    if count > 9 {
-                                        "9+".to_owned()
-                                    } else {
-                                        count.to_string()
-                                    }
-                                })
-                                .typo(Type::Caption)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color::on_action()),
-                            )
-                    },
-                )),
+                .child(
+                    view()
+                        .relative()
+                        .child(
+                            IconBtn::new(Icon::List, || copy("Threads", "主题").into())
+                                .on_press(directory),
+                        )
+                        .child(when(
+                            move || pending_total.get() > 0,
+                            move || {
+                                view()
+                                    .absolute()
+                                    .top(px(4.0))
+                                    .right(px(4.0))
+                                    .min_w(px(16.0))
+                                    .h(px(16.0))
+                                    .px(px(4.0))
+                                    .rounded_full()
+                                    .bg(color::accent())
+                                    .items_center()
+                                    .justify_center()
+                                    .pointer_events(PointerEvents::None)
+                                    .accessibility_elements_hidden(true)
+                                    .child(
+                                        text(move || {
+                                            let count = pending_total.get();
+                                            if count > 9 {
+                                                "9+".to_owned()
+                                            } else {
+                                                count.to_string()
+                                            }
+                                        })
+                                        .typo(Type::Caption)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(color::on_action()),
+                                    )
+                            },
+                        )),
+                ),
         )
 }
 
@@ -1193,10 +1204,10 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 move || message.with(|row| !row.message.text.is_empty()),
                 move || {
                     view()
-                        .rounded(px(18.0))
-                        .rounded_br(px(6.0))
+                        .rounded(px(22.0))
+                        .rounded_br(px(10.0))
                         .border_curve(BorderCurve::Continuous)
-                        .bg(|| crate::ui::theme::active().accent_soft)
+                        .bg(|| crate::ui::theme::active().accent.opacity(0.11))
                         .style_when(
                             move || message.with(|row| !row.message.images.is_empty()),
                             |s| s.mt_2(),
@@ -1410,7 +1421,7 @@ fn message_row(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                     .into_element()
             } else if latest {
                 view()
-                    .mt_2()
+                    .mt(px(2.0))
                     .child(crate::features::capture::ui::inline_review(id))
                     .into_element()
             } else {

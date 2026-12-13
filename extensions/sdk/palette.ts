@@ -33,6 +33,7 @@ export interface Palette {
   eventMark: string;
   scrim: string;
   group: string;
+  lens: string;
   positiveSoft: string;
   track: string;
   allocation: readonly string[];
@@ -73,6 +74,7 @@ const paletteKeys = {
   eventMark: true,
   scrim: true,
   group: true,
+  lens: true,
   positiveSoft: true,
   track: true,
 } satisfies Record<

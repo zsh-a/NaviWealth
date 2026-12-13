@@ -99,6 +99,7 @@ fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() ->
         json!({"limit":275,"weight":100})
     );
     assert_eq!(private(&db, "events"), json!({"private":"unchanged"}));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Open extension page")?;
     app.wait_for("text:200 points")?;
     app.wait_for("text:200 / 275")?;

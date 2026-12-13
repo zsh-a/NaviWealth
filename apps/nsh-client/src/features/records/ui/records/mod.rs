@@ -170,7 +170,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
         ));
     }
     // V5: each day heads its records with a glass band.
-    crate::ui::material::glass_card_face(view().px(px(space::GUTTER)).py_2())
+    crate::ui::material::card_face(view().px(px(space::GUTTER)).py_2())
         .test_id(&format!("records-day-{}", records.day))
         .gap_1()
         .child(

@@ -15,10 +15,8 @@ use crate::{
     },
     i18n::s,
     ui::{
-        Icon, Type, Typo, color,
+        Type, Typo, color,
         field::{filter_matches, list_filter},
-        icon,
-        surface::row_button,
     },
 };
 
@@ -29,11 +27,33 @@ pub enum Choice {
     Value(usize),
 }
 
-pub fn picker(
+/// A picker opened directly from the preview changes the stored draft.
+/// A picker inside a value edit changes only its local working copy.
+pub fn commit_choice(
     draft: Signal<Draft>,
     input: Signal<String>,
     error: Signal<Option<String>>,
     choosing: Signal<Option<Choice>>,
+) -> impl Fn(Draft) + Copy {
+    move |mut next: Draft| {
+        next.correction = input.get_untracked();
+        match capture::put(next.clone()) {
+            Ok(()) => {
+                error.set(None);
+                draft.set(next);
+                choosing.set(None);
+            }
+            Err(cause) => {
+                log::error!("capture: account selection could not be kept: {cause}");
+                error.set(Some(s().error_transaction_storage.into()));
+            }
+        }
+    }
+}
+
+pub fn picker(
+    draft: Signal<Draft>,
+    save: impl Fn(Draft) + Copy + 'static,
     index: usize,
     destination: bool,
 ) -> impl IntoElement {
@@ -63,20 +83,6 @@ pub fn picker(
         .filter(|_| !current.account_needs_approval(index, field, &active))
         .cloned();
     let swap = can_swap(record);
-    let save = move |mut next: Draft| {
-        next.correction = input.get_untracked();
-        match capture::put(next.clone()) {
-            Ok(()) => {
-                error.set(None);
-                draft.set(next);
-                choosing.set(None);
-            }
-            Err(cause) => {
-                log::error!("capture: account selection could not be kept: {cause}");
-                error.set(Some(s().error_transaction_storage.into()));
-            }
-        }
-    };
     let accounts: Vec<_> = active
         .into_iter()
         .filter(|a| capture::accepts_account(record, destination, a))
@@ -178,9 +184,7 @@ fn can_swap(record: &Record) -> bool {
 /// existing categories in its currency; the draft alone changes.
 pub fn category_picker(
     draft: Signal<Draft>,
-    input: Signal<String>,
-    error: Signal<Option<String>>,
-    choosing: Signal<Option<Choice>>,
+    save: impl Fn(Draft) + Copy + 'static,
     index: usize,
 ) -> impl IntoElement {
     let current = draft.get_untracked();
@@ -213,7 +217,7 @@ pub fn category_picker(
                 move || {
                     let category = category.clone();
                     let name = name.clone();
-                    row_button(move || {
+                    crate::ui::compact::option(name, checked, move || {
                         let mut next = draft.get_untracked();
                         if next.status != Status::Ready {
                             return;
@@ -224,30 +228,8 @@ pub fn category_picker(
                         };
                         money.category = Some(category.clone());
                         next.mark_owner_field(index, "category");
-                        next.correction = input.get_untracked();
-                        match capture::put(next.clone()) {
-                            Ok(()) => {
-                                error.set(None);
-                                draft.set(next);
-                                choosing.set(None);
-                            }
-                            Err(cause) => {
-                                log::error!(
-                                    "capture: category selection could not be kept: {cause}"
-                                );
-                                error.set(Some(s().error_transaction_storage.into()));
-                            }
-                        }
+                        save(next);
                     })
-                    .px_0()
-                    .accessibility_label(Some(name.clone().into()))
-                    .child(
-                        text(name)
-                            .typo(Type::Headline)
-                            .text_color(color::ink())
-                            .flex_1(),
-                    )
-                    .child(checked.then(|| icon(Icon::Check, 20.0, color::ink())))
                 },
             )
         }))

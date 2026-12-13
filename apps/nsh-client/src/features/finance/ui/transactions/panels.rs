@@ -12,10 +12,9 @@ use crate::{
     features::finance::ledger as finance,
     i18n::s,
     ui::{
-        Btn, Icon, Type, Typo, color,
+        Btn, Type, Typo, color,
         field::{field, filter_matches, list_filter, text_input},
-        icon,
-        surface::{hairline, row_button},
+        surface::row_button,
     },
 };
 
@@ -28,36 +27,6 @@ pub(super) enum Panel {
     Category,
     Date,
     Details,
-}
-
-pub(super) fn choice(
-    label: impl Fn() -> &'static str + Copy + 'static,
-    value: impl Fn() -> String + 'static,
-    press: impl Fn() + 'static,
-) -> View {
-    view()
-        .child(
-            row_button(press)
-                .accessibility_label(move || Some(label().into()))
-                .px_2()
-                .py_2()
-                .min_h(px(56.0))
-                .child(
-                    view()
-                        .gap_1()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .child(text(label).typo(Type::Caption).text_color(color::muted()))
-                        .child(
-                            text(value)
-                                .typo(Type::Body)
-                                .text_color(color::ink())
-                                .number_of_lines(1),
-                        ),
-                )
-                .child(icon(Icon::ChevronDown, 16.0, color::muted())),
-        )
-        .child(hairline(0.0))
 }
 
 fn account_fields(form: Form, destination: bool) -> (Own, Option<Account>) {
@@ -199,20 +168,10 @@ pub(super) fn category_panel(form: Form, panel: Signal<Panel>) -> View {
                 move || query.with(|q| filter_matches(q, &[&key.0, &key.1])),
                 move || {
                     let a = a.clone();
-                    row_button(move || {
+                    crate::ui::compact::option(name.clone(), chosen, move || {
                         form.category.set(a.to_string());
                         panel.set(Panel::Main);
                     })
-                    .min_h(px(48.0))
-                    .py_2()
-                    .px_2()
-                    .child(
-                        text(name.clone())
-                            .typo(Type::Body)
-                            .text_color(color::ink())
-                            .flex_1(),
-                    )
-                    .child(chosen.then(|| icon(Icon::Check, 18.0, color::ink())))
                 },
             )
         }))

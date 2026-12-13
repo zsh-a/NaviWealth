@@ -5,7 +5,7 @@
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
-use super::{Icon, Type, icon, material, radius, theme};
+use super::{Icon, Type, Typo, icon, material, radius, theme};
 
 /// Theme roles shared by every native and extension surface.
 #[module]
@@ -69,7 +69,8 @@ impl Design {
             "eventMark": hex(theme::journal::EVENT),
             "loss": hex(theme::market::LOSS),
             "scrim": hex(p.scrim),
-            "group": hex(p.group),
+            "group": hex(p.surface.opacity(theme::material::PANEL_OPACITY)),
+            "lens": hex(p.lens()),
             "positiveSoft": hex(p.positive_soft),
             "track": hex(p.track),
             "allocation": p.allocation.map(hex),
@@ -116,8 +117,7 @@ impl Design {
     }
 }
 
-/// In-flow faces share the host's sampled light field (or enclosing sheet).
-/// The sticky date band instead samples the moving records underneath it.
+/// Shared native faces for extension content, controls and overlays.
 #[derive(Clone, PartialEq, Props)]
 pub struct DesignSurfaceProps {
     pub kind: Prop<String>,
@@ -136,14 +136,38 @@ pub fn DesignSurface(props: DesignSurfaceProps) -> impl IntoElement {
             .p(px(props.padding.get()))
             .gap(px(props.gap.get()));
         let face = match props.kind.get().as_str() {
-            "content" => material::glass_card_face(face),
-            "control" => material::glass_control_face(face),
-            "floating" => material::glass_float_face(face),
+            "content" => material::card_face(face),
+            "control" => material::control_face(face),
+            "floating" => material::float_face(face),
             "date" => material::date_band(face),
             _ => face,
         };
         face.children(props.content.get().map(|slot| slot.element()))
     })
+}
+
+/// A tab title follows the reading position of the active pane.
+#[derive(Clone, PartialEq, Props)]
+pub struct DesignTitleProps {
+    /// Localized page title.
+    pub title: Prop<String>,
+    /// Compact the title while scrolling a pinned header.
+    pub pinned: Prop<bool>,
+}
+
+/// The SDK owns the surrounding date, toolbar and sticky layout.
+#[component]
+pub fn DesignTitle(props: DesignTitleProps) -> impl IntoElement {
+    text(move || props.title.get())
+        .role(AccessibilityRole::Header)
+        .typo(Type::LargeTitle)
+        .text_color(theme::color::ink)
+        .number_of_lines(1)
+        .shrink_to_fit(0.75)
+        .style_when(
+            move || props.pinned.get() && crate::shell::nav::compact_heading(),
+            |s| s.typo(Type::PageTitle),
+        )
 }
 
 /// The shared line glyphs can be placed freely in extension layouts.

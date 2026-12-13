@@ -36,8 +36,8 @@ export const en: Readonly<Record<string, string>> = {
   "12o8iq8": "Budget %{v} · days left: %{days_left}",
   // 昨夜睡眠
   "1ra2qds": "Sleep last night",
-  // %{v}时%{v1}分
-  "1dqh6s8": "%{v}h %{v1}m",
+  // %{v} 时 %{v1} 分
+  "13wykg0": "%{v}h %{v1}m",
   // 总消耗
   j803v7: "Total burned",
   // 体脂率

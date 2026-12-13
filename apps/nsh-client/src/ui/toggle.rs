@@ -6,9 +6,9 @@ use nsh_base::{checkbox, switch};
 use nsh_core::{Haptic, prelude::*};
 
 use super::{
-    Lift, Typo,
+    Typo,
     icons::{Icon, icon},
-    theme::{Type, color, motion, radius, shadow, size},
+    theme::{Type, color, motion, radius, size},
 };
 
 /// A checkbox row bound to `checked`.
@@ -120,7 +120,6 @@ fn switch_control(
             s.size(px(24.0))
                 .rounded_full()
                 .bg(|| super::theme::active().surface)
-                .lift(&shadow::CONTACT)
                 .transition_transform()
                 .duration(motion::FAST)
                 .checked(move |s| {

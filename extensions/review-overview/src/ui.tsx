@@ -1,9 +1,9 @@
 import { InteractiveTrend } from "naviwealth-sdk/assets/ui";
 import type { QueryResource } from "naviwealth-sdk/runtime";
 import {
+  Action,
   ActionGroup,
   ContextHeader,
-  DesignIcon,
   DesignText,
   Footnote,
   PageStack,
@@ -12,7 +12,6 @@ import {
   RowList,
   type RowListItem,
   SelectRow,
-  Surface,
 } from "naviwealth-sdk/ui";
 import { type Accessor, computed, locale, localeSettings, View } from "nsh";
 import { Button } from "nsh/base";
@@ -43,46 +42,14 @@ export function Label(props: { children?: JSX.Element; muted?: boolean; small?: 
   );
 }
 
-export function Heading(props: { children?: JSX.Element }) {
-  return <DesignText variant="headline">{props.children}</DesignText>;
-}
-
-/** Reading chapters are continuous sections, rather than repeated cards.
- * Only a self-contained result (such as a generated reading) needs a surface. */
+/** One continuous report, including the optional reading. */
 export function Panel(props: {
   title?: string;
   trailing?: JSX.Element;
   children?: JSX.Element;
-  glass?: boolean;
   first?: boolean;
 }) {
-  const content = () => (
-    <>
-      {props.title &&
-        (props.trailing ? (
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-            }}
-          >
-            <Heading>{props.title}</Heading>
-            {props.trailing}
-          </View>
-        ) : (
-          <Heading>{props.title}</Heading>
-        ))}
-      {props.children}
-    </>
-  );
-  return props.glass ? (
-    <Surface kind="content" padding={16} gap={10} radius={18}>
-      {content()}
-    </Surface>
-  ) : (
+  return (
     <View
       style={{
         gap: 10,
@@ -91,39 +58,27 @@ export function Panel(props: {
         borderColor: colors().line,
       }}
     >
-      {content()}
+      {props.title && <ContextHeader title={props.title} trailing={props.trailing} />}
+      {props.children}
     </View>
   );
 }
 
-/** A section header's trailing link: detail pages keep their
- * secondary destinations here instead of a stack of "查看…" rows. */
 export function MoreLink(props: { id: string; label: string; text: string; onPress: () => void }) {
   return (
-    <Button
-      testID={`extension-action-${props.id}`}
+    <Action
+      id={props.id}
       accessibilityLabel={props.label}
-      onPress={props.onPress}
-      activeStyle={{ opacity: 0.65 }}
-      hitSlop={8}
-      style={{
-        minHeight: 32,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 3,
-        backgroundColor: "transparent",
-      }}
-    >
-      <DesignText variant="callout" tone="accent">
-        {props.text}
-      </DesignText>
-      <DesignIcon icon="chevron" size={14} tone="accent" />
-    </Button>
+      variant="quiet"
+      label={props.text}
+      run={props.onPress}
+    />
   );
 }
 
 export type Point = { day: string; value: number | null };
 export function Trend(props: {
+  health?: boolean;
   label: string;
   unit: string;
   points: Point[];
@@ -141,6 +96,7 @@ export function Trend(props: {
   );
   return (
     <InteractiveTrend
+      health={props.health}
       label={props.label}
       points={points()}
       status={props.status}

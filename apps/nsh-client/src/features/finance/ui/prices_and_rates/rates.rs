@@ -3,7 +3,7 @@ use crate::{
     features::finance::{ledger as finance, market},
     i18n::{catalog::is_zh, s, statement_import::copy},
     infrastructure::clock,
-    ui::{Btn, Icon, Type, Typo, color, field, icon, radius, sheet, surface::row_button, toast},
+    ui::{Btn, Type, Typo, color, field, sheet, toast},
 };
 use navi_finance::{
     currency::{self, Currency, FxRate},
@@ -168,34 +168,23 @@ fn manual_rate_form(
                                 format!("CNY per 1 {c}")
                             }
                         },
-                        field::number_input_focused(
+                        field::primary_number(
                             rate_text,
                             "CNY",
                             move || SharedString::from(copy("Exchange rate", "汇率")),
-                            Some(rate_focus),
+                            rate_focus,
                         ),
                     ))
-                    .child(field::field(
-                        || SharedString::from(copy("Date", "日期")),
-                        row_button(move || picking_date.set(true))
-                            .px_4()
-                            .min_h(px(50.0))
-                            .rounded(px(radius::FIELD))
-                            .bg(color::sunken())
-                            .gap_2()
-                            .child(
-                                text(move || {
-                                    day.get()
-                                        .parse::<jiff::civil::Date>()
-                                        .map(|d| s().long_date(Day(d)))
-                                        .unwrap_or_else(|_| day.get())
-                                })
-                                    .typo(Type::Body)
-                                    .tabular_nums()
-                                    .text_color(color::ink())
-                                    .flex_1(),
-                            )
-                            .child(icon(Icon::ChevronRight, 15.0, color::faint())),
+                    .child(field::picker_row(
+                        || copy("Date", "日期"),
+                        move || day.get()
+                            .parse::<jiff::civil::Date>()
+                            .map(|d| s().long_date(Day(d)))
+                            .unwrap_or_else(|_| day.get()),
+                        move || {
+                            dismiss_keyboard();
+                            picking_date.set(true);
+                        },
                     ))
                     .child(
                         text(|| {

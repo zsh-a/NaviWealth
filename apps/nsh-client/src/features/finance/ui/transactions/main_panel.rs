@@ -9,7 +9,7 @@ use crate::{
     infrastructure::clock,
     ui::{
         Type, Typo, color,
-        field::{field, text_input},
+        field::{field, picker_row, text_input},
         segmented::{Segment, segmented},
     },
 };
@@ -25,7 +25,7 @@ pub(super) fn main_panel(
 ) -> View {
     let (last_expense, last_income) = last;
     view()
-        .gap_3()
+        .gap_1()
         .child(segmented(
             vec![
                 Segment::new(Kind::Expense, || s().spending.into()),
@@ -55,94 +55,69 @@ pub(super) fn main_panel(
                 }
             },
         ))
+        .child(crate::ui::field::value_editor(
+            text_input(form.amount)
+                .label(|| s().money_amount)
+                .placeholder("0.00")
+                .element_ref(&focus)
+                .keyboard_type(nsh_core::element::KeyboardType::Decimal),
+            move || {
+                form.own
+                    .account()
+                    .map_or(Currency::CNY, |a| a.currency())
+                    .code()
+            },
+        ))
         .child(
             view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    text(move || {
+                .child(picker_row(
+                    move || {
+                        if form.kind.get() == Kind::Transfer {
+                            s().from_account
+                        } else {
+                            s().own_account
+                        }
+                    },
+                    move || {
                         form.own
                             .account()
-                            .map_or(Currency::CNY, |a| a.currency())
-                            .code()
-                    })
-                    .typo(Type::Title)
-                    .text_color(color::muted()),
-                )
-                .child(
-                    text_input(form.amount)
-                        .label(|| s().money_amount)
-                        .placeholder("0.00")
-                        .element_ref(&focus)
-                        .keyboard_type(nsh_core::element::KeyboardType::Decimal)
-                        .typo(Type::Lead)
-                        .tabular_nums()
-                        .h(px(68.0))
-                        .flex_1()
-                        .min_w(px(0.0)),
-                ),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap_3()
-                .child(
-                    choice(
-                        move || {
-                            if form.kind.get() == Kind::Transfer {
-                                s().from_account
-                            } else {
-                                s().own_account
-                            }
-                        },
-                        move || {
-                            form.own
+                            .map(|a| selected_account_label(&a))
+                            .unwrap_or_else(|| s().choose_account.into())
+                    },
+                    move || {
+                        dismiss_keyboard();
+                        panel.set(Panel::Own);
+                    },
+                ))
+                .child(picker_row(
+                    move || {
+                        if form.kind.get() == Kind::Transfer {
+                            s().to_account
+                        } else {
+                            s().category
+                        }
+                    },
+                    move || {
+                        if form.kind.get() == Kind::Transfer {
+                            form.other
                                 .account()
                                 .map(|a| selected_account_label(&a))
                                 .unwrap_or_else(|| s().choose_account.into())
-                        },
-                        move || {
-                            dismiss_keyboard();
-                            panel.set(Panel::Own);
-                        },
-                    )
-                    .flex_1()
-                    .min_w(px(0.0)),
-                )
-                .child(
-                    choice(
-                        move || {
-                            if form.kind.get() == Kind::Transfer {
-                                s().to_account
-                            } else {
-                                s().category
-                            }
-                        },
-                        move || {
-                            if form.kind.get() == Kind::Transfer {
-                                form.other
-                                    .account()
-                                    .map(|a| selected_account_label(&a))
-                                    .unwrap_or_else(|| s().choose_account.into())
-                            } else {
-                                Account::parse(&form.category.get())
-                                    .map(|a| category_label(&a))
-                                    .unwrap_or_default()
-                            }
-                        },
-                        move || {
-                            dismiss_keyboard();
-                            panel.set(if form.kind.get() == Kind::Transfer {
-                                Panel::Other
-                            } else {
-                                Panel::Category
-                            });
-                        },
-                    )
-                    .flex_1()
-                    .min_w(px(0.0)),
-                ),
+                        } else {
+                            Account::parse(&form.category.get())
+                                .map(|a| category_label(&a))
+                                .unwrap_or_default()
+                        }
+                    },
+                    move || {
+                        dismiss_keyboard();
+                        panel.set(if form.kind.get() == Kind::Transfer {
+                            Panel::Other
+                        } else {
+                            Panel::Category
+                        });
+                    },
+                )),
         )
         .child(when(
             move || {
@@ -220,7 +195,7 @@ pub(super) fn main_panel(
                     ))
             },
         ))
-        .child(choice(
+        .child(picker_row(
             || s().transaction_date,
             move || {
                 form.day
@@ -235,7 +210,7 @@ pub(super) fn main_panel(
                 panel.set(Panel::Date);
             },
         ))
-        .child(choice(
+        .child(picker_row(
             || s().transaction_details,
             move || {
                 let values = [form.payee.get(), form.memo.get()];

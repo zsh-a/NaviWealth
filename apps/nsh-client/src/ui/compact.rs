@@ -1,30 +1,31 @@
-//! Dense list anatomy for management and detail pages. A group owns the tonal
-//! surface; a row owns its leading glyph, primary label, and trailing state.
+//! Dense list anatomy for management and detail pages. Rows share the page
+//! gutter and align their glyphs, primary labels and trailing states.
 
 use nsh_core::prelude::*;
 
 use super::{Icon, Type, Typo, color, icon, space, surface::row_button};
 
-pub const GLYPH_SLOT: f32 = 22.0;
+pub const GLYPH_SLOT: f32 = 30.0;
 pub const GAP: f32 = 12.0;
-pub const ROW: f32 = 52.0;
-pub const INSET: f32 = 16.0;
+pub const ROW: f32 = 54.0;
 
-/// Leave the group as one surface. Only the small line icon carries the accent.
+/// A single two-tone glyph family across management pages.
 pub fn glyph(glyph: Icon) -> View {
     view()
         .size(px(GLYPH_SLOT))
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .child(icon(glyph, 19.0, color::accent_ink()))
+        .rounded(px(10.0))
+        .bg(color::accent_soft)
+        .child(icon(glyph, 18.0, color::accent_ink))
 }
 
 /// Pressable list row with a full-width target and a compact minimum height.
 pub fn row(press: impl Fn() + 'static) -> nsh_base::ButtonElement {
     row_button(press)
         .min_h(px(ROW))
-        .px(px(INSET))
+        .px_0()
         .py(px(8.0))
         .gap(px(GAP))
 }
@@ -47,13 +48,8 @@ pub fn title_status(
             .sum::<f32>()
     };
     let stacked = computed(move || {
-        let available = window().width.0
-            - 2.0 * space::GUTTER
-            - 2.0 * INSET
-            - GLYPH_SLOT
-            - 2.0 * GAP
-            - 15.0
-            - 12.0;
+        let available =
+            window().width.0 - 2.0 * space::GUTTER - GLYPH_SLOT - 2.0 * GAP - 15.0 - 12.0;
         let needed = title.with(|v| estimated(v, 7.5, 15.0))
             + status.with(|v| estimated(v, 6.7, 13.0))
             + 24.0;
@@ -68,7 +64,7 @@ pub fn title_status(
         .style_when(move || stacked.get(), |s| s.flex_col().items_start().gap(px(2.0)))
         .child(
             text(move || title.get())
-                .typo(Type::Body)
+                .typo(Type::Callout)
                 .text_color(color::ink())
                 .min_w(px(0.0))
                 .style_when(move || !stacked.get(), |s| s.flex_1()),
@@ -79,6 +75,7 @@ pub fn title_status(
                 .flex_row()
                 .items_center()
                 .gap(px(5.0))
+                .style_when(move || status.with(String::is_empty), |s| s.hidden())
                 .style_when(move || !stacked.get(), |s| s.max_w(relative(0.56)))
                 .child(when(
                     move || matches!(tint.get(), t if t == color::positive() || t == color::caution() || t == color::danger()),
@@ -94,4 +91,26 @@ pub fn title_status(
                         .style_when(move || !stacked.get(), |s| s.text_right()),
                 ),
         )
+}
+
+/// The same single-selection row in inline drafts and saved-record pickers.
+pub fn option(name: String, selected: bool, press: impl Fn() + 'static) -> impl IntoElement {
+    row(press)
+        .accessibility_label(Some(name.clone().into()))
+        .selected(selected)
+        .px_2()
+        .rounded(px(super::radius::FIELD))
+        .style_when(move || selected, |s| s.bg(color::accent_soft()))
+        .child(
+            text(name)
+                .typo(Type::Body)
+                .flex_1()
+                .min_w(px(0.0))
+                .text_color(if selected {
+                    color::accent_ink()
+                } else {
+                    color::ink()
+                }),
+        )
+        .child(selected.then(|| icon(Icon::Check, 18.0, color::accent_ink())))
 }

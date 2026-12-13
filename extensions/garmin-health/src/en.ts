@@ -1,5 +1,13 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
+  // 较差
+  "11lk310": "Poor",
+  // 偏低
+  "1wwic0g": "Low",
+  // 不平衡
+  "1ii8nao": "Unbalanced",
+  // 平衡
+  "15zk95l": "Balanced",
   // 睡眠时长
   "1s8f6a3": "Sleep",
   // 睡眠评分
@@ -48,6 +56,11 @@ export const en: Readonly<Record<string, string>> = {
   "1x3njrm": "Syncing · %{completed} / %{total}",
   // 正在同步…
   "1ay4z2l": "Syncing…",
+  // Garmin 未连接
+  "1jv0nys": "Garmin not connected",
+  // 连接后可同步睡眠、心率和活动数据。已有记录会保留。
+  "1rm5zbj":
+    "Connect to sync sleep, heart rate and activity. Existing records stay on this device.",
   // 未连接 · 保留已有历史
   "10qrvzc": "Not connected · history kept",
   // 最近同步 · %{day}
@@ -142,8 +155,8 @@ export const en: Readonly<Record<string, string>> = {
   "7e0zmr": "Health metric",
   // 平均%{label}
   "17ay0n2": "Average %{label}",
-  // %{count} 天有测量%{v}
-  "12kxfn8": "Days measured: %{count}%{v}",
+  // %{count} / %{days} 天有测量%{v}
+  "16aclj1": "Measured on %{count} of %{days} days%{v}",
   //  · 上次结果
   "1js6wsa": " · Last result",
   // %{label} · 每日观测

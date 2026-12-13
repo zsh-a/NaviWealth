@@ -1,53 +1,45 @@
 //! Shared layouts for settings navigation and explicit decisions.
 
-use nsh_base::{button, collapsible, nav_page};
+use nsh_base::{button, nav_page};
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
-    i18n::s,
-    shell::{components::parts::status_bar, nav},
+    shell::{
+        components::parts::{status_bar, top_bar},
+        nav,
+    },
     ui::{
-        Icon, Type, Typo, color, compact, icon, space,
-        surface::{group_label, hairline, inset_hairline, viewport},
+        Icon, color, compact, icon, space,
+        surface::{hairline, inset_hairline, viewport},
         theme::motion,
-        toolbar::ToolbarIcon,
     },
 };
 
-pub(crate) fn header(
-    title: impl Fn() -> SharedString + 'static,
-    back: impl Fn() + 'static,
-) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .pt_safe_area_plus(px(6.0))
-        .pb(px(6.0))
-        .px(px(space::GUTTER))
-        .style_with(crate::ui::material::page_header_face)
-        .z_index(1)
-        .child(ToolbarIcon::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
-        .child(
-            text(title)
-                .test_id("page-title")
-                .typo(Type::Title)
-                .text_color(color::ink())
-                .flex_1()
-                .min_w(px(0.0))
-                .role(AccessibilityRole::Header),
-        )
+fn content(body: impl IntoElement, footer: bool) -> impl IntoElement {
+    scrolling(body, footer, None)
 }
 
-fn content(body: impl IntoElement, footer: bool) -> impl IntoElement {
+fn scrolling(
+    body: impl IntoElement,
+    footer: bool,
+    compact: Option<Signal<bool>>,
+) -> impl IntoElement {
     crate::ui::surface::form_scroll()
+        .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+            let next = event.offset.y.0 > 24.0;
+            if let Some(compact) = compact
+                && compact.get_untracked() != next
+            {
+                compact.set(next);
+            }
+        })
         .test_id("settings-scroll")
         .flex_1()
         .min_h(px(0.0))
         .child(
             view()
                 .px(px(space::GUTTER))
-                .pt_3()
+                .pt_5()
                 .pb(move || {
                     px(if footer {
                         16.0
@@ -55,8 +47,29 @@ fn content(body: impl IntoElement, footer: bool) -> impl IntoElement {
                         safe_area().bottom.0 + 24.0
                     })
                 })
-                .gap(px(20.0))
+                .gap(px(space::SECTION))
                 .child(body),
+        )
+}
+
+pub(crate) fn hub(
+    title: impl Fn() -> &'static str + Copy + 'static,
+    body: impl IntoElement,
+) -> NavPage {
+    let compact = signal(false);
+    nav_page()
+        .title(move || SharedString::from(title()))
+        .header_visible(false)
+        .status_bar(status_bar)
+        .child(
+            viewport()
+                .child(crate::shell::components::parts::reading_bar(
+                    move || title().into(),
+                    nav::pop,
+                    None,
+                    move || !compact.get(),
+                ))
+                .child(scrolling(body, false, Some(compact))),
         )
 }
 
@@ -79,7 +92,7 @@ pub(crate) fn page_with_tabs(
         .status_bar(status_bar)
         .child(
             viewport()
-                .child(header(move || title().into(), nav::pop))
+                .child(top_bar(move || title().into(), nav::pop, None))
                 .child(tabs)
                 .child(content(body, false)),
         )
@@ -100,7 +113,7 @@ pub(crate) fn page_with_overlay(
         .on_back_press(back)
         .child(
             viewport()
-                .child(header(move || title().into(), back))
+                .child(top_bar(move || title().into(), back, None))
                 .child(content(body, false))
                 .child(overlay),
         )
@@ -122,7 +135,7 @@ pub(crate) fn form_page(
         .on_back_press(back)
         .child(
             viewport()
-                .child(header(move || title().into(), back))
+                .child(top_bar(move || title().into(), back, None))
                 .child(content(body, true))
                 .child(footer),
         )
@@ -137,6 +150,7 @@ pub(crate) fn managed_page(
     footer: impl IntoElement,
     overlay: impl IntoElement,
 ) -> NavPage {
+    let compact = signal(false);
     nav_page()
         .title(title.clone())
         .header_visible(false)
@@ -145,26 +159,40 @@ pub(crate) fn managed_page(
         .on_back_press(back)
         .child(
             viewport()
-                .child(header(title, back))
-                .child(content(body, false))
+                .child(crate::shell::components::parts::reading_bar(
+                    title,
+                    back,
+                    None,
+                    move || !compact.get(),
+                ))
+                .child(scrolling(body, false, Some(compact)))
                 .child(footer)
                 .child(overlay),
         )
 }
 
-/// One related group, with the heading outside its single surface.
+/// A page of independent groups. The smaller spacing inside each group keeps
+/// labels and explanatory text next to the controls they describe.
+pub(crate) fn groups() -> View {
+    view().gap(px(space::SECTION))
+}
+
+/// The label belongs to the page; the related controls share one surface.
 pub(crate) fn section(
     title: impl Fn() -> &'static str + 'static,
     body: impl IntoElement,
 ) -> impl IntoElement {
-    view().gap_2().child(group_label(title)).child(body)
+    view()
+        .gap_2()
+        .child(crate::ui::surface::group_label(title))
+        .child(crate::ui::surface::group().child(body))
 }
 
 /// Row separators align with the title, after the shared glyph slot.
-const ROW_DIVIDER_INSET: f32 = compact::INSET + compact::GLYPH_SLOT + compact::GAP;
+const ROW_DIVIDER_INSET: f32 = compact::GLYPH_SLOT + compact::GAP;
 
 pub(crate) fn row_divider() -> impl IntoElement {
-    inset_hairline(ROW_DIVIDER_INSET, compact::INSET)
+    inset_hairline(ROW_DIVIDER_INSET, 0.0)
 }
 
 /// Settings navigate through a single row with a trailing, adaptive state.
@@ -178,7 +206,14 @@ pub(crate) fn entry_list_row(
     let summary = computed(summary);
     let tint = computed(tint);
     compact::row(press)
-        .accessibility_label(move || Some(format!("{}, {}", title(), summary.get()).into()))
+        .accessibility_label(move || {
+            let state = summary.get();
+            Some(if state.is_empty() {
+                title().into()
+            } else {
+                format!("{}, {state}", title()).into()
+            })
+        })
         .child(compact::glyph(glyph))
         .child(compact::title_status(
             move || title().to_owned(),
@@ -199,39 +234,34 @@ pub(crate) fn setting_details_row(
 ) -> impl IntoElement {
     let summary = computed(summary);
     let tint = computed(tint);
-    collapsible()
-        .open(move || open.get())
-        .reveal(true)
-        .content(
-            view()
-                .child(hairline(space::CARD))
-                .child(view().px(px(space::CARD)).py_4().child(content)),
-        )
-        .child(
-            button()
-                .on_press(move || {
-                    dismiss_keyboard();
-                    open.update(|v| *v = !*v);
-                })
-                .accessibility_label(move || Some(format!("{}, {}", label(), summary.get()).into()))
-                .expanded(move || Some(open.get()))
-                .flex_row()
-                .items_center()
-                .gap(px(compact::GAP))
-                .min_h(px(compact::ROW))
-                .px(px(compact::INSET))
-                .py(px(8.0))
-                .transition_colors()
-                .duration(motion::INSTANT)
-                .hover(|s| s.bg(color::surface_2()))
-                .active(|s| s.bg(color::sunken()))
-                .focus_visible(|s| s.bg(color::surface_2()))
-                .child(compact::glyph(glyph))
-                .child(compact::title_status(
-                    move || label().to_owned(),
-                    move || summary.get(),
-                    move || tint.get(),
-                ))
-                .child(crate::ui::surface::disclosure_chevron(open)),
-        )
+    crate::ui::surface::reveal(
+        open,
+        view()
+            .child(hairline(0.0))
+            .child(view().py_4().child(content)),
+        button()
+            .on_press(move || {
+                dismiss_keyboard();
+                open.update(|v| *v = !*v);
+            })
+            .accessibility_label(move || Some(format!("{}, {}", label(), summary.get()).into()))
+            .expanded(move || Some(open.get()))
+            .flex_row()
+            .items_center()
+            .gap(px(compact::GAP))
+            .min_h(px(compact::ROW))
+            .py(px(8.0))
+            .transition_colors()
+            .duration(motion::INSTANT)
+            .hover(|s| s.bg(color::surface_2()))
+            .active(|s| s.bg(color::sunken()))
+            .focus_visible(|s| s.bg(color::surface_2()))
+            .child(compact::glyph(glyph))
+            .child(compact::title_status(
+                move || label().to_owned(),
+                move || summary.get(),
+                move || tint.get(),
+            ))
+            .child(crate::ui::surface::disclosure_chevron(open)),
+    )
 }

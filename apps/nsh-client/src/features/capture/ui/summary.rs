@@ -305,7 +305,7 @@ fn choice_line(
         })
         .accessibility_label(Some(format!("{label}, {value}").into()))
         .flex_row()
-        .gap_2()
+        .gap_3()
         .items_center()
         .min_h(px(48.0))
         .rounded(px(8.0))
@@ -323,7 +323,7 @@ fn choice_line(
                 .flex_1()
                 .flex_row()
                 .min_w(px(0.0))
-                .gap_2()
+                .gap_3()
                 .items_center()
                 .child(
                     text(question)
@@ -337,16 +337,16 @@ fn choice_line(
                 .flex_1()
                 .flex_row()
                 .items_center()
-                .gap_2()
-                .child(text(label).typo(Type::Subhead).text_color(color::muted()))
+                .gap_3()
+                .child(text(label).typo(Type::Body).text_color(color::muted()))
                 .child(
                     text(value)
-                        .typo(Type::Body)
+                        .typo(Type::Callout)
                         .text_color(color::ink())
                         .flex_1()
                         .text_right(),
                 )
-                .child(icon(Icon::ChevronRight, 16.0, color::muted()))
+                .child(icon(Icon::ChevronRight, 15.0, color::faint()))
         })
         .into_element()
 }
@@ -433,6 +433,61 @@ pub(super) fn edit_figure(
     view().child(control).child(was).into_element()
 }
 
+pub(super) fn money_fields(
+    draft: &navi_finance::recognition::MoneyDraft,
+    index: usize,
+    choosing: Signal<Option<super::accounts::Choice>>,
+    editable: bool,
+) -> View {
+    view()
+        .child(account_line(
+            if draft.kind == Kind::Transfer {
+                s().from_account
+            } else {
+                s().own_account
+            },
+            &draft.account,
+            index,
+            false,
+            choosing,
+            editable,
+        ))
+        .child(if draft.kind == Kind::Transfer {
+            account_line(
+                s().to_account,
+                &draft.other_account,
+                index,
+                true,
+                choosing,
+                editable,
+            )
+            .into_element()
+        } else if editable {
+            choice_line(
+                s().category,
+                draft
+                    .category
+                    .as_ref()
+                    .map(crate::features::finance::ui::transactions::category_label)
+                    .unwrap_or_else(|| s().capture_choose_category.into()),
+                draft.category.is_none(),
+                choosing,
+                super::accounts::Choice::Category(index),
+            )
+        } else {
+            line(
+                s().category,
+                draft
+                    .category
+                    .as_ref()
+                    .map(crate::features::finance::ui::transactions::category_label)
+                    .unwrap_or_else(|| s().category.into()),
+                draft.category.is_none(),
+            )
+            .into_element()
+        })
+}
+
 fn record_view(
     batch: &Draft,
     record: &Record,
@@ -475,82 +530,35 @@ fn record_view(
                 format!("{title} · {date}")
             };
             let amount = money_amount_text(draft);
-            let written = amount.chars().count() + name.chars().count();
-            let stacked = move || window().width.0 / font_scale() < 350.0 || written > 22;
             view()
                 .gap_1()
                 .child(edit_figure(
                     view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .style_when(stacked, |s| s.flex_col().items_start())
+                        .gap_1()
+                        .child(crate::features::finance::ui::currency::headline(
+                            amount,
+                            Type::Lead,
+                            color::ink(),
+                            // Card insets, plus the pencil and its gap when editable.
+                            2.0 * crate::ui::space::CARD + if editable { 18.0 + 8.0 } else { 0.0 },
+                        ))
                         .child(
                             view()
-                                .style_when(move || !stacked(), |s| s.flex_1())
-                                .min_w(px(0.0))
-                                .gap_1()
+                                .flex_row()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
                                 .child(text(name).typo(Type::Headline).text_color(color::ink()))
                                 .child(
                                     text(context).typo(Type::Caption).text_color(color::muted()),
                                 ),
-                        )
-                        .child(crate::features::finance::ui::currency::headline(
-                            amount,
-                            Type::Figure,
-                            color::ink(),
-                        )),
+                        ),
                     s().capture_edit_amount,
                     index,
                     choosing,
                     editable,
                 ))
-                .child(account_line(
-                    if draft.kind == Kind::Transfer {
-                        s().from_account
-                    } else {
-                        s().own_account
-                    },
-                    &draft.account,
-                    index,
-                    false,
-                    choosing,
-                    editable,
-                ))
-                .child(if draft.kind == Kind::Transfer {
-                    account_line(
-                        s().to_account,
-                        &draft.other_account,
-                        index,
-                        true,
-                        choosing,
-                        editable,
-                    )
-                    .into_element()
-                } else if editable {
-                    choice_line(
-                        s().category,
-                        draft
-                            .category
-                            .as_ref()
-                            .map(crate::features::finance::ui::transactions::category_label)
-                            .unwrap_or_else(|| s().capture_choose_category.into()),
-                        draft.category.is_none(),
-                        choosing,
-                        super::accounts::Choice::Category(index),
-                    )
-                } else {
-                    line(
-                        s().category,
-                        draft
-                            .category
-                            .as_ref()
-                            .map(crate::features::finance::ui::transactions::category_label)
-                            .unwrap_or_else(|| s().category.into()),
-                        draft.category.is_none(),
-                    )
-                    .into_element()
-                })
+                .child(money_fields(draft, index, choosing, editable))
                 .child((!draft.note.is_empty()).then(|| {
                     text(draft.note.clone())
                         .typo(Type::Subhead)

@@ -226,6 +226,7 @@ export function HistoryOverview(props: {
         {ready() ? (
           <InteractiveTrend
             label={tr("净资产走势")}
+            height={128}
             points={chart()}
             compact
             headline={props.inspection}

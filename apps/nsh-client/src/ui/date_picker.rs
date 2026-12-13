@@ -224,7 +224,8 @@ pub(crate) fn field(
                 .min_h(px(48.0))
                 .px_4()
                 .rounded(px(super::radius::FIELD))
-                .bg(color::sunken())
+                .border(px(1.0))
+                .border_color(color::line_strong())
                 .active(|s| s.opacity(0.72))
                 .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
                 .child(

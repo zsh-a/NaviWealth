@@ -29,6 +29,7 @@ fn native(registry: &mut Registry) {
         .register::<App>()
         .register::<crate::features::extensions::ui::extension_surfaces::NativeContribution>()
         .register::<crate::features::extensions::ui::extension_surfaces::RecordPhoto>()
+        .register::<ui::design::DesignTitle>()
         .register::<ui::design::DesignSurface>()
         .register::<ui::design::DesignGlyph>()
         .register::<shell::notices::DesignNotices>()

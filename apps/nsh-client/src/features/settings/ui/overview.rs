@@ -18,77 +18,202 @@ use crate::{
     ui::{
         Icon, Type, Typo, color, compact, icon,
         segmented::{Segment, segmented},
-        space,
-        surface::card,
         toggle::compact_switch,
     },
 };
 
 /// Settings is an index of user tasks, not a configuration form.
 pub fn settings_page() -> NavPage {
-    page(
+    let query = signal(String::new());
+    use crate::extension_host as extensions;
+    use navi_extensions::Slot;
+    let owners = computed(|| {
+        let status = extensions::management_status();
+        let mut rows = extensions::installed()
+            .into_iter()
+            .filter(|owner| {
+                owner.enabled
+                    && owner.manifest().slots.contains(&Slot::Settings)
+                    && status.running.contains(&owner.manifest().id)
+            })
+            .map(|owner| (owner.manifest().name.clone(), owner.manifest().id.clone()))
+            .collect::<Vec<_>>();
+        rows.sort();
+        rows
+    });
+    let search = || copy("Search settings", "搜索设置");
+    crate::features::settings::ui::kit::hub(
         || s().settings,
         view()
             .test_id("settings-index")
-            .gap(px(20.0))
-            .child(crate::features::settings::ui::status::status_card())
-            .child(section(
-                || copy("Records & goals", "记录与目标"),
-                card()
-                    .overflow_hidden()
-                    .child(crate::features::settings::ui::auto_capture::auto_capture_row())
-                    .child(row_divider())
-                    .child(crate::features::settings::ui::body::profile_row())
-                    .child(row_divider())
-                    .child(budget_row()),
-            ))
-            .child(section(
-                || copy("Personal Agent", "个人助理"),
-                card()
-                    .overflow_hidden()
-                    .child(model_row())
-                    .child(row_divider())
-                    .child(crate::features::settings::ui::connections::search_row())
-                    .child(row_divider())
-                    .child(entry_list_row(
-                        Icon::Conversation,
-                        || copy("Saved memories", "已保存的记忆"),
-                        || {
-                            let count = crate::features::assistant::memory_count();
-                            match count {
-                                0 => copy("None", "暂无").into(),
-                                1 => copy("1 memory", "1 条").into(),
-                                _ => format!("{count} {}", copy("memories", "条")),
-                            }
+            .gap_4()
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .rounded_full()
+                    .bg(|| color::surface().opacity(0.84))
+                    .pl_4()
+                    .pr_1()
+                    .gap_2()
+                    .child(icon(Icon::Search, 19.0, color::muted()))
+                    .child(
+                        crate::ui::field::text_input(query)
+                            .test_id("settings-search")
+                            .label(search)
+                            .placeholder(search())
+                            .border(px(0.0))
+                            .px_0()
+                            .flex_1()
+                            .min_w(px(0.0)),
+                    )
+                    .child(when(
+                        move || !query.with(String::is_empty),
+                        move || {
+                            crate::ui::toolbar::ToolbarIcon::new(Icon::Close, || {
+                                copy("Clear search", "清空搜索").into()
+                            })
+                            .on_press(move || query.set(String::new()))
                         },
-                        color::muted,
-                        || nav::push(Route::SavedMemories),
-                    ))
-                    .child(row_divider())
-                    .child(consent_controls()),
-            ))
-            .child(extension_settings_group())
-            .child(section(
-                || copy("General", "通用"),
-                card()
-                    .overflow_hidden()
-                    .child(entry_list_row(
-                        Icon::Moon,
-                        || s().appearance,
-                        appearance_summary,
-                        color::muted,
-                        || nav::push(Route::AppearanceSettings),
-                    ))
-                    .child(row_divider())
-                    .child(crate::features::backup::ui::overview::backup_row())
-                    .child(row_divider())
-                    .child(crate::features::settings::ui::diagnostics::row())
-                    .child(row_divider())
-                    .child(crate::features::settings::ui::updates::updates_row()),
-            ))
-            .child(text(|| copy("Local storage · no NaviWealth account or sync. Market refreshes send holding symbols and currency pairs.", "本地存储，无应用账号或同步；行情刷新发送持仓代码与货币对。"))
-                .typo(Type::Subhead).text_color(color::muted()).px_1()),
+                    )),
+            )
+            .child(dynamic(move || {
+                let needle = query.get();
+                let providers = owners.get();
+                untracked(|| settings_results(&needle, providers))
+            })),
     )
+}
+
+fn settings_results(query: &str, providers: Vec<(String, String)>) -> View {
+    use crate::features::settings::ui;
+    use crate::ui::field::filter_matches;
+    let mut groups = Vec::new();
+    let mut add = |heading: &'static str, rows: Vec<(&str, AnyElement)>| {
+        let matches = rows
+            .into_iter()
+            .filter(|(name, _)| filter_matches(query, &[heading, name]))
+            .map(|(_, row)| row)
+            .collect::<Vec<_>>();
+        if !matches.is_empty() {
+            groups.push(section(move || heading, view().children(matches)));
+        }
+    };
+    add(
+        copy("Records & goals", "记录与目标"),
+        vec![
+            (
+                copy("Auto-capture receipts", "凭证采集"),
+                ui::auto_capture::auto_capture_row().into_element(),
+            ),
+            (
+                copy(
+                    "Body profile & goals weight calories",
+                    "身体资料与健康目标 体重 热量",
+                ),
+                ui::body::profile_row().into_element(),
+            ),
+            (
+                copy("Monthly budget", "月度总预算"),
+                budget_row().into_element(),
+            ),
+        ],
+    );
+    add(
+        copy("Personal Agent", "个人助理"),
+        vec![
+            (s().vision_model, model_row().into_element()),
+            (
+                copy("Web search", "网页搜索"),
+                ui::connections::search_row().into_element(),
+            ),
+            (
+                copy("Saved memories", "已保存的记忆"),
+                entry_list_row(
+                    Icon::Conversation,
+                    || copy("Saved memories", "已保存的记忆"),
+                    || match crate::features::assistant::memory_count() {
+                        0 => copy("None", "暂无").into(),
+                        1 => copy("1 memory", "1 条").into(),
+                        count => format!("{count} {}", copy("memories", "条")),
+                    },
+                    color::muted,
+                    || nav::push(Route::SavedMemories),
+                )
+                .into_element(),
+            ),
+            (
+                copy("Ask before sending messages", "发送消息前询问"),
+                consent_controls().into_element(),
+            ),
+        ],
+    );
+    let mut devices = vec![(
+        copy("Extensions store", "扩展商店"),
+        extensions_row().into_element(),
+    )];
+    for (name, id) in &providers {
+        let label = name.clone();
+        let target = id.clone();
+        devices.push((
+            name,
+            compact::row(move || nav::push(Route::ExtensionDetail(target.clone())))
+                .accessibility_label(move || Some(label.clone().into()))
+                .child(compact::glyph(Icon::Bolt))
+                .child(
+                    text(name.clone())
+                        .typo(Type::Body)
+                        .text_color(color::ink())
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
+                .child(icon(Icon::ChevronRight, 15.0, color::faint()))
+                .into_element(),
+        ));
+    }
+    add(copy("Extensions & devices", "扩展与设备"), devices);
+    add(
+        copy("General", "通用"),
+        vec![
+            (
+                copy("Appearance color theme dark", "外观 主题 配色 深色"),
+                entry_list_row(
+                    Icon::Moon,
+                    || s().appearance,
+                    appearance_summary,
+                    color::muted,
+                    || nav::push(Route::AppearanceSettings),
+                )
+                .into_element(),
+            ),
+            (
+                s().backup,
+                crate::features::backup::ui::overview::backup_row().into_element(),
+            ),
+            (
+                copy("Diagnostics & logs", "诊断与日志"),
+                ui::diagnostics::row().into_element(),
+            ),
+            (
+                copy("Version & updates", "版本与更新"),
+                ui::updates::updates_row().into_element(),
+            ),
+        ],
+    );
+    if groups.is_empty() {
+        return view().py_4().child(
+            text(copy("No matching settings", "未找到相关设置"))
+                .typo(Type::Body)
+                .text_color(color::muted()),
+        );
+    }
+    let page = ui::kit::groups().children(groups);
+    if query.trim().is_empty() {
+        return view().gap_3().child(ui::status::status_card()).child(page)
+            .child(text(|| copy("Local storage · no NaviWealth account or sync. Market refreshes send holding symbols and currency pairs.", "本地存储，无应用账号或同步；行情刷新发送持仓代码与货币对。"))
+            .typo(Type::Subhead).text_color(color::muted()).px_1());
+    }
+    page
 }
 
 fn appearance_summary() -> String {
@@ -123,12 +248,10 @@ fn budget_row() -> impl IntoElement {
 pub(crate) fn appearance_page() -> NavPage {
     page(
         || s().appearance,
-        view()
-            .gap(px(24.0))
+        crate::features::settings::ui::kit::groups()
             .child(section(
                 || copy("Mode", "显示模式"),
-                card()
-                    .p(px(space::CARD))
+                view()
                     .gap_3()
                     .child(
                         view()
@@ -153,7 +276,7 @@ pub(crate) fn appearance_page() -> NavPage {
             ))
             .child(section(
                 || copy("Color theme", "主题配色"),
-                card().overflow_hidden().children(
+                view().overflow_hidden().children(
                     settings::Theme::ALL
                         .into_iter()
                         .enumerate()
@@ -340,54 +463,11 @@ fn extensions_row() -> impl IntoElement {
 }
 
 /// The index links to running Settings-slot providers without duplicating their content.
-fn extension_settings_group() -> impl IntoElement {
-    use crate::extension_host as extensions;
-    use navi_extensions::Slot;
-    let owners = computed(|| {
-        let status = extensions::management_status();
-        let mut rows = extensions::installed()
-            .into_iter()
-            .filter(|owner| {
-                owner.enabled
-                    && owner.manifest().slots.contains(&Slot::Settings)
-                    && status.running.contains(&owner.manifest().id)
-            })
-            .map(|owner| (owner.manifest().name.clone(), owner.manifest().id.clone()))
-            .collect::<Vec<_>>();
-        rows.sort();
-        rows
-    });
-    section(
-        || copy("Extensions & devices", "扩展与设备"),
-        dynamic(move || {
-            let mut list = card().overflow_hidden().child(extensions_row());
-            for (name, id) in owners.get() {
-                let label = name.clone();
-                list = list.child(row_divider()).child(
-                    compact::row(move || nav::push(Route::ExtensionDetail(id.clone())))
-                        .accessibility_label(move || Some(label.clone().into()))
-                        .child(compact::glyph(Icon::Bolt))
-                        .child(
-                            text(name)
-                                .typo(Type::Body)
-                                .text_color(color::ink())
-                                .flex_1()
-                                .min_w(px(0.0)),
-                        )
-                        .child(icon(Icon::ChevronRight, 15.0, color::faint())),
-                );
-            }
-            list
-        }),
-    )
-}
-
 fn consent_controls() -> impl IntoElement {
     // Same anatomy as the rows above: glyph slot, title, trailing control,
     // and the explanation aligned under the title.
     let label = || copy("Ask before sending messages", "发送消息前询问");
     view()
-        .px(px(compact::INSET))
         .py(px(8.0))
         .gap_1()
         .child(

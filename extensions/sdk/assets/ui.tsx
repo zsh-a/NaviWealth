@@ -198,7 +198,6 @@ export function ActionRow(
   },
 ) {
   const action = AssetActions();
-  const p = palette();
   return (
     <DesignRow
       id={props.action}
@@ -217,8 +216,6 @@ export function ActionRow(
             style={{
               width: 32,
               height: 32,
-              borderRadius: 16,
-              backgroundColor: p().well,
               alignItems: "center",
               justifyContent: "center",
               flexShrink: 0,
@@ -354,6 +351,7 @@ export function Page(props: Children & { title: string; toolbar?: ActionProps[] 
   const action = AssetActions();
   return (
     <Screen
+      pinTitle
       title={props.title}
       actions={props.toolbar?.map((item) => (
         <IconAction
@@ -580,9 +578,6 @@ export function KeyValueGrid(props: { items: { label: string; value: string; ton
             width: fontScale() > 1.25 ? "100%" : "47%",
             minWidth: 0,
             paddingVertical: 10,
-            paddingHorizontal: 12,
-            borderRadius: 12,
-            backgroundColor: p().well,
             gap: 3,
           }}
         >

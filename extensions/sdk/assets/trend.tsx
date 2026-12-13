@@ -18,6 +18,9 @@ type TrendProps = {
   points: ChartPoint[];
   compact?: boolean;
   sparse?: boolean;
+  health?: boolean;
+  /** Daily observations need at least three measurements before drawing a curve. */
+  observations?: boolean;
   connect_observed?: boolean;
   reference?: { value: number; label: string; amount?: string };
 };
@@ -40,6 +43,7 @@ function plotModel(
   points: ChartPoint[],
   sparse: boolean,
   connectObserved: boolean,
+  observations: boolean,
   reference?: number,
 ) {
   const rows: Row[] = points.map((point, index) => ({
@@ -47,11 +51,16 @@ function plotModel(
     x: sparse ? Date.parse(point.day) / 86_400_000 : index,
   }));
   const observed = rows.filter((row): row is Observed => row.value !== null);
+  const isolated = observations && observed.length < 3;
   const segments: Observed[][] = [];
   let run: Observed[] = [];
   for (const row of rows) {
     if (row.value !== null) {
-      run.push(row as Observed);
+      if (isolated) {
+        segments.push([row as Observed]);
+      } else {
+        run.push(row as Observed);
+      }
     } else if (!connectObserved && run.length) {
       segments.push(run);
       run = [];
@@ -75,7 +84,8 @@ function plotModel(
   );
   const min = Math.min(low?.value ?? 0, reference ?? low?.value ?? 0);
   const max = Math.max(high?.value ?? 0, reference ?? high?.value ?? 0);
-  const yPad = max === min ? Math.max(Math.abs(min) * 0.01, 0.001) : (max - min) * 0.06;
+  const yPad =
+    max === min ? Math.max(Math.abs(min) * 0.01, 0.001) : (max - min) * (isolated ? 0.48 : 0.1);
   const yDomain: [number, number] = [min - yPad, max + yPad];
   return { rows, observed, segments, xDomain, yDomain, low, high };
 }
@@ -94,7 +104,15 @@ function usePlotModel(props: TrendProps) {
         })),
   });
   const reference = computed(() => props.reference?.value);
-  return computed(() => plotModel(points(), !!props.sparse, !!props.connect_observed, reference()));
+  return computed(() =>
+    plotModel(
+      points(),
+      !!props.sparse,
+      !!props.connect_observed,
+      !!props.observations,
+      reference(),
+    ),
+  );
 }
 type Model = ReturnType<typeof plotModel>;
 function fractionX(x: number, model: Model) {
@@ -109,6 +127,7 @@ function position(fraction: number): `${number}%` {
 
 function TrendMarks(props: {
   model: Model;
+  color: string;
   reference?: TrendProps["reference"];
   selected?: Row;
   interactive: boolean;
@@ -148,18 +167,20 @@ function TrendMarks(props: {
       }}
     >
       <Grid y={guides()} style={{ stroke: p().line, strokeWidth: 0.5 }} />
-      {props.model.segments.map((part) => (
-        <Area<Observed>
-          data={part}
-          x="x"
-          y1="value"
-          y0={props.model.yDomain[0]}
-          curve="linear"
-          backgroundStyle={{
-            backgroundImage: `linear-gradient(to bottom,${p().accent.slice(0, 7)}26,${p().accent.slice(0, 7)}00)`,
-          }}
-        />
-      ))}
+      {props.model.segments
+        .filter((part) => part.length > 1)
+        .map((part) => (
+          <Area<Observed>
+            data={part}
+            x="x"
+            y1="value"
+            y0={props.model.yDomain[0]}
+            curve="linear"
+            backgroundStyle={{
+              backgroundImage: `linear-gradient(to bottom,${props.color.slice(0, 7)}26,${props.color.slice(0, 7)}00)`,
+            }}
+          />
+        ))}
       {props.model.segments.map((part) => (
         <Line<Observed>
           data={part}
@@ -167,8 +188,8 @@ function TrendMarks(props: {
           y="value"
           curve="linear"
           dot={part.length === 1}
-          dotStyle={{ width: 5, height: 5, backgroundColor: p().accent, borderRadius: 3 }}
-          style={{ stroke: p().accent, strokeWidth: 2 }}
+          dotStyle={{ width: 7, height: 7, backgroundColor: props.color, borderRadius: 4 }}
+          style={{ stroke: props.color, strokeWidth: 2 }}
         />
       ))}
       {props.reference && (
@@ -180,6 +201,7 @@ function TrendMarks(props: {
 
 /** Static mini charts have no focus or touch interception. */
 export function Sparkline(props: TrendProps) {
+  const p = palette();
   const model = usePlotModel(props);
   return (
     <View
@@ -187,6 +209,7 @@ export function Sparkline(props: TrendProps) {
       style={{ height: props.height ?? (props.compact ? 72 : 112) }}
     >
       <TrendMarks
+        color={props.health ? p().bodyMark : p().accent}
         model={model()}
         interactive={false}
         label={props.label}
@@ -394,6 +417,7 @@ export function InteractiveTrend(props: InspectionProps) {
       )}
       <View style={{ height: props.height ?? (props.compact ? 104 : 144), position: "relative" }}>
         <TrendMarks
+          color={props.health ? p().bodyMark : p().accent}
           model={model()}
           interactive={true}
           label={props.label}
@@ -410,7 +434,11 @@ export function InteractiveTrend(props: InspectionProps) {
               bottom: 0,
               left: selectedX(),
               width: 1,
-              backgroundColor: historical() ? p().accent : p().lineStrong,
+              backgroundColor: historical()
+                ? props.health
+                  ? p().bodyMark
+                  : p().accent
+                : p().lineStrong,
             }}
           />
         )}
@@ -426,7 +454,7 @@ export function InteractiveTrend(props: InspectionProps) {
               width: 12,
               height: 12,
               borderRadius: 6,
-              backgroundColor: p().accent,
+              backgroundColor: props.health ? p().bodyMark : p().accent,
               borderWidth: 2,
               borderColor: p().canvas,
             }}

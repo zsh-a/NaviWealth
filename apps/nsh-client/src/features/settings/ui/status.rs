@@ -4,10 +4,7 @@ use crate::{
     features::backup::workflow as backup,
     i18n::catalog::copy,
     shell::{nav, nav::Route},
-    ui::{
-        Icon, Type, Typo, color, compact, icon,
-        surface::{card, inset_hairline},
-    },
+    ui::{Icon, Type, Typo, color, compact, icon, surface::inset_hairline},
 };
 use nsh_core::prelude::*;
 
@@ -79,13 +76,12 @@ pub fn status_card() -> impl IntoElement {
             if needs.is_empty() {
                 return None;
             }
-            let mut group = card().test_id("settings-status").overflow_hidden();
+            let mut group = crate::ui::surface::group()
+                .test_id("settings-status")
+                .bg(color::caution_soft());
             for (index, item) in needs.into_iter().enumerate() {
                 if index > 0 {
-                    group = group.child(inset_hairline(
-                        compact::INSET + compact::GAP + compact::GLYPH_SLOT,
-                        compact::INSET,
-                    ));
+                    group = group.child(inset_hairline(compact::GAP + compact::GLYPH_SLOT, 0.0));
                 }
                 group = group.child(item);
             }

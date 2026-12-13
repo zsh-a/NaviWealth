@@ -9,7 +9,7 @@ import {
   ActionRow,
   DesignIcon,
   DesignText,
-  Hairline,
+  FocusBand,
   IconAction,
   Metric,
   Note,
@@ -19,14 +19,14 @@ import {
   Surface,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { fontScale, locale, reduceMotion, signal, View, windowSize } from "nsh";
+import { Canvas, fontScale, locale, reduceMotion, signal, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
 
 const ID = "today-overview";
-// The current weigh-in already has its own editable summary.
+// A weigh-in and wearable observation may already be in the daily brief.
 const PREVIEW = 3;
-const PAGE_SIZE = PREVIEW + 1;
+const PAGE_SIZE = PREVIEW + 2;
 type Summary = NaviExtension.TodaySummary;
 
 function measure(value: number, unit: string, decimals = 0) {
@@ -73,9 +73,9 @@ function hasSpending(s: Summary) {
 function paired(s: Summary) {
   const first = s.spending[0];
   const room = (windowSize().width - 64) / (2 * fontScale());
-  const spend = first ? displayAmount(first.minor, first.currency).length * 18 : 34;
-  const intake = s.nutrition ? grouped(s.nutrition.kcal).length * 20 + 30 : 86;
-  return hasSpending(s) && wideMetrics() && Math.max(spend, intake) <= room;
+  const spend = first ? displayAmount(first.minor, first.currency).length * 21 : 34;
+  const intake = s.nutrition ? grouped(s.nutrition.kcal).length * 16 + 32 : 86;
+  return !!s.nutrition && hasSpending(s) && wideMetrics() && Math.max(spend, intake) <= room;
 }
 
 // When the intake figure has a whole line, put setup beside it, not after
@@ -118,7 +118,7 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
     const single = !hasSpending(props.summary);
     const beside = besideIntake(props.summary);
     const inlineCount = !paired(props.summary);
-    if (!n && single && props.summary.first_use) {
+    if (!n) {
       return (
         <View
           testID="today-intake"
@@ -152,77 +152,66 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
     }
     return (
       <Column testID="today-intake" paired={paired(props.summary)}>
-        {n ? (
-          <View
-            style={
-              beside
-                ? {
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    columnGap: 6,
-                  }
-                : {}
-            }
+        <View
+          style={
+            beside
+              ? {
+                  flexDirection: "row",
+                  flexWrap: "wrap",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  columnGap: 6,
+                }
+              : {}
+          }
+        >
+          <Button
+            testID="extension-action-nutrition-details"
+            accessibilityLabel={props.expanded ? tr("收起营养明细") : tr("营养明细")}
+            onPress={props.toggle}
+            activeStyle={{ opacity: 0.65 }}
+            style={{
+              minHeight: palette()().touch,
+              backgroundColor: "transparent",
+              alignItems: "stretch",
+              gap: 3,
+            }}
           >
-            <Button
-              testID="extension-action-nutrition-details"
-              accessibilityLabel={props.expanded ? tr("收起营养明细") : tr("营养明细")}
-              onPress={props.toggle}
-              activeStyle={{ opacity: 0.65 }}
+            <View
               style={{
-                minHeight: palette()().touch,
-                backgroundColor: "transparent",
-                alignItems: "stretch",
-                gap: 3,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                columnGap: 8,
               }}
             >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  columnGap: 8,
-                }}
-              >
-                <FigureLabel label={tr("今日摄入")} rotate={props.expanded ? "-90deg" : "90deg"} />
-                {inlineCount && !beside && (
-                  <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>
-                )}
-              </View>
-              <Metric
-                value={grouped(n.kcal)}
-                unit="kcal"
-                scale={single ? "report" : "lead"}
-                accessibilityLabel={`${grouped(n.kcal)} kcal`}
-              />
-            </Button>
-            {beside && (
-              <View style={{ alignItems: "flex-end", gap: 3 }}>
+              <FigureLabel label={tr("今日摄入")} rotate={props.expanded ? "-90deg" : "90deg"} />
+              {inlineCount && !beside && (
                 <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>
-                <Action
-                  label={tr("设置目标")}
-                  accessibilityLabel={tr("设置每日热量目标")}
-                  id="calorie-goal"
-                  variant="quiet"
-                  run={() => props.action("calorie-goal")}
-                />
-              </View>
-            )}
-          </View>
-        ) : (
-          <View style={{ gap: 3 }}>
-            <DesignText variant="caption" tone="muted">
-              {tr("今日摄入")}
-            </DesignText>
-            <DesignText variant="headline" tone="muted">
-              {tr("尚未记录饮食")}
-            </DesignText>
-          </View>
-        )}
-        {n && !inlineCount && <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>}
+              )}
+            </View>
+            <Metric
+              value={grouped(n.kcal)}
+              unit="kcal"
+              scale={single || !props.summary.spending.length ? "report" : "tile"}
+              accessibilityLabel={`${grouped(n.kcal)} kcal`}
+            />
+          </Button>
+          {beside && (
+            <View style={{ alignItems: "flex-end", gap: 3 }}>
+              <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>
+              <Action
+                label={tr("设置目标")}
+                accessibilityLabel={tr("设置每日热量目标")}
+                id="calorie-goal"
+                variant="quiet"
+                run={() => props.action("calorie-goal")}
+              />
+            </View>
+          )}
+        </View>
+        {!inlineCount && <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>}
         {(goal !== null || props.summary.first_use) && (
           <Button
             testID="extension-action-calorie-goal"
@@ -241,13 +230,13 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
             }}
             activeStyle={{ opacity: 0.65 }}
           >
-            {n && goal !== null && goal > 0 && (
+            {goal !== null && goal > 0 && (
               <Track ratio={n.kcal / goal} over={n.kcal > goal} label={tr("热量目标进度")} />
             )}
             <View
               style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 8 }}
             >
-              {n && goal !== null && goal > 0 && (
+              {goal !== null && goal > 0 && (
                 <DesignText variant="caption" tone={n.kcal > goal ? "caution" : "muted"}>
                   {n.kcal > goal
                     ? tr("超出 %{v}", { v: grouped(n.kcal - goal) })
@@ -298,12 +287,24 @@ function Spending(props: TodayActions) {
             backgroundColor: "transparent",
           }}
         >
-          <FigureLabel label={tr("今日支出")} />
-          <Metric
-            value={digits ?? "—"}
-            scale="lead"
-            accessibilityLabel={first ? amount(first.minor, first.currency) : undefined}
-          />
+          {first && digits ? (
+            <>
+              <FigureLabel label={tr("今日支出")} />
+              <Metric
+                value={digits}
+                scale={paired(s) ? "report" : "display"}
+                accessibilityLabel={amount(first.minor, first.currency)}
+              />
+            </>
+          ) : (
+            <>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <DesignText variant="headline">{tr("今日支出")}</DesignText>
+                <DesignIcon icon="chevron" size={15} tone="muted" />
+              </View>
+              <Note>{tr("今天暂无支出")}</Note>
+            </>
+          )}
           {s.spending.slice(1).map((item) => (
             <Metric
               value={displayAmount(item.minor, item.currency)}
@@ -312,14 +313,10 @@ function Spending(props: TodayActions) {
             />
           ))}
         </Button>
-        <Note>
-          {s.spending_count
-            ? tr("%{count} 笔支出", { count: s.spending_count })
-            : tr("今天暂无支出")}
-        </Note>
+        {s.spending_count > 0 && <Note>{tr("%{count} 笔支出", { count: s.spending_count })}</Note>}
         {allowance !== null && balance !== null && budget && (
           <>
-            {allowance > 0n && (
+            {allowance > 0n && spent > 0n && (
               <Track
                 ratio={Number(spent) / Number(allowance)}
                 over={over}
@@ -360,7 +357,7 @@ function Spending(props: TodayActions) {
   };
 }
 
-function Body(props: TodayActions) {
+function Body(props: TodayActions & { lead: boolean }) {
   return () => {
     const b = props.summary.body;
     const day = props.summary.garmin.summary;
@@ -369,7 +366,7 @@ function Body(props: TodayActions) {
       const minutes = Math.round(day.sleep_seconds / 60);
       figures.push({
         label: tr("昨夜睡眠"),
-        value: tr("%{v}时%{v1}分", { v: Math.floor(minutes / 60), v1: minutes % 60 }),
+        value: tr("%{v} 时 %{v1} 分", { v: Math.floor(minutes / 60), v1: minutes % 60 }),
       });
     }
     if (day?.burned_kcal !== undefined) {
@@ -422,7 +419,11 @@ function Body(props: TodayActions) {
             {civilDate(b.day, locale(), false, b.day.slice(0, 4) !== props.summary.day.slice(0, 4))}
           </DesignText>
         </View>
-        <Metric value={b.kg.toFixed(1)} unit="kg" scale="tile" />
+        <Metric
+          value={b.kg.toFixed(1)}
+          unit="kg"
+          scale={props.lead && single ? "report" : "tile"}
+        />
         {b.weekly_change_kg !== null && (
           <DesignText variant="caption" tone="muted" accessibilityLabel={trend}>
             {tr("7 天 %{v}%{v1}", {
@@ -463,9 +464,16 @@ function Body(props: TodayActions) {
             style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 12 }}
           >
             {weight}
-            {figures.map((item) => (
+            {figures.map((item, index) => (
               <View style={{ flexBasis: basis(), flexGrow: 1, minWidth: 0 }}>
-                <Metric {...item} scale="tile" />
+                <Metric
+                  {...item}
+                  scale={
+                    props.lead && !b && index === 0 && columns < 3 && wideMetrics()
+                      ? "lead"
+                      : "tile"
+                  }
+                />
               </View>
             ))}
           </View>
@@ -479,7 +487,7 @@ function Body(props: TodayActions) {
 function CaptureBar(props: TodayActions) {
   const p = palette();
   return (
-    <Surface padding={3} radius={18} gap={0}>
+    <Surface padding={3} radius={30} gap={0}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <Button
           testID="extension-action-capture-text"
@@ -513,6 +521,52 @@ function CaptureBar(props: TodayActions) {
         />
       </View>
     </Surface>
+  );
+}
+
+/** The owner's empty journal. The mirrored mark is the app's Threshold. */
+function Notebook() {
+  const p = palette();
+  return (
+    <Canvas
+      style={{ width: 112, height: 116 }}
+      draw={(c) => {
+        const { action, ink, onAction, canvas, accent, bodyMark } = p();
+        c.save();
+        c.translate(52, 54);
+        c.rotate(0.2);
+        const round = (x: number, y: number, w: number, h: number, r: number, fill: string) => {
+          c.beginPath();
+          c.roundRect(x, y, w, h, r);
+          c.fillStyle = fill;
+          c.fill();
+        };
+        round(-34, -41, 68, 90, 7, ink);
+        round(-32, -39, 65, 86, 6, canvas);
+        round(9, 41, 6, 13, 1, bodyMark);
+        round(-34, -45, 68, 89, 6, action);
+        c.globalAlpha = 0.3;
+        round(-28, -44, 1, 87, 0.5, onAction);
+        round(-26, -44, 2, 87, 1, ink);
+        c.globalAlpha = 1;
+        c.fillStyle = onAction;
+        for (const d of [-1, 1]) {
+          c.beginPath();
+          c.moveTo(2 + d * 2, -17);
+          c.lineTo(2 + d * 12, -12);
+          c.lineTo(2 + d * 12, 11);
+          c.lineTo(2 + d * 2, 6);
+          c.closePath();
+          c.fill();
+        }
+        c.translate(42, 4);
+        round(-3, -35, 6, 66, 3, accent);
+        round(-1, -34, 1, 58, 0.5, canvas);
+        round(-3, 24, 6, 5, 1, ink);
+        round(-1, 29, 2, 6, 1, ink);
+        c.restore();
+      }}
+    />
   );
 }
 
@@ -560,7 +614,7 @@ export function Page(props: NativePageProps) {
     </DesignText>
   );
   const content = () => (
-    <View testID="native-today-overview" style={{ gap: wideMetrics() ? 16 : 10 }}>
+    <View testID="native-today-overview" style={{ gap: wideMetrics() ? 20 : 16 }}>
       <ResourceState resource={data} />
       {error() && <Note error>{error()}</Note>}
       {() => {
@@ -568,6 +622,37 @@ export function Page(props: NativePageProps) {
         if (!s) {
           return null;
         }
+        const garmin = s.garmin.summary;
+        const hasGarminFigures =
+          garmin?.sleep_seconds !== undefined || garmin?.burned_kcal !== undefined;
+        const bodyFirst =
+          !s.first_use && !s.spending.length && !s.nutrition && !!(hasGarminFigures || s.body);
+        const body = () => <Body summary={s} action={action} lead={bodyFirst} />;
+        const totals = () => (
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: paired(s) ? "row" : "column", gap: paired(s) ? 24 : 16 }}>
+              <Spending summary={s} action={action} />
+              <Intake
+                summary={s}
+                action={action}
+                expanded={macros()}
+                toggle={() => macros.set(!macros())}
+              />
+            </View>
+            {() =>
+              macros() &&
+              s.nutrition && (
+                <DesignText variant="subhead" tone="muted" testID="today-macros">
+                  {tr("蛋白质 %{v}g · 碳水 %{v1}g · 脂肪 %{v2}g", {
+                    v: s.nutrition.protein_g.toFixed(1),
+                    v1: s.nutrition.carbs_g.toFixed(1),
+                    v2: s.nutrition.fat_g.toFixed(1),
+                  })}
+                </DesignText>
+              )
+            }
+          </View>
+        );
         return (
           <>
             {props.scope.type !== "tab" && date(s)}
@@ -588,13 +673,18 @@ export function Page(props: NativePageProps) {
               )}
             </PendingWork>
             {s.first_use && s.pending_count === 0 && !s.receipt_count && !s.statement_pending && (
-              <View style={{ gap: 12, paddingVertical: 12 }}>
-                <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
-                <Note>
-                  {s.account_ready
-                    ? tr("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。")
-                    : tr("先设置模型，再用文字或照片记录。也可以直接导入账单。")}
-                </Note>
+              <FocusBand gap={12}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+                    <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
+                    <Note>
+                      {s.account_ready
+                        ? tr("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。")
+                        : tr("先设置模型，再用文字或照片记录。也可以直接导入账单。")}
+                    </Note>
+                  </View>
+                  {wideMetrics() && <Notebook />}
+                </View>
                 {s.account_ready ? (
                   <Action
                     primary
@@ -603,7 +693,14 @@ export function Page(props: NativePageProps) {
                     run={() => action("new-entry")}
                   />
                 ) : (
-                  <View style={{ gap: 4 }}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      gap: 12,
+                      alignItems: "center",
+                    }}
+                  >
                     <Action
                       primary
                       label={tr("设置模型")}
@@ -618,41 +715,22 @@ export function Page(props: NativePageProps) {
                     />
                   </View>
                 )}
-              </View>
+              </FocusBand>
             )}
-            {s.first_use ? <Hairline /> : <CaptureBar summary={s} action={action} />}
-            <View style={{ gap: 8 }}>
-              <View
-                style={{ flexDirection: paired(s) ? "row" : "column", gap: paired(s) ? 24 : 16 }}
-              >
-                <Spending summary={s} action={action} />
-                <Intake
-                  summary={s}
-                  action={action}
-                  expanded={macros()}
-                  toggle={() => macros.set(!macros())}
-                />
-              </View>
-              {() =>
-                macros() &&
-                s.nutrition && (
-                  <DesignText variant="subhead" tone="muted" testID="today-macros">
-                    {tr("蛋白质 %{v}g · 碳水 %{v1}g · 脂肪 %{v2}g", {
-                      v: s.nutrition.protein_g.toFixed(1),
-                      v1: s.nutrition.carbs_g.toFixed(1),
-                      v2: s.nutrition.fat_g.toFixed(1),
-                    })}
-                  </DesignText>
-                )
-              }
-            </View>
-            <View style={{ gap: s.body || s.garmin.summary ? 12 : 0 }}>
-              <Hairline />
-              <Body summary={s} action={action} />
-            </View>
+            {s.first_use ? (
+              <>
+                {totals()}
+                {body()}
+              </>
+            ) : (
+              <>
+                <FocusBand>{bodyFirst ? body() : totals()}</FocusBand>
+                <CaptureBar summary={s} action={action} />
+                <FocusBand>{bodyFirst ? totals() : body()}</FocusBand>
+              </>
+            )}
             {!s.first_use && (
-              <View style={{ gap: 0 }}>
-                <Hairline />
+              <View style={{ gap: 4 }}>
                 {!canReadRecords && (
                   <Note>{tr("请授权读取今日记录，可在扩展权限中更改授权。")}</Note>
                 )}
@@ -667,7 +745,11 @@ export function Page(props: NativePageProps) {
                     return <Note>{tr("今日尚无记录。")}</Note>;
                   }
                   const preview = page.items
-                    .filter((row) => row.record.kind !== "weight" || row.record.day !== s.body?.day)
+                    .filter(
+                      ({ record }) =>
+                        !(record.kind === "weight" && record.day === s.body?.day) &&
+                        !(record.kind === "garmin" && hasGarminFigures),
+                    )
                     .slice(0, PREVIEW);
                   return (
                     <>
@@ -675,22 +757,28 @@ export function Page(props: NativePageProps) {
                         testID="extension-action-all-today-records"
                         onPress={() => action("day-records")}
                         style={{
-                          minHeight: 52,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          flexWrap: "wrap",
-                          gap: 4,
+                          minHeight: 48,
+                          justifyContent: "center",
                           backgroundColor: "transparent",
                         }}
                         activeStyle={{ opacity: 0.68 }}
                       >
-                        <DesignText variant="headline">{tr("今日记录")}</DesignText>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-                          <DesignText variant="caption" tone="muted">
-                            {tr("查看全部 (%{total})", { total: page.total })}
-                          </DesignText>
-                          <DesignIcon icon="chevron" size={15} tone="muted" />
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: 4,
+                          }}
+                        >
+                          <DesignText variant="headline">{tr("今日记录")}</DesignText>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                            <DesignText variant="caption" tone="muted">
+                              {tr("查看全部 (%{total})", { total: page.total })}
+                            </DesignText>
+                            <DesignIcon icon="chevron" size={15} tone="muted" />
+                          </View>
                         </View>
                       </Button>
                       {preview.map((latest, index) => (
@@ -756,6 +844,7 @@ export function Page(props: NativePageProps) {
         return s ? date(s) : null;
       }}
       notices="today"
+      pinTitle
       actions={
         <IconAction
           icon="settings"

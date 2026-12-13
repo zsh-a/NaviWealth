@@ -173,13 +173,8 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
         .child(
             field(
                 || s().weight,
-                crate::ui::field::number_input_focused(
-                    value,
-                    || "kg",
-                    || s().weight,
-                    Some(kg_focus),
-                )
-                .style_when(error, |s| s.border_color(color::danger())),
+                crate::ui::field::primary_number(value, || "kg", || s().weight, kg_focus)
+                    .style_when(error, |s| s.border_color(color::danger())),
             )
             .child(note(
                 move || {

@@ -370,7 +370,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     for _ in 0..12 {
         for (found, selector) in
             seen.iter_mut()
-                .zip(["Record lunch", "text:4321 steps", "咖啡", "text:70.5 kg"])
+                .zip(["Record lunch", "text:4,321 steps", "咖啡", "text:70.5 kg"])
         {
             *found |= app
                 .screen()
@@ -620,12 +620,12 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for_gone("id:extension-action-drafts-more", GONE)?;
     app.press_ready("label:Record type: Body")?;
     app.wait_for("text:Records: 3")?;
-    app.wait_for("text:6789 steps")?;
+    app.wait_for("text:6,789 steps")?;
     app.press_ready("text:Days with weight only")?;
     app.wait_for("text:Records: 2")?;
     app.wait_for("text:Weight 70.5 kg")?;
     app.wait_for("text:Garmin data")?;
-    assert!(!app.screen().matches("text:6789 steps")?);
+    assert!(!app.screen().matches("text:6,789 steps")?);
     app.wait_for("text:To confirm · 5")?;
 
     app.press_ready("id:extension-action-open-calendar")?;
@@ -665,7 +665,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:Garmin data")?;
     app.press_ready("id:extension-action-clear-record-filters")?;
     app.wait_for("text:Records: 3")?;
-    app.wait_for("text:6789 steps")?;
+    app.wait_for("text:6,789 steps")?;
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());

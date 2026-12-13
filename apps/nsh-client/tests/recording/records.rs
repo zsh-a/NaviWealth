@@ -110,7 +110,7 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.wait_for("text:Records: 3")?;
     app.press_ready("text:Days with weight only")?;
     app.wait_for("text:Records: 2")?;
-    assert!(!app.shows("text:6500 steps"));
+    assert!(!app.shows("text:6,500 steps"));
     app.press_ready("text:Days with weight only")?;
     app.wait_for("text:Records: 3")?;
     action(&mut app, "open-calendar")?;
@@ -127,7 +127,7 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.wait_for_gone("task-sheet", GONE)?;
     action(&mut app, "clear-record-filters")?;
     action(&mut app, "body-garmin")?;
-    app.wait_for("text:9200 steps")?;
+    app.wait_for("text:9,200 steps")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:9,200")?;
     app.press_ready("label:Close")?;

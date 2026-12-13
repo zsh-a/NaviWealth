@@ -22,7 +22,7 @@ pub(super) fn detail_body(
     export_status: Signal<Option<crate::features::extensions::ui::extension_export::ExportStatus>>,
     disclosures: DetailDisclosures,
 ) -> AnyElement {
-    use crate::features::settings::ui::overview::{row_divider, setting_details_row};
+    use crate::features::settings::ui::overview::setting_details_row;
     let busy = ui.busy;
     let error = ui.error;
     let manifest = ext.manifest();
@@ -90,7 +90,36 @@ pub(super) fn detail_body(
     // facts and audit history update; only those small sections refresh.
     let status_extension = ext.clone();
     let open_id = id.clone();
+    let settings = manifest
+        .slots
+        .contains(&Slot::Settings)
+        .then(|| {
+            use_context::<crate::shell::native_slots::NativeSlots>()
+                .and_then(|slots| slots.settings)
+        })
+        .flatten();
     let can_open_page = ext.enabled && manifest.slots.contains(&Slot::ExtensionPage);
+    // A settings contribution owns its contextual link (e.g. Health trends).
+    // Keep the generic entry reachable under package details for custom modules.
+    let custom = settings.is_some() && enabled;
+    let mut open_page = can_open_page.then(|| {
+        dynamic(move || {
+            let page_id = open_id.clone();
+            view().children((extensions::management_running(&open_id)).then(|| {
+                crate::features::settings::ui::kit::entry_list_row(
+                    Icon::Link,
+                    || copy("Open extension page", "打开扩展页面"),
+                    String::new,
+                    color::muted,
+                    move || {
+                        if let Err(error) = nav::open_extension_root(&page_id) {
+                            crate::ui::toast::show_toast(error, None);
+                        }
+                    },
+                )
+            }))
+        })
+    });
     let pair_id = id.clone();
     let pairs = computed(move || pair_rows(&pair_id));
     let facts_id = id.clone();
@@ -127,8 +156,15 @@ pub(super) fn detail_body(
         .child(dynamic(move || {
             view().children(pair_section(pairs.get(), error))
         }));
+    let origin = if is_core_extension(&id) {
+        copy("Core package", "基础扩展")
+    } else {
+        copy("Local package", "本地扩展")
+    };
+    let version_label = stored(format!("v{} · {origin}", manifest.version));
     let package_body = view()
         .gap_3()
+        .child(if custom { open_page.take() } else { None })
         .child(
             view()
                 .flex_row()
@@ -229,7 +265,28 @@ pub(super) fn detail_body(
                     copy("Passed", "通过").into(),
                 ),
             ],
-        ));
+        ))
+        .child(detail_kit::delete_action(|| copy("Uninstall extension", "卸载扩展").into(), move || busy.get(), move || {
+            let id = uninstall_id.clone();
+            let dialog = nsh_base::alert_dialog().title(copy("Uninstall extension?", "卸载扩展？"))
+                .description(copy("Its contributions will disappear. You can keep its private data and reviewed versions for a future installation.", "卸载后挂载的内容会消失；可以保留数据和已审查版本供重新安装时使用。"))
+                .cancel("cancel", copy("Cancel", "取消"))
+                .action("export", copy("Export first", "先导出"))
+                .action("keep", copy("Uninstall and keep data", "卸载并保留数据"))
+                .destructive("delete", copy("Uninstall and delete data", "卸载并删除数据")).action_sheet().show();
+            spawn(async move {
+                let Ok(answer) = dialog.await else { return; };
+                let keep = match answer.action.as_deref() {
+                    Some("export") => {
+                        disclosures.data.try_set(true);
+                        crate::features::extensions::ui::extension_export::choose(id, busy, error, export_status);
+                        return;
+                    }
+                    Some("keep") => true, Some("delete") => false, _ => return
+                };
+                match extensions::uninstall(&id, keep) { Ok(()) => nav::pop(), Err(e) => { error.try_set(Some(e)); } };
+            });
+        }));
     let data_body = view()
         .gap_3()
         .child(dynamic(move || {
@@ -290,88 +347,158 @@ pub(super) fn detail_body(
                     .then(|| detail_kit::facts(copy("Recent activity", "最近调用"), audits)),
             )
         }));
-    view().gap_4()
-        .child(view().gap_2()
-            .child(view().flex_row().items_center().gap_3()
-                .child(compact::glyph(extension_icon(&id, "")))
-                .child(view().flex_1().min_w(px(0.0)).gap_1()
-                    .child(text(format!("v{} · {}", manifest.version, if is_core_extension(&id) { copy("Core package", "基础扩展") } else { copy("Local package", "本地扩展") })).typo(Type::Subhead).text_color(color::body()))
-                    .child(dynamic(move || {
-                        let label = status(&status_extension);
-                        let tint = status_tint(&status_extension);
-                        status_label(move || label, move || tint)
-                    })))
-                .child((if enabled { Btn::ghost() } else { Btn::tonal() })
-                    .label(move || if enabled { copy("Disable", "停用").into() } else { copy("Enable", "启用").into() })
-                    .busy(move || busy.get())
-                    .on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error))))
-            .child(dynamic(move || view().children((can_open_page && extensions::management_running(&open_id)).then(|| {
-                let page_id = open_id.clone();
-                Btn::primary().label(||copy("Open extension page","打开扩展页面").into()).on_press(move || if let Err(error) = nav::open_extension_root(&page_id) { crate::ui::toast::show_toast(error, None); })
-            })))))
-        .children(manifest.slots.contains(&Slot::Settings).then(|| use_context::<crate::shell::native_slots::NativeSlots>().and_then(|slots| slots.settings).map(|slot| slot.element().into_element())).flatten())
-        .children(manifest.page_tab.map(|tab| tab_choice(tab, id.clone(), error)))
-        .children(manifest.entry_points.iter().filter_map(|entry| extensions::registry::providers::selectable_entry(entry.kind)).map(|key| entry_choice(key, id.clone(), error)))
-        .children(manifest.owner_defined_kinds.then(|| Btn::secondary()
-            .label(|| copy("Manage event kinds", "管理事件类型").into())
-            .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
-            .on_press({ let id = id.clone(); move || crate::features::extensions::ui::extension_surfaces::manage_event_kinds(id.clone()) })))
-        .child(card().overflow_hidden()
-            .child(setting_details_row(
-                Icon::Lock,
-                || copy("Permissions", "权限"),
-                move || summary_id.with(|id| extensions::get(id).map_or_else(String::new, |ext| {
-                    let (shared, shared_granted) = pairs.with(|rows| (rows.len(), rows.iter().filter(|(_, pair)| pair.granted).count()));
-                    let total = ext.manifest().permissions.len() + shared;
-                    let granted = ext.manifest().permissions.iter().filter(|p| ext.granted.contains(p)).count() + shared_granted;
-                    if total == 0 { copy("No requested access", "无需授权").into() } else { format!("{granted}/{total} {}", copy("granted", "已授权")) }
+    let identity = view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .min_h(px(compact::ROW))
+        .child(
+            view()
+                .size(px(40.0))
+                .rounded(px(14.0))
+                .items_center()
+                .justify_center()
+                .bg(color::accent_soft())
+                .child(icon(extension_icon(&id, ""), 22.0, color::accent_ink())),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap_1()
+                .child(
+                    text(copy("Extension status", "扩展状态"))
+                        .typo(Type::Callout)
+                        .text_color(color::ink()),
+                )
+                .child(dynamic(move || {
+                    let label = status(&status_extension);
+                    let tint = status_tint(&status_extension);
+                    status_label(move || label, move || tint)
                 })),
-                color::muted,
-                disclosures.permissions,
-                permission_body,
-            ))
-            .child(row_divider())
-            .child(setting_details_row(
-                Icon::Archive,
-                || copy("Package & versions", "扩展包与版本"),
-                move || summary_id.with(|id| {
-                    let update = extensions::bundled_update(id).is_some() || (can_download && store::update_available(id));
-                    if update { copy("Update available", "有可用更新").into() } else { copy("Details & history","详情与历史").into() }
-                }),
-                move || summary_id.with(|id| if extensions::bundled_update(id).is_some() || (can_download && store::update_available(id)) { color::caution() } else { color::muted() }),
-                disclosures.package,
-                package_body,
-            ))
-            .child(row_divider())
-            .child(setting_details_row(
-                Icon::List,
-                || copy("Data & activity", "数据与活动"),
-                || copy("Storage, export & logs", "存储、导出与日志").into(),
-                color::muted,
-                disclosures.data,
-                data_body,
-            )))
-        .child(detail_kit::delete_action(|| copy("Uninstall extension", "卸载扩展").into(), move || busy.get(), move || {
-            let id = uninstall_id.clone();
-            let dialog = nsh_base::alert_dialog().title(copy("Uninstall extension?", "卸载扩展？"))
-                .description(copy("Its contributions will disappear. You can keep its private data and reviewed versions for a future installation.", "卸载后挂载的内容会消失；可以保留数据和已审查版本供重新安装时使用。"))
-                .cancel("cancel", copy("Cancel", "取消"))
-                .action("export", copy("Export first", "先导出"))
-                .action("keep", copy("Uninstall and keep data", "卸载并保留数据"))
-                .destructive("delete", copy("Uninstall and delete data", "卸载并删除数据")).action_sheet().show();
-            spawn(async move {
-                let Ok(answer) = dialog.await else { return; };
-                let keep = match answer.action.as_deref() {
-                    Some("export") => {
-                        disclosures.data.try_set(true);
-                        crate::features::extensions::ui::extension_export::choose(id, busy, error, export_status);
-                        return;
+        )
+        .child(
+            Btn::secondary()
+                .size(Size::Small)
+                .label(move || {
+                    if enabled {
+                        copy("Disable", "停用").into()
+                    } else {
+                        copy("Enable", "启用").into()
                     }
-                    Some("keep") => true, Some("delete") => false, _ => return
-                };
-                match extensions::uninstall(&id, keep) { Ok(()) => nav::pop(), Err(e) => { error.try_set(Some(e)); } };
-            });
-        })).into_element()
+                })
+                .busy(move || busy.get())
+                .on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)),
+        );
+    let management = view()
+        .overflow_hidden()
+        .child(identity)
+        .child(hairline(0.0))
+        .children(
+            manifest
+                .page_tab
+                .map(|tab| tab_choice(tab, id.clone(), error)),
+        )
+        .children(
+            manifest
+                .entry_points
+                .iter()
+                .filter_map(|entry| extensions::registry::providers::selectable_entry(entry.kind))
+                .map(|key| entry_choice(key, id.clone(), error)),
+        )
+        .children(manifest.owner_defined_kinds.then(|| {
+            Btn::ghost()
+                .label(|| copy("Manage event kinds", "管理事件类型").into())
+                .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
+                .on_press({
+                    let id = id.clone();
+                    move || {
+                        crate::features::extensions::ui::extension_surfaces::manage_event_kinds(
+                            id.clone(),
+                        )
+                    }
+                })
+        }))
+        .child(setting_details_row(
+            Icon::Lock,
+            || copy("Permissions", "权限"),
+            move || {
+                summary_id.with(|id| {
+                    extensions::get(id).map_or_else(String::new, |ext| {
+                        let (shared, shared_granted) = pairs.with(|rows| {
+                            (
+                                rows.len(),
+                                rows.iter().filter(|(_, pair)| pair.granted).count(),
+                            )
+                        });
+                        let total = ext.manifest().permissions.len() + shared;
+                        let granted = ext
+                            .manifest()
+                            .permissions
+                            .iter()
+                            .filter(|p| ext.granted.contains(p))
+                            .count()
+                            + shared_granted;
+                        if total == 0 {
+                            copy("No requested access", "无需授权").into()
+                        } else {
+                            format!("{granted}/{total} {}", copy("granted", "已授权"))
+                        }
+                    })
+                })
+            },
+            color::muted,
+            disclosures.permissions,
+            permission_body,
+        ))
+        .child(setting_details_row(
+            Icon::Archive,
+            || copy("Package & versions", "扩展包与版本"),
+            move || {
+                summary_id.with(|id| {
+                    let update = extensions::bundled_update(id).is_some()
+                        || (can_download && store::update_available(id));
+                    if update {
+                        copy("Update available", "有可用更新").into()
+                    } else {
+                        version_label.get()
+                    }
+                })
+            },
+            move || {
+                summary_id.with(|id| {
+                    if extensions::bundled_update(id).is_some()
+                        || (can_download && store::update_available(id))
+                    {
+                        color::caution()
+                    } else {
+                        color::muted()
+                    }
+                })
+            },
+            disclosures.package,
+            package_body,
+        ))
+        .child(setting_details_row(
+            Icon::List,
+            || copy("Data & activity", "数据与活动"),
+            || copy("Storage, export & logs", "存储、导出与日志").into(),
+            color::muted,
+            disclosures.data,
+            data_body,
+        ));
+    let mut body = view().gap(px(space::SECTION));
+    if let Some(slot) = settings.filter(|_| enabled) {
+        body = body.child(slot.element());
+    }
+    if let Some(link) = open_page {
+        body = body.child(crate::ui::surface::group().child(link));
+    }
+    body.child(crate::features::settings::ui::kit::section(
+        || copy("Management", "管理"),
+        management,
+    ))
+    .into_element()
 }
 pub(super) fn version_history(id: String, ui: ReviewUi) -> impl IntoElement {
     detail_kit::group(

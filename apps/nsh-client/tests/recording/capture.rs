@@ -85,10 +85,16 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     let model = Provider::new(vec![propose(vec![money])]);
     seed_accounts(
         dir.path(),
-        &[(
-            "资产:Cash",
-            Some(navi_finance::account::AccountPurpose::Bank),
-        )],
+        &[
+            (
+                "资产:Cash",
+                Some(navi_finance::account::AccountPurpose::Bank),
+            ),
+            (
+                "资产:Card",
+                Some(navi_finance::account::AccountPurpose::Bank),
+            ),
+        ],
     );
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
     app.press_ready("label:Personal Agent")?;
@@ -123,8 +129,18 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     app.press_ready("label:Cash, Bank account · CNY")?;
     app.wait_for("label:Account, Cash")?;
     let before = records(dir.path(), "capture_drafts");
+    // An account chosen while editing the amount stays local until Done.
     app.press_ready("Edit amount")?;
-    app.press_ready("Done")?;
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "41.00")?;
+    app.press_ready("label:Account, Cash")?;
+    app.press_ready("label:Card, Bank account · CNY")?;
+    app.wait_for("label:Account, Card")?;
+    app.press_ready("text:Cancel")?;
+    app.wait_for("label:Account, Cash")?;
+    assert_eq!(records(dir.path(), "capture_drafts"), before);
+    app.press_ready("Edit amount")?;
+    app.press_ready("text:Done editing")?;
     app.wait_for("Edit amount")?;
     assert_eq!(
         records(dir.path(), "capture_drafts"),
@@ -134,6 +150,9 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     app.press_ready("Edit amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "35.05")?;
+    app.press_ready("label:Account, Cash")?;
+    app.press_ready("label:Card, Bank account · CNY")?;
+    app.wait_for("label:Account, Card")?;
     app.press_ready("label:Date")?;
     app.press_ready("task-sheet >> text:Yesterday")?;
     app.back()?;
@@ -141,7 +160,7 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     app.press_ready("label:Date")?;
     app.press_ready("task-sheet >> text:Yesterday")?;
     app.press_ready("task-actions >> text:/^Choose /")?;
-    app.press_ready("Done")?;
+    app.press_ready("text:Done editing")?;
     app.wait_for("text:−¥35.05")?;
     assert!(app.screen().enabled("Confirm and save")?);
     app.press_ready("label:Back")?;
@@ -168,7 +187,7 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     app.press_ready("text:Meal")?;
     app.wait_for("id:extension-action-record-review-0")?;
     app.press_ready("id:extension-action-record-review-0")?;
-    app.wait_for("label:Account, Cash")?;
+    app.wait_for("label:Account, Card")?;
     app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     app.press_ready("View")?;
@@ -383,7 +402,7 @@ fn holding_balance_price_and_note_cards_share_one_review() -> Result<(), String>
     press_thread_action(&mut app, "label:Edit review note")?;
     app.clear_ready("label:One sentence")?;
     app.type_ready("label:One sentence", "Skipped an impulse purchase")?;
-    app.press_ready("Done")?;
+    app.press_ready("text:Done editing")?;
     app.wait_for("text:Skipped an impulse purchase")?;
     app.press_ready("Confirm and save (4)")?;
     app.wait_for("Saved 4 records")?;
@@ -477,15 +496,15 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     let portion = "label:Beef noodle soup, Amount eaten";
     app.clear_ready(portion)?;
     app.type_ready(portion, "5001")?;
-    app.press_ready("Done")?;
+    app.press_ready("text:Done editing")?;
     app.wait_for("text:/Beef noodle soup · Enter/")?;
     app.clear_ready(portion)?;
     app.type_ready(portion, "185.5")?;
-    app.press_ready("Done")?;
+    app.press_ready("text:Done editing")?;
     app.press_ready("Edit weight")?;
     app.clear_ready("label:Weight")?;
     app.type_ready("label:Weight", "74.3")?;
-    app.press_ready("Done")?;
+    app.press_ready("text:Done editing")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_meal BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
     app.press_ready("text:/^Confirm and save/")?;

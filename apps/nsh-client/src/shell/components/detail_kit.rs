@@ -4,25 +4,28 @@ use nsh_core::prelude::*;
 
 use crate::ui::{Btn, Icon, Type, Typo, color, icon, surface::hairline};
 
-/// An icon tile, the object's name and what it is.
+/// Use the same line glyph as the row that opened this detail.
 pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
-    let (fill, mark) = match glyph {
-        Icon::Check => (color::positive_soft(), color::positive()),
-        _ => (color::surface_2(), color::ink()),
-    };
     view()
         .flex_row()
         .items_center()
         .gap_3()
         .child(
             view()
-                .w(px(40.0))
-                .h(px(40.0))
-                .rounded(px(crate::ui::radius::WELL))
-                .bg(fill)
+                .size(px(44.0))
+                .rounded(px(15.0))
                 .items_center()
                 .justify_center()
-                .child(icon(glyph, 20.0, mark)),
+                .bg(if matches!(glyph, Icon::Check) {
+                    color::positive_soft()
+                } else {
+                    color::accent_soft()
+                })
+                .child(if matches!(glyph, Icon::Check) {
+                    icon(glyph, 23.0, color::positive())
+                } else {
+                    icon(glyph, 23.0, color::accent_ink())
+                }),
         )
         .child(
             view()
@@ -152,8 +155,9 @@ pub fn group(title: &'static str, content: impl IntoElement) -> impl IntoElement
         .child(hairline(0.0))
         .child(
             text(title)
-                .typo(Type::Headline)
-                .text_color(color::ink())
+                .typo(Type::Subhead)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color::muted())
                 .role(AccessibilityRole::Header),
         )
         .child(content)

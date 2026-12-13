@@ -54,8 +54,12 @@ export function JournalRow(props: {
         alignItems: "stretch",
         gap: 9,
         minHeight: 54,
-        paddingHorizontal: props.inset ? p().gutter : 0,
-        backgroundColor: "transparent",
+        marginHorizontal: props.inset ? 10 : 0,
+        marginBottom: props.inset && props.last ? 12 : 0,
+        paddingHorizontal: props.inset ? p().gutter - 10 : 0,
+        backgroundColor: props.inset ? p().surface : "transparent",
+        borderBottomLeftRadius: props.inset && props.last ? p().cardRadius : 0,
+        borderBottomRightRadius: props.inset && props.last ? p().cardRadius : 0,
       }}
       activeStyle={{ backgroundColor: p().well }}
     >

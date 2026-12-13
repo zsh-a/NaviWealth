@@ -275,7 +275,7 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
     );
     assert_eq!(archive(&db), ["1.0.0"]);
     app.press_ready("Enable")?;
-    app.wait_for("text:Running")?;
+    app.wait_for("text:Extension enabled")?;
     home(&mut app)?;
     app.wait_for("text:Version two 7")?;
     Ok(())
@@ -443,6 +443,7 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     assert_eq!(read(), migrated);
     assert_eq!(version(&db, "versioned"), "2.0.0");
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for("Import from file")?;
     assert_eq!(read(), migrated);
@@ -454,6 +455,7 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     assert_eq!(read(), migrated);
     app.press_ready("text:Versioned")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and delete data".into()));
+    app.open_extension_section("Package & versions")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for("Import from file")?;
     assert_eq!(

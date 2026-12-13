@@ -189,7 +189,9 @@ export function DailyPlot(props: {
                         ? p().faint
                         : props.goal != null && (point.value ?? 0) > props.goal
                           ? p().caution
-                          : p().accent,
+                          : props.intake || props.dots
+                            ? p().bodyMark
+                            : p().accent,
                       opacity: focused() ? 1 : 0.56,
                     }}
                   />

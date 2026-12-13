@@ -153,78 +153,82 @@ export function DateBand(props: {
   return (
     <View
       testID={`extension-timeline-day-${props.day.day}`}
-      // Sticky native cells must remain opaque over scrolling records.
-      style={{
-        backgroundColor: p().canvas,
-        borderBottomWidth: 0.5,
-        borderColor: p().line,
-        paddingHorizontal: p().gutter,
-        paddingTop: 10,
-        paddingBottom: 8,
-        gap: 4,
-      }}
+      // Keep the sticky band full-width; only the journal column covers scrolling rows.
+      style={{ paddingHorizontal: 10 }}
     >
       <View
         style={{
-          flexDirection: "row",
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
+          backgroundColor: p().surface,
+          borderTopLeftRadius: p().cardRadius,
+          borderTopRightRadius: p().cardRadius,
+          paddingHorizontal: p().gutter - 10,
+          paddingTop: 12,
+          paddingBottom: 8,
           gap: 4,
         }}
       >
-        {props.focused ? (
-          !props.filtered &&
-          inline() && (
-            <DesignText variant="caption" tone="muted">
-              {tr("%{records} 条记录", { records: props.day.records })}
-            </DesignText>
-          )
-        ) : (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "baseline",
-              flexShrink: 0,
-              maxWidth: "100%",
-              flexWrap: fontScale() > 1.3 ? "wrap" : "nowrap",
-              gap: 8,
-            }}
-          >
-            <DesignText variant="headline">{label().date}</DesignText>
-            <DesignText variant="caption" tone={label().relative ? "accent" : "muted"}>
-              {label().relative ?? label().weekday}
-            </DesignText>
-          </View>
-        )}
-        {!single() && (
-          <DesignText variant="caption" tone="muted" numeric>
-            {inline()
-              ? totals()[0]
-              : props.filtered
-                ? tr("匹配 %{records} 条 · 全日汇总", { records: props.day.records })
-                : tr("%{records} 条记录", { records: props.day.records })}
-          </DesignText>
-        )}
-      </View>
-      {!single() && !inline() && totals().length > 0 && (
         <View
           style={{
-            flexDirection: fontScale() > 1.3 ? "column" : "row",
+            flexDirection: "row",
+            alignItems: "baseline",
+            justifyContent: "space-between",
             flexWrap: "wrap",
-            gap: 8,
-            minWidth: 0,
+            gap: 4,
           }}
         >
-          {totals().map((value) => (
-            <View style={{ maxWidth: "100%", flexShrink: 1 }}>
+          {props.focused ? (
+            !props.filtered &&
+            inline() && (
               <DesignText variant="caption" tone="muted">
-                {value}
+                {tr("%{records} 条记录", { records: props.day.records })}
+              </DesignText>
+            )
+          ) : (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "baseline",
+                flexShrink: 0,
+                maxWidth: "100%",
+                flexWrap: fontScale() > 1.3 ? "wrap" : "nowrap",
+                gap: 8,
+              }}
+            >
+              <DesignText variant="headline">{label().date}</DesignText>
+              <DesignText variant="caption" tone={label().relative ? "accent" : "muted"}>
+                {label().relative ?? label().weekday}
               </DesignText>
             </View>
-          ))}
+          )}
+          {!single() && (
+            <DesignText variant="caption" tone="muted" numeric>
+              {inline()
+                ? totals()[0]
+                : props.filtered
+                  ? tr("匹配 %{records} 条 · 全日汇总", { records: props.day.records })
+                  : tr("%{records} 条记录", { records: props.day.records })}
+            </DesignText>
+          )}
         </View>
-      )}
+        {!single() && !inline() && totals().length > 0 && (
+          <View
+            style={{
+              flexDirection: fontScale() > 1.3 ? "column" : "row",
+              flexWrap: "wrap",
+              gap: 8,
+              minWidth: 0,
+            }}
+          >
+            {totals().map((value) => (
+              <View style={{ maxWidth: "100%", flexShrink: 1 }}>
+                <DesignText variant="caption" tone="muted">
+                  {value}
+                </DesignText>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
     </View>
   );
 }

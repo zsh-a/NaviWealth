@@ -16,7 +16,7 @@ use nsh_core::{
 };
 
 use self::{
-    day::{day_chip, day_sheet},
+    day::{day_row, day_sheet},
     draft::{Draft, Editing},
 };
 use crate::{
@@ -103,6 +103,10 @@ fn page(draft: Draft) -> NavPage {
             view()
                 .flex_1()
                 .bg(color::canvas())
+                .child(when(
+                    move || !immersive(),
+                    move || crate::shell::components::parts::top_bar(|| title().into(), back, None),
+                ))
                 .child(
                     crate::ui::surface::form_scroll()
                         .flex_1()
@@ -115,16 +119,13 @@ fn page(draft: Draft) -> NavPage {
                         })
                         .child(
                             view()
-                                .child(
-                                    when(immersive, move || photo::photo_header(draft, scroll_y))
-                                        .otherwise(|| {
-                                            view().h(move || px(safe_area().top.0 + BAR))
-                                        }),
-                                )
+                                .child(when(immersive, move || {
+                                    photo::photo_header(draft, scroll_y)
+                                }))
                                 .child(content(draft, immersive)),
                         ),
                 )
-                .child(chrome(frost, past_photo, immersive, back))
+                .child(when(immersive, move || chrome(frost, past_photo, back)))
                 .child(bottom_bar(
                     Btn::primary()
                         .size(Size::Large)
@@ -148,8 +149,8 @@ fn content(draft: Draft, immersive: impl Fn() -> bool + Copy + 'static) -> impl 
         .px(px(space::GUTTER))
         .pt(move || px(if immersive() { 22.0 } else { 6.0 }))
         .pb(move || px(bottom_clearance()))
-        .gap_5()
-        .child(day_chip(draft))
+        .gap_3()
+        .child(day_row(draft))
         .child(segmented(
             MealSlot::ALL
                 .into_iter()
@@ -172,12 +173,10 @@ const BAR: f32 = 6.0 + size::TOUCH + 8.0;
 fn chrome(
     frost: AnimatedValue,
     past_photo: Signal<bool>,
-    immersive: impl Fn() -> bool + Copy + 'static,
     back: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     dynamic(move || {
-        let over_photo = immersive();
-        let on_media = over_photo && !past_photo.get();
+        let on_media = !past_photo.get();
         untracked(move || {
             let variant = if on_media {
                 Variant::Glass
@@ -190,23 +189,15 @@ fn chrome(
                 .bg(color::canvas())
                 .pointer_events(PointerEvents::None);
             let heading = text(title)
-                .typo(Type::Headline)
+                .typo(Type::Title)
                 .text_color(color::ink())
-                .number_of_lines(1)
-                .text_center()
                 .role(AccessibilityRole::Header)
                 .flex_1();
-            let (background, heading) = if over_photo {
-                (
-                    background
-                        .bg(color::canvas().opacity(0.94))
-                        .backdrop_blur(px(20.0))
-                        .bind_opacity(&frost),
-                    heading.bind_opacity(&frost),
-                )
-            } else {
-                (background, heading)
-            };
+            let background = background
+                .bg(color::canvas().opacity(0.94))
+                .backdrop_blur(px(20.0))
+                .bind_opacity(&frost);
+            let heading = heading.bind_opacity(&frost);
             view()
                 .absolute()
                 .top_0()

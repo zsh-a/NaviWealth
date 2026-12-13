@@ -437,13 +437,11 @@ fn shell_with_height(
             }
         })
         .close_on_swipe(true)
-        .backdrop_style(|s| s.bg(color::scrim()).backdrop_blur(px(8.0)))
+        .backdrop_style(|s| s.bg(color::scrim()))
         .popup_style(|s| {
             material::dialog_finish(s)
                 .rounded_t(px(radius::SHEET))
                 .border_curve(BorderCurve::Continuous)
-                .border_t(px(0.75))
-                .border_color(|| super::theme::active().glass_edge)
         })
         .child(
             view()
@@ -506,7 +504,6 @@ fn sheet_navigation(
         .items_center()
         .justify_center()
         .rounded_full()
-        .bg(color::surface_2())
         .border(px(HAIRLINE))
         .border_color(color::line())
         .transition_colors()

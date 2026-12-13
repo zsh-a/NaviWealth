@@ -18,8 +18,7 @@ use crate::{
         Btn, Icon, Size, Type, Typo, color, compact, confirm,
         field::{select_input, text_input},
         icon,
-        surface::{card, group_label, hairline},
-        theme::space,
+        surface::{group_label, hairline},
     },
 };
 
@@ -413,8 +412,7 @@ fn service_status(name: &'static str, state: fn() -> CaptureState) -> impl IntoE
 fn payment_services() -> impl IntoElement {
     settings_kit::section(
         || copy("Capture services", "采集服务"),
-        card()
-            .p(px(space::CARD))
+        view()
             .gap_2()
             .child(service_status(
                 copy("Payment screens", "支付页面"),
@@ -518,7 +516,7 @@ fn event_row(event: Event, linked: bool) -> AnyElement {
             .into_element();
     }
     view()
-        .p(px(space::CARD))
+        .py_3()
         .child(event_content(&event, true))
         .into_element()
 }
@@ -627,9 +625,9 @@ pub fn page(initial: Option<&str>) -> NavPage {
                     .label(|| copy("Retry", "重试").into()).busy(move || busy.get()).on_press(refresh).self_start())))
             .child(when(move || message.get().is_some(), move || text(move || message.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::muted())))
             .child(when(available, move || {
-                view().gap_4()
+                settings_kit::groups()
                     .child(settings_kit::section(|| copy("Recording", "诊断记录"),
-                        card().p(px(space::CARD)).gap_2()
+                        view().gap_2()
                             .child(text(|| copy("Module", "模块")).typo(Type::Label).text_color(color::muted()))
                             .child(filter(MODULES, module, refresh))
                             .child(when(recording, move || text(move || {
@@ -643,7 +641,7 @@ pub fn page(initial: Option<&str>) -> NavPage {
                             .child(text(|| copy("7 days · 10 MiB · Manual export only", "保留最多 7 天 · 10 MiB · 仅主动导出"))
                                 .typo(Type::Subhead).text_color(color::muted()))))
                     .child(settings_kit::section(|| copy("Log management", "日志管理"),
-                        card().p(px(space::CARD)).gap_2()
+                        view().gap_2()
                             .child(Btn::secondary().icon(Icon::Send).label(|| copy("Export report", "导出报告").into())
                                 .disabled(move || busy.get()).on_press(move || {
                                     busy.set(true);
@@ -684,10 +682,10 @@ pub fn page(initial: Option<&str>) -> NavPage {
                             let items = events.get();
                             let total = items.len();
                             if total == 0 {
-                                return card().p(px(space::CARD)).child(text(move || if busy.get() { copy("Loading…", "正在读取…") } else if query_failed.get() { copy("Could not read diagnostic history. Refresh to retry.", "无法读取诊断历史，请刷新重试。") } else { copy("No events in this filter", "该条件下暂无记录") }).typo(Type::Subhead).text_color(color::muted())).into_element();
+                                return view().child(text(move || if busy.get() { copy("Loading…", "正在读取…") } else if query_failed.get() { copy("Could not read diagnostic history. Refresh to retry.", "无法读取诊断历史，请刷新重试。") } else { copy("No events in this filter", "该条件下暂无记录") }).typo(Type::Subhead).text_color(color::muted())).into_element();
                             }
-                            card().overflow_hidden().children(items.into_iter().enumerate().map(move |(index, item)| {
-                                view().child(event_row(item, true)).children((index + 1 < total).then(|| hairline(space::CARD)))
+                            view().overflow_hidden().children(items.into_iter().enumerate().map(move |(index, item)| {
+                                view().child(event_row(item, true)).children((index + 1 < total).then(|| hairline(0.0)))
                             })).into_element()
                         }))
                         .child(when(move || !query_failed.get() && !events.get().is_empty(), move || text(move || format!("{} {} · {}", events.get().len(), copy("events shown", "条记录"), copy("Newest first · export for full history", "最新优先 · 导出查看完整历史"))).typo(Type::Subhead).text_color(color::muted())))
@@ -736,7 +734,7 @@ pub fn trace_page(trace: String) -> NavPage {
             .child(dynamic(move || match activity.get() {
                 Some(Ok(items)) if !items.is_empty() => {
                     let total = items.len();
-                    card()
+                    view()
                         .overflow_hidden()
                         .children(items.into_iter().enumerate().map(move |(index, item)| {
                             view()
@@ -745,8 +743,7 @@ pub fn trace_page(trace: String) -> NavPage {
                         }))
                         .into_element()
                 }
-                other => card()
-                    .p(px(space::CARD))
+                other => view()
                     .child(
                         text(match other {
                             None => copy("Loading…", "正在读取…"),

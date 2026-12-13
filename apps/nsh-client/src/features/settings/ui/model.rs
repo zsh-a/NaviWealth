@@ -33,8 +33,7 @@ use crate::{
     ui::{
         Btn, Icon, Size, Type, Typo, color, compact,
         field::{field, note, select_input, text_input},
-        icon, space,
-        surface::card,
+        icon,
     },
 };
 use navi_health::recognition::Lang;
@@ -59,7 +58,7 @@ pub fn model_page() -> NavPage {
                 let profiles = settings::model_profiles();
                 let active = settings::active_model_id();
                 let has_profiles = !profiles.is_empty();
-                let mut rows = card().overflow_hidden();
+                let mut rows = view().overflow_hidden();
                 for (index, profile) in profiles.into_iter().enumerate() {
                     let selected = active.as_ref() == Some(&profile.id);
                     if index > 0 {
@@ -67,7 +66,8 @@ pub fn model_page() -> NavPage {
                     }
                     rows = rows.child(profile_row(profile, selected, error));
                 }
-                view().gap_4()
+                view().gap_3()
+                    .child(has_profiles.then_some(rows))
                     .child(text(move || {
                         if has_profiles {
                             copy("Choose the default model for conversations, Review readings and extensions.", "选择对话、回顾解读与扩展共用的默认模型。")
@@ -75,7 +75,6 @@ pub fn model_page() -> NavPage {
                             copy("Add a model to start personal assistance and Review readings.", "添加模型后即可使用个人助理与回顾解读。")
                         }
                     }).typo(Type::Subhead).text_color(color::muted()))
-                    .child(has_profiles.then_some(rows))
                     .child(if has_profiles { Btn::secondary() } else { Btn::primary() }
                         .icon(Icon::Plus)
                         .label(|| copy("Add model", "添加模型").into())
@@ -138,11 +137,7 @@ fn profile_row(
                     .flex_1()
                     .min_w(px(0.0))
                     .gap_1()
-                    .child(
-                        text(profile.name)
-                            .typo(Type::Headline)
-                            .text_color(color::ink()),
-                    )
+                    .child(text(profile.name).typo(Type::Body).text_color(color::ink()))
                     .child(text(detail).typo(Type::Subhead).text_color(color::muted()))
                     .child(selected.then(|| {
                         view()
@@ -447,8 +442,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                     )
             }),
     );
-    let form = card()
-        .p(px(space::CARD))
+    let form = view()
         .gap_3()
         .child(field(
             || copy("Profile name", "配置名称"),
@@ -610,8 +604,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
             }
         },
         back,
-        view()
-            .gap_4()
+        settings_kit::groups()
             .child(status(
                 move || {
                     if saved().is_some_and(|p| !p.is_ready()) {
@@ -644,14 +637,14 @@ pub fn model_editor(id: Option<String>) -> NavPage {
             ))
             .child(settings_kit::section(
                 || copy("Connection", "连接配置"),
-                form,
+                view().py_2().child(form),
             ))
             .child(when(
                 move || saved().is_some(),
                 move || {
                     settings_kit::section(
                         || copy("Conversation", "对话"),
-                        card().overflow_hidden().child(setting_details_row(
+                        view().overflow_hidden().child(setting_details_row(
                             Icon::Lock,
                             || copy("Conversation context", "对话上下文"),
                             move || {

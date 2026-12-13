@@ -22,7 +22,6 @@ fn currency_badge(currency: String) -> impl IntoElement {
         .py(px(2.0))
         .rounded(px(radius::BADGE))
         .border_curve(BorderCurve::Continuous)
-        .bg(color::surface_2())
         .border(px(HAIRLINE))
         .border_color(color::line())
         .child(

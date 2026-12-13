@@ -13,8 +13,7 @@ use crate::{
     shell::{nav, nav::Route},
     ui::{
         Btn, Icon, Size, Type, Typo, color,
-        surface::{card, hairline},
-        theme::space,
+        surface::hairline,
         toggle::{bound_switch, compact_switch},
     },
 };
@@ -197,7 +196,6 @@ fn channel(
     recovery: impl IntoElement,
 ) -> impl IntoElement {
     view()
-        .px(px(space::CARD))
         .py_3()
         .gap_2()
         .child(
@@ -249,8 +247,7 @@ fn recent_receipts() -> impl IntoElement {
     load();
     settings_kit::section(
         || copy("Recent receipt results", "最近凭证处理"),
-        card()
-            .p(px(space::CARD))
+        view()
             .gap_2()
             .child(dynamic(move || match recent.get() {
                 None => text(copy("Reading results…", "正在读取…"))
@@ -336,7 +333,7 @@ pub fn auto_capture_page() -> NavPage {
     payment_notices::refresh_status();
     settings_kit::page(
         || copy("Auto-capture receipts", "凭证采集"),
-        view().gap_4()
+        settings_kit::groups()
             .child(view().gap_2()
                 .child(text(summary).typo(Type::Headline).text_color(|| overview().tint()))
                 .child(note(|| if overview().available == 0 {
@@ -346,16 +343,16 @@ pub fn auto_capture_page() -> NavPage {
                 })))
             .child(when(|| overview().available > 0, || {
                 settings_kit::section(|| copy("Capture channels", "采集渠道"),
-                    card().overflow_hidden()
+                    view().overflow_hidden()
                         .child(notice_channel())
-                        .child(hairline(space::CARD))
+                        .child(hairline(0.0))
                         .child(screen_channel())
-                        .child(hairline(space::CARD))
+                        .child(hairline(0.0))
                         .child(sms_channel()))
             }))
             .child(when(|| accessibility::status().available, || {
                 settings_kit::section(|| copy("Reminders", "提醒"),
-                    card().p(px(space::CARD)).gap_1()
+                    view().gap_1()
                         .child(bound_switch(
                             || accessibility::status().notify,
                             |notify| accessibility::set_config(untracked(accessibility::status).enabled, notify),
@@ -369,7 +366,7 @@ pub fn auto_capture_page() -> NavPage {
             }))
             .child(when(|| overview().available > 0, recent_receipts))
             .child(settings_kit::section(|| copy("Review & troubleshoot", "确认与排查"),
-                card().overflow_hidden()
+                view().overflow_hidden()
                     .child(when(|| statement_import::receipt_count() > 0, || view().child(entry_list_row(
                         Icon::Archive,
                         || copy("Review captured receipts", "审核待确认交易"),

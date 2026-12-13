@@ -35,11 +35,19 @@ pub(crate) fn status(
         .flex_row()
         .items_center()
         .gap_2()
-        .child(view().size(px(8.0)).rounded_full().flex_shrink_0().bg(tint))
+        .child(
+            view()
+                .size(px(6.0))
+                .rounded_full()
+                .flex_shrink_0()
+                .bg(tint)
+                .accessibility_elements_hidden(true),
+        )
         .child(
             text(label)
-                .typo(Type::Headline)
+                .typo(Type::Callout)
                 .text_color(tint)
+                .flex_1()
                 .min_w(px(0.0)),
         )
 }

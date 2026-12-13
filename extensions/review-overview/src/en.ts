@@ -572,8 +572,6 @@ export const en: Readonly<Record<string, string>> = {
   "1evbatg": "Weekly highlights",
   // 月报要点
   "8fx2jo": "Monthly highlights",
-  // 未记录：%{names}
-  "9edltb": "No entries: %{names}",
   // 本周 · 进行中
   "3mgf1e": "Week to date",
   // 本月 · 进行中
