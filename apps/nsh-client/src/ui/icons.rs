@@ -105,7 +105,7 @@ impl Icon {
                 r#"<path d="M3 8a2 2 0 012-2h3l1.5-2h5L16 6h3a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2Z"/><circle cx="12" cy="12.7" r="3.8"/>"#
             }
             Icon::Compass => {
-                r#"<path d="M12 2C13 9 15 11 22 12C15 13 13 15 12 22C11 15 9 13 2 12C9 11 11 9 12 2Z" stroke-width="1.4"/><path d="M18.5 2v4M16.5 4h4" stroke-width="1.4"/>"#
+                r#"<path d="M2.6 14.7 9.2 3.5l2.1 8.1 8.1 2.1-11.2 6.6 1-5.8Z" fill="currentColor" fill-opacity=".12" stroke-linejoin="round" stroke-width="1.5"/><path d="m9.2 14.5 2.1-2.9M18.1 2.3c.4 3.1 1.3 4 4.1 4.4-2.8.4-3.7 1.2-4.1 4.2-.4-3-1.3-3.8-4.1-4.2 2.8-.4 3.7-1.3 4.1-4.4Z" stroke-width="1.35"/>"#
             }
             Icon::Photo => {
                 r#"<rect x="3" y="4.5" width="18" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.6"/><path d="M3.6 17.2l4.9-4.4 3.6 3.1 2.9-2.4 5.4 4.4"/>"#

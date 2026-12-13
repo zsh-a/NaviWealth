@@ -64,6 +64,18 @@ fn waiting_text_is_a_paused_draft_after_restart() -> Result<(), String> {
     app.press_ready("label:Personal Agent")?;
     app.wait_for("text:Paused")?;
     app.wait_for("text:Next week too")?;
+
+    // With unsent text, withdrawal must preserve both drafts separately.
+    app.type_ready("label:Message", "Unsent note")?;
+    app.press_ready("text:Next week too")?;
+    app.press_ready("task-sheet >> text:Swap with draft (pause draft)")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:Unsent note")?;
+    app.wait_for("text:Paused")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Next week too")
+    );
     assert_eq!(provider.requests().len(), 1);
     Ok(())
 }

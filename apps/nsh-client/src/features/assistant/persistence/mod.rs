@@ -123,6 +123,20 @@ fn valid_message_shape(message: &Message) -> bool {
             .as_ref()
             .is_some_and(|v| message.role != Role::Tool || !v.valid())
         || (message.record_day.is_some() && message.role != Role::User)
+        || message.correction_for.as_ref().is_some_and(|id| {
+            message.role != Role::Tool
+                || !valid_id(id)
+                || message.text.trim().is_empty()
+                || message.text.chars().count() > 8000
+        })
+        || message
+            .failure_note
+            .as_ref()
+            .is_some_and(|v| v.len() > 2048)
+        || (!message.references.is_empty()
+            && (message.role != Role::User
+                || message.references.len() > 4
+                || message.references.iter().any(|l| !l.valid())))
         || message.text.len() > MAX_TEXT_BYTES
         || message.archived_steps.len() > MAX_RUN_STEPS
         || !message.archived_steps.iter().all(valid_archived_step)
@@ -262,12 +276,26 @@ fn validate_session(session: &Session) -> Result<(), String> {
     {
         return Err("Invalid assistant session".into());
     }
+    let mut owner = None;
+    for m in &session.messages {
+        if m.role == Role::User {
+            owner = Some(&m.id);
+        }
+        if m.correction_for.is_some()
+            && (m.correction_for.as_ref() != owner || m.history_start.is_some())
+        {
+            return Err("Invalid assistant correction".into());
+        }
+    }
     for (id, turn) in &session.prior_attempts {
-        if !session.messages.iter().any(|m| {
+        let Some(i) = session.messages.iter().position(|m| {
             &m.id == id
                 && (m.role == Role::User || (m.role == Role::Tool && m.history_start.is_some()))
-        }) || !turn.first().is_some_and(|m| m["kind"] == "user")
-            || turn[1..].iter().any(|m| m["kind"] == "user")
+        }) else {
+            return Err("Invalid archived assistant attempt".into());
+        };
+        if !turn.first().is_some_and(|m| m["kind"] == "user")
+            || attempt_prefix(turn, &session.messages[i + 1..]).len() != turn.len()
         {
             return Err("Invalid archived assistant attempt".into());
         }

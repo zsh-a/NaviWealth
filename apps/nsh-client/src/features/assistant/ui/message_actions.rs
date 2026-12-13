@@ -6,6 +6,21 @@ pub(super) fn copy_text(value: String) {
     crate::ui::toast::show_toast(copy("Copied", "已复制"), None);
 }
 
+pub(super) fn fold(id: &str, folded: bool) -> Result<(), String> {
+    if assistant::busy() {
+        return Err(copy("Wait for the reply", "请等待回复完成").into());
+    }
+    let mut session = assistant::current().ok_or("session_missing")?;
+    let message = session
+        .messages
+        .iter_mut()
+        .find(|m| m.id == id)
+        .ok_or("message_missing")?;
+    message.folded = folded;
+    assistant::local(|c| assistant::store::save_session(c, &session))?;
+    assistant::publish(session);
+    Ok(())
+}
 fn draft(content: String, branch: bool) -> Result<(), String> {
     let current = assistant::composer_text();
     let content = if branch || current.is_empty() {
@@ -49,6 +64,7 @@ pub(super) fn menu(
         .0;
     let mut sources = Vec::new();
     if let Some(owner) = &owner {
+        sources.extend(owner.references.iter().map(work::Lens::title));
         if let Some(lens) = &owner.lens {
             sources.push(lens.title());
         }
@@ -67,7 +83,7 @@ pub(super) fn menu(
             );
         }
     }
-    let mut sheet = alert_dialog()
+    let mut sheet = Actions::new(copy("Message", "消息"))
         .action("copy", copy("Copy", "复制全文"))
         .action("select", copy("Select text", "选择文字"));
     if !sources.is_empty() {
@@ -93,12 +109,20 @@ pub(super) fn menu(
         }
         sheet = sheet.action("memory", copy("Save as memory…", "存为记忆…"));
     }
-    let answer = sheet.cancel("cancel", s().cancel).action_sheet().show();
+    if !item.historical
+        && !assistant::busy()
+        && item.message.role != Role::Tool
+        && item.message.capture_id.is_none()
+    {
+        sheet = sheet.action("hide", copy("Hide message text", "隐藏消息正文"));
+    }
+    let answer = sheet.show();
     spawn(async move {
-        let Some(action) = answer.await.ok().and_then(|a| a.action) else {
+        let Ok(action) = answer.await else {
             return;
         };
-        match action.as_str() {
+        match action {
+            "hide" => report(error, fold(&item.message.id, true)),
             "copy" => copy_text(value),
             "select" => selection.set(Some(value)),
             "sources" => selection.set(Some(sources.join("\n\n"))),
@@ -130,12 +154,34 @@ pub(super) fn menu(
                 }
             }
             "edit" | "quote" | "branch" | "retry" => {
-                let fill = match action.as_str() {
+                let fill = match action {
                     "retry" => owner.map(|m| m.text.clone()).unwrap_or_default(),
                     "edit" => value,
                     _ => format!("> {}\n\n", value.replace('\n', "\n> ")),
                 };
-                let result = draft(fill, matches!(action.as_str(), "branch" | "retry"));
+                let mut branch = matches!(action, "branch" | "retry");
+                if action == "edit"
+                    && (!assistant::composer_text().is_empty()
+                        || !assistant::attachments().is_empty()
+                        || !work::workspace().references.is_empty()
+                        || assistant::composer_day().is_some())
+                {
+                    let confirm = alert_dialog()
+                        .title(copy("Keep the current draft?", "保留当前草稿？"))
+                        .description(copy(
+                            "Edit this message in a new topic.",
+                            "将在新专题中编辑这条消息。",
+                        ))
+                        .action("new", copy("New topic", "新建专题"))
+                        .cancel("cancel", s().cancel)
+                        .show()
+                        .await;
+                    if !confirm.is_ok_and(|v| v.action.as_deref() == Some("new")) {
+                        return;
+                    }
+                    branch = true;
+                }
+                let result = draft(fill, branch);
                 if result.is_ok() {
                     tools.focus.focus();
                 }

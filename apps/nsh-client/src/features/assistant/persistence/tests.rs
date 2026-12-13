@@ -171,6 +171,33 @@ fn native_turn_views_keep_only_visible_thinking_and_bind_legacy_retries() {
 }
 
 #[test]
+fn archived_attempt_includes_only_its_delivered_corrections() {
+    let mut session = summarized_chat();
+    session.messages[0].history_start = Some(0);
+    session.messages.push(Message {
+        id: "correction".into(),
+        role: Role::Tool,
+        correction_for: Some("message-1".into()),
+        text: "Correction: Monday".into(),
+        ..Default::default()
+    });
+    let mut turn = session.history.clone();
+    turn.push(serde_json::json!({"kind":"user","role":"user","content":"Correction: Monday","timestamp":3}));
+    turn.push(session.history[1].clone());
+    session.prior_attempts.insert("message-1".into(), turn);
+    validate_session(&session).unwrap();
+    session.load_run_views();
+    assert!(
+        session.messages[0]
+            .run_steps
+            .iter()
+            .any(|step| matches!(step, RunStep::Round { number: 2, .. }))
+    );
+    session.messages[1].text = "Another turn".into();
+    assert!(validate_session(&session).is_err());
+}
+
+#[test]
 fn invalid_archived_attempts_are_rejected() {
     let mut session = chat();
     session

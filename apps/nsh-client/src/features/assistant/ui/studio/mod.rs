@@ -83,7 +83,52 @@ mod skills;
 pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
     let ws = computed(work::workspace);
     view()
+        .gap_1()
         .child(dynamic(move || ws.get().skill_scope.map(skills::scope)))
+        .child(when(
+            move || ws.with(|w| !w.references.is_empty()),
+            move || {
+                crate::ui::surface::form_scroll()
+                    .max_h(px(104.))
+                    .child(dynamic(move || {
+                        view()
+                            .gap_1()
+                            .children(ws.get().references.into_iter().map(move |lens| {
+                                let label = lens.title();
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .pl_3()
+                                    .rounded(px(crate::ui::theme::radius::FIELD))
+                                    .bg(color::accent_soft())
+                                    .child(icon(Icon::Link, 15., color::accent_ink()))
+                                    .child(
+                                        text(label)
+                                            .typo(Type::Subhead)
+                                            .text_color(color::accent_ink())
+                                            .number_of_lines(2)
+                                            .flex_1(),
+                                    )
+                                    .child(
+                                        IconBtn::new(Icon::Close, || {
+                                            copy("Remove reference", "移除引用").into()
+                                        })
+                                        .on_press(
+                                            move || {
+                                                report(
+                                                    error,
+                                                    work::configure(|w| {
+                                                        w.references.retain(|r| r != &lens)
+                                                    }),
+                                                )
+                                            },
+                                        ),
+                                    )
+                            }))
+                    }))
+            },
+        ))
         .child(dynamic(move || {
             let w = ws.get();
             if w.lens.is_none() && !w.pause_memory && w.plan.is_none() {
@@ -847,6 +892,26 @@ pub fn page() -> NavPage {
                     )
                     .into(),
                 ))
+                .child(
+                    row_button(move || {
+                        finish(request(Dimension::Category).and_then(work::local_portfolio))
+                    })
+                    .px_0()
+                    .gap_3()
+                    .min_h(px(48.))
+                    .disabled(assistant::busy)
+                    .child(icon(Icon::Wallet, 18., color::accent_ink()))
+                    .child(
+                        text(copy(
+                            "Net worth & allocation · CNY",
+                            "净资产与配置 · 人民币",
+                        ))
+                        .typo(Type::Body)
+                        .text_color(color::ink())
+                        .flex_1(),
+                    )
+                    .child(icon(Icon::ChevronRight, 16., color::muted())),
+                )
                 .children(Dimension::ALL.into_iter().map(move |group| {
                     row_button(move || finish(request(group).and_then(work::local_report)))
                         .px_0()
@@ -1296,7 +1361,10 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         if let Some(item) = exhibit {
             return Some(match *item {
                 Exhibit::Skill(skill) => skills::preview(skill, history).into_element(),
-                Exhibit::Report(r) => analysis(r, history).into_element(),
+                Exhibit::Portfolio(p) => reports::portfolio(*p).into_element(),
+                Exhibit::Report(r) | Exhibit::HealthOverview(r) => {
+                    analysis(r, history).into_element()
+                }
                 Exhibit::Edit(e) if e.committed.as_ref().is_some_and(Vec::is_empty) => return None,
                 Exhibit::Edit(e) => edits(id, e, history).into_element(),
             });

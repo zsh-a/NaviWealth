@@ -76,6 +76,8 @@ struct State {
     active_images: Vec<String>,
     draft_snapshots: std::collections::HashMap<String, crate::features::capture::model::Draft>,
     request_id: String,
+    // Retry markers have their own progress, but share the original request.
+    attempt_id: String,
     answering: Option<String>,
     capture_focus: Option<String>,
     discarded: std::collections::HashMap<String, conversation::DiscardUndo>,

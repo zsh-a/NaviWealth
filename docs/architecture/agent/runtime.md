@@ -22,13 +22,15 @@ Model profiles support **Anthropic Messages**, **OpenAI Chat Completions** and *
 
 ### Bounded execution & recovery
 
-While a reply streams, the owner can stop it or type a text message and choose a delivery mode:
+While a reply streams, the owner can stop it or type a text message. The first tap on Send shows the destination and delivery options. Subsequent taps queue text after the reply in the same conversation and model, unless send confirmation is enabled. Long-press Send to choose a different mode:
 
-- **Next step** supplies a correction to the agent loop at a provider boundary within the original request budget. The display groups corrections with the owner turn so a manual retry includes them.
+- **Next step** supplies a correction to the agent loop at a provider boundary within the original request budget. A correction appears at its delivery point in the transcript and links back to the original question for manual retry.
 - **After reply** starts a separate task after a successful turn. A correction still waiting at the end of the run can also follow this path.
-- **Stop and send** cancels the current run, waits for its terminal save, then gives the replacement priority.
+- **Stop and send** cancels the current run, waits for its terminal save, then sends only the replacement. Other waiting drafts stay paused.
 
-Up to five waiting drafts persist per segment. Tap one to withdraw it or change its delivery mode while live. Only the current process holds delivery permission for a live run. The host checks the destination and consent again before delivery; unresolved proposals, failed runs and ordinary stops leave follow-ups paused. A restart or restore never sends waiting drafts. Withdraw a paused draft to review it before sending again.
+Up to five waiting drafts persist per segment. Tap one to withdraw or discard it, or change its delivery mode while live. With text already in the composer, withdrawal swaps the drafts and pauses the displaced text. Only the current process holds delivery permission for a live run. The host checks the destination and consent again before delivery; unresolved proposals, failed runs and ordinary stops leave follow-ups paused. A restart or restore never sends waiting drafts. Withdraw a paused draft to review it before sending again.
+
+Failures and stops show recovery actions at the affected request, even if a local report is appended later.
 
 Runs cap at **8 model requests**, **150 seconds** and **8,192 output tokens per ordinary request**, with direct stream cancellation and coalesced UI streaming (including bounded in-memory Run details: 32 steps, 2 KiB per thinking block, excluding raw tool args/signatures/error bodies). Native provider usage includes summary calls in the run result. Process startup and backup restore mark `Running` attempts `Interrupted` and never auto-replay requests or tools. Deleting a thread removes only unshared pending drafts, leaving confirmed records and approved memories intact.
 

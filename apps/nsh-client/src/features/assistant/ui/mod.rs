@@ -9,8 +9,10 @@ mod task_directory;
 mod thread_directory;
 mod thread_scroll;
 use thread_scroll::ThreadScroll;
+mod actions;
 mod event_review_cards;
 mod extension_cards;
+use actions::Actions;
 mod message_actions;
 mod model_task_cards;
 mod thread_view;
@@ -350,20 +352,28 @@ pub(crate) fn page() -> NavPage {
     });
     let conversation_title = computed(thread_directory::selected_title);
     let selected_task = signal(None::<assistant::TaskSummary>);
-    let can_retry = computed(|| {
-        assistant::with_current(|session| {
-            session.is_some_and(|session| {
-                matches!(
-                    session.status,
-                    crate::features::assistant::model::Status::Failed
-                        | crate::features::assistant::model::Status::Interrupted
-                ) && session
-                    .messages
-                    .iter()
-                    .any(|message| message.role == Role::User)
-            })
+    let retry_target = computed(|| {
+        assistant::with_current(|s| {
+            let session = s?;
+            if !matches!(
+                session.status,
+                assistant::model::Status::Failed | assistant::model::Status::Interrupted
+            ) {
+                return None;
+            }
+            let attempt = session
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.history_start.is_some() || m.role == Role::User)?;
+            let reason = attempt
+                .failure_note
+                .clone()
+                .unwrap_or_else(assistant::status_text);
+            Some((attempt.id.clone(), reason))
         })
     });
+    provide_context(RetryTarget(retry_target));
     let back = move || {
         if preview_photo.get_untracked().is_some() {
             preview_photo.set(None);
@@ -397,6 +407,13 @@ pub(crate) fn page() -> NavPage {
         Panel::Directory => Panel::Chat,
         other => other,
     });
+    let show_directory = move || {
+        dismiss_keyboard();
+        assistant::refresh_directory();
+        tools.menu.set(false);
+        panel.set(Panel::Directory);
+    };
+    let action_host = actions::host();
     let drawer = nsh_base::sheet()
         .side(Placement::Left)
         .open(move || Some(panel.get() == Panel::Directory))
@@ -413,6 +430,15 @@ pub(crate) fn page() -> NavPage {
         .child(
             view()
                 .w(move || px((window().width.0 * 0.89).min(410.)))
+                .pan_activation(PanActivation::default().direction(PanDirection::Left))
+                .on_pan_end(move |e: &nsh_core::element::PanEvent| {
+                    if !e.cancelled
+                        && e.translation.x.0 < -64.
+                        && -e.translation.x.0 > e.translation.y.0.abs() * 1.6
+                    {
+                        panel.set(Panel::Chat);
+                    }
+                })
                 .flex_1()
                 .pt_safe_area_plus(px(6.))
                 .child(
@@ -442,6 +468,10 @@ pub(crate) fn page() -> NavPage {
         .child(
             crate::ui::surface::viewport()
                 .test_id("conversation-root")
+                .pan_activation(PanActivation::default().direction(PanDirection::Right))
+                .on_pan_end(move|e:&nsh_core::element::PanEvent|{
+                    if !e.cancelled && panel.get_untracked()==Panel::Chat && e.origin.x.0<72. && e.translation.x.0>64. && e.translation.x.0>e.translation.y.0.abs()*1.6{show_directory();}
+                })
                 .on_layout(move |bounds: &Bounds<Points>| {
                     root_height.set(Some(bounds.size.height.0))
                 })
@@ -451,11 +481,7 @@ pub(crate) fn page() -> NavPage {
                         move || conversation_title.get(),
                         back,
                         start,
-                        move || {
-                            dismiss_keyboard();
-                            assistant::refresh_directory();
-                            panel.set(Panel::Directory);
-                        },
+                        show_directory,
                     ).into_element(),
 
                     Panel::Pending => {
@@ -602,42 +628,6 @@ pub(crate) fn page() -> NavPage {
                                                     |row: &DisplayRow| (row.segment_id.clone(), row.message.id.clone()),
                                                     move |message, _| message_row(message,messages,tools,error),
                                                 ))
-                                                .child(when(
-                                                    || !assistant::busy() && !assistant::status_text().is_empty(),
-                                                    || {
-                                                        view()
-                                                            .flex_row()
-                                                            .items_center()
-                                                            .gap_2()
-                                                            .py_1()
-                                                            .child(icon(Icon::Alert, 14.0, color::caution()))
-                                                            .child(
-                                                                text(assistant::status_text)
-                                                                    .typo(Type::Subhead)
-                                                                    .text_color(color::caution()),
-                                                            )
-                                                    },
-                                                ))
-                                                .child(when(
-                                                    move || can_retry.get(),
-                                                    move || {
-                                                        view().flex_row().child(
-                                                            Btn::tonal()
-                                                                .size(Size::Small)
-                                                                .icon(Icon::Refresh)
-                                                                .label(|| {
-                                                                    copy("Retry", "重试").into()
-                                                                })
-                                                                .disabled(assistant::busy)
-                                                                .on_press(move || {
-                                                                    report(
-                                                                        error,
-                                                                        assistant::retry(),
-                                                                    )
-                                                                }),
-                                                        )
-                                                    },
-                                                ))
                                                 .child(pending(error)),
                                         ),
                                 )
@@ -697,7 +687,7 @@ pub(crate) fn page() -> NavPage {
                             }
                         })),
                 )
-                .child(drawer).child(message_actions::selection_sheet(selection)).child(photo_lightbox(preview_photo)),
+                .child(drawer).child(action_host).child(message_actions::selection_sheet(selection)).child(photo_lightbox(preview_photo)),
         )
 }
 
@@ -756,8 +746,16 @@ fn empty(
     // Measure the space between the toolbar and composer. An overlay IME
     // and a resized Android root leave different amounts of room here.
     let room = move || thread_height.get() / font_scale();
-    let drafting = move || has_composer_content(input);
+    let drafting =
+        move || input.with(|t| !t.trim().is_empty()) || !assistant::attachments().is_empty();
     let dated = || assistant::composer_day().is_some();
+    let hour = clock::hour_minute(clock::now_ms()).0;
+    let greeting = match hour {
+        5..=10 => copy("Good morning", "早上好"),
+        11..=13 => copy("Good afternoon", "中午好"),
+        14..=17 => copy("Good afternoon", "下午好"),
+        _ => copy("Good evening", "晚上好"),
+    };
     let show_next = move || room() >= 330. && !drafting() && !dated();
     let pending = computed(|| {
         assistant::thread_list()
@@ -795,11 +793,21 @@ fn empty(
                     .flex_1()
                     .min_w(px(0.0)),
             )
-            .child(icon(Icon::Pencil, 14.0, color::muted()))
     };
+    let intro = animated_value(if untracked(drafting) { 0. } else { 1. });
+    let editing = computed(drafting);
+    effect(move || {
+        let target = if editing.get() { 0. } else { 1. };
+        if reduce_motion() {
+            intro.set(target);
+        } else {
+            intro.timing(target, motion::REFLOW, motion::SETTLE);
+        }
+    });
     view()
         .items_start()
         .gap_3()
+        .bind_translate_y(&intro.interpolate(&[0., 1.], &[-14., 0.]))
         .pt(move || {
             px(if room() < 370. {
                 8.
@@ -808,15 +816,22 @@ fn empty(
             })
         })
         .child(when(
-            move || room() > 280. && !drafting(),
-            || {
+            move || room() > 240.,
+            move || {
                 view()
-                    .size(px(54.))
-                    .rounded_full()
-                    .bg(color::accent_soft())
+                    .flex_row()
+                    .gap_3()
                     .items_center()
-                    .justify_center()
-                    .child(icon(Icon::Compass, 32., color::accent_ink()))
+                    .child(
+                        view()
+                            .bind_scale(&intro.interpolate(&[0., 1.], &[0.86, 1.]))
+                            .child(icon(Icon::Compass, 40., color::accent_ink())),
+                    )
+                    .child(
+                        text(greeting)
+                            .typo(Type::Headline)
+                            .text_color(color::accent_ink()),
+                    )
             },
         ))
         .pb_2()
@@ -828,7 +843,7 @@ fn empty(
                 _ => copy("What can I help with?", "今天想聊什么？"),
             })
             .typo(Type::LargeTitle)
-            .style_when(drafting, |s| s.hidden())
+            .bind_opacity(&intro)
             .style_when(
                 || window().width.0 / font_scale() < 345.0,
                 |s| s.typo(Type::Title),
@@ -837,14 +852,15 @@ fn empty(
             .role(AccessibilityRole::Header),
         )
         .child(when(
-            move || !drafting() && !dated(),
-            || {
+            move || !dated() && room() > 235.,
+            move || {
                 text(copy(
                     "Type / for commands or @ for records",
                     "输入 / 选择操作，@ 引用记录",
                 ))
                 .typo(Type::Subhead)
                 .text_color(color::muted())
+                .bind_opacity(&intro)
             },
         ))
         .child(when(show_next, move || {
@@ -898,80 +914,92 @@ fn empty(
         .child(when(
             move || assistant::ready() && !drafting(),
             move || {
-                view().w_full().pt_2().gap_1().children(
-                    match tab {
-                        _ if dated() => [
-                            (
-                                Icon::Utensils,
-                                copy("Log a meal", "记一顿饭"),
-                                copy("I ate ", "吃了"),
-                            ),
-                            (
-                                Icon::Receipt,
-                                copy("Log an expense", "记一笔支出"),
-                                copy("Spent ", "花了"),
-                            ),
-                            (
-                                Icon::Scale,
-                                copy("Log weight", "记录体重"),
-                                copy("I weighed ", "体重 "),
-                            ),
-                        ],
-                        nav::Tab::Assets => [
-                            (
-                                Icon::CreditCard,
-                                copy("Add an account", "加一个账户"),
-                                copy("Add a credit card account ", "加一个信用卡账户，"),
-                            ),
-                            (
-                                Icon::Chart,
-                                copy("Log a buy", "记一笔买入"),
-                                copy("I bought ", "昨天买了"),
-                            ),
-                            (
-                                Icon::Target,
-                                copy("Change budget", "改预算"),
-                                copy("Change my monthly budget to ", "每月预算改成"),
-                            ),
-                        ],
-                        nav::Tab::Review => [
-                            (
-                                Icon::Wallet,
-                                copy("Where did my money go?", "钱都花在哪了？"),
-                                copy("Where did my money go?", "钱都花在哪了？"),
-                            ),
-                            (
-                                Icon::Moon,
-                                copy("How has my sleep been?", "最近睡得怎么样？"),
-                                copy("How has my sleep been?", "最近睡得怎么样？"),
-                            ),
-                            (
-                                Icon::Chart,
-                                copy("Compare to two weeks ago", "和上上周比呢？"),
-                                copy("Compare this week to two weeks ago", "这周和上上周比呢？"),
-                            ),
-                        ],
-                        _ => [
-                            (
-                                Icon::Utensils,
-                                copy("Log a meal", "记一顿饭"),
-                                meal_starter_prompt(),
-                            ),
-                            (
-                                Icon::Receipt,
-                                copy("Log an expense", "记一笔支出"),
-                                copy("Spent ", "刚花了"),
-                            ),
-                            (
-                                Icon::Calendar,
-                                copy("How was my week?", "这周过得怎么样？"),
-                                copy("How was my week?", "这周过得怎么样？"),
-                            ),
-                        ],
-                    }
-                    .into_iter()
-                    .map(move |(glyph, label, prompt)| starter(glyph, label, prompt)),
+                appear(
+                    0,
+                    view().w_full().pt_2().gap_1().children(
+                        match tab {
+                            _ if dated() => [
+                                (
+                                    Icon::Utensils,
+                                    copy("Log a meal", "记一顿饭"),
+                                    copy("I ate ", "吃了"),
+                                ),
+                                (
+                                    Icon::Receipt,
+                                    copy("Log an expense", "记一笔支出"),
+                                    copy("Spent ", "花了"),
+                                ),
+                                (
+                                    Icon::Scale,
+                                    copy("Log weight", "记录体重"),
+                                    copy("I weighed ", "体重 "),
+                                ),
+                            ],
+                            nav::Tab::Assets => [
+                                (
+                                    Icon::CreditCard,
+                                    copy("Add an account", "加一个账户"),
+                                    copy("Add a credit card account ", "加一个信用卡账户，"),
+                                ),
+                                (
+                                    Icon::Chart,
+                                    copy("Log a buy", "记一笔买入"),
+                                    copy("I bought ", "昨天买了"),
+                                ),
+                                (
+                                    Icon::Target,
+                                    copy("Change budget", "改预算"),
+                                    copy("Change my monthly budget to ", "每月预算改成"),
+                                ),
+                            ],
+                            nav::Tab::Review => [
+                                (
+                                    Icon::Wallet,
+                                    copy("Where did my money go?", "钱都花在哪了？"),
+                                    copy("Where did my money go?", "钱都花在哪了？"),
+                                ),
+                                (
+                                    Icon::Moon,
+                                    copy("How has my sleep been?", "最近睡得怎么样？"),
+                                    copy("How has my sleep been?", "最近睡得怎么样？"),
+                                ),
+                                (
+                                    Icon::Chart,
+                                    copy("Compare to two weeks ago", "和上上周比呢？"),
+                                    copy(
+                                        "Compare this week to two weeks ago",
+                                        "这周和上上周比呢？",
+                                    ),
+                                ),
+                            ],
+                            _ => [
+                                (
+                                    Icon::Utensils,
+                                    match hour {
+                                        5..=10 => copy("Log breakfast", "记一份早餐"),
+                                        11..=14 => copy("Log lunch", "记一顿午餐"),
+                                        17..=21 => copy("Log dinner", "记一顿晚餐"),
+                                        _ => copy("Log a meal", "记一顿饭"),
+                                    },
+                                    meal_starter_prompt(),
+                                ),
+                                (
+                                    Icon::Receipt,
+                                    copy("Log an expense", "记一笔支出"),
+                                    copy("Spent ", "刚花了"),
+                                ),
+                                (
+                                    Icon::Calendar,
+                                    copy("How was my week?", "这周过得怎么样？"),
+                                    copy("How was my week?", "这周过得怎么样？"),
+                                ),
+                            ],
+                        }
+                        .into_iter()
+                        .map(move |(glyph, label, prompt)| starter(glyph, label, prompt)),
+                    ),
                 )
+                .w_full()
             },
         ))
         .child(when(
@@ -1001,7 +1029,8 @@ fn configure_model() {
 }
 
 fn has_composer_content(input: Signal<String>) -> bool {
-    input.with(|text| !text.trim().is_empty()) || !assistant::attachments().is_empty()
+    input.with(|text| !matches!(text.trim(), "" | "/" | "／" | "@" | "＠"))
+        || !assistant::attachments().is_empty()
 }
 
 fn local_shortcuts(favorites: Signal<bool>) -> impl IntoElement {
@@ -1109,6 +1138,61 @@ fn message_markdown(message: ReadSignal<DisplayRow>, tint: AdaptiveColor) -> imp
         .gap_2()
 }
 
+#[derive(Clone, Copy)]
+struct RetryTarget(Memo<Option<(String, String)>>);
+
+fn recovery(id: Memo<String>, error: Signal<Option<String>>) -> impl IntoElement {
+    let thread = use_context::<ThreadScroll>().expect("conversation scroll context");
+    let target = use_context::<RetryTarget>().expect("active request").0;
+    dynamic(move || {
+        let (key, reason) = target.get()?;
+        let (summary, code) = reason.split_once('\n').unwrap_or((&reason, ""));
+        if key != id.get() {
+            return None;
+        }
+        Some(
+            view()
+                .mt_1()
+                .gap_2()
+                .flex_row()
+                .items_center()
+                .child(icon(Icon::Alert, 15., color::caution()))
+                .child(
+                    view()
+                        .gap_1()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(
+                            text(summary.to_owned())
+                                .typo(Type::Subhead)
+                                .text_color(color::caution()),
+                        )
+                        .child((!code.is_empty()).then(|| {
+                            text(code.to_owned())
+                                .typo(Type::Caption)
+                                .number_of_lines(1)
+                                .text_color(color::muted())
+                        })),
+                )
+                .child(
+                    Btn::tonal()
+                        .size(Size::Small)
+                        .icon(Icon::Refresh)
+                        .label(|| copy("Retry", "重试").into())
+                        .on_press(move || {
+                            if target.with_untracked(|t| t.as_ref().is_some_and(|v| v.0 == key)) {
+                                let result = assistant::retry();
+                                if result.is_ok() {
+                                    thread.latest();
+                                }
+                                report(error, result);
+                            }
+                        }),
+                ),
+        )
+    })
+}
+
 fn message_row(
     message: ReadSignal<DisplayRow>,
     messages: ThreadView,
@@ -1194,6 +1278,56 @@ fn message_row(
                 },
             ))
             .into_element()
+    } else if message.with_untracked(|r| r.message.history_start.is_some()) {
+        view()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(icon(Icon::Refresh, 15., color::muted()))
+            .child(
+                text(move || {
+                    let id = search_message.get();
+                    messages.rows.with(|rows| {
+                        let owner = rows.iter().position(|r| r.message.id == id).and_then(|i| {
+                            rows[..i]
+                                .iter()
+                                .rev()
+                                .find(|r| r.message.role == Role::User)
+                        });
+                        let title = copy("Retry", "重试");
+                        if let Some(owner) =
+                            owner.filter(|r| !r.message.folded && !r.message.text.is_empty())
+                        {
+                            format!(
+                                "{title} · {}",
+                                owner.message.text.chars().take(48).collect::<String>()
+                            )
+                        } else {
+                            title.to_owned()
+                        }
+                    })
+                })
+                .typo(Type::Subhead)
+                .text_color(color::muted())
+                .number_of_lines(1)
+                .flex_1(),
+            )
+            .into_element()
+    } else if message.with_untracked(|r| r.message.correction_for.is_some()) {
+        view()
+            .on_long_press(menu)
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .py_1()
+            .child(icon(Icon::Pencil, 14., color::accent_ink()))
+            .child(
+                text(move || message.with(|r| r.message.text.clone()))
+                    .typo(Type::Subhead)
+                    .text_color(color::accent_ink())
+                    .flex_1(),
+            )
+            .into_element()
     } else if message.with_untracked(|row| row.message.exhibit.is_some()) {
         view()
             .on_long_press(menu)
@@ -1203,7 +1337,10 @@ fn message_row(
             .pb_2()
             .child(icon(
                 message.with_untracked(|r| match r.message.exhibit.as_deref() {
-                    Some(work::Exhibit::Report(_)) => Icon::Chart,
+                    Some(work::Exhibit::Report(_) | work::Exhibit::HealthOverview(_)) => {
+                        Icon::Chart
+                    }
+                    Some(work::Exhibit::Portfolio(_)) => Icon::Wallet,
                     Some(work::Exhibit::Skill(_)) => Icon::Bolt,
                     _ => Icon::Pencil,
                 }),
@@ -1309,16 +1446,61 @@ fn message_row(
                 )
             },
         ))
-        .child(body)
+        .child(
+            view()
+                .style_when(move || message.with(|r| r.message.folded), |v| v.hidden())
+                .child(appear(0, body)),
+        )
+        .child(when(
+            move || message.with(|r| r.message.folded),
+            move || {
+                Btn::ghost()
+                    .size(Size::Small)
+                    .icon(Icon::Eye)
+                    .label(|| copy("Show hidden message", "展开已隐藏的消息").into())
+                    .disabled(assistant::busy)
+                    .on_press(move || {
+                        report(
+                            error,
+                            message_actions::fold(&search_message.get_untracked(), false),
+                        )
+                    })
+            },
+        ))
+        .child(dynamic(move || {
+            let labels = message.with(|r| {
+                r.message
+                    .references
+                    .iter()
+                    .map(work::Lens::title)
+                    .collect::<Vec<_>>()
+            });
+            (!labels.is_empty()).then(|| {
+                view().items_end().pt_1().child(
+                    text(labels.join(" · "))
+                        .typo(Type::Caption)
+                        .text_color(color::muted())
+                        .number_of_lines(2),
+                )
+            })
+        }))
         .child(studio::content(message))
         .child(when(
             move || {
                 message.with(|row| {
                     row.message.role == Role::Assistant
+                        && !row.message.folded
                         && !row.message.text.is_empty()
                         && row.message.capture_id.is_none()
                         && !has_receipt()
-                        && !assistant::busy()
+                        && !assistant::with_current(|s| {
+                            s.is_some_and(|s| {
+                                s.status == assistant::model::Status::Running
+                                    && s.messages
+                                        .last()
+                                        .is_some_and(|last| last.id == row.message.id)
+                            })
+                        })
                 })
             },
             move || {
@@ -1345,7 +1527,7 @@ fn message_row(
                 message.with(|row| {
                     row.message.run_steps.is_empty()
                         && assistant::state()
-                            .with(|s| s.running.is_some() && s.request_id == row.message.id)
+                            .with(|s| s.running.is_some() && s.attempt_id == row.message.id)
                 })
             },
             || {
@@ -1368,6 +1550,7 @@ fn message_row(
             move || message.with(|row| !row.message.run_steps.is_empty()),
             move || view().mt_2().child(trace::run_details(message)),
         ))
+        .child(recovery(search_message, error))
         .child(dynamic(move || {
             extension_receipt
                 .get()

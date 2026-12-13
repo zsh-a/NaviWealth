@@ -85,7 +85,9 @@ impl ThreadScroll {
         shown.set(saved.map_or(40, |(_, count)| count));
         if let Some((offset, _)) = saved {
             let ticket = self.anchor_generation.with(|g| *g);
-            set_timeout(Duration::from_millis(64), move || {
+            spawn(async move {
+                next_frame().await;
+                next_frame().await;
                 if self.anchor_generation.try_with(|g| *g) == Some(ticket) {
                     self.following.try_set(false);
                     self.offset.try_set(offset);

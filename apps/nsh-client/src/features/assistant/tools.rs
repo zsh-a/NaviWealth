@@ -147,7 +147,11 @@ pub fn string<'a>(args: &'a Value, key: &str, max: usize) -> Result<&'a str, Str
 }
 pub fn execute(session: &str, name: &str, args: &Value) -> Result<Value, String> {
     if let Some(result) = crate::features::assistant::reports::execute(name, args) {
-        return result;
+        let result = result?;
+        if assistant::busy() {
+            assistant::studio::overview(session, name, args)?;
+        }
+        return Ok(result);
     }
     match name {
         "analyze_records" => {

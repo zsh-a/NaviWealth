@@ -94,6 +94,7 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
     .then(|| {
         let days = current.to.days_since(current.from).min(6);
         let selected = signal(None::<String>);
+        let weight = request.group == Dimension::Weight;
         let negative = r.groups.iter().any(|g| g.now.value < 0);
         view()
             .gap_1()
@@ -114,6 +115,15 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
                 view()
                     .flex_row()
                     .gap_1()
+                    .child(weight.then(|| {
+                        view()
+                            .absolute()
+                            .top(px(0.))
+                            .left(px(0.))
+                            .right(px(0.))
+                            .pointer_events(PointerEvents::None)
+                            .child(weight_line(&r, days))
+                    }))
                     .children((0..=days).rev().map(|offset| {
                         let day = current.to.plus_days(-offset).to_string();
                         let total = r.groups.iter().find(|g| g.name == day).map(|g| &g.now);
@@ -125,6 +135,7 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
                             |v| format!("{} · {}", day, v.figure(&request)),
                         );
                         let name = day.clone();
+                        let selected_day = day.clone();
                         let caption = day.rsplit('-').next().unwrap_or_default().to_owned();
                         let a11y = label.clone();
                         nsh_base::button()
@@ -134,6 +145,13 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
                             .items_center()
                             .accessibility_label(move || Some(a11y.clone().into()))
                             .disabled(total.is_none())
+                            .rounded(px(10.))
+                            .style_when(
+                                move || {
+                                    key.with(|v| v.as_ref() == Some(&selected_day)) && open.get()
+                                },
+                                |s| s.bg(color::accent().opacity(0.10)),
+                            )
                             .on_press(move || {
                                 haptic(nsh_core::Haptic::Selection);
                                 selected.set(Some(label.clone()));
@@ -147,7 +165,7 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
                                 view().h(px(76.)).justify_end().child(
                                     view()
                                         .w(px(16.))
-                                        .h(px(if below { 0. } else { height }))
+                                        .h(px(if below || weight { 0. } else { height }))
                                         .rounded(px(5.))
                                         .bg(move || {
                                             if key.with(|v| v.as_ref() == Some(&day)) {
@@ -335,6 +353,7 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             }
             .into(),
         ))
+        .child(r.nutrition.map(|n| nutrition(n, &r.now)))
         .child(trend)
         .child(detail)
         .child(bar_rows)
@@ -496,4 +515,242 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
                     }))
             },
         ))
+}
+
+fn progress_bar(ratio: f32, tint: AdaptiveColor) -> View {
+    view()
+        .h(px(5.))
+        .rounded_full()
+        .bg(color::surface_2())
+        .child(
+            view()
+                .h_full()
+                .w(relative(ratio.clamp(0., 1.)))
+                .rounded_full()
+                .bg(tint),
+        )
+}
+
+fn metric(label: &'static str, figure: String) -> View {
+    view()
+        .gap_1()
+        .min_w(px(0.))
+        .flex_1()
+        .child(text(label).typo(Type::Caption).text_color(color::muted()))
+        .child(
+            text(figure)
+                .typo(Type::Amount)
+                .tabular_nums()
+                .text_color(color::ink())
+                .shrink_to_fit(0.7),
+        )
+}
+
+pub(super) fn portfolio(p: work::Portfolio) -> View {
+    use crate::i18n::money_format::{format, format_wide};
+    let money = |v| format(v, Currency::CNY);
+    let detail = signal(false);
+    let mut card = view()
+        .gap_3()
+        .test_id("assistant-portfolio")
+        .child(note(format!("{} – {} · CNY", p.span.from, p.span.to)));
+    if let Some(net) = p.net {
+        card = card
+            .child(
+                text(money(net))
+                    .typo(Type::Lead)
+                    .tabular_nums()
+                    .text_color(color::ink())
+                    .shrink_to_fit(0.75),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap_3()
+                    .child(metric(
+                        copy("Change", "期间变化"),
+                        p.opening
+                            .map(|start| {
+                                format_wide(i128::from(net) - i128::from(start), Currency::CNY)
+                            })
+                            .unwrap_or_else(|| "—".into()),
+                    ))
+                    .child(metric(
+                        copy("Debt", "负债"),
+                        p.debt.map(money).unwrap_or_else(|| "—".into()),
+                    )),
+            );
+        if !p.allocation.is_empty() {
+            card = card.child(crate::ui::surface::reveal(
+                detail,
+                view()
+                    .gap_3()
+                    .children(p.allocation.into_iter().map(|(label, amount, share)| {
+                        view()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(
+                                        text(label)
+                                            .typo(Type::Subhead)
+                                            .text_color(color::ink())
+                                            .flex_1(),
+                                    )
+                                    .child(
+                                        text(format!(
+                                            "{}  ·  {}.{}%",
+                                            money(amount),
+                                            share / 10,
+                                            share % 10
+                                        ))
+                                        .typo(Type::Subhead)
+                                        .tabular_nums()
+                                        .text_color(color::ink()),
+                                    ),
+                            )
+                            .child(progress_bar(f32::from(share) / 1000., color::accent()))
+                    })),
+                crate::ui::surface::disclosure(detail, || {
+                    copy("Positive asset allocation", "正资产配置").into()
+                }),
+            ));
+        }
+        let mut basis = copy("Prices and FX at close", "按期末价格与汇率估值").to_owned();
+        if p.at_cost > 0 {
+            basis.push_str(&format!(
+                " · {} {}",
+                p.at_cost,
+                copy("holdings at cost", "项持仓按成本计")
+            ));
+        }
+        card = card.child(note(basis));
+    } else if !p.missing.is_empty() {
+        card = card.child(note(format!(
+            "{} · {}",
+            copy("Missing FX rates", "缺少汇率"),
+            p.missing
+                .iter()
+                .map(|v| v.code())
+                .collect::<Vec<_>>()
+                .join(" / ")
+        )));
+    } else {
+        card = card.child(note(
+            copy("No records at this close", "期末尚无记录").into(),
+        ));
+    }
+    if let Some((limit, spent)) = p.budget.filter(|(limit, _)| *limit > 0) {
+        let remaining = i128::from(limit) - i128::from(spent);
+        card = card
+            .child(hairline(0.))
+            .child(
+                view()
+                    .flex_row()
+                    .gap_3()
+                    .child(metric(copy("Monthly budget", "本月预算"), money(limit)))
+                    .child(metric(
+                        if remaining < 0 {
+                            copy("Over budget", "已超支")
+                        } else {
+                            copy("Remaining", "剩余预算")
+                        },
+                        format_wide(remaining.abs(), Currency::CNY),
+                    )),
+            )
+            .child(progress_bar(
+                spent as f32 / limit as f32,
+                if remaining < 0 {
+                    color::caution()
+                } else {
+                    color::accent()
+                },
+            ))
+            .child(note(format!(
+                "{} {}",
+                copy("Net spending this month", "本月净支出"),
+                money(spent)
+            )));
+    }
+    card
+}
+
+fn nutrition(n: work::Nutrition, total: &Total) -> View {
+    let mut content = view().gap_2().py_2().child(
+        view()
+            .flex_row()
+            .gap_2()
+            .child(metric(
+                copy("Protein", "蛋白质"),
+                format!("{} g", n.protein),
+            ))
+            .child(metric(copy("Carbs", "碳水"), format!("{} g", n.carbs)))
+            .child(metric(copy("Fat", "脂肪"), format!("{} g", n.fat))),
+    );
+    if let Some(goal) = n.goal.filter(|v| *v > 0)
+        && total.count > 0
+    {
+        content = content
+            .child(progress_bar(
+                total.value as f32 / total.count as f32 / goal as f32,
+                color::accent(),
+            ))
+            .child(note(format!(
+                "{} · {goal} kcal",
+                copy("Current daily goal", "当前每日目标")
+            )));
+    }
+    content
+}
+
+// Render only consecutive observations as connected. A missing day is
+// neither a zero measurement nor a line interpolating over the gap.
+fn weight_line(r: &Report, days: i32) -> impl IntoElement {
+    use nsh_core::element::ImageSrc;
+    let values = (0..=days)
+        .rev()
+        .map(|i| {
+            let key = r.request.current.to.plus_days(-i).to_string();
+            r.groups
+                .iter()
+                .find(|g| g.name == key)
+                .map(|g| g.now.value as f64 / g.now.count.max(1) as f64)
+        })
+        .collect::<Vec<_>>();
+    let min = values
+        .iter()
+        .flatten()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    let max = values
+        .iter()
+        .flatten()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let mut markup = String::from(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="350" height="76" viewBox="0 0 350 76" preserveAspectRatio="none">"#,
+    );
+    let mut previous = None;
+    for (i, value) in values.iter().enumerate() {
+        let Some(v) = value else {
+            previous = None;
+            continue;
+        };
+        let x = (i as f64 + 0.5) * 350. / values.len() as f64;
+        let y = 38. - (v - (min + max) / 2.) * 52. / (max - min).max(5.);
+        if let Some((a, b)) = previous {
+            markup.push_str(&format!(r#"<path d="M{a:.2} {b:.2}L{x:.2} {y:.2}" stroke="currentColor" stroke-width="2.5" fill="none"/>"#));
+        }
+        markup.push_str(&format!(
+            r#"<circle cx="{x:.2}" cy="{y:.2}" r="4.5" fill="currentColor"/>"#
+        ));
+        previous = Some((x, y));
+    }
+    markup.push_str("</svg>");
+    svg(ImageSrc::svg_markup(&markup))
+        .w_full()
+        .h(px(76.))
+        .text_color(color::accent_ink())
+        .accessibility_elements_hidden(true)
 }

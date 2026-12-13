@@ -221,6 +221,25 @@ fn error_code(content: &[Content]) -> &'static str {
     }
 }
 
+/// A native user message after the initial prompt is part of this attempt
+/// only when it matches a correction displayed within the same attempt.
+pub(super) fn attempt_prefix<'a>(turn: &'a [Value], following: &[Message]) -> &'a [Value] {
+    let mut corrections = following
+        .iter()
+        .take_while(|m| m.role != Role::User && m.history_start.is_none())
+        .filter(|m| m.correction_for.is_some());
+    for (i, entry) in turn.iter().enumerate().skip(1) {
+        if entry["kind"] == "user"
+            && !corrections
+                .next()
+                .is_some_and(|m| entry["content"].as_str() == Some(m.text.as_str()))
+        {
+            return &turn[..i];
+        }
+    }
+    turn
+}
+
 fn native_steps(turn: &[Value]) -> Vec<RunStep> {
     let mut steps = Vec::new();
     // Start only at a known native user boundary. Imported display-only chats
@@ -231,7 +250,6 @@ fn native_steps(turn: &[Value]) -> Vec<RunStep> {
     let messages: Vec<_> = turn
         .iter()
         .skip(1)
-        .take_while(|entry| entry["kind"] != "user")
         .filter_map(|entry| AgentMessage::deserialize(entry).ok())
         .collect();
     // rpi emits an assistant message followed by that message's tool results.
@@ -354,6 +372,16 @@ pub struct RunMetrics {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Message {
+    /// Display-only correction at its actual delivery boundary. The native
+    /// history already contains the injection; only manual retries rebuild it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction_for: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_note: Option<String>,
+    #[serde(default)]
+    pub folded: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<crate::features::assistant::studio::Lens>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<RunMetrics>,
     /// In-memory NSH view of the native turn. Never written to SQLite or sent to the model.
@@ -488,7 +516,9 @@ impl Session {
             }
         }
         let mut end = self.history.len();
-        for message in self.messages.iter_mut().rev() {
+        for i in (0..self.messages.len()).rev() {
+            let (prior, following) = self.messages.split_at_mut(i + 1);
+            let message = &mut prior[i];
             let turn = message.history_start.and_then(|start| {
                 let current = self.history.get(start..end);
                 end = start;
@@ -499,7 +529,9 @@ impl Session {
                 .get(&message.id)
                 .map(Vec::as_slice)
                 .or(turn);
-            message.run_steps = source.map(native_steps).unwrap_or_default();
+            message.run_steps = source
+                .map(|turn| native_steps(attempt_prefix(turn, following)))
+                .unwrap_or_default();
             if message.run_steps.is_empty() {
                 message.run_steps = message.archived_steps.iter().map(RunStep::from).collect();
             } else {
@@ -510,12 +542,14 @@ impl Session {
 
     pub(crate) fn checkpoint(&mut self, history: Vec<Value>, attempt: &str) -> (usize, usize) {
         self.history = history;
-        if let Some(message) = self.messages.iter_mut().rev().find(|m| m.id == attempt)
-            && let Some(turn) = message
+        if let Some(i) = self.messages.iter().rposition(|m| m.id == attempt)
+            && let Some(turn) = self.messages[i]
                 .history_start
                 .and_then(|start| self.history.get(start..))
         {
-            message.run_steps = native_steps(turn);
+            let (prior, following) = self.messages.split_at_mut(i + 1);
+            let message = &mut prior[i];
+            message.run_steps = native_steps(attempt_prefix(turn, following));
             let rounds = message
                 .run_steps
                 .iter()

@@ -130,13 +130,51 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         if message.with(|row| {
             row.message.metrics.is_none()
                 && assistant::state()
-                    .with(|s| s.running.is_some() && s.request_id == row.message.id)
+                    .with(|s| s.running.is_some() && s.attempt_id == row.message.id)
         }) {
             result.running = true;
         }
         result
     });
     let status = computed(move || steps.with(|v| progress(v)));
+    let completed = computed(move || {
+        steps.with(|items| {
+            items
+                .iter()
+                .rev()
+                .filter_map(|step| match step {
+                    RunStep::Tool {
+                        name,
+                        phase: ToolPhase::Completed,
+                        ..
+                    } => Some(assistant::tool_label(name)),
+                    _ => None,
+                })
+                .take(2)
+                .collect::<Vec<_>>()
+        })
+    });
+    let live_list = when(
+        move || summary.get().running && !open.get(),
+        move || {
+            dynamic(move || {
+                view()
+                    .gap_1()
+                    .children(completed.get().into_iter().rev().map(|label| {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(icon(Icon::Check, 13., color::positive()))
+                            .child(
+                                text(label.trim_start_matches("正在").to_owned())
+                                    .typo(Type::Caption)
+                                    .text_color(color::muted()),
+                            )
+                    }))
+            })
+        },
+    );
     let tone = computed(move || summary.get().tone());
     effect(move || {
         if tone.get() != TraceTone::Running {
@@ -150,7 +188,8 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         TraceTone::Settled => color::muted(),
     };
     view()
-        .gap_2()
+        .gap_1()
+        .child(live_list)
         .child(dynamic(move || {
             status
                 .get()
@@ -162,9 +201,43 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                         .tabular_nums()
                 })
         }))
-        .child(
+        .child(crate::ui::surface::reveal(
+            open,
+            when(
+                move || open.get(),
+                move || {
+                    view().px_2().pb_3().gap_3().child(dynamic(move || {
+                        view()
+                            .gap_3()
+                            .child(message.with(|r| r.message.metrics).map(|metrics| {
+                                let mut parts = vec![format!(
+                                    "{} {} · {} ms",
+                                    copy("Requests", "请求次数"),
+                                    metrics.requests,
+                                    metrics.elapsed_ms
+                                )];
+                                if let Some(t) = metrics.first_text_ms {
+                                    parts
+                                        .push(format!("{} {t} ms", copy("First text", "首段文字")));
+                                }
+                                if let Some(t) = metrics.tokens {
+                                    parts.push(format!("{t} tokens"))
+                                }
+                                text(parts.join(" · "))
+                                    .typo(Type::Caption)
+                                    .text_color(color::muted())
+                                    .tabular_nums()
+                            }))
+                            .children(steps.get().into_iter().map(step_node))
+                            .into_element()
+                    }))
+                },
+            ),
             button()
-                .on_press(move || open.update(|open| *open = !*open))
+                .on_press(move || {
+                    haptic(nsh_core::Haptic::Selection);
+                    open.update(|open| *open = !*open)
+                })
                 .flex_row()
                 .items_center()
                 .gap_2()
@@ -187,43 +260,33 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                     TraceTone::Settled => icon(Icon::Check, 13.0, color::muted()).into_element(),
                 }))
                 .child(
-                    text(move || summary_label(summary.get()))
-                        .typo(Type::Caption)
-                        .text_color(tint)
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .number_of_lines(2),
+                    text(move || {
+                        let summary = summary.get();
+                        let mut label = summary_label(summary);
+                        if summary.tone() == TraceTone::Settled {
+                            if let Some(action) = completed.with(|list| list.first().cloned()) {
+                                label = action.trim_start_matches("正在").to_owned();
+                            }
+                            if let Some(ms) =
+                                message.with(|row| row.message.metrics.map(|m| m.elapsed_ms))
+                            {
+                                label.push_str(&format!(
+                                    " · {}.{}{}",
+                                    ms / 1000,
+                                    (ms % 1000) / 100,
+                                    copy(" s", " 秒")
+                                ));
+                            }
+                        }
+                        label
+                    })
+                    .typo(Type::Caption)
+                    .text_color(tint)
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .number_of_lines(2),
                 )
                 .child(disclosure_chevron(open)),
-        )
-        .child(when(
-            move || open.get(),
-            move || {
-                view().px_2().pb_3().gap_3().child(dynamic(move || {
-                    view()
-                        .gap_3()
-                        .child(message.with(|r| r.message.metrics).map(|metrics| {
-                            let mut parts = vec![format!(
-                                "{} {} · {} ms",
-                                copy("Requests", "请求次数"),
-                                metrics.requests,
-                                metrics.elapsed_ms
-                            )];
-                            if let Some(t) = metrics.first_text_ms {
-                                parts.push(format!("{} {t} ms", copy("First text", "首段文字")));
-                            }
-                            if let Some(t) = metrics.tokens {
-                                parts.push(format!("{t} tokens"))
-                            }
-                            text(parts.join(" · "))
-                                .typo(Type::Caption)
-                                .text_color(color::muted())
-                                .tabular_nums()
-                        }))
-                        .children(steps.get().into_iter().map(step_node))
-                        .into_element()
-                }))
-            },
         ))
 }
 

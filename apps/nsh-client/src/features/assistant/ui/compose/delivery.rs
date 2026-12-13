@@ -11,8 +11,80 @@ fn mode(choice: &str) -> Option<Delivery> {
     }
 }
 
+fn confirm_each_time() -> bool {
+    assistant::selected_thread()
+        .is_some_and(|id| crate::features::settings::preferences::asks_before_send_in(&id))
+}
+
+pub(super) fn send_button(
+    choosing: Signal<bool>,
+    explained: Signal<Option<(String, String)>>,
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+    asking: Signal<bool>,
+    picking: Signal<bool>,
+) -> impl IntoElement {
+    let more = move || {
+        dismiss_keyboard();
+        choosing.set(true);
+        haptic(nsh_core::Haptic::Selection);
+    };
+    let blocked = move || {
+        asking.get()
+            || picking.get()
+            || !assistant::attachments().is_empty()
+            || assistant::composer_day().is_some()
+    };
+    let ask = move || {
+        explained.with(|key| key.is_none() || *key != destination_key()) || confirm_each_time()
+    };
+    view()
+        .size(px(48.))
+        .rounded_full()
+        .bg(color::accent())
+        .items_center()
+        .justify_center()
+        .role(AccessibilityRole::Button)
+        .label(move || {
+            if ask() {
+                copy("Send options", "发送方式")
+            } else {
+                copy("Queue message", "排队发送")
+            }
+        })
+        .style_when(blocked, |s| s.opacity(0.45))
+        .active(|s| s.opacity(0.75))
+        .on_long_press(move || {
+            if !blocked() {
+                more();
+            }
+        })
+        .on_press(move || {
+            if blocked() || choosing.get_untracked() {
+                return;
+            }
+            if ask() {
+                more();
+            } else {
+                report(
+                    error,
+                    queue::enqueue(input.get_untracked(), Delivery::After),
+                );
+            }
+        })
+        .child(icon(Icon::Send, 19., color::on_media()))
+}
+
+fn destination_key() -> Option<(String, String)> {
+    assistant::with_current(|session| {
+        let session = session?;
+        Some((session.id.clone(), session.model_target.clone()?))
+    })
+}
+
 pub(super) fn options(
     open: Signal<bool>,
+    explained: Signal<Option<(String, String)>>,
     input: Signal<String>,
     error: Signal<Option<String>>,
 ) -> impl IntoElement {
@@ -46,7 +118,12 @@ pub(super) fn options(
                     ));
                     return;
                 }
-                report(error, queue::enqueue(original.clone(), mode));
+                let result = queue::enqueue(original.clone(), mode);
+                if result.is_ok() {
+                    explained.set(destination_key());
+                    haptic(nsh_core::Haptic::Selection);
+                }
+                report(error, result);
             };
             let body = view()
                 .gap_2()
@@ -62,10 +139,12 @@ pub(super) fn options(
                         .text_color(color::ink()),
                 )
                 .child(
-                    text(copy(
-                        "New turns use this thread and local context without extra memory search.",
-                        "另发消息会沿用当前对话和本地上下文，不额外检索记忆。",
-                    ))
+                    text(if confirm_each_time(){
+                        copy("Choose how to send this message. Follow-ups skip memory search.", "请选择发送方式。另发消息不会额外检索记忆。")
+                    }else{copy(
+                        "Tap Send to queue next time, or hold for options. Follow-ups include local context without extra memory search.",
+                        "下次轻点发送即可排队，长按可更改方式。另发消息沿用本地上下文，不额外检索记忆。",
+                    )})
                     .typo(Type::Caption)
                     .text_color(color::muted()),
                 )
@@ -129,9 +208,15 @@ pub(super) fn options(
 }
 
 fn manage(item: queue::Queued, error: Signal<Option<String>>) {
-    let mut sheet = alert_dialog()
-        .title(item.text)
-        .action("withdraw", copy("Return to composer", "取回编辑"));
+    let swap = !assistant::composer_text().trim().is_empty();
+    let mut sheet = Actions::new(item.text).action(
+        "withdraw",
+        if swap {
+            copy("Swap with draft (pause draft)", "与当前草稿交换并暂停草稿")
+        } else {
+            copy("Return to composer", "取回编辑")
+        },
+    );
     if queue::active(&item.id) {
         if item.mode != Delivery::Steer {
             sheet = sheet.action("steer", copy("Correct next step", "改为下一步补充"));
@@ -141,12 +226,24 @@ fn manage(item: queue::Queued, error: Signal<Option<String>>) {
         }
         sheet = sheet.destructive("interrupt", copy("Stop and send now", "停止并立即发送"));
     }
-    let answer = sheet.cancel("cancel", s().cancel).action_sheet().show();
+    let answer = sheet
+        .destructive("discard", copy("Discard waiting draft", "丢弃这条草稿"))
+        .show();
     spawn(async move {
-        if let Some(choice) = answer.await.ok().and_then(|v| v.action) {
+        if let Ok(choice) = answer.await {
             if choice == "withdraw" {
                 report(error, queue::withdraw(&item.id));
-            } else if let Some(mode) = mode(&choice) {
+            } else if choice == "discard" {
+                let confirm = alert_dialog()
+                    .title(copy("Discard this draft?", "丢弃这条草稿？"))
+                    .cancel("cancel", s().cancel)
+                    .destructive("yes", copy("Discard", "丢弃"))
+                    .show()
+                    .await;
+                if confirm.is_ok_and(|v| v.action.as_deref() == Some("yes")) {
+                    report(error, queue::discard(&item.id));
+                }
+            } else if let Some(mode) = mode(choice) {
                 report(error, queue::change(&item.id, mode));
             }
         }
@@ -159,7 +256,17 @@ pub(super) fn waiting(error: Signal<Option<String>>) -> impl IntoElement {
         move || !outbox.with(Vec::is_empty),
         move || {
             crate::ui::surface::form_scroll()
-                .max_h(px(102.0))
+                .max_h(px(124.0))
+                .child(when(
+                    move || outbox.with(|items| items.iter().any(|q| !queue::active(&q.id))),
+                    || {
+                        text(queue::pause_reason)
+                            .typo(Type::Caption)
+                            .text_color(color::muted())
+                            .px_2()
+                            .pb_1()
+                    },
+                ))
                 .child(each(
                     move || outbox.get(),
                     |q| q.id.clone(),

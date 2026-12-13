@@ -51,7 +51,11 @@ pub fn enqueue(text: String, mode: Delivery) -> Result<(), String> {
     conversation::validate_composer(&text)?;
     let key = id();
     conversation::edit_outbox(|draft| {
-        if draft.text != text || !draft.attachments.is_empty() || draft.day.is_some() {
+        if draft.text != text
+            || !draft.workspace.references.is_empty()
+            || !draft.attachments.is_empty()
+            || draft.day.is_some()
+        {
             return Err(copy("Check your draft first.", "请先检查草稿。"));
         }
         if draft.workspace.outbox.len() >= 5 {
@@ -64,8 +68,9 @@ pub fn enqueue(text: String, mode: Delivery) -> Result<(), String> {
         });
         Ok(())
     })?;
-    state().update(|s| s.permits.push(key));
+    state().update(|s| s.permits.push(key.clone()));
     if mode == Delivery::Interrupt {
+        state().update(|s| s.permits.retain(|p| p.as_str() == key));
         runtime::cancel();
     }
     Ok(())
@@ -76,12 +81,23 @@ pub fn withdraw(key: &str) -> Result<(), String> {
         let Some(i) = draft.workspace.outbox.iter().position(|q| q.id == key) else {
             return Err(copy("Already delivered", "已送达"));
         };
-        let text = draft.workspace.outbox.remove(i).text;
-        draft.text = if draft.text.is_empty() {
-            text
+        if draft.day.is_some()
+            || !draft.workspace.references.is_empty()
+            || !draft.attachments.is_empty()
+            || draft.editing_capture.is_some()
+            || draft.editing_extension.is_some()
+        {
+            return Err(copy(
+                "Finish the current draft first.",
+                "请先处理当前附带日期、引用、图片或修改内容的草稿。",
+            ));
+        }
+        if draft.text.trim().is_empty() {
+            draft.text = draft.workspace.outbox.remove(i).text;
         } else {
-            format!("{text}\n{}", draft.text)
-        };
+            // The old draft stays paused; the send permission is revoked below.
+            std::mem::swap(&mut draft.workspace.outbox[i].text, &mut draft.text);
+        }
         conversation::validate_composer(&draft.text)
     })?;
     state().update(|s| s.permits.retain(|p| p != key));
@@ -106,13 +122,64 @@ pub fn change(key: &str, mode: Delivery) -> Result<(), String> {
         Ok(())
     })?;
     if mode == Delivery::Interrupt {
+        state().update(|s| s.permits.retain(|p| p.as_str() == key));
         runtime::cancel();
     }
     Ok(())
 }
 
-// Keep one logical owner turn for retries. The native transcript retains the
-// actual injection point and the original tool results.
+pub(super) fn retry_text(session: &Session, owner: &Message) -> String {
+    let mut text = owner.text.clone();
+    for message in session
+        .messages
+        .iter()
+        .filter(|m| m.correction_for.as_ref() == Some(&owner.id))
+    {
+        text.push_str("\n\n");
+        text.push_str(&message.text);
+    }
+    text
+}
+
+pub fn pause_reason() -> String {
+    with_current(|s| match s {
+        Some(s)
+            if !s.pending.is_empty()
+                || s.messages
+                    .iter()
+                    .rev()
+                    .take_while(|m| m.role != Role::User)
+                    .any(|m| m.capture_id.is_some()) =>
+        {
+            copy(
+                "Review pending items before sending.",
+                "请先处理待确认内容，再取回发送。",
+            )
+        }
+        Some(s) if s.status == Status::Interrupted => copy(
+            "Interrupted. Review and resend manually.",
+            "任务已中断，取回后可重新发送。",
+        ),
+        Some(s) if s.status == Status::Failed => copy(
+            "Previous request failed. Review before sending.",
+            "上次请求未完成，请取回核对后发送。",
+        ),
+        _ => copy(
+            "Draft saved. Tap to review before sending.",
+            "已保留草稿，点击取回后再发送。",
+        ),
+    })
+}
+
+pub fn discard(key: &str) -> Result<(), String> {
+    conversation::edit_outbox(|draft| {
+        draft.workspace.outbox.retain(|q| q.id != key);
+        Ok(())
+    })?;
+    state().update(|s| s.permits.retain(|p| p != key));
+    Ok(())
+}
+
 pub(super) fn pull() -> Result<Option<String>, String> {
     if live().is_none()
         || !items()
@@ -126,38 +193,48 @@ pub(super) fn pull() -> Result<Option<String>, String> {
         return Ok(None);
     }
     let request = state().with_untracked(|s| s.request_id.clone());
-    let Some(owner) = session.messages.iter_mut().find(|m| m.id == request) else {
+    let Some(owner) = session.messages.iter().find(|m| m.id == request) else {
         return Ok(None);
     };
+    let mut used = retry_text(&session, owner).chars().count();
     let mut consumed = Vec::new();
     let mut additions = Vec::new();
+    let mut full = false;
     session.workspace.outbox.retain(|q| {
-        if q.mode != Delivery::Steer || !active(&q.id) {
+        if q.mode != Delivery::Steer || !active(&q.id) || full {
             return true;
         }
-        let next = format!(
-            "{}\n\n{}{}",
-            owner.text,
-            copy("Correction: ", "补充："),
-            q.text
-        );
-        if next.chars().count() > 8000 {
+        let text = format!("{}{}", copy("Correction: ", "补充："), q.text);
+        used += 2 + text.chars().count();
+        if used > 8000 || session.messages.len() >= 1799 {
+            full = true;
             return true;
         }
-        owner.text = next;
         consumed.push(q.id.clone());
-        additions.push(q.text.clone());
+        additions.push(text);
         false
     });
     if additions.is_empty() {
         return Ok(None);
     }
+    // One pull creates one native user message, even for several corrections.
+    // Timestamp the marker and its enclosing checkpoint together.
+    let text = additions.join("\n");
+    session.updated_at_ms = session.updated_at_ms.max(clock::now_ms());
+    session.messages.push(Message {
+        id: id(),
+        role: Role::Tool,
+        text: text.clone(),
+        correction_for: Some(request),
+        created_at_ms: session.updated_at_ms,
+        ..Default::default()
+    });
     local(|c| store::save_session(c, &session))?;
     state().update(|s| {
         keep_session(s, session);
         s.permits.retain(|id| !consumed.contains(id));
     });
-    Ok(Some(additions.join("\n")))
+    Ok(Some(text))
 }
 
 pub(super) fn advance(segment: &str, cancelled: bool) {
@@ -188,6 +265,7 @@ pub(super) fn advance(segment: &str, cancelled: bool) {
         || session.editing_extension.is_some()
         || session.composer_day.is_some()
         || !session.attachments.is_empty()
+        || !session.workspace.references.is_empty()
         || session.workspace.skill_scope.is_some()
         || session
             .messages

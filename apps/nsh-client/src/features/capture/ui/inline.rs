@@ -90,6 +90,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                         .typo(Type::Body)
                         .text_color(color::muted()),
                 )
+                .child(summary::batch_total(&outcome.records).map(|total|text(total).typo(Type::Amount).tabular_nums().text_color(color::ink())))
                 .child(when(
                     move || discarded && id.with(|id| assistant::can_restore_capture(id)),
                     move || {
@@ -154,6 +155,7 @@ fn editor(
 ) -> impl IntoElement {
     let id = stored(snapshot.id.clone());
     let draft = signal(snapshot);
+    let expanded = signal(true);
     let requested = computed(move || id.with(|id| assistant::capture_day(id)));
     effect(move || {
         if let Some(next) = id.with(|id| capture::get(id))
@@ -284,23 +286,49 @@ fn editor(
                     .child(hairline(0.0))
             },
         ))
-        .child(view().bind_translate_x(&shift).child(dynamic(move || {
-            let snapshot = draft.get();
-            let choice = choosing.get();
-            let day = requested.get();
-            untracked(move || match choice {
-                Some(accounts::Choice::Account { index, destination }) => {
-                    accounts::picker(draft, save, index, destination).into_element()
-                }
-                Some(accounts::Choice::Category(index)) => {
-                    accounts::category_picker(draft, save, index).into_element()
-                }
-                Some(accounts::Choice::Value(index)) => {
-                    super::editor::edit_value(draft, input, error, choosing, index)
-                }
-                None => summary::records(&snapshot, choosing, draft, input, error, day),
-            })
-        })))
+        .child(when(
+            move || choosing.get().is_none() && draft.with(|d| d.records.len() > 1),
+            move || {
+                crate::ui::surface::disclosure(expanded, move || {
+                    draft.with(|d| {
+                        let count = d.records.len();
+                        let label = format!("{} {}", count, copy("records", "条记录"));
+                        summary::batch_total(&d.records)
+                            .map_or(label.clone(), |value| format!("{label} · {value}"))
+                            .into()
+                    })
+                })
+            },
+        ))
+        .child(
+            view()
+                .style_when(
+                    move || {
+                        choosing.get().is_none()
+                            && draft.with(|d| d.records.len() > 1)
+                            && !expanded.get()
+                    },
+                    |s| s.hidden(),
+                )
+                .bind_translate_x(&shift)
+                .child(dynamic(move || {
+                    let snapshot = draft.get();
+                    let choice = choosing.get();
+                    let day = requested.get();
+                    untracked(move || match choice {
+                        Some(accounts::Choice::Account { index, destination }) => {
+                            accounts::picker(draft, save, index, destination).into_element()
+                        }
+                        Some(accounts::Choice::Category(index)) => {
+                            accounts::category_picker(draft, save, index).into_element()
+                        }
+                        Some(accounts::Choice::Value(index)) => {
+                            super::editor::edit_value(draft, input, error, choosing, index)
+                        }
+                        None => summary::records(&snapshot, choosing, draft, input, error, day),
+                    })
+                })),
+        )
         .child(when(
             move || choosing.get().is_none(),
             move || {
@@ -399,10 +427,14 @@ fn editor(
                                             })
                                     })
                                     .on_press(move || {
-                                        error.set(
-                                            assistant::confirm_capture(&draft.get_untracked())
-                                                .err(),
-                                        )
+                                        let result =
+                                            assistant::confirm_capture(&draft.get_untracked());
+                                        if result.is_ok() {
+                                            haptic(nsh_core::Haptic::Notification(
+                                                nsh_core::HapticNotification::Success,
+                                            ));
+                                        }
+                                        error.try_set(result.err());
                                     })
                                     .flex_grow(1.0)
                                     .min_h(px(48.0)),

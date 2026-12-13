@@ -29,14 +29,13 @@ pub fn retry() -> Result<(), String> {
     if !matches!(session.status, Status::Failed | Status::Interrupted) {
         return Err("request_not_retryable".into());
     }
-    let text = session
+    let owner = session
         .messages
         .iter()
         .rev()
         .find(|m| m.role == Role::User)
-        .ok_or("owner_message_missing")?
-        .text
-        .clone();
+        .ok_or("owner_message_missing")?;
+    let text = queue::retry_text(&session, owner);
     send_turn(text, true, None, None)
 }
 
@@ -257,6 +256,7 @@ fn send_turn(
             id: id(),
             role: Role::User,
             turn_context: selection,
+            references: std::mem::take(&mut session.workspace.references),
             skill_scope: session.workspace.skill_scope.take(),
             text: text.clone(),
             record_day: session.composer_day.take(),
@@ -353,6 +353,9 @@ fn send_turn(
         .ok_or("owner_message_missing")?
         .id
         .clone();
+    if !online && let Some(attempt) = session.messages.last_mut() {
+        attempt.failure_note = Some(assistant_tools::error_text("NET-OFFLINE"));
+    }
     let run_id = id();
     let run = RunStart {
         task_id: id(),
@@ -397,7 +400,7 @@ fn send_turn(
         publish(session);
         state().update(|s| {
             s.answering = None;
-            s.error = Some(assistant_tools::error_text("NET-OFFLINE"));
+            s.error = None;
         });
         diagnostics.finish_as("failed", "assistant.offline");
         return Ok(());
@@ -417,6 +420,7 @@ fn send_turn(
         s.active_images = image_names;
         s.draft_snapshots = draft_snapshots;
         s.request_id = request_id;
+        s.attempt_id = activity_message.clone();
         s.answering = None;
         s.generation = generation;
         s.error = None;
@@ -889,6 +893,11 @@ async fn drive(
                     if let Some(attempt) = s.messages.iter_mut().find(|m| m.id == activity_message)
                     {
                         attempt.metrics = metrics;
+                        attempt.failure_note = if was_cancelled {
+                            Some(copy("Stopped", "已停止"))
+                        } else {
+                            failure.as_deref().map(assistant_tools::error_text)
+                        };
                     }
                     s.status = if was_cancelled {
                         Status::Interrupted
@@ -949,8 +958,6 @@ async fn drive(
                     s.activity = String::new();
                     if saved.is_err() {
                         s.error = Some(copy("Could not save the conversation", "对话保存失败"));
-                    } else if !was_cancelled {
-                        s.error = failure.map(|code| assistant_tools::error_text(&code));
                     }
                 });
                 CANCEL.with(|c| *c.borrow_mut() = None);

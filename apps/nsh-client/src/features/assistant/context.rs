@@ -418,7 +418,11 @@ pub(super) fn assemble(
         .rev()
         .find(|m| m.role == Role::User)
         .ok_or("owner_message_missing")?;
-    context["selected_view"] = json!(owner.lens);
+    context["selected_view"] = json!(owner.lens.as_ref().or_else(|| owner.references.first()));
+    if !owner.references.is_empty() {
+        context["quoted_local_references"] = json!(owner.references);
+    }
+
     if let Some(scope) = &owner.skill_scope {
         context["read_only_skill"] = json!(scope);
     }

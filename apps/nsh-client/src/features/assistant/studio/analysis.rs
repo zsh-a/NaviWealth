@@ -170,6 +170,8 @@ pub struct Group {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Report {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nutrition: Option<Nutrition>,
     pub request: Request,
     pub now: Total,
     pub before: Total,
@@ -217,14 +219,17 @@ pub struct Evidence {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Exhibit {
+    Portfolio(Box<Portfolio>),
     Skill(skills::Skill),
     Report(Report),
+    HealthOverview(Report),
     Edit(Edit),
 }
 impl Exhibit {
     pub fn valid(&self) -> bool {
         match self {
-            Self::Report(r) => {
+            Self::Portfolio(p) => p.valid(),
+            Self::Report(r) | Self::HealthOverview(r) => {
                 r.request.valid()
                     && r.groups.len() <= 20
                     && r.group_count >= r.groups.len()
@@ -554,6 +559,11 @@ impl Request {
         let group_count = groups.len();
         groups.truncate(20);
         Ok(Report {
+            nutrition: if self.group == Dimension::Nutrition {
+                Nutrition::capture(self.current)
+            } else {
+                None
+            },
             request: self.clone(),
             now,
             before,

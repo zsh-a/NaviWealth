@@ -9,6 +9,7 @@ mod sources;
 /// photos, the local context the assistant may add, and where it goes — and offers to stop asking
 /// for the rest of this conversation. Nothing is sent before an answer.
 fn check_then_send(
+    thread_scroll: ThreadScroll,
     input: Signal<String>,
     error: Signal<Option<String>>,
     asking: Signal<bool>,
@@ -17,11 +18,11 @@ fn check_then_send(
 ) {
     let selection = chosen.selection();
     let Some(id) = assistant::selected_thread() else {
-        send(input, error, selection);
+        send(thread_scroll, input, error, selection);
         return;
     };
     if !crate::features::settings::preferences::asks_before_send_in(&id) {
-        send(input, error, selection);
+        send(thread_scroll, input, error, selection);
         return;
     }
     let destination = crate::features::settings::preferences::ready_account();
@@ -50,6 +51,9 @@ fn check_then_send(
     let workspace = work::workspace();
     if let Some(lens) = &workspace.lens {
         lines.insert(0, lens.title());
+    }
+    for lens in &workspace.references {
+        lines.push(lens.title());
     }
     for item in chosen.selected() {
         lines.push(format!("{} · {}", item.label, item.text));
@@ -97,9 +101,9 @@ fn check_then_send(
         match choice.as_deref() {
             Some("quiet") => {
                 crate::features::settings::preferences::stop_asking_in(&id);
-                send(input, error, selection);
+                send(thread_scroll, input, error, selection);
             }
-            Some("send") => send(input, error, selection),
+            Some("send") => send(thread_scroll, input, error, selection),
             _ => {}
         }
     });
@@ -116,6 +120,8 @@ fn record_date(error: Signal<Option<String>>) -> impl IntoElement {
     };
     view()
         .test_id("composer-date")
+        .rounded(px(radius::FIELD))
+        .bg(color::accent_soft())
         .px_2()
         .child(
             view()
@@ -198,6 +204,7 @@ pub(super) fn composer(
     // button mounted until the run actually finishes.
     let busy = computed(assistant::busy);
     let choosing = signal(false);
+    let explained = signal(None);
     let live = computed(assistant::queue::live);
     let ComposerTools {
         focus: composer_focus,
@@ -205,6 +212,16 @@ pub(super) fn composer(
         menu: options,
     } = tools;
     let height = signal(48.0f32);
+    let rotation = animated_value(0.);
+    let composer_ref = element_ref();
+    effect(move || {
+        let angle = if options.get() { 45. } else { 0. };
+        if reduce_motion() {
+            rotation.set(angle);
+        } else {
+            rotation.timing(angle, motion::FAST, motion::SETTLE);
+        }
+    });
     let previous_target = stored(None::<String>);
     effect(move || {
         let target = assistant::editing_capture();
@@ -227,6 +244,7 @@ pub(super) fn composer(
         }
     }
     let preview = use_context::<Signal<Preview>>().expect("turn context");
+    let thread_scroll = use_context::<ThreadScroll>().expect("conversation scroll context");
     let empty_input = move || !has_composer_content(input);
     let submit = move || {
         if !assistant::ready()
@@ -239,7 +257,7 @@ pub(super) fn composer(
         }
         let chosen = preview.get_untracked();
         if assistant::consented() {
-            check_then_send(input, error, asking, preview, chosen);
+            check_then_send(thread_scroll, input, error, asking, preview, chosen);
             return;
         }
         let destination = crate::features::settings::preferences::ready_account();
@@ -279,7 +297,7 @@ pub(super) fn composer(
                     Ok(()) => {
                         let mut reviewed = preview.get_untracked();
                         reviewed.items.retain(|item| chosen.items.contains(item));
-                        check_then_send(input, error, asking, preview, reviewed);
+                        check_then_send(thread_scroll, input, error, asking, preview, reviewed);
                     }
                     Err(problem) => error.set(Some(problem)),
                 }
@@ -300,7 +318,19 @@ pub(super) fn composer(
                 })
         })
         .gap_2()
-        .child(delivery::options(choosing, input, error))
+        .child(
+            view()
+                .absolute()
+                .left(px(0.))
+                .right(px(0.))
+                .top(px(-18.))
+                .h(px(24.))
+                .pointer_events(PointerEvents::None)
+                .bg_linear_to_b()
+                .gradient_from(|| color::canvas().opacity(0.))
+                .gradient_to(|| color::canvas().opacity(0.86)),
+        )
+        .child(delivery::options(choosing, explained, input, error))
         .child(delivery::waiting(error))
         .child(when(
             move || !options.get(),
@@ -553,6 +583,7 @@ pub(super) fn composer(
         ))
         .child(
             view()
+                .element_ref(&composer_ref)
                 .rounded(px(28.0))
                 .border_curve(BorderCurve::Continuous)
                 .style_with(crate::ui::material::floating)
@@ -688,15 +719,18 @@ pub(super) fn composer(
                         .gap_1()
                         .p(px(4.0))
                         .child(
-                            IconBtn::new(Icon::Plus, || {
-                                copy("Add to conversation", "添加到对话").into()
-                            })
-                            .on_press(move || {
-                                dismiss_keyboard();
-                                options.update(|value| *value = !*value);
-                            })
-                            .expanded(move || Some(options.get()))
-                            .style_when(move || options.get(), |s| s.bg(color::accent_soft())),
+                            view().bind_rotate(&rotation).child(
+                                IconBtn::new(Icon::Plus, || {
+                                    copy("Add to conversation", "添加到对话").into()
+                                })
+                                .on_press(move || {
+                                    dismiss_keyboard();
+                                    haptic(nsh_core::Haptic::Selection);
+                                    options.update(|value| *value = !*value);
+                                })
+                                .expanded(move || Some(options.get()))
+                                .style_when(move || options.get(), |s| s.bg(color::accent_soft())),
+                            ),
                         )
                         .child(
                             composer_input(input)
@@ -711,7 +745,19 @@ pub(super) fn composer(
                                 .flex_1()
                                 .h(move || px(height.get()))
                                 .on_content_size_change(move |size: &nsh_core::Size<Points>| {
-                                    height.set((size.height.0 + 16.0).clamp(48.0, 120.0))
+                                    let next = (size.height.0 + 16.).clamp(48., 120.);
+                                    let delta = next - height.get_untracked();
+                                    if delta.abs() > 1. {
+                                        height.set(next);
+                                        if !reduce_motion() {
+                                            composer_ref.animate_layout(
+                                                nsh_core::element::LayoutTransition::new(
+                                                    nsh_core::element::LayoutCurve::EaseOut,
+                                                    motion::FAST,
+                                                ),
+                                            );
+                                        }
+                                    }
                                 })
                                 .label(|| copy("Message", "消息"))
                                 .placeholder(move || {
@@ -733,19 +779,10 @@ pub(super) fn composer(
                         ))
                         .child(dynamic(move || {
                             if busy.get() && !empty_input() && live.get().is_some() {
-                                IconBtn::new(Icon::Send, || copy("Send options", "发送方式").into())
-                                    .variant(Variant::Primary)
-                                    .disabled(move || {
-                                        asking.get()
-                                            || picking.get()
-                                            || !assistant::attachments().is_empty()
-                                            || assistant::composer_day().is_some()
-                                    })
-                                    .on_press(move || {
-                                        dismiss_keyboard();
-                                        choosing.set(true);
-                                    })
-                                    .into_element()
+                                delivery::send_button(
+                                    choosing, explained, input, error, asking, picking,
+                                )
+                                .into_element()
                             } else if busy.get() {
                                 Btn::primary()
                                     .size(Size::Small)
@@ -846,30 +883,31 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>, camera: boo
     });
 }
 
-fn send(input: Signal<String>, error: Signal<Option<String>>, selection: Selection) {
+fn send(
+    thread: ThreadScroll,
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+    selection: Selection,
+) {
     let text = input.get_untracked();
     // If an unresolved question card already has staged option choices, submit
     // them together with the typed answer instead of silently bypassing them.
-    if let Some((pending_id, answers)) = assistant::with_current(|session| {
+    let pending = assistant::with_current(|session| {
         session?.pending.iter().find_map(|p| match &p.kind {
             assistant::PendingKind::Questions { answers, .. } if !answers.is_empty() => {
                 Some((p.id.clone(), answers.clone()))
             }
             _ => None,
         })
-    }) {
-        match assistant::answer_questions(&pending_id, answers, text, selection) {
-            Ok(()) => {
-                input.set(String::new());
-                error.set(None);
-                dismiss_keyboard();
-            }
-            Err(problem) => error.set(Some(problem)),
-        }
-        return;
-    }
-    match assistant::send(text, selection) {
+    });
+    let result = if let Some((id, answers)) = pending {
+        assistant::answer_questions(&id, answers, text, selection)
+    } else {
+        assistant::send(text, selection)
+    };
+    match result {
         Ok(()) => {
+            thread.latest();
             input.set(String::new());
             error.set(None);
             dismiss_keyboard();

@@ -286,7 +286,21 @@ pub(super) fn directory(
                         .child(
                             view()
                                 .gap_2()
-                                .child(heading(copy("Main thread", "主线程")))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(heading(copy("Main thread", "主对话")))
+                                        .child(
+                                            Btn::ghost()
+                                                .size(Size::Small)
+                                                .icon(Icon::Plus)
+                                                .label(|| copy("New topic", "新建专题").into())
+                                                .disabled(assistant::busy)
+                                                .on_press(start),
+                                        ),
+                                )
                                 .child(each(
                                     move || {
                                         threads.with(|items| {
@@ -304,33 +318,16 @@ pub(super) fn directory(
                         .child(
                             view()
                                 .gap_2()
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .items_center()
-                                        .justify_between()
-                                        .child(
-                                            Btn::ghost()
-                                                .size(Size::Small)
-                                                .icon(Icon::Archive)
-                                                .label(move || {
-                                                    if archived.get() {
-                                                        copy("Back to topics", "返回专题").into()
-                                                    } else {
-                                                        copy("Archived", "已归档").into()
-                                                    }
-                                                })
-                                                .on_press(move || archived.update(|v| *v = !*v)),
-                                        )
-                                        .child(
-                                            Btn::ghost()
-                                                .size(Size::Small)
-                                                .icon(Icon::Plus)
-                                                .label(|| copy("New topic", "新建主题").into())
-                                                .disabled(assistant::busy)
-                                                .on_press(start),
-                                        ),
-                                )
+                                .child(when(
+                                    move || archived.get(),
+                                    move || {
+                                        Btn::ghost()
+                                            .size(Size::Small)
+                                            .icon(Icon::ChevronLeft)
+                                            .label(|| copy("Back to topics", "返回专题").into())
+                                            .on_press(move || archived.set(false))
+                                    },
+                                ))
                                 .child(when(
                                     move || topics.with(Vec::is_empty),
                                     move || {
@@ -350,7 +347,42 @@ pub(super) fn directory(
                                     |thread| thread.id.clone(),
                                     move |thread, index| {
                                         view()
-                                            .child(when(move || index.get() > 0, || hairline(0.0)))
+                                            .child(dynamic(move || {
+                                                let section = |t: &assistant::ThreadSummary| {
+                                                    if archived.get() {
+                                                        copy("Archived", "已归档")
+                                                    } else if order()
+                                                        .with(|p| p.pinned.contains(&t.id))
+                                                    {
+                                                        copy("Pinned", "置顶")
+                                                    } else {
+                                                        match clock::today().days_since(
+                                                            clock::day_of(t.updated_at_ms),
+                                                        ) {
+                                                            ..=0 => copy("Today", "今天"),
+                                                            1 => copy("Yesterday", "昨天"),
+                                                            2..=6 => copy("Last 7 days", "近七天"),
+                                                            _ => copy("Earlier", "更早"),
+                                                        }
+                                                    }
+                                                };
+                                                let label = thread.with(section);
+                                                let previous = topics.with(|items| {
+                                                    index
+                                                        .get()
+                                                        .checked_sub(1)
+                                                        .and_then(|i| items.get(i))
+                                                        .map(section)
+                                                });
+                                                (previous != Some(label)).then(|| {
+                                                    text(label)
+                                                        .typo(Type::Label)
+                                                        .text_color(color::muted())
+                                                        .pt_3()
+                                                        .pb_1()
+                                                        .px_2()
+                                                })
+                                            }))
                                             .child(thread_row(thread, panel, error))
                                     },
                                 )),
@@ -359,6 +391,28 @@ pub(super) fn directory(
                             view()
                                 .pt_2()
                                 .overflow_hidden()
+                                .child(when(
+                                    move || !archived.get(),
+                                    move || {
+                                        shortcut(
+                                            Icon::Archive,
+                                            copy("Archived", "已归档"),
+                                            move || {
+                                                threads.with(|items| {
+                                                    items
+                                                        .iter()
+                                                        .filter(|t| {
+                                                            order().with(|p| {
+                                                                p.archived.contains(&t.id)
+                                                            })
+                                                        })
+                                                        .count()
+                                                })
+                                            },
+                                            move || archived.set(true),
+                                        )
+                                    },
+                                ))
                                 .child(
                                     row_button(move || panel.set(Panel::Tasks))
                                         .min_h(px(48.0))
@@ -636,8 +690,7 @@ fn manage(thread: ReadSignal<assistant::ThreadSummary>, error: Signal<Option<Str
     let prefs = order().get_untracked();
     let id = selected.id;
     let title = thread_name(false, &selected.title);
-    let sheet = nsh_base::alert_dialog()
-        .title(title.clone())
+    let sheet = super::Actions::new(title.clone())
         .action("rename", copy("Rename", "重命名"))
         .action(
             "pin",
@@ -656,11 +709,9 @@ fn manage(thread: ReadSignal<assistant::ThreadSummary>, error: Signal<Option<Str
             },
         )
         .destructive("delete", copy("Delete topic", "删除专题"))
-        .cancel("cancel", s().cancel)
-        .action_sheet()
         .show();
     spawn(async move {
-        match sheet.await.ok().and_then(|r| r.action).as_deref() {
+        match sheet.await.ok() {
             Some("pin") => report(error, organize(id, false)),
             Some("archive") => report(error, organize(id, true)),
             Some("rename") => {

@@ -17,6 +17,33 @@ use navi_finance::{
 };
 use nsh_core::prelude::*;
 
+/// Subtotal only homogeneous batches; mixed transfers, currencies and
+/// incomplete amounts must not be presented as one spend figure.
+pub(super) fn batch_total(records: &[Record]) -> Option<String> {
+    use navi_finance::{currency::Currency, money};
+    if records.len() < 2 {
+        return None;
+    }
+    let Record::Money { draft: first, .. } = records.first()? else {
+        return None;
+    };
+    if first.kind == Kind::Transfer {
+        return None;
+    }
+    let currency = Currency::parse(&first.currency)?;
+    let mut total = 0_i128;
+    for record in records {
+        let Record::Money { draft, .. } = record else {
+            return None;
+        };
+        if draft.kind != first.kind || Currency::parse(&draft.currency) != Some(currency) {
+            return None;
+        }
+        total += i128::from(money::parse(draft.amount.as_deref()?, false)?);
+    }
+    Some(crate::i18n::money_format::format_wide(total, currency))
+}
+
 pub(crate) fn record_brief(records: &[Record]) -> String {
     records
         .iter()

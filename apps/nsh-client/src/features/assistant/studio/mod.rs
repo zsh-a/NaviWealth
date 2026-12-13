@@ -17,6 +17,22 @@ use navi_finance::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod portfolio;
+pub use portfolio::{Nutrition, Portfolio, local_portfolio};
+pub(super) fn overview(id: &str, name: &str, args: &Value) -> Result<(), String> {
+    if name == "summarize_finances" {
+        portfolio::portfolio(id, analysis::periods(args)?.current)
+    } else {
+        let request = Request::parse(args, Dimension::Nutrition)?;
+        if request.rows(request.current).is_empty() {
+            return Ok(());
+        }
+        // A summary tool allows a free-text response. Only analyze_records
+        // asks for a structured highlight and replaces the streamed reply.
+        let report = request.summarize(&request.evidence())?;
+        append_overview(id, Exhibit::HealthOverview(report))
+    }
+}
 mod changes;
 pub use changes::{Edit, apply, can_undo_edit, duplicate, propose_edit, undo_edit};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -192,6 +208,8 @@ pub struct Workspace {
     pub named: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outbox: Vec<queue::Queued>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<Lens>,
     pub lens: Option<Lens>,
     pub pause_memory: bool,
     pub plan: Option<Plan>,
@@ -208,7 +226,9 @@ impl Workspace {
         self == &Self::default()
     }
     pub fn check(&self) -> Result<(), String> {
-        if self.outbox.len() > 5
+        if self.references.len() > 4
+            || self.references.iter().any(|l| !l.valid())
+            || self.outbox.len() > 5
             || self.outbox.iter().enumerate().any(|(i, q)| {
                 !store::valid_id(&q.id)
                     || q.text.trim().is_empty()
@@ -250,6 +270,7 @@ pub fn attach_page(tab: Tab) -> Result<(), String> {
             s.is_none_or(|s| {
                 s.composer.trim().is_empty()
                     && s.attachments.is_empty()
+                    && s.workspace.references.is_empty()
                     && s.composer_day.is_none()
                     && s.editing_capture.is_none()
                     && s.editing_extension.is_none()
@@ -281,10 +302,36 @@ fn running(session_id: &str) -> Result<Session, String> {
         .with_untracked(|s| s.sessions.iter().find(|v| v.id == session_id).cloned())
         .ok_or("session_missing".into())
 }
+impl Session {
+    // Local reports between a failed turn and its retry belong to neither
+    // the new tool results nor the new reply's structured highlight.
+    fn attempt_messages(&self) -> impl Iterator<Item = &Message> {
+        self.messages
+            .iter()
+            .rev()
+            .take_while(|m| m.role != Role::User && m.history_start.is_none())
+    }
+}
+
+fn append_overview(id: &str, exhibit: Exhibit) -> Result<(), String> {
+    let mut session = running(id)?;
+    if session.status == Status::Running
+        && session
+            .attempt_messages()
+            .any(|m| m.exhibit.as_deref() == Some(&exhibit))
+    {
+        return Ok(());
+    }
+    append(&mut session, exhibit)?;
+    publish(session);
+    Ok(())
+}
+
 fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
     s.updated_at_ms = clock::now_ms().max(s.updated_at_ms);
     let text = match &exhibit {
-        Exhibit::Report(r) => r.request.group.title(),
+        Exhibit::Portfolio(_) => copy("Net worth", "净资产概览"),
+        Exhibit::Report(r) | Exhibit::HealthOverview(r) => r.request.group.title(),
         Exhibit::Skill(skill) => skill.scope.title.clone(),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
     };
@@ -293,6 +340,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
     }
     if s.composer.trim().is_empty()
         && s.attachments.is_empty()
+        && s.workspace.references.is_empty()
         && s.composer_day.is_none()
         && let Exhibit::Report(report) = &exhibit
     {
@@ -441,10 +489,7 @@ pub fn show_report(session: &str, request: Request) -> Result<Value, String> {
         "groups":report.groups.iter().map(|g|json!({"key":g.name,"current":facts(&g.now),"previous":facts(&g.before)})).collect::<Vec<_>>()});
     if s.status != Status::Running
         || !s
-            .messages
-            .iter()
-            .rev()
-            .take_while(|m| m.role != Role::User)
+            .attempt_messages()
             .any(|m| matches!(m.exhibit.as_deref(),Some(Exhibit::Report(r)) if r==&report))
     {
         append(&mut s, Exhibit::Report(report))?;
@@ -466,20 +511,14 @@ pub(crate) mod insights;
 
 pub fn has_report(session: &Session) -> bool {
     session
-        .messages
-        .iter()
-        .rev()
-        .take_while(|m| m.role != Role::User)
+        .attempt_messages()
         .any(|m| matches!(m.exhibit.as_deref(), Some(Exhibit::Report(_))))
 }
 
 /// A report answer selects a fact, never arbitrary model-authored amounts.
 pub fn narrative(session: &Session, text: String) -> String {
     let Some(report) = session
-        .messages
-        .iter()
-        .rev()
-        .take_while(|m| m.role != Role::User)
+        .attempt_messages()
         .find_map(|m| match m.exhibit.as_deref() {
             Some(Exhibit::Report(r)) => Some(r),
             _ => None,

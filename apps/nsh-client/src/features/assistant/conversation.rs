@@ -188,7 +188,17 @@ pub(super) fn reference(text: String, scope: studio::Lens) -> Result<(), String>
     validate_composer(&text)?;
     edit_composer(true, |change| {
         change.draft.text = text;
-        change.draft.workspace.lens = Some(scope);
+        if matches!(scope.source.as_str(), "period" | "report") {
+            change.draft.workspace.lens = Some(scope);
+        } else {
+            let refs = &mut change.draft.workspace.references;
+            if !refs.contains(&scope) {
+                if refs.len() >= 4 {
+                    return Err(copy("Choose up to four items", "最多同时引用四项内容"));
+                }
+                refs.push(scope);
+            }
+        }
         Ok(true)
     })
 }

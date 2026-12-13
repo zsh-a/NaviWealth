@@ -12,9 +12,11 @@ Only the active and running context segments are hydrated in memory. Ordinary sc
 
 ### Composing and navigating
 
-Tap the title to search conversations, switch threads or review pending work. Long-press a topic or use its menu to rename, pin, archive or delete it. Pinning and archiving are local display preferences; archived topics remain searchable and their pending proposals still appear in review.
+Tap the title or swipe right from the left edge of the conversation to open the drawer. Main stays first, followed by pinned topics and recency groups. Search includes archived topics. Long-press a topic or use its menu to rename, pin, archive or delete it. Pinning and archiving are local display preferences. Pending proposals in archived topics still appear in review.
 
-Type `/` to filter starter prompts or `@` to choose a time range, account, holding or recent transaction. A command fills the composer. A reference replaces its removable context chip. Neither sends a request. The attachment menu also opens the camera, gallery, statement import and local reports. Long-press a message to quote, edit or use its text in a new topic. Asking again starts from the question text, without copying prior tool results or replaying approvals. Saving text as memory requires confirmation.
+Type `/` to filter starter prompts. Recent selections appear first. Type `@` to choose one date range or report, plus up to four separate references to accounts, holdings, transactions or message excerpts. Message references quote at most 120 characters and exclude images and folded messages. Remove individual chips before sending. Selection alone never sends a request. References travel with the submitted turn and are treated as quoted data.
+
+The attachment menu also opens the camera, gallery, statement import and local reports. Long-press a message to quote it, edit the text or start a topic. Folding hides the body locally without changing the model history. Asking again starts from the question text, without copying prior tool results or replaying approvals. Saving text as memory requires confirmation.
 
 ### Dated entries
 
