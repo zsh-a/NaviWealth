@@ -282,6 +282,51 @@ fn stale_or_failed_transaction_leaves_running_version_and_disabled_update_stays_
 }
 
 #[test]
+fn bundled_route_changes_follow_the_app_until_the_owner_rolls_back() -> Result<(), String> {
+    use navi_extensions::{Package, examples};
+    let dir = tempfile::tempdir().unwrap();
+    let start = || start_in(Some(dir.path()), Vec::new(), None).0;
+    drop(start());
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let next = Package::parse(examples::RECORDS_OVERVIEW)?;
+    let id = &next.manifest.id;
+    let mut manifest = next.manifest.clone();
+    manifest.version = "2.0.23".into();
+    manifest.routes[0].title = "记录日期".into();
+    manifest.routes[0].title_en = None;
+    manifest.routes[0].toolbar.clear();
+    let old = Package::from_source(manifest, next.script.clone())?;
+    db.execute(
+        "UPDATE ext_packages SET body=?1 WHERE ext=?2",
+        [old.encode()?, id.clone()],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE ext_bundled SET root=?1 WHERE ext=?2",
+        [old.root(), id],
+    )
+    .unwrap();
+
+    let mut app = start();
+    manager(&mut app)?;
+    assert_eq!(version(&db, id), next.manifest.version);
+    assert_eq!(granted(&db, id, "read-records"), Some(true));
+    app.press_ready("text:记录总览")?;
+    app.open_extension_section("Package & versions")?;
+    assert!(!app.shows("Review built-in update"));
+    assert!(!app.shows("text:记录日期"));
+    app.press_ready("label:Rollback to v2.0.23")?;
+    app.press_ready("Apply rollback")?;
+    app.wait_for("text:记录日期")?;
+    drop(app);
+
+    let mut app = start();
+    manager(&mut app)?;
+    assert_eq!(version(&db, id), "2.0.23");
+    Ok(())
+}
+
+#[test]
 fn newer_optional_events_requires_review_and_does_not_grant_health_implicitly() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();

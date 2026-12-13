@@ -1,9 +1,9 @@
 //! Signed app-bundled defaults follow app releases without replacing
 //! owner-installed revisions or expanding their authority.
-use crate::extension_host::registry::registry_snapshot;
-use navi_extensions::Package;
+use crate::extension_host::registry::{registry_snapshot, versions};
 #[cfg(test)]
 use navi_extensions::examples;
+use navi_extensions::{Manifest, Package, Permission};
 use rusqlite::{Connection, OptionalExtension, params};
 
 fn bundled(id: &str) -> bool {
@@ -31,6 +31,37 @@ pub(super) fn validate(connection: &Connection) -> rusqlite::Result<()> {
             })
         {
             return Err(rusqlite::Error::InvalidQuery);
+        }
+    }
+    Ok(())
+}
+
+fn deny(connection: &Connection, id: &str, permission: Permission) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT INTO ext_grants VALUES(?1,?2,0) ON CONFLICT(ext,permission) DO UPDATE SET granted=0",
+        params![id, permission.key()],
+    )?;
+    Ok(())
+}
+
+fn reconcile_grants(
+    connection: &Connection,
+    old: &Manifest,
+    new: &Manifest,
+) -> rusqlite::Result<()> {
+    for permission in &old.permissions {
+        if !new.permissions.contains(permission) {
+            connection.execute(
+                "DELETE FROM ext_grants WHERE ext=?1 AND permission=?2",
+                params![new.id, permission.key()],
+            )?;
+        }
+    }
+    // Use the same scope checks as a reviewed update. An APK upgrade is
+    // never consent to new access, even for a fresh-install default.
+    for &permission in &new.permissions {
+        if !versions::retains_grant(old, new, permission) {
+            deny(connection, &new.id, permission)?;
         }
     }
     Ok(())
@@ -73,10 +104,7 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
                 .ok_or(rusqlite::Error::InvalidQuery)?;
             for permission in &next.manifest.permissions {
                 if !defaults.contains(permission) {
-                    tx.execute(
-                        "INSERT INTO ext_grants VALUES(?1,?2,0) ON CONFLICT(ext,permission) DO UPDATE SET granted=0",
-                        params![id, permission.key()],
-                    )?;
+                    deny(&tx, id, *permission)?;
                 }
             }
             continue;
@@ -95,16 +123,12 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
         if current_version.is_none() || next_version <= current_version {
             continue;
         }
-        let mut manifest = current.manifest.clone();
-        manifest.version.clone_from(&next.manifest.version);
-        // Review 2.1.21 moves the selected spending page into its existing
-        // TSX route. This narrowly scoped host retirement changes navigation,
-        // not the owner's input, permission, dependency or storage contract.
-        if registry_snapshot::retired_review(&current) {
-            manifest.routes.clone_from(&next.manifest.routes);
-        }
-        // Any changed domain contract requires ordinary owner review.
-        if manifest != next.manifest {
+        // Changes requiring namespace migration, event compatibility checks
+        // or pair-grant reconciliation belong to the reviewed installer.
+        if current.manifest.private_data != next.manifest.private_data
+            || current.manifest.record_kinds != next.manifest.record_kinds
+            || current.manifest.dependencies != next.manifest.dependencies
+        {
             continue;
         }
         let archived = tx
@@ -120,6 +144,7 @@ pub(super) fn upgrade(connection: &Connection) -> rusqlite::Result<()> {
         {
             continue;
         }
+        reconcile_grants(&tx, &current.manifest, &next.manifest)?;
         tx.execute(
             "INSERT INTO ext_versions(ext,version,body,archived_at_ms) VALUES(?1,?2,?3,?4)",
             params![
@@ -319,11 +344,19 @@ mod tests {
     }
 
     #[test]
-    fn only_bundled_provenance_with_an_unchanged_contract_follows_app_releases() {
+    fn only_bundled_revisions_follow_releases_without_expanding_access() {
         let db = navi_storage::memory(super::super::MIGRATIONS).unwrap();
         let next = Package::parse(examples::TODAY_OVERVIEW).unwrap();
         let mut manifest = next.manifest.clone();
         manifest.version = "0.0.1".into();
+        manifest.inputs.records.as_mut().unwrap().kinds.truncate(2);
+        manifest.agent_contexts.clear();
+        manifest.model_tasks.clear();
+        manifest.permissions = vec![
+            Permission::ReadToday,
+            Permission::ReadRecords,
+            Permission::PublishFacts,
+        ];
         let old = Package::from_source(manifest, next.script.clone()).unwrap();
         let body = old.encode().unwrap();
         db.execute(
@@ -331,7 +364,14 @@ mod tests {
             [&body],
         )
         .unwrap();
-        db.execute_batch("INSERT INTO ext_state VALUES('today-overview',1); INSERT INTO ext_grants VALUES('today-overview','read-today',0);").unwrap();
+        db.execute_batch(
+            "INSERT INTO ext_state VALUES('today-overview',1);
+             INSERT INTO ext_grants VALUES
+               ('today-overview','read-today',0),
+               ('today-overview','read-records',1),
+               ('today-overview','publish-facts',1);",
+        )
+        .unwrap();
         let active = || {
             db.query_row(
                 "SELECT body FROM ext_packages WHERE ext='today-overview'",
@@ -342,6 +382,16 @@ mod tests {
         };
         upgrade(&db).unwrap();
         assert_eq!(active(), body);
+        let grant = |key: &str| {
+            db.query_row(
+                "SELECT granted FROM ext_grants WHERE ext='today-overview' AND permission=?1",
+                [key],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()
+            .unwrap()
+        };
+        assert_eq!(grant("read-records"), Some(true));
         db.execute(
             "INSERT INTO ext_bundled VALUES('today-overview',?1)",
             [old.root()],
@@ -357,7 +407,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(archived, body);
-        assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='today-overview' AND permission='read-today'", [], |row| row.get::<_, bool>(0)).unwrap());
+        assert_eq!(grant("read-today"), Some(false));
+        assert_eq!(grant("read-records"), Some(false));
+        assert_eq!(grant("model-tasks"), Some(false));
+        assert_eq!(grant("assistant-tools"), Some(false));
+        assert_eq!(grant("publish-facts"), None);
         validate(&db).unwrap();
     }
 }

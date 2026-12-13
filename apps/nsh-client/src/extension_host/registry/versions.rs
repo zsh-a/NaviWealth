@@ -89,7 +89,7 @@ fn incompatible_revisions(
 /// Increasing the window or adding a data category is a new authorization,
 /// even if the capability name exists in the old manifest. Narrowing retains
 /// the owner's previous choice; rolling back to a wider version does not.
-fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool {
+pub(crate) fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool {
     if !old.permissions.contains(&permission) {
         return false;
     }
@@ -699,7 +699,7 @@ async fn commit_reviewed<T>(
             )?;
         }
         tx.execute("INSERT INTO ext_packages VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",params![id,body])?;
-        if examples::BUILT_INS.contains(&package.bytes()) {
+        if prepared.mode != ReviewMode::Rollback && examples::BUILT_INS.contains(&package.bytes()) {
             tx.execute("INSERT OR REPLACE INTO ext_bundled(ext,root) VALUES(?1,?2)", params![id, package.root()])?;
         } else {
             tx.execute("DELETE FROM ext_bundled WHERE ext=?1", [&id])?;
