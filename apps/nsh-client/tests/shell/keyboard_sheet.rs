@@ -102,13 +102,17 @@ fn compact_weight_editor_fits_the_available_surface_even_without_keyboard_overla
     app.press_ready("id:extension-action-body")?;
     app.press_ready("Edit weight")?;
     app.wait_for("label:Weight")?;
+    // Keep the navigation inset constant while changing only the viewport.
+    keyboard(&mut app, 0.0)?;
     let resting = node(&app, "task-sheet").bounds;
     let short = HEIGHT - KEYBOARD;
-    keyboard(&mut app, 0.0)?;
     app.set_viewport(Size::new(Points(WIDTH), Points(short)))?;
     let resized = node(&app, "task-sheet").bounds;
     assert!((resized.origin.y.0 + resized.size.height.0 - short).abs() <= 1.0);
-    assert!(resized.size.height.0 <= resting.size.height.0 + 1.0);
+    assert!(
+        resized.size.height.0 <= resting.size.height.0 + 1.0,
+        "resting {resting:?}, resized {resized:?}"
+    );
     assert!(
         resized.size.height.0 < short * 0.7,
         "a single value should fit its content, {resized:?}"

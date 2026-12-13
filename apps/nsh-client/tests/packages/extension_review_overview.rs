@@ -436,7 +436,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
-    app.wait_for("id:review-metric-weight >> text:/^−0.8 kg/")?;
+    app.wait_for("id:review-metric-weight >> text:70.0 kg")?;
+    app.wait_for("id:review-metric-weight >> label:/−0.8 kg trend this period/")?;
     app.wait_for("id:review-metric-intake >> text:500 kcal")?;
     app.wait_for("text:/^咖啡 2 杯/")?;
     app.wait_for(&format!("text:{NOTE}"))?;

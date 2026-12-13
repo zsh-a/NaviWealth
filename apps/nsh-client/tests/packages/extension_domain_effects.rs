@@ -407,7 +407,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.wait_for("text:Matches: 1 · full-day totals")?;
     app.wait_for("text:To confirm · 1")?;
     app.press_ready("Ledger item 09")?;
-    app.wait_for("task-sheet >> text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;

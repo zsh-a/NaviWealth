@@ -385,7 +385,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     ready(&mut app, "all-today-records")?;
     app.wait_for("id:native-records-record-day")?;
     app.press_ready("Expense today-7")?;
-    app.wait_for("text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;

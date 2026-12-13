@@ -581,7 +581,7 @@ fn pending_directory_reopens_an_old_topic_without_starting_a_new_request() -> Re
     app.press_ready("text:Personal Agent")?;
     app.wait_for("text:Personal Agent")?;
     app.press_ready("label:Threads")?;
-    app.press_ready("text:Drafts & approvals")?;
+    app.press_ready("id:thread-drawer >> text:Drafts & approvals")?;
     app.wait_for("text:Drafts & approvals")?;
     // The pending list advertises the actual proposal, regardless of selected
     // thread. The row is the only action and opens that exact receipt.

@@ -191,7 +191,7 @@ fn account_completion_is_local_durable_and_never_posts_before_confirmation() -> 
     app.press_ready("Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     app.press_ready("View")?;
-    app.wait_for("text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     app.wait_for("text:−¥35.05")?;
     let saved = navi_finance::repository::transactions(&db).unwrap();
     assert_eq!(saved.len(), 1);

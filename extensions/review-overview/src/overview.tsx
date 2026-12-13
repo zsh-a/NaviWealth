@@ -253,7 +253,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
                 value={inspected() ? (inspected()?.amount ?? "—") : (lead()?.value ?? "")}
                 scale="report"
                 caption={
-                  inspected() ? lead()?.label + " · " + lead()?.value : (lead()?.note ?? undefined)
+                  inspected() ? `${lead()?.label} · ${lead()?.value}` : (lead()?.note ?? undefined)
                 }
               />
             </View>

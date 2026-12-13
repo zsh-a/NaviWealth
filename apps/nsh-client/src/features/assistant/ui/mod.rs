@@ -419,6 +419,7 @@ pub(crate) fn page() -> NavPage {
         .popup_style(|s| s.bg(color::canvas()).rounded_r(px(26.)))
         .child(
             view()
+                .test_id("thread-drawer")
                 .w(move || px((window().width.0 * 0.89).min(410.)))
                 .pan_activation(PanActivation::default().direction(PanDirection::Left))
                 .on_pan_end(move |e: &nsh_core::element::PanEvent| {

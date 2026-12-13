@@ -10,6 +10,7 @@ import {
   displayMoneyLabel,
   formatNativeAmount,
 } from "naviwealth-sdk/assets/money";
+import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionPair,
   ActionRow,
@@ -25,10 +26,9 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
-import type { Inspection } from "naviwealth-sdk/assets/trend";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Metric, ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, FocusBand, Hairline, Metric } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, fontScale, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -71,9 +71,21 @@ function quoteCaption(data: Detail): string | null {
 function Valuation(props: { data: Detail }): JSX.Element {
   const data = () => props.data;
   const holding = () => data().holding;
-  const binding = () => holding().binding;
   const currency = () => holding().currency;
   const open = computed(() => BigInt(holding().quantity_scaled) > 0n);
+  const caption = () => {
+    const { price_scaled, binding, currency } = holding();
+    const price =
+      open() && price_scaled !== null
+        ? `${tr("现价")} ${displayMoneyLabel(nativePrice(price_scaled, currency))}`
+        : currency;
+    const status = open()
+      ? ""
+      : data().closed_at !== null
+        ? tr(" · 已清仓")
+        : tr(" · 尚无在持数量");
+    return `${price}${binding === null ? "" : ` · ${binding.symbol}`}${status}`;
+  };
   const gain = () => holding().unrealized_minor;
   const change = () => {
     const amount = gain();
@@ -108,9 +120,7 @@ function Valuation(props: { data: Detail }): JSX.Element {
               : tr("当前市值")
             : tr("累计实现收益")}
         </DesignText>
-        <Caption
-          text={`${open() && holding().price_scaled !== null ? tr("现价") + " " + displayMoneyLabel(nativePrice(holding().price_scaled!, currency())) : currency()}${binding() === null ? "" : ` · ${binding()?.symbol}`}${open() ? "" : data().closed_at !== null ? tr(" · 已清仓") : tr(" · 尚无在持数量")}`}
-        />
+        <Caption text={caption()} />
       </View>
       {data().closed_at !== null && !open() && (
         <Caption text={tr("清仓时间 %{v}", { v: data().closed_at?.replace("T", " ") })} />
@@ -424,12 +434,14 @@ function HoldingSummary(props: { data: Detail; inspection: Inspection | null }):
       selection?.key === period && trend.at(-1)?.day !== selection.day
         ? trend.find((p) => p.day === selection.day)
         : undefined;
-    if (!point) return <Valuation data={props.data} />;
+    if (!point) {
+      return <Valuation data={props.data} />;
+    }
     const delta = BigInt(point.price_scaled) - BigInt(trend[0].price_scaled);
     return (
       <Stack gap={8}>
         <DesignText variant="subhead" tone="muted">
-          {tr("单位价格走势") + " · " + dated(point.day)}
+          {`${tr("单位价格走势")} · ${dated(point.day)}`}
         </DesignText>
         <Metric
           value={displayMoneyLabel(nativePrice(point.price_scaled, holding.currency))}

@@ -767,7 +767,8 @@ fn dependent_calls_only_advance_on_success_and_a_replan_keeps_completed_work() -
     send(&mut app, "Check accounts and then compare my spending.")?;
     app.wait_for("text:Review finished.")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.wait_for("text:2/2 · Planned calls complete")?;
+    app.press_ready("text:Steps that failed · 1")?;
+    app.wait_for("text:2/2 · Finished planned steps")?;
     let requests = provider.requests();
     let result = requests[4]["messages"]
         .as_array()
@@ -786,7 +787,8 @@ fn dependent_calls_only_advance_on_success_and_a_replan_keeps_completed_work() -
         None,
     );
     app.press_ready("label:Personal Agent")?;
-    app.wait_for("text:2/2 · Planned calls complete")?;
+    app.press_ready("text:Steps that failed · 1")?;
+    app.wait_for("text:2/2 · Finished planned steps")?;
     assert_eq!(provider.requests().len(), 6);
     Ok(())
 }

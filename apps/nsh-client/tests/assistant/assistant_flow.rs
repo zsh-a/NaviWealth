@@ -50,7 +50,7 @@ fn waiting_text_is_a_paused_draft_after_restart() -> Result<(), String> {
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "Review last week")?;
-    app.wait_for("text:Receiving reply…")?;
+    app.wait_for("text:Model is thinking…")?;
     app.type_ready("label:Message", "Next week too")?;
     app.press_ready("label:Send options")?;
     app.press_ready("task-sheet >> text:Send after reply")?;
@@ -88,8 +88,8 @@ fn native_partial_message_displays_thinking_before_completion() -> Result<(), St
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "Check this image description")?;
     app.wait_for("text:Working")?;
-    app.wait_for("text:Receiving reply…")?;
-    app.press_ready("text:Receiving reply…")?;
+    app.wait_for("text:Model is thinking…")?;
+    app.press_ready("text:Model is thinking…")?;
     app.wait_for("Round 1")?;
     app.wait_for("Model thinking")?;
     app.wait_for("Checking the image.")?;
@@ -439,7 +439,7 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
     app.press_ready("Edit amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "35.05")?;
-    app.press_ready("Done")?;
+    app.press_ready("text:Done editing")?;
     // The business write and conversation receipt must roll back together.
     db.execute_batch("CREATE TRIGGER reject_confirmation BEFORE UPDATE ON assistant_sessions BEGIN SELECT RAISE(ABORT,'disk failure'); END;").unwrap();
     app.press_ready("text:/^Confirm and save/")?;
@@ -1188,7 +1188,9 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
     app.wait_for_gone("text:Stop", GONE)?;
     assert!(!app.shows("text:/Wrong amount/"));
     let chat = &records(dir.path(), "assistant_sessions")[0];
-    assert_eq!(chat["messages"][0]["lens"]["source"], "today");
+    // Opening the Agent from the dock does not attach the current page.
+    assert!(chat["messages"][0].get("lens").is_none());
+    assert_eq!(chat["messages"][0]["text"], "Show spending by merchant.");
     let report = chat["messages"]
         .as_array()
         .unwrap()

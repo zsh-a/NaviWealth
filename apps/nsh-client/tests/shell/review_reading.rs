@@ -631,7 +631,7 @@ fn a_historical_question_opens_a_new_unsent_draft_with_dates_and_currency() -> R
     assert!(model.requests()[0].to_string().contains(&to.to_string()));
     app.wait_for_gone("text:Stop", GONE)?;
     app.press_ready("label:Threads")?;
-    app.press_ready("text:Drafts & approvals")?;
+    app.press_ready("id:thread-drawer >> text:Drafts & approvals")?;
     app.press_ready("text:Unsent lunch draft")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,

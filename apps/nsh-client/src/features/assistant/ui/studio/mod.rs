@@ -1055,8 +1055,8 @@ pub fn page() -> NavPage {
     });
     let others = signal(None::<Vec<(String, Plan)>>);
     let reuse = dynamic(move || {
-        (ws.get().plan.is_none() && !editing.get() && assistant::thread_list().len() > 1).then(
-            || {
+        (ws.get().plan.is_none() && !editing.get() && work::routine_sources().next().is_some())
+            .then(|| {
                 let templates = others.get();
                 let label = if templates.is_some() {
                     copy("Hide other routines", "收起其他主题")
@@ -1125,8 +1125,7 @@ pub fn page() -> NavPage {
                     }
                 }
                 picker
-            },
-        )
+            })
     });
     let memory_state = move || {
         if ws.get().pause_memory {

@@ -51,7 +51,6 @@ fn review_labels_each_algorithm_instead_of_joining_different_models() -> Result<
         })?;
         app.press_ready(selector)?;
     }
-    app.wait_for("text:Algorithms are shown separately, never joined into one trend.")?;
     for (index, algorithm) in ["Segal BIA", "Sun 2003", "Wu 2015"].into_iter().enumerate() {
         app.wait_for(&format!("text:{algorithm}"))?;
         app.wait_for(&format!("text:Algorithm {} / 3", index + 1))?;

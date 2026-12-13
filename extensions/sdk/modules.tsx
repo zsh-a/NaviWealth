@@ -1,11 +1,11 @@
 import { DesignPending, NativePages } from "naviwealth/native";
 import type { Component } from "nsh";
 import { cleanup, ErrorBoundary, effect, signal, untracked, View } from "nsh";
-import { Action } from "./ui/actions";
-import { Note } from "./ui/layout";
 import { tr } from "./copy";
 import type { NaviExtension } from "./index";
 import type { NativePageProps, PageScope } from "./runtime";
+import { Action } from "./ui/actions";
+import { Note } from "./ui/layout";
 
 export interface ModuleRef {
   extension: string;

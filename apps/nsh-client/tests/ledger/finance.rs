@@ -141,13 +141,13 @@ fn invalid_money_does_not_change_saved_record_and_cancel_discards_edits() -> Res
     app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
     app.press_ready("task-header >> label:Back")?;
     app.wait_for_gone("Save transaction", GONE)?;
-    app.wait_for("task-sheet >> text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     app.press_ready("task-sheet >> text:Edit")?;
     app.wait_for("label:Amount")?;
     // Reopening must not resurrect the discarded amount or its dirty guard.
     app.on_dialog(|_| panic!("the reopened draft should be clean"));
     app.press_ready("task-header >> label:Back")?;
-    app.wait_for("task-sheet >> text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     app.press_ready("task-header >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(stored(dir.path()), original);
@@ -183,7 +183,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     app.press_ready(&format!("id:date-{previous}"))?;
     app.wait_for("text:/^Through /")?;
     app.press_ready("text:Lunch shop")?;
-    app.wait_for("text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     assert!(!app.shows("label:Amount"));
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     press_delete(&mut app)?;

@@ -1,6 +1,6 @@
-import type { Inspection } from "naviwealth-sdk/assets/trend";
 import { signedNativeAmount } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
+import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionPair,
   ActionRow,

@@ -52,7 +52,7 @@ fn linked_account_and_meal_back_resume_the_exact_receipt() -> Result<(), String>
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
     app.press_ready("label:Records")?;
     tab::press(&mut app, "pane-records", "text:Linked lunch")?;
-    app.wait_for("task-sheet >> text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     app.press_sheet_action("text:Link wallet")?;
     app.wait_for("id:native-assets-account")?;
     app.press_ready("label:Back")?;
@@ -66,7 +66,7 @@ fn linked_account_and_meal_back_resume_the_exact_receipt() -> Result<(), String>
     // The reciprocal link returns to the previous record rather than building
     // an unbounded chain of repeated receipts.
     app.press_sheet_action("text:Linked lunch")?;
-    app.wait_for("task-sheet >> text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     app.back()?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("id:native-records-overview")?;

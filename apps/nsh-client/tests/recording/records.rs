@@ -310,7 +310,7 @@ fn meal_and_money_detail_sheets_link_nearby_records_without_editing() -> Result<
     app.press_ready("task-sheet >> text:Tomato pasta")?;
     app.wait_for("task-sheet >> text:Nutrition")?;
     app.press_ready("task-sheet >> text:Lunch payment")?;
-    app.wait_for("task-sheet >> text:Details")?;
+    app.wait_for("task-sheet >> text:Spending")?;
     assert!(!app.shows("label:Amount"));
     assert_eq!(repository::transactions(&db).unwrap(), [transaction]);
     assert_eq!(stored_meals(dir.path()).len(), 1);

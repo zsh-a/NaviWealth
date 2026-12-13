@@ -362,10 +362,17 @@ impl Plan {
     }
 }
 
+// A blank topic has no thread yet, so Main is also a valid source.
+pub(crate) fn routine_sources() -> impl Iterator<Item = ThreadSummary> {
+    let current = selected_thread();
+    thread_list()
+        .into_iter()
+        .filter(move |topic| Some(&topic.id) != current.as_ref() && topic.active_segment.is_some())
+}
+
 /// Read only saved templates, never messages, drafts or previous findings.
 pub fn other_routines() -> Result<Vec<(String, Plan)>, String> {
-    let current = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
-    let topics = thread_list();
+    let topics = routine_sources();
     local(|c| {
         let mut query = c
             .prepare(
@@ -374,7 +381,7 @@ pub fn other_routines() -> Result<Vec<(String, Plan)>, String> {
             )
             .map_err(|_| "assistant_storage")?;
         let mut output = Vec::new();
-        for topic in topics.iter().filter(|t| t.id != current) {
+        for topic in topics {
             let Some(head) = &topic.active_segment else {
                 continue;
             };

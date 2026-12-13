@@ -577,6 +577,8 @@ fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> 
     );
     // Holdings arrive through trade cards now; renaming still catches a shared name live.
     app.press_ready("label:Assets")?;
+    app.wait_for("text:ProShares UltraPro QQQ")?;
+    app.scroll("id:pane-assets", Points(260.0))?;
     holding(&mut app, "ProShares UltraPro QQQ")?;
     // 5. Rename sheet catches duplicate names live before Save.
     action(&mut app, "holding-edit-holding")?;

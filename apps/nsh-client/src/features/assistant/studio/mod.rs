@@ -292,6 +292,7 @@ mod analysis;
 mod explain;
 pub use explain::Explanation;
 mod planning;
+pub(crate) use planning::routine_sources;
 pub(crate) mod skills;
 pub use analysis::{Dimension, Exhibit, Report, Request, Spending, Total};
 use analysis::{Focus, periods};

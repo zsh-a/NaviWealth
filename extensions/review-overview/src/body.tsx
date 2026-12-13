@@ -543,9 +543,10 @@ export function TrendsPage(props: PageProps) {
   return (
     <PageStack>
       <Stack gap={6}>
-        <If when={!!query.display()}>
-          <Footnote>{periodLabel(query.display()!.selection)}</Footnote>
-        </If>
+        {() => {
+          const result = query.display();
+          return result ? <Footnote>{periodLabel(result.selection)}</Footnote> : null;
+        }}
         <DesignText variant="headline" numeric>
           {`${query.previous() ? (query.loading() ? tr("更新中 · 当前显示 ") : tr("更新未完成 · 当前显示 ")) : ""}${presentedWindow()}`}
         </DesignText>
