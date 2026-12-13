@@ -211,6 +211,7 @@ fn cash_preview(
 pub(super) fn price_editor_after_close(
     open: Signal<bool>,
     security: impl Fn() -> Option<Security> + Copy + 'static,
+    initial_day: Day,
     after_close: impl Fn() + 'static,
 ) -> impl IntoElement {
     retained_after_close(
@@ -222,7 +223,7 @@ pub(super) fn price_editor_after_close(
                 };
                 let value = signal(String::new());
                 let focus = initial_focus();
-                let day = signal(clock::today().to_string());
+                let day = signal(initial_day.to_string());
                 let calendar = signal(false);
                 let date_choice =
                     crate::ui::date_picker::DraftPicker::new(day, None, move || calendar.get());

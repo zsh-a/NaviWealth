@@ -35,6 +35,7 @@ const EVENTS: u32 = 1 << 14;
 const NOTES: u32 = 1 << 15;
 const READING: u32 = 1 << 16;
 const MODEL: u32 = 1 << 17;
+const PRICE_JOBS: u32 = 1 << 18;
 const PRIVATE: u32 = 1 << 19;
 const WEARABLE_STATUS: u32 = 1 << 20;
 const INTEGRATION_STATUS: u32 = 1 << 21;
@@ -76,6 +77,8 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
         Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
         Query::ValuationRates { .. } => FINANCIAL | PRICES,
         Query::HistoricalRates { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
+        Query::ValuationSecurities { .. } => HOLDINGS | ARCHIVE | PRICES,
+        Query::ValuationSeries { .. } => HOLDINGS | ARCHIVE | PRICES | PRICE_JOBS,
         Query::ValuationCloses { .. }
         | Query::ValuationCloseVersions { .. }
         | Query::ValuationChanges { .. } => HOLDINGS | ARCHIVE,
@@ -253,6 +256,9 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
                 market::price_provenance_revision();
                 market::rate_requests_snapshot();
                 crate::extension_host::effects::portfolio_quote_refresh();
+            }
+            if has(PRICE_JOBS) {
+                history::observe_price_jobs();
             }
             if has(ARCHIVE) {
                 history::revision();

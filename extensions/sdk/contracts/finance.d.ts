@@ -118,6 +118,7 @@ export type HoldingDetailResult = {
   trades: Page<HoldingTrade>;
 };
 export type HoldingActionTarget =
+  | { type: "explore-prices"; period: HoldingPeriod; cursor: string | null }
   | {
       type: "record" | "edit-holding" | "update-price" | "bind-listing" | "price-history";
     }
@@ -177,6 +178,38 @@ export type ValuationCloseGroup = {
   latest: ValuationBar;
   version_count: number;
 };
+export type ValuationInstrument = {
+  id: string;
+  name: string;
+  currency: CurrencyCode;
+  symbol: string | null;
+  market: string | null;
+  recent: { day: string; price_scaled: string }[];
+};
+export type ValuationSecuritiesResult = { page: Page<ValuationInstrument> };
+export type PriceMode = "line" | "day" | "week" | "month";
+export type PricePeriod = HoldingPeriod | "half-year";
+export type ValuationSample = HoldingPrice & {
+  bucket: { first: string; sessions: number; partial: boolean } | null;
+  previous: string | null;
+  next: string | null;
+  bar: ValuationBar | null;
+  versions: number;
+};
+/** span=0 fits the line period. Candles use up to 60 consecutive calendar buckets; day is the last observed session.
+ * Neighbours refer to the unsampled period, even outside a zoomed viewport. */
+export type ValuationSeriesResult = {
+  instrument: ValuationInstrument;
+  period: PricePeriod;
+  mode: PriceMode;
+  refresh: ValuationRateStatus | null;
+  candles: boolean;
+  has_bars: boolean;
+  count: number;
+  total: number;
+  selected: string | null;
+  points: ValuationSample[];
+};
 export type ValuationClosesResult = { security: string | null; page: Page<ValuationCloseGroup> };
 export type ValuationCloseVersionsResult = {
   security: string | null;
@@ -199,6 +232,9 @@ export type ValuationChange = {
 };
 export type ValuationChangesResult = { security: string | null; page: Page<ValuationChange> };
 export type ValuationActionTarget =
+  | { type: "refresh-prices" }
+  | { type: "chart-mode"; mode: PriceMode }
+  | { type: "edit-price"; day: string }
   | { type: "edit-rate"; currency: ValuationRateCurrency; day: string }
   | { type: "retry-rate"; currency: ValuationRateCurrency }
   | { type: "refresh-rates"; currency: ValuationRateCurrency; period: HoldingPeriod }

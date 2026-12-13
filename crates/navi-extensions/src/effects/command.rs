@@ -287,8 +287,17 @@ impl Command {
                     ) {
                         return Err("historical rate action requires exact historical scope".into());
                     }
-                    if !security.is_empty() {
-                        return Err("rate action requires global valuation scope".into());
+                    if matches!(
+                        target,
+                        ValuationAction::EditPrice { .. }
+                            | ValuationAction::RefreshPrices {}
+                            | ValuationAction::ChartMode { .. }
+                    ) == security.is_empty()
+                    {
+                        return Err(
+                            "price actions require a security; rate actions require global scope"
+                                .into(),
+                        );
                     }
                 }
             }

@@ -118,6 +118,47 @@ impl Queue {
     }
 }
 
+pub(crate) fn observe_price_jobs() {
+    global::<Queue>().with(|_| ());
+    global::<Recent>().with(|_| ());
+}
+
+pub(crate) fn price_status(id: &str) -> Option<market::RateStatus> {
+    let binding = crate::features::finance::catalog::bindings()
+        .iter()
+        .find(|b| b.security == id)?
+        .clone();
+    let instrument = Instrument::Security(binding);
+    let (active, queued) = global::<Queue>().with_untracked(|q| {
+        (
+            q.active
+                .as_ref()
+                .is_some_and(|j| j.instrument == instrument),
+            q.pending.iter().any(|j| j.instrument == instrument),
+        )
+    });
+    if active {
+        return Some(market::RateStatus::Loading);
+    }
+    let now = Timestamp::now().as_second();
+    let key = instrument.key();
+    let recent = attempts();
+    let last = recent.iter().rev().find(|a| a.key == key && a.fresh(now));
+    if let Some(a) = last.filter(|a| a.failed) {
+        return Some(market::RateStatus::Failed(a.at * 1000));
+    }
+    if queued {
+        return Some(market::RateStatus::Loading);
+    }
+    last.map(|a| {
+        if a.rows == 0 {
+            market::RateStatus::Empty
+        } else {
+            market::RateStatus::Ready
+        }
+    })
+}
+
 pub(crate) fn reset() {
     global::<Queue>().update(|q| {
         q.pending.clear();

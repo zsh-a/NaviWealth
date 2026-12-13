@@ -1,7 +1,7 @@
 {
   "id": "valuation-maintenance",
   "name": "估值维护",
-  "version": "2.0.35",
+  "version": "2.0.38",
   "api": "3",
   "slots": [
     "extension-page"
@@ -26,7 +26,9 @@
       "params": {
         "security": "text",
         "currency": "text",
-        "section": "text"
+        "section": "text",
+        "period": "text",
+        "cursor": "text"
       }
     },
     {

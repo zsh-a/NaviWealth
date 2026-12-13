@@ -223,10 +223,6 @@ export const en: Readonly<Record<string, string>> = {
   "18z3d3c": "Price",
   // 尚无报价
   "1aalgpf": "No quote yet",
-  // 价格超出图形精确范围，完整价格可在价格记录中查看。
-  "14napnx": "Prices exceed the chart's exact range; full prices are in the price records.",
-  // 本期没有足够的报价绘制趋势。
-  "15fjkr6": "Not enough quotes in this period to draw a trend.",
   // 单位价格走势
   iogct5: "Unit price trend",
   // 本期暂无报价
@@ -235,17 +231,8 @@ export const en: Readonly<Record<string, string>> = {
   "1dcoo30": "Refresh prices for this period",
   // 价格期间
   "10jeo05": "Price period",
-  // 本期价格记录
-  "131m91s": "Prices in this period",
-  // %{v} · %{total} 个报价
-  "16cp7g0": "%{v} · quotes: %{total}",
-  // 本期共 %{total} 个实际报价，图中抽样 %{length} 点并保留首末日期。
-  vc2hj:
-    "Actual quotes in this period: %{total}; the chart samples %{length} points, keeping the first and last days.",
   // 正在读取所选期间…
   "1ks1la7": "Reading the selected period…",
-  // 没有已保存的本期报价。
-  "1xzqz4b": "No saved quotes in this period.",
   // 报价与标的
   lt2ode: "Quote and security",
   // 关联市场标的
@@ -510,4 +497,14 @@ export const en: Readonly<Record<string, string>> = {
   "2qlblt": "The chart samples dates. The list shows every record.",
   // 当前资产
   "1uml87o": "Current assets",
+  // 价格超出图形精确范围，可在价格走势中查看原值。
+  uvofd1: "Open price history for the exact values. These prices exceed chart precision.",
+  // 本期没有已保存的报价。
+  brsdk7: "No quotes this period.",
+  // 价格走势
+  nl7dwv: "Price history",
+  // 1月
+  "14o6m4": "1M",
+  // 3月
+  qog1ha: "3M",
 };

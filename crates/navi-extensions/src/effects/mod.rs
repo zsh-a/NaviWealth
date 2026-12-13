@@ -219,6 +219,18 @@ impl Interaction {
                         }
                         Ok(())
                     }
+                    QueryKind::ValuationSecurities => {
+                        let result: crate::ValuationSecuritiesResult =
+                            serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                        result.check(&inputs.today)?;
+                        check_valuation_scope(manifest, inputs, None)
+                    }
+                    QueryKind::ValuationSeries => {
+                        let result: crate::ValuationSeriesResult =
+                            serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                        result.check(&inputs.today)?;
+                        check_valuation_scope(manifest, inputs, Some(&result.instrument.id))
+                    }
                     QueryKind::ValuationCloses => {
                         let result: ValuationClosesResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
@@ -467,6 +479,21 @@ pub enum Query {
     HistoricalRates {
         page: PageRequest,
     },
+    ValuationSecurities {
+        page: PageRequest,
+    },
+    ValuationSeries {
+        security: String,
+        period: crate::PricePeriod,
+        #[serde(deserialize_with = "crate::io::required_nullable")]
+        cursor: Option<String>,
+        span: u32,
+        // v2.0.36 sent a boolean, before weekly/monthly aggregation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        candles: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<crate::PriceMode>,
+    },
     ValuationCloses {
         #[serde(deserialize_with = "crate::io::required_nullable")]
         security: Option<String>,
@@ -600,6 +627,8 @@ pub enum QueryKind {
     SnapshotDetail,
     ValuationRates,
     HistoricalRates,
+    ValuationSecurities,
+    ValuationSeries,
     ValuationCloses,
     ValuationCloseVersions,
     ValuationChanges,

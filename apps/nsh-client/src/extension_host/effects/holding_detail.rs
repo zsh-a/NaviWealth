@@ -1,7 +1,7 @@
 //! One live native security identity, including closed positions. Price windows
 //! contain only saved observations, never interpolated values or query-triggered
 //! network work. Trade pages remain independent of the chart's date window.
-use super::portfolio::{period_window, sample_indices};
+use super::portfolio::period_window;
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
@@ -129,7 +129,8 @@ fn prepare(
     // Quotations do not require provenance until the selected page/90-point
     // chart is known. Keep SQLite work bounded on the native owner thread.
     let prices = super::portfolio::page(price_page, points.iter().rev().collect(), Clone::clone)?;
-    let trend = sample_indices(points.len())
+    let values: Vec<_> = points.iter().map(|q| (q.day, q.price)).collect();
+    let trend = super::prices::indices(&values, 0)
         .into_iter()
         .map(|index| points[index].clone())
         .collect();
@@ -276,9 +277,21 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
             {
                 return Err("This holding is closed.".into());
             }
-            task(HoldingTask::UpdatePrice);
+            task(HoldingTask::UpdatePrice {
+                day: clock::today(),
+            });
         }
         HoldingAction::BindListing {} => task(HoldingTask::BindListing),
+        HoldingAction::ExplorePrices { period, cursor } => {
+            let period = serde_json::to_value(period).map_err(|e| e.to_string())?;
+            nav::open_valuation(
+                Some(id.into()),
+                Some((
+                    period.as_str().ok_or("Invalid price window")?,
+                    cursor.as_deref(),
+                )),
+            );
+        }
         HoldingAction::PriceHistory {} => nav::push(Route::PricesAndRates(Some(id.to_owned()))),
         HoldingAction::OpenTrade {
             id: trade,
@@ -497,12 +510,13 @@ mod tests {
 
     #[test]
     fn sampling_retains_exact_endpoints_and_native_windows() {
-        let indices = sample_indices(1000);
+        let data = vec![(Date::MIN, 1); 1000];
+        let indices = super::super::prices::indices(&data, 0);
         assert_eq!(indices.len(), 90);
         assert_eq!(indices.first(), Some(&0));
         assert_eq!(indices.last(), Some(&999));
         assert!(indices.windows(2).all(|pair| pair[0] < pair[1]));
-        assert_eq!(sample_indices(0), Vec::<usize>::new());
+        assert!(super::super::prices::indices(&[], 0).is_empty());
         let day = jiff::civil::date(2026, 12, 6);
         assert_eq!(
             period_window(HoldingPeriod::YearToDate).start(day, day),

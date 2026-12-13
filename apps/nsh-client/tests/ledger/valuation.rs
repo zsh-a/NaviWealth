@@ -355,11 +355,13 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     tab::press(&mut app, "pane-assets", "text:Index")?;
     app.wait_for("text:¥6")?;
     action(&mut app, "holding-price-history")?;
-    app.wait_for(&format!("510300.SH · {day}"))?;
+    app.wait_for("id:price-explorer")?;
+    app.wait_for("text:¥6")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("text:7.1")?;
+    action(&mut app, "rate-history")?;
     app.wait_for("text:7.200015")?;
     let rate_chart = visible_chart(&mut app, "native-valuation-rates")?;
     period(&mut app, "Last 7 days")?;
@@ -391,7 +393,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
         visible_chart(&mut app, "native-valuation-rates")?.id,
         rate_chart.id
     );
-    app.press_ready("label:Maintenance: Close versions")?;
+    app.press_ready("label:View: Data management")?;
     app.wait_for(&format!("510300.SH · {day}"))?;
     action(&mut app, "close-group-0")?;
     app.wait_for("text:Close price versions")?;

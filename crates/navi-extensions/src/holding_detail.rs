@@ -104,8 +104,18 @@ pub enum HoldingAction {
     UpdatePrice {},
     BindListing {},
     PriceHistory {},
-    OpenTrade { id: String, day: String },
-    RefreshPrices { period: HoldingPeriod },
+    ExplorePrices {
+        period: HoldingPeriod,
+        #[serde(deserialize_with = "required_nullable")]
+        cursor: Option<String>,
+    },
+    OpenTrade {
+        id: String,
+        day: String,
+    },
+    RefreshPrices {
+        period: HoldingPeriod,
+    },
 }
 
 pub(crate) fn valid_holding_detail_id(id: &str) -> bool {
@@ -483,6 +493,13 @@ impl HoldingDetailResult {
 
 impl HoldingAction {
     pub(crate) fn check(&self, today: Option<Date>) -> Result<(), String> {
+        if let Self::ExplorePrices {
+            cursor: Some(day), ..
+        } = self
+            && civil(day).is_none_or(|d| today.is_some_and(|t| d > t))
+        {
+            return Err("invalid price cursor".into());
+        }
         if let Self::OpenTrade { id, day } = self
             && (!trade_id(id)
                 || !civil(day).is_some_and(|day| today.is_none_or(|today| day <= today)))

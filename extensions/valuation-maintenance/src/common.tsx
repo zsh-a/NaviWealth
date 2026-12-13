@@ -13,7 +13,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
 import { tr } from "./i18n";
 
-export type SectionKind = "rates" | "closes" | "changes";
+export type SectionKind = "rates" | "prices" | "closes" | "changes";
 export type { SectionKind as Section };
 export type Period = NaviExtension.HoldingPeriod;
 export type RateCurrency = NaviExtension.ValuationRateCurrency;
@@ -87,16 +87,30 @@ export function Entry(): JSX.Element {
 }
 
 export function Sections(props: { security: string | null; section: SectionKind }): JSX.Element {
-  const options: { value: SectionKind; label: string; shortLabel?: string }[] = [
-    ...(props.security === null ? [{ value: "rates" as const, label: tr("汇率") }] : []),
-    { value: "closes", label: tr("收盘价版本"), shortLabel: tr("收盘价") },
-    { value: "changes", label: tr("估值变动"), shortLabel: tr("变动记录") },
+  const archive = () => props.section === "closes" || props.section === "changes";
+  const options = [
+    { value: "prices", label: props.security === null ? tr("证券价格") : tr("价格走势") },
+    ...(props.security === null ? [{ value: "rates", label: tr("汇率") }] : []),
+    { value: "archive", label: tr("数据管理") },
   ];
   return (
-    <Stack gap={6}>
-      <Choice controlKey="section" label={tr("维护内容")} value={props.section} options={options} />
-      <If when={props.security !== null}>
-        <Caption text={tr("仅显示当前持仓标的的记录。")} />
+    <Stack gap={10}>
+      <Choice
+        controlKey="section"
+        label={tr("查看")}
+        value={archive() ? "archive" : props.section}
+        options={options}
+      />
+      <If when={archive()}>
+        <Choice
+          controlKey="archive-section"
+          label={tr("维护内容")}
+          value={props.section}
+          options={[
+            { value: "closes", label: tr("收盘价版本") },
+            { value: "changes", label: tr("估值变动") },
+          ]}
+        />
       </If>
     </Stack>
   );

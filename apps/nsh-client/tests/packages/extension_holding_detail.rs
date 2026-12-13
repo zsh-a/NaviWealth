@@ -211,9 +211,9 @@ export function Contribution(props){
         !app.screen()
             .matches("id:extension-action-holding-prices-more")?
     );
-    action(&mut app, "holding-prices-toggle")?;
+    assert!(!app.shows("id:holding-prices"));
     app.press_ready("label:Price period: Last year")?;
-    app.wait_for("text:/Actual quotes in this period: 100; the chart samples 90 points.*/")?;
+    app.wait_for("text:/.*0[.]099.*/")?;
     common::tab::scroll_until(
         &mut app,
         "id:holding-trades",
@@ -228,20 +228,19 @@ export function Contribution(props){
         "holding chart was remounted"
     );
     assert_eq!(initial_chart.bounds.size, year_chart.bounds.size);
-    action(&mut app, "holding-prices-more")?;
-    common::tab::scroll_until(
-        &mut app,
-        "id:holding-prices",
-        &format!(
-            "id:holding-prices >> text:{}",
-            today().plus_days(-16).0.strftime("%b %-d, %Y")
-        ),
-        nsh_core::geometry::Points(400.0),
-        8,
-    )?;
-    assert_eq!(initial_chart.id, holding_chart(&mut app)?.id);
-    action(&mut app, "holding-prices-toggle")?;
-    app.wait_for_gone("id:holding-prices", GONE)?;
+    action(&mut app, "holding-price-history")?;
+    app.wait_for("id:price-explorer")?;
+    // Opening the full chart keeps the holding’s year rather than resetting to a month.
+    app.wait_for("text:/.*100 quotes.*Sampled chart.*/")?;
+    assert!(!app.shows("id:extension-action-price-mode-candles"));
+    action(&mut app, "price-prev")?;
+    app.wait_for("text:¥19.999")?;
+    tab::press(&mut app, "pane-assets", "id:price-low")?;
+    app.wait_for("text:Period start")?;
+    action(&mut app, "price-reset")?;
+    app.wait_for("text:/.*0[.]099.*/")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:native-assets-holding")?;
     common::tab::scroll_until(
         &mut app,
         "id:holding-trades",

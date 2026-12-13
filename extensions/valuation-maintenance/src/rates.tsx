@@ -15,9 +15,9 @@ import {
 import { civilDate } from "naviwealth-sdk/format";
 import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, fontScale, View } from "nsh";
+import { computed, fontScale, signal, View } from "nsh";
 import {
   type AffectedItem,
   PERIODS,
@@ -278,6 +278,7 @@ export function RatesPage(props: {
   rates: InfiniteQueryResource<Result, NaviExtension.ValuationRate>;
   affected: InfiniteQueryResource<Result, AffectedItem>;
 }): JSX.Element {
+  const open = signal(false);
   return (
     <Stack testID="native-valuation-rates" gap={20}>
       <PairSwitcher pairs={props.data.current} selected={props.requestedCurrency} />
@@ -291,7 +292,20 @@ export function RatesPage(props: {
           </>
         ) : null
       }
-      <RateHistory resource={props.rates} currency={props.data.currency} pending={props.pending} />
+      <If when={props.data.rates.total > 0}>
+        <Action
+          id="rate-history"
+          label={open() ? tr("收起汇率记录") : tr("本期汇率记录")}
+          run={() => open.set(!open())}
+        />
+        <If when={open()}>
+          <RateHistory
+            resource={props.rates}
+            currency={props.data.currency}
+            pending={props.pending}
+          />
+        </If>
+      </If>
     </Stack>
   );
 }

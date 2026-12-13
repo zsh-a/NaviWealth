@@ -1,4 +1,6 @@
 //! Immutable raw daily OHLCV revisions and transactional price-change audit.
+pub mod chart;
+
 use crate::{
     catalog::{self, SecurityBinding},
     market,
@@ -578,6 +580,43 @@ fn timestamp_order(c: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+/// One real raw bar per civil day for the selected listing. Do not materialize
+/// old revisions when opening a long-range price chart.
+pub fn chart_closes(
+    c: &Connection,
+    binding: &SecurityBinding,
+    from: Date,
+    to: Date,
+) -> Result<Vec<CloseGroup>, Error> {
+    let symbol = market::canonical_binding(binding).ok_or(Error::Invalid)?;
+    if !exists(c)? {
+        return Ok(Vec::new());
+    }
+    timestamp_order(c)?;
+    let mut stmt=c.prepare("WITH ranked AS (
+        SELECT market,symbol,currency,provider,day,open,high,low,close,volume,fetched_at,
+               count(*) OVER (PARTITION BY day) AS versions,
+               row_number() OVER (PARTITION BY day ORDER BY fetched_at COLLATE navi_history_timestamp DESC,revision DESC) AS rank
+        FROM finance_daily_bars WHERE market=?1 AND symbol=?2 AND currency=?3 AND day BETWEEN ?4 AND ?5
+    ) SELECT market,symbol,currency,provider,day,open,high,low,close,volume,fetched_at,versions
+      FROM ranked WHERE rank=1 ORDER BY day")?;
+    let mut rows = stmt.query(params![
+        binding.market,
+        symbol,
+        binding.currency,
+        from.to_string(),
+        to.to_string()
+    ])?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        result.push(CloseGroup {
+            latest: read_bar(row)?,
+            version_count: count(row.get(11)?)?,
+        });
+    }
+    Ok(result)
+}
+
 /// Newest listing/date groups without fetching their entire revision history.
 /// The outer SQL page owns group order and count. Only one full bar per
 /// selected group comes back to the client.
@@ -715,6 +754,18 @@ pub fn daily_history(
         group.sort_by_key(|r| r.fetched_at);
     }
     Ok(groups)
+}
+
+/// Attribute a saved intraday observation only to the matching listing and value.
+pub fn sampled_provider(
+    c: &Connection,
+    binding: &SecurityBinding,
+    day: Date,
+    price: i64,
+) -> Result<Option<String>, Error> {
+    let symbol = market::canonical_binding(binding).ok_or(Error::Invalid)?;
+    Ok(c.query_row("SELECT provider FROM finance_market_quotes WHERE security=?1 AND symbol=?2 AND currency=?3 AND day=?4 AND price=?5",
+        params![binding.security,symbol,binding.currency,day.to_string(),price],|r|r.get(0)).optional()?)
 }
 
 /// Manual observations win ties with market marks and daily closes.

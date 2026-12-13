@@ -93,7 +93,7 @@ Only real personal-use packages are distributed; synthetic capability fixtures l
 | `records-overview` | Default Records tab provider (multi-kind timeline, calendar, exact-day entry, pinned drafts) |
 | `asset-overview` | Default Assets tab provider (portfolio, allocation, account/holding details, archives, unified estimated history & immutable snapshots) |
 | `review-overview` | Default Review tab provider (period summaries, finance/body/events/notes drill-downs, AI reading) |
-| `valuation-maintenance` | Default Prices & Rates provider (FX rates, OHLC close versions, historical rates, audit archive) |
+| `valuation-maintenance` | Default Prices & Rates provider (price lines, daily/weekly/monthly candles, OHLC revisions, FX rates and audit archive) |
 | `statement-importers` | Offline bundled Alipay, WeChat Pay, CMB credit-card and generic statement parser |
 
 ### Optional Store packages

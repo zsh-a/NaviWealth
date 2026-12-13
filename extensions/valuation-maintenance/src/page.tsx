@@ -21,9 +21,11 @@ import {
   Sections,
   VERSION_PAGE_SIZE,
 } from "./common";
+import { Explorer, type PriceWindow } from "./explorer";
 import { HistoricalRatesPage } from "./historical-rates";
 import { tr } from "./i18n";
 import { RatesPage } from "./rates";
+import { Securities } from "./securities";
 
 const EXT = "valuation-maintenance";
 function Historical(props: AssetPageProps): JSX.Element {
@@ -83,7 +85,16 @@ function Maintenance(props: AssetPageProps) {
       ? scope.params.security
       : null;
   const start = scope.params.section;
-  const section = signal<Section>(start === "closes" || start === "changes" ? start : "rates");
+  const focus = signal<PriceWindow>({
+    period: PERIODS.find((p) => p.value === scope.params.period)?.value ?? "month",
+    cursor:
+      typeof scope.params.cursor === "string" && scope.params.cursor ? scope.params.cursor : null,
+    span: 0,
+    ...(scope.params.cursor ? { mode: "line" as const } : {}),
+  });
+  const section = signal<Section>(
+    security !== null ? "prices" : start === "closes" || start === "changes" ? start : "rates",
+  );
   const currency = signal<RateCurrency>(scope.params.currency === "HKD" ? "HKD" : "USD"),
     period = signal<Period>("month"),
     selectedGroup = signal<NaviExtension.ValuationCloseKey | null>(null);
@@ -129,6 +140,18 @@ function Maintenance(props: AssetPageProps) {
     PAGE_SIZE,
     (data) => data.affected,
   );
+  const securities = useInfiniteQuery<
+    NaviExtension.ValuationSecuritiesResult,
+    NaviExtension.ValuationInstrument
+  >(
+    EXT,
+    () => props.scope,
+    (page) =>
+      section() === "prices" && security === null ? { type: "valuation-securities", page } : null,
+    enabled,
+    PAGE_SIZE,
+    (data) => data.page,
+  );
   const closeQuery = useInfiniteQuery<
     NaviExtension.ValuationClosesResult,
     NaviExtension.ValuationCloseGroup
@@ -148,9 +171,7 @@ function Maintenance(props: AssetPageProps) {
     () => props.scope,
     (page) => {
       const group = selectedGroup();
-      return section() === "closes" && group !== null
-        ? { type: "valuation-close-versions", security, group, page }
-        : null;
+      return group !== null ? { type: "valuation-close-versions", security, group, page } : null;
     },
     enabled,
     VERSION_PAGE_SIZE,
@@ -167,6 +188,10 @@ function Maintenance(props: AssetPageProps) {
     PAGE_SIZE,
     (data) => data.page,
   );
+  function openVersions(key: NaviExtension.ValuationCloseKey) {
+    selectedGroup.set(key);
+    pageTop?.reveal({ vertical: "start", animated: false });
+  }
   let pageTop: ViewRef | undefined;
   let restoreGroup: NaviExtension.ValuationCloseKey | null = null;
   function restoreClosePosition(list: ListRef) {
@@ -188,7 +213,9 @@ function Maintenance(props: AssetPageProps) {
     // View controls are independent of results; object and date-bound actions
     // require the current selection, never a previous currency/period chart.
     if (
-      !["section", "rate-period", "pair-usd", "pair-hkd", "close-back"].includes(name) &&
+      !["section", "archive-section", "rate-period", "pair-usd", "pair-hkd", "close-back"].includes(
+        name,
+      ) &&
       !(section() === "rates"
         ? rateSummary.data()
         : section() === "changes"
@@ -201,7 +228,12 @@ function Maintenance(props: AssetPageProps) {
     }
     switch (name) {
       case "section":
+      case "archive-section":
+        if (payload === "archive") {
+          payload = start === "changes" ? "changes" : "closes";
+        }
         if (
+          payload === "prices" ||
           payload === "closes" ||
           payload === "changes" ||
           (payload === "rates" && security === null)
@@ -266,6 +298,40 @@ function Maintenance(props: AssetPageProps) {
       >
         <Sections security={security} section={section()} />
       </View>
+      <If when={section() === "prices" && selectedGroup() === null}>
+        {security === null ? (
+          <InfiniteContent
+            query={securities}
+            render={() => (
+              <Securities
+                resource={securities}
+                open={(id) =>
+                  native.run({
+                    type: "open-page",
+                    route: "valuation",
+                    params: {
+                      security: id,
+                      currency: "",
+                      section: "closes",
+                      period: "",
+                      cursor: "",
+                    },
+                  })
+                }
+              />
+            )}
+          />
+        ) : (
+          <Explorer
+            id={security}
+            scope={props.scope}
+            active={props.active}
+            focus={focus}
+            run={run}
+            versions={openVersions}
+          />
+        )}
+      </If>
       <If when={section() === "rates"}>
         <QueryView
           query={rateSummary}
@@ -287,10 +353,16 @@ function Maintenance(props: AssetPageProps) {
           render={() => <ClosesPage resource={closeQuery} onMount={restoreClosePosition} />}
         />
       </If>
-      <If when={section() === "closes" && selectedGroup() !== null}>
+      <If when={selectedGroup() !== null}>
         <InfiniteContent
           query={versionQuery}
-          render={(data) => <VersionsPage data={data()} resource={versionQuery} />}
+          render={(data) => (
+            <VersionsPage
+              fromPrice={section() === "prices"}
+              data={data()}
+              resource={versionQuery}
+            />
+          )}
         />
       </If>
       <If when={section() === "changes"}>
@@ -313,7 +385,7 @@ export function Page(props: AssetPageProps): JSX.Element {
           native.run({
             type: "open-page",
             route: "valuation",
-            params: { security: "", currency: "", section: "rates" },
+            params: { security: "", currency: "", section: "rates", period: "", cursor: "" },
           });
         }
       },

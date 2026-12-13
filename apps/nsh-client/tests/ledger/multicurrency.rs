@@ -184,7 +184,8 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     assert!(!again.shows("text:Convertible assets"));
     assert!(!again.shows("id:extension-action-missing-rate-usd"));
     action(&mut again, "tool-prices-and-rates")?;
-    again.wait_for("text:ECB reference rate")?;
+    again.wait_for("text:/ECB reference rate$/")?;
+    again.press_ready("label:View: Data management")?;
     again.press_ready("label:Maintenance: Valuation changes")?;
     again.wait_for("text:CNY 7 / USD")?;
     again.wait_for(&format!("text:/^{} · ECB reference rate · .+/", today()))?;
@@ -261,9 +262,10 @@ fn missing_rate_routes_to_its_pair_and_names_only_excluded_balances_and_open_pos
     }
     assert!(!app.shows("text:Unused HKD wallet"));
     assert!(!app.shows("text:Dollar bank"));
+    app.press_ready("label:View: Data management")?;
     app.press_ready("label:Maintenance: Valuation changes")?;
-    app.wait_for("label:Maintenance: Rates")?;
-    app.press_ready("label:Maintenance: Rates")?;
+    app.wait_for("label:View: Rates")?;
+    app.press_ready("label:View: Rates")?;
     app.wait_for("1 HKD in CNY")?;
     app.press_ready("label:Back")?;
     action(&mut app, "missing-rate-usd")?;

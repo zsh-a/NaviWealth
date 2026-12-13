@@ -78,16 +78,10 @@ export const en: Readonly<Record<string, string>> = {
   thcb1v: "Rates",
   // 收盘价版本
   "15p5j8w": "Close versions",
-  // 收盘价
-  s62e1o: "Closes",
   // 估值变动
   "1ifmjpt": "Valuation changes",
-  // 变动记录
-  i2aht2: "Changes",
   // 维护内容
   c8y62j: "Maintenance",
-  // 仅显示当前持仓标的的记录。
-  ywdy4w: "Only securities currently held are shown.",
   // 缺少汇率 · %{v}
   rmhwgs: "Missing rate · %{v}",
   // 补录后将重新计入该区间净资产估值。
@@ -163,4 +157,120 @@ export const en: Readonly<Record<string, string>> = {
   lmcep7: "Load more items",
   // 无受影响项目。
   "1u9d1ul": "No affected items.",
+  // 返回价格走势
+  "1m880ft": "Back to price history",
+  // 证券价格
+  is7jnb: "Securities",
+  // 价格走势
+  nl7dwv: "Price history",
+  // 数据管理
+  "1l7wck0": "Data management",
+  // 查看
+  "10fbkvl": "View",
+  // 区间最高
+  pidfmj: "Period high",
+  // 区间最低
+  "1m5tcf1": "Period low",
+  // 原始日行情
+  "1immtx5": "Unadjusted daily bar",
+  // 查看 %{n} 个版本
+  "1mqymf8": "View all %{n} versions",
+  // 图表类型
+  wbws2p: "Chart",
+  // 折线
+  zelfs: "Line",
+  // 本期没有报价，请选择更长的时间范围。
+  "10hhuid": "No quotes this period. Try a longer range.",
+  // 较 %{date}
+  "1miucb1": "vs %{date}",
+  // 仅一次报价
+  "1g9oej3": "One quote",
+  // 区间起点
+  ardeiv: "Period start",
+  // 更早区间
+  "666jmw": "Earlier range",
+  // 缩小
+  "13fg24x": "Zoom out",
+  // 放大
+  "1p20g36": "Zoom in",
+  // 更晚区间
+  o2xh45: "Later range",
+  // 价格期间
+  "10jeo05": "Price period",
+  // 上一个报价日
+  "7aqtcy": "Previous quote",
+  // 报价日期
+  ruu35p: "Quote date",
+  // 下一个报价日
+  qcs29f: "Next quote",
+  // 未复权收盘价
+  zyqsmg: "Unadjusted close",
+  // %{n} 个报价
+  "1pz0hdu": "%{n} quotes",
+  // 图表已抽样
+  "1b51gxr": "Sampled chart",
+  // 回到最新
+  "1uan0qz": "Latest",
+  // 所选日期没有报价，已定位到最近的报价日。
+  "17qp47p": "No quote on that date. Showing the nearest quote.",
+  // 价格超出绘图精度，请按日期查看原值。
+  "1hznezw": "These prices exceed chart precision. Pick a date for the exact value.",
+  // 收起汇率记录
+  "15rmr3z": "Hide rates",
+  // 尚无报价
+  "1aalgpf": "No quote yet",
+  // 近 30 天走势 · 较上次报价
+  d6bxzw: "30-day trend · change since prior quote",
+  // 尚无证券，记录交易后可查看价格。
+  adoltm: "Record a trade to see security prices.",
+  // 重置范围
+  "1danq3p": "Reset range",
+  // 手动修正当天价格
+  bqb9jq: "Edit this day’s price",
+  // 1周
+  ruqt24: "1W",
+  // 1月
+  "14o6m4": "1M",
+  // 3月
+  qog1ha: "3M",
+  // 6月
+  "1pmd15f": "6M",
+  // 1年
+  oj8ud4: "1Y",
+  // 全部
+  q6w6ul: "All",
+  // 日 K
+  "1kpw34h": "Daily",
+  // 周 K
+  "15e6xx6": "Weekly",
+  // 月 K
+  "16nj3dm": "Monthly",
+  // K 线
+  "2oq22b": "Candles",
+  // K 线周期
+  "1l014ca": "Interval",
+  // 上一根
+  "187xmd6": "Previous candle",
+  // 下一根
+  gv32kl: "Next candle",
+  // 根据 %{n} 个交易日汇总
+  "1j0c9k5": "Based on %{n} sessions",
+  // 本期数据可能不完整
+  l0dvtp: "Coverage may be incomplete",
+  // 多个行情源
+  "1b9jd0u": "Multiple sources",
+  // 显示 %{n} / %{total} 根
+  pxfeov: "%{n} of %{total} bars",
+  // 共 %{n} 根
+  "1j4qiqi": "%{n} bars",
+  // 收起缩放
+  w35b11: "Hide zoom",
+  // 缩放
+  "1ggdham": "Zoom",
+  // 补全历史行情
+  "1y0fxa3": "Fetch price history",
+  // 已保存行情始于
+  "1vygx3m": "History starts",
+  // 行情始于 %{day}
+  "1ltd0h8": "History from %{day}",
 };

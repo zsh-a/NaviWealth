@@ -128,8 +128,8 @@ pub(crate) fn holding_task(
         HoldingTask::EditHolding => {
             editor::holding_editor_after_close(signal(true), security, finish).into_element()
         }
-        HoldingTask::UpdatePrice => {
-            editor::price_editor_after_close(signal(true), security, finish).into_element()
+        HoldingTask::UpdatePrice { day } => {
+            editor::price_editor_after_close(signal(true), security, *day, finish).into_element()
         }
         HoldingTask::BindListing => binding_task(security, serial, finish),
         HoldingTask::OpenTrade { trade } => {

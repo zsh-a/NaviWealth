@@ -14,7 +14,8 @@ use std::{rc::Rc, time::Duration};
 mod queue;
 mod range;
 pub(crate) use queue::{
-    binding_changed, gap_status, observe_retries, request_default, request_gap, request_range,
+    binding_changed, gap_status, observe_price_jobs, observe_retries, price_status,
+    request_default, request_gap, request_range,
 };
 pub(crate) use range::HistoryScope;
 #[derive(Clone, Default, PartialEq)]

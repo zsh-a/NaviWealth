@@ -990,13 +990,17 @@ impl Manifest {
                     if !m.slots.contains(&Slot::ExtensionPage)
                         || !m.permissions.contains(&Permission::ReadValuationRecords)
                         || !route.is_some_and(|route| {
-                            route.params.len() == 3
+                            (route.params.len() == 3
+                                || (route.params.len() == 5
+                                    && ["period", "cursor"].iter().all(|key| {
+                                        route.params.get(*key) == Some(&RouteParamKind::Text)
+                                    })))
                                 && ["security", "currency", "section"].iter().all(|field| {
                                     route.params.get(*field) == Some(&RouteParamKind::Text)
                                 })
                         })
                     {
-                        return Err(ManifestError::Invalid("valuation-maintenance entry requires valuation read grant and exact security/currency/section route".into()));
+                        return Err(ManifestError::Invalid("valuation-maintenance entry requires valuation read grant and security/currency/section route with optional period/cursor pair".into()));
                     }
                 }
                 EntryPointKind::HistoricalRate => {

@@ -48,7 +48,7 @@ pub(in crate::extension_host) fn quote_refresh() -> PortfolioQuoteRefresh {
     }
 }
 
-fn count(length: usize) -> Result<u32, String> {
+pub(super) fn count(length: usize) -> Result<u32, String> {
     u32::try_from(length).map_err(|_| "portfolio row count is too large".to_owned())
 }
 

@@ -7,6 +7,8 @@ impl Query {
             Self::SnapshotDetail { .. } => QueryKind::SnapshotDetail,
             Self::ValuationRates { .. } => QueryKind::ValuationRates,
             Self::HistoricalRates { .. } => QueryKind::HistoricalRates,
+            Self::ValuationSecurities { .. } => QueryKind::ValuationSecurities,
+            Self::ValuationSeries { .. } => QueryKind::ValuationSeries,
             Self::ValuationCloses { .. } => QueryKind::ValuationCloses,
             Self::ValuationCloseVersions { .. } => QueryKind::ValuationCloseVersions,
             Self::ValuationChanges { .. } => QueryKind::ValuationChanges,
@@ -89,6 +91,23 @@ impl Query {
                 affected.check()?;
             }
             Self::HistoricalRates { page } => page.check()?,
+            Self::ValuationSecurities { page } => page.check()?,
+            Self::ValuationSeries {
+                security,
+                cursor,
+                span,
+                candles,
+                mode,
+                ..
+            } => {
+                check_security(Some(security))?;
+                if (candles.is_some() && mode.is_some())
+                    || *span == 1
+                    || cursor.as_ref().is_some_and(|day| civil(day).is_none())
+                {
+                    return Err("invalid price window".into());
+                }
+            }
             Self::ValuationCloses { security, page }
             | Self::ValuationChanges { security, page } => {
                 check_security(security.as_deref())?;
@@ -318,7 +337,12 @@ impl Query {
             Self::AssetArchive { kind, .. } if !kind.scope(manifest, &inputs.scope) => {
                 return Err("asset archive query outside exact selected kind".into());
             }
-            Self::ValuationRates { .. } => check_valuation_scope(manifest, inputs, None)?,
+            Self::ValuationSeries { security, .. } => {
+                check_valuation_scope(manifest, inputs, Some(security))?
+            }
+            Self::ValuationSecurities { .. } | Self::ValuationRates { .. } => {
+                check_valuation_scope(manifest, inputs, None)?
+            }
             Self::ValuationCloses { security, .. }
             | Self::ValuationCloseVersions { security, .. }
             | Self::ValuationChanges { security, .. } => {
@@ -414,6 +438,8 @@ impl QueryKind {
             }
             Self::ValuationRates
             | Self::HistoricalRates
+            | Self::ValuationSecurities
+            | Self::ValuationSeries
             | Self::ValuationCloses
             | Self::ValuationCloseVersions
             | Self::ValuationChanges
@@ -423,6 +449,8 @@ impl QueryKind {
             }
             Self::ValuationRates
             | Self::HistoricalRates
+            | Self::ValuationSecurities
+            | Self::ValuationSeries
             | Self::ValuationCloses
             | Self::ValuationCloseVersions
             | Self::ValuationChanges => {
@@ -597,9 +625,9 @@ impl QueryKind {
             Self::SnapshotHistory | Self::SnapshotDetail => {
                 Err("recorded net-worth history requires exact net-worth-snapshots feature scope".into())
             }
-            Self::ValuationRates | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
+            Self::ValuationRates | Self::ValuationSecurities | Self::ValuationSeries | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
                 if civil(&inputs.today).is_some() && valuation_feature_scope(manifest, &inputs.scope).is_some() => Ok(()),
-            Self::ValuationRates | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
+            Self::ValuationRates | Self::ValuationSecurities | Self::ValuationSeries | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
                 => Err("valuation archive requires exact semantic feature scope".into()),
             Self::HistoricalRates if civil(&inputs.today).is_some_and(|today| historical_rate_scope(manifest, &inputs.scope, today).is_some()) => Ok(()),
             Self::HistoricalRates => Err("historical rates require exact semantic feature scope".into()),

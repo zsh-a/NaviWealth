@@ -137,9 +137,11 @@ pub use source_task::{
 };
 pub use today::{TodayAction, TodayBody, TodayBudget, TodayNutrition, TodaySummary, TodayWearable};
 pub use valuation::{
-    HistoricalRateGap, HistoricalRatesResult, MAX_VALUATION_RATES_RESULT_BYTES, ValuationAction,
-    ValuationAffected, ValuationBar, ValuationChange, ValuationChangesResult, ValuationCloseGroup,
-    ValuationCloseKey, ValuationCloseVersionsResult, ValuationClosesResult, ValuationRateCurrent,
-    ValuationRatePoint, ValuationRateStatus, ValuationRatesResult, historical_rate_params,
+    HistoricalRateGap, HistoricalRatesResult, MAX_VALUATION_RATES_RESULT_BYTES, PriceBucket,
+    PriceMode, PricePeriod, RecentPrice, ValuationAction, ValuationAffected, ValuationBar,
+    ValuationChange, ValuationChangesResult, ValuationCloseGroup, ValuationCloseKey,
+    ValuationCloseVersionsResult, ValuationClosesResult, ValuationInstrument, ValuationRateCurrent,
+    ValuationRatePoint, ValuationRateStatus, ValuationRatesResult, ValuationSample,
+    ValuationSecuritiesResult, ValuationSeriesResult, historical_rate_params,
     historical_rate_scope,
 };

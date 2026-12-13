@@ -100,7 +100,7 @@ pub enum AccountTask {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HoldingTask {
     EditHolding,
-    UpdatePrice,
+    UpdatePrice { day: Day },
     BindListing,
     OpenTrade { trade: String },
 }
@@ -240,7 +240,7 @@ pub fn push(route: Route) {
             return;
         }
         Route::PricesAndRates(security) => {
-            open_valuation(security);
+            open_valuation(security, None);
             return;
         }
         Route::HistoricalRate { currency, from, to } => {
@@ -439,12 +439,12 @@ fn open_asset_detail(kind: AssetDetail, id: String) {
 
 /// Prices & rates is an independent feature selection, not a dependency on
 /// the selected Assets tab package. Both entry paths retain their scope.
-fn open_valuation(security: Option<String>) {
+pub(crate) fn open_valuation(security: Option<String>, selection: Option<(&str, Option<&str>)>) {
     use navi_extensions::{EntryPointKind, RouteParam};
     let section = crate::features::finance::ui::prices_and_rates::initial_archive_section(
         security.as_deref(),
     );
-    let params = std::collections::BTreeMap::from([
+    let mut params = std::collections::BTreeMap::from([
         (
             "security".into(),
             RouteParam::Text(security.clone().unwrap_or_default()),
@@ -452,6 +452,13 @@ fn open_valuation(security: Option<String>) {
         ("currency".into(), RouteParam::Text(String::new())),
         ("section".into(), RouteParam::Text(section.into())),
     ]);
+    if let Some((period, cursor)) = selection {
+        params.insert("period".into(), RouteParam::Text(period.into()));
+        params.insert(
+            "cursor".into(),
+            RouteParam::Text(cursor.unwrap_or_default().into()),
+        );
+    }
     open_semantic_or_recovery(EntryPointKind::ValuationMaintenance, params);
 }
 
@@ -507,6 +514,25 @@ fn open_semantic_feature(
     let Some(route) = extension.manifest().entry_point(kind) else {
         return false;
     };
+    // Earlier valuation providers declare just security, currency and section.
+    // Deliver chart focus only to a provider that declares both optional hints.
+    let mut params = params;
+    if kind == navi_extensions::EntryPointKind::ValuationMaintenance {
+        let accepts_focus = extension
+            .manifest()
+            .routes
+            .iter()
+            .any(|r| r.id == route && r.params.contains_key("period"));
+        for key in ["period", "cursor"] {
+            if accepts_focus {
+                params
+                    .entry(key.into())
+                    .or_insert_with(|| navi_extensions::RouteParam::Text(String::new()));
+            } else {
+                params.remove(key);
+            }
+        }
+    }
     let feature = Route::ExtensionFeature {
         extension: id.clone(),
         route: route.to_owned(),

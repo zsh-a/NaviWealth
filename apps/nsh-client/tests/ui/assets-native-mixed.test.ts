@@ -174,7 +174,9 @@ test("native TSX Assets period, allocation and retained account navigation", asy
   expect(app.layout(prices)!.y + tool.height).toBeLessThan(dock.y);
   await app.press(prices);
   await app.waitFor("id:extension-control-section");
-  await app.waitFor("text:Rates this period");
+  await app.waitFor("id:native-valuation-rates");
+  await app.press("id:extension-control-section-prices");
+  await app.waitFor("text:Record a trade to see security prices.");
   await app.back();
   await app.waitFor("label:vs 2026-12-04: CNY +100.00");
 }, 120000);

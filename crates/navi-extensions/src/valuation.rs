@@ -11,6 +11,232 @@ use crate::{
     io::{civil, exact_integer, required_nullable},
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PriceMode {
+    Line,
+    Day,
+    Week,
+    Month,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PricePeriod {
+    Week,
+    Month,
+    Quarter,
+    HalfYear,
+    Year,
+    YearToDate,
+    All,
+}
+
+impl PricePeriod {
+    pub fn start(self, today: Date) -> Option<Date> {
+        let period = match self {
+            Self::Week => HoldingPeriod::Week,
+            Self::Month => HoldingPeriod::Month,
+            Self::Quarter => HoldingPeriod::Quarter,
+            Self::HalfYear => {
+                return Some(
+                    today
+                        .checked_sub(jiff::Span::new().months(6))
+                        .and_then(Date::tomorrow)
+                        .unwrap_or(Date::MIN),
+                );
+            }
+            Self::Year => HoldingPeriod::Year,
+            Self::YearToDate => HoldingPeriod::YearToDate,
+            Self::All => HoldingPeriod::All,
+        };
+        period.expected_start(today)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriceBucket {
+    pub first: String,
+    pub sessions: u32,
+    pub partial: bool,
+}
+
+/// Canonical listing metadata, never a position or a trade.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationInstrument {
+    pub id: String,
+    pub name: String,
+    pub currency: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub symbol: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub market: Option<String>,
+    pub recent: Vec<RecentPrice>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecentPrice {
+    pub day: String,
+    pub price_scaled: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationSecuritiesResult {
+    pub page: Page<ValuationInstrument>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationSample {
+    pub bucket: Option<PriceBucket>,
+    pub day: String,
+    pub price_scaled: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub source: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub previous: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub next: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub bar: Option<ValuationBar>,
+    pub versions: u32,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValuationSeriesResult {
+    pub instrument: ValuationInstrument,
+    pub period: PricePeriod,
+    pub mode: PriceMode,
+    pub candles: bool,
+    pub has_bars: bool,
+    pub refresh: Option<ValuationRateStatus>,
+    pub count: u32,
+    pub total: u32,
+    #[serde(deserialize_with = "required_nullable")]
+    pub selected: Option<String>,
+    pub points: Vec<ValuationSample>,
+}
+
+impl ValuationInstrument {
+    fn check(&self, today: &str) -> Result<(), String> {
+        check_security(Some(&self.id))?;
+        if !bounded_text(&self.name, 160)
+            || !matches!(self.currency.as_str(), "CNY" | "USD" | "HKD")
+            || self.recent.len() > 30
+            || self.symbol.is_some() != self.market.is_some()
+        {
+            return Err("invalid valuation instrument".into());
+        }
+        if let (Some(market), Some(symbol)) = (&self.market, &self.symbol) {
+            ValuationCloseKey {
+                market: market.clone(),
+                symbol: symbol.clone(),
+                currency: self.currency.clone(),
+                day: today.into(),
+            }
+            .check()?;
+        }
+        let mut last = None;
+        for point in &self.recent {
+            let day = civil(&point.day).ok_or("invalid quote date")?;
+            if amount(&point.price_scaled)? <= 0 || Some(day) > civil(today) || last >= Some(day) {
+                return Err("invalid recent quote".into());
+            }
+            last = Some(day);
+        }
+        Ok(())
+    }
+}
+impl ValuationSecuritiesResult {
+    pub fn check(&self, today: &str) -> Result<(), String> {
+        self.page.check()?;
+        let mut ids = BTreeSet::new();
+        for instrument in &self.page.items {
+            instrument.check(today)?;
+            if !ids.insert(&instrument.id) {
+                return Err("duplicate price instrument".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ValuationSeriesResult {
+    pub fn check(&self, today: &str) -> Result<(), String> {
+        self.instrument.check(today)?;
+        if let Some(status) = &self.refresh {
+            status.check()?;
+        }
+        let today = civil(today).ok_or("invalid valuation date")?;
+        let from = self.period.start(today).unwrap_or(Date::MIN);
+        let grouped = matches!(self.mode, PriceMode::Week | PriceMode::Month);
+        if self.candles != (self.mode != PriceMode::Line)
+            || self.count > self.total
+            || self.points.len() != self.count.min(90) as usize
+            || (self.candles && self.count > 60)
+            || (self.selected.is_none() != self.points.is_empty())
+            || self
+                .selected
+                .as_ref()
+                .is_some_and(|d| !self.points.iter().any(|p| &p.day == d))
+        {
+            return Err("invalid valuation series window".into());
+        }
+        let mut last = None;
+        for p in &self.points {
+            let day = civil(&p.day).ok_or("invalid price date")?;
+            if last >= Some(day)
+                || day < from
+                || day > today
+                || amount(&p.price_scaled)? <= 0
+                || p.source.as_ref().is_some_and(|s| !bounded_text(s, 80))
+                || p.previous
+                    .as_ref()
+                    .is_some_and(|d| !civil(d).is_some_and(|d| d >= from && d < day))
+                || p.next
+                    .as_ref()
+                    .is_some_and(|d| !civil(d).is_some_and(|d| d <= today && d > day))
+                || grouped != p.bucket.is_some()
+                || p.bucket.as_ref().is_some_and(|b| {
+                    !(1..=31).contains(&b.sessions)
+                        || civil(&b.first).is_none_or(|first| {
+                            first < from
+                                || first > day
+                                || last >= Some(first)
+                                || if self.mode == PriceMode::Week {
+                                    first.iso_week_date().week() != day.iso_week_date().week()
+                                        || first.iso_week_date().year()
+                                            != day.iso_week_date().year()
+                                } else {
+                                    first.first_of_month() != day.first_of_month()
+                                }
+                        })
+                })
+                || (p.versions > 0) != (p.bar.is_some() && !grouped)
+                || (self.candles && p.bar.is_none())
+            {
+                return Err("invalid valuation series point".into());
+            }
+            if let Some(bar) = &p.bar {
+                bar.check()?;
+                if !self.has_bars
+                    || self.instrument.symbol.is_none()
+                    || (self.candles
+                        && (p.price_scaled != bar.close_scaled
+                            || p.source.as_ref() != Some(&bar.provider)))
+                {
+                    return Err("invalid candle source".into());
+                }
+            }
+            last = Some(day);
+        }
+        Ok(())
+    }
+}
+
 /// The maximum page+trend includes 108 observed rates (2 current, 16 page,
 /// 90 trend) with at most 640 UTF-8 bytes of source each, 16 affected rows
 /// with 640-byte names, and bounded date/status/page metadata (< 90 KiB).
@@ -171,6 +397,13 @@ pub struct ValuationChangesResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ValuationAction {
+    RefreshPrices {},
+    ChartMode {
+        mode: PriceMode,
+    },
+    EditPrice {
+        day: String,
+    },
     EditRate {
         currency: String,
         day: String,
@@ -215,14 +448,29 @@ pub(crate) fn valuation_feature_scope<'a>(
 }
 
 pub(crate) fn valuation_route_security(params: &BTreeMap<String, RouteParam>) -> Option<&str> {
-    if params.len() != 3 {
-        return None;
-    }
     let text = |key| match params.get(key)? {
         RouteParam::Text(value) => Some(value.as_str()),
         _ => None,
     };
     let security = text("security")?;
+    match params.len() {
+        3 => {}
+        5 => {
+            let period = text("period")?;
+            let cursor = text("cursor")?;
+            if (!period.is_empty()
+                && (security.is_empty()
+                    || serde_json::from_value::<HoldingPeriod>(serde_json::Value::String(
+                        period.into(),
+                    ))
+                    .is_err()))
+                || (!cursor.is_empty() && (period.is_empty() || civil(cursor).is_none()))
+            {
+                return None;
+            }
+        }
+        _ => return None,
+    }
     let currency = text("currency")?;
     let section = text("section")?;
     if !matches!(section, "rates" | "closes" | "changes")
@@ -697,7 +945,12 @@ impl ValuationChangesResult {
 impl ValuationAction {
     pub(crate) fn check(&self, today: Option<Date>) -> Result<(), String> {
         match self {
-            Self::RetryHistoricalRate {} => {}
+            Self::EditPrice { day } => {
+                if civil(day).is_none_or(|d| today.is_some_and(|t| d > t)) {
+                    return Err("invalid price edit date".into());
+                }
+            }
+            Self::RetryHistoricalRate {} | Self::RefreshPrices {} | Self::ChartMode { .. } => {}
             Self::EditHistoricalRate { day } => {
                 if civil(day).is_none_or(|day| today.is_some_and(|today| day > today)) {
                     return Err("invalid historical rate edit target".into());
@@ -1217,6 +1470,70 @@ pub(crate) mod tests {
                 offset: 0,
                 limit: 16,
             };
+            let grant = [Permission::ReadValuationRecords];
+            for (query, allowed) in [
+                (Query::ValuationSecurities { page }, global),
+                (
+                    Query::ValuationSeries {
+                        security: "stock-1".into(),
+                        period: PricePeriod::All,
+                        cursor: Some("2026-01-01".into()),
+                        span: 0,
+                        candles: Some(false),
+                        mode: None,
+                    },
+                    valid && !global,
+                ),
+                (
+                    Query::ValuationSeries {
+                        security: "stock-2".into(),
+                        period: PricePeriod::Month,
+                        cursor: None,
+                        span: 10,
+                        candles: None,
+                        mode: Some(PriceMode::Week),
+                    },
+                    false,
+                ),
+            ] {
+                let request = Effect::Query {
+                    id: "price".into(),
+                    query,
+                };
+                assert_eq!(
+                    request
+                        .check_context(&manifest, &grant, &inputs, None)
+                        .is_ok(),
+                    allowed
+                );
+                assert!(
+                    request
+                        .check_context(&manifest, &[], &inputs, None)
+                        .is_err()
+                );
+            }
+            let edit_price = Effect::Command {
+                command: Command::ValuationAction {
+                    target: ValuationAction::EditPrice {
+                        day: "2026-12-05".into(),
+                    },
+                },
+            };
+            let edit = Interaction::Action {
+                id: "edit-price".into(),
+                payload: None,
+            };
+            assert_eq!(
+                edit_price
+                    .check_context(&manifest, &grant, &inputs, Some(&edit))
+                    .is_ok(),
+                valid && !global
+            );
+            assert!(
+                edit_price
+                    .check_context(&manifest, &grant, &inputs, None)
+                    .is_err()
+            );
             let rate = Effect::Query {
                 id: "rate".into(),
                 query: Query::ValuationRates {
@@ -1237,7 +1554,6 @@ pub(crate) mod tests {
                 id: "open".into(),
                 payload: None,
             };
-            let grant = [Permission::ReadValuationRecords];
             assert_eq!(
                 rate.check_context(&manifest, &grant, &inputs, None).is_ok(),
                 global

@@ -38,7 +38,7 @@ fn rate_point(rate: &FxRate) -> ValuationRatePoint {
         source: rate.source.clone(),
     }
 }
-fn status(value: Option<RateStatus>) -> Result<Option<ValuationRateStatus>, String> {
+pub(super) fn status(value: Option<RateStatus>) -> Result<Option<ValuationRateStatus>, String> {
     value
         .map(|value| {
             let (state, failed_at) = match value {
@@ -211,7 +211,7 @@ fn close_key(key: CloseKey) -> ValuationCloseKey {
         day: key.day.to_string(),
     }
 }
-fn bar(row: DailyBar) -> ValuationBar {
+pub(super) fn bar(row: DailyBar) -> ValuationBar {
     ValuationBar {
         provider: row.provider,
         open_scaled: row.open.to_string(),
@@ -324,6 +324,45 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
     if let Some((currency, from, to)) = historical_scope(scope) {
         return historical_action(currency, from, to, target);
     }
+    if matches!(
+        target,
+        ValuationAction::EditPrice { .. }
+            | ValuationAction::RefreshPrices {}
+            | ValuationAction::ChartMode { .. }
+    ) {
+        let Scope::Feature { params, .. } = scope else {
+            return Err("Select a security.".into());
+        };
+        let Some(RouteParam::Text(id)) = params.get("security") else {
+            return Err("Select a security.".into());
+        };
+        validate_security(Some(id))?;
+        let day = match target {
+            ValuationAction::RefreshPrices {} => {
+                if !market::live_enabled() {
+                    return Err("Market updates are disabled.".into());
+                }
+                return super::holding_detail::action(
+                    id,
+                    &navi_extensions::HoldingAction::RefreshPrices {
+                        period: HoldingPeriod::All,
+                    },
+                );
+            }
+            ValuationAction::ChartMode { mode } => return super::prices::remember(*mode),
+            ValuationAction::EditPrice { day } => day,
+            _ => unreachable!(),
+        };
+        let day = day.parse::<Day>().map_err(|e| e.to_string())?;
+        if day > clock::today() {
+            return Err("Select a past or current date.".into());
+        }
+        crate::shell::presentation::present(crate::shell::presentation::Task::Holding {
+            id: id.clone(),
+            task: crate::shell::nav::HoldingTask::UpdatePrice { day },
+        });
+        return Ok(());
+    }
     require_global_scope(scope)?;
     match target {
         ValuationAction::EditRate { currency, day } => {
@@ -361,7 +400,11 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
             .ok_or("This period has no historical refresh.")?;
             history::request_range(history::HistoryScope::Rate(currency), from, today);
         }
-        ValuationAction::EditHistoricalRate { .. } | ValuationAction::RetryHistoricalRate {} => {
+        ValuationAction::EditPrice { .. }
+        | ValuationAction::RefreshPrices {}
+        | ValuationAction::ChartMode { .. }
+        | ValuationAction::EditHistoricalRate { .. }
+        | ValuationAction::RetryHistoricalRate {} => {
             return Err("A historical rate action requires its selected period.".into());
         }
     }

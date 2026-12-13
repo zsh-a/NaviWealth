@@ -15,7 +15,6 @@ import { type HistoryPeriod, historyAction, historyWindow } from "./history";
 import {
   PERIODS as HOLDING_PERIODS,
   HoldingPage,
-  PRICE_PAGE_SIZE,
   refreshSupported,
   TRADE_PAGE_SIZE,
 } from "./holding";
@@ -301,13 +300,12 @@ function Account(props: AssetPageProps) {
   ));
 }
 function Holding(props: AssetPageProps) {
-  const pricesOpen = signal(false),
-    period = signal<NaviExtension.HoldingPeriod>("month");
+  const period = signal<NaviExtension.HoldingPeriod>("month");
   const native = useCommand(EXT, props);
   const id = () => scopeId(props.scope);
   const active = () => props.active !== false;
   const tradeFirst = { offset: 0, limit: TRADE_PAGE_SIZE };
-  const priceFirst = { offset: 0, limit: PRICE_PAGE_SIZE };
+  const priceFirst = { offset: 0, limit: 1 };
   const request = (
     window: NaviExtension.HoldingPeriod,
     trades: NaviExtension.PageRequest,
@@ -335,14 +333,6 @@ function Holding(props: AssetPageProps) {
     TRADE_PAGE_SIZE,
     (data: NaviExtension.HoldingDetailResult) => data.trades,
   );
-  const prices = useInfiniteQuery(
-    EXT,
-    () => props.scope,
-    (page) => request(period(), tradeFirst, page),
-    () => active() && pricesOpen(),
-    PRICE_PAGE_SIZE,
-    (data: NaviExtension.HoldingDetailResult) => data.prices,
-  );
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
     if (name === "holding-period") {
@@ -352,7 +342,21 @@ function Holding(props: AssetPageProps) {
       }
       return;
     }
-    const target = (["record", "update-price", "bind-listing", "price-history"] as const).find(
+    if (name === "holding-price-history") {
+      if (query.data()) {
+        native.run({
+          type: "holding-action",
+          id: id(),
+          target: {
+            type: "explore-prices",
+            period: period(),
+            cursor: typeof data.cursor === "string" ? data.cursor : null,
+          },
+        });
+      }
+      return;
+    }
+    const target = (["record", "update-price", "bind-listing"] as const).find(
       (kind) => name === `holding-${kind}`,
     );
     if (target) {
@@ -389,8 +393,6 @@ function Holding(props: AssetPageProps) {
       render={(data) => (
         <HoldingPage
           data={data()}
-          pricesOpen={pricesOpen}
-          prices={prices}
           trades={trades}
           period={period()}
           loading={query.loading()}

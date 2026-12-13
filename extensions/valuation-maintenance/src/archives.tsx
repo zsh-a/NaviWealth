@@ -74,7 +74,7 @@ export function ClosesPage(props: {
   );
 }
 
-function VersionRow(props: { bar: Bar; group: Key }): JSX.Element {
+export function VersionRow(props: { bar: Bar; group: Key }): JSX.Element {
   return () => {
     const { bar, group } = props;
     const currency = group.currency;
@@ -109,12 +109,16 @@ function VersionRow(props: { bar: Bar; group: Key }): JSX.Element {
 }
 
 export function VersionsPage(props: {
+  fromPrice: boolean;
   data: NaviExtension.ValuationCloseVersionsResult;
   resource: InfiniteQueryResource<NaviExtension.ValuationCloseVersionsResult, Bar>;
 }): JSX.Element {
   return (
     <Stack gap={16}>
-      <InlineBack label={tr("返回收盘价分组")} action="close-back" />
+      <InlineBack
+        label={props.fromPrice ? tr("返回价格走势") : tr("返回收盘价分组")}
+        action="close-back"
+      />
       <Stack gap={4}>
         <DesignText variant="headline">{`${props.data.group.symbol} · ${props.data.group.day}`}</DesignText>
         <Caption text={`${marketLabel(props.data.group.market)} · ${props.data.group.currency}`} />

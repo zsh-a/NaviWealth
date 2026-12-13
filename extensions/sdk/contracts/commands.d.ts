@@ -15,6 +15,8 @@ import type {
   PortfolioAllocationResult,
   PortfolioHistory,
   PortfolioSummary,
+  PriceMode,
+  PricePeriod,
   SnapshotDetailResult,
   SnapshotHistoryResult,
   SpendingSummary,
@@ -25,6 +27,8 @@ import type {
   ValuationCloseVersionsResult,
   ValuationRateCurrency,
   ValuationRatesResult,
+  ValuationSecuritiesResult,
+  ValuationSeriesResult,
 } from "./finance";
 import type { HealthSummary, IntegrationStatus } from "./health";
 import type {
@@ -74,6 +78,8 @@ export type QueryResults = {
   "holding-detail": HoldingDetailResult;
   "valuation-rates": ValuationRatesResult;
   "historical-rates": HistoricalRatesResult;
+  "valuation-securities": ValuationSecuritiesResult;
+  "valuation-series": ValuationSeriesResult;
   "valuation-closes": ValuationClosesResult;
   "valuation-close-versions": ValuationCloseVersionsResult;
   "valuation-changes": ValuationChangesResult;
@@ -108,6 +114,17 @@ export type Query =
       affected: PageRequest;
     }
   | { type: "historical-rates"; page: PageRequest }
+  | { type: "valuation-securities"; page: PageRequest }
+  | {
+      type: "valuation-series";
+      security: string;
+      period: PricePeriod;
+      cursor: string | null;
+      span: number;
+      mode?: PriceMode;
+      /** @deprecated Use mode instead. */
+      candles?: boolean;
+    }
   | { type: "valuation-closes"; security: string | null; page: PageRequest }
   | {
       type: "valuation-close-versions";

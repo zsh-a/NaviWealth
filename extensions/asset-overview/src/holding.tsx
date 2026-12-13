@@ -28,7 +28,7 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, FocusBand, Hairline, Metric } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, fontScale, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -37,11 +37,14 @@ import { tr } from "./i18n";
 
 type Detail = NaviExtension.HoldingDetailResult;
 type Period = NaviExtension.HoldingPeriod;
-type Price = NaviExtension.HoldingPrice;
 type Trade = NaviExtension.HoldingTrade;
 export const TRADE_PAGE_SIZE = 4;
-export const PRICE_PAGE_SIZE = 8;
-export const PERIODS = ASSET_PERIODS;
+export const PERIODS = ASSET_PERIODS.filter(
+  (p) => p.value !== "week" && p.value !== "year-to-date",
+).map((p) => ({
+  ...p,
+  shortLabel: p.value === "month" ? tr("1月") : p.value === "quarter" ? tr("3月") : p.shortLabel,
+}));
 const KINDS: Record<NaviExtension.HoldingTradeKind, string> = {
   opening: tr("期初持仓"),
   buy: tr("买入"),
@@ -74,17 +77,13 @@ function Valuation(props: { data: Detail }): JSX.Element {
   const currency = () => holding().currency;
   const open = computed(() => BigInt(holding().quantity_scaled) > 0n);
   const caption = () => {
-    const { price_scaled, binding, currency } = holding();
-    const price =
-      open() && price_scaled !== null
-        ? `${tr("现价")} ${displayMoneyLabel(nativePrice(price_scaled, currency))}`
-        : currency;
+    const { binding, currency } = holding();
     const status = open()
       ? ""
       : data().closed_at !== null
         ? tr(" · 已清仓")
         : tr(" · 尚无在持数量");
-    return `${price}${binding === null ? "" : ` · ${binding.symbol}`}${status}`;
+    return `${currency}${binding === null ? "" : ` · ${binding.symbol}`}${status}`;
   };
   const gain = () => holding().unrealized_minor;
   const change = () => {
@@ -144,10 +143,6 @@ function Valuation(props: { data: Detail }): JSX.Element {
           <DesignText variant="callout" tone={tone()}>
             {change()}
           </DesignText>
-          {() => {
-            const day = holding().quote_day;
-            return day ? <Caption text={civilDate(day)} /> : null;
-          }}
         </View>
       )}
       {open() && holding().basis === "cost" && (
@@ -173,7 +168,7 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
     const { data } = props;
     const { holding } = data;
     const currency = holding.currency;
-    const price = holding.price_scaled === null ? "—" : nativePrice(holding.price_scaled, currency);
+
     const realized = [
       ...(BigInt(data.dividends_minor) !== 0n
         ? [{ title: tr("累计分红"), value: formatNativeAmount(data.dividends_minor, currency) }]
@@ -219,13 +214,6 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
           ))}
         </View>
         <Stack gap={0}>
-          <Hairline />
-          <ActionRow
-            label={tr("现价")}
-            subtitle={quoteCaption(data) ?? tr("尚无报价")}
-            value={price}
-            action="holding-price-history"
-          />
           {realized.length > 0 && (
             <>
               <Hairline />
@@ -254,22 +242,22 @@ function PriceTrend(props: {
     { equals: (old, next) => JSON.stringify(old) === JSON.stringify(next) },
   );
   const safe = computed(() => points().every((point) => point.value !== null));
-  const chart = computed(() => (safe() && points().length >= 2 ? points() : []));
+  const chart = computed(() => (safe() && points().length >= 1 ? points() : []));
   const status = () => {
     if (props.previous) {
       const item = PERIODS.find((item) => item.value === props.data.period);
       return `${props.loading ? tr("读取中") : tr("上次结果")} · ${item?.shortLabel ?? item?.label ?? ""}`;
     }
     return !safe()
-      ? tr("价格超出图形精确范围，完整价格可在价格记录中查看。")
-      : chart().length < 2
-        ? tr("本期没有足够的报价绘制趋势。")
+      ? tr("价格超出图形精确范围，可在价格走势中查看原值。")
+      : chart().length === 0
+        ? tr("本期没有已保存的报价。")
         : null;
   };
   return (
     <Stack gap={8}>
       <If
-        when={!props.loading && !props.previous && chart().length < 2}
+        when={!props.loading && !props.previous && chart().length === 0}
         else={
           <InteractiveTrend
             headline={props.inspection}
@@ -285,7 +273,7 @@ function PriceTrend(props: {
       >
         <View style={{ gap: 8 }}>
           <Caption text={status() ?? tr("本期暂无报价")} />
-          {props.data.holding.binding !== null && (
+          {props.data.holding.binding !== null && refreshSupported(props.period) && (
             <ActionRow label={tr("刷新本期价格")} action="holding-refresh-prices" />
           )}
         </View>
@@ -302,109 +290,37 @@ function PriceTrend(props: {
 
 const dated = (day: string) => civilDate(day, undefined, false, true);
 
-function PriceHistory(props: {
-  data: Detail;
-  expanded: Signal<boolean>;
-  prices: AssetPages<Price>;
-  previous: boolean;
-}): JSX.Element {
+function PricingDetails(props: { data: Detail }) {
+  const expanded = signal(false);
   return () => {
-    const { data, expanded } = props;
-    const page = data.prices;
-    const currency = data.holding.currency;
-    const period = PERIODS.find((period) => period.value === data.period);
+    const { holding, quote_observation: observation } = props.data;
+    const binding = holding.binding;
+    if (!binding) {
+      return <ActionRow label={tr("关联市场标的")} action="holding-bind-listing" />;
+    }
     return (
-      <Stack gap={0}>
+      <Stack gap={6}>
         <HistoryDisclosure
-          title={tr("本期价格记录")}
-          subtitle={tr("%{v} · %{total} 个报价", { v: period?.label ?? "", total: page.total })}
-          id="holding-prices-toggle"
+          title={tr("报价与标的")}
+          subtitle={`${MARKET[binding.market] ?? binding.market} · ${binding.symbol}`}
+          id="holding-pricing"
           expanded={expanded()}
           toggle={() => expanded.set(!expanded())}
         />
         <If when={expanded()}>
-          <Hairline />
-          <Caption text={`${dated(data.from)} — ${dated(data.to)}`} />
-          {data.holding.binding !== null && refreshSupported(data.period) && (
-            <ActionRow label={tr("刷新本期价格")} action="holding-refresh-prices" />
-          )}
-          {page.total > data.trend.length && (
+          {observation?.observed_at && (
             <Caption
-              text={tr("本期共 %{total} 个实际报价，图中抽样 %{length} 点并保留首末日期。", {
-                total: page.total,
-                length: data.trend.length,
-              })}
+              text={tr("采样时间 %{v}", { v: formatObservedTime(observation.observed_at) })}
             />
           )}
-          {props.previous ? (
-            <Caption text={tr("正在读取所选期间…")} />
-          ) : (
-            <ContinuousList
-              items={props.prices.items()}
-              keyExtractor={(point) => point.day}
-              resource={props.prices}
-              autoLoad={false}
-              testID="holding-prices"
-              empty={<Caption text={tr("没有已保存的本期报价。")} />}
-            >
-              {(point, index) => (
-                <Stack gap={0}>
-                  {index() > 0 && <Hairline />}
-                  <Facts
-                    items={[
-                      {
-                        title: dated(point().day),
-                        sub: sourceLabel(point().source),
-                        value: nativePrice(point().price_scaled, currency),
-                      },
-                    ]}
-                  />
-                </Stack>
-              )}
-            </ContinuousList>
+          <ActionRow label={tr("修改关联标的")} action="holding-bind-listing" />
+          {refreshSupported(props.data.period) && props.data.trend.length > 0 && (
+            <ActionRow label={tr("刷新本期价格")} action="holding-refresh-prices" />
           )}
         </If>
       </Stack>
     );
   };
-}
-function PricingDetails(props: {
-  data: Detail;
-  pricesOpen: Signal<boolean>;
-  prices: AssetPages<Price>;
-  previous: boolean;
-}) {
-  const binding = () => props.data.holding.binding;
-  const observation = () => props.data.quote_observation;
-  const bindingLabel = () => {
-    const current = binding();
-    return current
-      ? `${MARKET[current.market] ?? current.market} · ${current.symbol} · ${current.currency}`
-      : undefined;
-  };
-  return (
-    <Section title={tr("报价与标的")}>
-      <Stack gap={0}>
-        <ActionRow
-          label={binding() === null ? tr("关联市场标的") : tr("修改关联标的")}
-          subtitle={bindingLabel()}
-          action="holding-bind-listing"
-        />
-        {observation()?.observed_at && (
-          <Caption
-            text={tr("采样时间 %{v}", { v: formatObservedTime(observation()?.observed_at ?? "") })}
-          />
-        )}
-        <Hairline />
-        <PriceHistory
-          data={props.data}
-          expanded={props.pricesOpen}
-          previous={props.previous}
-          prices={props.prices}
-        />
-      </Stack>
-    </Section>
-  );
 }
 
 function TradeRow(props: { row: Trade; currency: string; index: number }): JSX.Element {
@@ -426,49 +342,53 @@ function TradeRow(props: { row: Trade; currency: string; index: number }): JSX.E
     );
   };
 }
-function HoldingSummary(props: { data: Detail; inspection: Inspection | null }): JSX.Element {
+function PriceReadout(props: { data: Detail; inspection: Inspection | null }) {
   return () => {
-    const { trend, period, holding } = props.data;
-    const selection = props.inspection;
-    const point =
-      selection?.key === period && trend.at(-1)?.day !== selection.day
-        ? trend.find((p) => p.day === selection.day)
-        : undefined;
-    if (!point) {
-      return <Valuation data={props.data} />;
-    }
-    const delta = BigInt(point.price_scaled) - BigInt(trend[0].price_scaled);
+    const { holding, trend, period } = props.data;
+    const selected =
+      props.inspection?.key === period ? trend.find((p) => p.day === props.inspection?.day) : null;
+    const point = selected ?? trend.at(-1);
+    const value = point?.price_scaled ?? holding.price_scaled;
+    const historical = point && point.day !== holding.quote_day;
+    const delta = point ? BigInt(point.price_scaled) - BigInt(trend[0].price_scaled) : null;
     return (
-      <Stack gap={8}>
+      <View
+        style={{
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          flexWrap: "wrap",
+          gap: 6,
+        }}
+      >
         <DesignText variant="subhead" tone="muted">
-          {`${tr("单位价格走势")} · ${dated(point.day)}`}
+          {historical ? dated(point.day) : tr("现价")}
         </DesignText>
-        <Metric
-          value={displayMoneyLabel(nativePrice(point.price_scaled, holding.currency))}
-          scale="display"
-        />
-        <DesignText
-          variant="callout"
-          numeric
-          tone={delta > 0n ? "gain" : delta < 0n ? "loss" : "muted"}
-        >
-          {point === trend[0]
-            ? tr("区间起点")
-            : tr("较 %{day}：%{v}", {
-                day: civilDate(trend[0].day),
-                v: (delta > 0n ? "+" : "") + scaledUnits(delta.toString(), true),
-              })}
+        <DesignText variant="headline" numeric>
+          {value === null ? "—" : displayMoneyLabel(nativePrice(value, holding.currency))}
         </DesignText>
-      </Stack>
+        {point && delta !== null && trend.length > 1 && (
+          <DesignText
+            variant="subhead"
+            numeric
+            tone={delta > 0n ? "gain" : delta < 0n ? "loss" : "muted"}
+          >
+            {point === trend[0]
+              ? tr("区间起点")
+              : tr("较 %{day}：%{v}", {
+                  day: civilDate(trend[0].day),
+                  v: (delta > 0n ? "+" : "") + scaledUnits(delta.toString(), true),
+                })}
+          </DesignText>
+        )}
+      </View>
     );
   };
 }
 
 export function HoldingPage(props: {
   data: Detail;
-  pricesOpen: Signal<boolean>;
   trades: AssetPages<Trade>;
-  prices: AssetPages<Price>;
   period: Period;
   previous: boolean;
   loading: boolean;
@@ -478,7 +398,9 @@ export function HoldingPage(props: {
   return (
     <Stack testID="native-assets-holding" gap={20}>
       <FocusBand gap={10}>
-        <HoldingSummary data={data()} inspection={inspection()} />
+        <Valuation data={data()} />
+        <Hairline />
+        <PriceReadout data={data()} inspection={inspection()} />
         <PriceTrend
           inspection={inspection}
           data={data()}
@@ -486,17 +408,25 @@ export function HoldingPage(props: {
           previous={props.previous}
           loading={props.loading}
         />
+        <ActionRow
+          label={tr("价格走势")}
+          subtitle={
+            inspection()?.key === data().period && inspection()?.day !== data().holding.quote_day
+              ? sourceLabel(data().trend.find((p) => p.day === inspection()?.day)?.source ?? null)
+              : (quoteCaption(data()) ?? tr("尚无报价"))
+          }
+          payload={{
+            cursor: inspection()?.key === data().period ? (inspection()?.day ?? null) : null,
+          }}
+          disabled={props.previous}
+          action="holding-price-history"
+        />
       </FocusBand>
       <HoldingActions data={data()} />
       <HoldingFacts data={data()} />
       <Contributions />
       <Hairline />
-      <PricingDetails
-        data={data()}
-        pricesOpen={props.pricesOpen}
-        prices={props.prices}
-        previous={props.previous}
-      />
+      <PricingDetails data={data()} />
       <Hairline />
       <Section title={tr("交易记录")}>
         <Caption text={tr("共 %{total} 笔交易", { total: data().trades.total })} />
