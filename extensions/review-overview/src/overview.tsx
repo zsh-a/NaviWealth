@@ -45,6 +45,7 @@ type Card = {
   value?: string;
   tone?: Tone;
   note?: string | null;
+  coverage?: string;
   points?: Observation[];
 };
 
@@ -126,6 +127,10 @@ function cards({ finance, health, selection }: Summary): Card[] {
         route: "body",
         label: tr("日均摄入"),
         value: avg === undefined ? undefined : energy(avg),
+        coverage:
+          current.logged_days < daily.length
+            ? tr("已记录 %{days} 天", { days: current.logged_days })
+            : undefined,
         note:
           avg === undefined
             ? null
@@ -151,6 +156,7 @@ function cards({ finance, health, selection }: Summary): Card[] {
         route: "weight",
         label: tr("体重"),
         value: latest?.weight_kg == null ? undefined : kg(latest.weight_kg),
+        coverage: latest && latest.day !== daily.at(-1)?.day ? civilDate(latest.day) : undefined,
         note:
           current.weight_change_kg === null
             ? latest && civilDate(latest.day)
@@ -199,7 +205,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
         label={c.label}
         value={c.value ?? tr("未记录")}
         valueTone={c.value ? c.tone : "muted"}
-        subtitle={c.value ? (c.note ?? undefined) : undefined}
+        subtitle={c.value ? c.coverage : undefined}
         accessibilityLabel={[c.label, c.value ?? tr("本期无记录"), c.value && c.note]
           .filter(Boolean)
           .join(" · ")}
@@ -384,7 +390,6 @@ function Highlights(props: { summary: Summary; open: Open; featured: boolean }) 
           id: `highlight-${id}`,
           title: label,
           value,
-          sub,
           onPress,
           accessibilityLabel: [label, value, sub].filter(Boolean).join(" · "),
         }))}

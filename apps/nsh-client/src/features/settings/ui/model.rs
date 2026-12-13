@@ -66,26 +66,46 @@ pub fn model_page() -> NavPage {
                     }
                     rows = rows.child(profile_row(profile, selected, error));
                 }
-                let add = if has_profiles { Btn::secondary() } else { Btn::primary() }
-                    .icon(Icon::Plus)
-                    .label(|| copy("Add model", "添加模型").into())
-                    .on_press(move || {
-                        error.set(None);
-                        nav::push(Route::ModelProfileEdit(None));
-                    });
-                if !has_profiles {
-                    return crate::ui::feedback::empty_state(Icon::Conversation, || copy("No models yet", "尚未添加模型").into())
-                        .body(|| copy("Add a model to start personal assistance and Review readings.", "添加模型后即可使用个人助理与回顾解读。").into())
-                        .action(add).into_element();
+                let add = if has_profiles {
+                    Btn::secondary()
+                } else {
+                    Btn::primary()
                 }
-                view().gap_3()
+                .icon(Icon::Plus)
+                .label(|| copy("Add model", "添加模型").into())
+                .on_press(move || {
+                    error.set(None);
+                    nav::push(Route::ModelProfileEdit(None));
+                });
+                if !has_profiles {
+                    return crate::ui::feedback::empty_state(Icon::Conversation, || {
+                        copy("No models yet", "尚未添加模型").into()
+                    })
+                    .body(|| {
+                        copy(
+                            "Add a model to start personal assistance and Review readings.",
+                            "添加模型后即可使用个人助理与回顾解读。",
+                        )
+                        .into()
+                    })
+                    .action(add)
+                    .into_element();
+                }
+                view()
+                    .gap_3()
                     .child(crate::ui::surface::group().child(rows))
-                    .child(text(|| copy("Choose the default model for conversations, Review readings and extensions.", "选择对话、回顾解读与扩展共用的默认模型。")).typo(Type::Subhead).text_color(color::muted()))
-                    .child(add).into_element()
+                    .child(add)
+                    .into_element()
             }))
             .child(when(settings::model_switch_blocked, || {
-                text(|| copy("Wait for the current AI task to finish before switching models.", "当前 AI 任务结束后即可切换模型。"))
-                    .typo(Type::Subhead).text_color(color::muted())
+                text(|| {
+                    copy(
+                        "Wait for the current AI task to finish before switching models.",
+                        "当前 AI 任务结束后即可切换模型。",
+                    )
+                })
+                .typo(Type::Subhead)
+                .text_color(color::muted())
             }))
             .child(note(move || error.get().map(Into::into), || true)),
     )
@@ -102,18 +122,9 @@ fn profile_row(
     let name = profile.name.clone();
     let use_name = profile.name.clone();
     let detail = if profile.name == profile.account.model {
-        format!(
-            "{} · {}",
-            provider_label(profile.account.provider),
-            profile.account.host()
-        )
+        profile.account.host()
     } else {
-        format!(
-            "{} · {} · {}",
-            provider_label(profile.account.provider),
-            profile.account.model,
-            profile.account.host()
-        )
+        format!("{} · {}", profile.account.model, profile.account.host())
     };
     let stacked = || font_scale() > 1.2 || window().width.0 / font_scale() < 350.0;
     view()
@@ -690,7 +701,7 @@ fn provider_index(provider: Provider) -> usize {
         .unwrap_or(0)
 }
 
-fn provider_label(provider: Provider) -> &'static str {
+pub(super) fn provider_label(provider: Provider) -> &'static str {
     match provider {
         Provider::Anthropic => s().anthropic,
         Provider::OpenAiCompatible => s().openai_compatible,

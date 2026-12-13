@@ -123,13 +123,11 @@ pub(super) fn edit_value(
         None => view().child(control),
     };
     let main = if is_money {
-        view()
-            .child(
-                text(super::details::headline(&record).1)
-                    .typo(Type::Callout)
-                    .text_color(color::accent_ink()),
-            )
-            .child(main)
+        main.child(
+            text(super::details::headline(&record).1)
+                .typo(Type::Callout)
+                .text_color(color::accent_ink()),
+        )
     } else {
         field(label, main)
     };

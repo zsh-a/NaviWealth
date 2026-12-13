@@ -58,10 +58,6 @@ pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bo
     } else {
         None
     };
-    let details = match state {
-        Some(state) => format!("v{} · {state}", entry.version),
-        None => format!("v{}", entry.version),
-    };
     let state_tint = if !compatible || update {
         color::caution()
     } else if installed.is_some() {
@@ -132,7 +128,11 @@ pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bo
                                 .typo(Type::Headline)
                                 .text_color(color::ink()),
                         )
-                        .child(text(details).typo(Type::Caption).text_color(state_tint)),
+                        .child(
+                            state.map(|label| {
+                                text(label).typo(Type::Caption).text_color(state_tint)
+                            }),
+                        ),
                 )
                 .children(action),
         )

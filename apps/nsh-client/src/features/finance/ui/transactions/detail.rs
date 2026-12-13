@@ -22,7 +22,7 @@ use crate::{
         presentation,
         presentation::{Detail, Link},
     },
-    ui::{Icon, Type, Typo, color, surface::hairline},
+    ui::{Icon, Type, color, surface::hairline},
 };
 use navi_health::meal::Day;
 
@@ -33,20 +33,6 @@ pub(super) fn body(
 ) -> impl IntoElement {
     let parsed = parts(&entry);
     let source_id = stored(entry.id.clone());
-    let sub = parsed
-        .as_ref()
-        .map(|(kind, own, other, _)| {
-            format!(
-                "{} · {}",
-                currency::account_label(own),
-                if *kind == Kind::Transfer {
-                    currency::account_label(other)
-                } else {
-                    category_label(other)
-                }
-            )
-        })
-        .unwrap_or_else(|| s().transactions.to_owned());
     let figures: Vec<_> = entry
         .own_postings()
         .map(|p| (currency::signed(p.amount, p.account.currency()), p.amount))
@@ -79,8 +65,12 @@ pub(super) fn body(
     let mut facts = Vec::new();
     for p in entry.own_postings() {
         let account = p.account.to_string();
-        let label = currency::account_label(&p.account);
-        let value = currency::signed(p.amount, p.account.currency());
+        let name = currency::account_label(&p.account);
+        let (label, value) = if figures.len() == 1 {
+            (s().own_account.to_owned(), name)
+        } else {
+            (name, currency::signed(p.amount, p.account.currency()))
+        };
         facts.push(
             linked_fact(label, value, move || {
                 presentation::follow(
@@ -93,10 +83,9 @@ pub(super) fn body(
         );
     }
     if let Some((kind, _, other, _)) = &parsed {
-        if *kind != Kind::Transfer {
+        if *kind != Kind::Transfer && !entry.payee.trim().is_empty() {
             facts.push(fact(s().category, category_label(other)).into_element());
         }
-        facts.push(fact(copy("Type", "类型"), kind.label(s()).to_owned()).into_element());
     } else {
         for p in entry.postings.iter().filter(|p| !p.account.is_cash()) {
             facts.push(
@@ -126,7 +115,7 @@ pub(super) fn body(
         .child(detail_kit::identity(
             Icon::Wallet,
             transaction_title(&entry),
-            sub,
+            format!("{date} · {source}"),
         ))
         .children(figures.into_iter().map(|(value, amount)| {
             let tint = if amount > 0 && parsed.as_ref().is_some_and(|p| p.0 == Kind::Income) {
@@ -136,12 +125,8 @@ pub(super) fn body(
             };
             currency::headline(value, Type::Display, tint, 0.0)
         }))
-        .child(
-            text(format!("{date} · {source}"))
-                .typo(Type::Subhead)
-                .text_color(color::muted()),
-        )
-        .child(detail_kit::group(copy("Details", "详情"), divided(facts)))
+        .child(hairline(0.0))
+        .child(divided(facts))
         .child(linked_fact(
             copy("Ask about this entry", "问问这笔记录").into(),
             String::new(),

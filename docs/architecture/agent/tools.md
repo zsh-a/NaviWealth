@@ -10,7 +10,9 @@ Submitting a message creates a durable task, owner turn and execution attempt in
 
 ### Authoritative inline drafts
 
-A structured record proposal (`propose_record`, bounded to 10 cards / 80,000 bytes) creates or revises a `capture_drafts` row and links it via `Message.capture_id` in one transaction. Model-supplied approval or account evidence is rejected; account matches stay host-marked inferred. `revise_record` binds to the exact draft snapshot offered to that run and rejects stale concurrent edits. Retrying a relative correction returns the idempotent existing outcome rather than applying edits twice.
+Use `propose_record` for one editable batch of 1–10 records (80,000 bytes maximum). Put the foods in one meal under `meal.foods`; separate meals or different record kinds occupy separate rows in `records`. Ask for missing information with `ask_user`, not a question embedded in a record batch.
+
+The host stores the draft in `capture_drafts` and links it via `Message.capture_id` in one transaction. Model-supplied approval or account evidence is rejected; account matches stay host-marked inferred. `revise_record` binds to the exact draft snapshot offered to that run and rejects stale concurrent edits. Retrying a relative correction returns the idempotent existing outcome rather than applying edits twice.
 
 ### Explicit questions
 
@@ -42,13 +44,15 @@ The trace derives progress from successful native results, including after resta
 
 ### Local record & aggregate tools
 
-Date-bounded, paged record queries plus complete-period finance and health summaries reusing domain Review calculations (exact native currencies, explicit comparison dates, missing observations and valuation/FX provenance).
+`read_records` pages through dated records. For a whole period, use the domain Review calculations rather than adding up a page of results. `summarize_finances` keeps spending and income in each original currency and reports net-worth attribution or missing rates. `summarize_health` distinguishes logged and unknown days, averaging energy and macronutrients over days with recorded meals.
 
 ## Reports and calculations
 
 **Analysis & plans** works without a configured model. Reports, Plans, Insights and Memory are separate views. The conversation can continue an eligible plan step in place. Asking about a report populates the current thread’s empty composer with its exact scope; sending still requires an owner action.
 
-A local request and the `analyze_records` tool share one host calculation. Each report saves its request, totals and up to 20 groups. A source revision binds both periods to the matched transactions or daily health sources. Detail rechecks that revision and the calculated report, even if totals are unchanged. Stale or unversioned evidence offers recalculation.
+The local **Net worth & allocation** report shows CNY net worth, debt and the distribution of positive assets by type. It flags missing rates and holdings valued at cost. A configured monthly budget appears only when the period ends today and uses month-to-date spending, even for a weekly report.
+
+For grouped comparisons, a local request and the `analyze_records` tool share one host calculation. Each report saves its request, totals and up to 20 groups. A source revision binds both periods to the matched transactions or daily health sources. Detail rechecks that revision and the calculated report, even if totals are unchanged. Stale or unversioned evidence offers recalculation.
 
 The model can select a single highlight (`change`, `leader`, `coverage`, `drivers`, `trend` or `scenario`); the host renders it from the report. Invalid or unsupported selections leave the native report visible without commentary.
 

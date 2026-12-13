@@ -36,8 +36,6 @@ enum TraceTone {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct TraceSummary {
-    rounds: usize,
-    tools: usize,
     failures: usize,
     running: bool,
     interrupted: bool,
@@ -49,14 +47,12 @@ impl TraceSummary {
         for step in steps {
             match step {
                 RunStep::Round { outcome, .. } => {
-                    summary.rounds += 1;
                     summary.running |= *outcome == RoundOutcome::Running;
                     summary.failures += usize::from(*outcome == RoundOutcome::Error);
                     summary.interrupted |=
                         matches!(outcome, RoundOutcome::Aborted | RoundOutcome::Length);
                 }
                 RunStep::Tool { phase, .. } => {
-                    summary.tools += 1;
                     summary.running |= *phase == ToolPhase::Running;
                     summary.failures += usize::from(*phase == ToolPhase::Failed);
                     summary.interrupted |=
@@ -137,44 +133,6 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         result
     });
     let status = computed(move || steps.with(|v| progress(v)));
-    let completed = computed(move || {
-        steps.with(|items| {
-            items
-                .iter()
-                .rev()
-                .filter_map(|step| match step {
-                    RunStep::Tool {
-                        name,
-                        phase: ToolPhase::Completed,
-                        ..
-                    } => Some(assistant::tool_label(name)),
-                    _ => None,
-                })
-                .take(2)
-                .collect::<Vec<_>>()
-        })
-    });
-    let live_list = when(
-        move || summary.get().running && !open.get(),
-        move || {
-            dynamic(move || {
-                view()
-                    .gap_1()
-                    .children(completed.get().into_iter().rev().map(|label| {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(icon(Icon::Check, 13., color::positive()))
-                            .child(
-                                text(label.trim_start_matches("正在").to_owned())
-                                    .typo(Type::Caption)
-                                    .text_color(color::muted()),
-                            )
-                    }))
-            })
-        },
-    );
     let tone = computed(move || summary.get().tone());
     effect(move || {
         if tone.get() != TraceTone::Running {
@@ -189,17 +147,13 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     };
     view()
         .gap_1()
-        .child(live_list)
         .child(dynamic(move || {
-            status
-                .get()
-                .filter(|_| summary.get().running || open.get())
-                .map(|v| {
-                    text(v)
-                        .typo(Type::Subhead)
-                        .text_color(color::ink())
-                        .tabular_nums()
-                })
+            status.get().filter(|_| open.get()).map(|v| {
+                text(v)
+                    .typo(Type::Subhead)
+                    .text_color(color::ink())
+                    .tabular_nums()
+            })
         }))
         .child(crate::ui::surface::reveal(
             open,
@@ -262,23 +216,13 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 .child(
                     text(move || {
                         let summary = summary.get();
-                        let mut label = summary_label(summary);
-                        if summary.tone() == TraceTone::Settled {
-                            if let Some(action) = completed.with(|list| list.first().cloned()) {
-                                label = action.trim_start_matches("正在").to_owned();
-                            }
-                            if let Some(ms) =
-                                message.with(|row| row.message.metrics.map(|m| m.elapsed_ms))
-                            {
-                                label.push_str(&format!(
-                                    " · {}.{}{}",
-                                    ms / 1000,
-                                    (ms % 1000) / 100,
-                                    copy(" s", " 秒")
-                                ));
-                            }
+                        if summary.running
+                            && !open.get()
+                            && let Some(step) = status.get()
+                        {
+                            return step;
                         }
-                        label
+                        summary_label(summary)
                     })
                     .typo(Type::Caption)
                     .text_color(tint)
@@ -309,15 +253,7 @@ fn summary_label(summary: TraceSummary) -> String {
     if summary.interrupted {
         return copy("Stopped", "已中断").into();
     }
-    if summary.tools == 0 {
-        return copy("Reply details", "回复详情").into();
-    }
-    format!(
-        "{} · {} {}",
-        copy("Done", "已完成"),
-        summary.tools,
-        copy("tool calls", "次工具调用")
-    )
+    copy("Reply details", "回复详情").into()
 }
 
 fn step_node(step: RunStep) -> AnyElement {

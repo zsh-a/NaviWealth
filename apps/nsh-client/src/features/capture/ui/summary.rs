@@ -571,12 +571,13 @@ fn record_view(
             } else {
                 s().axis_date(*day, true)
             };
-            let name = if draft.payee.is_empty() {
+            let show_payee = !draft.payee.is_empty() && draft.payee != title;
+            let name = if !show_payee {
                 title.to_owned()
             } else {
                 draft.payee.clone()
             };
-            let context = if draft.payee.is_empty() {
+            let context = if !show_payee {
                 date
             } else {
                 format!("{title} · {date}")

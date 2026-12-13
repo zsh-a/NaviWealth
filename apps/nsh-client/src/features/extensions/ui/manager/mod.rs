@@ -143,24 +143,6 @@ fn status_tint(ext: &Extension) -> AdaptiveColor {
     }
 }
 
-fn status_label(
-    title: impl Fn() -> &'static str + 'static,
-    tint: impl Fn() -> AdaptiveColor + Copy + 'static,
-) -> View {
-    view()
-        .flex_row()
-        .items_center()
-        .gap_1()
-        .child(
-            view()
-                .size(px(6.0))
-                .rounded_full()
-                .flex_shrink_0()
-                .bg(tint)
-                .accessibility_elements_hidden(true),
-        )
-        .child(text(title).typo(Type::Caption).text_color(tint))
-}
 fn is_core_extension(id: &str) -> bool {
     extensions::registry::providers::is_core_package(id)
 }
@@ -265,63 +247,42 @@ fn installed_row(
     let detail_id = id.clone();
     let name = move || ext.with(|e| e.manifest().name.clone());
     let version = move || ext.with(|e| format!("v{}", e.manifest().version));
-    let running = move || ext.with(|e| extensions::management_running(&e.manifest().id));
+    let running = computed(move || ext.with(|e| extensions::management_running(&e.manifest().id)));
+    // Healthy built-ins need no badge; for add-ons the switch already shows
+    // enabled/disabled. A blocked dependency must stay visible in either list.
     let row = compact::row(move || nav::push(Route::ExtensionDetail(detail_id.clone())))
         .accessibility_label(move || {
             Some(format!("{}, {}, {}", name(), version(), ext.with(status)).into())
         })
-        .child(compact::glyph(extension_icon(&id, "")));
+        .child(compact::glyph(extension_icon(&id, "")))
+        .child(compact::title_status(
+            name,
+            move || {
+                ext.with(|e| {
+                    if (core || e.enabled) && !running.get() {
+                        status(e).to_owned()
+                    } else {
+                        String::new()
+                    }
+                })
+            },
+            move || {
+                if running.get() {
+                    color::muted()
+                } else {
+                    ext.with(status_tint)
+                }
+            },
+        ))
+        .child(icon(Icon::ChevronRight, 15.0, color::faint()));
     if core {
-        return row
-            .test_id(&format!("extension-{id}"))
-            .child(compact::title_status(
-                name,
-                move || {
-                    if running() {
-                        version()
-                    } else {
-                        ext.with(status).to_owned()
-                    }
-                },
-                move || {
-                    if running() {
-                        color::muted()
-                    } else {
-                        ext.with(status_tint)
-                    }
-                },
-            ))
-            .child(icon(Icon::ChevronRight, 15.0, color::faint()))
-            .into_element();
+        return row.test_id(&format!("extension-{id}")).into_element();
     }
     view()
         .test_id(&format!("extension-{id}"))
         .flex_row()
         .items_center()
-        .child(
-            row.flex_1()
-                .min_w(px(0.0))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap(px(2.0))
-                        .child(text(name).typo(Type::Body).text_color(color::ink()))
-                        .child(
-                            view()
-                                .flex_row()
-                                .flex_wrap()
-                                .items_center()
-                                .gap_2()
-                                .child(text(version).typo(Type::Caption).text_color(color::muted()))
-                                .child(status_label(
-                                    move || ext.with(status),
-                                    move || ext.with(status_tint),
-                                )),
-                        ),
-                )
-                .child(icon(Icon::ChevronRight, 15.0, color::faint())),
-        )
+        .child(row.flex_1().min_w(px(0.0)))
         .child(compact_switch(
             move || ext.with(|e| e.enabled),
             move |on| set_enabled(id.clone(), on, busy, error),

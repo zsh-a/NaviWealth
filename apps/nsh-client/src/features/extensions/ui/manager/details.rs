@@ -2,6 +2,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) struct DetailDisclosures {
     permissions: Signal<bool>,
+    scopes: Signal<bool>,
     package: Signal<bool>,
     data: Signal<bool>,
 }
@@ -10,6 +11,7 @@ impl DetailDisclosures {
     pub(super) fn new() -> Self {
         Self {
             permissions: signal(false),
+            scopes: signal(false),
             package: signal(false),
             data: signal(false),
         }
@@ -54,6 +56,8 @@ pub(super) fn detail_body(
             (kind.kind.name, value)
         })
         .collect();
+    let mut has_scopes = false;
+    let scopes = disclosures.scopes;
     let permissions = manifest
         .permissions
         .iter()
@@ -65,6 +69,17 @@ pub(super) fn detail_body(
             let detail = description
                 .split_once('\n')
                 .map(|(_, detail)| detail.to_owned());
+            // Only collapse already approved scope descriptions. Show the full scope
+            // before enabling, and keep network destinations and device access visible.
+            let collapsible = ext.granted.contains(&p)
+                && !matches!(
+                    p,
+                    Permission::RunIntegration
+                        | Permission::UseBle
+                        | Permission::SourceTasks
+                        | Permission::FileTasks
+                );
+            has_scopes |= collapsible && detail.is_some();
             view()
                 .gap_1()
                 .child(hairline(0.0))
@@ -78,10 +93,15 @@ pub(super) fn detail_body(
                     move || permission_label(p).into(),
                 ))
                 .children(detail.map(|detail| {
-                    text(detail)
-                        .typo(Type::Subhead)
-                        .text_color(color::muted())
-                        .pb_2()
+                    when(
+                        move || !collapsible || scopes.get(),
+                        move || {
+                            text(detail.clone())
+                                .typo(Type::Subhead)
+                                .text_color(color::muted())
+                                .pb_2()
+                        },
+                    )
                 }))
                 .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
         })
@@ -150,17 +170,17 @@ pub(super) fn detail_body(
                                 .text_color(color::muted()),
                         ),
                 )
+                .child(has_scopes.then(|| {
+                    crate::ui::surface::disclosure(scopes, || {
+                        copy("Granted access details", "已授权范围").into()
+                    })
+                }))
                 .children(permissions),
         )
         .child(dynamic(move || {
             view().children(pair_section(pairs.get(), error))
         }));
-    let origin = if is_core_extension(&id) {
-        copy("Core package", "基础扩展")
-    } else {
-        copy("Local package", "本地扩展")
-    };
-    let version_label = stored(format!("v{} · {origin}", manifest.version));
+    let version_label = stored(version_title(&id, &manifest.version));
     let package_body = view()
         .gap_3()
         .child(if custom { open_page.take() } else { None })
@@ -332,13 +352,18 @@ pub(super) fn detail_body(
             )
         }))
         .child(dynamic(move || {
+            let mut previous_day = None;
             let audits = extensions::recent(&audits_id)
                 .into_iter()
                 .map(|(ms, event)| {
-                    (
-                        audit_label(&event).into(),
-                        format!("{} {}", clock::day_of(ms), clock::time_label(ms)),
-                    )
+                    let day = clock::day_of(ms);
+                    let time = clock::time_label(ms);
+                    let stamp = if previous_day.replace(day) == Some(day) {
+                        time
+                    } else {
+                        format!("{day} {time}")
+                    };
+                    (audit_label(&event).into(), stamp)
                 })
                 .collect::<Vec<_>>();
             view().children(
@@ -350,36 +375,22 @@ pub(super) fn detail_body(
         .flex_row()
         .items_center()
         .gap_3()
-        .min_h(px(68.0))
+        .min_h(px(60.0))
         .py_2()
-        .child(
-            view()
-                .size(px(40.0))
-                .flex_shrink_0()
-                .rounded(px(14.0))
-                .items_center()
-                .justify_center()
-                .bg_linear_to_b()
-                .gradient_from(color::accent_soft())
-                .gradient_to(color::accent().opacity(0.16))
-                .child(icon(extension_icon(&id, ""), 22.0, color::accent_ink())),
-        )
-        .child(
-            view()
+        .child(compact::glyph(extension_icon(&id, "")))
+        .child(dynamic(move || {
+            text(status(&status_extension))
+                .typo(Type::Headline)
+                .text_color(
+                    if extensions::management_running(&status_extension.manifest().id) {
+                        color::ink()
+                    } else {
+                        status_tint(&status_extension)
+                    },
+                )
                 .flex_1()
                 .min_w(px(0.0))
-                .gap_1()
-                .child(
-                    text(copy("Extension status", "扩展状态"))
-                        .typo(Type::Headline)
-                        .text_color(color::ink()),
-                )
-                .child(dynamic(move || {
-                    let label = status(&status_extension);
-                    let tint = status_tint(&status_extension);
-                    status_label(move || label, move || tint)
-                })),
-        )
+        }))
         .child(
             Btn::secondary()
                 .size(Size::Small)
@@ -486,7 +497,7 @@ pub(super) fn detail_body(
         .child(setting_details_row(
             Icon::List,
             || copy("Data & activity", "数据与活动"),
-            || copy("Storage, export & logs", "存储、导出与日志").into(),
+            || copy("Export & logs", "导出与日志").into(),
             color::muted,
             disclosures.data,
             data_body,
@@ -498,69 +509,82 @@ pub(super) fn detail_body(
     // The extension's own controls come first. Keep launch and service
     // state together, separate from access, versions and stored data.
     body.child(status_panel)
-        .child(crate::features::settings::ui::kit::section(
-            || copy("Management", "管理"),
-            management,
-        ))
+        .child(crate::ui::surface::group().child(management))
         .into_element()
 }
-pub(super) fn version_history(id: String, ui: ReviewUi) -> impl IntoElement {
-    detail_kit::group(
-        copy("Versions", "版本"),
-        view().children(extensions::history(&id).into_iter().enumerate().map(
-            move |(index, version)| {
-                let revision = version.version.clone();
-                let target = id.clone();
-                view().children((index > 0).then(|| hairline(0.0))).child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .min_h(px(56.0))
-                        .child(
-                            view()
-                                .gap_1()
-                                .flex_1()
-                                .min_w(px(96.0))
-                                .child(
-                                    text(format!("v{}", version.version))
-                                        .typo(Type::Headline)
-                                        .text_color(color::ink()),
-                                )
-                                .children(version.archived_at_ms.map(|ms| {
-                                    text(format!(
-                                        "{} · {}",
-                                        copy("Archived", "已归档"),
-                                        clock::day_of(ms)
-                                    ))
-                                    .typo(Type::Caption)
-                                    .text_color(color::muted())
-                                })),
-                        )
-                        .child(if version.archived_at_ms.is_none() {
-                            text(copy("Current", "当前"))
-                                .typo(Type::Subhead)
-                                .text_color(color::positive())
-                                .into_element()
-                        } else if version.retired {
-                            text(copy("Requires retired host", "需要旧版宿主"))
-                                .typo(Type::Subhead)
-                                .text_color(color::muted())
-                                .into_element()
-                        } else {
-                            let label = format!("{} v{revision}", copy("Rollback to", "回滚到"));
-                            Btn::tonal()
-                                .label(move || label.clone().into())
-                                .disabled(move || ui.busy.get())
-                                .on_press(move || ui.rollback(target.clone(), revision.clone()))
-                                .into_element()
-                        }),
+
+fn version_title(id: &str, version: &str) -> String {
+    if is_core_extension(id) {
+        format!("v{version}")
+    } else {
+        format!("v{version} · {}", copy("Local package", "本地扩展"))
+    }
+}
+
+fn version_history(id: String, ui: ReviewUi) -> impl IntoElement {
+    let mut rows = view();
+    let mut previous_day = None;
+    for version in extensions::history(&id) {
+        let revision = version.version;
+        if let Some(ms) = version.archived_at_ms {
+            let day = clock::day_of(ms);
+            if previous_day.replace(day) != Some(day) {
+                rows = rows.child(
+                    text(format!("{} · {day}", copy("Archived", "已归档")))
+                        .typo(Type::Subhead)
+                        .text_color(color::muted())
+                        .pt_3()
+                        .role(AccessibilityRole::Header),
+                );
+            }
+        }
+        let current = version.archived_at_ms.is_none();
+        let title = if current {
+            version_title(&id, &revision)
+        } else {
+            format!("v{revision}")
+        };
+        let action = if current || version.retired {
+            text(if current {
+                copy("Current", "当前")
+            } else {
+                copy("Requires retired host", "需要旧版宿主")
+            })
+            .typo(Type::Subhead)
+            .text_color(if current {
+                color::positive()
+            } else {
+                color::muted()
+            })
+            .into_element()
+        } else {
+            let target = id.clone();
+            let label = format!("{} v{revision}", copy("Rollback to", "回滚到"));
+            Btn::ghost()
+                .label(|| copy("Rollback", "回滚").into())
+                .disabled(move || ui.busy.get())
+                .on_press(move || ui.rollback(target.clone(), revision.clone()))
+                .accessibility_label(move || Some(label.clone().into()))
+                .into_element()
+        };
+        rows = rows.child(
+            view()
+                .flex_row()
+                .items_center()
+                .flex_wrap()
+                .gap_2()
+                .min_h(px(compact::ROW))
+                .child(
+                    text(title)
+                        .typo(Type::Body)
+                        .text_color(color::ink())
+                        .flex_1()
+                        .min_w(px(96.0)),
                 )
-            },
-        )),
-    )
+                .child(action),
+        );
+    }
+    rows
 }
 pub(super) fn audit_label(event: &str) -> &'static str {
     match event {

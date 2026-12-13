@@ -30,6 +30,7 @@ One dock entry serves general questions, recording, corrections and research. Ma
 | Model resolution, native Agent loop & shared bounded provider request | `crates/navi-assistant/src/provider.rs`, `crates/navi-assistant/src/runner.rs`, `crates/navi-assistant/src/request.rs` |
 | Source-bound context compaction & projection | `crates/navi-assistant/src/compaction.rs` |
 | Turn lifecycle, consent & proposals | `apps/nsh-client/src/features/assistant/mod.rs`, `apps/nsh-client/src/features/assistant/approvals.rs` |
+| Live corrections, pending drafts and retry text | `apps/nsh-client/src/features/assistant/queue.rs`, `apps/nsh-client/src/features/assistant/ui/compose/delivery.rs` |
 | Cancellation, guarded dispatch and dependent tool plans | `apps/nsh-client/src/features/assistant/runtime.rs`, `apps/nsh-client/src/features/assistant/orchestration.rs` |
 | Read-only local tools & memory/record proposals | `apps/nsh-client/src/features/assistant/tools.rs` |
 | Page context, native reports, local routines & category changes | `apps/nsh-client/src/features/assistant/studio/mod.rs`, `apps/nsh-client/src/features/assistant/studio/changes.rs`, `apps/nsh-client/src/features/assistant/ui/studio/mod.rs` |

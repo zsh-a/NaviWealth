@@ -5,7 +5,7 @@
 ## 使用指南
 
 - [第一次使用](guides/getting-started.md)：安装、导入账单、记录第一笔支出。
-- [个人助理](guides/personal-agent.md)：选择模型、核对记录卡、管理记忆、离线复盘。
+- [个人助理](guides/personal-agent.md)：核对记录卡、引用记录、补充或排队发送消息、管理记忆、在本机复盘。
 - [备份与换机](guides/backup-restore.md)：保存照片、配置 WebDAV、预演恢复。
 - [扩展与设备](guides/extensions.md)：安装账单解析器、连接 Garmin 或体脂秤、管理权限。
 
@@ -29,8 +29,8 @@
 ## Personal Agent
 
 - [Conversation lifecycle](architecture/agent/overview.md): From Send to receipt, persistence and code ownership.
-- [Runtime](architecture/agent/runtime.md): pi-rust, model consent, cancellation, error handling and Review readings.
-- [Context](architecture/agent/context.md): Threads, source selection, compaction and image evidence.
+- [Runtime](architecture/agent/runtime.md): Model consent, live corrections, queued messages, retries and Review readings.
+- [Context](architecture/agent/context.md): Threads, composer shortcuts, references, compaction and image evidence.
 - [Memory](architecture/agent/memory.md): Approval, scope, local retrieval and expiry.
 - [Tools](architecture/agent/tools.md): Drafts, skills, reports, review plans, web and extensions.
 - [Rust runtime API](../crates/navi-assistant/README.md): Standalone provider and loop contracts.

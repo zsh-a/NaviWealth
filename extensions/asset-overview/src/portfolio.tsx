@@ -92,6 +92,7 @@ type HeroProps = {
 
 /** Today's change since yesterday: market moves vs. money in and out. */
 function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult | null }) {
+  const expanded = signal(false);
   return () => {
     const result = props.result;
     const c = result?.contributions;
@@ -105,21 +106,40 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
       [tr("收支"), sum(c.income_minor, c.spending_minor)],
       [tr("其他"), sum(c.openings_minor, c.adjustments_minor)],
     ].filter(([, value]) => value !== 0n) as [string, bigint][];
+    if (change === 0n && !parts.length) {
+      return null;
+    }
     const tone = (value: bigint) => (value > 0n ? "gain" : value < 0n ? "loss" : "muted");
     return (
       <View
         testID="asset-today-change"
         style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}
       >
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+        <Button
+          disabled={parts.length < 2}
+          onPress={() => expanded.set(!expanded())}
+          activeStyle={{ opacity: 0.65 }}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            minHeight: parts.length > 1 ? 48 : 0,
+            backgroundColor: "transparent",
+          }}
+        >
           <DesignText variant="caption" tone="muted">
             {parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日")}
           </DesignText>
           <DesignText variant="subhead" tone={tone(change)}>
             {displayAmount(change.toString(), "CNY", true)}
           </DesignText>
-        </View>
-        {parts.length > 1 && (
+          {parts.length > 1 && (
+            <View style={{ transform: [{ rotate: expanded() ? "-90deg" : "90deg" }] }}>
+              <DesignIcon icon="chevron" size={13} tone="muted" />
+            </View>
+          )}
+        </Button>
+        {parts.length > 1 && expanded() && (
           <DesignText variant="caption" tone="muted">
             {parts
               .map(([label, value]) => `${label} ${displayAmount(value.toString(), "CNY", true)}`)

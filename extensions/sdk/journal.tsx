@@ -39,12 +39,24 @@ export function JournalRow(props: {
     const titleWidth = title().replace(/[\u2e80-\uffff]/g, "xx").length * 8.5;
     return values().some((value) => value.length * 9 + Math.max(76, titleWidth) > room);
   });
-  const subtitle = (compact = false) =>
-    kind() === "weight" ? "" : recordSubtitle(props.row, compact);
+  // A slot or payment account distinguishes similar rows. The full description
+  // stays available to assistive technology and in the record detail.
+  const subtitle = computed(() => {
+    if (kind() !== "meal" && kind() !== "transaction") {
+      return "";
+    }
+    const value = recordSubtitle(props.row, true);
+    return value === title() ? "" : value;
+  });
   return (
     <Button
       testID={`extension-action-${props.id}`}
-      accessibilityLabel={[title(), recordValue(props.row), props.row.time?.slice(0, 5), subtitle()]
+      accessibilityLabel={[
+        title(),
+        recordValue(props.row),
+        props.row.time?.slice(0, 5),
+        recordSubtitle(props.row),
+      ]
         .filter(Boolean)
         .join(" · ")}
       disabled={!props.row.actions.includes("open")}
@@ -100,7 +112,7 @@ export function JournalRow(props: {
           >
             {stacked() && !!subtitle() && (
               <DesignText variant="caption" tone="muted">
-                {subtitle(true)}
+                {subtitle()}
               </DesignText>
             )}
             <View style={{ flexGrow: 1, alignItems: "flex-end", maxWidth: "100%", gap: 2 }}>

@@ -11,6 +11,11 @@ only the operations the application registers. The application owns consent,
 draft confirmation, business transactions and persistence. Tool failures use
 safe machine-readable codes; raw upstream diagnostics are not exposed.
 
+Use `run_interactive` to supply an optional `Steering` callback. The loop
+polls it between provider turns for owner-approved text. Corrections share the
+current run's request budget. The host owns the queue and starts a separate run
+for [follow-ups after a reply](../../docs/architecture/agent/runtime.md#execution-and-cancellation).
+
 Model resolution and credential binding use `rpi-runtime` with one explicit
 owner declaration and an empty environment source. The host supplies a
 no-redirect HTTP transport. Agent runs use Pi's native `run_agent_loop`, direct
@@ -62,8 +67,7 @@ output limit and optional result schema. It uses the same configured provider
 but cannot execute tools, replay history or accept images. The constrained
 `emit_result` envelope or bare JSON must pass the same local schema check.
 Only terminal output is returned, with the available model identity and native
-usage. One
-request, no retry; dropping or cancelling the call closes the provider stream.
+usage. One request, no retry; dropping or cancelling the call closes the provider stream.
 
 Validation:
 

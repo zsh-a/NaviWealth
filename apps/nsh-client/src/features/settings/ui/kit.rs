@@ -218,7 +218,7 @@ pub(crate) fn entry_list_row(
     summary: impl Fn() -> String + Copy + 'static,
     tint: impl Fn() -> AdaptiveColor + Copy + 'static,
     press: impl Fn() + 'static,
-) -> impl IntoElement {
+) -> nsh_base::ButtonElement {
     let summary = computed(summary);
     let tint = computed(tint);
     compact::row(press)
@@ -276,7 +276,13 @@ pub(crate) fn setting_details_row(
             .child(compact::glyph(glyph))
             .child(compact::title_status(
                 move || label().to_owned(),
-                move || summary.get(),
+                move || {
+                    if open.get() {
+                        String::new()
+                    } else {
+                        summary.get()
+                    }
+                },
                 move || tint.get(),
             ))
             .child(crate::ui::surface::disclosure_chevron(open)),

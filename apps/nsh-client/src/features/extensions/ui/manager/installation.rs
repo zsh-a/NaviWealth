@@ -39,7 +39,7 @@ pub(super) fn permission_choices(
     .into_element()
 }
 pub(super) fn assistant_tool_disclosure() -> impl IntoElement {
-    text(copy("Read-only tool/context results and granted Today facts can go to your configured model during your requested conversation. Declared conversation tasks may produce validated local receipts; they never start another model request or change records.","在你请求的对话中，只读工具与上下文结果、获准公开的今日事实可能发送给你配置的模型。已声明的对话任务可生成经验证的本地凭证，不会启动其他模型请求或修改记录。")).typo(Type::Subhead).text_color(color::muted())
+    text(copy("Your model can receive read-only results, context and approved Today facts in chat. Chat tasks can create local receipts but cannot change records or start another model request.","对话时，模型可能收到只读工具结果、上下文和已授权的今日数据。对话任务可生成本地凭证，不会另发模型请求或修改记录。")).typo(Type::Subhead).text_color(color::muted())
 }
 pub(super) fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>) -> AnyElement {
     let manifest = &p.package().manifest;

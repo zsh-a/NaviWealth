@@ -200,7 +200,7 @@ export function DateBand(props: {
               </DesignText>
             </View>
           )}
-          {!single() && (
+          {!single() && (props.filtered || totals().length <= 1) && (
             <DesignText variant="caption" tone="muted" numeric>
               {inline()
                 ? totals()[0]

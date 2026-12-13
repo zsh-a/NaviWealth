@@ -38,8 +38,13 @@ to present that destination. Business modules do not import page components.
 The app supplies market visibility to the quote scheduler, so it never needs
 to interpret the route stack.
 
-Use `features/assistant/model.rs` for conversation state and `persistence/`
-for SQLite access. The SDK and extension host share a typed contract; host
+In `features/assistant/`, start with `ui/compose/` for message input and
+`queue.rs` for live corrections and waiting drafts. `runtime.rs` dispatches
+requests and retries; `model.rs` and `persistence/` own conversation state and
+SQLite storage. See the [Agent implementation map](../../docs/architecture/agent/overview.md#implementation-map)
+for tools, record validation and receipts.
+
+The SDK and extension host share a typed contract; host
 queries produce data, while `effects/commands.rs` handles owner actions.
 The host coordinates ordered migrations and atomic restore under
 `infrastructure/database/`; domain repositories still own row validation.

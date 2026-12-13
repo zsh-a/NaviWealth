@@ -470,12 +470,14 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
             .iter()
             .map(|tool| format!("{} · {}", tool.label, tool.description))
             .collect::<Vec<_>>();
-        declared.extend(
-            manifest
-                .agent_contexts
-                .iter()
-                .map(|context| format!("{} · {}", context.label, context_kind(context.kind))),
-        );
+        declared.extend(manifest.agent_contexts.iter().map(|context| {
+            let kind = context_kind(context.kind);
+            if context.label == kind {
+                context.label.clone()
+            } else {
+                format!("{} · {kind}", context.label)
+            }
+        }));
         declared.extend(
             manifest
                 .model_tasks

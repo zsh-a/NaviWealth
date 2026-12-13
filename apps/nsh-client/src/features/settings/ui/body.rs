@@ -38,29 +38,46 @@ pub(crate) fn profile_row() -> impl IntoElement {
             && settings::age_years().is_some()
             && settings::sex().is_some()
     };
+    let state = move || {
+        if is_complete() {
+            s().body_profile_complete
+        } else {
+            s().body_profile_incomplete
+        }
+    };
+    let goals = computed(|| {
+        let mut parts = Vec::new();
+        if let Some(goal) = settings::goal() {
+            parts.push(format!("{} kcal", field_number(goal)));
+        }
+        if let Some(kg) = settings::goal_kg() {
+            parts.push(format!("{} kg", field_number(kg)));
+        }
+        parts.join(" · ")
+    });
     crate::features::settings::ui::overview::entry_list_row(
         Icon::Profile,
         title,
         move || {
-            let mut parts = vec![
-                if is_complete() {
-                    s().body_profile_complete
-                } else {
-                    s().body_profile_incomplete
-                }
-                .to_owned(),
-            ];
-            if let Some(goal) = settings::goal() {
-                parts.push(format!("{} kcal", field_number(goal)));
+            let goals = goals.get();
+            if goals.is_empty() || !is_complete() {
+                state().into()
+            } else {
+                goals
             }
-            if let Some(kg) = settings::goal_kg() {
-                parts.push(format!("{} kg", field_number(kg)));
-            }
-            parts.join(" · ")
         },
         color::muted,
         open_body_profile,
     )
+    .accessibility_label(move || {
+        let goals = goals.get();
+        let mut label = format!("{}, {}", title(), state());
+        if !goals.is_empty() {
+            label.push_str(" · ");
+            label.push_str(&goals);
+        }
+        Some(label.into())
+    })
 }
 
 /// Profile fields are independent preferences; numeric goals reuse the

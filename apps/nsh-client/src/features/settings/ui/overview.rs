@@ -6,12 +6,9 @@ pub(crate) use crate::features::settings::ui::kit::{
     entry_list_row, row_divider, setting_details_row,
 };
 use crate::{
-    features::{
-        models::profile::Provider,
-        settings::{
-            preferences as settings,
-            ui::kit::{page, section},
-        },
+    features::settings::{
+        preferences as settings,
+        ui::kit::{page, section},
     },
     i18n::{catalog::copy, s},
     shell::{nav, nav::Route, presentation, presentation::Task},
@@ -409,34 +406,34 @@ fn theme_row(choice: settings::Theme) -> impl IntoElement {
 
 /// The model account has its own explicit-save page.
 fn model_row() -> impl IntoElement {
-    let summary = move || match settings::ready_account() {
-        Some(a) => {
-            let provider = match a.provider {
-                Provider::Anthropic => s().anthropic,
-                Provider::OpenAiCompatible => s().openai_compatible,
-                Provider::OpenAiResponses => s().openai_responses,
-            };
-            format!(
-                "{provider} · {}",
-                crate::features::models::ui::model_picker::active_name()
-            )
-        }
+    let provider = computed(|| {
+        settings::ready_account().map(|account| super::model::provider_label(account.provider))
+    });
+    let summary = move || match provider.get() {
+        Some(_) => crate::features::models::ui::model_picker::active_name(),
         None => s().not_set_up.to_owned(),
-    };
-    let tint = move || {
-        if settings::ready_account().is_some() {
-            color::positive()
-        } else {
-            color::muted()
-        }
     };
     entry_list_row(
         Icon::Server,
         || s().vision_model,
         summary,
-        tint,
+        move || {
+            if provider.get().is_some() {
+                color::positive()
+            } else {
+                color::muted()
+            }
+        },
         || nav::push(Route::ModelSettings),
     )
+    .accessibility_label(move || {
+        let name = summary();
+        let value = match provider.get() {
+            Some(protocol) => format!("{protocol} · {name}"),
+            None => name,
+        };
+        Some(format!("{}, {value}", s().vision_model).into())
+    })
 }
 
 fn extensions_row() -> impl IntoElement {
@@ -457,43 +454,24 @@ fn extensions_row() -> impl IntoElement {
     )
 }
 
-/// The index links to running Settings-slot providers without duplicating their content.
 fn consent_controls() -> impl IntoElement {
-    // Same anatomy as the rows above: glyph slot, title, trailing control,
-    // and the explanation aligned under the title.
     let label = || copy("Ask before sending messages", "发送消息前询问");
     view()
-        .py(px(8.0))
-        .gap_1()
+        .flex_row()
+        .items_center()
+        .gap(px(compact::GAP))
+        .min_h(px(compact::ROW))
+        .child(compact::glyph(Icon::Lock))
         .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(compact::GAP))
-                .min_h(px(compact::ROW - 16.0))
-                .child(compact::glyph(Icon::Lock))
-                .child(
-                    text(label)
-                        .typo(Type::Body)
-                        .text_color(color::ink())
-                        .flex_1()
-                        .min_w(px(0.0)),
-                )
-                .child(compact_switch(
-                    settings::ask_before_send,
-                    settings::save_ask_before_send,
-                    move || label().into(),
-                )),
+            text(label)
+                .typo(Type::Body)
+                .text_color(color::ink())
+                .flex_1()
+                .min_w(px(0.0)),
         )
-        .child(
-            text(|| {
-                copy(
-                    "Review the recipient and shared content before sending.",
-                    "发送前核对接收方和分享内容。",
-                )
-            })
-            .typo(Type::Subhead)
-            .text_color(color::muted())
-            .pl(px(compact::GLYPH_SLOT + compact::GAP)),
-        )
+        .child(compact_switch(
+            settings::ask_before_send,
+            settings::save_ask_before_send,
+            move || label().into(),
+        ))
 }

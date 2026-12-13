@@ -30,7 +30,7 @@ While a reply streams, the owner can stop it or type a text message. The first t
 
 Up to five waiting drafts persist per segment. Tap one to withdraw or discard it, or change its delivery mode while live. With text already in the composer, withdrawal swaps the drafts and pauses the displaced text. Only the current process holds delivery permission for a live run. The host checks the destination and consent again before delivery; unresolved proposals, failed runs and ordinary stops leave follow-ups paused. A restart or restore never sends waiting drafts. Withdraw a paused draft to review it before sending again.
 
-Failures and stops show recovery actions at the affected request, even if a local report is appended later.
+Failures and stops show recovery actions at the affected request, even if a local report is appended later. A manual retry of a failed or interrupted run uses the latest owner message and the attempt with the same `history_start`. It combines the original text with corrections delivered to that message and reuses its `request_images`. Waiting drafts are not corrections.
 
 Runs cap at **8 model requests**, **150 seconds** and **8,192 output tokens per ordinary request**, with direct stream cancellation and coalesced UI streaming (including bounded in-memory Run details: 32 steps, 2 KiB per thinking block, excluding raw tool args/signatures/error bodies). Native provider usage includes summary calls in the run result. Process startup and backup restore mark `Running` attempts `Interrupted` and never auto-replay requests or tools. Deleting a thread removes only unshared pending drafts, leaving confirmed records and approved memories intact.
 

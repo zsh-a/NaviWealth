@@ -129,7 +129,7 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
 
     detail(&mut app)?;
     app.open_extension_section("Package & versions")?;
-    app.press_ready("Rollback to v1.0.0")?;
+    app.press_ready("label:Rollback to v1.0.0")?;
     app.wait_for("text:Review rollback")?;
     app.wait_for("text:New permissions")?;
     app.press_ready("Apply rollback")?;
@@ -144,7 +144,7 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     assert_eq!(granted(&db, "versioned", "write-events"), None);
 
     app.open_extension_section("Package & versions")?;
-    app.press_ready("Rollback to v2.0.0")?;
+    app.press_ready("label:Rollback to v2.0.0")?;
     app.wait_for("text:Review rollback")?;
     app.press_ready("text:Add own event records (only when tapped)")?;
     app.press_ready("Apply rollback")?;
@@ -437,7 +437,7 @@ fn typed_schema_migration_is_atomic_with_package_update_and_kept_on_uninstall() 
     assert_eq!(read(), migrated);
     assert_eq!(archive(&db), ["1.0.0"]);
     app.open_extension_section("Package & versions")?;
-    app.press_ready("Rollback to v1.0.0")?;
+    app.press_ready("label:Rollback to v1.0.0")?;
     // Schema downgrade is refused before an actionable rollback review.
     app.wait_for("text:private schema downgrade is not supported")?;
     assert_eq!(read(), migrated);
@@ -534,7 +534,7 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
     app.press_ready("label:Back")?;
     app.press_ready("text:Versioned service")?;
     app.open_extension_section("Package & versions")?;
-    app.press_ready("Rollback to v1.0.0")?;
+    app.press_ready("label:Rollback to v1.0.0")?;
     app.wait_for("text:Review rollback")?;
     app.wait_for("text:New permissions")?;
     app.press_ready(PUBLISH)?;

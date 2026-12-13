@@ -9,8 +9,8 @@ See [open acceptance gates](roadmap.md), [data policy](../architecture/local-fir
 ## Rules For Every Feature
 
 1. **Daily or weekly question.** If a feature does not answer a daily or weekly question, it is not built.
-2. **Four tabs at most, no nested secondary tabs.** Settings is a page reached from a corner action, not a tab.
-3. **One Personal Agent entry.** One persistent conversation combines text/image recording, general assistance, clarifying questions, research and explicitly approved memories. Record cards stay editable inline. New drafts and selected expense category changes require explicit confirmation and leave durable receipts. Guarded Undo is available during the same app session. Runs stay bounded and cancellable; no named-agent fleet or background daemon.
+2. **Four fixed tabs, no nested secondary tabs.** Settings is a page reached from a corner action, not a tab.
+3. **One Personal Agent entry.** A permanent Main conversation and optional topics support text/image recording, general assistance, clarifying questions, research and explicitly approved memories. Record cards stay editable inline. New drafts and selected expense category changes require explicit confirmation and leave durable receipts. Guarded Undo is available during the same app session. Runs stay bounded and cancellable; no named-agent fleet or background daemon.
 4. **Derive everything derivable.** Net worth, positions, monthly balance and averages are computed from truth, never manually maintained as truth.
 5. **Record discipline.** Adding a new kind of record requires removing one or a written reason.
 6. **Device-local storage.** The authoritative records live in SQLite on the phone. Device backups are passphrase-encrypted. Network features and explicit exports follow the [data policy](../architecture/local-first.md#what-can-leave-the-phone).
@@ -22,7 +22,7 @@ See [open acceptance gates](roadmap.md), [data policy](../architecture/local-fir
 
 Show pending drafts first. On first use, offer model setup and direct file import without a model. Keep the text/photo capture bar available. History lives in Records.
 
-- Pair spending and intake with counts, daily pace, monthly budget balance and optional nutrition details.
+- Pair spending and intake with counts and daily pace. Expand the allowance for the monthly limit and remaining days, or the intake figure for nutrition details.
 - Show the latest dated weight and body metrics, Garmin energy and sleep when available, and extension quick-log or suggestion cards.
 - Link the full-day count to all of today's records. Offer up to three recent entries for correction, omitting a weigh-in already shown above.
 
@@ -32,7 +32,7 @@ Pin pending drafts independently of the continuous timeline of transactions, mea
 
 ### Assets — What do I own?
 
-Show net worth, with separate asset and debt totals when there is debt. Attribute today's change since yesterday to market moves, income/spending and other effects using the same calculations as Review. Two complete valuations unlock a trend. Preserve the inspected date in full history.
+Show net worth, with separate asset and debt totals when there is debt. Use Review calculations for today's change since yesterday. Name a single source directly; expand a change with multiple sources to see market moves, income/spending and other effects. Two complete valuations unlock a trend. Preserve the inspected date in full history.
 
 Show separately dated balances, a positive-asset breakdown with a ribbon for multiple groups, cash accounts, open holdings (quantity, cost, market value and P&L), debts and links to inactive accounts, valuation source and closed positions.
 
@@ -48,7 +48,8 @@ The four bundled first-party extensions (`today-overview`, `records-overview`, `
 
 - **Personal Agent & Threads:** A single capture button beside the dock opens the Personal Agent with the composer focused (Today's capture bar also offers a direct photo entry). **Main** is permanent; the **Threads** directory manages explicit topical threads, local transcript search, submitted tasks, pending actions and saved memories. Earlier messages page smoothly across context boundaries.
 - **Capture:** Use the composer (up to four photos, including Android shares) for conversational entry. Statement imports, payment review, dedicated controls and device integrations also work independently of a model. Missing details produce 1–3 structured questions with tap-first options; record proposals render as inline editable cards naming every blocker before **Confirm and save** unlocks. Saved records remain viewable and editable in dedicated detail/edit sheets with explicit Save and guarded Undo.
-- **No hidden gestures:** Every action is a visible control; nothing depends on a long press. An unsent draft survives a trip to model setup. Ordinary settings apply immediately with inline validation; credentials (model account, web search, WebDAV, backup passphrase, integration secrets) save only via explicit validated Save.
+- **Conversation controls:** Tap the title or swipe from the left edge to switch threads. Use `/` for starter prompts and `@` for references. Long-press a message for actions or the Send button during a reply for [delivery options](../architecture/agent/runtime.md#execution-and-cancellation). An unsent draft survives a trip to model setup.
+- **Settings changes:** Ordinary settings apply immediately with inline validation; credentials (model account, web search, WebDAV, backup passphrase, integration secrets) save only via explicit validated Save.
 - **Status-first Settings:** Leads with failures or permissions that need attention. Optional setup and backup reminders stay by their controls. Sections: **Records & goals** (receipt capture, body profile, goals, monthly budget), **Personal Agent** (model, web search, memories and send confirmation), **Extensions & devices** (management and ready Settings-slot providers) and **General** (appearance, backup, diagnostics, version and updates). Simple edits use a sheet; privacy disclosures live beside relevant controls.
 - **AI-native Review:** The owner explicitly triggers a consented reading using period summary figures only (never raw records or photos). The model writes prose and selects highlights but never emits a number—every figure is filled by the host from domain facts and links to its calculation. There is no rule-written fallback; missing model/network states name the cause and fix.
 
