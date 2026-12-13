@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"
+     role="img" aria-labelledby="leaf-title leaf-description">
+  <title id="leaf-title">NaviWealth — Leaf</title>
+  <desc id="leaf-description">A leaf opens in the space between two curved journal pages.</desc>
+  <g id="mark" fill="#11131F">
+    <path d="M 45 82 C 45 75 49 72 56 73 C 84 77 104 89 118 108
+        Q 122 113 126 108 C 144 84 171 69 200 63 C 207 61.5 211 64.5 211 72
+        V 151 C 211 163 206 169 193 171 C 169 175 151 184 133 199
+        C 144 172 174 157 176 110 C 176.3 103 173 102 167 105
+        C 131 123 107 154 116 199 C 97 184 81 175 62 172 C 50 170 45 164 45 152 Z"/>
+  </g>
+</svg>

@@ -172,27 +172,26 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 
 Use a capsule for the dock and continuous corners on sheets, the composer and task groups. Buttons, chips and exclusive choices are round-ended. Keep icon buttons circular. Use the shared [line glyphs](src/ui/icons.rs) on a 24 pt grid with 1.8 pt round strokes, visible labels for tabs and localized accessible names for actions.
 
-### App mark: Threshold · 门径
+### App mark: Leaf · 翻卷
 
-Two mirrored upright forms frame an open passage. The architectural silhouette
-expresses a stable personal space and an entrance to the owner's evolving
-capabilities. The central channel is part of the silhouette; keep it open at
-small sizes. The mark is independent of a letter, domain or technology.
+Two softly curved journal pages form a single silhouette. The open space at
+the foot of the spine sweeps up into the right page as a leaf. Keep this
+opening clear at small sizes and let the background show through it.
 
-[`brand/threshold.svg`](brand/threshold.svg) is the monochrome vector master.
+[`brand/leaf.svg`](brand/leaf.svg) is the monochrome vector master.
 Use deep ink `#11131F` on light surfaces and moon white `#F3F5F9` on dark
 surfaces. The launcher uses moon white on the opaque ink field `#161722`.
-All versions share the same mirrored geometry, without gradients, textures
+All versions share the same outline, without gradients, textures
 or shadows.
 
-Run `rtk proxy python3 tool/render-nsh-brand.py` from the repository to
-export the full-square [`brand/icon-threshold.svg`](brand/icon-threshold.svg) and
-1024 px [`icon.png`](icon.png) used by the Android release workflow, plus
-mask and 16–64 px review renders in `.impeccable/review/threshold/`.
-Presentation corners are previews; the exported icon has a complete opaque
-background. Edit the master and regenerate rather than editing the PNG.
-Desktop raster previews do not establish Android launcher or adaptive-icon
-behavior.
+Edit the single path in the master, then run
+`rtk proxy python3 tool/render-nsh-brand.py` from the repository root. It
+exports the full-square [SVG](brand/icon-leaf.svg), opaque 1024 px
+[PNG](icon.png) and [Android adaptive icon](android/app/src/main/res/mipmap-anydpi/ic_launcher.xml).
+Android masks the ink field to the launcher's shape. The themed icon uses
+the same outline without the field so the system can apply its own colors.
+Inspect 16–64 px renders in `.impeccable/review/leaf/` and check the installed
+icon in the Android app drawer.
 
 ## Components
 
