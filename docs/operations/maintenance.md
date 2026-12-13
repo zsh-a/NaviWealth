@@ -6,7 +6,13 @@ Edit the page that owns the behavior. [Task routing](../agent-map.md) maps chang
 2. Run `node tool/check-docs.mjs --write` to regenerate `llms.txt` from that index. Commit both files together.
 3. Run `./tool/check.sh --ci docs`. This checks local targets, headings, images, code paths, package lists and index coverage without contacting external sites. Review the rendered layout when changing diagrams or screenshots.
 
-Use the Android emulator with synthetic records and a scripted model for screenshots. Capture the four tabs for the [README](../../README.md) and the matching pending card for the [Personal Agent guide](../guides/personal-agent.md) in the same locale and theme. Keep credentials and real records out of the images.
+## Refreshing the project home
+
+Update the [Chinese](../../README.md) and [English](../../README.en.md) pages together. Capture Android emulator screenshots in the same locale and theme, using synthetic records and scripted model replies. Keep credentials and real records out of the images.
+
+- Save the four tabs in `docs/assets/readme/`. Match the pending lunch on Today to the card in the [Personal Agent guide](../guides/personal-agent.md).
+- Capture the Installed tab with the built-in extensions and Create with AI visible. For duplicate review, use [two receipts for one payment](../architecture/android/capture.md#reviewing-the-same-payment-across-channels). For price history, open the candle chart from the pictured holding. Match both pages’ image descriptions to the example records.
+- When the app icon, assistant card or installed extensions screenshot changes, run `./tool/render-readme-banners.sh` from the repository root. It renders [the banner template](../../tool/readme-banner.html) with Chromium, Liberation Sans and Source Han Sans CN. Set `CHROME_BIN` to use another Chromium executable. Inspect both banners and check that each row of three screenshots fits on narrow screens.
 
 ## Retired Flutter services
 

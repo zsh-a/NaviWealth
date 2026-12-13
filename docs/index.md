@@ -1,13 +1,13 @@
 # NaviWealth 文档
 
-> NaviWealth is a local-first finance and health app for one Android phone. A Rust shell hosts signed TSX features. Ledger and health calculations run locally; AI requests go to owner-configured models.
+> NaviWealth is a local-first, extensible personal assistant for one Android phone. A Rust shell hosts signed TSX extensions, including the built-in finance and health tools. AI requests go to owner-configured models.
 
 ## 使用指南
 
 - [第一次使用](guides/getting-started.md)：安装、导入账单、记录第一笔支出。
 - [个人助理](guides/personal-agent.md)：核对记录卡、引用记录、补充或排队发送消息、管理记忆、在本机复盘。
 - [备份与换机](guides/backup-restore.md)：保存照片、配置 WebDAV、预演恢复。
-- [扩展与设备](guides/extensions.md)：安装账单解析器、连接 Garmin 或体脂秤、管理权限。
+- [扩展与设备](guides/extensions.md)：安装扩展、连接设备、在对话中使用扩展工具，或用 AI 起草扩展。
 
 ## Product and design
 
@@ -63,4 +63,4 @@
 - [Maintenance](operations/maintenance.md): Documentation changes, screenshots and retired services.
 - [Task map](agent-map.md): Feature-specific code paths and minimum checks.
 - [Contributor instructions](../AGENTS.md): Repository conventions, build rules and authorization.
-- [Project home](../README.md): Download the APK or report an issue.
+- Project home ([中文](../README.md) · [English](../README.en.md)): Download the APK or report an issue.

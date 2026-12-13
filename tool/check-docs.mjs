@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url';
 // Code-adjacent guides are maintained here. Upstream READMEs are not.
 export const entryPoints = [
   'README.md',
+  'README.en.md',
   'AGENTS.md',
   'CLAUDE.md',
   'llms.txt',

@@ -1,0 +1,68 @@
+<!doctype html>
+<html id="en">
+<meta charset="utf-8">
+<title>NaviWealth · README</title>
+<style>
+  body {
+    margin: 0;
+    width: 1600px;
+    height: 740px;
+    overflow: hidden;
+    color: #172342;
+    background: radial-gradient(ellipse at 12% 0%, #fff, transparent 70%),
+                linear-gradient(116deg, #e9eeff 22%, #b4c6fa 78%, #8ca6f0);
+  }
+  svg { position: absolute; inset: 0; }
+  header { position: absolute; top: 152px; left: 100px; }
+  header img {
+    width: 110px;
+    border-radius: 27px;
+    box-shadow: 0 9px 20px #20367726;
+  }
+  h1 {
+    margin: 40px 0 16px -5px;
+    font: bold 116px/1 "Liberation Sans", sans-serif;
+    letter-spacing: -0.04em;
+  }
+  p {
+    margin: 0;
+    font: 500 42px/1.45 "Source Han Sans CN", sans-serif;
+    letter-spacing: 0.04em;
+    color: #30457b;
+  }
+  .english { display: none; }
+  #en:target .english { display: block; font: 42px/1.45 "Liberation Sans", sans-serif; letter-spacing: 0; }
+  #en:target .english + p { display: none; }
+  .phone {
+    position: absolute;
+    width: 395px;
+    border-radius: 58px;
+    border: 11px solid #0b1121;
+    box-shadow: 0 0 0 2px #75839e, 0 0 0 5px #172134,
+                0 34px 62px #0e245667, 0 8px 16px #1c305035;
+  }
+  .extensions { left: 1270px; top: -32px; transform: rotate(11deg); }
+  .assistant { left: 797px; top: 76px; transform: rotate(11deg); }
+</style>
+<svg width="1600" height="740" fill="none" aria-hidden="true"></svg>
+<header>
+  <img src="../apps/nsh-client/icon.png" alt="">
+  <h1>NaviWealth</h1>
+  <p class="english" lang="en">An Extensible Personal Assistant</p>
+  <p lang="zh-CN">可扩展的个人智能助手</p>
+</header>
+<img class="phone extensions" src="../docs/assets/readme/extensions.png" alt="">
+<img class="phone assistant" src="../docs/assets/readme/assistant.png" alt="">
+<script>
+  // A family of contour lines below the wordmark, independent of the plotted app data.
+  const svg = document.querySelector('svg');
+  for (let i = 0; i < 34; i++) {
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('stroke', '#4568c6');
+    path.setAttribute('stroke-opacity', 0.32 - i * 0.007);
+    path.setAttribute('stroke-width', 1.6);
+    path.setAttribute('d', `M-20 ${578 + 11*i} C280 ${800 + 4*i} 440 ${442 + 9*i} 775 ${560 + 5*i} S1180 ${800 + 12*i} 1660 ${334 + 8*i}`);
+    svg.append(path);
+  }
+</script>
+</html>
