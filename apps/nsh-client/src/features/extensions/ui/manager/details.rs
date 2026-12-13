@@ -106,17 +106,16 @@ pub(super) fn detail_body(
         dynamic(move || {
             let page_id = open_id.clone();
             view().children((extensions::management_running(&open_id)).then(|| {
-                crate::features::settings::ui::kit::entry_list_row(
-                    Icon::Link,
-                    || copy("Open extension page", "打开扩展页面"),
-                    String::new,
-                    color::muted,
-                    move || {
+                Btn::tonal()
+                    .icon(Icon::Link)
+                    .label(|| copy("Open extension page", "打开扩展页面").into())
+                    .on_press(move || {
                         if let Err(error) = nav::open_extension_root(&page_id) {
                             crate::ui::toast::show_toast(error, None);
                         }
-                    },
-                )
+                    })
+                    .mt_2()
+                    .mb_2()
             }))
         })
     });
@@ -351,14 +350,18 @@ pub(super) fn detail_body(
         .flex_row()
         .items_center()
         .gap_3()
-        .min_h(px(compact::ROW))
+        .min_h(px(68.0))
+        .py_2()
         .child(
             view()
                 .size(px(40.0))
+                .flex_shrink_0()
                 .rounded(px(14.0))
                 .items_center()
                 .justify_center()
-                .bg(color::accent_soft())
+                .bg_linear_to_b()
+                .gradient_from(color::accent_soft())
+                .gradient_to(color::accent().opacity(0.16))
                 .child(icon(extension_icon(&id, ""), 22.0, color::accent_ink())),
         )
         .child(
@@ -368,7 +371,7 @@ pub(super) fn detail_body(
                 .gap_1()
                 .child(
                     text(copy("Extension status", "扩展状态"))
-                        .typo(Type::Callout)
+                        .typo(Type::Headline)
                         .text_color(color::ink()),
                 )
                 .child(dynamic(move || {
@@ -390,10 +393,9 @@ pub(super) fn detail_body(
                 .busy(move || busy.get())
                 .on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)),
         );
+    let status_panel = crate::ui::surface::group().child(identity).child(open_page);
     let management = view()
         .overflow_hidden()
-        .child(identity)
-        .child(hairline(0.0))
         .children(
             manifest
                 .page_tab
@@ -451,6 +453,7 @@ pub(super) fn detail_body(
             disclosures.permissions,
             permission_body,
         ))
+        .child(crate::features::settings::ui::kit::row_divider())
         .child(setting_details_row(
             Icon::Archive,
             || copy("Package & versions", "扩展包与版本"),
@@ -479,6 +482,7 @@ pub(super) fn detail_body(
             disclosures.package,
             package_body,
         ))
+        .child(crate::features::settings::ui::kit::row_divider())
         .child(setting_details_row(
             Icon::List,
             || copy("Data & activity", "数据与活动"),
@@ -491,14 +495,14 @@ pub(super) fn detail_body(
     if let Some(slot) = settings.filter(|_| enabled) {
         body = body.child(slot.element());
     }
-    if let Some(link) = open_page {
-        body = body.child(crate::ui::surface::group().child(link));
-    }
-    body.child(crate::features::settings::ui::kit::section(
-        || copy("Management", "管理"),
-        management,
-    ))
-    .into_element()
+    // The extension's own controls come first. Keep launch and service
+    // state together, separate from access, versions and stored data.
+    body.child(status_panel)
+        .child(crate::features::settings::ui::kit::section(
+            || copy("Management", "管理"),
+            management,
+        ))
+        .into_element()
 }
 pub(super) fn version_history(id: String, ui: ReviewUi) -> impl IntoElement {
     detail_kit::group(

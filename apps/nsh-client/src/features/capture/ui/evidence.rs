@@ -87,50 +87,103 @@ fn reason(item: &FieldEvidence) -> String {
     .into()
 }
 
-fn sources(fields: &[FieldEvidence]) -> AnyElement {
-    view()
-        .children(fields.iter().map(|item| {
-            let field = label(&item.field).to_owned();
-            let source = source_label(&item.source);
-            let check = matches!(
-                item.source,
-                EvidenceSource::Inferred | EvidenceSource::History
-            );
-            let title = format!("{field} · {source}");
-            let why = reason(item);
-            let open = signal(false);
-            crate::ui::surface::reveal(
-                open,
-                text(why)
-                    .pb_2()
-                    .typo(Type::Subhead)
-                    .text_color(color::body()),
-                nsh_base::button()
-                    .accessibility_label(Some(title.into()))
-                    .expanded(move || Some(open.get()))
-                    .on_press(move || open.update(|v| *v = !*v))
-                    .min_h(px(48.0))
-                    .flex_row()
-                    .gap_2()
-                    .items_center()
-                    .active(|s| s.opacity(0.65))
-                    .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
-                    .child(
-                        text(field)
-                            .typo(Type::Subhead)
-                            .text_color(color::body())
-                            .flex_1()
-                            .min_w(px(0.0)),
-                    )
-                    .child(text(source).typo(Type::Subhead).text_color(if check {
-                        color::caution()
-                    } else {
-                        color::muted()
-                    }))
-                    .child(crate::ui::surface::disclosure_chevron(open)),
-            )
-        }))
-        .into_element()
+/// A review consumes uncertain fields alongside their pickers. Everything
+/// without a matching control stays visible in the source list below.
+#[derive(Default)]
+pub(super) struct Sources<'a>(Vec<&'a FieldEvidence>);
+
+fn uncertain(item: &FieldEvidence) -> bool {
+    matches!(
+        item.source,
+        EvidenceSource::Inferred | EvidenceSource::History
+    )
+}
+
+impl<'a> Sources<'a> {
+    pub fn new(draft: &'a Draft, index: usize) -> Self {
+        Self(draft.evidence.get(index).into_iter().flatten().collect())
+    }
+
+    pub fn take(&mut self, key: &str) -> Option<&'a FieldEvidence> {
+        let i = self
+            .0
+            .iter()
+            .position(|item| item.field == key && uncertain(item))?;
+        Some(self.0.remove(i))
+    }
+}
+
+/// The explanation and the picker are siblings, never nested tap targets.
+pub(super) fn source_row(
+    item: &FieldEvidence,
+    field: &str,
+    choice: Option<AnyElement>,
+) -> AnyElement {
+    let field = field.to_owned();
+    let source = source_label(&item.source);
+    let title = format!("{field} · {source}");
+    let open = signal(false);
+    let inline = choice.is_some();
+    let source_tint = if uncertain(item) {
+        color::caution()
+    } else {
+        color::muted()
+    };
+    let trigger = nsh_base::button()
+        .accessibility_label(Some(title.into()))
+        .expanded(move || Some(open.get()))
+        .on_press(move || open.update(|v| *v = !*v))
+        .min_h(px(48.0))
+        .flex_row()
+        .gap_2()
+        .items_center()
+        .active(|s| s.opacity(0.65))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+        .when(inline, |s| s.max_w(relative(0.5)))
+        .when(!inline, |s| s.flex_1())
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .flex_shrink(1.0)
+                .min_w(px(0.0))
+                .when(!inline, |s| s.flex_1().justify_between())
+                .child(
+                    text(field)
+                        .typo(if inline { Type::Body } else { Type::Subhead })
+                        .text_color(if inline {
+                            color::muted()
+                        } else {
+                            color::body()
+                        }),
+                )
+                .child(text(source).typo(Type::Subhead).text_color(source_tint)),
+        )
+        .child(crate::ui::surface::disclosure_chevron(open));
+    crate::ui::surface::reveal(
+        open,
+        text(reason(item))
+            .pb_2()
+            .typo(Type::Subhead)
+            .text_color(color::body()),
+        view()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .child(trigger)
+            .child(choice),
+    )
+    .into_element()
+}
+
+fn sources(fields: Vec<&FieldEvidence>) -> View {
+    view().children(
+        fields
+            .into_iter()
+            .map(|item| source_row(item, label(&item.field), None)),
+    )
 }
 
 pub(super) fn choose_day(
@@ -196,31 +249,25 @@ fn save_approval(next: Draft, live: Signal<Draft>, error: Signal<Option<String>>
 }
 
 pub(super) fn field_sources(
+    fields: Sources<'_>,
     draft: &Draft,
     index: usize,
     live: Signal<Draft>,
     input: Signal<String>,
     error: Signal<Option<String>>,
 ) -> AnyElement {
-    let fields = draft.evidence.get(index).filter(|items| !items.is_empty());
     let mut pane = view().gap_1();
-    if let Some(items) = fields {
-        // Keep uncertain fields in sight. An explicit disclosure keeps the
-        // provenance of supplied values available without a row of badges.
-        let (check, supplied): (Vec<_>, Vec<_>) = items.iter().cloned().partition(|item| {
-            matches!(
-                item.source,
-                EvidenceSource::Inferred | EvidenceSource::History
-            )
-        });
+    if !fields.0.is_empty() {
+        let (check, supplied): (Vec<_>, Vec<_>) =
+            fields.0.into_iter().partition(|item| uncertain(item));
         if !check.is_empty() {
-            pane = pane.child(sources(&check));
+            pane = pane.child(sources(check));
         }
         if !supplied.is_empty() {
             let open = signal(false);
             pane = pane.child(crate::ui::surface::reveal(
                 open,
-                sources(&supplied),
+                sources(supplied),
                 nsh_base::button()
                     .expanded(move || Some(open.get()))
                     .on_press(move || open.update(|value| *value = !*value))

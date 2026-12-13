@@ -71,7 +71,7 @@ pub(crate) fn body_profile_page() -> NavPage {
         crate::features::settings::ui::kit::groups()
             .child(section(
                 || s().body_profile,
-                view().py_2().gap_3().child(profile_form()).child(
+                view().py_3().gap_3().child(profile_form()).child(
                     text(|| {
                         copy(
                             "Valid changes save automatically.",

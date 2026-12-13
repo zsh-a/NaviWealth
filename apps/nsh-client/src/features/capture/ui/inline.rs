@@ -166,9 +166,17 @@ fn editor(
     summary::track_revisions(draft);
     let proposal = element_ref();
     let previous = stored(None);
+    let shift = animated_value(0.0);
     effect(move || {
         let next = choosing.get();
-        if previous.replace(next) != next && !reduce_motion() {
+        let old = previous.replace(next);
+        if reduce_motion() {
+            shift.set(0.0);
+        } else if old != next {
+            // Keep the card anchored in the conversation while its contents
+            // move forward into a picker or back to the reviewed values.
+            shift.set(if next.is_some() { 12.0 } else { -12.0 });
+            shift.timing(0.0, crate::ui::motion::REFLOW, crate::ui::motion::SETTLE);
             proposal.animate_layout(nsh_core::element::LayoutTransition::new(
                 nsh_core::element::LayoutCurve::EaseOut,
                 crate::ui::motion::REFLOW,
@@ -274,7 +282,7 @@ fn editor(
                     .child(hairline(0.0))
             },
         ))
-        .child(dynamic(move || {
+        .child(view().bind_translate_x(&shift).child(dynamic(move || {
             let snapshot = draft.get();
             let choice = choosing.get();
             let day = requested.get();
@@ -290,7 +298,7 @@ fn editor(
                 }
                 None => summary::records(&snapshot, choosing, draft, input, error, day),
             })
-        }))
+        })))
         .child(when(
             move || choosing.get().is_none(),
             move || {

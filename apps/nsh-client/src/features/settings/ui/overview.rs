@@ -52,7 +52,16 @@ pub fn settings_page() -> NavPage {
                     .flex_row()
                     .items_center()
                     .rounded_full()
-                    .bg(|| color::surface().opacity(0.84))
+                    .style_with(crate::ui::material::card_face)
+                    .transition_colors()
+                    .duration(crate::ui::motion::FAST)
+                    .border_color(move || {
+                        if query.with(String::is_empty) {
+                            color::surface().opacity(0.72)
+                        } else {
+                            color::accent().opacity(0.4)
+                        }
+                    })
                     .pl_4()
                     .pr_1()
                     .gap_2()
@@ -80,23 +89,31 @@ pub fn settings_page() -> NavPage {
             .child(dynamic(move || {
                 let needle = query.get();
                 let providers = owners.get();
-                untracked(|| settings_results(&needle, providers))
+                untracked(|| settings_results(&needle, providers, query))
             })),
     )
 }
 
-fn settings_results(query: &str, providers: Vec<(String, String)>) -> View {
+fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signal<String>) -> View {
     use crate::features::settings::ui;
     use crate::ui::field::filter_matches;
     let mut groups = Vec::new();
     let mut add = |heading: &'static str, rows: Vec<(&str, AnyElement)>| {
         let matches = rows
             .into_iter()
-            .filter(|(name, _)| filter_matches(query, &[heading, name]))
+            .filter(|(name, _)| {
+                query
+                    .split_whitespace()
+                    .all(|term| filter_matches(term, &[heading, name]))
+            })
             .map(|(_, row)| row)
             .collect::<Vec<_>>();
         if !matches.is_empty() {
-            groups.push(section(move || heading, view().children(matches)));
+            let rows = matches
+                .into_iter()
+                .enumerate()
+                .map(|(index, row)| view().child((index > 0).then(row_divider)).child(row));
+            groups.push(section(move || heading, view().children(rows)));
         }
     };
     add(
@@ -201,10 +218,18 @@ fn settings_results(query: &str, providers: Vec<(String, String)>) -> View {
         ],
     );
     if groups.is_empty() {
-        return view().py_4().child(
-            text(copy("No matching settings", "未找到相关设置"))
-                .typo(Type::Body)
-                .text_color(color::muted()),
+        return view().child(
+            crate::ui::feedback::empty_state(Icon::Search, || {
+                copy("No matching settings", "未找到相关设置").into()
+            })
+            .action(
+                crate::ui::Btn::tonal()
+                    .label(|| copy("Show all settings", "查看全部设置").into())
+                    .on_press(move || {
+                        dismiss_keyboard();
+                        search.set(String::new());
+                    }),
+            ),
         );
     }
     let page = ui::kit::groups().children(groups);
@@ -252,6 +277,7 @@ pub(crate) fn appearance_page() -> NavPage {
             .child(section(
                 || copy("Mode", "显示模式"),
                 view()
+                    .py_3()
                     .gap_3()
                     .child(
                         view()

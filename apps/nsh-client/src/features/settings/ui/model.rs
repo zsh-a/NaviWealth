@@ -637,7 +637,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
             ))
             .child(settings_kit::section(
                 || copy("Connection", "连接配置"),
-                view().py_2().child(form),
+                view().py_3().child(form),
             ))
             .child(when(
                 move || saved().is_some(),

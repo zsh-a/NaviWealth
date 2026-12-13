@@ -13,7 +13,7 @@ use crate::{
         },
         finance::ledger as finance,
     },
-    i18n::s,
+    i18n::{catalog::copy, s},
     ui::{
         Type, Typo, color,
         field::{filter_matches, list_filter},
@@ -87,7 +87,6 @@ pub fn picker(
         .into_iter()
         .filter(|a| capture::accepts_account(record, destination, a))
         .collect();
-    let (query, filter) = list_filter(accounts.len());
     let account_row = move |account: Account, checked: bool| {
         crate::features::finance::ui::transactions::account_option(
             account,
@@ -135,19 +134,13 @@ pub fn picker(
                 .typo(Type::Body)
                 .text_color(color::muted())
         }))
-        .child(filter)
-        .children(accounts.into_iter().map(move |account| {
-            let checked = selected.as_ref() == Some(&account);
-            let key = (
-                crate::features::finance::ui::currency::account_label(&account),
-                account.to_string(),
-            );
-            let selected_row = account.clone();
-            when(
-                move || query.with(|q| filter_matches(q, &[&key.0, &key.1])),
-                move || account_row(selected_row.clone(), checked),
-            )
-        }))
+        .child(options(
+            accounts,
+            selected,
+            false,
+            crate::features::finance::ui::currency::account_label,
+            move |account, _, checked| account_row(account, checked).into_element(),
+        ))
         .child(swap.then(|| {
             crate::ui::Btn::ghost()
                 .label(|| crate::i18n::catalog::copy("Swap accounts", "交换账户").into())
@@ -204,34 +197,84 @@ pub fn category_picker(
         .filter(|a| a.kind() == kind)
         .map(|a| a.in_currency(currency))
         .collect();
-    let (query, filter) = list_filter(categories.len());
-    view()
-        .gap_1()
-        .child(filter)
-        .children(categories.into_iter().map(move |category| {
-            let name = crate::features::finance::ui::transactions::category_label(&category);
-            let checked = selected.as_ref() == Some(&category);
-            let key = (name.clone(), category.to_string());
-            when(
-                move || query.with(|q| filter_matches(q, &[&key.0, &key.1])),
-                move || {
-                    let category = category.clone();
-                    let name = name.clone();
-                    crate::ui::compact::option(name, checked, move || {
-                        let mut next = draft.get_untracked();
-                        if next.status != Status::Ready {
-                            return;
-                        }
-                        let Some(Record::Money { draft: money, .. }) = next.records.get_mut(index)
-                        else {
-                            return;
-                        };
-                        money.category = Some(category.clone());
-                        next.mark_owner_field(index, "category");
-                        save(next);
-                    })
-                },
-            )
-        }))
-        .into_element()
+    options(
+        categories.into_iter().collect(),
+        selected,
+        true,
+        crate::features::finance::ui::transactions::category_label,
+        move |category, name, checked| {
+            crate::ui::compact::option(name, checked, move || {
+                let mut next = draft.get_untracked();
+                if next.status != Status::Ready {
+                    return;
+                }
+                let Some(Record::Money { draft: money, .. }) = next.records.get_mut(index) else {
+                    return;
+                };
+                money.category = Some(category.clone());
+                next.mark_owner_field(index, "category");
+                save(next);
+            })
+            .into_element()
+        },
+    )
+    .into_element()
+}
+
+/// Keep the filter mounted as its results change. Short categories can share
+/// a line; account details, long names and enlarged text get the full rail.
+fn options(
+    accounts: Vec<Account>,
+    selected: Option<Account>,
+    categories: bool,
+    label: impl Fn(&Account) -> String,
+    option: impl Fn(Account, String, bool) -> AnyElement + 'static,
+) -> View {
+    let (query, filter) = list_filter(accounts.len());
+    let items: Vec<_> = accounts
+        .into_iter()
+        .map(|a| {
+            let checked = selected.as_ref() == Some(&a);
+            let name = label(&a);
+            let key = a.to_string();
+            (a, name, key, checked)
+        })
+        .collect();
+    view().gap_1().child(filter).child(dynamic(move || {
+        let term = query.get();
+        let mut matches = items
+            .iter()
+            .filter(|(_, name, key, _)| filter_matches(&term, &[name, key]))
+            .peekable();
+        if matches.peek().is_none() && !term.trim().is_empty() {
+            return view()
+                .py_2()
+                .items_center()
+                .child(
+                    text(copy("No matches", "未找到匹配项"))
+                        .typo(Type::Body)
+                        .text_color(color::muted()),
+                )
+                .child(
+                    crate::ui::Btn::ghost()
+                        .label(|| copy("Clear filter", "清空筛选").into())
+                        .on_press(move || query.set(String::new())),
+                );
+        }
+        let room =
+            (window().width.0 - 2.0 * (crate::ui::space::GUTTER + crate::ui::space::CARD)) / 2.0;
+        view()
+            .flex_row()
+            .flex_wrap()
+            .children(matches.map(|(a, name, _, checked)| {
+                let units: usize = name.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum();
+                let short = categories
+                    && font_scale() <= 1.2
+                    && units as f32 * 8.0 * font_scale() + 52.0 <= room;
+                view()
+                    .w(relative(if short { 0.5 } else { 1.0 }))
+                    .py(px(2.0))
+                    .child(option(a.clone(), name.clone(), *checked))
+            }))
+    }))
 }

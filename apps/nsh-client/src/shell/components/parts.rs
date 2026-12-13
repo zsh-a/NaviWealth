@@ -1,7 +1,7 @@
 //! What the pages share: the bar at the top of a pushed page and the bar
 //! pinned to the bottom of a page, over its scrolling content.
 
-use nsh_core::prelude::*;
+use nsh_core::{TransformOrigin, prelude::*};
 
 use crate::{
     i18n::s,
@@ -22,7 +22,7 @@ pub fn top_bar(
     back: impl Fn() + 'static,
     trailing: Option<AnyElement>,
 ) -> View {
-    reading_bar(title, back, trailing, || false)
+    reading_bar(title, back, trailing, None)
 }
 
 /// A hub or detail title contracts in place. Action hit areas never move.
@@ -30,8 +30,39 @@ pub fn reading_bar(
     title: impl Fn() -> SharedString + 'static,
     back: impl Fn() + 'static,
     trailing: Option<AnyElement>,
-    large: impl Fn() -> bool + 'static,
+    compact: Option<Signal<bool>>,
 ) -> View {
+    let heading = text(title)
+        .test_id("page-title")
+        .number_of_lines(2)
+        .shrink_to_fit(0.78)
+        .text_color(color::ink())
+        .flex_1()
+        .min_w(px(0.0))
+        .role(AccessibilityRole::Header);
+    // Keep the measured line breaks and the scroll origin stable during
+    // contraction. Only the title moves; Back retains its full hit target.
+    let heading = if let Some(compact) = compact {
+        let ratio = Type::PageTitle.metrics().0 / Type::LargeTitle.metrics().0;
+        let scale = animated_value(if compact.get_untracked() { ratio } else { 1.0 });
+        effect(move || {
+            let target = if compact.get() { ratio } else { 1.0 };
+            if reduce_motion() {
+                scale.set(target);
+            } else {
+                scale.timing(target, crate::ui::motion::REFLOW, crate::ui::motion::SETTLE);
+            }
+        });
+        heading
+            .typo(Type::LargeTitle)
+            .transform_origin(TransformOrigin {
+                x: px(0.0).into(),
+                ..TransformOrigin::CENTER
+            })
+            .bind_scale(&scale)
+    } else {
+        heading.typo(Type::PageTitle)
+    };
     view()
         .flex_row()
         .items_center()
@@ -43,18 +74,7 @@ pub fn reading_bar(
         .style_with(crate::ui::material::page_header_face)
         .z_index(1)
         .child(ToolbarIcon::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
-        .child(
-            text(title)
-                .test_id("page-title")
-                .typo(Type::PageTitle)
-                .style_when(large, |s| s.typo(Type::LargeTitle))
-                .number_of_lines(2)
-                .shrink_to_fit(0.78)
-                .text_color(color::ink())
-                .flex_1()
-                .min_w(px(0.0))
-                .role(AccessibilityRole::Header),
-        )
+        .child(heading)
         .child(trailing)
 }
 

@@ -148,7 +148,13 @@ pub(super) fn edit_value(
                     let Record::Money { draft, .. } = &d.records[index] else {
                         return view();
                     };
-                    summary::money_fields(draft, index, nested, true)
+                    summary::money_fields(
+                        draft,
+                        index,
+                        nested,
+                        true,
+                        &mut super::evidence::Sources::default(),
+                    )
                 })
             }));
     }

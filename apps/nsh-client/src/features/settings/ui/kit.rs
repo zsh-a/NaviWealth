@@ -26,11 +26,13 @@ fn scrolling(
 ) -> impl IntoElement {
     crate::ui::surface::form_scroll()
         .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-            let next = event.offset.y.0 > 24.0;
-            if let Some(compact) = compact
-                && compact.get_untracked() != next
-            {
-                compact.set(next);
+            if let Some(compact) = compact {
+                // Resist jitter as a drag settles around the collapse point.
+                let was = compact.get_untracked();
+                let next = event.offset.y.0 > if was { 12.0 } else { 24.0 };
+                if was != next {
+                    compact.set(next);
+                }
             }
         })
         .test_id("settings-scroll")
@@ -67,7 +69,7 @@ pub(crate) fn hub(
                     move || title().into(),
                     nav::pop,
                     None,
-                    move || !compact.get(),
+                    Some(compact),
                 ))
                 .child(scrolling(body, false, Some(compact))),
         )
@@ -163,7 +165,7 @@ pub(crate) fn managed_page(
                     title,
                     back,
                     None,
-                    move || !compact.get(),
+                    Some(compact),
                 ))
                 .child(scrolling(body, false, Some(compact)))
                 .child(footer)

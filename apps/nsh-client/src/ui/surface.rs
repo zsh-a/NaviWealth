@@ -15,6 +15,7 @@ pub fn viewport() -> View {
         .flex_1()
         .bg_linear_to_b()
         .gradient_from(|| super::theme::active().accent_soft)
+        .gradient_from_position(percentage(0.14))
         .gradient_via(|| super::theme::active().canvas)
         .gradient_via_position(percentage(0.68))
         .gradient_to(|| {

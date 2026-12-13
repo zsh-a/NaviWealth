@@ -91,6 +91,7 @@ pub(super) fn extended(
     index: usize,
     choosing: Signal<Option<accounts::Choice>>,
     editable: bool,
+    sources: &mut super::evidence::Sources<'_>,
 ) -> AnyElement {
     let record = &batch.records[index];
     let (glyph, label, value) = headline(record);
@@ -170,11 +171,17 @@ pub(super) fn extended(
                 )
             }))
             .child(line(s().fee, currency::format(*fee, *currency), false))
-            .child(
-                (*kind != holdings::Kind::Opening).then(|| {
-                    account_line(s().cash_account, cash, index, false, choosing, editable)
-                }),
-            )
+            .child((*kind != holdings::Kind::Opening).then(|| {
+                account_line(
+                    s().cash_account,
+                    cash,
+                    index,
+                    false,
+                    choosing,
+                    editable,
+                    sources.take("cash"),
+                )
+            }))
             .into_element(),
         Record::Balance {
             account, actual, ..
@@ -188,6 +195,7 @@ pub(super) fn extended(
                 false,
                 choosing,
                 editable,
+                sources.take("account"),
             ))
             .child(book.map(|v| {
                 line(

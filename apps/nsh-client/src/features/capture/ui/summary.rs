@@ -1,4 +1,6 @@
 //! Readable record previews. No inputs until the owner chooses a correction.
+use super::evidence::{Sources, source_row};
+use crate::features::capture::capture_evidence::FieldEvidence;
 use crate::{
     features::{
         capture::model::{Draft, Record, Status},
@@ -92,6 +94,7 @@ pub fn records(
         .children(draft.records.iter().enumerate().map(|(index, record)| {
             let editable = draft.status == Status::Ready && draft.pending_ask_user().is_none();
             let batch = draft.records.len() > 1;
+            let mut sources = Sources::new(draft, index);
             let modified = move || revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index)));
             view().child((index > 0).then(|| hairline(0.0))).child(
                 view()
@@ -129,7 +132,14 @@ pub fn records(
                                 }
                             }),
                     )
-                    .child(record_view(draft, record, index, choosing, editable))
+                    .child(record_view(
+                        draft,
+                        record,
+                        index,
+                        choosing,
+                        editable,
+                        &mut sources,
+                    ))
                     .child(
                         draft
                             .conflicting_day(index, requested)
@@ -145,11 +155,9 @@ pub fn records(
                             }),
                     )
                     .child(super::details::issue(draft, index))
-                    .child(
-                        editable.then(|| {
-                            super::evidence::field_sources(draft, index, live, input, error)
-                        }),
-                    ),
+                    .child(editable.then(|| {
+                        super::evidence::field_sources(sources, draft, index, live, input, error)
+                    })),
             )
         }))
         .into_element()
@@ -272,6 +280,7 @@ pub(super) fn account_line(
     destination: bool,
     choosing: Signal<Option<super::accounts::Choice>>,
     editable: bool,
+    source: Option<&FieldEvidence>,
 ) -> AnyElement {
     if !editable {
         return line(label, account(value), value.is_none()).into_element();
@@ -287,6 +296,7 @@ pub(super) fn account_line(
         missing,
         choosing,
         super::accounts::Choice::Account { index, destination },
+        source,
     )
 }
 
@@ -297,8 +307,9 @@ fn choice_line(
     attention: bool,
     choosing: Signal<Option<super::accounts::Choice>>,
     choice: super::accounts::Choice,
+    source: Option<&FieldEvidence>,
 ) -> AnyElement {
-    nsh_base::button()
+    let picker = nsh_base::button()
         .on_press(move || {
             dismiss_keyboard();
             choosing.set(Some(choice));
@@ -311,6 +322,7 @@ fn choice_line(
         .rounded(px(8.0))
         .active(|s| s.bg(color::sunken()))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+        .when(source.is_some(), |s| s.flex_1().min_w(px(0.0)))
         .child(if attention {
             let question = match choice {
                 super::accounts::Choice::Category(_) => s().capture_need_category,
@@ -338,7 +350,11 @@ fn choice_line(
                 .flex_row()
                 .items_center()
                 .gap_3()
-                .child(text(label).typo(Type::Body).text_color(color::muted()))
+                .child(
+                    source
+                        .is_none()
+                        .then(|| text(label).typo(Type::Body).text_color(color::muted())),
+                )
                 .child(
                     text(value)
                         .typo(Type::Callout)
@@ -348,7 +364,11 @@ fn choice_line(
                 )
                 .child(icon(Icon::ChevronRight, 15.0, color::faint()))
         })
-        .into_element()
+        .into_element();
+    match source {
+        Some(item) => source_row(item, label, Some(picker)),
+        None => picker,
+    }
 }
 
 /// A record's main figure; editable, it is the control that edits it, with
@@ -438,6 +458,7 @@ pub(super) fn money_fields(
     index: usize,
     choosing: Signal<Option<super::accounts::Choice>>,
     editable: bool,
+    sources: &mut Sources<'_>,
 ) -> View {
     view()
         .child(account_line(
@@ -451,6 +472,7 @@ pub(super) fn money_fields(
             false,
             choosing,
             editable,
+            sources.take("account"),
         ))
         .child(if draft.kind == Kind::Transfer {
             account_line(
@@ -460,6 +482,7 @@ pub(super) fn money_fields(
                 true,
                 choosing,
                 editable,
+                sources.take("other_account"),
             )
             .into_element()
         } else if editable {
@@ -473,6 +496,7 @@ pub(super) fn money_fields(
                 draft.category.is_none(),
                 choosing,
                 super::accounts::Choice::Category(index),
+                sources.take("category"),
             )
         } else {
             line(
@@ -494,6 +518,7 @@ fn record_view(
     index: usize,
     choosing: Signal<Option<super::accounts::Choice>>,
     editable: bool,
+    sources: &mut Sources<'_>,
 ) -> AnyElement {
     match record {
         Record::Money { day, draft } => {
@@ -558,7 +583,7 @@ fn record_view(
                     choosing,
                     editable,
                 ))
-                .child(money_fields(draft, index, choosing, editable))
+                .child(money_fields(draft, index, choosing, editable, sources))
                 .child((!draft.note.is_empty()).then(|| {
                     text(draft.note.clone())
                         .typo(Type::Subhead)
@@ -716,7 +741,7 @@ fn record_view(
                     .text_color(color::caution())
             }))
             .into_element(),
-        _ => super::details::extended(batch, index, choosing, editable),
+        _ => super::details::extended(batch, index, choosing, editable, sources),
     }
 }
 

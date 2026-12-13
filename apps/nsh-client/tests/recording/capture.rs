@@ -274,6 +274,17 @@ fn inferred_funding_requires_a_tap_and_undo_reverts_the_whole_batch() -> Result<
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     app.wait_for("label:Account · Inferred")?;
+    let source = app
+        .screen()
+        .layout("label:Account · Inferred")?
+        .unwrap()
+        .bounds;
+    let picker = app.screen().layout("label:Account, Cash")?.unwrap().bounds;
+    assert!(
+        source.origin.x.0 + source.size.width.0 <= picker.origin.x.0
+            && (source.origin.y.0 - picker.origin.y.0).abs() <= 1.0,
+        "source and picker should share a row without overlapping: {source:?} {picker:?}"
+    );
     assert!(!app.screen().enabled("text:/^Confirm and save/")?);
     app.press_ready("label:Account · Inferred")?;
     app.press_ready("Use this account · Cash")?;
