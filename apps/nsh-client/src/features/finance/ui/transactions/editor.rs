@@ -189,7 +189,11 @@ fn editor(
     let date_choice = crate::ui::date_picker::DraftPicker::new(form.day, None, move || {
         panel.get() == Panel::Date
     });
-    let initial = stored(form.values());
+    let initial = stored((
+        form.values(),
+        last_expense.get_untracked(),
+        last_income.get_untracked(),
+    ));
     let error = signal(None::<String>);
     let asking = signal(false);
     let close = move || {
@@ -205,11 +209,28 @@ fn editor(
             dismiss_keyboard();
             return;
         }
-        if untracked(|| initial.with(|v| *v == form.values())) {
-            open.set(None);
-            return;
+        let leave_edit = move || {
+            dismiss_keyboard();
+            if edit {
+                // Direct record actions have no detail underneath.
+                open.set(None);
+                return;
+            }
+            batch(|| {
+                initial.with(|(saved, expense, income)| {
+                    form.restore(saved);
+                    last_expense.set(expense.clone());
+                    last_income.set(income.clone());
+                });
+                error.set(None);
+                panel.set(Panel::Detail);
+            });
+        };
+        if untracked(|| initial.with(|(saved, _, _)| *saved == form.values())) {
+            leave_edit();
+        } else {
+            crate::ui::feedback::confirm_discard(asking, leave_edit);
         }
-        crate::ui::feedback::confirm_discard(asking, move || open.set(None));
     };
     let kept = stored(existing);
     let delete = move || confirm_delete(kept.with(|t| t.clone()), open, error, asking);
@@ -261,7 +282,7 @@ fn editor(
             }
             .into()
         },
-        move || !matches!(panel.get(), Panel::Detail | Panel::Main),
+        move || panel.get() != Panel::Detail && !(edit && panel.get() == Panel::Main),
         move || {
             if panel.get() == Panel::Detail {
                 s().close.into()

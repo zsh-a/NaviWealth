@@ -8,9 +8,7 @@ use crate::{
     infrastructure::clock,
     shell::{nav, nav::Route},
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, color,
-        field::text_input,
-        icon, space,
+        Btn, Icon, IconBtn, Size, Type, Typo, color, icon, space,
         surface::{card, hairline, inset_hairline, row_button},
     },
 };
@@ -147,6 +145,14 @@ pub(super) fn directory(
             }
         });
     };
+    let clear = move || {
+        generation.with(|ticket| *ticket = ticket.wrapping_add(1));
+        query.set(String::new());
+        submitted.set(String::new());
+        hits.set(Vec::new());
+        loading.set(false);
+        error.set(None);
+    };
     let show_hits =
         move || !submitted.with(String::is_empty) && query.with(|v| v.trim() == submitted.get());
     crate::ui::surface::form_scroll().flex_1().child(
@@ -155,48 +161,19 @@ pub(super) fn directory(
             .pt_3()
             .pb_safe_area_plus(px(24.0))
             .gap_4()
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        text_input(query)
-                            .label(|| copy("Search messages", "搜索消息"))
-                            .placeholder(|| copy("Search all threads", "搜索所有主题"))
-                            .flex_1()
-                            .min_w(px(0.0)),
-                    )
-                    .child(
-                        IconBtn::new(Icon::Search, || copy("Search", "搜索").into())
-                            .disabled(move || query.with(|s| s.trim().is_empty()))
-                            .on_press(search),
-                    ),
-            )
+            .child(crate::ui::field::search_field(
+                query,
+                "assistant-thread-search",
+                || copy("Search messages", "搜索消息"),
+                copy("Search all threads", "搜索所有主题"),
+                Some(search),
+                clear,
+            ))
             .child(
                 when(show_hits, move || {
                     view()
                         .gap_2()
-                        .child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .child(heading(copy("Search results", "搜索结果")))
-                                .child(
-                                    Btn::ghost()
-                                        .size(Size::Small)
-                                        .label(|| copy("Clear", "清除").into())
-                                        .on_press(move || {
-                                            generation
-                                                .with(|ticket| *ticket = ticket.wrapping_add(1));
-                                            query.set(String::new());
-                                            submitted.set(String::new());
-                                            hits.set(Vec::new());
-                                            loading.set(false);
-                                        }),
-                                ),
-                        )
+                        .child(heading(copy("Search results", "搜索结果")))
                         .child(when(
                             move || loading.get(),
                             || {
@@ -215,9 +192,9 @@ pub(super) fn directory(
                         .child(when(
                             move || !loading.get() && hits.with(Vec::is_empty),
                             || {
-                                text(copy("No matching messages.", "没有匹配的消息。"))
-                                    .typo(Type::Subhead)
-                                    .text_color(color::muted())
+                                crate::ui::feedback::empty_state(Icon::Search, || {
+                                    copy("No matching messages.", "没有匹配的消息。").into()
+                                })
                             },
                         ))
                         .child(each(
@@ -522,9 +499,9 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
             .child(when(
                 move || items.with(Vec::is_empty),
                 || {
-                    text(copy("Nothing waiting for review.", "没有待确认内容。"))
-                        .typo(Type::Body)
-                        .text_color(color::muted())
+                    crate::ui::feedback::empty_state(Icon::Check, || {
+                        copy("Nothing waiting for review.", "没有待确认内容。").into()
+                    })
                 },
             ))
             .child(super::thread_view::continuous_rows(

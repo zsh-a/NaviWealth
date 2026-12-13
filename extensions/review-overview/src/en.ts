@@ -100,8 +100,6 @@ export const en: Readonly<Record<string, string>> = {
   l9jaip: "Next body fat algorithm",
   // %{v} · 回顾至 %{to}
   ll6qho: "%{v} · through %{to}",
-  // 体重与体脂趋势
-  kbleva: "Weight and body fat trends",
   // 更新中 · 当前显示
   "1ajo4cx": "Updating · showing ",
   // 更新未完成 · 当前显示
@@ -130,8 +128,6 @@ export const en: Readonly<Record<string, string>> = {
   "1to4n2h": "Latest weigh-in",
   // 身体资料与体重目标
   gekblp: "Body profile and weight goal",
-  // 观察曲线
-  "1l5om41": "Curve",
   // 曲线
   xo7aji: "Curve",
   // 体重趋势
@@ -530,8 +526,6 @@ export const en: Readonly<Record<string, string>> = {
   "1egfq7c": "Above goal",
   // 颜色越深偏差越大
   "13dgv5k": "Darker means further from goal",
-  // 对比日期：%{v}
-  "1k5c7tr": "Compared with: %{v}",
   // 日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）
   "1ssjdwm": "Days logged: %{logged_days} · previous %{v} (%{logged_days1} days)",
   // 已记录 %{days} 天

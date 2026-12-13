@@ -40,6 +40,12 @@ class Checks:
         if path == "tests/ui/assistant-card-native.test.ts":
             self.app("env", "NW_PREVIEW=finance,account", "NW_PREVIEW_ROUTE=assistant-missing",
                      "nsh", "test", "--target", "linux", path)
+        elif path == "tests/ui/date-picker-native.test.ts":
+            self.app("env", "NW_PREVIEW=meals,weights,finance", "NW_PREVIEW_ROUTE=records-jump",
+                     "nsh", "test", "--target", "linux", path)
+        elif path == "tests/ui/finance-native.test.ts":
+            self.app("env", "NW_PREVIEW=finance,assets,holdings,meals",
+                     "nsh", "test", "--target", "linux", path)
         elif path == "tests/ui/scale-mixed.test.ts":
             self.app("env", "NW_PREVIEW=afu-wl-scale", "nsh", "test", path)
         elif path.endswith("-mixed.test.ts") or path in NATIVE_FLOWS:

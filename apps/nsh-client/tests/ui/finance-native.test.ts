@@ -23,7 +23,10 @@ test("V5 native record and asset details", async () => {
     await app.screenshot(`.nsh/v5-money-${colorScheme}.png`);
     await app.press("task-sheet >> text:Edit");
     await app.waitFor("label:Amount");
-    await app.press("task-sheet >> label:Cancel");
+    await app.press("task-sheet >> label:Back");
+    await app.waitFor("task-sheet >> text:Details");
+    expect(app.shows("label:Amount")).toBe(false);
+    await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.waitFor("text:Beef noodle soup");
     await app.press("text:Beef noodle soup");

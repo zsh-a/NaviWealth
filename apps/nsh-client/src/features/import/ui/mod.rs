@@ -532,12 +532,16 @@ fn row_name(c: &Candidate) -> String {
 }
 
 fn row_date(c: &Candidate, full: bool) -> String {
-    let day = Day(c.row.at.date());
+    transaction_date(c.row.at, c.row.has_time, full)
+}
+
+fn transaction_date(at: jiff::civil::DateTime, has_time: bool, full: bool) -> String {
+    let day = Day(at.date());
     let date = s().axis_date(day, full || day.0.year() != clock::today().0.year());
-    if c.row.has_time {
+    if has_time {
         format!(
             "{date} {}",
-            clock::clock_time(c.row.at.hour() as u8, c.row.at.minute() as u8)
+            clock::clock_time(at.hour() as u8, at.minute() as u8)
         )
     } else {
         date

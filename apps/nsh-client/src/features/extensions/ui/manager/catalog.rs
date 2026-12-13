@@ -150,20 +150,7 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
     view()
         .gap_3()
         .child(
-            view().flex_row().items_center().gap_1()
-                .child(
-                    text_input(query)
-                        .test_id("extension-store-search")
-                        .label(|| copy("Search extensions", "搜索扩展"))
-                        .placeholder(|| copy("Search extensions", "搜索扩展"))
-                        .min_w(px(0.0))
-                        .flex_1(),
-                )
-                .child(when(
-                    move || query.with(|q| !q.is_empty()),
-                    move || IconBtn::new(Icon::Close, || copy("Clear search", "清空搜索").into())
-                        .on_press(move || query.set(String::new())),
-                )),
+            crate::ui::field::search_field(query, "extension-store-search", || copy("Search extensions", "搜索扩展"), copy("Search extensions", "搜索扩展"), None::<fn()>, move || query.set(String::new())),
         )
         .child(
             view()
@@ -204,22 +191,10 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                         .min_h(px(48.0))
                 })),
         )
-        .child(if can_download {
-            note(copy(
+        .child(can_download.then(|| note(copy(
                 "Refresh, install and update requests fetch the public signed catalog and selected package; no personal records are sent.",
                 "刷新、安装及更新仅请求公开签名目录和所选扩展包，不发送个人记录。",
-            )).into_element()
-        } else {
-            Btn::tonal().size(Size::Small).icon(Icon::Archive)
-                .label(|| copy("Import from file", "从文件导入").into())
-                .busy(move || ui.busy.get())
-                .on_press(move || {
-                    dismiss_keyboard();
-                    ui.pick(None);
-                })
-                .min_h(px(48.0))
-                .into_element()
-        })
+            ))))
         .child(dynamic(move || {
             let search = query.get().trim().to_lowercase();
             let entries: Vec<_> = store::entries()
@@ -237,10 +212,8 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                 })
                 .collect();
             if entries.is_empty() {
-                return view().py_4().items_center()
-                    .child(text(copy("No matching extensions", "没有符合条件的扩展"))
-                        .typo(Type::Body)
-                        .text_color(color::muted()))
+                return crate::ui::feedback::empty_state(Icon::Search, || copy("No matching extensions", "没有符合条件的扩展").into())
+                    .action(Btn::tonal().label(|| copy("Clear search", "清空搜索").into()).on_press(move || query.set(String::new())))
                     .into_element();
             }
             view()
@@ -256,9 +229,9 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                                 .collect::<Vec<_>>();
                             (!group.is_empty()).then(|| {
                                 view()
-                                    .gap_1()
+                                    .gap_2()
                                     .child(crate::ui::surface::group_label(store_category(category)))
-                                    .child(view().children(group.into_iter().enumerate().map(
+                                    .child(crate::ui::surface::group().children(group.into_iter().enumerate().map(
                                         move |(index, entry)| {
                                             view()
                                                 .children((index > 0).then(|| {

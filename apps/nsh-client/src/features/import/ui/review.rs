@@ -481,7 +481,14 @@ pub(super) fn review_row(
         c.transaction
             .as_ref()
             .and_then(|t| matching_kept(t, &draft.journal).next())
-            .map(|t| format!("{} {} · {}", tr::copy("Matches", "已有"), t.payee, t.at))
+            .map(|t| {
+                format!(
+                    "{} {} · {}",
+                    tr::copy("Matches", "已有"),
+                    t.payee,
+                    transaction_date(t.at, true, false)
+                )
+            })
             .unwrap_or_else(|| {
                 tr::copy(
                     "Same account and amount on nearby dates in this batch",

@@ -90,7 +90,7 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
     ready(&mut app, "log-weight")?;
     app.wait_for("Save weight")?;
     assert!(stored_weights(dir.path()).is_empty());
-    app.press_ready("label:Back")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for("text:Start with your first record")?;
     ready(&mut app, "calorie-goal")?;
     app.wait_for("label:Daily calorie goal")?;
@@ -410,7 +410,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;
     app.wait_for("text:25.0%")?;
-    app.press_ready("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
 
     assert!(network.requests().is_empty());

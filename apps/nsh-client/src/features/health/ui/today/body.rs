@@ -11,7 +11,7 @@ use crate::{
     shell::components::detail_kit,
     ui::{
         Icon, Type, Typo, color,
-        sheet::{SheetMode, sheet_back, task_sheet},
+        sheet::{SheetMode, sheet_header, task_sheet},
         surface::disclosure,
         toast::show_toast,
     },
@@ -33,30 +33,19 @@ pub fn body_overview(
     let more = signal(false);
     let error = signal(false);
     let close = move || body_open.set(None);
-    let header = view()
-        .flex_row()
-        .items_center()
-        .gap_3()
-        .child(sheet_back(|| s().back.into(), close))
-        .child(
-            text(|| s().body_metrics)
-                .typo(Type::Title)
-                .text_color(color::ink())
-                .flex_1()
-                .role(AccessibilityRole::Header),
-        );
+    let header = sheet_header(|| s().body_metrics.into(), None, || s().close.into(), close);
     let body = dynamic(move || {
         let Some(d) = data.get() else {
             return view().into_element();
         };
         let date = if d.weight.logged_at_ms > 0 {
             format!(
-                "{} · {}",
-                s().long_date(day),
+                "{} {}",
+                s().short_date(day),
                 clock::time_label(d.weight.logged_at_ms)
             )
         } else {
-            s().long_date(day)
+            s().short_date(day)
         };
         let source = if d.metrics.is_some() {
             s().scale_estimate

@@ -174,7 +174,7 @@ export function EventsPage(props: PageProps) {
           };
           return (
             <PageStack>
-              <Panel title={tr("事件类型")}>
+              <Panel focus title={tr("事件类型")}>
                 {rows().length ? (
                   <Stack gap={8}>
                     <Footnote>{tr("共 %{v} 个类型", { v: query.total() })}</Footnote>

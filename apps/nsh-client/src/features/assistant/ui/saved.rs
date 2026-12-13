@@ -272,51 +272,29 @@ fn memory_list(
     });
 
     let has_draft = move || editing.get().is_some() || input.with(|text| !text.is_empty());
+    let add = move || {
+        Btn::tonal()
+            .icon(Icon::Plus)
+            .label(move || {
+                if has_draft() {
+                    copy("Resume draft", "继续草稿")
+                } else {
+                    copy("Add memory", "添加记忆")
+                }
+                .into()
+            })
+            .disabled(assistant::busy)
+            .on_press(move || open.set(true))
+    };
     crate::features::settings::ui::kit::groups()
-        .child(
-            view()
-                .gap_2()
-                .items_start()
-                .style_when(
-                    move || {
-                        !saved.with(Vec::is_empty)
-                            && window().width.0 >= 340.0
-                            && font_scale() <= 1.2
-                    },
-                    |v| v.flex_row().items_center().justify_between(),
-                )
-                .child(
-                    text(move || {
-                        if saved.with(Vec::is_empty) {
-                            copy("No saved memories.", "还没有保存的记忆。").to_owned()
-                        } else {
-                            format!("{} {}", saved.with(Vec::len), copy("saved", "条已保存"))
-                        }
-                    })
-                    .typo(Type::Headline)
-                    .text_color(move || {
-                        if saved.with(Vec::is_empty) {
-                            color::muted()
-                        } else {
-                            color::ink()
-                        }
-                    }),
-                )
-                .child(
-                    Btn::tonal()
-                        .icon(Icon::Plus)
-                        .label(move || {
-                            if has_draft() {
-                                copy("Resume draft", "继续草稿")
-                            } else {
-                                copy("Add memory", "添加记忆")
-                            }
-                            .into()
-                        })
-                        .disabled(assistant::busy)
-                        .on_press(move || open.set(true)),
-                ),
-        )
+        .child(when(move || saved.with(Vec::is_empty), move || {
+            crate::ui::feedback::empty_state(Icon::Bookmark, || copy("No saved memories.", "还没有保存的记忆。").into()).action(add())
+        }).otherwise(move || {
+            view().gap_2().items_start()
+                .style_when(|| window().width.0 >= 340.0 && font_scale() <= 1.2, |v| v.flex_row().items_center().justify_between())
+                .child(text(move || format!("{} {}", saved.with(Vec::len), copy("saved", "条已保存"))).typo(Type::Headline).text_color(color::ink()))
+                .child(add())
+        }))
         .child(when(
             move || has_draft() && !open.get(),
             || {

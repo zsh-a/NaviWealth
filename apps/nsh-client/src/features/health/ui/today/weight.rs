@@ -56,7 +56,7 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
             || settings::height_cm().and_then(|height| bodycomp::bmi(kg, height)),
             |m| m.summary().bmi,
         )?;
-        Some(format!("{} {bmi}", s().bmi))
+        Some(format!("{} {bmi:.1}", s().bmi))
     };
     when(
         move || estimate().is_some() || bmi_text().is_some(),
@@ -166,7 +166,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
                         .text_color(color::muted()),
                 ),
         )
-        .child((!nested).then(|| sheet_close(|| s().back.into(), move || leave(false))));
+        .child((!nested).then(|| sheet_close(|| s().close.into(), move || leave(false))));
     let kg_focus = crate::ui::sheet::initial_focus();
     let body = view()
         .gap_5()

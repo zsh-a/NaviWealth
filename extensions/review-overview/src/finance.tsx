@@ -114,6 +114,7 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
 }
 
 function NetWorth(props: {
+  focus?: boolean;
   net: NaviExtension.ReviewNetWorth;
   breakdown: (kind: FinanceKind) => void;
   utility: (target: FinanceTarget) => void;
@@ -122,7 +123,7 @@ function NetWorth(props: {
     const net = props.net;
     if (net.status !== "complete") {
       return (
-        <Panel title={tr("净资产变化（CNY）")}>
+        <Panel focus={props.focus} title={tr("净资产变化（CNY）")}>
           <Label>
             {net.status === "missing-rates"
               ? tr("缺少汇率：%{v}", { v: net.currencies.join(tr("、")) })
@@ -195,6 +196,7 @@ function NetWorth(props: {
     ]);
     return (
       <Panel
+        focus={props.focus}
         title={tr("净资产变化（CNY）")}
         trailing={
           <MoreLink
@@ -228,6 +230,7 @@ function NetWorth(props: {
 }
 
 function CategoryFlow(props: {
+  focus?: boolean;
   title: string;
   spending: boolean;
   flow: NaviExtension.ReviewFlow;
@@ -277,6 +280,7 @@ function CategoryFlow(props: {
   };
   return (
     <Panel
+      focus={props.focus}
       title={props.title}
       trailing={
         <MoreLink
@@ -653,9 +657,15 @@ export function FinancePage(props: PageProps & { netFirst: boolean; day?: string
               </If>
               <If when={!!finance()}>
                 {props.netFirst && (
-                  <NetWorth net={report().net_worth} breakdown={breakdown} utility={utility} />
+                  <NetWorth
+                    focus
+                    net={report().net_worth}
+                    breakdown={breakdown}
+                    utility={utility}
+                  />
                 )}
                 <CategoryFlow
+                  focus={!props.netFirst}
                   title={tr("已记录支出")}
                   spending
                   flow={report().spending}

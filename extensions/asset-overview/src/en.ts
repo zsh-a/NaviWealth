@@ -145,10 +145,6 @@ export const en: Readonly<Record<string, string>> = {
   wnal3q: "No inactive accounts.",
   // 暂无清仓持仓。
   q68s3n: "No closed holdings.",
-  // 收起
-  gk08uy: "Collapse",
-  // 展开
-  "12zbdao": "Expand",
   // 7天
   "1b0f6z1": "7D",
   // 30天

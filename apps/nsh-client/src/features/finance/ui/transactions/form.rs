@@ -62,6 +62,19 @@ pub(super) struct Values {
 }
 
 impl Form {
+    pub(super) fn restore(self, saved: &Values) {
+        self.kind.set(saved.kind);
+        self.amount.set(saved.amount.clone());
+        self.received.set(saved.received.clone());
+        self.day.set(saved.day.clone());
+        self.time.set(saved.time.clone());
+        self.own.selected.set(saved.own.clone());
+        self.other.selected.set(saved.other.clone());
+        self.category.set(saved.category.clone());
+        self.payee.set(saved.payee.clone());
+        self.memo.set(saved.memo.clone());
+    }
+
     pub(super) fn swap_accounts(self) {
         let Some((from, to)) = self.own.account().zip(self.other.account()) else {
             return;

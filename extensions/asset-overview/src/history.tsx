@@ -13,7 +13,7 @@ import {
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignIcon, DesignText, Tabs } from "naviwealth-sdk/ui";
+import { Action, DesignIcon, DesignText, FocusBand, Tabs } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
 import { Button } from "nsh/base";
@@ -353,7 +353,7 @@ export function HistoryPlot(props: {
         });
   };
   return (
-    <Stack gap={8}>
+    <FocusBand gap={8}>
       {() => {
         const point = current(),
           end = data().latest;
@@ -471,6 +471,6 @@ export function HistoryPlot(props: {
       {complete() > data().trend.length && (
         <Caption text={tr("图表按日期抽样，明细包含全部记录。")} />
       )}
-    </Stack>
+    </FocusBand>
   );
 }

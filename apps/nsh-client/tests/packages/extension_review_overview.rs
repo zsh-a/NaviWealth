@@ -607,7 +607,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert!(!app.shows("id:extension-action-open-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     ready(&mut app, "id:extension-action-open-body-trends")?;
-    app.wait_for("text:Weight and body fat trends")?;
+    app.wait_for("text:Weight & body fat")?;
     app.wait_for("text:Nov 1 – 30, 2026")?;
     app.wait_for("text:7-day rolling weight trend")?;
     app.wait_for("id:trend-value")?;
@@ -659,9 +659,9 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-latest-weight")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;
-    app.press_ready("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:Weight and body fat trends")?;
+    app.wait_for("text:Weight & body fat")?;
     app.wait_for("text:Sep 2 – Nov 30, 2026")?;
     // The oldest observed day of the 90-day window is directly available,
     // even though the preceding implementation required several pages.
@@ -674,7 +674,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-weight-day-2026-09-02")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("text:/^72([.]0)? kg$/")?;
-    app.press_ready("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Body & nutrition")?;
@@ -1210,7 +1210,7 @@ fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_e
     ready(&mut app, "id:extension-action-open-latest-weight")?;
     app.wait_for("text:Body metrics")?;
     app.wait_for("Edit weight")?;
-    app.press_ready("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:The latest weigh-in is older than this trend window.")?;
     app.press_ready("label:Back")?;

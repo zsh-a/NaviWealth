@@ -111,21 +111,38 @@ export function Period(props: {
             run={() => step(-1)}
           />
         </View>
-        {!props.headerSwitch && <PeriodSwitch selection={s()} onChange={props.onChange} />}
+        {!props.headerSwitch && !stacked() && (
+          <PeriodSwitch selection={s()} onChange={props.onChange} />
+        )}
       </View>
+      {((!props.headerSwitch && stacked()) || props.currencies) && (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: props.currencies ? "space-between" : "center",
+            flexWrap: "wrap",
+            gap: 6,
+          }}
+        >
+          {!props.headerSwitch && stacked() && (
+            <PeriodSwitch selection={s()} onChange={props.onChange} />
+          )}
+          {props.currencies && (
+            <PillSwitch
+              label={tr("金额币种")}
+              idPrefix="currency"
+              options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
+              selected={s().currency}
+              onChange={(currency) => props.onChange({ ...s(), currency })}
+            />
+          )}
+        </View>
+      )}
       {props.compare && (
         <DesignText variant="caption" tone="muted">
           {props.compare}
         </DesignText>
-      )}
-      {props.currencies && (
-        <PillSwitch
-          label={tr("金额币种")}
-          idPrefix="currency"
-          options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
-          selected={s().currency}
-          onChange={(currency) => props.onChange({ ...s(), currency })}
-        />
       )}
     </View>
   );

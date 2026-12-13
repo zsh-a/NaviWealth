@@ -105,7 +105,7 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.wait_for("Weight")?;
     record(&mut app, "text:70.0 kg")?;
     app.wait_for("text:76.9%")?;
-    app.press_ready("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Records: 3")?;
     app.press_ready("text:Days with weight only")?;

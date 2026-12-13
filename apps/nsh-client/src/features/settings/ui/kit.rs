@@ -152,7 +152,6 @@ pub(crate) fn managed_page(
     footer: impl IntoElement,
     overlay: impl IntoElement,
 ) -> NavPage {
-    let compact = signal(false);
     nav_page()
         .title(title.clone())
         .header_visible(false)
@@ -161,13 +160,8 @@ pub(crate) fn managed_page(
         .on_back_press(back)
         .child(
             viewport()
-                .child(crate::shell::components::parts::reading_bar(
-                    title,
-                    back,
-                    None,
-                    Some(compact),
-                ))
-                .child(scrolling(body, false, Some(compact)))
+                .child(top_bar(title, back, None))
+                .child(content(body, false))
                 .child(footer)
                 .child(overlay),
         )
@@ -188,6 +182,26 @@ pub(crate) fn section(
         .gap_2()
         .child(crate::ui::surface::group_label(title))
         .child(crate::ui::surface::group().child(body))
+}
+
+/// Inputs need breathing room above the first label and below validation.
+/// Unlike a clipped list, a form may host a calendar or an input overlay.
+pub(crate) fn form_group() -> View {
+    crate::ui::surface::card()
+        .mx(px(-8.0))
+        .px_3()
+        .py_4()
+        .gap_3()
+}
+
+pub(crate) fn form_section(
+    title: impl Fn() -> &'static str + 'static,
+    body: impl IntoElement,
+) -> impl IntoElement {
+    view()
+        .gap_2()
+        .child(crate::ui::surface::group_label(title))
+        .child(form_group().child(body))
 }
 
 /// Row separators align with the title, after the shared glyph slot.

@@ -82,7 +82,7 @@ export function Page(props){{
     app.wait_for("Open saved weight")?;
     press_ready(&mut app, "Open saved weight")?;
     app.wait_for("Edit weight")?;
-    app.press_ready("task-sheet >> label:Back")?;
+    app.press_ready("task-sheet >> label:Close")?;
     app.wait_for("Edit saved weight")?;
     press_ready(&mut app, "Edit saved weight")?;
     app.wait_for("Save weight")?;
@@ -94,7 +94,7 @@ export function Page(props){{
     confirm_after_action(&mut app, "Delete saved weight", "Cancel")?;
     app.wait_for("Delete saved weight")?;
     assert_eq!(stored_weights(dir.path()).len(), 1);
-    confirm_after_action(&mut app, "Delete saved weight", "Delete")?;
+    confirm_after_action(&mut app, "Delete saved weight", "Delete weight")?;
     app.wait_for("Undo")?;
     assert!(stored_weights(dir.path()).is_empty());
     app.press_ready("Undo")?;

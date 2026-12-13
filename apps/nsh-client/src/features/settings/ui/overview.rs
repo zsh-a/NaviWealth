@@ -47,45 +47,14 @@ pub fn settings_page() -> NavPage {
         view()
             .test_id("settings-index")
             .gap_4()
-            .child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .rounded_full()
-                    .style_with(crate::ui::material::card_face)
-                    .transition_colors()
-                    .duration(crate::ui::motion::FAST)
-                    .border_color(move || {
-                        if query.with(String::is_empty) {
-                            color::surface().opacity(0.72)
-                        } else {
-                            color::accent().opacity(0.4)
-                        }
-                    })
-                    .pl_4()
-                    .pr_1()
-                    .gap_2()
-                    .child(icon(Icon::Search, 19.0, color::muted()))
-                    .child(
-                        crate::ui::field::text_input(query)
-                            .test_id("settings-search")
-                            .label(search)
-                            .placeholder(search())
-                            .border(px(0.0))
-                            .px_0()
-                            .flex_1()
-                            .min_w(px(0.0)),
-                    )
-                    .child(when(
-                        move || !query.with(String::is_empty),
-                        move || {
-                            crate::ui::toolbar::ToolbarIcon::new(Icon::Close, || {
-                                copy("Clear search", "清空搜索").into()
-                            })
-                            .on_press(move || query.set(String::new()))
-                        },
-                    )),
-            )
+            .child(crate::ui::field::search_field(
+                query,
+                "settings-search",
+                search,
+                search(),
+                None::<fn()>,
+                move || query.set(String::new()),
+            ))
             .child(dynamic(move || {
                 let needle = query.get();
                 let providers = owners.get();

@@ -66,22 +66,22 @@ pub fn model_page() -> NavPage {
                     }
                     rows = rows.child(profile_row(profile, selected, error));
                 }
+                let add = if has_profiles { Btn::secondary() } else { Btn::primary() }
+                    .icon(Icon::Plus)
+                    .label(|| copy("Add model", "添加模型").into())
+                    .on_press(move || {
+                        error.set(None);
+                        nav::push(Route::ModelProfileEdit(None));
+                    });
+                if !has_profiles {
+                    return crate::ui::feedback::empty_state(Icon::Conversation, || copy("No models yet", "尚未添加模型").into())
+                        .body(|| copy("Add a model to start personal assistance and Review readings.", "添加模型后即可使用个人助理与回顾解读。").into())
+                        .action(add).into_element();
+                }
                 view().gap_3()
-                    .child(has_profiles.then_some(rows))
-                    .child(text(move || {
-                        if has_profiles {
-                            copy("Choose the default model for conversations, Review readings and extensions.", "选择对话、回顾解读与扩展共用的默认模型。")
-                        } else {
-                            copy("Add a model to start personal assistance and Review readings.", "添加模型后即可使用个人助理与回顾解读。")
-                        }
-                    }).typo(Type::Subhead).text_color(color::muted()))
-                    .child(if has_profiles { Btn::secondary() } else { Btn::primary() }
-                        .icon(Icon::Plus)
-                        .label(|| copy("Add model", "添加模型").into())
-                        .on_press(move || {
-                            error.set(None);
-                            nav::push(Route::ModelProfileEdit(None));
-                        }))
+                    .child(crate::ui::surface::group().child(rows))
+                    .child(text(|| copy("Choose the default model for conversations, Review readings and extensions.", "选择对话、回顾解读与扩展共用的默认模型。")).typo(Type::Subhead).text_color(color::muted()))
+                    .child(add).into_element()
             }))
             .child(when(settings::model_switch_blocked, || {
                 text(|| copy("Wait for the current AI task to finish before switching models.", "当前 AI 任务结束后即可切换模型。"))
@@ -635,9 +635,9 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                         .text_color(color::caution())
                 },
             ))
-            .child(settings_kit::section(
+            .child(settings_kit::form_section(
                 || copy("Connection", "连接配置"),
-                view().py_3().child(form),
+                form,
             ))
             .child(when(
                 move || saved().is_some(),

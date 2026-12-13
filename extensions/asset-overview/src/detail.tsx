@@ -1,7 +1,6 @@
-import { DesignText } from "naviwealth-sdk/ui";
+import { DesignIcon, DesignText } from "naviwealth-sdk/ui";
 import { View } from "nsh";
 import { Button } from "nsh/base";
-import { tr } from "./i18n";
 
 /** Related history stays available without expanding every observation on arrival. */
 export function HistoryDisclosure(props: {
@@ -33,9 +32,9 @@ export function HistoryDisclosure(props: {
           {props.subtitle}
         </DesignText>
       </View>
-      <DesignText variant="caption" tone="muted">
-        {props.expanded ? tr("收起") : tr("展开")}
-      </DesignText>
+      <View style={{ transform: [{ rotate: props.expanded ? "-90deg" : "90deg" }] }}>
+        <DesignIcon icon="chevron" size={18} tone="muted" />
+      </View>
     </Button>
   );
 }

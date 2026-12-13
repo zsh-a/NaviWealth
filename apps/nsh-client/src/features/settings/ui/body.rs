@@ -2,7 +2,7 @@
 
 use nsh_core::{element::NavPage, prelude::*};
 
-use crate::features::settings::ui::kit::{page, section};
+use crate::features::settings::ui::kit::{form_section, page, section};
 
 use crate::{
     features::settings::preferences as settings,
@@ -69,9 +69,9 @@ pub(crate) fn body_profile_page() -> NavPage {
     page(
         title,
         crate::features::settings::ui::kit::groups()
-            .child(section(
+            .child(form_section(
                 || s().body_profile,
-                view().py_3().gap_3().child(profile_form()).child(
+                view().gap_3().child(profile_form()).child(
                     text(|| {
                         copy(
                             "Valid changes save automatically.",

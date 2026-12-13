@@ -13,6 +13,66 @@ use super::{
     theme::{Type, color, radius, shadow, size},
 };
 
+/// Local filters update as you type. Indexed history runs only on submit.
+pub fn search_field(
+    query: Signal<String>,
+    id: &'static str,
+    label: fn() -> &'static str,
+    placeholder: &'static str,
+    submit: Option<impl Fn() + 'static>,
+    clear: impl Fn() + Copy + 'static,
+) -> View {
+    let leading = match submit {
+        Some(run) => crate::ui::IconBtn::new(Icon::Search, || {
+            crate::i18n::catalog::copy("Search", "搜索").into()
+        })
+        .disabled(move || query.with(|s| s.trim().is_empty()))
+        .on_press(run)
+        .into_element(),
+        None => view()
+            .pl_3()
+            .child(icon(Icon::Search, 19.0, color::muted()))
+            .into_element(),
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .rounded_full()
+        .style_with(crate::ui::material::card_face)
+        .transition_colors()
+        .duration(crate::ui::motion::FAST)
+        .border_color(move || {
+            if query.with(String::is_empty) {
+                color::surface().opacity(0.72)
+            } else {
+                color::accent().opacity(0.4)
+            }
+        })
+        .pl_1()
+        .pr_1()
+        .gap_2()
+        .child(leading)
+        .child(
+            crate::ui::field::text_input(query)
+                .test_id(id)
+                .label(label)
+                .placeholder(placeholder)
+                .border(px(0.0))
+                .px_0()
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(when(
+            move || !query.with(String::is_empty),
+            move || {
+                crate::ui::toolbar::ToolbarIcon::new(Icon::Close, || {
+                    crate::i18n::catalog::copy("Clear search", "清空搜索").into()
+                })
+                .on_press(clear)
+            },
+        ))
+}
+
 /// `control` under its `label`.
 pub fn field(label: impl IntoReactive<SharedString>, control: impl IntoElement) -> View {
     view()

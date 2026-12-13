@@ -327,7 +327,7 @@ pub fn encryption_page() -> NavPage {
                     else if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { s().not_set_up.to_owned() },
                 || if backup::has_passphrase() { color::positive() } else { color::muted() },
             ))
-            .child(view().gap_3()
+            .child(settings_kit::form_group()
                 .child(secure_field(|| s().backup_passphrase, passphrase, signal(false), || {
                     if backup::has_passphrase() { copy("New passphrase", "新口令").to_owned() } else { String::new() }
                 }, short))
@@ -392,7 +392,7 @@ pub fn webdav_page() -> NavPage {
                 || if backup::has_folder() { copy("Configured", "已配置").into() } else { s().not_set_up.to_owned() },
                 color::muted,
             ))
-            .child(settings_kit::section(|| copy("Connection", "连接配置"), view().gap_3()
+            .child(settings_kit::form_section(|| copy("Connection", "连接配置"), view().gap_3()
                 .child(field(|| s().webdav_url, text_input(url)
                     .label(|| s().webdav_url)
                     .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())

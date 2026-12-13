@@ -12,7 +12,15 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignIcon, DesignText, Hairline, palette, Tabs } from "naviwealth-sdk/ui";
+import {
+  ContinuousList,
+  DesignIcon,
+  DesignText,
+  FocusBand,
+  Hairline,
+  palette,
+  Tabs,
+} from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, View, windowSize } from "nsh";
 
@@ -337,8 +345,8 @@ export function AllocationPage(props: {
     });
   };
   return (
-    <Stack testID="native-assets-allocation">
-      <Section>
+    <Stack testID="native-assets-allocation" gap={20}>
+      <FocusBand>
         <View
           style={{
             flexDirection: "row",
@@ -385,7 +393,7 @@ export function AllocationPage(props: {
         )}
         {rows().length === 0 && <Caption text={tr("没有可折算的正资产。")} />}
         {exclusions(allocation())}
-      </Section>
+      </FocusBand>
       <If when={chart() !== null}>
         <Section title={tr("构成")}>
           <FlowChart

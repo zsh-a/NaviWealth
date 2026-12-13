@@ -173,7 +173,7 @@ pub(super) static STRINGS: Strings = Strings {
     weight: "体重",
     error_weight: "请输入 20–400 公斤之间的体重。",
     weight_deleted: "已删除体重",
-    delete_weight: "删除",
+    delete_weight: "删除体重记录",
     save_weight: "保存体重",
     body_fat: "体脂",
     seven_days: "7天",

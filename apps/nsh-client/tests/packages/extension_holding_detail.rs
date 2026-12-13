@@ -232,7 +232,10 @@ export function Contribution(props){
     common::tab::scroll_until(
         &mut app,
         "id:holding-prices",
-        &format!("id:holding-prices >> text:{}", today().plus_days(-16)),
+        &format!(
+            "id:holding-prices >> text:{}",
+            today().plus_days(-16).0.strftime("%b %-d, %Y")
+        ),
         nsh_core::geometry::Points(400.0),
         8,
     )?;

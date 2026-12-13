@@ -15,7 +15,7 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, FocusBand, Hairline } from "naviwealth-sdk/ui";
 import { type JSX, type Signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { HistoryPlot } from "./history";
@@ -252,7 +252,7 @@ export function SnapshotDetailView(props: {
   const partial = () => props.data.summary.missing_currencies.length > 0;
   return (
     <Stack gap={16}>
-      <Section>
+      <FocusBand>
         <Caption
           text={tr("%{day} · 留存快照", {
             day: civilDate(props.data.summary.day, undefined, false, true),
@@ -284,7 +284,7 @@ export function SnapshotDetailView(props: {
           />
         </If>
         <Caption text={tr("原始余额、估值和来源不随当前账本变动。")} />
-      </Section>
+      </FocusBand>
       <Hairline />
       <SnapshotBalances list={props.balances} />
       <Hairline />

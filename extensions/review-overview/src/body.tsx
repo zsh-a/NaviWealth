@@ -1,7 +1,7 @@
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/assets/trend";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ContinuousList, DesignText, Metric, Tabs } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, DesignText, FocusBand, Metric, Tabs } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View, windowSize } from "nsh";
 import { DailyPlot, DayLink } from "./daily";
 import { dated, measured, span, weight } from "./format";
@@ -12,7 +12,6 @@ import { Period } from "./period";
 import { periodLabel } from "./selection";
 import {
   ActionGroup,
-  ContextHeader,
   Footnote,
   Heatmap,
   Label,
@@ -200,7 +199,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
   };
   const compare = () => {
     const result = query.display();
-    return result ? tr("对比日期：%{v}", { v: span(result.previous_full) }) : undefined;
+    return result ? tr("对比期间：%{v}", { v: span(result.previous_full) }) : undefined;
   };
   return (
     <PageStack>
@@ -240,6 +239,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
             points().find((point) => point.day === inspection()?.day) ?? observations().at(-1);
           const meals = (
             <Panel
+              focus={!props.weightFirst}
               title={tr("饮食与摄入")}
               trailing={
                 <MoreLink
@@ -289,6 +289,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
           );
           const weightPanel = (
             <Panel
+              focus={props.weightFirst}
               title={tr("体重与身体成分")}
               trailing={
                 <MoreLink
@@ -533,17 +534,10 @@ export function TrendsPage(props: PageProps) {
   return (
     <PageStack>
       <Stack gap={6}>
-        <ContextHeader
-          title={tr("体重与体脂趋势")}
-          meta={presentedMeta()}
-          note={`${
-            query.previous()
-              ? query.loading()
-                ? tr("更新中 · 当前显示 ")
-                : tr("更新未完成 · 当前显示 ")
-              : ""
-          }${presentedWindow() || tr("正在读取趋势窗口")}`}
-        />
+        <Footnote>{presentedMeta()}</Footnote>
+        <DesignText variant="headline" numeric>
+          {`${query.previous() ? (query.loading() ? tr("更新中 · 当前显示 ") : tr("更新未完成 · 当前显示 ")) : ""}${presentedWindow() || tr("正在读取趋势窗口")}`}
+        </DesignText>
         <Tabs
           label={tr("趋势窗口")}
           selected={`days-${days()}` as "days-30" | "days-90"}
@@ -564,7 +558,7 @@ export function TrendsPage(props: PageProps) {
           );
           return (
             <PageStack>
-              <Panel title={tr("趋势概览")}>
+              <FocusBand>
                 {latest() ? (
                   <Stack gap={4}>
                     <Metric
@@ -581,6 +575,25 @@ export function TrendsPage(props: PageProps) {
                 ) : (
                   <Label muted>{tr("过去 90 天没有实测体重。")}</Label>
                 )}
+                <Tabs<Mode>
+                  label={tr("曲线")}
+                  selected={hasFat() || mode() !== "fat" ? mode() : "trend"}
+                  options={[
+                    { value: "trend", label: tr("体重趋势") },
+                    { value: "raw", label: tr("原始体重") },
+                    ...(hasFat() ? [{ value: "fat" as const, label: tr("体脂估计") }] : []),
+                  ]}
+                  onChange={mode.set}
+                />
+                <If when={mode() === "fat" && hasFat()}>
+                  <FatChart trend={trend()} />
+                </If>
+                <If when={mode() !== "fat" || !hasFat()}>
+                  <WeightChart trend={trend()} mode={mode() === "raw" ? "raw" : "trend"} />
+                </If>
+                {!hasFat() && <Footnote>{tr("所选趋势窗口没有体脂估计。")}</Footnote>}
+              </FocusBand>
+              <Panel title={tr("趋势概览")} first>
                 <Rows
                   items={[
                     { title: tr("窗口趋势变化"), value: weight(trend().change_kg) },
@@ -608,25 +621,6 @@ export function TrendsPage(props: PageProps) {
                     },
                   ]}
                 />
-              </Panel>
-              <Panel title={tr("观察曲线")}>
-                <Tabs<Mode>
-                  label={tr("曲线")}
-                  selected={hasFat() || mode() !== "fat" ? mode() : "trend"}
-                  options={[
-                    { value: "trend", label: tr("体重趋势") },
-                    { value: "raw", label: tr("原始体重") },
-                    ...(hasFat() ? [{ value: "fat" as const, label: tr("体脂估计") }] : []),
-                  ]}
-                  onChange={mode.set}
-                />
-                <If when={mode() === "fat" && hasFat()}>
-                  <FatChart trend={trend()} />
-                </If>
-                <If when={mode() !== "fat" || !hasFat()}>
-                  <WeightChart trend={trend()} mode={mode() === "raw" ? "raw" : "trend"} />
-                </If>
-                {!hasFat() && <Footnote>{tr("所选趋势窗口没有体脂估计。")}</Footnote>}
               </Panel>
               <Panel title={tr("实测日期")}>
                 {rows().length ? (

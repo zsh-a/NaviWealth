@@ -27,7 +27,7 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, fontScale, View } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -287,6 +287,8 @@ function PriceTrend(props: {
   );
 }
 
+const dated = (day: string) => civilDate(day, undefined, false, true);
+
 function PriceHistory(props: {
   data: Detail;
   expanded: Signal<boolean>;
@@ -309,7 +311,7 @@ function PriceHistory(props: {
         />
         <If when={expanded()}>
           <Hairline />
-          <Caption text={`${data.from} — ${data.to}`} />
+          <Caption text={`${dated(data.from)} — ${dated(data.to)}`} />
           {data.holding.binding !== null && refreshSupported(data.period) && (
             <ActionRow label={tr("刷新本期价格")} action="holding-refresh-prices" />
           )}
@@ -338,7 +340,7 @@ function PriceHistory(props: {
                   <Facts
                     items={[
                       {
-                        title: point().day,
+                        title: dated(point().day),
                         sub: sourceLabel(point().source),
                         value: nativePrice(point().price_scaled, currency),
                       },
@@ -401,7 +403,7 @@ function TradeRow(props: { row: Trade; currency: string; index: number }): JSX.E
         label={KINDS[row.kind]}
         action={`holding-trade-${index}`}
         payload={{ id: row.id, day: row.day }}
-        subtitle={`${row.day} ${row.time.slice(0, 5)}${isDividend ? "" : tr(" · %{v} 份", { v: scaledUnits(row.quantity_scaled, true) })}`}
+        subtitle={`${dated(row.day)} ${row.time.slice(0, 5)}${isDividend ? "" : tr(" · %{v} 份", { v: scaledUnits(row.quantity_scaled, true) })}`}
         value={
           row.kind === "opening"
             ? formatNativeAmount(row.settlement_minor, currency)
@@ -423,17 +425,16 @@ export function HoldingPage(props: {
   const data = () => props.data;
   return (
     <Stack testID="native-assets-holding" gap={20}>
-      <Stack gap={12}>
+      <FocusBand gap={10}>
         <Valuation data={data()} />
-        <HoldingActions data={data()} />
         <PriceTrend
           data={data()}
           period={props.period}
           previous={props.previous}
           loading={props.loading}
         />
-      </Stack>
-      <Hairline />
+      </FocusBand>
+      <HoldingActions data={data()} />
       <HoldingFacts data={data()} />
       <Contributions />
       <Hairline />

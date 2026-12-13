@@ -17,7 +17,13 @@ import {
 import { civilDate } from "naviwealth-sdk/format";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, Hairline, InfiniteContent } from "naviwealth-sdk/ui";
+import {
+  ContinuousList,
+  DesignText,
+  FocusBand,
+  Hairline,
+  InfiniteContent,
+} from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { signal, untracked, View } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -246,7 +252,7 @@ function BreakdownView(props: {
   };
   return (
     <Stack gap={16}>
-      <Section>
+      <FocusBand>
         <Caption text={interval(props.data.from, props.data.to)} />
         <If when={props.data.change_minor !== null}>
           <MoneyMetric
@@ -273,7 +279,7 @@ function BreakdownView(props: {
         <If when={contributions().length > 0}>
           <Facts items={contributions()} />
         </If>
-      </Section>
+      </FocusBand>
       <If when={props.data.details.total > 0}>
         <Hairline />
         <Section title={tr("变化明细")}>

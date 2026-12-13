@@ -186,9 +186,9 @@ fn list(selected: Signal<Option<TaskSummary>>, error: Signal<Option<String>>) ->
             .child(when(
                 move || !loading.get() && loaded.get() && rows.with(Vec::is_empty),
                 || {
-                    text(copy("No tasks yet.", "还没有任务。"))
-                        .typo(Type::Body)
-                        .text_color(color::muted())
+                    crate::ui::feedback::empty_state(Icon::List, || {
+                        copy("No tasks yet.", "还没有任务。").into()
+                    })
                 },
             ))
             .child(

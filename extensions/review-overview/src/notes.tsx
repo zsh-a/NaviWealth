@@ -51,7 +51,7 @@ export function NotesPage(props: PageProps) {
           };
           return (
             <PageStack>
-              <Panel title={tr("写下本期观察")}>
+              <Panel focus title={tr("写下本期观察")}>
                 <View
                   style={{
                     flexDirection: fontScale() > 1.2 ? "column" : "row",

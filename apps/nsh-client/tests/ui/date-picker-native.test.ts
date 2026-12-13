@@ -26,10 +26,12 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     await app.waitFor("task-actions >> text:/^选择 /");
     expect(app.layout("task-actions >> text:/^选择 /")?.clipped).toBe(false);
     await snap("finance");
-    // Back leaves the nested date picker; Cancel belongs to the transaction.
+    // Back pops one level at a time: date, editor, then the original receipt.
     await app.press("task-header >> label:返回");
     await app.waitFor("text:保存账目");
-    await app.press("task-header >> label:取消");
+    await app.press("task-header >> label:返回");
+    await app.waitFor("task-sheet >> text:编辑");
+    await app.press("task-header >> label:关闭");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:今天");
     await app.press("label:设置");

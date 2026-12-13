@@ -44,7 +44,7 @@ fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result
     // Typing appends: the field now reads 52.44, kept to one decimal.
     app.type_ready("label:Weight", "2.44")?;
     app.press_ready("Save weight")?;
-    app.press_ready("label:Back")?;
+    app.press_ready("label:Close")?;
     app.wait_for("text:52.4 kg")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 52.4)]);
     drop(app);
@@ -63,7 +63,7 @@ fn deleting_a_weight_can_be_undone() -> Result<(), String> {
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
-    app.press_ready("Delete")?;
+    app.press_ready("Delete weight")?;
     app.wait_for("Weight deleted")?;
     assert!(stored_weights(dir.path()).is_empty());
     app.press_ready("Undo")?;
@@ -212,10 +212,10 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.wait_for(
         "text:/Scale estimate \u{b7} Body fat 18\\.3% \u{b7} Muscle 76\\.9% \u{b7} Water 56\\.9%/",
     )?;
-    app.wait_for("text:BMI 22.86")?;
+    app.wait_for("text:BMI 22.9")?;
     app.press_ready("Save weight")?;
 
-    app.press_ready("label:Back")?;
+    app.press_ready("label:Close")?;
 
     // Review: extend the exact trend window, inspect the raw chart and the fat line.
     review_body(&mut app)?;
@@ -273,7 +273,7 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
         .filter(|t| {
             t.text
                 .text
-                .contains(&today().plus_days(-1).0.strftime("%B %-d").to_string())
+                .contains(&today().plus_days(-1).0.strftime("%b %-d").to_string())
         })
         .collect();
     assert!(
@@ -283,7 +283,7 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
     // A new weight opens the native weight editor directly without writing until saved.
     app.press_ready("task-sheet >> Log weight")?;
     app.wait_for("Save weight")?;
-    app.press_ready("label:Back")?;
+    app.press_ready("label:Close")?;
     app.wait_for("text:70.0 kg")?;
     assert_eq!(stored_weights(dir.path()).len(), 1);
     Ok(())
@@ -393,7 +393,7 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     app.wait_for(&format!("text:{:.2} kg", expected.water_mass_kg.unwrap()))?;
     app.press_ready("Edit weight")?;
     app.wait_for("Save weight")?;
-    app.wait_for(&format!("text:BMI {}", expected.bmi.unwrap()))?;
+    app.wait_for(&format!("text:BMI {:.1}", expected.bmi.unwrap()))?;
     app.set_viewport(nsh_core::Size::new(
         nsh_core::Points(320.0),
         nsh_core::Points(640.0),
@@ -430,7 +430,7 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     })?;
     app.press_ready("label:Back")?;
     app.wait_for("Measurement details")?;
-    app.press_ready("label:Back")?;
+    app.press_ready("label:Close")?;
     app.wait_for("text:58.1 kg")?;
     assert_eq!(stored_weights(dir.path()), [(day, 58.1)]);
     drop(app);

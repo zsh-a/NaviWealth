@@ -32,7 +32,7 @@ test("Assistant native visual", async () => {
     await app.type("label:Search messages", "A message that has not been sent");
     await app.press("label:Search");
     await app.waitFor("No matching messages.");
-    await app.press("text:Clear");
+    await app.press("label:Clear search");
     await app.press("text:New topic");
     await app.waitFor("label:Message");
     await app.screenshot(`.nsh/assistant-${colorScheme}-topic.png`);

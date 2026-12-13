@@ -13,7 +13,7 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -285,14 +285,13 @@ export function AccountPage(props: {
   const hasTrend = () => data().trend.at(-2)?.minor != null;
   return (
     <Stack testID="native-assets-account" gap={20}>
-      <Stack gap={12}>
+      <FocusBand gap={10}>
         <AccountSummary data={data()} />
-        <AccountActions data={data()} />
         {hasTrend() && <Trend data={data()} />}
-      </Stack>
+      </FocusBand>
       {hasBalance() && (
         <>
-          <Hairline />
+          <AccountActions data={data()} />
           <AccountFacts data={data()} checksOpen={props.checksOpen} checks={props.checks} />
         </>
       )}

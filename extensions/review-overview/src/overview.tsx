@@ -192,7 +192,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
     );
   };
   const row = (c: Card) => (
-    <View testID={`review-metric-${c.id}`}>
+    <View testID={`review-metric-${c.id}`} style={{ marginHorizontal: 4 }}>
       <ActionRow
         id={c.action}
         label={c.label}

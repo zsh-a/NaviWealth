@@ -173,7 +173,7 @@ pub(super) static STRINGS: Strings = Strings {
     weight: "Weight",
     error_weight: "Enter a weight between 20 and 400 kg.",
     weight_deleted: "Weight deleted",
-    delete_weight: "Delete",
+    delete_weight: "Delete weight",
     save_weight: "Save weight",
     body_fat: "Body fat",
     seven_days: "7d",

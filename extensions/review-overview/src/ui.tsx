@@ -5,6 +5,7 @@ import {
   ActionGroup,
   ContextHeader,
   DesignText,
+  FocusBand,
   Footnote,
   PageStack,
   palette,
@@ -48,7 +49,16 @@ export function Panel(props: {
   trailing?: JSX.Element;
   children?: JSX.Element;
   first?: boolean;
+  focus?: boolean;
 }) {
+  if (props.focus) {
+    return (
+      <FocusBand>
+        {props.title && <ContextHeader title={props.title} trailing={props.trailing} />}
+        {props.children}
+      </FocusBand>
+    );
+  }
   return (
     <View
       style={{
