@@ -15,6 +15,7 @@ pub(super) struct ThreadScroll {
     content_height: Stored<Option<f32>>,
     prepend_anchor: Stored<Option<(f32, f32)>>,
     anchor_generation: Stored<u64>,
+    positions: Stored<std::collections::HashMap<String, (f32, usize)>>,
 }
 
 impl ThreadScroll {
@@ -30,6 +31,7 @@ impl ThreadScroll {
             content_height: stored(None),
             prepend_anchor: stored(None),
             anchor_generation: stored(0),
+            positions: stored(Default::default()),
         }
     }
 
@@ -66,6 +68,38 @@ impl ThreadScroll {
         }
     }
 
+    pub fn remember(self, id: &str, count: usize) {
+        self.positions.with(|m| {
+            if self.following.get_untracked() {
+                m.remove(id);
+            } else {
+                m.insert(id.to_owned(), (self.offset.get_untracked(), count));
+            }
+        });
+    }
+    pub fn restore(self, id: Option<&str>, shown: Signal<usize>) {
+        let saved = self
+            .positions
+            .with(|m| id.and_then(|id| m.get(id).copied()));
+        self.following.set(saved.is_none());
+        shown.set(saved.map_or(40, |(_, count)| count));
+        if let Some((offset, _)) = saved {
+            let ticket = self.anchor_generation.with(|g| *g);
+            set_timeout(Duration::from_millis(64), move || {
+                if self.anchor_generation.try_with(|g| *g) == Some(ticket) {
+                    self.following.try_set(false);
+                    self.offset.try_set(offset);
+                    self.list.scroll_to(
+                        Point {
+                            x: px(0.),
+                            y: px(offset),
+                        },
+                        false,
+                    );
+                }
+            });
+        }
+    }
     pub fn reset(self) {
         self.anchor_generation
             .with(|generation| *generation = generation.wrapping_add(1));

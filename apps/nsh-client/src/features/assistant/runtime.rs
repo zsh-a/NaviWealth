@@ -3,6 +3,7 @@ use super::*;
 type QueuedPreview = Arc<Mutex<Option<Box<AgentEvent>>>>;
 
 enum WorkerEvent {
+    Steering(oneshot::Sender<Option<String>>),
     Preview(QueuedPreview),
     Model(Event),
     Tool {
@@ -20,7 +21,7 @@ impl Drop for CancelOnDrop {
 }
 
 pub fn send(text: String, selection: context::Selection) -> Result<(), String> {
-    send_turn(text, false, selection.submitted())
+    send_turn(text, false, selection.submitted(), None)
 }
 
 pub fn retry() -> Result<(), String> {
@@ -36,13 +37,23 @@ pub fn retry() -> Result<(), String> {
         .ok_or("owner_message_missing")?
         .text
         .clone();
-    send_turn(text, true, None)
+    send_turn(text, true, None, None)
+}
+
+pub(super) fn send_queued(item: &queue::Queued) -> Result<(), String> {
+    send_turn(
+        item.text.clone(),
+        false,
+        Some(context::Selection::without_search()),
+        Some(&item.id),
+    )
 }
 
 fn send_turn(
     text: String,
     retry: bool,
     selection: Option<context::Selection>,
+    queued_id: Option<&str>,
 ) -> Result<(), String> {
     if crate::extension_host::external_busy() {
         return Err(copy("Finish the extension task first", "请先完成扩展任务"));
@@ -110,6 +121,12 @@ fn send_turn(
             "请回到最新消息继续",
         ));
     }
+    if let Some(key) = queued_id {
+        if full || changing_model || exact_action {
+            return Err(copy("Review the waiting message", "请核对等待发送的消息"));
+        }
+        session.workspace.outbox.retain(|item| item.id != key);
+    }
     if changing_model || (full && !exact_action) {
         if exact_action {
             return Err(copy(
@@ -152,7 +169,7 @@ fn send_turn(
     } else {
         None
     };
-    if session.messages.is_empty() {
+    if session.messages.is_empty() && !session.workspace.named {
         session.title = if text.is_empty() {
             copy("Photo conversation", "图片对话")
         } else {
@@ -264,8 +281,10 @@ fn send_turn(
         if let Some(answering) = state().with_untracked(|s| s.answering.clone()) {
             session.pending.retain(|p| p.id != answering);
         }
-        session.composer.clear();
-        session.attachments.clear();
+        if queued_id.is_none() {
+            session.composer.clear();
+            session.attachments.clear();
+        }
     }
     let (request_id, owner_created_at_ms, previous_message_at_ms, record_day) = {
         let (owner_index, owner) = session
@@ -287,7 +306,8 @@ fn send_turn(
             owner.record_day,
         )
     };
-    let allow_revise = record_day.is_none()
+    let allow_revise = queued_id.is_none()
+        && record_day.is_none()
         && (session.editing_capture.is_some()
             || conversation::has_recent_pending_draft(
                 &session,
@@ -387,6 +407,11 @@ fn send_turn(
     publish(session);
     let generation = IDS.fetch_add(1, Ordering::Relaxed);
     state().update(|s| {
+        if let Some(key) = queued_id {
+            s.permits.retain(|id| id != key);
+        } else {
+            s.permits.clear();
+        }
         s.running = Some(session_id.clone());
         s.run_id = Some(run_id.clone());
         s.active_images = image_names;
@@ -476,8 +501,14 @@ fn send_turn(
         .collect::<Vec<_>>();
     let handler = orchestration::bind(&tools, handler);
     let worker_cancel = cancel.clone();
+    let control = tx.clone();
+    let steering: navi_assistant::Steering = Arc::new(move || {
+        let (reply, answer) = oneshot::channel();
+        let _ = control.unbounded_send(WorkerEvent::Steering(reply));
+        Box::pin(async move { answer.await.ok().flatten() })
+    });
     runtime.spawn(async move {
-        let result = navi_assistant::run_multimodal(
+        let result = navi_assistant::run_interactive(
             config,
             history,
             model_prompt,
@@ -486,6 +517,7 @@ fn send_turn(
             handler,
             events,
             worker_cancel,
+            Some(steering),
         )
         .await;
         let metrics = result.as_ref().ok().map(|run| store::RunMetrics {
@@ -543,6 +575,23 @@ async fn drive(
             continue;
         }
         match event {
+            WorkerEvent::Steering(reply) => {
+                let text = if cancel.is_cancelled() || reply.is_canceled() {
+                    None
+                } else {
+                    match queue::pull() {
+                        Ok(text) => text,
+                        Err(problem) => {
+                            state().update(|s| s.error = Some(problem));
+                            None
+                        }
+                    }
+                };
+                if text.is_some() {
+                    new_reply = true;
+                }
+                let _ = reply.send(text);
+            }
             WorkerEvent::Model(Event::SummaryStarted) => {
                 if !cancel.is_cancelled() {
                     diagnostics.stage("started", "assistant.summary");
@@ -890,6 +939,8 @@ async fn drive(
                 } else {
                     diagnostics.finish("success");
                 }
+                let deliver =
+                    saved.is_ok() && !storage_failure && (was_cancelled || failure.is_none());
                 state().update(|s| {
                     s.running = None;
                     s.run_id = None;
@@ -903,6 +954,9 @@ async fn drive(
                     }
                 });
                 CANCEL.with(|c| *c.borrow_mut() = None);
+                if deliver {
+                    queue::advance(&session_id, was_cancelled);
+                }
                 return;
             }
         }

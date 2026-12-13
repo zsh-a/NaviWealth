@@ -75,6 +75,110 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
     let missing = r.now.count == 0 && r.before.count == 0;
     let omit = request.clone();
     let detail = (!missing).then(|| explain::button(report, health));
+    // The latest seven calendar slots retain gaps. Use the same evidence key
+    // as the table; only the drawing scales, never the accounting totals.
+    let daily = matches!(
+        request.group,
+        Dimension::Day
+            | Dimension::Nutrition
+            | Dimension::Weight
+            | Dimension::Sleep
+            | Dimension::Protein
+            | Dimension::Steps
+    );
+    let trend = (daily
+        && current.to > current.from
+        && r.groups
+            .iter()
+            .any(|g| g.name >= current.to.plus_days(-6).to_string()))
+    .then(|| {
+        let days = current.to.days_since(current.from).min(6);
+        let selected = signal(None::<String>);
+        let negative = r.groups.iter().any(|g| g.now.value < 0);
+        view()
+            .gap_1()
+            .child(
+                text(move || {
+                    selected
+                        .get()
+                        .filter(|_| open.get() && key.with(Option::is_some))
+                        .unwrap_or_else(|| {
+                            format!("{} – {}", current.to.plus_days(-days), current.to)
+                        })
+                })
+                .typo(Type::Subhead)
+                .tabular_nums()
+                .text_color(color::accent_ink()),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap_1()
+                    .children((0..=days).rev().map(|offset| {
+                        let day = current.to.plus_days(-offset).to_string();
+                        let total = r.groups.iter().find(|g| g.name == day).map(|g| &g.now);
+                        let below = total.is_some_and(|v| v.value < 0);
+                        let height = total
+                            .map_or(0., |v| (magnitude(v) as f32 / scale as f32 * 72.).max(2.));
+                        let label = total.map_or_else(
+                            || format!("{} · {}", day, copy("No data", "无记录")),
+                            |v| format!("{} · {}", day, v.figure(&request)),
+                        );
+                        let name = day.clone();
+                        let caption = day.rsplit('-').next().unwrap_or_default().to_owned();
+                        let a11y = label.clone();
+                        nsh_base::button()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .gap_1()
+                            .items_center()
+                            .accessibility_label(move || Some(a11y.clone().into()))
+                            .disabled(total.is_none())
+                            .on_press(move || {
+                                haptic(nsh_core::Haptic::Selection);
+                                selected.set(Some(label.clone()));
+                                key.set(Some(name.clone()));
+                                prior.set(false);
+                                limit.set(10);
+                                open.set(true);
+                            })
+                            .active(|s| s.opacity(0.6))
+                            .child(
+                                view().h(px(76.)).justify_end().child(
+                                    view()
+                                        .w(px(16.))
+                                        .h(px(if below { 0. } else { height }))
+                                        .rounded(px(5.))
+                                        .bg(move || {
+                                            if key.with(|v| v.as_ref() == Some(&day)) {
+                                                color::accent()
+                                            } else {
+                                                color::accent().opacity(0.55)
+                                            }
+                                        }),
+                                ),
+                            )
+                            .child(view().h(px(1.)).w_full().bg(color::surface_2()))
+                            .child(negative.then(|| {
+                                view().h(px(76.)).child(
+                                    view()
+                                        .w(px(16.))
+                                        .rounded(px(5.))
+                                        .h(px(if below { height } else { 0. }))
+                                        .bg(color::caution()),
+                                )
+                            }))
+                            .child(text(caption).typo(Type::Caption).text_color(
+                                if total.is_some() {
+                                    color::ink()
+                                } else {
+                                    color::muted()
+                                },
+                            ))
+                    })),
+            )
+    });
+    let charted = trend.is_some();
     let bar_rows = view()
         .gap_1()
         .children(r.groups.into_iter().enumerate().map(move |(i, g)| {
@@ -98,15 +202,7 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             let amount = magnitude(&g.now) as f32 / scale as f32;
             let percent = relative(amount);
             let name_key = g.name.clone();
-            let day_group = matches!(
-                request.group,
-                Dimension::Day
-                    | Dimension::Nutrition
-                    | Dimension::Sleep
-                    | Dimension::Weight
-                    | Dimension::Steps
-                    | Dimension::Protein
-            );
+            let day_group = daily;
             let before = (!day_group && g.before.count > 0).then(|| {
                 let mut label =
                     format!("{} {}", copy("Previous", "上期"), g.before.figure(&request));
@@ -121,7 +217,7 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
                 label
             });
             when(
-                move || i < 4 || large.get(),
+                move || (!charted && i < 4) || large.get(),
                 move || {
                     row_button({
                         let name_key = name_key.clone();
@@ -239,14 +335,17 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             }
             .into(),
         ))
+        .child(trend)
         .child(detail)
         .child(bar_rows)
-        .child((r.group_count > 4).then(|| {
+        .child((charted || r.group_count > 4).then(|| {
             Btn::ghost()
                 .size(Size::Small)
                 .label(move || {
                     if large.get() {
                         copy("Show less", "收起")
+                    } else if charted {
+                        copy("Daily figures", "每日数据")
                     } else {
                         copy("Show more", "展开更多")
                     }

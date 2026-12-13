@@ -22,6 +22,14 @@ Model profiles support **Anthropic Messages**, **OpenAI Chat Completions** and *
 
 ### Bounded execution & recovery
 
+While a reply streams, the owner can stop it or type a text message and choose a delivery mode:
+
+- **Next step** supplies a correction to the agent loop at a provider boundary within the original request budget. The display groups corrections with the owner turn so a manual retry includes them.
+- **After reply** starts a separate task after a successful turn. A correction still waiting at the end of the run can also follow this path.
+- **Stop and send** cancels the current run, waits for its terminal save, then gives the replacement priority.
+
+Up to five waiting drafts persist per segment. Tap one to withdraw it or change its delivery mode while live. Only the current process holds delivery permission for a live run. The host checks the destination and consent again before delivery; unresolved proposals, failed runs and ordinary stops leave follow-ups paused. A restart or restore never sends waiting drafts. Withdraw a paused draft to review it before sending again.
+
 Runs cap at **8 model requests**, **150 seconds** and **8,192 output tokens per ordinary request**, with direct stream cancellation and coalesced UI streaming (including bounded in-memory Run details: 32 steps, 2 KiB per thinking block, excluding raw tool args/signatures/error bodies). Native provider usage includes summary calls in the run result. Process startup and backup restore mark `Running` attempts `Interrupted` and never auto-replay requests or tools. Deleting a thread removes only unshared pending drafts, leaving confirmed records and approved memories intact.
 
 ### Why not the full harness?

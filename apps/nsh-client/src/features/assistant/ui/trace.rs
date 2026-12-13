@@ -117,7 +117,7 @@ fn progress(steps: &[RunStep]) -> Option<String> {
     let label = match order.get(done) {
         Some(step) if failed => format!("{} · {}", copy("Needs attention", "需处理"), step.purpose),
         Some(step) => step.purpose.clone(),
-        None => copy("Planned calls complete", "计划调用已完成").to_owned(),
+        None => copy("Finished planned steps", "已完成计划步骤").to_owned(),
     };
     Some(format!("{done}/{} · {label}", order.len()))
 }
@@ -125,9 +125,24 @@ fn progress(steps: &[RunStep]) -> Option<String> {
 pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     let open = signal(false);
     let steps = computed(move || message.with(|row| row.message.run_steps.clone()));
-    let summary = computed(move || steps.with(|steps| TraceSummary::from_steps(steps)));
+    let summary = computed(move || {
+        let mut result = steps.with(|steps| TraceSummary::from_steps(steps));
+        if message.with(|row| {
+            row.message.metrics.is_none()
+                && assistant::state()
+                    .with(|s| s.running.is_some() && s.request_id == row.message.id)
+        }) {
+            result.running = true;
+        }
+        result
+    });
     let status = computed(move || steps.with(|v| progress(v)));
     let tone = computed(move || summary.get().tone());
+    effect(move || {
+        if tone.get() != TraceTone::Running {
+            open.set(false);
+        }
+    });
     let tint = move || match tone.get() {
         TraceTone::Running => color::accent_ink(),
         TraceTone::Failed => color::danger(),
@@ -137,12 +152,15 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     view()
         .gap_2()
         .child(dynamic(move || {
-            status.get().map(|v| {
-                text(v)
-                    .typo(Type::Subhead)
-                    .text_color(color::ink())
-                    .tabular_nums()
-            })
+            status
+                .get()
+                .filter(|_| summary.get().running || open.get())
+                .map(|v| {
+                    text(v)
+                        .typo(Type::Subhead)
+                        .text_color(color::ink())
+                        .tabular_nums()
+                })
         }))
         .child(
             button()
@@ -209,63 +227,34 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         ))
 }
 
-fn summary_label(
-    TraceSummary {
-        rounds,
-        tools,
-        failures,
-        running,
-        interrupted,
-    }: TraceSummary,
-) -> String {
-    if s().lang == Lang::Zh {
-        if running {
-            if rounds > 1 {
-                format!("执行链路 · 第 {rounds} 轮进行中")
-            } else {
-                "执行链路 · 进行中".into()
-            }
-        } else if failures > 0 {
-            if rounds > 0 {
-                format!("执行链路 · {rounds} 轮 · {failures} 次失败")
-            } else {
-                format!("执行链路 · {failures} 次失败")
-            }
-        } else if interrupted {
-            "执行链路 · 未完全完成".into()
-        } else if tools > 0 && rounds > 1 {
-            format!("执行链路 · {rounds} 轮 · {tools} 次工具")
-        } else if tools > 0 {
-            format!("执行链路 · {tools} 次工具")
+fn summary_label(summary: TraceSummary) -> String {
+    if summary.running {
+        let activity = assistant::status_text();
+        return if activity.is_empty() {
+            copy("Working…", "正在处理…").into()
         } else {
-            "执行链路".into()
-        }
-    } else if running {
-        if rounds > 1 {
-            format!("Run details · Round {rounds} running")
-        } else {
-            "Run details · Running".into()
-        }
-    } else if failures > 0 {
-        if rounds > 1 {
-            format!("Run details · {rounds} rounds · {failures} failed")
-        } else {
-            format!("Run details · {failures} failed")
-        }
-    } else if interrupted {
-        "Run details · Incomplete".into()
-    } else if tools > 0 && rounds > 1 {
-        format!(
-            "Run details · {rounds} rounds · {tools} {}",
-            if tools == 1 { "tool" } else { "tools" }
-        )
-    } else if tools == 1 {
-        "Run details · 1 tool".into()
-    } else if tools > 1 {
-        format!("Run details · {tools} tools")
-    } else {
-        "Run details".into()
+            activity
+        };
     }
+    if summary.failures > 0 {
+        return format!(
+            "{} · {}",
+            copy("Steps that failed", "未成功的步骤"),
+            summary.failures
+        );
+    }
+    if summary.interrupted {
+        return copy("Stopped", "已中断").into();
+    }
+    if summary.tools == 0 {
+        return copy("Reply details", "回复详情").into();
+    }
+    format!(
+        "{} · {} {}",
+        copy("Done", "已完成"),
+        summary.tools,
+        copy("tool calls", "次工具调用")
+    )
 }
 
 fn step_node(step: RunStep) -> AnyElement {

@@ -224,6 +224,7 @@ WITH refs AS (
     FROM assistant_composers c
     JOIN assistant_thread_segments m ON m.session_id=c.session_id
     WHERE trim(json_extract(c.body,'$.text'))<>'' OR json_array_length(c.body,'$.attachments')>0
+       OR json_array_length(c.body,'$.workspace.outbox')>0
 )";
 
 /// Pending approvals, unresolved durable record drafts and unsent composer

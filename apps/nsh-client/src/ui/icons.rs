@@ -16,6 +16,9 @@ pub enum Icon {
     Profile,
     Link,
     Photo,
+    Camera,
+    Compass,
+    Copy,
     Wallet,
     Pencil,
     Sliders,
@@ -94,6 +97,15 @@ impl Icon {
             Icon::Close => r#"<path d="M6 6l12 12M18 6L6 18"/>"#,
             Icon::Wallet => {
                 r#"<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M4 5l13-2v2M21 10h-6v5h6M17 12.5h.01"/>"#
+            }
+            Icon::Copy => {
+                r#"<rect x="8" y="8" width="12" height="13" rx="3"/><path d="M4 16V6a3 3 0 0 1 3-3h9"/>"#
+            }
+            Icon::Camera => {
+                r#"<path d="M3 8a2 2 0 012-2h3l1.5-2h5L16 6h3a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2Z"/><circle cx="12" cy="12.7" r="3.8"/>"#
+            }
+            Icon::Compass => {
+                r#"<path d="M12 2C13 9 15 11 22 12C15 13 13 15 12 22C11 15 9 13 2 12C9 11 11 9 12 2Z" stroke-width="1.4"/><path d="M18.5 2v4M16.5 4h4" stroke-width="1.4"/>"#
             }
             Icon::Photo => {
                 r#"<rect x="3" y="4.5" width="18" height="15" rx="3.5"/><circle cx="9" cy="10" r="1.6"/><path d="M3.6 17.2l4.9-4.4 3.6 3.1 2.9-2.4 5.4 4.4"/>"#

@@ -216,6 +216,7 @@ pub(super) fn select_context(thread_id: &str, segment_id: Option<&str>) -> Resul
     };
     Storage::set_item(conversation::SELECTED, thread_id).map_err(|_| "thread_selection_storage")?;
     state().update(|s| {
+        s.starting_topic = false;
         s.selected_thread = Some(thread_id.into());
         s.selected = segment_id.map(str::to_owned);
         s.capture_focus = None;
@@ -227,5 +228,27 @@ pub(super) fn select_context(thread_id: &str, segment_id: Option<&str>) -> Resul
             s.sessions.retain(|v| Some(&v.id) == s.running.as_ref());
         }
     });
+    Ok(())
+}
+
+pub(super) fn rename(thread: &str, title: String) -> Result<(), String> {
+    let id = thread.strip_prefix("topic:").ok_or("invalid_topic")?;
+    if busy() || title.is_empty() || title.chars().count() > 48 {
+        return Err(copy(
+            "Enter a name up to 48 characters",
+            "请输入不超过 48 字的名称",
+        ));
+    }
+    local(|c| {
+        let mut session = store::session(c, id)?.ok_or("session_missing")?;
+        session.title = title.clone();
+        session.workspace.named = true;
+        store::save_session(c, &session)
+    })?;
+    mutate_session(id, |s| {
+        s.title = title;
+        s.workspace.named = true;
+    });
+    refresh_summaries();
     Ok(())
 }

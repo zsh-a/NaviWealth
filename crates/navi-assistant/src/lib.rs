@@ -19,7 +19,7 @@ pub use compaction::{ContextSummary, validate_context_summary};
 pub use history::INTERRUPTED_TOOL_RESULT;
 pub use rpi_agent::{AgentEvent, AgentMessage};
 pub use rpi_ai::types::{AssistantMessageEvent, Content, StopReason, Usage};
-pub use runner::{run, run_multimodal};
+pub use runner::{Steering, run, run_interactive, run_multimodal};
 pub use tokio_util::sync::CancellationToken;
 
 /// Validate persisted provider history before accepting an imported backup.

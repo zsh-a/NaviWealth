@@ -15,8 +15,8 @@ test("Assistant native visual", async () => {
     await app.press("label:Personal Agent");
     await app.waitFor("What can I help with?");
     await app.waitFor("text:Personal Agent");
-    await app.waitFor("text:No model configured");
-    expect(app.shows("text:New topic")).toBe(false);
+    await app.waitFor("text:Set up model");
+    await app.waitFor("label:New topic");
     await app.screenshot(`.nsh/assistant-${colorScheme}-chat.png`);
     await app.press("label:Threads");
     await app.waitFor("text:Personal Agent");
@@ -25,7 +25,7 @@ test("Assistant native visual", async () => {
     await app.waitFor("No tasks yet.");
     await app.screenshot(`.nsh/assistant-${colorScheme}-tasks.png`);
     await app.press("label:Back");
-    await app.press("text:Pending review");
+    await app.press("text:Drafts & approvals");
     await app.waitFor("Nothing waiting for review.");
     await app.screenshot(`.nsh/assistant-${colorScheme}-pending.png`);
     await app.press("label:Back");

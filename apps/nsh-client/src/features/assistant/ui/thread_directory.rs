@@ -9,10 +9,10 @@ use crate::{
     shell::{nav, nav::Route},
     ui::{
         Btn, Icon, IconBtn, Size, Type, Typo, color, icon, space,
-        surface::{card, hairline, inset_hairline, row_button},
+        surface::{hairline, inset_hairline, row_button},
     },
 };
-use nsh_core::prelude::*;
+use nsh_core::{prelude::*, storage::Storage};
 
 fn thread_name(main: bool, name: &str) -> String {
     if main {
@@ -26,6 +26,9 @@ fn thread_name(main: bool, name: &str) -> String {
 
 pub(super) fn selected_title() -> String {
     let selected = assistant::selected_thread();
+    if assistant::state().with(|s| s.starting_topic) {
+        return copy("New topic", "新对话").into();
+    }
     assistant::thread_list()
         .into_iter()
         .find(|thread| Some(&thread.id) == selected.as_ref())
@@ -52,14 +55,10 @@ pub(super) fn open(
     result: Result<(), String>,
     panel: Signal<Panel>,
     error: Signal<Option<String>>,
-    thread: super::ThreadScroll,
+    _thread: super::ThreadScroll,
 ) {
     if result.is_ok() {
         dismiss_keyboard();
-        thread.offset.set(0.0);
-        thread
-            .following
-            .set(assistant::history_focus().is_none() && assistant::capture_focus().is_none());
         panel.set(Panel::Chat);
     }
     report(error, result);
@@ -102,7 +101,24 @@ pub(super) fn directory(
     start: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let thread_scroll = use_context::<super::ThreadScroll>().expect("conversation scroll context");
+    order().set(
+        Storage::get_item(ORDER)
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default(),
+    );
+    let archived = signal(false);
     let threads = computed(assistant::thread_list);
+    let topics = computed(move || {
+        let prefs = order().get();
+        let show_archive = archived.get();
+        let mut rows = threads
+            .get()
+            .into_iter()
+            .filter(|t| !t.main && prefs.archived.contains(&t.id) == show_archive)
+            .collect::<Vec<_>>();
+        rows.sort_by_key(|t| !prefs.pinned.contains(&t.id));
+        rows
+    });
     let query = signal(String::new());
     let submitted = signal(String::new());
     let hits = signal(Vec::new());
@@ -268,40 +284,6 @@ pub(super) fn directory(
                     view()
                         .gap_4()
                         .child(
-                            card()
-                                .overflow_hidden()
-                                .child(
-                                    row_button(move || panel.set(Panel::Tasks))
-                                        .min_h(px(48.0))
-                                        .child(icon(Icon::List, 19.0, color::muted()))
-                                        .child(
-                                            text(copy("Tasks", "任务"))
-                                                .typo(Type::Body)
-                                                .text_color(color::ink())
-                                                .flex_1(),
-                                        )
-                                        .child(icon(Icon::ChevronRight, 16.0, color::faint())),
-                                )
-                                .child(inset_hairline(48.0, space::CARD))
-                                .child(shortcut(
-                                    Icon::Check,
-                                    copy("Pending review", "待确认"),
-                                    move || {
-                                        threads.with(|items| {
-                                            items.iter().map(|t| t.pending_count).sum()
-                                        })
-                                    },
-                                    move || panel.set(Panel::Pending),
-                                ))
-                                .child(inset_hairline(48.0, space::CARD))
-                                .child(shortcut(
-                                    Icon::Bookmark,
-                                    copy("Saved memories", "已保存的记忆"),
-                                    assistant::memory_count,
-                                    || nav::push(Route::SavedMemories),
-                                )),
-                        )
-                        .child(
                             view()
                                 .gap_2()
                                 .child(heading(copy("Main thread", "主线程")))
@@ -327,7 +309,19 @@ pub(super) fn directory(
                                         .flex_row()
                                         .items_center()
                                         .justify_between()
-                                        .child(heading(copy("Topics", "专题")))
+                                        .child(
+                                            Btn::ghost()
+                                                .size(Size::Small)
+                                                .icon(Icon::Archive)
+                                                .label(move || {
+                                                    if archived.get() {
+                                                        copy("Back to topics", "返回专题").into()
+                                                    } else {
+                                                        copy("Archived", "已归档").into()
+                                                    }
+                                                })
+                                                .on_press(move || archived.update(|v| *v = !*v)),
+                                        )
                                         .child(
                                             Btn::ghost()
                                                 .size(Size::Small)
@@ -338,28 +332,73 @@ pub(super) fn directory(
                                         ),
                                 )
                                 .child(when(
-                                    move || threads.with(|items| items.iter().all(|t| t.main)),
-                                    || {
-                                        text(copy("No topics yet.", "还没有专题。"))
-                                            .typo(Type::Subhead)
-                                            .text_color(color::muted())
+                                    move || topics.with(Vec::is_empty),
+                                    move || {
+                                        text(move || {
+                                            if archived.get() {
+                                                copy("No archived topics", "暂无归档")
+                                            } else {
+                                                copy("No topics yet.", "还没有专题。")
+                                            }
+                                        })
+                                        .typo(Type::Subhead)
+                                        .text_color(color::muted())
                                     },
                                 ))
                                 .child(super::thread_view::continuous_rows(
-                                    move || {
-                                        threads.with(|items| {
-                                            items
-                                                .iter()
-                                                .filter(|t| !t.main)
-                                                .cloned()
-                                                .collect::<Vec<_>>()
-                                        })
-                                    },
+                                    move || topics.get(),
                                     |thread| thread.id.clone(),
                                     move |thread, index| {
                                         view()
                                             .child(when(move || index.get() > 0, || hairline(0.0)))
                                             .child(thread_row(thread, panel, error))
+                                    },
+                                )),
+                        )
+                        .child(
+                            view()
+                                .pt_2()
+                                .overflow_hidden()
+                                .child(
+                                    row_button(move || panel.set(Panel::Tasks))
+                                        .min_h(px(48.0))
+                                        .child(icon(Icon::List, 19.0, color::muted()))
+                                        .child(
+                                            text(copy("Tasks", "任务"))
+                                                .typo(Type::Body)
+                                                .text_color(color::ink())
+                                                .flex_1(),
+                                        )
+                                        .child(icon(Icon::ChevronRight, 16.0, color::faint())),
+                                )
+                                .child(inset_hairline(48.0, space::CARD))
+                                .child(shortcut(
+                                    Icon::Check,
+                                    copy("Drafts & approvals", "草稿与待确认"),
+                                    move || {
+                                        threads.with(|items| {
+                                            items.iter().map(|t| t.pending_count).sum()
+                                        })
+                                    },
+                                    move || panel.set(Panel::Pending),
+                                ))
+                                .child(inset_hairline(48.0, space::CARD))
+                                .child(shortcut(
+                                    Icon::Bookmark,
+                                    copy("Saved memories", "已保存的记忆"),
+                                    assistant::memory_count,
+                                    move || {
+                                        panel.set(Panel::Chat);
+                                        nav::push(Route::SavedMemories)
+                                    },
+                                ))
+                                .child(shortcut(
+                                    Icon::Gear,
+                                    copy("Settings", "设置"),
+                                    || 0,
+                                    move || {
+                                        panel.set(Panel::Chat);
+                                        nav::push(Route::Settings)
                                     },
                                 )),
                         )
@@ -383,97 +422,105 @@ fn thread_row(
         .items_center()
         .gap_1()
         .child(
-            row_button(move || {
-                open(
-                    assistant::select_thread(&thread.get_untracked().id),
-                    panel,
-                    error,
-                    thread_scroll,
-                )
-            })
-            .px_3()
-            .py_2()
-            .min_h(px(56.0))
-            .flex_1()
-            .min_w(px(0.0))
-            .rounded(px(14.0))
-            .style_when(active, |s| s.bg(color::accent_soft()))
-            .disabled(assistant::busy)
-            .child(icon(Icon::Conversation, 19.0, move || {
-                if active() {
-                    color::accent_ink()
-                } else {
-                    color::muted()
-                }
-            }))
-            .child(
-                view()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .gap(px(2.0))
-                    .child(
-                        text(name)
-                            .number_of_lines(2)
-                            .typo(Type::Body)
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(move || {
-                                if active() {
-                                    color::accent_ink()
-                                } else {
-                                    color::ink()
-                                }
-                            }),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .role(AccessibilityRole::Button)
+                .active(|s| s.opacity(0.65))
+                .on_press(move || {
+                    if assistant::busy() {
+                        return;
+                    }
+                    open(
+                        assistant::select_thread(&thread.get_untracked().id),
+                        panel,
+                        error,
+                        thread_scroll,
                     )
-                    .child(
-                        text(move || {
-                            thread.with(|t| {
-                                let mut parts = Vec::new();
-                                if t.main {
-                                    parts.push(copy("Everyday thread", "日常对话").to_owned());
-                                }
-                                if t.updated_at_ms > 0 {
-                                    parts.push(s().short_date(clock::day_of(t.updated_at_ms)));
-                                }
-                                match t.status {
-                                    Status::Running => parts.push(copy("Working", "处理中").into()),
-                                    Status::Interrupted => {
-                                        parts.push(copy("Stopped", "已中断").into())
-                                    }
-                                    Status::Failed => parts.push(copy("Failed", "失败").into()),
-                                    Status::Idle => {}
-                                }
-                                if t.pending_count > 0 {
-                                    parts.push(if s().lang == navi_health::recognition::Lang::Zh {
-                                        format!("{} 条待确认", t.pending_count)
+                })
+                .px_3()
+                .py_2()
+                .on_long_press(move || manage(thread, error))
+                .min_h(px(56.0))
+                .flex_1()
+                .min_w(px(0.0))
+                .rounded(px(14.0))
+                .style_when(active, |s| s.bg(color::accent_soft()))
+                .child(icon(Icon::Conversation, 19.0, move || {
+                    if active() {
+                        color::accent_ink()
+                    } else {
+                        color::muted()
+                    }
+                }))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(2.0))
+                        .child(
+                            text(name)
+                                .number_of_lines(2)
+                                .typo(Type::Body)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(move || {
+                                    if active() {
+                                        color::accent_ink()
                                     } else {
-                                        format!("{} pending", t.pending_count)
-                                    });
-                                }
-                                parts.join(" · ")
+                                        color::ink()
+                                    }
+                                }),
+                        )
+                        .child(
+                            text(move || {
+                                thread.with(|t| {
+                                    let mut parts = Vec::new();
+                                    if order().with(|p| p.pinned.contains(&t.id)) {
+                                        parts.push(copy("Pinned", "置顶").into());
+                                    }
+                                    if t.main {
+                                        parts.push(copy("Everyday thread", "日常对话").to_owned());
+                                    }
+                                    if t.updated_at_ms > 0 {
+                                        parts.push(s().short_date(clock::day_of(t.updated_at_ms)));
+                                    }
+                                    match t.status {
+                                        Status::Running => {
+                                            parts.push(copy("Working", "处理中").into())
+                                        }
+                                        Status::Interrupted => {
+                                            parts.push(copy("Stopped", "已中断").into())
+                                        }
+                                        Status::Failed => parts.push(copy("Failed", "失败").into()),
+                                        Status::Idle => {}
+                                    }
+                                    if t.pending_count > 0 {
+                                        parts.push(
+                                            if s().lang == navi_health::recognition::Lang::Zh {
+                                                format!("{} 项待处理", t.pending_count)
+                                            } else {
+                                                format!("{} pending", t.pending_count)
+                                            },
+                                        );
+                                    }
+                                    parts.join(" · ")
+                                })
                             })
-                        })
-                        .typo(Type::Caption)
-                        .text_color(color::muted()),
-                    ),
-            )
-            .child(when(active, || {
-                icon(Icon::Check, 16.0, color::accent_ink())
-            })),
+                            .typo(Type::Caption)
+                            .text_color(color::muted()),
+                        ),
+                )
+                .child(when(active, || {
+                    icon(Icon::Check, 16.0, color::accent_ink())
+                })),
         )
         .child(when(
             move || !thread.with(|t| t.main),
             move || {
-                IconBtn::new(Icon::Trash, || copy("Delete topic", "删除专题").into())
+                IconBtn::new(Icon::More, || copy("Topic options", "专题选项").into())
                     .disabled(assistant::busy)
-                    .on_press(move || {
-                        let selected = thread.get_untracked();
-                        delete_confirmation(
-                            copy("Delete this topic?", "删除此专题？"),
-                            thread_name(false, &selected.title),
-                            move || assistant::delete_topic(&selected.id),
-                            error,
-                        )
-                    })
+                    .on_press(move || manage(thread, error))
             },
         ))
 }
@@ -500,7 +547,7 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
                 move || items.with(Vec::is_empty),
                 || {
                     crate::ui::feedback::empty_state(Icon::Check, || {
-                        copy("Nothing waiting for review.", "没有待确认内容。").into()
+                        copy("Nothing waiting for review.", "没有待处理内容。").into()
                     })
                 },
             ))
@@ -547,4 +594,105 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
                 },
             )),
     )
+}
+
+const ORDER: &str = "assistant.topic-order";
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Order {
+    pinned: std::collections::BTreeSet<String>,
+    archived: std::collections::BTreeSet<String>,
+}
+fn order() -> Signal<Order> {
+    global::<Order>()
+}
+fn organize(id: String, archive: bool) -> Result<(), String> {
+    let mut value = order().get_untracked();
+    let ids = if archive {
+        &mut value.archived
+    } else {
+        &mut value.pinned
+    };
+    if !ids.remove(&id) {
+        ids.insert(id);
+    }
+    let live = assistant::thread_list();
+    value.archived.retain(|id| live.iter().any(|t| &t.id == id));
+    value.pinned.retain(|id| live.iter().any(|t| &t.id == id));
+    Storage::set_item(
+        ORDER,
+        serde_json::to_string(&value).map_err(|_| "topic_order")?,
+    )
+    .map_err(|_| s().error_transaction_storage.to_owned())?;
+    order().set(value);
+    Ok(())
+}
+
+fn manage(thread: ReadSignal<assistant::ThreadSummary>, error: Signal<Option<String>>) {
+    let selected = thread.get_untracked();
+    if selected.main || assistant::busy() {
+        return;
+    }
+    haptic(nsh_core::Haptic::Selection);
+    let prefs = order().get_untracked();
+    let id = selected.id;
+    let title = thread_name(false, &selected.title);
+    let sheet = nsh_base::alert_dialog()
+        .title(title.clone())
+        .action("rename", copy("Rename", "重命名"))
+        .action(
+            "pin",
+            if prefs.pinned.contains(&id) {
+                copy("Unpin", "取消置顶")
+            } else {
+                copy("Pin", "置顶")
+            },
+        )
+        .action(
+            "archive",
+            if prefs.archived.contains(&id) {
+                copy("Unarchive", "移出归档")
+            } else {
+                copy("Archive", "归档")
+            },
+        )
+        .destructive("delete", copy("Delete topic", "删除专题"))
+        .cancel("cancel", s().cancel)
+        .action_sheet()
+        .show();
+    spawn(async move {
+        match sheet.await.ok().and_then(|r| r.action).as_deref() {
+            Some("pin") => report(error, organize(id, false)),
+            Some("archive") => report(error, organize(id, true)),
+            Some("rename") => {
+                let reply = nsh_base::alert_dialog()
+                    .title(copy("Rename topic", "重命名专题"))
+                    .input(
+                        nsh_base::AlertDialogInput::new()
+                            .default_value(title)
+                            .required(true)
+                            .select_text_on_focus(true),
+                    )
+                    .action("save", copy("Save", "保存"))
+                    .cancel("cancel", s().cancel)
+                    .show()
+                    .await;
+                if let Ok(r) = reply
+                    && r.action.as_deref() == Some("save")
+                    && let Some(value) = r.value
+                {
+                    report(
+                        error,
+                        assistant::directory::rename(&id, value.trim().to_owned()),
+                    );
+                }
+            }
+            Some("delete") => delete_confirmation(
+                copy("Delete this topic?", "删除此专题？"),
+                title,
+                move || assistant::delete_topic(&id),
+                error,
+            ),
+            _ => {}
+        }
+    });
 }

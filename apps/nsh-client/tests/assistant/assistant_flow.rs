@@ -44,6 +44,31 @@ fn known_offline_retains_one_message_until_explicit_retry_online() -> Result<(),
 use common::*;
 
 #[test]
+fn waiting_text_is_a_paused_draft_after_restart() -> Result<(), String> {
+    let provider = Provider::new(vec![Reply::StreamAndWait]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Review last week")?;
+    app.wait_for("text:Receiving reply…")?;
+    app.type_ready("label:Message", "Next week too")?;
+    app.press_ready("label:Send options")?;
+    app.press_ready("task-sheet >> text:Send after reply")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:Waiting")?;
+    assert_eq!(app.screen().input_text("label:Message")?, Some(""));
+    let entries = storage.entries().into_iter().collect();
+    drop(app);
+
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for("text:Paused")?;
+    app.wait_for("text:Next week too")?;
+    assert_eq!(provider.requests().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn native_partial_message_displays_thinking_before_completion() -> Result<(), String> {
     let provider = Provider::new(vec![Reply::StreamAndWait]);
     let dir = tempfile::tempdir().unwrap();
@@ -51,8 +76,8 @@ fn native_partial_message_displays_thinking_before_completion() -> Result<(), St
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "Check this image description")?;
     app.wait_for("text:Working")?;
-    app.wait_for("text:Run details · Running")?;
-    app.press_ready("text:Run details · Running")?;
+    app.wait_for("text:Receiving reply…")?;
+    app.press_ready("text:Receiving reply…")?;
     app.wait_for("Round 1")?;
     app.wait_for("Model thinking")?;
     app.wait_for("Checking the image.")?;
@@ -107,7 +132,7 @@ fn photo_run_details_show_reasoning_and_each_tool_outcome_after_restart() -> Res
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Personal Agent")?;
-    app.press_ready("text:Run details · 2 rounds · 1 failed")?;
+    app.press_ready("text:Steps that failed · 1")?;
     app.wait_for("Round 1")?;
     app.wait_for("Checking the photo.")?;
     app.wait_for("Invalid tool arguments")?;
@@ -183,7 +208,7 @@ fn minimal_multi_food_meal_photo_succeeds_without_errors_and_surfaces_specific_f
             .contains("capture_invalid_meal_catalog"),
         "retry prompt should carry the exact validation diagnostic"
     );
-    app.press_ready("text:Run details · 2 rounds · 1 failed")?;
+    app.press_ready("text:Steps that failed · 1")?;
     app.wait_for("Unknown food catalog ID")?;
     app.wait_for("Call ID call-bad-catalog")?;
     app.wait_for("Call ID call-multi-food")?;

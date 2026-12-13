@@ -1,0 +1,182 @@
+//! Message actions never execute a previous model turn or replay a tool.
+use super::*;
+
+pub(super) fn copy_text(value: String) {
+    drop(set_clipboard_text(value));
+    crate::ui::toast::show_toast(copy("Copied", "已复制"), None);
+}
+
+fn draft(content: String, branch: bool) -> Result<(), String> {
+    let current = assistant::composer_text();
+    let content = if branch || current.is_empty() {
+        content
+    } else {
+        format!("{current}\n{content}")
+    };
+    assistant::conversation::validate_composer(&content)?;
+    if branch {
+        assistant::new_topic()?;
+    }
+    assistant::set_composer(content)
+}
+
+pub(super) fn menu(
+    row: ReadSignal<DisplayRow>,
+    messages: ThreadView,
+    tools: ComposerTools,
+    error: Signal<Option<String>>,
+) {
+    let item = row.get_untracked();
+    let value = item.message.text.clone();
+    if value.is_empty() {
+        return;
+    }
+    haptic(nsh_core::Haptic::Selection);
+    let user = item.message.role == Role::User;
+    let owner = messages.rows.with_untracked(|rows| {
+        let index = rows
+            .iter()
+            .position(|r| r.segment_id == item.segment_id && r.message.id == item.message.id)?;
+        rows[..=index]
+            .iter()
+            .rev()
+            .take_while(|r| r.segment_id == item.segment_id)
+            .find(|r| r.message.role == Role::User)
+            .map(|r| r.message.clone())
+    });
+    let selection = use_context::<TextSelection>()
+        .expect("conversation selection")
+        .0;
+    let mut sources = Vec::new();
+    if let Some(owner) = &owner {
+        if let Some(lens) = &owner.lens {
+            sources.push(lens.title());
+        }
+        if let Some(day) = owner.record_day {
+            sources.push(record_date_label(day));
+        }
+        if let Some(selection) = &owner.turn_context {
+            sources.extend_from_slice(&selection.notes);
+        }
+        if !owner.recalled.is_empty() {
+            sources.extend(
+                assistant::memories()
+                    .into_iter()
+                    .filter(|m| owner.recalled.iter().any(|id| id == m.receipt_id()))
+                    .map(|m| m.text),
+            );
+        }
+    }
+    let mut sheet = alert_dialog()
+        .action("copy", copy("Copy", "复制全文"))
+        .action("select", copy("Select text", "选择文字"));
+    if !sources.is_empty() {
+        sheet = sheet.action("sources", copy("Shared context", "查看引用内容"));
+    }
+    if assistant::can_compose() && !assistant::busy() {
+        sheet = sheet.action("quote", copy("Quote", "引用回复"));
+        if user {
+            sheet = sheet.action("edit", copy("Edit as draft", "重新编辑"));
+        }
+    }
+    if !assistant::busy() {
+        sheet = sheet.action("branch", copy("Continue in a new topic", "引用到新专题"));
+        if item.message.role == Role::Assistant
+            && owner
+                .as_ref()
+                .is_some_and(|m| !m.text.is_empty() && m.images.is_empty())
+        {
+            sheet = sheet.action(
+                "retry",
+                copy("Ask again in a new topic", "在新专题重新提问"),
+            );
+        }
+        sheet = sheet.action("memory", copy("Save as memory…", "存为记忆…"));
+    }
+    let answer = sheet.cancel("cancel", s().cancel).action_sheet().show();
+    spawn(async move {
+        let Some(action) = answer.await.ok().and_then(|a| a.action) else {
+            return;
+        };
+        match action.as_str() {
+            "copy" => copy_text(value),
+            "select" => selection.set(Some(value)),
+            "sources" => selection.set(Some(sources.join("\n\n"))),
+            "memory" => {
+                let confirm = alert_dialog()
+                    .title(copy("Save memory?", "保存为记忆？"))
+                    .description(copy(
+                        "Saved memories may be used in later conversations.",
+                        "之后的对话可以使用这条记忆。",
+                    ))
+                    .input(
+                        nsh_base::AlertDialogInput::new()
+                            .default_value(value)
+                            .required(true),
+                    )
+                    .action("save", copy("Save memory", "保存记忆"))
+                    .cancel("cancel", s().cancel)
+                    .show()
+                    .await;
+                if let Ok(r) = confirm
+                    && r.action.as_deref() == Some("save")
+                    && let Some(v) = r.value
+                {
+                    let result = assistant::save_memory(v.trim().to_owned(), None);
+                    if result.is_ok() {
+                        crate::ui::toast::show_toast(copy("Memory saved", "已保存记忆"), None);
+                    }
+                    report(error, result);
+                }
+            }
+            "edit" | "quote" | "branch" | "retry" => {
+                let fill = match action.as_str() {
+                    "retry" => owner.map(|m| m.text.clone()).unwrap_or_default(),
+                    "edit" => value,
+                    _ => format!("> {}\n\n", value.replace('\n', "\n> ")),
+                };
+                let result = draft(fill, matches!(action.as_str(), "branch" | "retry"));
+                if result.is_ok() {
+                    tools.focus.focus();
+                }
+                report(error, result);
+            }
+            _ => {}
+        }
+    });
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TextSelection(pub Signal<Option<String>>);
+
+pub(super) fn selection_sheet(value: Signal<Option<String>>) -> impl IntoElement {
+    use crate::ui::sheet::{SheetMode, retained, sheet_header, task_sheet};
+    let close = move || value.set(None);
+    retained(
+        move || value.get(),
+        move |content| {
+            task_sheet(
+                move || value.with(Option::is_some),
+                close,
+                || SheetMode::Detail,
+                sheet_header(
+                    || copy("Select text", "选择文字").into(),
+                    None,
+                    || s().close.into(),
+                    close,
+                ),
+                text(content.clone())
+                    .typo(Type::Body)
+                    .text_color(color::ink())
+                    .selectable(true),
+                Btn::tonal()
+                    .label(|| copy("Copy all", "复制全文").into())
+                    .on_press(move || {
+                        copy_text(content.clone());
+                        close();
+                    }),
+            )
+            .into_element()
+        },
+    )
+}

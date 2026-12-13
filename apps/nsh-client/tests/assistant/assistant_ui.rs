@@ -13,8 +13,8 @@ fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), 
     app.press_ready("label:Threads")?;
     app.wait_for("No topics yet.")?;
     app.wait_for("text:Personal Agent")?;
-    assert!(!app.shows("label:Delete topic"));
-    app.press_ready("label:Back")?;
+    assert!(!app.shows("label:Topic options"));
+    app.press_ready("label:Close")?;
     app.wait_for("label:Message")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:Personal Agent")?;
@@ -265,11 +265,20 @@ fn composer_survives_back_restart_and_new_conversation_keeps_old_draft() -> Resu
     app.press_ready("label:Threads")?;
     app.press_ready("text:New topic")?;
     assert_eq!(app.screen().input_text("label:Message")?, Some(""));
+    // A blank sheet is not a persisted topic until it owns a draft.
+    assert_eq!(
+        common::provider::records(dir.path(), "assistant_sessions").len(),
+        1
+    );
+    app.type_ready("label:Message", "Check budget")?;
     let entries = storage.entries().into_iter().collect();
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Personal Agent")?;
-    assert_eq!(app.screen().input_text("label:Message")?, Some(""));
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Check budget")
+    );
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let drafts: Vec<String> = db
         .prepare("SELECT body FROM assistant_composers")
@@ -572,8 +581,8 @@ fn pending_directory_reopens_an_old_topic_without_starting_a_new_request() -> Re
     app.press_ready("text:Personal Agent")?;
     app.wait_for("text:Personal Agent")?;
     app.press_ready("label:Threads")?;
-    app.press_ready("text:Pending review")?;
-    app.wait_for("text:Pending review")?;
+    app.press_ready("text:Drafts & approvals")?;
+    app.wait_for("text:Drafts & approvals")?;
     // The pending list advertises the actual proposal, regardless of selected
     // thread. The row is the only action and opens that exact receipt.
     app.press_ready("id:assistant-pending-0")?;

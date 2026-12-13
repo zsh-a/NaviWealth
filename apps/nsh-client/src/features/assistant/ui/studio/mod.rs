@@ -109,7 +109,9 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
                 view()
                     .flex_row()
                     .items_center()
-                    .pl_3()
+                    .rounded(px(crate::ui::theme::radius::FIELD))
+                    .bg(color::accent_soft())
+                    .pl_2()
                     .pr_1()
                     .child(
                         row_button(open)

@@ -13,6 +13,12 @@ pub struct Selection {
 }
 
 impl Selection {
+    pub(super) fn without_search() -> Self {
+        Self {
+            skip_search: true,
+            ..Self::default()
+        }
+    }
     pub fn valid(&self) -> bool {
         self.memories.len() <= 3
             && self.memories.iter().all(|id| store::valid_id(id))

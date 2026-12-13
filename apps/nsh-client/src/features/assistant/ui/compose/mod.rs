@@ -1,6 +1,8 @@
 //! Composer, attachment staging and send consent.
 use super::*;
 use assistant::context::{Preview, Selection};
+mod delivery;
+mod palette;
 mod sources;
 
 /// With asking before sending on (V5), shows exactly what this message sends — its text, how many
@@ -195,6 +197,8 @@ pub(super) fn composer(
     // Streaming events update the session throughout a press. Keep the Stop
     // button mounted until the run actually finishes.
     let busy = computed(assistant::busy);
+    let choosing = signal(false);
+    let live = computed(assistant::queue::live);
     let ComposerTools {
         focus: composer_focus,
         favorites,
@@ -217,7 +221,7 @@ pub(super) fn composer(
         Opening::Photos => {
             set_timeout(Duration::from_millis(320), move || {
                 if !picking.get_untracked() {
-                    pick_photos(picking, error);
+                    pick_photos(picking, error, false);
                 }
             });
         }
@@ -296,31 +300,11 @@ pub(super) fn composer(
                 })
         })
         .gap_2()
+        .child(delivery::options(choosing, input, error))
+        .child(delivery::waiting(error))
         .child(when(
-            move || busy.get(),
-            || {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .child(spinner(14.0, color::accent_ink()))
-                    .child(
-                        text(|| {
-                            let activity = assistant::status_text();
-                            if activity.is_empty() {
-                                copy("Working…", "正在处理…").to_owned()
-                            } else {
-                                activity
-                            }
-                        })
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .typo(Type::Subhead)
-                        .text_color(color::muted())
-                        .number_of_lines(2),
-                    )
-            },
+            move || !options.get(),
+            move || palette::picker(input, error, composer_focus),
         ))
         .child(when(
             || {
@@ -466,7 +450,65 @@ pub(super) fn composer(
                                     })),
                                     Box::new(move || {
                                         options.set(false);
-                                        pick_photos(picking, error);
+                                        pick_photos(picking, error, false);
+                                    }),
+                                ))
+                                .child(tile(
+                                    Icon::Camera,
+                                    || copy("Camera", "拍照"),
+                                    Some(std::rc::Rc::new(move || {
+                                        picking.get()
+                                            || assistant::busy()
+                                            || assistant::attachments().len()
+                                                >= crate::features::capture::model::MAX_ATTACHMENTS
+                                    })),
+                                    Box::new(move || {
+                                        options.set(false);
+                                        pick_photos(picking, error, true);
+                                    }),
+                                )),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .style_when(stacked, |s| s.flex_col())
+                                .gap_1()
+                                .child(tile(
+                                    Icon::Bolt,
+                                    || copy("Commands", "快捷指令"),
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        let value = input.get_untracked();
+                                        report(
+                                            error,
+                                            assistant::set_composer(format!(
+                                                "{}{}{}",
+                                                value,
+                                                if value.is_empty() { "" } else { " " },
+                                                "/"
+                                            )),
+                                        );
+                                        composer_focus.focus();
+                                    }),
+                                ))
+                                .child(tile(
+                                    Icon::Link,
+                                    || copy("Reference", "引用记录"),
+                                    Some(std::rc::Rc::new(assistant::busy)),
+                                    Box::new(move || {
+                                        options.set(false);
+                                        let value = input.get_untracked();
+                                        report(
+                                            error,
+                                            assistant::set_composer(format!(
+                                                "{}{}{}",
+                                                value,
+                                                if value.is_empty() { "" } else { " " },
+                                                "@"
+                                            )),
+                                        );
+                                        composer_focus.focus();
                                     }),
                                 ))
                                 .child(when(crate::features::health::favorites::any, move || {
@@ -521,7 +563,7 @@ pub(super) fn composer(
                         .border_color(|| color::accent().opacity(0.42))
                 })
                 .child(studio::context_bar(error))
-                .child(sources::bar(preview))
+                .child(when(move || !busy.get(), move || sources::bar(preview)))
                 .child(when(
                     || assistant::composer_day().is_some(),
                     move || record_date(error),
@@ -656,25 +698,6 @@ pub(super) fn composer(
                             .expanded(move || Some(options.get()))
                             .style_when(move || options.get(), |s| s.bg(color::accent_soft())),
                         )
-                        .child(when(
-                            move || empty_input() && !options.get(),
-                            move || {
-                                IconBtn::new(Icon::Photo, || {
-                                    copy("Attach photo", "添加照片").into()
-                                })
-                                .variant(Variant::Ghost)
-                                .disabled(move || {
-                                    picking.get()
-                                        || assistant::busy()
-                                        || assistant::attachments().len()
-                                            >= crate::features::capture::model::MAX_ATTACHMENTS
-                                })
-                                .on_press(move || {
-                                    options.set(false);
-                                    pick_photos(picking, error);
-                                })
-                            },
-                        ))
                         .child(
                             composer_input(input)
                                 .element_ref(&composer_focus)
@@ -701,8 +724,29 @@ pub(super) fn composer(
                                     }
                                 }),
                         )
+                        .child(when(
+                            move || busy.get() && !empty_input() && live.get().is_some(),
+                            || {
+                                IconBtn::new(Icon::Close, || copy("Stop reply", "停止回复").into())
+                                    .on_press(assistant::cancel)
+                            },
+                        ))
                         .child(dynamic(move || {
-                            if busy.get() {
+                            if busy.get() && !empty_input() && live.get().is_some() {
+                                IconBtn::new(Icon::Send, || copy("Send options", "发送方式").into())
+                                    .variant(Variant::Primary)
+                                    .disabled(move || {
+                                        asking.get()
+                                            || picking.get()
+                                            || !assistant::attachments().is_empty()
+                                            || assistant::composer_day().is_some()
+                                    })
+                                    .on_press(move || {
+                                        dismiss_keyboard();
+                                        choosing.set(true);
+                                    })
+                                    .into_element()
+                            } else if busy.get() {
                                 Btn::primary()
                                     .size(Size::Small)
                                     .label(|| copy("Stop", "停止").into())
@@ -732,7 +776,7 @@ pub(super) fn composer(
 
 static NEXT_PHOTO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>) {
+fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>, camera: bool) {
     if assistant::selected_segment().is_none()
         && let Err(problem) = assistant::set_composer(String::new())
     {
@@ -753,7 +797,24 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>) {
         return;
     }
     picking.set(true);
-    let request = pick_images(PickRequest::new(true, remaining as u32));
+    let request = async move {
+        if !camera {
+            return pick_images(PickRequest::new(true, remaining as u32)).await;
+        }
+        match nsh_extra::camera::take_photo(Default::default()).await {
+            Ok(photo) => photo.into_iter().collect(),
+            Err(_) => {
+                error.try_set(Some(
+                    copy(
+                        "Camera unavailable. Choose a photo instead.",
+                        "无法打开相机，请从相册选择。",
+                    )
+                    .into(),
+                ));
+                Vec::new()
+            }
+        }
+    };
     crate::infrastructure::tasks::spawn_app(async move {
         for file in request.await.into_iter().take(remaining) {
             let bytes = file.data.to_vec();

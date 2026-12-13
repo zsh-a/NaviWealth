@@ -109,6 +109,15 @@ fn edit_composer(
     Ok(())
 }
 
+pub(super) fn edit_outbox(
+    edit: impl FnOnce(&mut store::Composer) -> Result<(), String>,
+) -> Result<(), String> {
+    edit_composer(false, |change| {
+        edit(&mut change.draft)?;
+        Ok(true)
+    })
+}
+
 pub(super) fn workspace(edit: impl FnOnce(&mut super::studio::Workspace)) -> Result<(), String> {
     edit_composer(false, |change| {
         edit(&mut change.draft.workspace);
@@ -152,7 +161,7 @@ pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
     start_prompt(|edit| {
         edit.draft.workspace.skill_scope = Some(skill.scope.clone());
         edit.draft.text = skill.prompt.clone();
-        if !edit.has_messages {
+        if !edit.has_messages && !edit.draft.workspace.named {
             edit.title = skill.scope.title.clone();
         }
     })
@@ -175,6 +184,15 @@ pub fn follow_up(request: &studio::Request) -> Result<(), String> {
     })
 }
 
+pub(super) fn reference(text: String, scope: studio::Lens) -> Result<(), String> {
+    validate_composer(&text)?;
+    edit_composer(true, |change| {
+        change.draft.text = text;
+        change.draft.workspace.lens = Some(scope);
+        Ok(true)
+    })
+}
+
 pub fn set_composer(text: String) -> Result<(), String> {
     validate_composer(&text)?;
     edit_composer(true, |change| {
@@ -186,8 +204,16 @@ pub fn set_composer(text: String) -> Result<(), String> {
             change.draft.editing_extension = None;
             change.draft.workspace.skill_scope = None;
         }
-        if !change.has_messages && !change.draft.text.trim().is_empty() {
-            change.title = change.draft.text.trim().chars().take(48).collect();
+        if !change.draft.workspace.named
+            && !change.has_messages
+            && !change.draft.text.trim().is_empty()
+        {
+            let title = change.draft.text.trim();
+            change.title = if title.starts_with(['/', '@', '／', '＠']) {
+                copy("New topic", "新对话")
+            } else {
+                title.chars().take(48).collect()
+            };
         }
         Ok(true)
     })
@@ -208,7 +234,10 @@ pub fn add_attachment(name: String) -> Result<(), String> {
             return Err(copy("Attach up to four images", "每条消息最多添加四张图片"));
         }
         change.draft.attachments.push(name);
-        if !change.has_messages && change.draft.text.trim().is_empty() {
+        if !change.draft.workspace.named
+            && !change.has_messages
+            && change.draft.text.trim().is_empty()
+        {
             change.title = copy("Photo conversation", "图片对话");
         }
         Ok(true)

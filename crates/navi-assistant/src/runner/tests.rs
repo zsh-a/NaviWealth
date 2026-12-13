@@ -894,6 +894,7 @@ async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools()
             emit,
             CancellationToken::new(),
             true,
+            None,
         )
         .await
         .unwrap();
@@ -932,6 +933,7 @@ async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools()
             events().0,
             CancellationToken::new(),
             true,
+            None,
         )
         .await
         .unwrap();
@@ -962,6 +964,7 @@ async fn rejected_proposal_does_not_suspend_the_model_loop() {
         events().0,
         CancellationToken::new(),
         true,
+        None,
     )
     .await
     .unwrap();
@@ -993,6 +996,7 @@ async fn cancelled_image_turn_preserves_text_only_checkpoint_and_tool_identity()
         emit,
         cancel,
         true,
+        None,
     )
     .await;
     assert_eq!(result.unwrap_err(), "assistant_cancelled");
@@ -1053,6 +1057,7 @@ async fn image_history_summary_bindings_survive_redaction_and_restart() {
         emit,
         CancellationToken::new(),
         true,
+        None,
     )
     .await
     .unwrap();
@@ -1079,6 +1084,7 @@ async fn image_history_summary_bindings_survive_redaction_and_restart() {
         events().0,
         CancellationToken::new(),
         true,
+        None,
     )
     .await
     .unwrap();

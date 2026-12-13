@@ -65,8 +65,10 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                 RecordStatus::Discarded => (Icon::Trash, color::muted()),
                 RecordStatus::Undone => (Icon::Refresh, color::muted()),
             };
-            let receipt = card()
-                .px_4()
+            let receipt = view()
+                .rounded(px(crate::ui::theme::radius::FIELD))
+                .bg(move||tint.opacity(0.075))
+                .px_3()
                 .test_id("record-receipt")
                 .py_2()
                 .gap_1()
@@ -80,7 +82,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                             text(label)
                                 .typo(Type::Subhead)
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(color::ink()),
+                                .text_color(tint),
                         ),
                 )
                 .child(

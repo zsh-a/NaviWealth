@@ -172,12 +172,7 @@ pub fn reset_views() {
 fn page_lens(tab: Tab) -> Option<Lens> {
     let v = global::<Views>().get_untracked();
     match tab {
-        Tab::Today => {
-            let day = clock::today();
-            let mut lens = Lens::object("today", copy("Today", "今天"), String::new());
-            lens.current = Some(Span { from: day, to: day });
-            Some(lens)
-        }
+        Tab::Today => None,
         Tab::Review => v.review,
         Tab::Records => v.records,
         Tab::Assets => v.assets.or_else(|| {
@@ -193,6 +188,10 @@ fn page_lens(tab: Tab) -> Option<Lens> {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Workspace {
+    #[serde(default)]
+    pub named: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub outbox: Vec<queue::Queued>,
     pub lens: Option<Lens>,
     pub pause_memory: bool,
     pub plan: Option<Plan>,
@@ -209,7 +208,14 @@ impl Workspace {
         self == &Self::default()
     }
     pub fn check(&self) -> Result<(), String> {
-        if self.lens.as_ref().is_some_and(|l| !l.valid())
+        if self.outbox.len() > 5
+            || self.outbox.iter().enumerate().any(|(i, q)| {
+                !store::valid_id(&q.id)
+                    || q.text.trim().is_empty()
+                    || q.text.chars().count() > 8000
+                    || self.outbox[..i].iter().any(|other| other.id == q.id)
+            })
+            || self.lens.as_ref().is_some_and(|l| !l.valid())
             || self.routines.len() > 12
             || self.skills.len() > 12
             || self.skills.iter().any(|s| !s.valid())
@@ -247,15 +253,16 @@ pub fn attach_page(tab: Tab) -> Result<(), String> {
                     && s.composer_day.is_none()
                     && s.editing_capture.is_none()
                     && s.editing_extension.is_none()
-                    && s.workspace
-                        .lens
-                        .as_ref()
-                        .is_none_or(|l| l.source != "report")
+                    && s.workspace.lens.as_ref().is_none_or(|l| {
+                        matches!(l.source.as_str(), "today" | "assets" | "records" | "review")
+                    })
             })
         })
-        && let Some(l) = page_lens(tab)
     {
-        configure(|w| w.lens = Some(l))?;
+        let lens = page_lens(tab);
+        if workspace().lens != lens {
+            configure(|w| w.lens = lens)?;
+        }
     }
     Ok(())
 }
@@ -281,7 +288,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         Exhibit::Skill(skill) => skill.scope.title.clone(),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
     };
-    if s.messages.is_empty() {
+    if s.messages.is_empty() && !s.workspace.named {
         s.title = text.clone();
     }
     if s.composer.trim().is_empty()
@@ -408,7 +415,10 @@ pub fn analyze(session: &str, args: &Value, group: Dimension) -> Result<Value, S
             .find(|m| m.role == Role::User)
             .and_then(|m| m.lens.as_ref())
     });
-    let fields = if !group.health() && lens.is_none_or(|l| l.source != "report") {
+    let fields = if !group.health()
+        && lens
+            .is_none_or(|l| matches!(l.source.as_str(), "today" | "assets" | "records" | "review"))
+    {
         context::spending_defaults(&s, args)?
     } else {
         args.clone()

@@ -4,11 +4,17 @@ Before [the runtime](runtime.md) sends a request, the host constructs a bounded 
 
 ## Thread identity and segment limits
 
-SQLite `assistant_threads` owns stable thread identity: **Main** is permanent (non-deletable) and **topical threads** are created explicitly from the Threads directory. `assistant_thread_segments` maps ordered bounded execution contexts (`sessions`, capped at **4 MiB** each; total local transcript inventory capped at **256 MiB** / **4,096 segments**) to each thread.
+SQLite `assistant_threads` owns stable thread identity: **Main** is permanent (non-deletable) and **topical threads** are created explicitly from the chat toolbar or the Threads drawer. Opening a blank topic does not create an empty thread. The first draft change materializes it. `assistant_thread_segments` maps ordered bounded execution contexts (`sessions`, capped at **4 MiB** each; total local transcript inventory capped at **256 MiB** / **4,096 segments**) to each thread.
 
 ### Lazy hydration & paged timeline
 
 Only the active and running context segments are hydrated in memory. Ordinary scrolling pages earlier display messages across segment boundaries directly from SQLite; explicit actions and local search (`search_conversation_history`, scoped to the executing thread) resolve their exact source segment.
+
+### Composing and navigating
+
+Tap the title to search conversations, switch threads or review pending work. Long-press a topic or use its menu to rename, pin, archive or delete it. Pinning and archiving are local display preferences; archived topics remain searchable and their pending proposals still appear in review.
+
+Type `/` to filter starter prompts or `@` to choose a time range, account, holding or recent transaction. A command fills the composer. A reference replaces its removable context chip. Neither sends a request. The attachment menu also opens the camera, gallery, statement import and local reports. Long-press a message to quote, edit or use its text in a new topic. Asking again starts from the question text, without copying prior tool results or replaying approvals. Saving text as memory requires confirmation.
 
 ### Dated entries
 

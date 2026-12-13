@@ -63,8 +63,10 @@ struct State {
     summaries: Vec<ThreadSummary>,
     selected: Option<String>,
     selected_thread: Option<String>,
+    starting_topic: bool,
     history_focus: Option<String>,
     running: Option<String>,
+    permits: Vec<String>,
     run_id: Option<String>,
     generation: u64,
     error: Option<String>,
@@ -364,6 +366,7 @@ fn project_status() -> String {
     })
 }
 mod directory;
+pub(crate) mod queue;
 pub(crate) use directory::*;
 
 fn fresh_segment(composer: String) -> Session {
@@ -383,7 +386,25 @@ fn fresh_segment(composer: String) -> Session {
     }
 }
 
+/// A blank topic is not a conversation. Materialize it on the first draft
+/// change so an unsent photo or typed message still survives navigation.
+pub(crate) fn begin_topic() {
+    state().update(|s| {
+        s.starting_topic = true;
+        s.selected = None;
+        s.selected_thread = None;
+        s.sessions.retain(|v| Some(&v.id) == s.running.as_ref());
+        s.history_focus = None;
+        s.capture_focus = None;
+        s.error = None;
+        s.answering = None;
+    });
+}
+
 fn ensure_current() -> Result<(), String> {
+    if state().with_untracked(|s| s.starting_topic) {
+        return new_topic();
+    }
     if current().is_some() {
         return Ok(());
     }

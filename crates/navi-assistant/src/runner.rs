@@ -131,6 +131,30 @@ pub async fn run_multimodal(
     events: EventHandler,
     cancel: CancellationToken,
 ) -> Result<RunResult, String> {
+    run_interactive(
+        config, history, prompt, images, tools, handler, events, cancel, None,
+    )
+    .await
+}
+
+/// The host supplies owner-approved text only at a provider-turn boundary.
+pub type Steering =
+    Arc<dyn Fn() -> futures::future::BoxFuture<'static, Option<String>> + Send + Sync>;
+
+/// Like a multimodal turn, with optional mid-run corrections. Follow-up requests
+/// start a separate host task so their budget and approval cannot leak across turns.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_interactive(
+    config: Config,
+    history: Vec<Value>,
+    prompt: String,
+    images: Vec<ImageInput>,
+    tools: Vec<ToolSpec>,
+    handler: ToolHandler,
+    events: EventHandler,
+    cancel: CancellationToken,
+    steering: Option<Steering>,
+) -> Result<RunResult, String> {
     if images.len() > 4
         || images.iter().any(|image| {
             image.data.is_empty()
@@ -173,6 +197,7 @@ pub async fn run_multimodal(
         events,
         cancel,
         true,
+        steering,
     )
     .await
 }
@@ -204,6 +229,7 @@ async fn execute_with_summary(
         events,
         cancel,
         false,
+        None,
     )
     .await
 }
@@ -222,6 +248,7 @@ async fn execute_input(
     events: EventHandler,
     cancel: CancellationToken,
     terminal_tools: bool,
+    steering: Option<Steering>,
 ) -> Result<RunResult, String> {
     if cancel.is_cancelled() {
         return Err("assistant_cancelled".into());
@@ -382,7 +409,26 @@ async fn execute_input(
         should_stop_after_turn: Some(should_stop_after_turn),
         prepare_next_turn: None,
         after_tool_results: None,
-        get_steering_messages: None,
+        get_steering_messages: steering.map(|pull| {
+            let control = control.clone();
+            let signal = run_cancel.clone();
+            let hook: rpi_agent::hooks::GetSteeringMessages = Arc::new(move || {
+                if signal.is_cancelled()
+                    || control.failure().is_some()
+                    || control.calls.load(Ordering::Relaxed) >= control.max_calls
+                {
+                    return Box::pin(async { Vec::new() });
+                }
+                let next = pull();
+                Box::pin(async move {
+                    next.await
+                        .into_iter()
+                        .map(|text| UserMessage::new(text, 0).into())
+                        .collect()
+                })
+            });
+            hook
+        }),
         get_follow_up_messages: None,
         pending_message_count: None,
         before_tool_call: Some(before_tool_call),
