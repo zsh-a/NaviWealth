@@ -57,7 +57,9 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("id:review-daily-plot >> label:2026-12-05");
   await app.waitFor("id:review-daily-plot >> text:No entry");
   await app.press("id:extension-action-previous-day");
-  await app.waitFor("id:review-daily-plot >> text:300 kcal");
+  await app.waitFor("id:review-daily-plot >> label:2026-12-04");
+  await app.waitFor("id:review-metric-intake >> text:300 kcal");
+  await app.waitFor("id:review-metric-intake >> text:Daily intake · 400 kcal");
   await app.press("id:extension-action-previous-day");
   await app.waitFor("id:review-daily-plot >> label:2026-12-03");
   // The day readout opens that exact day. The period headline opens the
@@ -106,6 +108,9 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("label:Review");
   await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
+  await app.waitFor("id:review-daily-plot >> label:2026-12-03");
+  await app.waitFor("id:review-metric-intake >> text:500 kcal");
+  await app.press("text:Back to period");
   await app.waitFor("id:review-metric-intake >> text:400 kcal");
   await reveal("open-net-worth");
   await app.press("id:extension-action-open-net-worth");
