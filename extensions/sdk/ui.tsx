@@ -34,4 +34,4 @@ export {
   textStyle,
 } from "./ui/primitives";
 export { ContinuousList, InfiniteContent, QueryContent, ResourceState } from "./ui/resources";
-export { PillSwitch, Tabs } from "./ui/selection";
+export { PillSwitch, selectionHaptic, Tabs } from "./ui/selection";

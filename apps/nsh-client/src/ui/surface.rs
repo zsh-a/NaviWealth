@@ -1,7 +1,7 @@
 //! Shared page background, grouped surfaces, interactive rows and headings.
 
 use nsh_base::{ButtonElement, button};
-use nsh_core::{TransformKind, prelude::*};
+use nsh_core::prelude::*;
 
 use super::{
     Typo,
@@ -121,7 +121,11 @@ pub fn row_button(press: impl Fn() + 'static) -> ButtonElement {
 /// it opens.
 pub fn disclosure(open: Signal<bool>, label: impl Fn() -> SharedString + 'static) -> ButtonElement {
     button()
-        .on_press(move || open.update(|open| *open = !*open))
+        .expanded(move || Some(open.get()))
+        .on_press(move || {
+            haptic(Haptic::Selection);
+            open.update(|open| *open = !*open);
+        })
         .flex_row()
         .items_center()
         .justify_between()
@@ -164,23 +168,16 @@ pub fn reveal(
     nsh_base::collapsible()
         .reveal_spring(Some(Spring::new(motion::REVEAL)))
         .open(move || open.get())
-        .reveal(true)
+        .reveal(!reduce_motion())
         .content(view().bind_opacity(&opacity).child(content))
         .child(trigger)
 }
 
 pub fn disclosure_chevron(open: Signal<bool>) -> impl IntoElement {
-    let angle = animated_value(if untracked(|| open.get()) {
-        std::f32::consts::PI
-    } else {
-        0.0
-    });
+    let degrees = move || if open.get() { 180.0 } else { 0.0 };
+    let angle = animated_value(untracked(degrees));
     effect(move || {
-        let target = if open.get() {
-            std::f32::consts::PI
-        } else {
-            0.0
-        };
+        let target = degrees();
         if untracked(reduce_motion) {
             angle.set(target);
         } else {
@@ -188,7 +185,7 @@ pub fn disclosure_chevron(open: Signal<bool>) -> impl IntoElement {
         }
     });
     view()
-        .bind_transform(TransformKind::Rotate, &angle)
+        .bind_rotate(&angle)
         .child(icon(Icon::ChevronDown, 18.0, || {
             super::theme::active().muted
         }))

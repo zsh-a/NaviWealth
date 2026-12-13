@@ -146,6 +146,43 @@ pub fn DesignSurface(props: DesignSurfaceProps) -> impl IntoElement {
     })
 }
 
+/// Loading state for an extension page or inline contribution.
+#[derive(Clone, PartialEq, Props)]
+pub struct DesignPendingProps {
+    /// Empty for embedded contributions and pushed features.
+    pub tab: Prop<String>,
+    /// Localized progress announcement.
+    pub label: Prop<String>,
+}
+
+/// Continue the opening frame until the tab module is ready.
+#[component]
+pub fn DesignPending(props: DesignPendingProps) -> impl IntoElement {
+    use crate::i18n::s;
+    dynamic(move || {
+        let title: fn() -> &'static str = match props.tab.get().as_str() {
+            "today" => || s().today,
+            "records" => || s().records,
+            "assets" => || s().assets,
+            "review" => || s().review,
+            _ => {
+                return view()
+                    .p_4()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(super::feedback::spinner(16.0, theme::color::accent()))
+                    .child(
+                        text(move || props.label.get())
+                            .typo(Type::Subhead)
+                            .text_color(theme::color::muted()),
+                    );
+            }
+        };
+        super::feedback::tab_placeholder(title, move || props.label.get().into())
+    })
+}
+
 /// A tab title follows the reading position of the active pane.
 #[derive(Clone, PartialEq, Props)]
 pub struct DesignTitleProps {

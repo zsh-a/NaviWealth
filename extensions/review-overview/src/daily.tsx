@@ -1,6 +1,13 @@
 import { InspectionLayer } from "naviwealth-sdk/assets/trend";
 import { civilDate } from "naviwealth-sdk/format";
-import { DesignIcon, DesignText, IconAction, palette } from "naviwealth-sdk/ui";
+import {
+  Action,
+  DesignIcon,
+  DesignText,
+  IconAction,
+  palette,
+  selectionHaptic,
+} from "naviwealth-sdk/ui";
 import { computed, reduceMotion, View } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
@@ -22,6 +29,7 @@ export function DayLink(props: {
   id: string;
   point?: { day: string; amount: string | null };
   marked?: boolean;
+  linked?: boolean;
   onDay: (day: string) => void;
 }) {
   const available = () => props.point?.amount != null || !!props.marked;
@@ -64,7 +72,7 @@ export function DayLink(props: {
         tone={available() ? "accent" : "muted"}
         testID="review-day-value"
       >
-        {value()}
+        {props.linked && available() ? tr("查看当天记录") : value()}
       </DesignText>
       {available() && <DesignIcon icon="chevron" size={14} tone="accent" />}
     </Button>
@@ -81,15 +89,22 @@ export function DailyPlot(props: {
   onInspect: (day: string) => void;
   onDay: (day: string) => void;
   intake?: boolean;
+  reset?: () => void;
 }) {
   const p = palette();
   const points = () => props.points;
   const marked = (d: string) => props.marks?.includes(d);
   const active = computed(() => dayIndex(points(), props.day, props.marks));
   const selected = () => points()[active()];
+  let lastTick = 0;
   const choose = (index: number) => {
     const point = points()[index];
     if (point) {
+      const now = Date.now();
+      if (active() !== index && now - lastTick >= 80) {
+        selectionHaptic();
+        lastTick = now;
+      }
       props.onInspect(point.day);
     }
   };
@@ -241,10 +256,14 @@ export function DailyPlot(props: {
         {step(-1)}
         <DayLink
           point={selected()}
+          linked={!!props.reset}
           id={props.intake ? "open-intake-day" : "open-plot-day"}
           marked={marked(selected()?.day)}
           onDay={props.onDay}
         />
+        {props.reset && (
+          <Action variant="quiet" size="compact" label={tr("回到本期")} run={props.reset} />
+        )}
         {step(1)}
       </View>
       {props.intake && (props.goal != null || marked(selected()?.day)) && (

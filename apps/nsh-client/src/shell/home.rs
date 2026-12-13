@@ -229,7 +229,7 @@ pub fn home_page() -> NavPage {
     };
     provide_context(sheets);
     open_shared(sheets);
-    let fades = Tab::ALL.map(|tab| fade_tab(tab, TAB_FADE_MS));
+    let fades = Tab::ALL.map(fade_tab);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::app::preview::home_opened(sheets.finance);
     nav_page()
@@ -349,7 +349,16 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
             })
     };
     nav::set_reading(tab, false);
-    let content = crate::ui::surface::form_scroll()
+    let scroll = crate::ui::surface::form_scroll();
+    let scroll = if recovery {
+        scroll
+    } else {
+        use extensions::bridge::native_pages;
+        scroll
+            .refreshing(move || native_pages::refreshing(page_tab))
+            .on_refresh(move || native_pages::refresh(page_tab))
+    };
+    let content = scroll
         .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
             nav::set_reading(tab, event.offset.y.0 > 24.0);
         })
@@ -430,18 +439,20 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         );
     // The status bar is a fixed inset. The floating dock overlays the
     // scroll view; the content padding above reserves the last interactive row.
+    // Read the window inset directly: the native navigation frame can still
+    // report zero CSS safe-area padding on the module's first layout.
     view()
         .flex_1()
-        .pt_safe_area_plus(px(0.0))
+        .pt(|| safe_area().top)
         .child(content)
         .into_element()
 }
 
-const TAB_FADE_MS: f32 = crate::ui::motion::REFLOW;
+const TAB_EXIT_MS: u64 = 120;
 
 /// Each layer remains visible through its departure, but only the selected
 /// pane is interactive. A retap or a quick switch never resets its scroll.
-fn fade_tab(tab: Tab, duration: f32) -> (Signal<bool>, AnimatedValue) {
+fn fade_tab(tab: Tab) -> (Signal<bool>, AnimatedValue) {
     let selected = computed(move || nav::tab() == tab);
     let visible = signal(selected.get_untracked());
     let shown = animated_value(if selected.get_untracked() { 1.0 } else { 0.0 });
@@ -455,11 +466,11 @@ fn fade_tab(tab: Tab, duration: f32) -> (Signal<bool>, AnimatedValue) {
             visible.set(selected);
         } else if selected {
             visible.set(true);
-            shown.timing(1.0, duration, crate::ui::motion::SETTLE);
+            shown.timing(1.0, crate::ui::motion::REFLOW, crate::ui::motion::SETTLE);
         } else if visible.get_untracked() {
-            shown.timing(0.0, crate::ui::motion::INSTANT, Easing::EaseOut);
+            shown.timing(0.0, TAB_EXIT_MS as f32, Easing::EaseOut);
             spawn(async move {
-                timer(std::time::Duration::from_millis(duration as u64)).await;
+                timer(std::time::Duration::from_millis(TAB_EXIT_MS)).await;
                 if untracked(|| generation.try_get()) == Some(transition) {
                     visible.try_set(false);
                 }

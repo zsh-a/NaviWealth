@@ -570,22 +570,6 @@ export function TrendsPage(props: PageProps) {
           return (
             <PageStack>
               <FocusBand>
-                {latest() ? (
-                  <Stack gap={4}>
-                    <Metric
-                      scale="lead"
-                      value={measured(latest()?.kg ?? null, "kg", 1)}
-                      caption={tr("最近实测 · %{v}", {
-                        v: dated(latest()?.day),
-                      })}
-                    />
-                    {(latest()?.day ?? "") < trend().from && (
-                      <Footnote>{tr("最近实测早于所选趋势窗口。")}</Footnote>
-                    )}
-                  </Stack>
-                ) : (
-                  <Label muted>{tr("过去 90 天没有实测体重。")}</Label>
-                )}
                 <Tabs<Mode>
                   label={tr("曲线")}
                   selected={hasFat() || mode() !== "fat" ? mode() : "trend"}
@@ -602,6 +586,10 @@ export function TrendsPage(props: PageProps) {
                 <If when={mode() !== "fat" || !hasFat()}>
                   <WeightChart trend={trend()} mode={mode() === "raw" ? "raw" : "trend"} />
                 </If>
+                {!latest() && <Footnote>{tr("过去 90 天没有实测体重。")}</Footnote>}
+                {latest() && (latest()?.day ?? "") < trend().from && (
+                  <Footnote>{tr("最近实测早于所选趋势窗口。")}</Footnote>
+                )}
                 {!hasFat() && <Footnote>{tr("所选趋势窗口没有体脂估计。")}</Footnote>}
               </FocusBand>
               <Panel title={tr("趋势概览")} first>
@@ -619,6 +607,7 @@ export function TrendsPage(props: PageProps) {
                           {
                             title: tr("查看最近实测"),
                             sub: dated(latest()?.day),
+                            value: measured(latest()?.kg ?? null, "kg", 1),
                             id: "open-latest-weight",
                             onPress: () =>
                               utility({ type: "weight-day", day: latest()?.day ?? "" }),

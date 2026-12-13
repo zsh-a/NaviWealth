@@ -100,10 +100,10 @@ const IRIS_PALETTE: ThemePalette = ThemePalette {
 
 const JADE_PALETTE: ThemePalette = ThemePalette {
     canvas: rgb(0xFBFEFD, 0x090F0E),
-    surface: rgb(0xFFFFFF, 0x161F1D),
-    surface_2: rgb(0xF4FAF7, 0x1E2926),
+    surface: rgb(0xFFFFFF, 0x1B2523),
+    surface_2: rgb(0xF4FAF7, 0x25312E),
     sunken: rgb(0xEEF6F2, 0x101816),
-    line: rgb(0xE5EEE9, 0x283733),
+    line: rgb(0xE5EEE9, 0x30413D),
     line_strong: rgb(0xD4E4DD, 0x3E524C),
     ink: rgb(0x0E1614, 0xEEF5F2),
     body: rgb(0x2A3834, 0xCEE0DA),
@@ -111,7 +111,7 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
     faint: rgb(0x7F928C, 0x6D827B),
     accent: rgb(0x167460, 0x62D0B4),
     accent_ink: rgb(0x115D4C, 0x9DE8D4),
-    accent_soft: rgb(0xD8EFE8, 0x132720),
+    accent_soft: rgb(0xD8EFE8, 0x204338),
     action: rgb(0x156E5B, 0x167460),
     action_pressed: rgb(0x105D4C, 0x116250),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
@@ -133,7 +133,7 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
         rgb(0x8B9A96, 0x434F4C),
         rgb(0xBAC6C2, 0x313A38),
     ],
-    track: rgb(0xD3DFDA, 0x283733),
+    track: rgb(0xD3DFDA, 0x30413D),
     scrim: iris::SCRIM,
     photo_well: rgb(0xE0EAE6, 0x131B19),
     on_media: iris::ON_MEDIA,
@@ -142,10 +142,10 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
 
 const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
     canvas: rgb(0xFFFCF6, 0x100E0D),
-    surface: rgb(0xFFFDFA, 0x201D1A),
-    surface_2: rgb(0xFAF6EE, 0x28231F),
+    surface: rgb(0xFFFDFA, 0x25211E),
+    surface_2: rgb(0xFAF6EE, 0x302A25),
     sunken: rgb(0xF7F1E8, 0x181512),
-    line: rgb(0xF0E9DF, 0x352F29),
+    line: rgb(0xF0E9DF, 0x413931),
     line_strong: rgb(0xE6DCCF, 0x4E463D),
     ink: rgb(0x1A1713, 0xF5F1EB),
     body: rgb(0x363029, 0xDAD2C8),
@@ -153,7 +153,7 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
     faint: rgb(0x8F8578, 0x80766A),
     accent: rgb(0x9A5B14, 0xE2AA5A),
     accent_ink: rgb(0x7A460A, 0xF2CA8A),
-    accent_soft: rgb(0xF3E6D0, 0x281F16),
+    accent_soft: rgb(0xF3E6D0, 0x493622),
     action: rgb(0x8C510F, 0x945611),
     action_pressed: rgb(0x77430B, 0x7E480D),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
@@ -175,7 +175,7 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
         rgb(0x9B9388, 0x524C45),
         rgb(0xC7C0B6, 0x3D3833),
     ],
-    track: rgb(0xDCD4C6, 0x352F29),
+    track: rgb(0xDCD4C6, 0x413931),
     scrim: iris::SCRIM,
     photo_well: rgb(0xEAE3D6, 0x1A1714),
     on_media: iris::ON_MEDIA,
@@ -184,10 +184,10 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
 
 const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
     canvas: rgb(0xFFFCFB, 0x110D0E),
-    surface: rgb(0xFFFFFF, 0x211B1C),
-    surface_2: rgb(0xFCF6F4, 0x292020),
+    surface: rgb(0xFFFFFF, 0x271F20),
+    surface_2: rgb(0xFCF6F4, 0x342728),
     sunken: rgb(0xF9F0EC, 0x181212),
-    line: rgb(0xF0E7E4, 0x372B2B),
+    line: rgb(0xF0E7E4, 0x443334),
     line_strong: rgb(0xE7DAD6, 0x504040),
     ink: rgb(0x191211, 0xF6F0EF),
     body: rgb(0x382B29, 0xDFD3D1),
@@ -195,7 +195,7 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
     faint: rgb(0x92817E, 0x82706E),
     accent: rgb(0xB3493D, 0xEC9187),
     accent_ink: rgb(0x94362C, 0xF7BCB5),
-    accent_soft: rgb(0xF5DFDC, 0x2A1B1C),
+    accent_soft: rgb(0xF5DFDC, 0x4A2E30),
     action: rgb(0xA63F34, 0xAD4439),
     action_pressed: rgb(0x90342A, 0x97382E),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
@@ -217,7 +217,7 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
         rgb(0x9D9290, 0x534B4A),
         rgb(0xC9BFBD, 0x3D3736),
     ],
-    track: rgb(0xDFD3CE, 0x372B2B),
+    track: rgb(0xDFD3CE, 0x443334),
     scrim: iris::SCRIM,
     photo_well: rgb(0xEBE2DF, 0x1B1414),
     on_media: iris::ON_MEDIA,
@@ -226,10 +226,10 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
 
 const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
     canvas: rgb(0xFDFDFE, 0x090B0F),
-    surface: rgb(0xFFFFFF, 0x191C22),
-    surface_2: rgb(0xF7F8FA, 0x22262E),
+    surface: rgb(0xFFFFFF, 0x1D2028),
+    surface_2: rgb(0xF7F8FA, 0x292E38),
     sunken: rgb(0xF2F3F6, 0x13161C),
-    line: rgb(0xE9EBEF, 0x2D313B),
+    line: rgb(0xE9EBEF, 0x363C49),
     line_strong: rgb(0xDBDFE5, 0x454B58),
     ink: rgb(0x101216, 0xF3F4F7),
     body: rgb(0x2D3139, 0xD5D8E0),
@@ -237,7 +237,7 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
     faint: rgb(0x878D99, 0x747A86),
     accent: rgb(0x2D3340, 0xC6CDD9),
     accent_ink: rgb(0x1E222B, 0xE2E7F0),
-    accent_soft: rgb(0xE4E7EE, 0x191E28),
+    accent_soft: rgb(0xE4E7EE, 0x373F4C),
     action: rgb(0x252A34, 0x4B5364),
     action_pressed: rgb(0x1B1F27, 0x3E4554),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
@@ -259,7 +259,7 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
         rgb(0xBEC3CC, 0x414651),
         rgb(0xD5D9E0, 0x30343D),
     ],
-    track: rgb(0xD9DDE4, 0x2D313B),
+    track: rgb(0xD9DDE4, 0x363C49),
     scrim: iris::SCRIM,
     photo_well: rgb(0xE6E8EC, 0x16181E),
     on_media: iris::ON_MEDIA,
@@ -312,13 +312,13 @@ pub mod iris {
     /// The page: porcelain / midnight.
     pub const CANVAS: AdaptiveColor = c(0xF4F6FC, 0x0A0E16);
     /// Objects on the page: sheets, menus and floating navigation.
-    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x181F2A);
+    pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x1C2431);
     /// Quiet interaction feedback and disabled actions.
-    pub const SURFACE_2: AdaptiveColor = c(0xF6F8FB, 0x202937);
+    pub const SURFACE_2: AdaptiveColor = c(0xF6F8FB, 0x263142);
     /// A pressed state, not a persistent field background.
     pub const SUNKEN: AdaptiveColor = c(0xF0F3F7, 0x111722);
     /// Hairlines.
-    pub const LINE: AdaptiveColor = c(0xE6E9ED, 0x27303E);
+    pub const LINE: AdaptiveColor = c(0xE6E9ED, 0x313C4E);
     /// Stronger edges: unchecked boxes, the grabber.
     pub const LINE_STRONG: AdaptiveColor = c(0xC9D2DE, 0x435365);
 
@@ -337,7 +337,7 @@ pub mod iris {
     /// included), a step deeper so small labels keep their contrast.
     pub const ACCENT_INK: AdaptiveColor = c(0x273F96, 0xB8C6FF);
     /// A soft accent fill: the chosen tab's platter, an accent chip.
-    pub const ACCENT_SOFT: AdaptiveColor = c(0xE9EEFF, 0x151E34);
+    pub const ACCENT_SOFT: AdaptiveColor = c(0xE9EEFF, 0x2A3964);
 
     /// The primary action's fill: iris, a deeper step than the dark-appearance
     /// glyph accent so white text keeps 4.5:1 on it.
@@ -763,8 +763,15 @@ mod tests {
             ("card-foreground", iris::INK),
             ("popover", iris::SURFACE),
             ("popover-foreground", iris::INK),
-            ("primary", iris::ACTION),
-            ("primary-foreground", iris::ON_ACTION),
+            // NSH also draws the primary token directly as dialog action text.
+            ("primary", iris::ACCENT),
+            (
+                "primary-foreground",
+                AdaptiveColor {
+                    light: iris::ON_ACTION.light,
+                    dark: iris::CANVAS.dark,
+                },
+            ),
             ("secondary", iris::SURFACE_2),
             ("secondary-foreground", iris::INK),
             ("muted", iris::SUNKEN),

@@ -423,7 +423,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         ready(&mut app, "id:extension-action-previous-day")?;
         app.wait_for(&format!("id:review-daily-plot >> label:2026-11-{d}"))?;
     }
-    app.wait_for("id:review-daily-plot >> text:¥120.55")?;
+    app.wait_for("id:review-metric-spending >> text:¥120.55")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:Previous ¥80.00 · records: 1 / 1")?;
     app.wait_for("id:extension-action-open-spending-day >> label:2026-11-24")?;

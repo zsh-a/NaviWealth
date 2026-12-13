@@ -215,9 +215,11 @@ impl Btn {
     /// Synchronous saves signal the outcome rather than the tap.
     pub fn on_save(self, save: impl Fn() -> bool + 'static) -> ButtonElement {
         self.build(move || {
-            if save() {
-                haptic(Haptic::Notification(HapticNotification::Success));
-            }
+            haptic(Haptic::Notification(if save() {
+                HapticNotification::Success
+            } else {
+                HapticNotification::Error
+            }));
         })
     }
 

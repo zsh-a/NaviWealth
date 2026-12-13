@@ -179,6 +179,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
   const series = computed(() => all().filter((c) => c.value && c.points?.length));
   const lead = computed(() => series().find((c) => c.id === choice()) ?? series()[0]);
   const inactive = computed(() => all().filter((c) => !c.value));
+  const inspected = computed(() => lead()?.points?.find((point) => point.day === day()));
   const openLead = () => {
     const { route, points = [] } = lead();
     props.open(route, { day: points[dayIndex(points, day())]?.day ?? "" });
@@ -222,7 +223,12 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
         <FocusBand gap={4}>
           <Button
             testID={`extension-action-${lead()?.action}`}
-            accessibilityLabel={[lead()?.label, lead()?.value, lead()?.note, tr("查看明细")]
+            accessibilityLabel={[
+              lead()?.label,
+              inspected() ? (inspected()?.amount ?? tr("未记录")) : lead()?.value,
+              inspected()?.day ?? lead()?.note,
+              tr("查看明细"),
+            ]
               .filter(Boolean)
               .join(" · ")}
             onPress={openLead}
@@ -238,14 +244,17 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
             <View testID={`review-metric-${lead()?.id}`} style={{ flex: 1, minWidth: 0 }}>
               <Metric
                 label={series().length === 1 ? lead()?.label : undefined}
-                value={lead()?.value ?? ""}
+                value={inspected() ? (inspected()?.amount ?? "—") : (lead()?.value ?? "")}
                 scale="report"
-                caption={lead()?.note ?? undefined}
+                caption={
+                  inspected() ? lead()?.label + " · " + lead()?.value : (lead()?.note ?? undefined)
+                }
               />
             </View>
             <DesignIcon icon="chevron" size={16} tone="muted" />
           </Button>
           <DailyPlot
+            reset={day() ? () => day.set("") : undefined}
             points={lead()?.points ?? []}
             day={day()}
             onInspect={day.set}

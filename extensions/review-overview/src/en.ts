@@ -1,5 +1,7 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
+  // 回到本期
+  l48zs6: "Back to period",
   // 已记录
   lxx2ou: "Logged",
   // %{value} 分钟
@@ -114,8 +116,6 @@ export const en: Readonly<Record<string, string>> = {
   "180r88y": "Last 90 days",
   // 趋势概览
   vpnoel: "Trend overview",
-  // 最近实测 · %{v}
-  "1bkpjc1": "Latest weigh-in · %{v}",
   // 最近实测早于所选趋势窗口。
   "10brln9": "The latest weigh-in is older than this trend window.",
   // 过去 90 天没有实测体重。

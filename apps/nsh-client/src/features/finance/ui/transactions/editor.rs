@@ -236,7 +236,7 @@ fn editor(
     let delete = move || confirm_delete(kept.with(|t| t.clone()), open, error, asking);
     let save = move || {
         if !editable {
-            return;
+            return false;
         }
         let (id, source) = kept.with(|t| (t.id.clone(), t.source.clone()));
         match untracked(|| form.build(id, source)) {
@@ -255,6 +255,7 @@ fn editor(
                     settings::save_ledger_defaults(defaults);
                     dismiss_keyboard();
                     open.set(None);
+                    return true;
                 }
                 Err(cause) => {
                     log::error!("finance: save failed: {cause}");
@@ -262,6 +263,7 @@ fn editor(
                 }
             },
         }
+        false
     };
     let header = navigable_header(
         move || {
@@ -368,7 +370,7 @@ fn editor(
                     Btn::primary()
                         .label(|| s().save_transaction.into())
                         .disabled(move || !editable || asking.get())
-                        .on_press(save)
+                        .on_save(save)
                 },
             )
             .otherwise(move || {
@@ -393,7 +395,8 @@ fn editor(
         close,
         move || match panel.get() {
             Panel::Detail | Panel::Date => SheetMode::Detail,
-            _ => SheetMode::Editor,
+            Panel::Main | Panel::Details => SheetMode::Compact,
+            Panel::Own | Panel::Other | Panel::Category => SheetMode::Editor,
         },
         header,
         body,

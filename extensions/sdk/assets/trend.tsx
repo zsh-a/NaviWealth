@@ -351,7 +351,8 @@ export function InteractiveTrend(props: InspectionProps) {
       <DesignText
         testID={props.readoutTestID ?? "extension-trend-readout"}
         accessibilityLabel={empty() ? undefined : (selected()?.amount ?? "—")}
-        variant={compact ? "callout" : "headline"}
+        variant={compact ? "callout" : "lead"}
+        numeric
         tone={historical() ? "accent" : "ink"}
       >
         {empty() ? blank : displayMoneyLabel(selected()?.amount ?? "—")}

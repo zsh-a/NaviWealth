@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use navi_extensions::{Command, Inputs, Permission, Query, ReviewSelection, Scope, Slot};
+use navi_extensions::{Command, Inputs, PageTab, Permission, Query, ReviewSelection, Scope, Slot};
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
@@ -440,6 +440,62 @@ fn private_database(
         .transpose()
 }
 
+/// A pull invalidates only the tab's local projections. It never requests
+/// remote quotes or changes the authorization fields of a subscription.
+#[derive(Clone, Default, PartialEq)]
+struct Pulls(HashMap<PageTab, Pull>);
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Pull {
+    sequence: u64,
+    pending: usize,
+}
+
+pub(crate) fn refreshing(tab: PageTab) -> bool {
+    global::<Pulls>().with(|state| state.0.get(&tab).is_some_and(|p| p.pending != 0))
+}
+
+struct PendingPull(Signal<Pulls>, PageTab);
+
+impl Drop for PendingPull {
+    fn drop(&mut self) {
+        if let Some(mut pulls) = untracked(|| self.0.try_get()) {
+            pulls.0.entry(self.1).or_default().pending -= 1;
+            self.0.set(pulls);
+        }
+    }
+}
+
+pub(crate) fn refresh(tab: PageTab) {
+    if untracked(|| refreshing(tab)) {
+        return;
+    }
+    let pulls = global::<Pulls>();
+    pulls.update(|state| {
+        let pull = state.0.entry(tab).or_default();
+        pull.sequence += 1;
+        pull.pending = 1;
+    });
+    haptic(Haptic::Selection);
+    let dispatch = PendingPull(pulls, tab);
+    // Let the reactive bridge dispatch the reads. Each consumer then holds
+    // the indicator until it resolves, fails or is cancelled.
+    spawn(async move {
+        next_frame().await;
+        next_frame().await;
+        drop(dispatch);
+    });
+}
+
+fn pull_sequence(scope: &Scope) -> u64 {
+    match scope {
+        Scope::Tab { tab } => {
+            global::<Pulls>().with(|state| state.0.get(tab).map_or(0, |p| p.sequence))
+        }
+        _ => 0,
+    }
+}
+
 /// Build a sharing key only after validating each caller. Independent domain
 /// queries can share equivalent scope and projection across packages; private
 /// and service results always retain the owning package identity.
@@ -480,7 +536,14 @@ fn query_key(owner: &Extension, scope: &Scope, query: &Query, source: u64) -> St
         }
         _ => Value::Null,
     };
-    serde_json::to_string(&(scope, query, projection, source)).expect("serializable query key")
+    serde_json::to_string(&(
+        scope,
+        query,
+        projection,
+        source,
+        untracked(|| pull_sequence(scope)),
+    ))
+    .expect("serializable query key")
 }
 
 async fn query_data(id: &str, scope: Scope, query: Query) -> Result<Value, String> {
@@ -669,7 +732,9 @@ async fn execute_query_for(
 fn data_revision(extension: String, scope: Scope, sources: u32) -> Memo<String> {
     let domain = query_sources::revision(sources);
     computed(move || {
-        let source = domain.get();
+        // Keep the four numeric wire fields. Only the data field changes,
+        // so an accepted same-subject result can stay visible during refresh.
+        let source = (u128::from(pull_sequence(&scope)) << 64) | u128::from(domain.get());
         let Ok(owner) = visual_extension(&extension, &scope) else {
             return format!("unavailable:{source}");
         };
@@ -1007,7 +1072,16 @@ impl NativePages {
             owner: extension.clone(),
             id: ticket,
         };
-        execute_query(&extension, parse(scope)?, parse(query)?, Some(lease), force).await
+        let scope = parse(scope)?;
+        let _reading = match &scope {
+            Scope::Tab { tab } if untracked(|| refreshing(*tab)) => {
+                let pulls = global::<Pulls>();
+                pulls.update(|state| state.0.entry(*tab).or_default().pending += 1);
+                Some(PendingPull(pulls, *tab))
+            }
+            _ => None,
+        };
+        execute_query(&extension, scope, parse(query)?, Some(lease), force).await
     }
 
     /// Cancel only this consumer; a shared running computation retains its permit.

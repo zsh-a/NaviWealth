@@ -116,6 +116,7 @@ export function Trend(props: {
           ? { ...props.reference, amount: `${props.reference.value} ${props.unit}` }
           : undefined
       }
+      observations={props.health && props.connectObserved}
       connect_observed={props.connectObserved}
       readoutTestID="trend-value"
     />

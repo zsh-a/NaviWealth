@@ -203,17 +203,6 @@ pub(super) fn delete_section(
             move || asking.get(),
             delete,
         ))
-        .child(
-            text(|| {
-                copy(
-                    "Deleting recalculates the account balance and net worth. You can undo it.",
-                    "删除后账户余额与净资产会一起重新计算，可撤销。",
-                )
-            })
-            .typo(Type::Caption)
-            .text_color(color::muted())
-            .text_center(),
-        )
 }
 
 fn divided(rows: Vec<AnyElement>) -> impl IntoElement {

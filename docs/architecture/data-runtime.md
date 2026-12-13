@@ -18,11 +18,13 @@ the asynchronous `db::read` boundary: a read-only connection and one WAL
 read transaction per operation. Only the committed result reaches an
 application signal. In-memory headless tests use their isolated connection.
 
-The initial screen shows loading until its authoritative stores are ready.
-Independent repository reads run in groups of at most three, with capture
-published before conversation draft migration. Built-in archives are decoded
-once per process. Installed archive verification, grant/state reads and the
-version metadata index are prepared before publishing the extension registry.
+The initial screen shows a non-interactive skeleton until its authoritative
+stores are ready. Three independent reader chains progress without a shared
+batch barrier. Capture is published before conversation draft migration.
+Built-in archive verification starts alongside database preparation. The
+registry reuses the same verified immutable bundles for the life of the process.
+Installed archive verification, grant/state reads and the version metadata
+index are prepared before publishing the extension registry.
 Settings and Store status use the committed metadata index, including recovery
 readiness; installing, rolling back, uninstalling and restoring update it only
 after their transaction succeeds.
@@ -57,6 +59,11 @@ surfaces consume the same calculations, identities and record labels.
 source dependencies. A finite set of shared native revision accessors provides
 the data version; record dependencies also follow the requested record kinds.
 Query-specific resource subscriptions do not observe unrelated package grants.
+A pull on a home tab advances only that tab’s local read sequence. The
+sequence participates in the cache key and the data field of the subscription,
+leaving the authorization fields unchanged. This reissues mounted queries
+without remounting the provider or starting a network refresh. Pending reads
+release their refresh indicator on completion, failure or cancellation.
 Health queries use only their declared series' source masks and project the
 exact authorized date interval inside the shared queue. Equivalent health
 series share results across packages after independent permission validation.

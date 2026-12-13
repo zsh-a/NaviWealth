@@ -25,11 +25,12 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import type { Inspection } from "naviwealth-sdk/assets/trend";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
+import { Metric, ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, fontScale, View } from "nsh";
+import { computed, fontScale, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { HistoryDisclosure } from "./detail";
 import { tr } from "./i18n";
@@ -108,7 +109,7 @@ function Valuation(props: { data: Detail }): JSX.Element {
             : tr("累计实现收益")}
         </DesignText>
         <Caption
-          text={`${currency()}${binding() === null ? "" : ` · ${binding()?.symbol}`}${open() ? "" : data().closed_at !== null ? tr(" · 已清仓") : tr(" · 尚无在持数量")}`}
+          text={`${open() && holding().price_scaled !== null ? tr("现价") + " " + displayMoneyLabel(nativePrice(holding().price_scaled!, currency())) : currency()}${binding() === null ? "" : ` · ${binding()?.symbol}`}${open() ? "" : data().closed_at !== null ? tr(" · 已清仓") : tr(" · 尚无在持数量")}`}
         />
       </View>
       {data().closed_at !== null && !open() && (
@@ -227,6 +228,7 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
   };
 }
 function PriceTrend(props: {
+  inspection: Signal<Inspection | null>;
   data: Detail;
   period: Period;
   previous: boolean;
@@ -260,6 +262,7 @@ function PriceTrend(props: {
         when={!props.loading && !props.previous && chart().length < 2}
         else={
           <InteractiveTrend
+            headline={props.inspection}
             label={tr("单位价格走势")}
             points={chart()}
             status={status()}
@@ -413,6 +416,42 @@ function TradeRow(props: { row: Trade; currency: string; index: number }): JSX.E
     );
   };
 }
+function HoldingSummary(props: { data: Detail; inspection: Inspection | null }): JSX.Element {
+  return () => {
+    const { trend, period, holding } = props.data;
+    const selection = props.inspection;
+    const point =
+      selection?.key === period && trend.at(-1)?.day !== selection.day
+        ? trend.find((p) => p.day === selection.day)
+        : undefined;
+    if (!point) return <Valuation data={props.data} />;
+    const delta = BigInt(point.price_scaled) - BigInt(trend[0].price_scaled);
+    return (
+      <Stack gap={8}>
+        <DesignText variant="subhead" tone="muted">
+          {tr("单位价格走势") + " · " + dated(point.day)}
+        </DesignText>
+        <Metric
+          value={displayMoneyLabel(nativePrice(point.price_scaled, holding.currency))}
+          scale="display"
+        />
+        <DesignText
+          variant="callout"
+          numeric
+          tone={delta > 0n ? "gain" : delta < 0n ? "loss" : "muted"}
+        >
+          {point === trend[0]
+            ? tr("区间起点")
+            : tr("较 %{day}：%{v}", {
+                day: civilDate(trend[0].day),
+                v: (delta > 0n ? "+" : "") + scaledUnits(delta.toString(), true),
+              })}
+        </DesignText>
+      </Stack>
+    );
+  };
+}
+
 export function HoldingPage(props: {
   data: Detail;
   pricesOpen: Signal<boolean>;
@@ -423,11 +462,13 @@ export function HoldingPage(props: {
   loading: boolean;
 }): JSX.Element {
   const data = () => props.data;
+  const inspection = signal<Inspection | null>(null);
   return (
     <Stack testID="native-assets-holding" gap={20}>
       <FocusBand gap={10}>
-        <Valuation data={data()} />
+        <HoldingSummary data={data()} inspection={inspection()} />
         <PriceTrend
+          inspection={inspection}
           data={data()}
           period={props.period}
           previous={props.previous}

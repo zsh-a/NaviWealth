@@ -81,10 +81,13 @@ pub fn delete_action(
         .items_center()
         .justify_center()
         .rounded(px(12.0))
+        .flex_row()
+        .gap_2()
         .active(|s| s.bg(color::danger_soft()))
+        .child(icon(Icon::Trash, 16.0, color::danger()))
         .child(
             text(move || label())
-                .typo(Type::Body)
+                .typo(Type::Callout)
                 .text_color(color::danger()),
         )
 }

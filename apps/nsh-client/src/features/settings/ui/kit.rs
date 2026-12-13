@@ -258,6 +258,7 @@ pub(crate) fn setting_details_row(
         button()
             .on_press(move || {
                 dismiss_keyboard();
+                haptic(Haptic::Selection);
                 open.update(|v| *v = !*v);
             })
             .accessibility_label(move || Some(format!("{}, {}", label(), summary.get()).into()))

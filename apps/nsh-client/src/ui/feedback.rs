@@ -24,6 +24,88 @@ pub fn spinner(size: f32, tint: impl IntoReactive<AdaptiveColor>) -> impl IntoEl
         .accessibility_elements_hidden(true)
 }
 
+/// Match the home reading plane without exposing actions or unverified data.
+pub(crate) fn startup(reading: Signal<bool>) -> View {
+    use crate::i18n::{catalog::copy, s};
+    super::surface::viewport()
+        .pt_safe_area_plus(px(0.0))
+        .child(tab_placeholder(
+            || s().today,
+            move || {
+                if reading.get() {
+                    copy("Loading records…", "正在载入记录…").into()
+                } else {
+                    copy("Opening local data…", "正在打开本机数据…").into()
+                }
+            },
+        ))
+}
+
+pub(super) fn tab_placeholder(
+    title: impl Fn() -> &'static str + 'static,
+    status: impl Fn() -> SharedString + 'static,
+) -> View {
+    let bar = |width, height| {
+        view()
+            .w(px(width))
+            .max_w(relative(1.0))
+            .h(px(height))
+            .rounded(px(6.0))
+            .bg(color::line())
+            .accessibility_elements_hidden(true)
+    };
+    let column = || {
+        view()
+            .flex_1()
+            .gap_3()
+            .child(bar(56.0, 12.0))
+            .child(bar(94.0, 28.0))
+    };
+    view()
+        .pt(px(6.0))
+        .px(px(super::space::GUTTER))
+        .gap_3()
+        .overflow_hidden()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .min_h(px(48.0))
+                .gap_3()
+                .child(text(title).typo(Type::LargeTitle).text_color(color::ink()))
+                .child(
+                    text(status)
+                        .typo(Type::Subhead)
+                        .text_color(color::muted())
+                        .flex_1(),
+                )
+                .child(spinner(18.0, color::accent())),
+        )
+        .child(
+            super::surface::card()
+                .p_4()
+                .gap_5()
+                .child(bar(72.0, 16.0))
+                .child(view().flex_row().gap_4().child(column()).child(column())),
+        )
+        .child(
+            view()
+                .my_2()
+                .rounded_full()
+                .h(px(50.0))
+                .bg(color::surface().opacity(0.72)),
+        )
+        .child(
+            super::surface::card()
+                .p_4()
+                .gap_4()
+                .child(bar(82.0, 16.0))
+                .child(bar(156.0, 12.0))
+                .child(bar(204.0, 12.0))
+                .child(bar(110.0, 16.0)),
+        )
+}
+
 /// What a badge says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -198,11 +280,18 @@ pub fn panel_stack(depth: impl Fn() -> u8 + 'static, child: impl IntoElement) ->
         if reduce_motion() {
             shift.set(0.0);
         } else if next != old {
-            shift.set(if next > old { 10.0 } else { -10.0 });
+            shift.set(if next > old {
+                motion::RISE
+            } else {
+                -motion::RISE
+            });
             shift.timing(0.0, motion::FAST, motion::SETTLE);
         }
     });
-    view().bind_translate_x(&shift).child(child)
+    view()
+        .bind_translate_x(&shift)
+        .bind_opacity(&shift.interpolate(&[-motion::RISE, 0.0, motion::RISE], &[0.8, 1.0, 0.8]))
+        .child(child)
 }
 
 /// All manual editors use the same exit choices after a change.

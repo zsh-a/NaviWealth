@@ -150,9 +150,11 @@ fn search_form(open: Signal<bool>) -> impl IntoElement {
     let save = move || {
         if let Err(problem) = assistant::set_search_key(&key.get_untracked()) {
             error.set(Some(problem));
+            false
         } else {
             close();
             crate::ui::toast::show_toast(copy("Search settings saved", "搜索设置已保存"), None);
+            true
         }
     };
     task_sheet(move || open.get(), back, || SheetMode::Compact,
@@ -172,5 +174,5 @@ fn search_form(open: Signal<bool>) -> impl IntoElement {
             }))
             .child(text(|| copy("Search terms go to Brave; the assistant is instructed to exclude private records. Opening links needs no key.", "搜索时关键词会发送至 Brave，助手被要求排除私人记录。打开网页链接无需密钥。"))
                 .typo(Type::Subhead).text_color(color::muted())),
-        Btn::primary().label(|| copy("Save", "保存").into()).disabled(move || !dirty()).on_press(save))
+        Btn::primary().label(|| copy("Save", "保存").into()).disabled(move || !dirty()).on_save(save))
 }

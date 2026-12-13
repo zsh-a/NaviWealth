@@ -30,6 +30,7 @@ fn native(registry: &mut Registry) {
         .register::<crate::features::extensions::ui::extension_surfaces::NativeContribution>()
         .register::<crate::features::extensions::ui::extension_surfaces::RecordPhoto>()
         .register::<ui::design::DesignTitle>()
+        .register::<ui::design::DesignPending>()
         .register::<ui::design::DesignSurface>()
         .register::<ui::design::DesignGlyph>()
         .register::<shell::notices::DesignNotices>()
@@ -130,22 +131,17 @@ pub fn App(props: AppProps) -> impl IntoElement {
     settings::load();
     set_color_scheme(settings::appearance().scheme());
     effect(move || set_color_scheme(settings::appearance().scheme()));
+    let reading = signal(false);
     let loaded = signal(None::<Result<(), String>>);
     spawn(async move {
-        let result = start_data(test_mode).await;
+        let result = start_data(test_mode, reading).await;
         if let Err(error) = &result {
             log::error!("startup: local data unavailable: {error}");
         }
         loaded.set(Some(result));
     });
     dynamic(move || match loaded.get() {
-        None => view()
-            .flex_1()
-            .bg(color::canvas())
-            .items_center()
-            .justify_center()
-            .child(ui::feedback::spinner(28.0, color::muted()))
-            .into_element(),
+        None => ui::feedback::startup(reading).into_element(),
         Some(Err(_)) => view()
             .flex_1()
             .bg(color::canvas())

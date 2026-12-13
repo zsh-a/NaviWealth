@@ -523,7 +523,7 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
     task_sheet(
         || active().with(|a| a.0.is_some()),
         back.clone(),
-        || SheetMode::Editor,
+        || SheetMode::Compact,
         sheet_header(move || title.into(), None, || s().cancel.into(), back),
         body,
         actions,

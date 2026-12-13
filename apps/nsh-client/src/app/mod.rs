@@ -18,37 +18,47 @@ use nsh_core::prelude::*;
 
 /// Open and validate the local snapshot before exposing actionable UI. Heavy
 /// reads execute off the engine; only committed mirrors are published here.
-pub(crate) async fn start_data(_test_mode: bool) -> Result<(), String> {
+pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Result<(), String> {
     let seed = data_dir().map(|dir| dir.join("catalog-seed.ndjson"));
-    let (ledger, catalog, extensions) = db::initialize(move |c| {
+    // Verify immutable installers alongside SQLite preparation. The registry
+    // still consumes the same OnceLock result and checks every stored revision.
+    let bundles =
+        blocking(|| crate::extension_host::registry::registry_snapshot::bundled().map(|_| ()));
+    let snapshot = db::initialize(move |c| {
         let ledger = finance::read_ledger(c)?;
         let seed = seed.and_then(|path| std::fs::read_to_string(path).ok());
         let catalog = crate::features::finance::catalog::read_catalog(c, seed)?;
         Ok((ledger, catalog, crate::extension_host::read_startup(c)))
-    })
-    .await?;
+    });
+    let (snapshot, warm) = futures::join!(snapshot, bundles);
+    if let Err(error) = warm {
+        log::warn!("installer preparation worker: {error}");
+    }
+    let (ledger, catalog, extensions) = snapshot?;
+    reading.set(true);
     finance::publish_loaded(ledger);
     crate::features::finance::catalog::publish_loaded(catalog);
     crate::features::assistant::migrate_pending_meals()?;
-    // Capture must be published before conversation migration adopts old
-    // drafts. The other stores in each group are independent, with at most
-    // three WAL readers running together and no actionable UI yet.
+    // Three concurrent WAL readers, without a barrier between each batch.
+    // Conversation migration adopts capture drafts and must follow capture.
     futures::try_join!(
-        capture::load_async(),
-        crate::features::import::statement_import::load_async(),
-        crate::features::finance::market::load_async(),
+        async {
+            capture::load_async().await?;
+            crate::features::assistant::load_async().await?;
+            notes::load_async().await
+        },
+        async {
+            crate::features::import::statement_import::load_async().await?;
+            meals::load_async().await?;
+            favorites::load_async().await
+        },
+        async {
+            crate::features::finance::market::load_async().await?;
+            weights::load_async().await?;
+            body_metrics::load_async().await?;
+            wearable::load_async().await
+        },
     )?;
-    futures::try_join!(
-        meals::load_async(),
-        favorites::load_async(),
-        crate::features::assistant::load_async(),
-    )?;
-    futures::try_join!(
-        notes::load_async(),
-        weights::load_async(),
-        body_metrics::load_async(),
-    )?;
-    wearable::load_async().await?;
     updates::load();
     backup::load();
     crate::extension_host::load_startup(extensions);

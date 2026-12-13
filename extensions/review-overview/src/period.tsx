@@ -65,57 +65,36 @@ export function Period(props: {
       .filter(Boolean)
       .join(" · ");
   const step = (delta: number) => props.onChange({ ...s(), back: s().back + delta });
-  const stacked = () => windowSize().width / fontScale() < 420 || title().length > 15;
   return (
     <View style={{ gap: 10 }}>
-      <View
-        style={{
-          flexDirection: stacked() ? "column" : "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-        }}
-      >
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <IconAction
+          icon="back"
+          label={tr("较早一期")}
+          id="older"
+          disabled={s().back >= MAX_BACK}
+          run={() => step(1)}
+        />
         <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            flex: stacked() ? undefined : 1,
-            alignSelf: "stretch",
-            minWidth: 0,
-          }}
+          testID="review-presented-period"
+          style={{ flex: 1, minWidth: 0, gap: 1, paddingHorizontal: 2, alignItems: "center" }}
         >
-          <IconAction
-            icon="back"
-            label={tr("较早一期")}
-            id="older"
-            disabled={s().back >= MAX_BACK}
-            run={() => step(1)}
-          />
-          <View
-            testID="review-presented-period"
-            style={{ flex: 1, minWidth: 0, gap: 1, paddingHorizontal: 2, alignItems: "center" }}
-          >
-            <DesignText variant="title" fit={title().length <= 15} numeric>
-              {title()}
-            </DesignText>
-            <DesignText variant="caption" tone={s().back === 0 ? "accent" : "muted"}>
-              {caption()}
-            </DesignText>
-          </View>
-          <IconAction
-            icon="chevron"
-            label={tr("较近一期")}
-            id="newer"
-            disabled={s().back === 0}
-            run={() => step(-1)}
-          />
+          <DesignText variant="title" fit={title().length <= 15} numeric>
+            {title()}
+          </DesignText>
+          <DesignText variant="caption" tone={s().back === 0 ? "accent" : "muted"}>
+            {caption()}
+          </DesignText>
         </View>
-        {!props.headerSwitch && !stacked() && (
-          <PeriodSwitch selection={s()} onChange={props.onChange} />
-        )}
+        <IconAction
+          icon="chevron"
+          label={tr("较近一期")}
+          id="newer"
+          disabled={s().back === 0}
+          run={() => step(-1)}
+        />
       </View>
-      {((!props.headerSwitch && stacked()) || props.currencies) && (
+      {(!props.headerSwitch || props.currencies) && (
         <View
           style={{
             flexDirection: "row",
@@ -125,9 +104,7 @@ export function Period(props: {
             gap: 6,
           }}
         >
-          {!props.headerSwitch && stacked() && (
-            <PeriodSwitch selection={s()} onChange={props.onChange} />
-          )}
+          {!props.headerSwitch && <PeriodSwitch selection={s()} onChange={props.onChange} />}
           {props.currencies && (
             <PillSwitch
               label={tr("金额币种")}

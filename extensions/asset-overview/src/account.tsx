@@ -1,3 +1,4 @@
+import type { Inspection } from "naviwealth-sdk/assets/trend";
 import { signedNativeAmount } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
@@ -15,7 +16,7 @@ import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { HistoryDisclosure } from "./detail";
 import { tr } from "./i18n";
@@ -39,9 +40,20 @@ const STATUS: Record<NaviExtension.AccountCheckRow["status"], string> = {
 
 const dated = (day: string) => civilDate(day, undefined, false, true);
 
-function AccountSummary(props: { data: Detail }): JSX.Element {
+function AccountSummary(props: { data: Detail; inspection: Inspection | null }): JSX.Element {
   return () => {
-    const { account, change_30d_minor: change } = props.data;
+    const { account, trend, change_30d_minor } = props.data;
+    const selected = trend.find(
+      (row) =>
+        row.day === props.inspection?.day && row.day !== trend.at(-1)?.day && row.minor !== null,
+    );
+    const first = trend.find((row) => row.minor !== null);
+    const change =
+      selected && selected.minor !== null && first?.minor != null
+        ? selected === first
+          ? null
+          : (BigInt(selected.minor) - BigInt(first.minor)).toString()
+        : change_30d_minor;
     const { purpose } = account;
     const currency = account.currency;
     const kind = account.kind === "asset" ? tr("资产账户") : tr("负债账户");
@@ -53,9 +65,15 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
         {account.balance_minor !== null && (
           <MoneyMetric
             scale="display"
-            minor={account.balance_minor}
+            minor={selected?.minor ?? account.balance_minor}
             currency={currency}
-            label={account.kind === "liability" ? tr("负债余额") : tr("当前余额")}
+            label={
+              selected
+                ? dated(selected.day)
+                : account.kind === "liability"
+                  ? tr("负债余额")
+                  : tr("当前余额")
+            }
             testID="asset-account-balance"
           />
         )}
@@ -65,27 +83,34 @@ function AccountSummary(props: { data: Detail }): JSX.Element {
           </DesignText>
         ) : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
+            {!selected && change !== null && <Caption text={tr("较 30 天前")} />}
             {change !== null && (
-              <>
-                <Caption text={tr("较 30 天前")} />
-                <DesignText
-                  variant="callout"
-                  numeric
-                  tone={BigInt(change) > 0n ? "gain" : BigInt(change) < 0n ? "loss" : "muted"}
-                >
-                  {displayAmount(change, currency, true)}
-                </DesignText>
-              </>
-            )}
-            <Caption
-              text={
-                account.checked_day === null
-                  ? tr("尚未核对")
-                  : tr("%{checked_day} 核对", {
-                      checked_day: dated(account.checked_day),
+              <DesignText
+                variant="callout"
+                numeric
+                tone={BigInt(change) > 0n ? "gain" : BigInt(change) < 0n ? "loss" : "muted"}
+              >
+                {selected && first
+                  ? tr("较 %{day}：%{v}", {
+                      day: civilDate(first.day),
+                      v: displayAmount(change, currency, true),
                     })
-              }
-            />
+                  : displayAmount(change, currency, true)}
+              </DesignText>
+            )}
+            {(!selected || change === null) && (
+              <Caption
+                text={
+                  selected
+                    ? tr("区间起点")
+                    : account.checked_day === null
+                      ? tr("尚未核对")
+                      : tr("%{checked_day} 核对", {
+                          checked_day: dated(account.checked_day),
+                        })
+                }
+              />
+            )}
           </View>
         )}
       </Stack>
@@ -182,7 +207,7 @@ function chartAmount(minor: string): number | null {
   const value = BigInt(minor);
   return value >= -CHART_MAX_MINOR && value <= CHART_MAX_MINOR ? Number(value) / 100 : null;
 }
-function Trend(props: { data: Detail }): JSX.Element {
+function Trend(props: { data: Detail; inspection: Signal<Inspection | null> }): JSX.Element {
   // The host guarantees that only days before the account's first
   // observation can be absent. Start the axis on that first dated value.
   const points = computed(
@@ -215,7 +240,12 @@ function Trend(props: { data: Detail }): JSX.Element {
         </Stack>
       }
     >
-      <InteractiveTrend label={tr("近 30 天余额")} points={points()} compact />
+      <InteractiveTrend
+        label={tr("近 30 天余额")}
+        points={points()}
+        compact
+        headline={props.inspection}
+      />
     </If>
   );
 }
@@ -279,6 +309,7 @@ export function AccountPage(props: {
   checks: AssetPages<NaviExtension.AccountCheckRow>;
 }): JSX.Element {
   const data = () => props.data;
+  const inspection = signal<Inspection | null>(null);
   const hasBalance = () => data().account.balance_minor !== null;
   // The host supplies consecutive observations ending today. A first
   // balance (including zero) is dated above; a curve needs a second day.
@@ -286,14 +317,12 @@ export function AccountPage(props: {
   return (
     <Stack testID="native-assets-account" gap={20}>
       <FocusBand gap={10}>
-        <AccountSummary data={data()} />
-        {hasTrend() && <Trend data={data()} />}
+        <AccountSummary data={data()} inspection={hasTrend() ? inspection() : null} />
+        {hasTrend() && <Trend data={data()} inspection={inspection} />}
       </FocusBand>
+      <AccountActions data={data()} />
       {hasBalance() && (
-        <>
-          <AccountActions data={data()} />
-          <AccountFacts data={data()} checksOpen={props.checksOpen} checks={props.checks} />
-        </>
+        <AccountFacts data={data()} checksOpen={props.checksOpen} checks={props.checks} />
       )}
       <Contributions />
       <Hairline />

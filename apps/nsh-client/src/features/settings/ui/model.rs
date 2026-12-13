@@ -335,6 +335,11 @@ pub fn model_editor(id: Option<String>) -> NavPage {
             if untracked(draft) != account {
                 return;
             }
+            haptic(Haptic::Notification(if result.is_ok() {
+                HapticNotification::Success
+            } else {
+                HapticNotification::Error
+            }));
             test.set(match result {
                 Ok((model, seconds)) => Test::Passed(s().connected(&model, seconds)),
                 Err(failure) => {
@@ -374,11 +379,8 @@ pub fn model_editor(id: Option<String>) -> NavPage {
     .child(note(
         move || model_error().then(|| s().error_model.into()),
         || true,
-    ))
-    .child(text(|| crate::i18n::catalog::copy(
-        "Photo recording requires image support. Test connection checks the text endpoint, not image capability.",
-        "照片记录需要模型支持图片输入。连接测试只校验文字接口，不验证图片能力。"
-    )).typo(Type::Caption).text_color(color::muted()));
+    ));
+    let help = signal(false);
     let key = view()
         .gap_1()
         .child(secure_field(
@@ -461,6 +463,12 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         .child(model_field)
         .child(key)
         .child(test_row(test, run_test))
+        .child(crate::ui::surface::reveal(
+            help,
+            text(|| copy("Testing sends one text request to this endpoint. Photo recording also requires a model with image support.", "测试会向此地址发送一次文本请求。照片记录还需要模型支持图片输入。"))
+                .typo(Type::Subhead).text_color(color::muted()),
+            crate::ui::surface::disclosure(help, || copy("What the test checks", "连接测试说明").into()),
+        ))
         .child(
             text(|| s().key_note)
                 .typo(Type::Caption)
@@ -514,7 +522,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                 Btn::primary()
                     .label(|| crate::i18n::catalog::copy("Save", "保存").into())
                     .disabled(move || !changed() || !draft().is_ready() || blocked())
-                    .on_press(move || {
+                    .on_save(move || {
                         tested.set(true);
                         let account = untracked(normalized);
                         if account.is_ready() {
@@ -534,10 +542,12 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                                         ),
                                         None,
                                     );
+                                    return true;
                                 }
                                 Err(problem) => save_error.set(Some(problem)),
                             }
                         }
+                        false
                     }),
             ),
     );
@@ -696,6 +706,21 @@ fn provider_path(provider: Provider) -> &'static str {
     }
 }
 
+fn connection_result(line: String, glyph: Icon, tint: AdaptiveColor) -> View {
+    view()
+        .flex_row()
+        .items_start()
+        .gap_2()
+        .child(crate::ui::icon(glyph, 16.0, tint))
+        .child(
+            text(line)
+                .typo(Type::Subhead)
+                .text_color(tint)
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+}
+
 fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
     view()
         .gap_2()
@@ -703,7 +728,13 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
             Btn::tonal()
                 .size(Size::Small)
                 .icon(Icon::Refresh)
-                .label(|| s().test_connection.into())
+                .label(move || {
+                    if matches!(test.get(), Test::Failed(_)) {
+                        copy("Retry connection", "重新测试").into()
+                    } else {
+                        s().test_connection.into()
+                    }
+                })
                 .busy(move || test.get() == Test::Testing)
                 .on_press(run)
                 .self_start(),
@@ -711,12 +742,8 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
         .child(dynamic(move || {
             let state = test.get();
             untracked(|| match state {
-                Test::Passed(line) => {
-                    Some(text(line).typo(Type::Subhead).text_color(color::positive()))
-                }
-                Test::Failed(line) => {
-                    Some(text(line).typo(Type::Subhead).text_color(color::danger()))
-                }
+                Test::Passed(line) => Some(connection_result(line, Icon::Check, color::positive())),
+                Test::Failed(line) => Some(connection_result(line, Icon::Alert, color::danger())),
                 Test::Idle | Test::Testing => None,
             })
         }))

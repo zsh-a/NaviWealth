@@ -211,9 +211,20 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                         .any(|value| value.to_lowercase().contains(&search))
                 })
                 .collect();
+            if entries.is_empty() && search.is_empty() {
+                let empty = crate::ui::feedback::empty_state(Icon::Archive, || copy("Catalog unavailable", "暂无扩展目录").into());
+                return if can_download {
+                    empty.action(Btn::tonal().icon(Icon::Refresh)
+                        .label(|| copy("Retry", "重试").into())
+                        .busy(move || ui.busy.get())
+                        .on_press(move || ui.refresh_store())).into_element()
+                } else {
+                    empty.body(|| copy("Install a signed package from the Installed tab.", "可在「已安装」中从文件安装签名扩展包。").into()).into_element()
+                };
+            }
             if entries.is_empty() {
                 return crate::ui::feedback::empty_state(Icon::Search, || copy("No matching extensions", "没有符合条件的扩展").into())
-                    .action(Btn::tonal().label(|| copy("Clear search", "清空搜索").into()).on_press(move || query.set(String::new())))
+                    .action(Btn::tonal().label(|| copy("Clear search", "清空搜索").into()).on_press(move || { dismiss_keyboard(); query.set(String::new()); }))
                     .into_element();
             }
             view()
