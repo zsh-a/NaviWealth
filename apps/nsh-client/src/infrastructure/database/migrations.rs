@@ -266,4 +266,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
     navi_finance::import::receipts::SCHEMA,
     // 64: opaque diagnostic correlation for pending receipts.
     navi_finance::import::receipts::TRACE_SCHEMA,
+    // 65: native history is the only source for assistant run details.
+    crate::features::assistant::persistence::ATTEMPT_METADATA_SCHEMA,
 ];

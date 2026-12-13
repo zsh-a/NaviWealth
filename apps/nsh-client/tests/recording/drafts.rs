@@ -115,7 +115,7 @@ fn historical_photo_draft_is_adopted_without_replaying_or_losing_evidence() -> R
     std::fs::write(folder.join("legacy-photo.png"), photo()).unwrap();
     let mut meal = meal_record();
     meal["meal"]["source_image"] = json!(1);
-    let (review, _) = capture::parse(&json!({"records":[meal]}).to_string()).unwrap();
+    let review = capture::parse_records(&json!([meal])).unwrap();
     let draft = Draft {
         id: "capture-legacy".into(),
         created_at_ms: 1,

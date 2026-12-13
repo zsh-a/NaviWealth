@@ -355,17 +355,7 @@ pub(crate) fn page() -> NavPage {
     let retry_target = computed(|| {
         assistant::with_current(|s| {
             let session = s?;
-            if !matches!(
-                session.status,
-                assistant::model::Status::Failed | assistant::model::Status::Interrupted
-            ) {
-                return None;
-            }
-            let attempt = session
-                .messages
-                .iter()
-                .rev()
-                .find(|m| m.history_start.is_some() || m.role == Role::User)?;
+            let (_, attempt, _) = session.retry_attempt()?;
             let reason = attempt
                 .failure_note
                 .clone()

@@ -495,7 +495,9 @@ pub fn set_quote_in_transaction(
     )?;
     let result = saved(tx)?;
     // Validate mark-to-market arithmetic before committing a price.
-    result.book.overview(&result.entries, today)?;
+    result
+        .book
+        .overview_with_rates(&result.entries, today, &[])?;
     Ok(result)
 }
 

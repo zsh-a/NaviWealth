@@ -10,7 +10,6 @@ use crate::features::capture::{
 use serde_json::{Value, json};
 
 const MAX_BYTES: usize = 80_000;
-const MAX_RECORDS: usize = 10;
 const REVIEW_REQUEST: &str = "Review assistant-proposed records";
 
 #[derive(Debug)]
@@ -19,13 +18,10 @@ pub struct Proposal {
 }
 
 pub fn schema_with_images(images: bool) -> Value {
-    let mut records = capture::schema()["properties"]["records"].clone();
-    records["minItems"] = json!(1);
-    records["maxItems"] = json!(MAX_RECORDS);
+    let mut records = capture::records_schema();
     records["description"] = json!(
         "All records for this turn in one batch (1 to 10). Put every visible food/drink of a meal in meal.foods; put separate meals or record types as separate elements in records."
     );
-    records["items"]["required"] = json!(["kind", "day"]);
     records["items"]["description"] = json!(
         "Include only the payload matching kind (for meal, also set slot); omit or set null for unrelated payload fields."
     );
@@ -102,7 +98,6 @@ pub fn schema_with_images(images: bool) -> Value {
 
 /// Domain parsing checks semantic validity. This extra boundary rejects fields
 /// outside the published tool schema, including fabricated approval/evidence.
-/// Nullable omitted payload fields retain capture's backwards-compatible parser.
 fn known_fields(value: &Value, schema: &Value) -> bool {
     if value.is_null() {
         return true;
@@ -129,7 +124,7 @@ fn known_fields(value: &Value, schema: &Value) -> bool {
 }
 
 /// Fill omitted optional tool fields with their canonical defaults before
-/// delegating to `capture::parse_detailed`, without altering any supplied value.
+/// delegating to `capture::parse_records`, without altering any supplied value.
 fn normalize_records(records: &Value) -> Value {
     let Some(items) = records.as_array() else {
         return records.clone();
@@ -195,11 +190,7 @@ fn parse_normalized(value: &Value, image_count: usize) -> Result<(Proposal, Valu
         })
         .ok_or("capture_invalid_text")?;
     let normalized = normalize_records(&value["records"]);
-    let (records, questions) = capture::parse_detailed(&json!({"records": normalized}).to_string())
-        .map_err(str::to_owned)?;
-    if records.is_empty() || records.len() > MAX_RECORDS || !questions.is_empty() {
-        return Err("capture_invalid_records".into());
-    }
+    let records = capture::parse_records(&normalized).map_err(str::to_owned)?;
     if !capture::valid_meal_image_numbers(&records, image_count) {
         return Err("capture_invalid_meal_image".into());
     }
@@ -297,6 +288,15 @@ mod tests {
         json!({"text":"午餐35元","records":[record]})
     }
 
+    #[test]
+    fn proposals_reject_questions_and_navigation() {
+        for field in ["question", "questions", "destination"] {
+            let mut value = proposal(money());
+            value[field] = json!("unexpected");
+            assert_eq!(parse(&value).unwrap_err(), "capture_invalid_fields");
+        }
+    }
+
     fn draft() -> Draft {
         serde_json::from_value(json!({"id":"capture:proposal","created_at_ms":123,
             "input":"","correction":"","photo":null,"records":[],
@@ -352,7 +352,11 @@ mod tests {
         let Turn::Assistant { reply, .. } = &draft.transcript[1] else {
             panic!("review reply");
         };
-        assert_eq!(capture::parse(reply).unwrap().0, draft.records);
+        assert_eq!(
+            capture::parse_records(&serde_json::from_str::<Value>(reply).unwrap()["records"])
+                .unwrap(),
+            draft.records
+        );
         let restored: Draft = serde_json::from_value(json!(draft)).unwrap();
         assert_eq!(draft, restored);
         // A later recognition reply cannot turn the model-authored account
@@ -578,7 +582,11 @@ mod tests {
         let Turn::Assistant { reply, .. } = &target.transcript[1] else {
             panic!("expected assistant turn")
         };
-        assert_eq!(capture::parse(reply).unwrap().0, target.records);
+        assert_eq!(
+            capture::parse_records(&serde_json::from_str::<Value>(reply).unwrap()["records"])
+                .unwrap(),
+            target.records
+        );
 
         // Text-only meal omitting source_image defaults cleanly to MealImage::None.
         let mut text_only = value;

@@ -135,19 +135,46 @@ fn metadata_list_does_not_hydrate_inactive_transcripts() {
 
 #[test]
 fn native_turn_views_keep_only_visible_thinking_and_bind_legacy_retries() {
-    let mut session = summarized_chat();
-    session.messages[0].history_start = Some(0);
-    session.messages.push(Message {
+    let mut original = summarized_chat();
+    original.messages[0].history_start = Some(0);
+    original.messages.push(Message {
         id: "retry".into(),
         role: Role::Tool,
         text: "正在重试上一条消息".into(),
         ..Message::default()
     });
-    session.history[1]["content"] = serde_json::json!([
+    original.history[1]["content"] = serde_json::json!([
         {"type":"thinking","thinking":"餐食".repeat(800),"thinkingSignature":"opaque"},
         {"type":"thinking","redacted":true,"thinking":"private","thinkingSignature":"encrypted"}
     ]);
-    session.load_run_views();
+    original.context_summary = None;
+    original.messages[0].images = vec!["photo.jpg".into()];
+    original.status = Status::Failed;
+    let mut old = serde_json::to_value(&original).unwrap();
+    old["messages"][0]["run_steps"] = serde_json::json!([{"thinking":"旧缓存"}]);
+    let mut c = navi_storage::memory(&[SCHEMA]).unwrap();
+    c.execute(
+        "INSERT INTO assistant_sessions VALUES(?1,?2,?3)",
+        params![original.id, original.updated_at_ms, old.to_string()],
+    )
+    .unwrap();
+    navi_storage::migrate(
+        &mut c,
+        &[
+            SCHEMA,
+            NORMALIZED_SCHEMA,
+            THREAD_SCHEMA,
+            TASK_SCHEMA,
+            ATTEMPT_METADATA_SCHEMA,
+        ],
+    )
+    .unwrap();
+    let session = session(&c, &original.id).unwrap().unwrap();
+    let (owner, retry, start) = session.retry_attempt().unwrap();
+    assert_eq!(owner.request_images, owner.images);
+    assert_eq!(retry.id, "retry");
+    assert_eq!(start, 0);
+    assert_eq!(session.history, original.history);
     assert!(session.messages[0].run_steps.is_empty());
     let [
         RunStep::Round {

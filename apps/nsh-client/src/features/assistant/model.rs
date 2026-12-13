@@ -14,39 +14,6 @@ pub enum Role {
     Tool,
 }
 
-/// Legacy schema-26 persisted summaries. Kept read-only for backward compatibility;
-/// active builds derive `RunStep` directly from native `AgentMessage` history.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum ArchivedRunStep {
-    Thinking(String),
-    Tool { name: String, error: Option<String> },
-    MoreStepsOmitted,
-}
-
-impl From<&ArchivedRunStep> for RunStep {
-    fn from(step: &ArchivedRunStep) -> Self {
-        match step {
-            ArchivedRunStep::Thinking(text) => Self::Thinking(text.clone()),
-            ArchivedRunStep::Tool { name, error } => {
-                let phase = match error.as_deref() {
-                    None => ToolPhase::Completed,
-                    Some("tool_no_result") => ToolPhase::NoResult,
-                    Some("tool_interrupted") => ToolPhase::Interrupted,
-                    Some(_) => ToolPhase::Failed,
-                };
-                Self::Tool {
-                    name: name.clone(),
-                    call_id: String::new(),
-                    phase,
-                    error: error.clone(),
-                }
-            }
-            ArchivedRunStep::MoreStepsOmitted => Self::MoreStepsOmitted,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoundOutcome {
     Running,
@@ -348,16 +315,6 @@ fn native_steps(turn: &[Value]) -> Vec<RunStep> {
     steps
 }
 
-pub(super) fn valid_archived_step(step: &ArchivedRunStep) -> bool {
-    match step {
-        ArchivedRunStep::Thinking(text) => text.len() <= MAX_THINKING_BYTES,
-        ArchivedRunStep::Tool { name, error } => {
-            valid_id(name) && error.as_deref().is_none_or(valid_id)
-        }
-        ArchivedRunStep::MoreStepsOmitted => true,
-    }
-}
-
 /// Aggregate, content-free counters from one completed run. A tool-only
 /// turn has no first text delta, and not every provider reports usage.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -387,9 +344,6 @@ pub struct Message {
     /// In-memory NSH view of the native turn. Never written to SQLite or sent to the model.
     #[serde(skip)]
     pub run_steps: Vec<RunStep>,
-    /// Compatibility for development builds which saved display summaries on messages.
-    #[serde(default, rename = "run_steps", skip_serializing_if = "Vec::is_empty")]
-    pub archived_steps: Vec<ArchivedRunStep>,
     pub id: String,
     pub role: Role,
     pub text: String,
@@ -498,23 +452,23 @@ pub struct Session {
 }
 
 impl Session {
-    pub(super) fn load_run_views(&mut self) {
-        // Earlier releases recorded the retry marker but put the native
-        // boundary only on its owner message. The latest attempt owns that turn.
-        let mut owner_start = None;
-        for message in &mut self.messages {
-            if message.role == Role::User {
-                owner_start = message.history_start;
-            } else if message.role == Role::Tool
-                && message.history_start.is_none()
-                && matches!(
-                    message.text.as_str(),
-                    "Retrying the last message" | "正在重试上一条消息"
-                )
-            {
-                message.history_start = owner_start;
-            }
+    /// Only a recorded submission can be retried. Display-only messages
+    /// have no provider boundary; matching their text could replay another turn.
+    pub(super) fn retry_attempt(&self) -> Option<(&Message, &Message, usize)> {
+        if !matches!(self.status, Status::Failed | Status::Interrupted) {
+            return None;
         }
+        let index = self.messages.iter().rposition(|m| m.role == Role::User)?;
+        let owner = &self.messages[index];
+        let start = owner.history_start?;
+        let attempt = self.messages[index..]
+            .iter()
+            .rev()
+            .find(|m| m.history_start == Some(start))?;
+        Some((owner, attempt, start))
+    }
+
+    pub(super) fn load_run_views(&mut self) {
         let mut end = self.history.len();
         for i in (0..self.messages.len()).rev() {
             let (prior, following) = self.messages.split_at_mut(i + 1);
@@ -532,11 +486,6 @@ impl Session {
             message.run_steps = source
                 .map(|turn| native_steps(attempt_prefix(turn, following)))
                 .unwrap_or_default();
-            if message.run_steps.is_empty() {
-                message.run_steps = message.archived_steps.iter().map(RunStep::from).collect();
-            } else {
-                message.archived_steps.clear();
-            }
         }
     }
 

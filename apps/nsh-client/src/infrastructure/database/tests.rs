@@ -2461,7 +2461,12 @@ fn holdings_restore_keeps_prices_and_rejects_trade_ledger_mismatch() {
         expected.entries
     );
     assert_eq!(
-        expected.book.overview(&expected.entries, day).unwrap().net,
+        expected
+            .book
+            .overview_with_rates(&expected.entries, day, &[])
+            .unwrap()
+            .snapshot
+            .net,
         50000
     );
     backup

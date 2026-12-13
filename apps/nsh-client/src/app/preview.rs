@@ -493,7 +493,9 @@ pub fn apply() {
             );
         }
         settings::save_height(Some(175));
-        settings::save_age(Some(33));
+        if settings::birth_date().is_none() {
+            settings::save_birth_date(Some(Day(jiff::civil::date(today.0.year() - 33, 1, 1))));
+        }
         settings::save_sex(Some(navi_health::bodycomp::Sex::Male));
         settings::save_goal_kg(Some(72.0));
     }

@@ -25,17 +25,12 @@ pub fn send(text: String, selection: context::Selection) -> Result<(), String> {
 }
 
 pub fn retry() -> Result<(), String> {
-    let session = current().ok_or("session_missing")?;
-    if !matches!(session.status, Status::Failed | Status::Interrupted) {
-        return Err("request_not_retryable".into());
-    }
-    let owner = session
-        .messages
-        .iter()
-        .rev()
-        .find(|m| m.role == Role::User)
-        .ok_or("owner_message_missing")?;
-    let text = queue::retry_text(&session, owner);
+    let text = with_current(|current| {
+        let session = current?;
+        let (owner, _, _) = session.retry_attempt()?;
+        Some(queue::retry_text(session, owner))
+    })
+    .ok_or("request_not_retryable")?;
     send_turn(text, true, None, None)
 }
 
@@ -59,16 +54,15 @@ fn send_turn(
     }
     let text = text.trim().to_owned();
     if (text.is_empty()
-        && current().is_none_or(|s| {
-            if retry {
-                s.messages
-                    .iter()
-                    .rev()
-                    .find(|m| m.role == Role::User)
-                    .is_none_or(|m| m.images.is_empty())
-            } else {
-                s.attachments.is_empty()
-            }
+        && with_current(|s| {
+            s.is_none_or(|s| {
+                if retry {
+                    s.retry_attempt()
+                        .is_none_or(|(owner, _, _)| owner.request_images.is_empty())
+                } else {
+                    s.attachments.is_empty()
+                }
+            })
         }))
         || text.chars().count() > 8000
     {
@@ -176,77 +170,27 @@ fn send_turn(
         };
     }
     let image_names = if retry {
-        session
-            .messages
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::User)
-            .map(|m| {
-                if m.request_images.is_empty() {
-                    m.images.clone()
-                } else {
-                    m.request_images.clone()
-                }
-            })
-            .unwrap_or_default()
+        let (owner, attempt, start) = session.retry_attempt().ok_or("request_not_retryable")?;
+        let prior_id = attempt.id.clone();
+        let images = owner.request_images.clone();
+        session.editing_capture = owner.editing_capture.clone();
+        // A failure during summarization may leave no native suffix at all.
+        let turn = session.history.split_off(start);
+        if !turn.is_empty() {
+            session.prior_attempts.insert(prior_id, turn);
+        }
+        images
     } else {
         conversation::request_images(&session)?
     };
     let thread = selected_thread().ok_or("thread_missing")?;
     let image_inputs = conversation::image_inputs(&image_names)?;
     if retry {
-        session.editing_capture = session
-            .messages
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::User)
-            .and_then(|m| m.editing_capture.clone());
-        // A retry repeats exactly the latest user turn, not the entire chat.
-        let owner = session
-            .messages
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::User)
-            .ok_or("owner_message_missing")?;
-        // A failure can happen while summarizing, before the native user turn
-        // was appended. Keep the exact pre-request prefix in that case too.
-        let start = owner.history_start.or_else(|| {
-            session.history.iter().rposition(|m| {
-                m["kind"] == "user"
-                    && (m["content"]
-                        .as_str()
-                        .is_some_and(|s| s == text || s.ends_with(&text))
-                        || m["content"].as_array().is_some_and(|blocks| {
-                            blocks.iter().any(|b| {
-                                b["type"] == "text"
-                                    && b["text"]
-                                        .as_str()
-                                        .is_some_and(|s| s == text || s.ends_with(&text))
-                            })
-                        }))
-            })
-        });
-        if let Some(index) = start {
-            // Move the replaced native turn out of model replay. Its original
-            // tool IDs and results remain available on the previous attempt.
-            let turn = session.history.split_off(index);
-            if !turn.is_empty() {
-                let prior_id = session
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|m| m.history_start == Some(index))
-                    .unwrap_or(owner)
-                    .id
-                    .clone();
-                session.prior_attempts.insert(prior_id, turn);
-            }
-        }
         session.context_summary = None;
         session.messages.push(Message {
             id: id(),
             role: Role::Tool,
-            text: copy("Retrying the last message", "正在重试上一条消息"),
+            text: copy("Retry", "重试"),
             history_start: Some(session.history.len()),
             created_at_ms: clock::now_ms(),
             ..Default::default()

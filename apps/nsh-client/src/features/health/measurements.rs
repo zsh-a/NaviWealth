@@ -1102,7 +1102,10 @@ mod tests {
                     .child(text("Change profile"))
                     .on_press(move || {
                         settings::save_height(Some(180));
-                        settings::save_age(Some(45));
+                        let year = crate::infrastructure::clock::today().0.year() - 45;
+                        assert!(settings::save_birth_date(Some(Day(jiff::civil::date(
+                            year, 1, 1
+                        )))));
                         settings::save_sex(Some(Sex::Female));
                         status.set("Profile changed".into());
                     }),

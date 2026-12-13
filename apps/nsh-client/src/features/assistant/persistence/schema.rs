@@ -155,3 +155,36 @@ pub const TABLES: &[(&str, &str)] = &[
         "id,task_id,run_id,segment_id,message_id,kind,source_id,label,created_at_ms,resolved_status",
     ),
 ];
+
+/// Normalize old display metadata once. The byte ledger tracks serialized
+/// bytes, not characters. Preserve any pre-existing mismatch for validation.
+pub const ATTEMPT_METADATA_SCHEMA: &str = "
+CREATE TEMP TRIGGER assistant_message_size_delta AFTER UPDATE OF body ON assistant_messages
+BEGIN
+    UPDATE assistant_sessions SET stored_bytes=stored_bytes
+        +length(CAST(NEW.body AS BLOB))-length(CAST(OLD.body AS BLOB))
+        WHERE id=NEW.session_id;
+END;
+
+-- Cached display summaries are not provider history.
+UPDATE assistant_messages SET body=json_remove(body,'$.run_steps')
+    WHERE json_type(body,'$.run_steps')='array';
+
+UPDATE assistant_messages SET body=json_set(body,'$.request_images',json_extract(body,'$.images'))
+    WHERE json_extract(body,'$.role')='user'
+      AND json_type(body,'$.history_start')='integer'
+      AND json_array_length(body,'$.images')>0
+      AND COALESCE(json_array_length(body,'$.request_images'),0)=0;
+
+-- Retry attempts already identify their owning turn. Do not match prose.
+UPDATE assistant_messages AS retry
+SET body=json_set(retry.body,'$.history_start',json_extract(owner.body,'$.history_start'))
+FROM assistant_run_attempts AS a
+JOIN assistant_messages AS owner ON owner.session_id=a.segment_id
+    AND json_extract(owner.body,'$.id')=a.turn_id
+WHERE a.ordinal>0 AND retry.session_id=a.segment_id
+    AND json_extract(retry.body,'$.id')=a.message_id
+    AND json_extract(retry.body,'$.history_start') IS NULL
+    AND json_type(owner.body,'$.history_start')='integer';
+
+DROP TRIGGER assistant_message_size_delta;";

@@ -333,15 +333,6 @@ pub fn save_height(height_cm: Option<u16>) {
     });
 }
 
-/// Legacy compatibility for old fixtures and development previews. The
-/// editor collects birth date; a saved birth date always takes precedence.
-pub fn save_age(age_years: Option<u16>) {
-    settings().update(|s| {
-        s.age_years = age_years.filter(|age| AGE_RANGE.contains(age));
-        persist(s);
-    });
-}
-
 /// Keeps a genuine birth date, or clears it. Invalid ages leave the saved
 /// profile unchanged; supplying a date retires the legacy static age.
 pub fn save_birth_date(birth_date: Option<Day>) -> bool {

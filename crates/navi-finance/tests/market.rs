@@ -101,7 +101,10 @@ fn dated_network_marks_and_manual_ties_preserve_historical_values() {
     let book = market::valued_book(&c, store::load(&c).unwrap()).unwrap();
     let journal = repository::transactions(&c).unwrap();
     assert_eq!(
-        book.overview(&journal, date(2026, 11, 9)).unwrap().net,
+        book.overview_with_rates(&journal, date(2026, 11, 9), &[])
+            .unwrap()
+            .snapshot
+            .net,
         40000
     );
     assert_eq!(

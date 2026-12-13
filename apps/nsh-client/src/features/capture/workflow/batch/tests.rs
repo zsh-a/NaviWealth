@@ -9,9 +9,7 @@ use nsh_testing::Headless;
 use serde_json::json;
 
 fn parsed(draft: &mut Draft, records: serde_json::Value) {
-    draft.records = model::parse(&json!({"records":records}).to_string())
-        .unwrap()
-        .0;
+    draft.records = model::parse_records(&records).unwrap();
     draft.status = Status::Ready;
     draft.model = "test".into();
 }
@@ -243,8 +241,8 @@ fn mixed_capture_commits_and_undoes_all_seven_records_as_one() {
 #[test]
 fn financial_payloads_reject_cross_kind_data_fractional_minor_units_and_guessed_ranges() {
     let item = json!({"day":"2026-11-20","kind":"balance","balance":{"account":"负债:Credit","actual":"30.12"}});
-    let parse = |v| model::parse(&json!({"records":[v]}).to_string());
-    let parsed = parse(item.clone()).unwrap().0;
+    let parse = |v| model::parse_records(&json!([v]));
+    let parsed = parse(item.clone()).unwrap();
     assert!(matches!(&parsed[0], Record::Balance { actual: -3012, .. }));
     let mut bad = item.clone();
     bad["balance"]["actual"] = json!("30.123");

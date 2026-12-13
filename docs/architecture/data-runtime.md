@@ -218,6 +218,12 @@ deadline only while foreground and online.
 composers, messages, replay history, run metadata, proposals, outcomes,
 record actions and prior attempts. The historical JSON body is consumed
 by a one-time migration; the runtime does not maintain a second live copy.
+
+Schema 65 removes cached display steps and fills missing retry boundaries
+from the stored attempt-to-turn links. The app derives run details from
+native history and retries only a turn with a recorded history boundary.
+Display-only messages remain readable but cannot trigger a retry.
+
 The header records storage usage. Composer edits and record receipts update
 their own rows without rewriting unchanged transcript and replay rows.
 The conversation list loads metadata; selected or running conversations

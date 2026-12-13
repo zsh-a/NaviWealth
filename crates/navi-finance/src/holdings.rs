@@ -7,7 +7,7 @@ use crate::{
     assets,
     currency::{Currency, FxRate},
     journal::{Posting, Source, Transaction},
-    money::{self, Minor},
+    money::Minor,
 };
 use jiff::civil::{Date, DateTime};
 use serde::{Deserialize, Serialize};
@@ -660,25 +660,5 @@ impl Book {
             },
             missing,
         })
-    }
-    /// Security cost is already an asset posting. Replace it with the known
-    /// market value, not cost+market value. Unpriced positions remain at cost.
-    /// Legacy CNY-only view; use overview_with_rates for a multi-currency book.
-    pub fn overview(&self, entries: &[Transaction], day: Date) -> Result<assets::Snapshot, Error> {
-        let mut snap = assets::snapshot(entries, day);
-        let mut delta = 0_i128;
-        for security in self
-            .securities
-            .iter()
-            .filter(|s| s.currency() == Currency::CNY)
-        {
-            let p = self.position(security, day)?;
-            if let Some(value) = p.value {
-                delta += i128::from(value) - i128::from(p.cost);
-            }
-        }
-        snap.assets = money::saturate(i128::from(snap.assets) + delta);
-        snap.net = money::saturate(i128::from(snap.net) + delta);
-        Ok(snap)
     }
 }

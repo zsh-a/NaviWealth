@@ -231,13 +231,19 @@ fn dated_prices_replace_cost_in_net_worth_and_never_backfill_the_past() {
     assert_eq!(
         marked
             .book
-            .overview(&marked.entries, date(2026, 11, 9))
+            .overview_with_rates(&marked.entries, date(2026, 11, 9), &[])
             .unwrap()
+            .snapshot
             .net,
         40000
     );
     assert_eq!(
-        marked.book.overview(&marked.entries, today).unwrap().net,
+        marked
+            .book
+            .overview_with_rates(&marked.entries, today, &[])
+            .unwrap()
+            .snapshot
+            .net,
         50000
     );
     assert_eq!(assets::snapshot(&marked.entries, today).net, 40000);
@@ -250,7 +256,11 @@ fn dated_prices_replace_cost_in_net_worth_and_never_backfill_the_past() {
         ..marked.book
     };
     assert_eq!(
-        unpriced.overview(&marked.entries, today).unwrap().net,
+        unpriced
+            .overview_with_rates(&marked.entries, today, &[])
+            .unwrap()
+            .snapshot
+            .net,
         40000
     );
     let zero = store::set_quote(
@@ -263,7 +273,14 @@ fn dated_prices_replace_cost_in_net_worth_and_never_backfill_the_past() {
         today,
     )
     .unwrap();
-    assert_eq!(zero.book.overview(&zero.entries, today).unwrap().net, 0);
+    assert_eq!(
+        zero.book
+            .overview_with_rates(&zero.entries, today, &[])
+            .unwrap()
+            .snapshot
+            .net,
+        0
+    );
     assert!(journal::spending(&zero.entries, date(2026, 11, 1), today).is_empty());
     repository::validate(&c).unwrap();
 }

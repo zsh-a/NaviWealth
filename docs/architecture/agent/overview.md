@@ -13,7 +13,7 @@ One dock entry serves general questions, recording, corrections and research. Ma
 ## From Send to receipt
 
 1. Resolve the selected destination and consent. Freeze the selected context and create a task, message and attempt together.
-2. Run the bounded loop. Check each tool against the capabilities of this turn. Persist ordered messages and artifacts, including pending questions and draft references.
+2. Run the bounded loop. Check each tool against the capabilities of this turn. Persist ordered messages and artifacts, including pending questions and draft references. Record proposals accept one batch of 1–10 records. Clarifications use `ask_user` separately.
 3. Render the answer or request owner review. Confirmation consumes the draft in the same transaction as the business write and its receipt. A retry starts a new attempt, not a new approval.
 4. On restart, mark unfinished attempts interrupted and reload the timeline from [normalized tables](../data-runtime.md#durable-conversation). Never replay a tool to reconstruct a screen.
 

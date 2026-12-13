@@ -10,8 +10,8 @@ use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
 use serde_json::json;
 
-fn parse(records: serde_json::Value) -> Result<Vec<Record>, model::InvalidCapture> {
-    model::parse(&json!({ "records": records }).to_string()).map(|(r, _)| r)
+fn parse(records: serde_json::Value) -> Result<Vec<Record>, &'static str> {
+    model::parse_records(&records)
 }
 
 #[test]

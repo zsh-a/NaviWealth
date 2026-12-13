@@ -138,8 +138,6 @@ fn valid_message_shape(message: &Message) -> bool {
                 || message.references.len() > 4
                 || message.references.iter().any(|l| !l.valid())))
         || message.text.len() > MAX_TEXT_BYTES
-        || message.archived_steps.len() > MAX_RUN_STEPS
-        || !message.archived_steps.iter().all(valid_archived_step)
         || !valid_images(&message.images)
         || !valid_images(&message.request_images)
         || message.record_targets.len() > 8
@@ -177,7 +175,6 @@ fn valid_message_shape(message: &Message) -> bool {
                 || !message.record_targets.is_empty()
                 || message.editing_capture.is_some()
                 || message.editing_extension.is_some()
-                || !message.archived_steps.is_empty()
         })
         || message
             .editing_capture

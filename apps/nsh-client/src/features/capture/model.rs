@@ -402,7 +402,7 @@ pub struct Draft {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<Vec<crate::features::capture::capture_evidence::FieldEvidence>>,
     /// The legacy single question, kept only to migrate older drafts.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub question: String,
     #[serde(default)]
     pub transcript: Vec<Turn>,
@@ -607,48 +607,38 @@ pub fn valid_budget(minor: i64) -> bool {
     minor > 0 && minor <= 10_000_000_000
 }
 
-pub fn schema() -> Value {
-    let mut meal = navi_health::recognition::response_schema();
-    meal["properties"]["source_image"] =
-        json!({"anyOf":[{"type":"integer","minimum":1,"maximum":MAX_ATTACHMENTS},{"type":"null"}]});
-    meal["required"]
-        .as_array_mut()
-        .expect("meal schema lists required fields")
-        .push(json!("source_image"));
-    json!({"type":"object","additionalProperties":false,"required":["records","questions"],"properties":{
-        "questions":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,
-            "required":["text","options"],"properties":{
-                "text":{"type":"string"},
-                "options":{"type":"array","maxItems":4,"items":{"type":"string"}}}}},
-        "records":{"type":"array","items":{"type":"object","additionalProperties":false,
-            "required":["kind","day","money","meal","slot","weight_kg","trade","balance","price","note"],"properties":{
-                "kind":{"type":"string","enum":["money","meal","weight","trade","balance","price","note","account","budget"]},
-                "day":{"type":"string"},
-                "money":{"anyOf":[navi_finance::recognition::schema(),{"type":"null"}]},
-                "meal":{"anyOf":[meal,{"type":"null"}]},
-                "slot":{"type":["string","null"],"enum":["breakfast","lunch","dinner","snack",null]},
-                "weight_kg":{"type":["number","null"]},
-                "trade":{"anyOf":[{"type":"object","additionalProperties":false,
-                    "required":["security","currency","kind","quantity","unit_price","amount","fee","cash"],
-                    "properties":{"security":{"type":"string"},"currency":{"enum":["CNY","HKD","USD"],"type":"string"},
-                        "kind":{"enum":["opening","buy","sell","dividend"],"type":"string"},
-                        "quantity":{"type":["string","null"]},"unit_price":{"type":["string","null"]},
-                        "amount":{"type":["string","null"]},"fee":{"type":["string","null"]},
-                        "cash":{"type":["string","null"]}}},{"type":"null"}]},
-                "balance":{"anyOf":[{"type":"object","additionalProperties":false,"required":["account","actual"],
-                    "properties":{"account":{"type":"string"},"actual":{"type":"string"}}},{"type":"null"}]},
-                "price":{"anyOf":[{"type":"object","additionalProperties":false,"required":["security","currency","unit_price"],
-                    "properties":{"security":{"type":"string"},"currency":{"enum":["CNY","HKD","USD"],"type":"string"},"unit_price":{"type":"string"}}},{"type":"null"}]},
-                "note":{"type":["string","null"]},
-                "account":{"anyOf":[{"type":"object","additionalProperties":false,"required":["name","purpose","currency","opening"],
-                    "properties":{"name":{"type":"string"},
-                        "purpose":{"enum":["cash","bank","wallet","brokerage","credit","loan"],"type":"string"},
-                        "currency":{"enum":["CNY","HKD","USD"],"type":"string"},
-                        "opening":{"type":["string","null"]}}},{"type":"null"}]},
-                "budget":{"anyOf":[{"type":"object","additionalProperties":false,"required":["monthly"],
-                    "properties":{"monthly":{"type":["string","null"]}}},{"type":"null"}]}
-            }}}
-    }})
+pub const MAX_RECORDS: usize = 10;
+
+pub(super) fn records_schema() -> Value {
+    let meal = navi_health::recognition::response_schema();
+    json!({"type":"array","minItems":1,"maxItems":MAX_RECORDS,"items":{"type":"object","additionalProperties":false,
+    "required":["kind","day"],"properties":{
+        "kind":{"type":"string","enum":["money","meal","weight","trade","balance","price","note","account","budget"]},
+        "day":{"type":"string"},
+        "money":{"anyOf":[navi_finance::recognition::schema(),{"type":"null"}]},
+        "meal":{"anyOf":[meal,{"type":"null"}]},
+        "slot":{"type":["string","null"],"enum":["breakfast","lunch","dinner","snack",null]},
+        "weight_kg":{"type":["number","null"]},
+        "trade":{"anyOf":[{"type":"object","additionalProperties":false,
+            "required":["security","currency","kind","quantity","unit_price","amount","fee","cash"],
+            "properties":{"security":{"type":"string"},"currency":{"enum":["CNY","HKD","USD"],"type":"string"},
+                "kind":{"enum":["opening","buy","sell","dividend"],"type":"string"},
+                "quantity":{"type":["string","null"]},"unit_price":{"type":["string","null"]},
+                "amount":{"type":["string","null"]},"fee":{"type":["string","null"]},
+                "cash":{"type":["string","null"]}}},{"type":"null"}]},
+        "balance":{"anyOf":[{"type":"object","additionalProperties":false,"required":["account","actual"],
+            "properties":{"account":{"type":"string"},"actual":{"type":"string"}}},{"type":"null"}]},
+        "price":{"anyOf":[{"type":"object","additionalProperties":false,"required":["security","currency","unit_price"],
+            "properties":{"security":{"type":"string"},"currency":{"enum":["CNY","HKD","USD"],"type":"string"},"unit_price":{"type":"string"}}},{"type":"null"}]},
+        "note":{"type":["string","null"]},
+        "account":{"anyOf":[{"type":"object","additionalProperties":false,"required":["name","purpose","currency","opening"],
+            "properties":{"name":{"type":"string"},
+                "purpose":{"enum":["cash","bank","wallet","brokerage","credit","loan"],"type":"string"},
+                "currency":{"enum":["CNY","HKD","USD"],"type":"string"},
+                "opening":{"type":["string","null"]}}},{"type":"null"}]},
+        "budget":{"anyOf":[{"type":"object","additionalProperties":false,"required":["monthly"],
+            "properties":{"monthly":{"type":["string","null"]}}},{"type":"null"}]}
+    }}})
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -687,75 +677,14 @@ pub fn valid_meal_image_numbers(records: &[Record], count: usize) -> bool {
         .iter()
         .all(|r| !matches!(r,Record::Meal{source_image,..} if !source_image.valid(count)))
 }
-/// Validate the complete response before exposing any proposed writes.
-/// Records and questions may share a turn; the owner still confirms
-/// everything, and `capture::ready` gates the confirmation on validity.
-pub fn parse(answer: &str) -> Result<(Vec<Record>, Vec<Question>), InvalidCapture> {
-    parse_detailed(answer).map_err(|_| InvalidCapture)
-}
-
-/// Same strict validation as [`parse`], returning an allowlisted snake_case
-/// diagnostic code so assistant tool retries can pinpoint the failing contract.
-pub(crate) fn parse_detailed(answer: &str) -> Result<(Vec<Record>, Vec<Question>), &'static str> {
+/// Parse the record array atomically. Clarifications use the separate
+/// ask_user contract; only the proposal envelope carries tool metadata.
+pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
     use navi_health::recognition::RecognitionError;
-
     const GENERIC: &str = "capture_invalid_records";
-
-    if answer.len() > 80_000 {
+    let items = value.as_array().ok_or(GENERIC)?;
+    if !(1..=MAX_RECORDS).contains(&items.len()) {
         return Err(GENERIC);
-    }
-    let value: Value = serde_json::from_str(answer).map_err(|_| GENERIC)?;
-    let items = value
-        .get("records")
-        .and_then(Value::as_array)
-        .ok_or(GENERIC)?;
-    if items.len() > 10 {
-        return Err(GENERIC);
-    }
-    let mut questions = Vec::new();
-    if let Some(asked) = value.get("questions").and_then(Value::as_array) {
-        if asked.len() > MAX_QUESTIONS {
-            return Err(GENERIC);
-        }
-        for question in asked {
-            let text = question
-                .get("text")
-                .and_then(Value::as_str)
-                .ok_or(GENERIC)?;
-            if text.chars().count() > 300 {
-                return Err(GENERIC);
-            }
-            let mut options = Vec::new();
-            if let Some(offered) = question.get("options").and_then(Value::as_array) {
-                if offered.len() > MAX_OPTIONS {
-                    return Err(GENERIC);
-                }
-                for option in offered {
-                    let option = option.as_str().ok_or(GENERIC)?.trim();
-                    if option.chars().count() > 80 {
-                        return Err(GENERIC);
-                    }
-                    if !option.is_empty() && !options.iter().any(|kept| kept == option) {
-                        options.push(option.to_owned());
-                    }
-                }
-            }
-            questions.push(Question {
-                text: text.trim().to_owned(),
-                options,
-            });
-        }
-    } else if let Some(question) = value.get("question").and_then(Value::as_str) {
-        // A reply in the older single-question shape still becomes a turn.
-        if question.chars().count() > 300 {
-            return Err(GENERIC);
-        }
-        if !question.trim().is_empty() {
-            questions.push(Question {
-                text: question.trim().to_owned(),
-                options: Vec::new(),
-            });
-        }
     }
     let mut records = Vec::new();
     let mut id = 0;
@@ -988,14 +917,7 @@ pub(crate) fn parse_detailed(answer: &str) -> Result<(Vec<Record>, Vec<Question>
         }
         records.push(record);
     }
-    if value
-        .get("destination")
-        .is_some_and(|value| !value.is_null())
-        || (records.is_empty() && questions.is_empty())
-    {
-        return Err(GENERIC);
-    }
-    Ok((records, questions))
+    Ok(records)
 }
 
 #[cfg(test)]
@@ -1021,8 +943,7 @@ mod tests {
         });
         draft.attachments.push("not-sent.png".into());
         assert_eq!(draft.sent_images(), vec!["scale.png", "rice.png"]);
-        let parse_meal =
-            |item: Value| parse(&json!({"records":[item]}).to_string()).map(|parsed| parsed.0);
+        let parse_meal = |item: Value| parse_records(&json!([item]));
         let mut item = test_meal();
         let unlinked = parse_meal(item.clone()).unwrap();
         assert!(valid_meal_image_numbers(&unlinked, 2));
@@ -1236,12 +1157,11 @@ mod tests {
     }
 
     #[test]
-    fn records_only_results_parse_and_navigation_is_not_a_record() {
-        let result = json!({"records":[{"kind":"weight","day":"2026-11-14",
-            "money":null,"meal":null,"slot":null,"weight_kg":74.2}]});
-        assert!(parse(&result.to_string()).unwrap().1.is_empty());
-        assert!(parse(&json!({"records":[]}).to_string()).is_err());
-        assert!(parse(&json!({"records":[],"destination":"assets"}).to_string()).is_err());
+    fn only_nonempty_record_arrays_are_valid() {
+        let entry = json!({"kind":"weight","day":"2026-11-14","weight_kg":74.2});
+        assert_eq!(parse_records(&json!([entry])).unwrap().len(), 1);
+        assert!(parse_records(&json!([])).is_err());
+        assert!(parse_records(&json!({"question":"Which day?"})).is_err());
     }
 
     fn empty_draft() -> Draft {
@@ -1298,7 +1218,7 @@ mod tests {
         let payload = json!({"records":[{"kind":"money","day":"2026-11-14","meal":null,"slot":null,"weight_kg":null,
             "money":{"kind":"expense","amount":"31.50","currency":"USD","account":null,"other_account":null,
             "category":"支出/USD:餐饮","time":null,"payee":"Lunch","note":""}}],"questions":[]});
-        let (mut records, _) = parse(&payload.to_string()).unwrap();
+        let mut records = parse_records(&payload["records"]).unwrap();
         let Record::Money { day, draft } = &mut records[0] else {
             panic!("money")
         };
@@ -1330,8 +1250,7 @@ mod tests {
         let money = json!({"kind":"money","day":"2026-11-14","meal":null,"slot":null,"weight_kg":null,
             "money":{"kind":"expense","amount":"31.50","currency":"CNY","account":null,"other_account":null,
             "category":"支出:餐饮","time":null,"payee":"Lunch","note":""}});
-        let parse_items =
-            |items: Vec<Value>| parse(&json!({"records":items,"questions":[]}).to_string());
+        let parse_items = |items: Vec<Value>| parse_records(&json!(items));
         assert!(
             parse_items(vec![money.clone()]).is_ok(),
             "missing account stays an editable draft"
@@ -1355,51 +1274,6 @@ mod tests {
             parse_items(vec![weight, other]).is_err(),
             "one weight per day cannot silently overwrite another in the batch"
         );
-    }
-
-    #[test]
-    fn questions_carry_options_and_share_a_turn_with_records() {
-        let money = json!({"kind":"money","day":"2026-11-14","meal":null,"slot":null,"weight_kg":null,
-            "money":{"kind":"expense","amount":"31.50","currency":"CNY","account":null,"other_account":null,
-            "category":"支出:餐饮","time":null,"payee":"Lunch","note":""}});
-        let (records, questions) = parse(
-            &json!({"records":[money],"questions":[
-                {"text":"这笔钱使用哪个账户？","options":["资产:Cash","资产:Bank",""]},
-                {"text":"用途是什么？","options":[]}
-            ]})
-            .to_string(),
-        )
-        .unwrap();
-        assert_eq!(records.len(), 1);
-        assert_eq!(
-            questions,
-            vec![
-                Question {
-                    text: "这笔钱使用哪个账户？".into(),
-                    options: vec!["资产:Cash".into(), "资产:Bank".into()],
-                },
-                Question {
-                    text: "用途是什么？".into(),
-                    options: Vec::new(),
-                },
-            ]
-        );
-        // A reply must do something: propose records or ask.
-        assert!(parse(&json!({"records":[],"questions":[]}).to_string()).is_err());
-        // Caps and the older single-question shape.
-        let options: Vec<String> = (0..5).map(|i| format!("opt{i}")).collect();
-        assert!(
-            parse(&json!({"records":[],"questions":[{"text":"?","options":options}]}).to_string())
-                .is_err()
-        );
-        assert!(parse(
-            &json!({"records":[],"questions":(0..4).map(|i| json!({"text":format!("?{i}"),"options":[]})).collect::<Vec<_>>()}).to_string()
-        )
-        .is_err());
-        let (records, questions) =
-            parse(&json!({"records":[],"question":"这笔钱使用哪个账户？"}).to_string()).unwrap();
-        assert!(records.is_empty());
-        assert_eq!(questions.len(), 1);
     }
 
     #[test]
@@ -1434,8 +1308,8 @@ mod tests {
             }) => {
                 assert_eq!(*records, 0);
                 assert_eq!(questions.len(), 1);
-                // The migrated reply replays as valid assistant output.
-                assert!(parse(reply).is_ok());
+                let stored: Value = serde_json::from_str(reply).unwrap();
+                assert_eq!(stored["questions"][0]["text"], questions[0].text);
             }
             other => panic!("expected an assistant turn, got {other:?}"),
         }
