@@ -5,6 +5,7 @@ import {
   AssetActions,
   Caption,
   FlowChart,
+  HistoryDisclosure,
   MoneyMetric,
   Ribbon,
   Section,
@@ -12,19 +13,9 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import {
-  ContinuousList,
-  DesignIcon,
-  DesignText,
-  FocusBand,
-  Hairline,
-  palette,
-  Tabs,
-} from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, FocusBand, Hairline, Tabs } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, fontScale, View, windowSize } from "nsh";
-
-import { Button } from "nsh/base";
+import { computed, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 
@@ -39,7 +30,7 @@ const LABELS: Partial<Record<string, string>> = {
   bank: tr("银行账户"),
   wallet: tr("电子钱包"),
   cash: tr("现金"),
-  brokerage: tr("券商现金"),
+  brokerage: tr("证券资金"),
   "unclassified-cash": tr("资金账户"),
 };
 function name(key: string): string {
@@ -90,67 +81,29 @@ const DIMENSIONS = [
   { value: "type", label: tr("按类型") },
   { value: "currency", label: tr("按币种") },
 ] as const;
-const OVERVIEW_DIMENSIONS = DIMENSIONS.map((item) => ({
-  ...item,
-  id: `overview-allocation-${item.value}`,
-}));
 const DETAIL_DIMENSIONS = DIMENSIONS.map((item) => ({ ...item, id: `allocation-${item.value}` }));
 
 export function AllocationOverview(props: {
   allocation: Allocation;
   dimension: Dimension;
 }): JSX.Element | null {
-  const p = palette();
-  const action = AssetActions();
   const allocation = () => props.allocation;
   const active = () => props.dimension;
   const rows = computed(() => slices(allocation(), active()));
   const notes = () => exclusions(allocation(), false);
-  const narrow = () => windowSize().width < 360 * fontScale();
   const distributed = () => allocation().by_type.length > 1 || allocation().by_currency.length > 1;
-  const visible = () => rows().length > 0;
+  const visible = () => distributed() || (rows()[0]?.member_count ?? 0) > 1;
   return (
     <If when={visible()}>
-      <Stack gap={6}>
-        <View style={{ height: 0.5, backgroundColor: p().line }} />
-        {!distributed() ? (
-          <ActionRow label={tr("资产分布")} value={name(rows()[0].key)} action="open-allocation" />
-        ) : (
-          <View
-            style={{
-              flexDirection: narrow() ? "column" : "row",
-              justifyContent: "space-between",
-              alignItems: narrow() ? "stretch" : "center",
-            }}
-          >
-            <Button
-              testID="extension-action-open-allocation"
-              accessibilityLabel={tr("资产分布")}
-              onPress={() => action("open-allocation")}
-              activeStyle={{ opacity: 0.65 }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
-                minHeight: 48,
-                backgroundColor: "transparent",
-              }}
-            >
-              <DesignText variant="headline">{tr("资产分布")}</DesignText>
-              <DesignIcon icon="chevron" size={15} tone="muted" />
-            </Button>
-            <View style={{ width: narrow() ? "100%" : 172 }}>
-              <Tabs
-                selected={active()}
-                options={OVERVIEW_DIMENSIONS}
-                onChange={(value) => action(`overview-allocation-${value}`)}
-              />
-            </View>
-          </View>
-        )}
+      <Stack gap={0}>
+        <Hairline />
+        <ActionRow
+          label={tr("资产分布")}
+          value={distributed() ? undefined : name(rows()[0].key)}
+          action="open-allocation"
+        />
         {rows().length > 1 && (
           <Ribbon
-            detailed={narrow()}
             items={rows().map((slice) => ({
               label: name(slice.key),
               value: slice.share_tenths,
@@ -161,7 +114,6 @@ export function AllocationOverview(props: {
             }))}
           />
         )}
-        {distributed() && rows().length === 1 && <Caption text={name(rows()[0].key)} />}
         {notes()}
       </Stack>
     </If>
@@ -209,18 +161,8 @@ function allocationFlow(
   }
   const showSlice = (index: number) =>
     action(`allocation-slice-${index}`, { key: rows[index].key });
-  if (key === null || members === null) {
-    return {
-      label: tr("可折算正资产构成"),
-      columns: [[{ key: "total", label: tr("正资产"), value: total, color: 0 }], categories],
-      links: categories.map((node) => ({ from: "total", to: node.key, value: node.value })),
-      onNodePress: (node) => {
-        const index = categories.findIndex((item) => item.key === node);
-        if (index >= 0) {
-          showSlice(index);
-        }
-      },
-    };
+  if (!key || !members) {
+    return null;
   }
   const selectedIndex = rows.findIndex((slice) => slice.key === key);
   if (selectedIndex < 0) {
@@ -307,7 +249,12 @@ function MemberRow(props: { member: Member; index: number }): JSX.Element {
               : tr("持仓市值")
             : tr("账户余额")
         }
-        value={formatNativeAmount(member.native_minor, member.currency)}
+        value={formatNativeAmount(member.cny_minor, "CNY")}
+        valueDetail={
+          member.currency === "CNY"
+            ? undefined
+            : formatNativeAmount(member.native_minor, member.currency)
+        }
         action={`allocation-${member.kind}-${index}`}
         payload={{ id: member.id }}
       />
@@ -327,9 +274,12 @@ export function AllocationPage(props: {
   const allocation = () => data().allocation;
   const rows = computed(() => slices(allocation(), data().dimension));
   const selected = computed(() => rows().find((slice) => slice.key === data().key));
-  const hasSplit = () => rows().length > 1 || (data().members?.total ?? 0) > 1;
+  const expanded = signal<string | null>(null);
+  const selection = () => `${data().dimension}:${data().key}`;
+  const hasSplit = () =>
+    rows().length > 1 && selected() !== undefined && (data().members?.total ?? 0) > 1;
   const chart = computed(() =>
-    hasSplit()
+    hasSplit() && expanded() === selection()
       ? allocationFlow(allocation(), data().dimension, data().key, data().members, action)
       : null,
   );
@@ -394,26 +344,38 @@ export function AllocationPage(props: {
         {rows().length === 0 && <Caption text={tr("没有可折算的正资产。")} />}
         {exclusions(allocation())}
       </FocusBand>
-      <If when={chart() !== null}>
-        <Section title={tr("构成")}>
-          <FlowChart
-            label={chart()?.label ?? tr("资产构成")}
-            currency="CNY"
-            columns={chart()?.columns ?? []}
-            links={chart()?.links ?? []}
-            onNodePress={(node) => chart()?.onNodePress(node)}
+      <If when={hasSplit()}>
+        <Stack gap={0}>
+          <HistoryDisclosure
+            id="allocation-flow"
+            title={tr("资产构成")}
+            expanded={expanded() === selection()}
+            toggle={() => expanded.set(expanded() === selection() ? null : selection())}
           />
-          {() => {
-            const members = data().members;
-            return selected() && members && members.total > members.items.length ? (
-              <Caption text={tr("图中展示主要成员，其余成员合并为一项。完整列表见下方。")} />
-            ) : null;
-          }}
-        </Section>
+          <If when={expanded() === selection()}>
+            <If when={chart() !== null}>
+              <FlowChart
+                label={chart()?.label ?? tr("资产构成")}
+                currency="CNY"
+                columns={chart()?.columns ?? []}
+                links={chart()?.links ?? []}
+                onNodePress={(node) => chart()?.onNodePress(node)}
+              />
+              {() => {
+                const members = data().members;
+                return selected() && members && members.total > members.items.length ? (
+                  <Caption text={tr("图中展示主要成员，其余成员合并为一项。完整列表见下方。")} />
+                ) : null;
+              }}
+            </If>
+            {chart() === null && (
+              <Caption
+                text={tr("金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。")}
+              />
+            )}
+          </If>
+        </Stack>
       </If>
-      {chart() === null && hasSplit() && (
-        <Caption text={tr("金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。")} />
-      )}
       {() => {
         const slice = selected();
         const { members } = data();

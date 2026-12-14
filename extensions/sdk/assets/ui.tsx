@@ -1,7 +1,8 @@
 import type { JSX } from "nsh";
-import { context, fontScale, Text, View } from "nsh";
+import { context, fontScale, reduceMotion, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "../copy";
+import { civilDate } from "../format";
 import type { NaviExtension } from "../index";
 import {
   Action,
@@ -58,12 +59,24 @@ export function formatValuationSource(source: string | null): string {
   }
 }
 
+export function assetDate(day: string) {
+  return civilDate(day, undefined, false, day.slice(0, 4) !== String(new Date().getFullYear()));
+}
+
 export function formatObservedTime(raw: string): string {
   const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(raw.trim());
   if (!match) {
     return raw;
   }
-  return `${match[1]} ${match[2]}${raw.trim().endsWith("Z") ? " UTC" : ""}`;
+  if (/(Z|[+-]\d\d:\d\d)$/.test(raw.trim())) {
+    const time = new Date(raw.trim().replace(" ", "T"));
+    if (!Number.isNaN(time.getTime())) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const day = [time.getFullYear(), pad(time.getMonth() + 1), pad(time.getDate())].join("-");
+      return `${assetDate(day)} ${pad(time.getHours())}:${pad(time.getMinutes())}`;
+    }
+  }
+  return `${assetDate(match[1])} ${match[2]}`;
 }
 
 // This layer transfers the asset route's action context into ordinary SDK
@@ -357,7 +370,7 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
     props.detailed ||
     fontScale() > 1.1 ||
     props.items.length === 1 ||
-    props.items.some((item) => displayMoneyLabel(item.amount).length > 11);
+    props.items.some((item) => item.label.length > 14);
   const entry = (item: RibbonItem, i: number) => (
     <View
       style={{
@@ -369,14 +382,12 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
         flexWrap: "wrap",
       }}
     >
-      <View style={{ width: 5, height: 26, borderRadius: 3, backgroundColor: color(i) }} />
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color(i) }} />
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
         <DesignText variant="caption" tone="muted">
           {item.label}
         </DesignText>
-        <DesignText variant={props.detailed ? "body" : "callout"}>
-          {displayMoneyLabel(item.amount)}
-        </DesignText>
+        {props.detailed && <DesignText variant="body">{displayMoneyLabel(item.amount)}</DesignText>}
       </View>
       <DesignText
         variant={props.detailed ? "headline" : "subhead"}
@@ -613,11 +624,55 @@ export function ActionPair(props: { primary: ActionProps; secondary?: ActionProp
   );
 }
 
-export function InlineBack(props: { label: string; action: string }) {
+/** Related history stays available without expanding every observation on arrival. */
+export function HistoryDisclosure(props: {
+  title: string;
+  subtitle?: string;
+  value?: string;
+  id: string;
+  expanded: boolean;
+  toggle: () => void;
+}) {
   return (
-    <View style={{ alignItems: "flex-start" }}>
-      <ActionButton variant="ghost" label={`‹ ${props.label}`} action={props.action} />
-    </View>
+    <Button
+      testID={`extension-action-${props.id}`}
+      accessibilityLabel={[props.title, props.subtitle, props.value].filter(Boolean).join(" ")}
+      accessibilityState={{ expanded: props.expanded }}
+      onPress={props.toggle}
+      activeStyle={{ opacity: 0.65 }}
+      style={{
+        minHeight: 52,
+        flexWrap: "wrap",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingVertical: 8,
+        backgroundColor: "transparent",
+      }}
+    >
+      <View style={{ flexGrow: 1, flexBasis: 120, minWidth: 0, gap: 3 }}>
+        <DesignText variant="body">{props.title}</DesignText>
+        {props.subtitle && (
+          <DesignText variant="caption" tone="muted">
+            {props.subtitle}
+          </DesignText>
+        )}
+      </View>
+      {props.value && (
+        <DesignText variant="callout" numeric>
+          {props.value}
+        </DesignText>
+      )}
+      <View
+        style={{
+          transitionProperty: "transform",
+          transitionDuration: reduceMotion() ? 0 : 160,
+          transform: [{ rotate: props.expanded ? "-90deg" : "90deg" }],
+        }}
+      >
+        <DesignIcon icon="chevron" size={18} tone="muted" />
+      </View>
+    </Button>
   );
 }
 

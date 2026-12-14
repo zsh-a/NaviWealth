@@ -1,4 +1,4 @@
-import { InteractiveTrend } from "naviwealth-sdk/assets/ui";
+import { InteractiveTrend } from "naviwealth-sdk/assets/trend";
 import type { QueryResource } from "naviwealth-sdk/runtime";
 import {
   Action,

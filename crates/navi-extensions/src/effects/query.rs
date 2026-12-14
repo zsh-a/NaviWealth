@@ -344,9 +344,21 @@ impl Query {
                 check_valuation_scope(manifest, inputs, None)?
             }
             Self::ValuationCloses { security, .. }
-            | Self::ValuationCloseVersions { security, .. }
-            | Self::ValuationChanges { security, .. } => {
-                check_valuation_scope(manifest, inputs, security.as_deref())?
+            | Self::ValuationChanges { security, .. }
+            | Self::ValuationCloseVersions { security, .. } => {
+                let group = match self {
+                    Self::ValuationCloseVersions { group, .. } => Some(group),
+                    _ => None,
+                };
+                if let Some((id, key)) =
+                    crate::valuation::archive_scope(manifest, &inputs.scope, group.is_some())
+                {
+                    if security.as_deref().unwrap_or_default() != id || key.as_ref() != group {
+                        return Err("query differs from selected valuation record".into());
+                    }
+                } else {
+                    check_valuation_scope(manifest, inputs, security.as_deref())?;
+                }
             }
             _ => {}
         }
@@ -625,6 +637,11 @@ impl QueryKind {
             Self::SnapshotHistory | Self::SnapshotDetail => {
                 Err("recorded net-worth history requires exact net-worth-snapshots feature scope".into())
             }
+            Self::ValuationCloses | Self::ValuationChanges | Self::ValuationCloseVersions
+                if civil(&inputs.today).is_some()
+                    && crate::valuation::archive_scope(
+                        manifest, &inputs.scope, matches!(self, Self::ValuationCloseVersions)
+                    ).is_some() => Ok(()),
             Self::ValuationRates | Self::ValuationSecurities | Self::ValuationSeries | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
                 if civil(&inputs.today).is_some() && valuation_feature_scope(manifest, &inputs.scope).is_some() => Ok(()),
             Self::ValuationRates | Self::ValuationSecurities | Self::ValuationSeries | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges

@@ -44,6 +44,8 @@ export interface Manifest {
       | "account-detail"
       | "holding-detail"
       | "valuation-maintenance"
+      | "valuation-records"
+      | "close-versions"
       | "historical-rate"
       | "net-worth-snapshots"
       | "asset-history"

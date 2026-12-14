@@ -6,6 +6,7 @@ import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
+  ActionRow,
   DateField,
   DesignText,
   Hairline,
@@ -27,10 +28,10 @@ type Period = NaviExtension.PricePeriod;
 export type PriceWindow = { period: Period; cursor: string | null; span: number; mode?: Mode };
 const date = (d: string) => civilDate(d, undefined, false, true);
 const ranges: { value: Period; label: string }[] = [
-  { value: "week", label: tr("1周") },
-  { value: "month", label: tr("1月") },
-  { value: "quarter", label: tr("3月") },
-  { value: "half-year", label: tr("6月") },
+  { value: "week", label: tr("7天") },
+  { value: "month", label: tr("30天") },
+  { value: "quarter", label: tr("90天") },
+  { value: "half-year", label: tr("半年") },
   { value: "year", label: tr("1年") },
   { value: "all", label: tr("全部") },
 ];
@@ -248,7 +249,6 @@ function Detail(
         }}
       >
         <View style={{ gap: 3 }}>
-          <DesignText variant="title">{name().name}</DesignText>
           <Caption
             text={[
               name().symbol,
@@ -450,30 +450,43 @@ function Detail(
         {nearest() && <Caption text={tr("所选日期没有报价，已定位到最近的报价日。")} />}
         <DayDetails data={data()} point={point() as Sample} versions={props.versions} />
       </If>
-      <If when={!!name().symbol}>
-        {statusNotice(data().refresh) && <Caption text={statusNotice(data().refresh) ?? ""} />}
-        <Action
-          id="price-refresh"
-          label={tr("补全历史行情")}
-          variant="quiet"
-          disabled={props.pending || data().refresh?.state === "loading"}
-          run={() => props.run({ type: "refresh-prices" })}
-        />
-      </If>
-      {!data().candles && point() && (
-        <Action
-          id="edit-price"
-          label={tr("手动修正当天价格")}
-          variant="quiet"
-          disabled={props.pending}
-          run={() => {
-            const p = point();
-            if (p) {
-              props.run({ type: "edit-price", day: p.day });
-            }
-          }}
-        />
+      {!!name().symbol && statusNotice(data().refresh) && (
+        <Caption text={statusNotice(data().refresh) ?? ""} />
       )}
+      <View
+        style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-evenly", gap: 6 }}
+      >
+        <If when={!!name().symbol}>
+          <Action
+            id="price-refresh"
+            label={tr("补全历史行情")}
+            variant="quiet"
+            disabled={props.pending || data().refresh?.state === "loading"}
+            run={() => props.run({ type: "refresh-prices" })}
+          />
+        </If>
+        {!data().candles && point() && (
+          <Action
+            id="edit-price"
+            label={tr("手动修正当天价格")}
+            variant="quiet"
+            disabled={props.pending}
+            run={() => {
+              const p = point();
+              if (p) {
+                props.run({ type: "edit-price", day: p.day });
+              }
+            }}
+          />
+        )}
+      </View>
+      <Hairline />
+      <ActionRow
+        id="price-binding"
+        label={name().symbol ? tr("修改关联标的") : tr("关联市场标的")}
+        disabled={props.pending}
+        run={() => props.run({ type: "bind-listing" })}
+      />
     </Stack>
   );
 }

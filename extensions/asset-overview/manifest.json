@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "5.0.45",
+  "version": "5.0.47",
   "api": "3",
   "slots": [
     "extension-page"
@@ -56,13 +56,13 @@
     },
     {
       "id": "archived-accounts",
-      "title": "已停用账户",
-      "title_en": "Inactive accounts",
+      "title": "已归档账户",
+      "title_en": "Archived accounts",
       "params": {}
     },
     {
       "id": "closed-holdings",
-      "title": "清仓持仓",
+      "title": "已清仓持仓",
       "title_en": "Closed holdings",
       "params": {}
     },

@@ -359,6 +359,8 @@ pub enum EntryPointKind {
     AccountDetail,
     HoldingDetail,
     ValuationMaintenance,
+    ValuationRecords,
+    CloseVersions,
     HistoricalRate,
     NetWorthSnapshots,
     SnapshotDetail,
@@ -483,6 +485,12 @@ impl Manifest {
             && crate::valuation::valuation_route_security(params).is_none()
         {
             return Err("invalid valuation-maintenance route parameters".into());
+        }
+        if self.entry_point(EntryPointKind::ValuationRecords) == Some(route)
+            || self.entry_point(EntryPointKind::CloseVersions) == Some(route)
+        {
+            crate::valuation::archive_params(params)
+                .ok_or("invalid valuation archive parameters")?;
         }
         if self.entry_point(EntryPointKind::HistoricalRate) == Some(route)
             && crate::valuation::historical_rate_route_params(params).is_none()
@@ -1001,6 +1009,27 @@ impl Manifest {
                         })
                     {
                         return Err(ManifestError::Invalid("valuation-maintenance entry requires valuation read grant and security/currency/section route with optional period/cursor pair".into()));
+                    }
+                }
+                EntryPointKind::ValuationRecords | EntryPointKind::CloseVersions => {
+                    let versions = entry.kind == EntryPointKind::CloseVersions;
+                    let fields: &[&str] = if versions {
+                        &["security", "market", "symbol", "currency"]
+                    } else {
+                        &["security", "section"]
+                    };
+                    let route = m.routes.iter().find(|r| r.id == entry.route);
+                    if m.entry_point(EntryPointKind::ValuationMaintenance)
+                        .is_none()
+                        || !route.is_some_and(|r| {
+                            r.params.len() == fields.len() + usize::from(versions)
+                                && fields
+                                    .iter()
+                                    .all(|k| r.params.get(*k) == Some(&RouteParamKind::Text))
+                                && (!versions || r.params.get("day") == Some(&RouteParamKind::Day))
+                        })
+                    {
+                        return Err(ManifestError::Invalid("valuation archive requires valuation-maintenance and exact archive parameters".into()));
                     }
                 }
                 EntryPointKind::HistoricalRate => {

@@ -177,6 +177,25 @@ pub(super) fn content_page_for(
             .and_then(|ext| match &scope.get() {
                 Scope::Feature { route, params } => {
                     ext.manifest().route(route, params).ok().map(|spec| {
+                        if ext
+                            .manifest()
+                            .entry_point(navi_extensions::EntryPointKind::ValuationMaintenance)
+                            == Some(route)
+                            && ext
+                                .granted
+                                .contains(&navi_extensions::Permission::ReadValuationRecords)
+                            && nav::extension_feature_available(&title_id, route, params)
+                            && let Some(navi_extensions::RouteParam::Text(id)) =
+                                params.get("security")
+                            && !id.is_empty()
+                            && let Some(security) =
+                                crate::features::finance::ledger::holdings_snapshot()
+                                    .securities
+                                    .iter()
+                                    .find(|s| s.id == *id)
+                        {
+                            return security.name.clone();
+                        }
                         if crate::i18n::catalog::is_zh() {
                             spec.title.clone()
                         } else {

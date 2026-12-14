@@ -212,8 +212,7 @@ export function Contribution(props){
             .matches("id:extension-action-holding-prices-more")?
     );
     assert!(!app.shows("id:holding-prices"));
-    app.press_ready("label:Price period: Last year")?;
-    app.wait_for("text:/.*0[.]099.*/")?;
+    assert!(!app.shows("label:Price period: Last year"));
     common::tab::scroll_until(
         &mut app,
         "id:holding-trades",
@@ -222,15 +221,15 @@ export function Contribution(props){
         8,
     )?;
     app.wait_for("id:extension-sparkline")?;
-    let year_chart = holding_chart(&mut app)?;
+    let retained_chart = holding_chart(&mut app)?;
     assert_eq!(
-        initial_chart.id, year_chart.id,
+        initial_chart.id, retained_chart.id,
         "holding chart was remounted"
     );
-    assert_eq!(initial_chart.bounds.size, year_chart.bounds.size);
+    assert_eq!(initial_chart.bounds.size, retained_chart.bounds.size);
     action(&mut app, "holding-price-history")?;
     app.wait_for("id:price-explorer")?;
-    // Opening the full chart keeps the holding’s year rather than resetting to a month.
+    action(&mut app, "price-period-year")?;
     app.wait_for("text:/.*100 quotes.*Sampled chart.*/")?;
     assert!(!app.shows("id:extension-action-price-mode-candles"));
     action(&mut app, "price-prev")?;

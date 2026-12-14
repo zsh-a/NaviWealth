@@ -1,7 +1,7 @@
 {
   "id": "valuation-maintenance",
   "name": "估值维护",
-  "version": "2.0.38",
+  "version": "2.0.40",
   "api": "3",
   "slots": [
     "extension-page"
@@ -17,6 +17,14 @@
     {
       "kind": "historical-rate",
       "route": "historical-rate"
+    },
+    {
+      "kind": "valuation-records",
+      "route": "valuation-records"
+    },
+    {
+      "kind": "close-versions",
+      "route": "close-versions"
     }
   ],
   "routes": [
@@ -29,7 +37,8 @@
         "section": "text",
         "period": "text",
         "cursor": "text"
-      }
+      },
+      "title_en": "Prices & rates"
     },
     {
       "id": "historical-rate",
@@ -38,6 +47,28 @@
         "currency": "text",
         "from": "day",
         "to": "day"
+      },
+      "title_en": "Historical rates"
+    },
+    {
+      "id": "valuation-records",
+      "title": "估值记录",
+      "title_en": "Valuation records",
+      "params": {
+        "security": "text",
+        "section": "text"
+      }
+    },
+    {
+      "id": "close-versions",
+      "title": "收盘价版本",
+      "title_en": "Closing price versions",
+      "params": {
+        "security": "text",
+        "market": "text",
+        "symbol": "text",
+        "currency": "text",
+        "day": "day"
       }
     }
   ]

@@ -28,7 +28,7 @@ test("shared visual system across tabs and asset details", async () => {
     await app.screenshot(`.nsh/design-system-assets-${colorScheme}.png`);
     await app.press("id:extension-action-open-allocation");
     await app.waitFor("id:allocation-total");
-    await app.waitFor("id:extension-sankey");
+    expect(app.shows("id:extension-sankey")).toBe(false);
     await app.press("id:extension-action-allocation-slice-0");
     await app.screenshot(`.nsh/design-system-alloc-${colorScheme}.png`);
     await app.back();

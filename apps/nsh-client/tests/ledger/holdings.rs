@@ -134,7 +134,8 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:¥6.25")?;
     action(&mut app, "holding-price-history")?;
-    app.wait_for("text:价格与汇率")?;
+    app.wait_for("id:price-explorer")?;
+    app.wait_for("text:Fund")?;
     app.press_ready("label:Back")?;
     for tag in ["en", "zh-CN"] {
         let locale = Locale::parse(tag).unwrap();

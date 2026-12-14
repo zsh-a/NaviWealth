@@ -114,17 +114,17 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     // No snapshot was taken on December 31. Start the recorded change on
     // January 1; both the list and the chart exclude the actual Dec 30 capture.
     app.wait_for("text:vs Jan 1: +¥7.00")?;
-    app.wait_for("text:/^Saved 2026-01-01/")?;
-    assert!(!app.shows("text:/^Saved 2025-12-3/"));
+    app.wait_for("label:/^Saved 2026-01-01/")?;
+    assert!(!app.shows("label:/^Saved 2025-12-3/"));
     let snapshot_chart = visible_chart(&mut app, "native-snapshot-history")?;
     period(&mut app, "Last year")?;
-    app.wait_for("text:/^Saved 2025-12-30/")?;
-    assert!(!app.shows("text:/^Saved 2024/"));
+    app.wait_for("label:/^Saved 2025-12-30/")?;
+    assert!(!app.shows("label:/^Saved 2024/"));
     let year_chart = visible_chart(&mut app, "native-snapshot-history")?;
     assert_eq!(year_chart.id, snapshot_chart.id);
     assert_eq!(year_chart.bounds.size, snapshot_chart.bounds.size);
     period(&mut app, "All")?;
-    app.wait_for("text:/^Saved 2024-12-15/")?;
+    app.wait_for("label:/^Saved 2024-12-15/")?;
     assert_eq!(
         visible_chart(&mut app, "native-snapshot-history")?.id,
         snapshot_chart.id
@@ -222,9 +222,14 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for("text:/^Recalculated day by day/")?;
+    action(&mut app, "history-basis")?;
+    app.wait_for("text:/^Recalculated daily/")?;
     app.press_ready("label:History basis: Saved snapshots")?;
     app.wait_for("text:/^Saved /")?;
+    assert!(!app.shows("id:extension-control-snapshot-period-month"));
+    action(&mut app, "snapshot-0")?;
+    app.wait_for("text:Snapshot details")?;
+    app.press_ready("label:Back")?;
     assert!(!app.shows("Record current valuation"));
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     app.press_ready("label:History basis: Estimated history")?;
@@ -388,23 +393,25 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
             .is_some_and(|node| node.selected)
     })?;
     app.wait_for("text:0.912345")?;
-    app.wait_for("text:1 HKD in CNY")?;
     assert_eq!(
         visible_chart(&mut app, "native-valuation-rates")?.id,
         rate_chart.id
     );
-    app.press_ready("label:View: Data management")?;
-    app.wait_for(&format!("510300.SH · {day}"))?;
+    action(&mut app, "open-records")?;
+    app.wait_for(&format!("label:/^510300[.]SH · {day} /"))?;
     action(&mut app, "close-group-0")?;
-    app.wait_for("text:Close price versions")?;
+    app.wait_for("text:Closing price versions")?;
     for amount in ["¥4", "¥5", "¥6"] {
         app.wait_for(&format!("text:{amount}"))?;
     }
     app.wait_for("text:Tencent quote")?;
-    app.wait_for("label:Maintenance: Valuation changes")?;
-    app.press_ready("label:Maintenance: Valuation changes")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("label:Valuation records: Valuation changes")?;
+    app.press_ready("label:Valuation records: Valuation changes")?;
+    app.press_ready("label:/^USD → CNY .*Manual 7[.]1$/")?;
     app.wait_for("text:CNY 7.1 / USD")?;
-    app.wait_for(&format!("text:/^{day} · Manual · .+/"))?;
+    app.wait_for("text:/^Received: /")?;
+    app.wait_for(&format!("text:{day}"))?;
     Ok(())
 }
 
@@ -534,7 +541,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     );
     let overview_comparison = format!("label:vs {baseline}: CNY +95.00");
     app.wait_for(&overview_comparison)?;
-    action(&mut app, "hero-comparison")?;
+    action(&mut app, "hero-full-history")?;
     app.wait_for(&comparison)?;
     app.wait_for("id:native-asset-history >> label:CNY 195.00")?;
     action(&mut app, "history-breakdown")?;
@@ -550,7 +557,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     let mut app = restart();
     app.press_ready("label:Assets")?;
     app.wait_for(&overview_comparison)?;
-    action(&mut app, "hero-comparison")?;
+    action(&mut app, "hero-full-history")?;
     app.wait_for(&comparison)?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:¥105.00 → ¥200.00")?;
@@ -560,7 +567,7 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     period(&mut app, "This comparison")?;
     app.wait_for(&comparison)?;
     app.press_ready("label:History basis: Saved snapshots")?;
-    app.wait_for("text:Snapshot records")?;
+    app.wait_for("id:native-snapshot-history")?;
     app.press_ready("label:History basis: Estimated history")?;
     app.wait_for(&comparison)?;
     Ok(())

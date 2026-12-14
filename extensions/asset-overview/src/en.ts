@@ -34,8 +34,6 @@ export const en: Readonly<Record<string, string>> = {
   "1vq45yd": "vs 30 days ago",
   // 尚未核对
   x44at6: "Not checked yet",
-  // %{checked_day} 核对
-  "1lrko1": "Checked %{checked_day}",
   // 设置起始余额
   "139j8vh": "Set opening balance",
   // 核对余额
@@ -44,16 +42,10 @@ export const en: Readonly<Record<string, string>> = {
   "1fltw4b": "Repay",
   // 记一笔
   fop1or: "Record",
-  // 信息
-  "1ieau49": "Details",
   // 起始余额
   axwnvp: "Opening balance",
   // 尚无独立起始余额记录
   "1iuapah": "No separate opening balance recorded",
-  // 余额来源
-  "5ypay6": "Balance source",
-  // 账本记录 · %{day}
-  "1s0uzru": "Ledger · %{day}",
   // 余额核对历史
   yd7bk: "Balance check history",
   // %{v}%{v1} · %{total} 次核对
@@ -70,16 +62,10 @@ export const en: Readonly<Record<string, string>> = {
   "1cmbtc6": "Balance, last 30 days",
   // 查看交易
   "1ea4p90": "View transaction",
-  // 账户交易记录
-  rczqng: "Account transactions",
-  // 共 %{total} 笔交易
-  "1e31ncc": "Transactions: %{total}",
   // 尚无交易。
   "1hbaqtg": "No transactions yet.",
   // 持仓
   "1clfzbh": "Holdings",
-  // 券商现金
-  "11ci0uw": "Brokerage cash",
   // 资金账户
   "19wmvh1": "Cash accounts",
   // 缺少 %{v} 汇率，相关资产未计入分布。
@@ -94,10 +80,6 @@ export const en: Readonly<Record<string, string>> = {
   "1c6uody": "By currency",
   // 资产分布
   "13w2u6v": "Allocation",
-  // 可折算正资产构成
-  df2tqh: "Convertible positive assets",
-  // 正资产
-  "18kendr": "Positive assets",
   // 汇总
   "1rv6a7b": "Summary",
   // 其余 %{v} 项
@@ -122,8 +104,6 @@ export const en: Readonly<Record<string, string>> = {
   "75150v": "All groups",
   // 没有可折算的正资产。
   "1ymc4bl": "No convertible positive assets.",
-  // 构成
-  lnvs6x: "Breakdown",
   // 资产构成
   "121f8aw": "Asset breakdown",
   // 图中展示主要成员，其余成员合并为一项。完整列表见下方。
@@ -137,24 +117,6 @@ export const en: Readonly<Record<string, string>> = {
   bau5kv: "No members",
   // 尚无确认余额
   "1yn1tv7": "No confirmed balance yet",
-  // 已停用账户
-  ghm3m6: "Inactive accounts",
-  // 清仓持仓
-  "5j6wdt": "Closed holdings",
-  // 暂无已停用账户。
-  wnal3q: "No inactive accounts.",
-  // 暂无清仓持仓。
-  q68s3n: "No closed holdings.",
-  // 7天
-  "1b0f6z1": "7D",
-  // 30天
-  q1kx3h: "30D",
-  // 90天
-  "1j86z5r": "90D",
-  // 1年
-  oj8ud4: "1Y",
-  // 今年
-  "1penkcr": "YTD",
   // 较 %{from}：%{v}
   "1npn5tk": "vs %{from}: %{v}",
   // 较 %{v}：%{v1}
@@ -179,12 +141,6 @@ export const en: Readonly<Record<string, string>> = {
   k668o9: "Sell",
   // 分红
   "19hnry9": "Dividend",
-  // A 股
-  "1dkc7jz": "China A",
-  // 港股
-  "1fjmnh": "Hong Kong",
-  // 美股
-  hhyck0: "US",
   //  · 前收盘价
   "1afgt3u": " · Previous close",
   //  · 较早报价
@@ -205,14 +161,10 @@ export const en: Readonly<Record<string, string>> = {
   kleu6z: "No quote available; valued at cost, so unrealized P&L is unavailable.",
   // 记录交易
   mmdkaf: "Record trade",
-  // 更新价格
-  "1i4fvg2": "Update price",
   // 累计分红
   "1ltnfah": "Total dividends",
   // 已实现盈亏
   "1lsayne": "Realized P&L",
-  // 持仓信息
-  "1cie1dd": "Position",
   // 数量
   "1i54xuo": "Quantity",
   // 单位成本
@@ -225,26 +177,14 @@ export const en: Readonly<Record<string, string>> = {
   "1aalgpf": "No quote yet",
   // 单位价格走势
   iogct5: "Unit price trend",
-  // 本期暂无报价
-  "105z25u": "No quotes in this period",
-  // 刷新本期价格
-  "1dcoo30": "Refresh prices for this period",
-  // 价格期间
-  "10jeo05": "Price period",
   // 正在读取所选期间…
   "1ks1la7": "Reading the selected period…",
-  // 报价与标的
-  lt2ode: "Quote and security",
   // 关联市场标的
   "1lt1pst": "Linked security",
-  // 修改关联标的
-  n68n9g: "Change linked security",
-  // 采样时间 %{v}
-  "1785r8e": "Sampled %{v}",
   //  · %{v} 份
   "1m68u6y": " · %{v} units",
   // 交易记录
-  sqejzz: "Trades",
+  sqejzz: "Transactions",
   // 尚无交易记录。
   "1wqwvfx": "No trades yet.",
   // 估算历史
@@ -292,9 +232,6 @@ export const en: Readonly<Record<string, string>> = {
   "9yz6k": "Missing %{currency} rate",
   // 估值依据
   qaq2k6: "Valuation basis",
-  // 按历史账本、持仓、价格和汇率逐日重算；无行情时按成本估值。切至「留存快照」可查看当时实际留存记录。
-  adzclm:
-    "Recalculated day by day from the ledger, holdings, prices and rates; holdings without quotes are valued at cost. Switch to Saved snapshots to see what was actually saved at the time.",
   // 收入
   bovgck: "Income",
   // 支出
@@ -311,8 +248,6 @@ export const en: Readonly<Record<string, string>> = {
   "962u48": "Net worth change",
   // 区间估值不完整
   zjuxna: "Incomplete valuation in this range",
-  // 变化明细
-  gg93k3: "Change details",
   // 历史口径
   "8d2qpi": "History basis",
   // 需要读取完整资产估算历史权限
@@ -367,16 +302,12 @@ export const en: Readonly<Record<string, string>> = {
   ghvv06: "Conversion rates",
   // 本次未留存折算汇率。
   "1yuhe8s": "No conversion rates were saved this time.",
-  // %{day} · 留存快照
-  "12iijcs": "%{day} · Saved snapshot",
   // 已知资产
   "1dn6c3l": "Known assets",
   // 资产
   gmw8rg: "Assets",
   // 已知负债
   "99hicl": "Known liabilities",
-  // 原始余额、估值和来源不随当前账本变动。
-  iwyvaj: "Original balances, valuations and sources don't change with the current ledger.",
   // 新建账户
   ge47ck: "New account",
   // 导入账单
@@ -397,8 +328,6 @@ export const en: Readonly<Record<string, string>> = {
   u2by7c: "Today",
   // 查看净资产历史
   "1gb86l2": "Net worth history",
-  // 完整历史
-  "5n4amx": "Full history",
   // 可折算净资产
   jkasuc: "Convertible net worth",
   // 净资产
@@ -425,8 +354,6 @@ export const en: Readonly<Record<string, string>> = {
   rsxzgy: "Unchecked",
   // 缺少汇率
   u71abu: "Missing rate",
-  // 手动 ·
-  "1wyp6kt": "Manual · ",
   // 港
   btasta: "HK",
   // 美
@@ -449,12 +376,8 @@ export const en: Readonly<Record<string, string>> = {
   s8vz6j: "Retry price refresh",
   // 仍使用已保存的价格（如有）。明细保留实际观测日期。
   w7pvyt: "Saved prices (if any) are still used. Details keep the actual observation dates.",
-  // 资产工具
-  "1fnpmsk": "Asset tools",
   // 已归档账户（%{archived_account_count}）
   n5ag9r: "Archived accounts (%{archived_account_count})",
-  // 清仓记录（%{closed_holding_count}）
-  knespc: "Closed holdings (%{closed_holding_count})",
   // 价格与汇率
   "1ss3mk6": "Prices & rates",
   // 今日 · %{source}
@@ -499,12 +422,35 @@ export const en: Readonly<Record<string, string>> = {
   "1uml87o": "Current assets",
   // 价格超出图形精确范围，可在价格走势中查看原值。
   uvofd1: "Open price history for the exact values. These prices exceed chart precision.",
-  // 本期没有已保存的报价。
-  brsdk7: "No quotes this period.",
   // 价格走势
   nl7dwv: "Price history",
-  // 1月
-  "14o6m4": "1M",
-  // 3月
-  qog1ha: "3M",
+  // 查看快照明细
+  "1vkbyez": "View snapshot details",
+  // 尚无留存快照。
+  qxc3q: "No snapshots yet.",
+  // 加载更多明细
+  qz1ufc: "Load more details",
+  // %{day} 单价
+  cv4llo: "Price on %{day}",
+  // 手动录价
+  "11l0epm": "Enter price",
+  // 补全历史行情
+  "1y0fxa3": "Fetch missing prices",
+  // 重试
+  lswd2v: "Retry",
+  // 手动 ·
+  "1wyp6kt": "Manual · ",
+  // 暂无已清仓持仓。
+  mocbnv: "No closed holdings.",
+  // %{total} 笔
+  wob4lk: "%{total}",
+  // 按历史账本、持仓、价格和汇率逐日重算；无行情时按成本估值。
+  "1260mw1":
+    "Recalculated daily from the ledger, holdings, prices and exchange rates. Uses cost when quotes are unavailable.",
+  // 净资产历史
+  "1itebii": "Net worth history",
+  // 暂无已归档账户。
+  "1imch4z": "No archived accounts.",
+  // 已清仓持仓（%{closed_holding_count}）
+  "1snjsah": "Closed holdings (%{closed_holding_count})",
 };

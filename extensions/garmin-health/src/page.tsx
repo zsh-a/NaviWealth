@@ -1,4 +1,4 @@
-import { InteractiveTrend } from "naviwealth-sdk/assets/ui";
+import { InteractiveTrend } from "naviwealth-sdk/assets/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import { type NativePageProps, useDay } from "naviwealth-sdk/runtime";

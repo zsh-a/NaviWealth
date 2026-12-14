@@ -43,6 +43,12 @@ class Checks:
         elif path == "tests/ui/date-picker-native.test.ts":
             self.app("env", "NW_PREVIEW=meals,weights,finance", "NW_PREVIEW_ROUTE=records-jump",
                      "nsh", "test", "--target", "linux", path)
+        elif path == "tests/ui/asset-history-native.test.ts":
+            self.app("env", "NW_PREVIEW=finance,assets,holdings,history,snapshots", "NW_PREVIEW_ROUTE=asset-history",
+                     "nsh", "test", "--target", "linux", path)
+        elif path == "tests/ui/design-system-native.test.ts":
+            self.app("env", "NW_PREVIEW=account,meals,finance,assets,holdings,goal,weights,event-review",
+                     "nsh", "test", "--target", "linux", path)
         elif path == "tests/ui/finance-native.test.ts":
             self.app("env", "NW_PREVIEW=finance,assets,holdings,meals",
                      "nsh", "test", "--target", "linux", path)

@@ -3,18 +3,14 @@ import {
   ActionRow,
   ASSET_PERIODS,
   Caption,
-  Choice,
   formatObservedTime,
   formatValuationSource,
   Section,
-  Stack,
 } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh";
 import { tr } from "./i18n";
 
-export type SectionKind = "rates" | "prices" | "closes" | "changes";
-export type { SectionKind as Section };
 export type Period = NaviExtension.HoldingPeriod;
 export type RateCurrency = NaviExtension.ValuationRateCurrency;
 export type AffectedItem = NonNullable<
@@ -83,35 +79,5 @@ export function Entry(): JSX.Element {
       <Caption text={tr("查看实际保存的汇率、收盘价版本与估值来源；修改和刷新由原生流程处理。")} />
       <ActionRow label={tr("打开价格与汇率")} action="open-valuation" />
     </Section>
-  );
-}
-
-export function Sections(props: { security: string | null; section: SectionKind }): JSX.Element {
-  const archive = () => props.section === "closes" || props.section === "changes";
-  const options = [
-    { value: "prices", label: props.security === null ? tr("证券价格") : tr("价格走势") },
-    ...(props.security === null ? [{ value: "rates", label: tr("汇率") }] : []),
-    { value: "archive", label: tr("数据管理") },
-  ];
-  return (
-    <Stack gap={10}>
-      <Choice
-        controlKey="section"
-        label={tr("查看")}
-        value={archive() ? "archive" : props.section}
-        options={options}
-      />
-      <If when={archive()}>
-        <Choice
-          controlKey="archive-section"
-          label={tr("维护内容")}
-          value={props.section}
-          options={[
-            { value: "closes", label: tr("收盘价版本") },
-            { value: "changes", label: tr("估值变动") },
-          ]}
-        />
-      </If>
-    </Stack>
   );
 }

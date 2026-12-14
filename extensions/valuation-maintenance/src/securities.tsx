@@ -1,7 +1,6 @@
 import { chartMillionths, currencySymbol, formatMillionths } from "naviwealth-sdk/assets/money";
 import { Sparkline } from "naviwealth-sdk/assets/trend";
-import { Caption, Stack } from "naviwealth-sdk/assets/ui";
-import { civilDate } from "naviwealth-sdk/format";
+import { assetDate, Caption, Stack } from "naviwealth-sdk/assets/ui";
 import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
@@ -37,7 +36,7 @@ function SecurityRow(props: { item: Instrument; index: number; open: (id: string
       prior = item.recent.at(-2);
     const delta = prior && last ? change(prior.price_scaled, last.price_scaled) : null;
     const amount = last ? quote(last.price_scaled, item.currency) : "—";
-    const date = last ? civilDate(last.day, undefined, false, true) : tr("尚无报价");
+    const date = last ? assetDate(last.day) : tr("尚无报价");
     const showChart =
       points.length > 1 &&
       points.every((p) => p.value !== null) &&

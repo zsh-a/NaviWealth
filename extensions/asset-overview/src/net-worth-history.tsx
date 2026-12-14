@@ -7,7 +7,7 @@ import {
   ASSET_PERIODS,
   Caption,
   Choice,
-  Facts,
+  HistoryDisclosure,
   InfoRow,
   MoneyMetric,
   Section,
@@ -18,6 +18,7 @@ import { civilDate } from "naviwealth-sdk/format";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
+  Action,
   ContinuousList,
   DesignText,
   FocusBand,
@@ -178,6 +179,11 @@ function EstimatedHistoryView(props: {
   inspection: Signal<Inspection | null>;
   gaps: AssetPages<NaviExtension.AssetHistoryGap>;
 }): JSX.Element {
+  const basis = signal(false);
+  const refreshable = () =>
+    props.data.first_record !== null &&
+    props.data.period !== "week" &&
+    props.data.period !== "month";
   const start = () => props.data.baseline?.day ?? props.data.from;
   const end = () => selectedDay(props.data, props.inspection())?.day;
   return (
@@ -195,37 +201,41 @@ function EstimatedHistoryView(props: {
             <Hairline />
             <ActionRow
               label={tr("查看区间变化来源")}
-              subtitle={interval(start(), end() ?? start())}
+              subtitle={
+                end() !== props.data.latest?.day ? interval(start(), end() ?? start()) : undefined
+              }
               action="history-breakdown"
               payload={{ end: end() ?? "" }}
               disabled={props.pending}
             />
           </>
         )}
-        {props.data.first_record !== null &&
-          props.data.period !== "week" &&
-          props.data.period !== "month" && (
-            <>
-              <Hairline />
-              <ActionRow
-                label={tr("请求此区间历史行情")}
-                action="history-refresh"
-                disabled={props.pending}
-              />
-            </>
-          )}
+        {refreshable() && props.data.gaps.total > 0 && (
+          <ActionRow label={tr("补全历史行情")} action="history-refresh" disabled={props.pending} />
+        )}
       </Stack>
       <EstimatedGaps data={props.data} pending={props.pending} list={props.gaps} />
       <Hairline />
       <EstimatedDaily list={props.points} pending={props.pending} baseline={start()} />
       <Hairline />
-      <Section title={tr("估值依据")}>
-        <Caption
-          text={tr(
-            "按历史账本、持仓、价格和汇率逐日重算；无行情时按成本估值。切至「留存快照」可查看当时实际留存记录。",
-          )}
+      <Stack gap={0}>
+        <HistoryDisclosure
+          title={tr("估值依据")}
+          id="history-basis"
+          expanded={basis()}
+          toggle={() => basis.set(!basis())}
         />
-      </Section>
+        <If when={basis()}>
+          <Caption text={tr("按历史账本、持仓、价格和汇率逐日重算；无行情时按成本估值。")} />
+          {refreshable() && props.data.gaps.total === 0 && (
+            <ActionRow
+              label={tr("请求此区间历史行情")}
+              action="history-refresh"
+              disabled={props.pending}
+            />
+          )}
+        </If>
+      </Stack>
     </Stack>
   );
 }
@@ -234,22 +244,56 @@ function BreakdownView(props: {
   data: NaviExtension.AssetHistoryBreakdownResult;
   details: AssetPages<NaviExtension.AssetHistoryDetail>;
 }): JSX.Element {
-  const contributions = () => {
+  type Kind = NaviExtension.AssetHistoryDetail["kind"];
+  const open = signal<Kind | null>(null);
+  function sources() {
     const value = props.data.contributions;
-    if (value === null) {
-      return [];
-    }
-    return [
-      [tr("收入"), value.income_minor],
-      [tr("支出"), value.spending_minor],
-      [tr("投资收益"), value.investment_minor],
-      [tr("期初录入"), value.openings_minor],
-      [tr("余额调整"), value.adjustments_minor],
-      [tr("汇率"), value.exchange_minor],
-    ]
-      .filter(([, minor]) => minor !== "0")
-      .map(([title, minor]) => ({ title, value: change(minor) }));
-  };
+    const details = props.details.items().map((row, index) => ({ row, index }));
+    const totals: [string, string | undefined, Kind?][] = [
+      [tr("收入"), value?.income_minor],
+      [tr("支出"), value?.spending_minor],
+      [tr("投资收益"), value?.investment_minor, "holding"],
+      [tr("期初录入"), value?.openings_minor, "opening"],
+      [tr("余额调整"), value?.adjustments_minor, "adjustment"],
+      [tr("汇率"), value?.exchange_minor],
+    ];
+    return totals.map(([title, minor, kind]) => {
+      const rows = details.filter(({ row }) => row.kind === kind);
+      const amount = minor === undefined ? undefined : displayAmount(minor, "CNY", true);
+      if (!kind || rows.length === 0) {
+        return minor && minor !== "0" ? <InfoRow label={title} value={amount} /> : null;
+      }
+      return (
+        <Stack gap={0}>
+          <HistoryDisclosure
+            title={title}
+            value={amount}
+            id={`source-${kind}`}
+            expanded={open() === kind}
+            toggle={() => open.set(open() === kind ? null : kind)}
+          />
+          <If when={open() === kind}>
+            <View style={{ paddingLeft: 16 }}>
+              {rows.map(({ row, index }) => {
+                const subtitle = row.day ? civilDate(row.day, undefined, false, true) : undefined;
+                return row.id === null ? (
+                  <InfoRow label={row.name} subtitle={subtitle} value={change(row.minor)} />
+                ) : (
+                  <ActionRow
+                    label={row.name}
+                    subtitle={subtitle}
+                    value={change(row.minor)}
+                    action={`breakdown-row-${index}`}
+                    payload={{ kind: row.kind, id: row.id, day: row.day }}
+                  />
+                );
+              })}
+            </View>
+          </If>
+        </Stack>
+      );
+    });
+  }
   return (
     <Stack gap={16}>
       <FocusBand>
@@ -276,56 +320,18 @@ function BreakdownView(props: {
         <If when={props.data.status === "unavailable"}>
           <StatusBanner tone="muted" title={tr("区间估值不完整")} />
         </If>
-        <If when={contributions().length > 0}>
-          <Facts items={contributions()} />
-        </If>
       </FocusBand>
-      <If when={props.data.details.total > 0}>
-        <Hairline />
-        <Section title={tr("变化明细")}>
-          <ContinuousList
-            items={props.details.items()}
-            keyExtractor={(row, index) =>
-              row.id === null
-                ? `${row.kind}:${row.name}:${row.day}:${index}`
-                : `${row.kind}:${row.id}`
-            }
-            resource={props.details}
-            testID="breakdown"
-          >
-            {(row, index) => (
-              <>
-                <If when={index() > 0}>
-                  <Hairline />
-                </If>
-                {row().id !== null ? (
-                  <ActionRow
-                    label={row().name}
-                    subtitle={
-                      row().day ? civilDate(row().day ?? "", undefined, false, true) : undefined
-                    }
-                    value={change(row().minor)}
-                    action={`breakdown-row-${index()}`}
-                    payload={{ kind: row().kind, id: row().id, day: row().day }}
-                  />
-                ) : (
-                  <Facts
-                    items={[
-                      {
-                        title: row().name,
-                        sub: row().day
-                          ? civilDate(row().day ?? "", undefined, false, true)
-                          : undefined,
-                        value: change(row().minor),
-                      },
-                    ]}
-                  />
-                )}
-              </>
-            )}
-          </ContinuousList>
-        </Section>
-      </If>
+      <Stack gap={0}>
+        {sources}
+        <If when={props.details.hasMore() || !!props.details.error()}>
+          <Action
+            id="breakdown-more"
+            label={props.details.error() ? tr("重试") : tr("加载更多明细")}
+            disabled={props.details.loading()}
+            run={() => (props.details.error() ? props.details.retry() : props.details.loadMore())}
+          />
+        </If>
+      </Stack>
     </Stack>
   );
 }
@@ -424,7 +430,7 @@ export function NetWorthHistoryScreen(
   const native = useCommand(EXT, props);
 
   const period = signal<HistoryPeriod>(comparison ? "comparison" : "all");
-  const snapshotPeriod = signal<SnapshotPeriod>("month");
+  const snapshotPeriod = signal<SnapshotPeriod>("all");
   const inspection = signal<Inspection | null>(
     scope.type === "feature" && typeof scope.params.day === "string"
       ? { day: scope.params.day, key: "all" }

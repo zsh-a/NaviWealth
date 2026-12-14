@@ -290,6 +290,7 @@ impl Command {
                     if matches!(
                         target,
                         ValuationAction::EditPrice { .. }
+                            | ValuationAction::BindListing {}
                             | ValuationAction::RefreshPrices {}
                             | ValuationAction::ChartMode { .. }
                     ) == security.is_empty()

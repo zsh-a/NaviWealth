@@ -19,24 +19,7 @@ fn manager(app: &mut Headless, id: &str, name: &str) -> Result<(), String> {
 /// Asset rows can remain mounted beneath the floating dock. Scroll the
 /// selected control into the actual reading viewport before pressing it.
 fn press_asset_action(app: &mut Headless, selector: &str) -> Result<(), String> {
-    app.wait_for(selector)?;
-    let screen = app.screen();
-    if let (Some(pane), Some(dock), Some(control)) = (
-        screen.layout("id:pane-assets")?,
-        screen.layout("label:Assets")?,
-        screen.layout(selector)?,
-    ) {
-        let top = pane.bounds.origin.y.0;
-        let bottom = dock.bounds.origin.y.0;
-        let center = control.bounds.origin.y.0 + control.bounds.size.height.0 / 2.0;
-        if control.clipped || center < top || center >= bottom {
-            app.scroll(
-                "id:pane-assets",
-                nsh_core::geometry::Points(center - (top + bottom) / 2.0),
-            )?;
-        }
-    }
-    app.press_ready(selector)
+    tab::press(app, "pane-assets", selector)
 }
 
 #[test]
@@ -215,6 +198,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("label:CNY 4,200.00")?;
     assert!(!app.shows("id:extension-action-hero-week"));
     app.wait_for("text:/.*USD.*/")?;
+    app.scroll("id:pane-assets", nsh_core::geometry::Points(260.0))?;
     press_asset_action(&mut app, "id:extension-action-account-0")?;
     app.wait_for("id:native-assets-account")?;
     app.wait_for("id:extension-action-account-check-balance")?;
@@ -234,7 +218,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
     app.wait_for("text:Asset allocation")?;
     app.wait_for("label:CNY 5,200.00")?;
-    app.wait_for("id:extension-sankey")?;
+    assert!(!app.shows("id:extension-sankey"));
     app.press_ready("id:extension-action-allocation-slice-0")?;
     app.wait_for("储蓄卡")?;
     app.press_ready("id:extension-action-allocation-account-0")?;
@@ -399,6 +383,10 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("label:CNY 4,440.00")?;
     app.press_ready("id:extension-action-allocation-slice-0")?;
     app.wait_for("id:allocation")?;
+    assert!(!app.shows("id:extension-sankey"));
+    press_asset_action(&mut app, "id:extension-action-allocation-flow")?;
+    app.wait_for("id:extension-sankey")?;
+    press_asset_action(&mut app, "id:extension-action-allocation-flow")?;
     for _ in 0..8 {
         if app
             .screen()
@@ -444,7 +432,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     )?;
     app.wait_for("label:CNY 4,440.00")?;
     press_asset_action(&mut app, "text:Prices & rates")?;
-    app.wait_for("text:价格与汇率")?;
+    app.wait_for("text:Prices & rates")?;
     app.wait_for("text:USD → CNY")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,440.00")?;
@@ -459,7 +447,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.press_ready("label:Assets")?;
     app.wait_for("text:/^Allow reading the asset overview/")?;
     assert!(!app.shows("Paging account 01"));
-    assert!(!app.shows("价格与汇率"));
+    assert!(!app.shows("Prices & rates"));
     assert!(!app.shows("id:extension-action-hero-full-history"));
     assert_eq!(repository::transactions(&db).unwrap().len(), 69);
     Ok(())

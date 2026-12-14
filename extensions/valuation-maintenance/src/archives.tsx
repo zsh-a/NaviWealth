@@ -1,9 +1,11 @@
+import { displayMoneyLabel, formatMillionths } from "naviwealth-sdk/assets/money";
 import {
   ActionRow,
+  assetDate,
   Caption,
   Facts,
+  HistoryDisclosure,
   InfoRow,
-  InlineBack,
   KeyValueGrid,
   Section,
   Stack,
@@ -12,9 +14,8 @@ import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { View } from "nsh";
-import type { ListRef } from "nsh/types";
-import { closeKey, formatObservedTime, marketLabel, price, sourceLabel } from "./common";
+import { signal, View } from "nsh";
+import { closeKey, marketLabel, price, sourceLabel } from "./common";
 import { tr } from "./i18n";
 
 type Group = NaviExtension.ValuationCloseGroup;
@@ -28,7 +29,8 @@ function GroupRow(props: { row: Group; index: number }): JSX.Element {
     const { key, latest } = row;
     return (
       <ActionRow
-        label={`${key.symbol} · ${key.day}`}
+        label={`${key.symbol} · ${assetDate(key.day)}`}
+        accessibilityLabel={`${key.symbol} · ${key.day} · ${price(latest.close_scaled, key.currency)}`}
         subtitle={tr("%{v} · %{version_count} 个版本 · %{v1}", {
           v: marketLabel(key.market),
           version_count: row.version_count,
@@ -36,7 +38,6 @@ function GroupRow(props: { row: Group; index: number }): JSX.Element {
         })}
         value={price(latest.close_scaled, key.currency)}
         action={`close-group-${index}`}
-        payload={{ group: key }}
       />
     );
   };
@@ -44,14 +45,9 @@ function GroupRow(props: { row: Group; index: number }): JSX.Element {
 
 export function ClosesPage(props: {
   resource: InfiniteQueryResource<NaviExtension.ValuationClosesResult, Group>;
-  onMount?: (list: ListRef) => void;
 }): JSX.Element {
   return (
-    <Section title={tr("收盘价分组")}>
-      <Caption text={tr("按市场、标的和日期保存原始收盘价，点开可查看历史版本。")} />
-      <If when={(props.resource.total() ?? 0) > 0}>
-        <Caption text={tr("共 %{v} 个分组", { v: props.resource.total() })} />
-      </If>
+    <Section>
       <ContinuousList
         items={props.resource.items()}
         keyExtractor={(row) => closeKey(row.key)}
@@ -59,7 +55,6 @@ export function ClosesPage(props: {
         testID="close-groups"
         empty={<Caption text={tr("尚无收盘价记录。")} />}
         moreLabel={tr("加载更多分组")}
-        ref={props.onMount}
       >
         {(row, index) => (
           <Stack gap={0}>
@@ -90,7 +85,7 @@ export function VersionRow(props: { bar: Bar; group: Key }): JSX.Element {
           }}
         >
           <DesignText variant="subhead">{sourceLabel(bar.provider)}</DesignText>
-          <Caption text={formatObservedTime(bar.fetched_at)} />
+          <Caption text={bar.fetched_at} />
         </View>
         <KeyValueGrid
           items={[
@@ -109,22 +104,17 @@ export function VersionRow(props: { bar: Bar; group: Key }): JSX.Element {
 }
 
 export function VersionsPage(props: {
-  fromPrice: boolean;
   data: NaviExtension.ValuationCloseVersionsResult;
   resource: InfiniteQueryResource<NaviExtension.ValuationCloseVersionsResult, Bar>;
 }): JSX.Element {
   return (
     <Stack gap={16}>
-      <InlineBack
-        label={props.fromPrice ? tr("返回价格走势") : tr("返回收盘价分组")}
-        action="close-back"
-      />
       <Stack gap={4}>
         <DesignText variant="headline">{`${props.data.group.symbol} · ${props.data.group.day}`}</DesignText>
         <Caption text={`${marketLabel(props.data.group.market)} · ${props.data.group.currency}`} />
       </Stack>
       <Hairline />
-      <Section title={tr("收盘价历史版本")}>
+      <Section>
         <If when={props.data.page.total > 0}>
           <Caption text={tr("共 %{total} 个版本", { total: props.data.page.total })} />
         </If>
@@ -153,7 +143,8 @@ export function VersionsPage(props: {
   );
 }
 
-function ChangeRow(props: { row: Change }): JSX.Element {
+function ChangeRow(props: { row: Change; index: number }): JSX.Element {
+  const open = signal(false);
   return () => {
     const { row } = props;
     const isRetracted = row.value_scaled === "0" && row.source === "manual_retracted";
@@ -167,19 +158,28 @@ function ChangeRow(props: { row: Change }): JSX.Element {
       row.previous_binding ? tr("原绑定") : null,
       row.baseline ? tr("基线留存") : null,
     ].filter((part): part is string => part !== null);
-    const meta = [
-      row.day,
-      sourceLabel(row.source),
-      formatObservedTime(row.received_at),
-      ...flags,
-    ].join(" · ");
+    const meta = [assetDate(row.day), sourceLabel(row.source), ...flags].join(" · ");
     return (
-      <InfoRow
-        label={title}
-        subtitle={meta}
-        value={amount}
-        valueTone={isRetracted ? "muted" : "ink"}
-      />
+      <Stack gap={0}>
+        <HistoryDisclosure
+          title={title}
+          subtitle={meta}
+          id={`valuation-receipt-${props.index}`}
+          value={
+            row.kind === "rate" && !isRetracted
+              ? formatMillionths(row.value_scaled)
+              : displayMoneyLabel(amount)
+          }
+          expanded={open()}
+          toggle={() => open.set(!open())}
+        />
+        <If when={open()}>
+          <Stack gap={6}>
+            <InfoRow label={row.day} value={amount} />
+            <Caption text={tr("接收时间：%{time}", { time: row.received_at })} />
+          </Stack>
+        </If>
+      </Stack>
     );
   };
 }
@@ -188,11 +188,7 @@ export function ChangesPage(props: {
   resource: InfiniteQueryResource<NaviExtension.ValuationChangesResult, Change>;
 }): JSX.Element {
   return (
-    <Section title={tr("估值变动记录")}>
-      <Caption text={tr("记录实际收到的汇率与标的价格观察及来源。")} />
-      <If when={(props.resource.total() ?? 0) > 0}>
-        <Caption text={tr("共 %{v} 条变动", { v: props.resource.total() })} />
-      </If>
+    <Section>
       <ContinuousList
         items={props.resource.items()}
         keyExtractor={(row) => row.id}
@@ -206,7 +202,7 @@ export function ChangesPage(props: {
             <If when={index() > 0}>
               <Hairline />
             </If>
-            <ChangeRow row={row()} />
+            <ChangeRow row={row()} index={index()} />
           </Stack>
         )}
       </ContinuousList>

@@ -155,9 +155,9 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.wait_for_gone("text:/.*Missing rates.*USD.*/", GONE)?;
     app.press_ready("label:Period: All")?;
     app.wait_for("text:/.*Missing rates.*USD.*/")?;
-    let original = format!("Saved {} 12:00 UTC", today().plus_days(-1));
+    let original = format!("label:/^Saved {}T12:00/", today().plus_days(-1));
     app.wait_for(&original)?;
-    app.press_ready(&format!("text:{original} >> nth=0"))?;
+    app.press_ready(&format!("{original} >> nth=0"))?;
     app.wait_for("text:Snapshot details")?;
     action(&mut app, "balances-more")?;
     app.wait_for("text:Cash 08 original")?;
@@ -196,7 +196,7 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
         nsh_core::geometry::Points(380.0),
         8,
     )?;
-    let partial = format!("Saved {} 12:00 UTC", today().plus_days(-20));
+    let partial = format!("label:/^Saved {}T12:00/", today().plus_days(-20));
     app.press_ready(&partial)?;
     app.wait_for("text:Snapshot details")?;
     app.wait_for("text:Known amount")?;

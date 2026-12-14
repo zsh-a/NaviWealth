@@ -327,6 +327,7 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
     if matches!(
         target,
         ValuationAction::EditPrice { .. }
+            | ValuationAction::BindListing {}
             | ValuationAction::RefreshPrices {}
             | ValuationAction::ChartMode { .. }
     ) {
@@ -338,6 +339,12 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
         };
         validate_security(Some(id))?;
         let day = match target {
+            ValuationAction::BindListing {} => {
+                return super::holding_detail::action(
+                    id,
+                    &navi_extensions::HoldingAction::BindListing {},
+                );
+            }
             ValuationAction::RefreshPrices {} => {
                 if !market::live_enabled() {
                     return Err("Market updates are disabled.".into());
@@ -401,6 +408,7 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
             history::request_range(history::HistoryScope::Rate(currency), from, today);
         }
         ValuationAction::EditPrice { .. }
+        | ValuationAction::BindListing {}
         | ValuationAction::RefreshPrices {}
         | ValuationAction::ChartMode { .. }
         | ValuationAction::EditHistoricalRate { .. }

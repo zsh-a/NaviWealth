@@ -117,12 +117,13 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.press_ready("label:Assets")?;
     app.wait_for("label:CNY 840.00")?;
     app.wait_for("id:extension-sparkline")?;
-    action(&mut app, "hero-week")?;
-    app.wait_for("label:vs 2026-11-29: CNY +40.00")?;
-    app.wait_for("id:extension-sparkline")?;
-    app.wait_for("label:CNY 840.00")?;
+    assert!(!app.shows("id:extension-action-hero-week"));
     action(&mut app, "hero-full-history")?;
     app.wait_for("text:Net worth history")?;
+    ready(&mut app, "label:Period: Last 7 days")?;
+    app.wait_for("label:2026-11-29 — 2026-12-05")?;
+    app.wait_for("label:CNY 840.00")?;
+    ready(&mut app, "label:Period: All")?;
     app.wait_for("label:2024-01-01 — 2026-12-05")?;
     app.wait_until("id:extension-control-history-period-all", GONE, |screen| {
         screen
@@ -142,6 +143,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("label:2026-11-29 — 2026-12-05")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:/.*40[.]00.*/")?;
+    action(&mut app, "source-adjustment")?;
     app.wait_for("text:/.*Correction.*/")?;
     app.press_ready("label:Back")?;
     app.wait_for("id:trend-inspector")?;

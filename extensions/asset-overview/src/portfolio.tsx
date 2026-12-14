@@ -19,13 +19,7 @@ import { computed, fontScale, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { AllocationOverview } from "./allocation";
 import type { AssetPages } from "./continuous";
-import {
-  Comparison,
-  HistoryOverview,
-  type HistoryPeriod,
-  type HistoryPoint,
-  type PeriodComparison,
-} from "./history";
+import { Comparison, HistoryOverview, type HistoryPoint, type PeriodComparison } from "./history";
 import { tr } from "./i18n";
 
 type Account = NaviExtension.PortfolioAccount;
@@ -48,7 +42,7 @@ export const entryTools = [
     label: tr("新建账户"),
     action: "tool-create-account",
     payload: { tool: "create-account" },
-    icon: "wallet",
+    icon: "plus",
   },
   {
     label: tr("导入账单"),
@@ -81,7 +75,6 @@ function knownBalance(data: Portfolio): boolean {
 type HeroProps = {
   data: Portfolio;
   history: () => HistoryPoint[];
-  period: () => HistoryPeriod;
   canHistory: boolean;
   historyLoading: boolean;
   historyError: string | null;
@@ -170,7 +163,7 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
   const inspection = signal<Inspection | null>(null);
   const past = computed(() => {
     const point = inspection();
-    return point && point.key === props.period() && point.day !== data().day && props.hasTrend
+    return point && point.key === "month" && point.day !== data().day && props.hasTrend
       ? props.history().find((p) => p.day === point.day)
       : undefined;
   });
@@ -208,7 +201,7 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
                 }}
               >
                 <DesignText variant="subhead" tone="muted">
-                  {tr("完整历史")}
+                  {tr("净资产历史")}
                 </DesignText>
                 <DesignIcon icon="chevron" size={15} tone="muted" />
               </Button>
@@ -246,7 +239,6 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
         )}
         <If when={props.canHistory && known()}>
           <HistoryOverview
-            period={props.period()}
             points={props.history()}
             comparison={comparison()}
             loading={props.historyLoading}
@@ -262,7 +254,7 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
         )}
         {() => {
           const value = comparison();
-          return value && !props.canHistory ? <Comparison {...value} linked /> : null;
+          return value && !props.canHistory ? <Comparison {...value} /> : null;
         }}
         {past() && (
           <Stack gap={8} testID="asset-current">
@@ -524,7 +516,7 @@ export function PortfolioPage(
 ): JSX.Element {
   const data = () => props.data;
   return (
-    <Stack testID="native-assets-overview" gap={16}>
+    <Stack testID="native-assets-overview" gap={12}>
       {data().quote_refresh === "loading" && <Caption text={tr("正在刷新价格…")} />}
       {data().quote_refresh === "failed" && (
         <Glass>
@@ -543,7 +535,6 @@ export function PortfolioPage(
         <PortfolioTotals
           data={data()}
           history={props.history}
-          period={props.period}
           canHistory={props.canHistory}
           historyLoading={props.historyLoading}
           historyError={props.historyError}
@@ -645,34 +636,38 @@ export function PortfolioPage(
           </Stack>
         </If>
       </Stack>
-      <Section title={tr("资产工具")}>
-        <Stack gap={0}>
-          <Hairline />
-          {data().archived_account_count > 0 && (
-            <>
-              <ToolButton
-                tool="archived-accounts"
-                label={tr("已归档账户（%{archived_account_count}）", {
-                  archived_account_count: data().archived_account_count,
-                })}
-              />
-              <Hairline />
-            </>
-          )}
-          {data().closed_holding_count > 0 && (
-            <>
-              <ToolButton
-                tool="closed-holdings"
-                label={tr("清仓记录（%{closed_holding_count}）", {
-                  closed_holding_count: data().closed_holding_count,
-                })}
-              />
-              <Hairline />
-            </>
-          )}
-          <ToolButton tool="prices-and-rates" label={tr("价格与汇率")} />
-        </Stack>
-      </Section>
+      <Stack gap={0}>
+        {!emptyPortfolio(data()) && (
+          <>
+            <Hairline />
+            <ToolButton tool="statement-import" label={tr("导入账单")} />
+          </>
+        )}
+        <Hairline />
+        <ToolButton tool="prices-and-rates" label={tr("价格与汇率")} />
+        {data().archived_account_count > 0 && (
+          <>
+            <Hairline />
+            <ToolButton
+              tool="archived-accounts"
+              label={tr("已归档账户（%{archived_account_count}）", {
+                archived_account_count: data().archived_account_count,
+              })}
+            />
+          </>
+        )}
+        {data().closed_holding_count > 0 && (
+          <>
+            <Hairline />
+            <ToolButton
+              tool="closed-holdings"
+              label={tr("已清仓持仓（%{closed_holding_count}）", {
+                closed_holding_count: data().closed_holding_count,
+              })}
+            />
+          </>
+        )}
+      </Stack>
     </Stack>
   );
 }

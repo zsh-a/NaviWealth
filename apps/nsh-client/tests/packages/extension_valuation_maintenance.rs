@@ -208,18 +208,23 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     app.press_ready("text:/^Read valuation records/")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-prices-and-rates")?;
-    app.wait_for("text:价格与汇率")?;
+    app.wait_for("text:Prices & rates")?;
     app.wait_for("text:USD → CNY")?;
     app.wait_for("id:extension-sparkline")?;
     assert!(!app.shows("id:rates"));
     action(&mut app, "rate-history")?;
-    app.wait_for("text:Rates: 12")?;
+    app.wait_for("id:rates")?;
     scroll_to(&mut app, "rates", "id:extension-action-edit-rate-11")?;
     app.wait_for("id:extension-action-edit-rate-0")?;
     assert!(!app.screen().matches("id:extension-action-rates-next")?);
     assert!(!app.screen().matches("id:extension-action-rates-prev")?);
     action(&mut app, "pair-hkd")?;
-    app.wait_for("text:1 HKD in CNY")?;
+    app.wait_until("selected HKD", GONE, |s| {
+        s.accessibility(Some("id:extension-action-pair-hkd"))
+            .ok()
+            .flatten()
+            .is_some_and(|a| a.selected)
+    })?;
     app.wait_for("text:HK wallet")
         .map_err(|problem| format!("HKD exclusion: {problem}; {:?}", app.screen().texts()))?;
     app.wait_for("text:Items: 10")?;
@@ -239,14 +244,14 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     app.type_ready("label:Exchange rate", "0.9")?;
     app.press_ready("Save rate")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:价格与汇率")?;
+    app.wait_for("text:Prices & rates")?;
     assert_eq!(
         currency::rate_in(&currency::rates(&db).unwrap(), Currency::HKD, today().0)
             .unwrap()
             .rate,
         900_000
     );
-    app.wait_for("text:No affected items.")?;
+    assert!(!app.shows("text:No affected items."));
     app.wait_for_gone("text:HK wallet", GONE)?;
     app.press_ready("label:View: Securities")?;
     app.wait_for("text:Alpha Fund")?;
@@ -278,21 +283,21 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     app.wait_for("text:124")?;
     action(&mut app, "price-versions")?;
     app.wait_for("text:Versions: 8")?;
-    action(&mut app, "close-back")?;
+    app.press_ready("label:Back")?;
     app.wait_for("id:price-explorer")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Beta Fund")?;
-    app.press_ready("label:View: Data management")?;
-    let newest = format!("510300.SH · {}", today().plus_days(-2));
+    action(&mut app, "open-records")?;
+    let newest = format!("label:/^510300[.]SH · {} /", today().plus_days(-2));
     app.wait_for(&newest)?;
     action(&mut app, "close-group-0")?;
-    app.wait_for("id:extension-action-close-back")?;
+    app.wait_for("text:Closing price versions")?;
     app.wait_for("text:124")?;
     app.wait_for("text:Versions: 8")?;
     scroll_to(&mut app, "close-versions", "id:close-version-7")?;
     app.wait_for("text:123")?;
     app.wait_for("text:124")?;
-    action(&mut app, "close-back")?;
+    app.press_ready("label:Back")?;
     scroll_to(
         &mut app,
         "close-groups",
@@ -302,8 +307,8 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     let later = format!("510300.SH · {}", today().plus_days(-6));
     action(&mut app, "close-group-8")?;
     app.wait_for(&later)?;
-    app.wait_for("text:Close price versions")?;
-    action(&mut app, "close-back")?;
+    app.wait_for("text:Closing price versions")?;
+    app.press_ready("label:Back")?;
     app.wait_for("id:extension-action-close-group-8")?;
     app.wait_for("id:extension-action-close-group-0")?;
     app.wait_until("restored close group position", GONE, |screen| {
@@ -315,26 +320,34 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
         !app.screen()
             .matches("id:extension-action-close-groups-prev")?
     );
-    app.press_ready("label:Maintenance: Valuation changes")?;
-    app.wait_for("text:/.*HKD.*CNY.*/")?;
+    app.press_ready("label:Valuation records: Valuation changes")?;
+    app.wait_for("text:HKD → CNY")?;
     scroll_to(&mut app, "changes", "id:valuation-change-8")?;
     app.wait_for("id:valuation-change-0")?;
     assert!(!app.screen().matches("id:extension-action-changes-prev")?);
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Beta Fund")?;
     app.press_ready("label:Back")?;
     app.wait_for("Alpha Fund")?;
     app.press_ready("Alpha Fund")?;
     app.wait_for("id:native-assets-holding")?;
     action(&mut app, "holding-price-history")?;
-    app.wait_for("text:价格与汇率")?;
+    app.wait_for("id:price-explorer")?;
+    assert!(!app.shows("id:extension-control-section"));
+    action(&mut app, "price-binding")?;
+    app.wait_for("Find a security")?;
+    app.press_ready("Cancel")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Alpha Fund")?;
     // Returning through the holding reuses the selected daily chart.
     app.wait_for("text:/.*Unadjusted close.*/")?;
     assert!(!app.shows("Beta Fund"));
     assert!(!app.shows("label:View: Rates"));
-    app.press_ready("label:View: Data management")?;
-    app.press_ready("label:Maintenance: Close versions")?;
+    action(&mut app, "open-records")?;
+    app.press_ready("label:Valuation records: Close versions")?;
     app.wait_for(&newest)?;
     assert!(!app.shows("text:/.*510500[.]SH.*/"));
+    app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     manager(&mut app)?;

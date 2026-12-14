@@ -233,6 +233,7 @@ export type ValuationChange = {
 export type ValuationChangesResult = { security: string | null; page: Page<ValuationChange> };
 export type ValuationActionTarget =
   | { type: "refresh-prices" }
+  | { type: "bind-listing" }
   | { type: "chart-mode"; mode: PriceMode }
   | { type: "edit-price"; day: string }
   | { type: "edit-rate"; currency: ValuationRateCurrency; day: string }

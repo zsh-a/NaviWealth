@@ -168,7 +168,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     );
     app.press_ready("label:Assets")?;
     action(&mut app, "tool-archived-accounts")?;
-    app.wait_for("text:Inactive accounts")?;
+    app.wait_for("text:Archived accounts")?;
     open_account(&mut app, "Reserve")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
@@ -176,7 +176,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Check balance")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:No inactive accounts.")?;
+    app.wait_for("text:No archived accounts.")?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("id:extension-action-tool-archived-accounts", GONE)?;
     app.wait_for("Reserve")?;
@@ -204,8 +204,8 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     assert!(!app.shows("text:Balance source"));
     verify(&mut app, "0.00", false)?;
     app.wait_for("label:CNY 0.00")?;
-    app.wait_for("text:Balance source")?;
-    app.wait_for("text:/^Checked /")?;
+    assert!(!app.shows("text:Balance source"));
+    app.wait_for("id:extension-action-account-checks-toggle")?;
     assert!(!app.shows("text:vs 30 days ago"));
     assert!(!app.shows("id:trend-inspector"));
     app.wait_for("text:Check balance")?;
@@ -219,7 +219,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:Wallet", GONE)?;
     action(&mut app, "tool-archived-accounts")?;
-    app.wait_for("text:Inactive accounts")?;
+    app.wait_for("text:Archived accounts")?;
     app.wait_for("Wallet")?;
     app.wait_for("text:¥0.00")?;
     Ok(())
@@ -498,13 +498,8 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         None,
     );
     app.press_ready("label:Assets")?;
-    app.wait_for("id:extension-action-open-allocation >> text:Bank account")?;
     app.wait_for("id:asset-net-worth >> text:¥3,000.00")?;
-    assert!(!app.shows("id:extension-action-overview-allocation-type"));
-    action(&mut app, "open-allocation")?;
-    app.wait_for("text:Bank account · 100.0%")?;
-    app.wait_for("id:extension-action-allocation-account-0 >> text:CMB")?;
-    assert!(!app.shows("id:extension-sankey"));
+    assert!(!app.shows("id:extension-action-open-allocation"));
     drop(app);
 
     // Bank ¥3,000 + Holding ¥3,000 + USD Brokerage $500 * 8 = ¥4,000 => Gross ¥10,000.00 (40% Brokerage, 30% Bank, 30% Holdings; 60% CNY, 40% USD)
@@ -600,27 +595,18 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     );
     app.press_ready("label:Assets")?;
     app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
-    action(&mut app, "overview-allocation-currency")?;
-    app.wait_for("label:/.*60[.]0% · CNY 6,000[.]00/")?;
-    action(&mut app, "overview-slice-USD")?;
-    app.wait_for("id:extension-action-allocation-account-0 >> text:IBKR")?;
-    assert!(
-        app.screen()
-            .accessibility(Some("id:extension-action-allocation-currency"))?
-            .unwrap()
-            .selected
-    );
-    app.press_ready("label:Back")?;
-    app.wait_for("id:extension-action-overview-slice-USD")?;
-    action(&mut app, "overview-allocation-type")?;
+    assert!(!app.shows("id:extension-action-overview-allocation-currency"));
     action(&mut app, "open-allocation")?;
     app.wait_for("label:CNY 10,000.00")?;
     app.wait_for("text:Missing HKD rates; affected assets are left out of the allocation.")?;
     app.wait_for("text:Liabilities counted separately: ¥1,500.00")?;
     app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
-    app.press_ready("id:allocation-node-slice-0")?;
+    action(&mut app, "allocation-slice-0")?;
     app.wait_for("IBKR")?;
-    app.press_ready("id:allocation-node-member-0")?;
+    app.wait_for("id:extension-action-allocation-account-0 >> label:CNY 4,000.00")?;
+    app.wait_for("id:extension-action-allocation-account-0 >> text:USD 500.00")?;
+    assert!(!app.shows("id:extension-action-allocation-flow"));
+    action(&mut app, "allocation-account-0")?;
     app.wait_for("id:native-assets-account")?;
     app.press_ready("label:Back")?;
     app.wait_for("id:extension-action-allocation-account-0 >> text:IBKR")?;
@@ -628,7 +614,9 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.wait_for("label:/.*60[.]0% · CNY 6,000[.]00/")?;
     action(&mut app, "allocation-slice-0")?;
     app.wait_for("CSI 300 ETF")?;
-    action(&mut app, "allocation-holding-1")?;
+    action(&mut app, "allocation-flow")?;
+    app.wait_for("id:extension-sankey")?;
+    app.press_ready("id:allocation-node-member-1")?;
     app.wait_for("id:extension-action-holding-record")?;
     Ok(())
 }

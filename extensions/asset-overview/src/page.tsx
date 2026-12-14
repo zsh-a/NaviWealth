@@ -11,13 +11,8 @@ import { batch, computed, effect, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
 import { ArchivePage } from "./archive";
-import { type HistoryPeriod, historyAction, historyWindow } from "./history";
-import {
-  PERIODS as HOLDING_PERIODS,
-  HoldingPage,
-  refreshSupported,
-  TRADE_PAGE_SIZE,
-} from "./holding";
+import { historyWindow } from "./history";
+import { HoldingPage, TRADE_PAGE_SIZE } from "./holding";
 import { tr } from "./i18n";
 import { ChangesScreen, NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
 import { emptyPortfolio, entryTools, PortfolioPage } from "./portfolio";
@@ -32,8 +27,6 @@ const ASSET_TOOLS: readonly NaviExtension.AssetTool[] = [
   "archived-accounts",
   "closed-holdings",
   "prices-and-rates",
-  "asset-history",
-  "asset-snapshots",
 ];
 
 function scopeId(scope: NaviExtension.Scope): string {
@@ -43,8 +36,6 @@ function scopeId(scope: NaviExtension.Scope): string {
   return scope.params.id;
 }
 function Overview(props: AssetPageProps & { canHistory: boolean }) {
-  const period = signal<HistoryPeriod>("month");
-  const dimension = signal<NaviExtension.PortfolioAllocationDimension | null>(null);
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
@@ -81,21 +72,19 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     PAGE_SIZE,
     (data: NaviExtension.PortfolioSummary) => data.debts,
   );
-  // The native worker walks the authorized dated series once. Periods are
-  // presentation slices, not resource keys. Retaining the summary while its
-  // account pages change also keeps this independent resource subscribed.
+  // Include the baseline day for the 30-day comparison.
   const history = useQuery<NaviExtension.PortfolioHistory>(
     EXT,
     () => props.scope,
     () => {
       const day = accounts.first()?.day;
       return day && props.canHistory
-        ? { type: "portfolio-history", from: shiftDay(day, -365), to: day }
+        ? { type: "portfolio-history", from: shiftDay(day, -30), to: day }
         : null;
     },
     () => props.active !== false,
   );
-  const historyPoints = computed(() => historyWindow(history.data(), period()));
+  const historyPoints = computed(() => historyWindow(history.data()));
   // Change since yesterday, attributed by the same rules as Review.
   const todayChange = useQuery<NaviExtension.AssetHistoryBreakdownResult>(
     EXT,
@@ -115,16 +104,13 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
   );
   const allocationDimension = computed(() => {
     const summary = accounts.first()?.allocation;
-    return (
-      dimension() ??
-      (summary && summary.by_type.length < 2 && summary.by_currency.length > 1
-        ? "currency"
-        : "type")
-    );
+    return summary && summary.by_type.length < 2 && summary.by_currency.length > 1
+      ? "currency"
+      : "type";
   });
   const toolbarTools = computed(() => {
     const data = accounts.first();
-    return data && emptyPortfolio(data) ? [] : entryTools;
+    return data && !emptyPortfolio(data) ? [entryTools[0]] : [];
   });
   function action(id: string, payload?: NaviExtension.Json) {
     if (id === "settings") {
@@ -132,21 +118,12 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       return;
     }
     const data = object(payload);
-    const selected = historyAction(id);
-    if (selected !== undefined) {
-      period.set(selected);
-      return;
-    }
     if (id === "hero-full-history") {
       native.run(
         typeof data.day === "string"
           ? { type: "open-page", route: "history-at", params: { day: data.day } }
-          : { type: "open-asset-tool", tool: "asset-history-all" },
+          : { type: "open-asset-tool", tool: "asset-history" },
       );
-      return;
-    }
-    if (id === "overview-allocation-type" || id === "overview-allocation-currency") {
-      dimension.set(id === "overview-allocation-type" ? "type" : "currency");
       return;
     }
     const tool = ASSET_TOOLS.find((item) => item === data.tool && id === `tool-${item}`);
@@ -209,7 +186,6 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
           <PortfolioPage
             data={data()}
             history={historyPoints}
-            period={period}
             historyLoading={history.loading()}
             historyError={history.error()}
             historyRetry={history.retry}
@@ -300,56 +276,33 @@ function Account(props: AssetPageProps) {
   ));
 }
 function Holding(props: AssetPageProps) {
-  const period = signal<NaviExtension.HoldingPeriod>("month");
   const native = useCommand(EXT, props);
   const id = () => scopeId(props.scope);
   const active = () => props.active !== false;
-  const tradeFirst = { offset: 0, limit: TRADE_PAGE_SIZE };
-  const priceFirst = { offset: 0, limit: 1 };
-  const request = (
-    window: NaviExtension.HoldingPeriod,
-    trades: NaviExtension.PageRequest,
-    prices: NaviExtension.PageRequest,
-  ): NaviExtension.Query => ({
-    type: "holding-detail",
-    id: id(),
-    period: window,
-    trades,
-    prices,
-  });
-  const query = useQuery<NaviExtension.HoldingDetailResult>(
-    EXT,
-    () => props.scope,
-    () => request(period(), tradeFirst, priceFirst),
-    active,
-    id,
-  );
-  // Trades are independent of the selected price window.
   const trades = useInfiniteQuery(
     EXT,
     () => props.scope,
-    (page) => request("month", page, priceFirst),
+    (page) => ({
+      type: "holding-detail",
+      id: id(),
+      period: "month",
+      trades: page,
+      prices: { offset: 0, limit: 1 },
+    }),
     active,
     TRADE_PAGE_SIZE,
     (data: NaviExtension.HoldingDetailResult) => data.trades,
   );
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
-    if (name === "holding-period") {
-      const next = HOLDING_PERIODS.find((item) => item.value === payload)?.value;
-      if (next) {
-        period.set(next);
-      }
-      return;
-    }
     if (name === "holding-price-history") {
-      if (query.data()) {
+      if (trades.first()) {
         native.run({
           type: "holding-action",
           id: id(),
           target: {
             type: "explore-prices",
-            period: period(),
+            period: "month",
             cursor: typeof data.cursor === "string" ? data.cursor : null,
           },
         });
@@ -363,15 +316,7 @@ function Holding(props: AssetPageProps) {
       native.run({ type: "holding-action", id: id(), target: { type: target } });
       return;
     }
-    if (!query.data()) {
-      return;
-    }
-    if (name === "holding-refresh-prices" && refreshSupported(period())) {
-      native.run({
-        type: "holding-action",
-        id: id(),
-        target: { type: "refresh-prices", period: period() },
-      });
+    if (!trades.first()) {
       return;
     }
     if (
@@ -388,17 +333,9 @@ function Holding(props: AssetPageProps) {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <QueryView
-      query={query}
-      render={(data) => (
-        <HoldingPage
-          data={data()}
-          trades={trades}
-          period={period()}
-          loading={query.loading()}
-          previous={query.previous()}
-        />
-      )}
+    <InfiniteContent
+      query={trades}
+      render={(data) => <HoldingPage data={data()} trades={trades} />}
     />
   ));
 }

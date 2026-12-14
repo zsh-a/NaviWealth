@@ -177,6 +177,8 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.wait_for("text:¥100.00 → ¥87.50")?;
     app.wait_for("text:−¥2.50")?;
     app.wait_for("text:−¥10.00")?;
+    assert!(!app.shows("id:extension-action-breakdown-row-0"));
+    action(&mut app, "source-adjustment")?;
     let correction = "id:extension-action-breakdown-row-0";
     app.wait_for(&format!("{correction} >> text:Correction"))?;
     app.wait_for(&format!(

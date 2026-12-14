@@ -397,6 +397,7 @@ pub struct ValuationChangesResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ValuationAction {
+    BindListing {},
     RefreshPrices {},
     ChartMode {
         mode: PriceMode,
@@ -481,6 +482,52 @@ pub(crate) fn valuation_route_security(params: &BTreeMap<String, RouteParam>) ->
         return None;
     }
     Some(security)
+}
+
+pub(crate) fn archive_params(
+    params: &BTreeMap<String, RouteParam>,
+) -> Option<(&str, Option<ValuationCloseKey>)> {
+    let text = |key| match params.get(key)? {
+        RouteParam::Text(s) => Some(s.as_str()),
+        _ => None,
+    };
+    let security = text("security")?;
+    if !security.is_empty() && !valid_holding_detail_id(security) {
+        return None;
+    }
+    match params.len() {
+        2 if matches!(text("section")?, "closes" | "changes") => Some((security, None)),
+        5 => {
+            let group = ValuationCloseKey {
+                market: text("market")?.into(),
+                symbol: text("symbol")?.into(),
+                currency: text("currency")?.into(),
+                day: text("day")?.into(),
+            };
+            group.check().ok()?;
+            Some((security, Some(group)))
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn archive_scope<'a>(
+    manifest: &Manifest,
+    scope: &'a Scope,
+    versions: bool,
+) -> Option<(&'a str, Option<ValuationCloseKey>)> {
+    let Scope::Feature { route, params } = scope else {
+        return None;
+    };
+    let kind = if versions {
+        EntryPointKind::CloseVersions
+    } else {
+        EntryPointKind::ValuationRecords
+    };
+    if manifest.entry_point(kind) != Some(route.as_str()) {
+        return None;
+    }
+    archive_params(params).filter(|(_, group)| group.is_some() == versions)
 }
 
 pub(crate) fn valuation_security_scope(
@@ -950,7 +997,10 @@ impl ValuationAction {
                     return Err("invalid price edit date".into());
                 }
             }
-            Self::RetryHistoricalRate {} | Self::RefreshPrices {} | Self::ChartMode { .. } => {}
+            Self::RetryHistoricalRate {}
+            | Self::BindListing {}
+            | Self::RefreshPrices {}
+            | Self::ChartMode { .. } => {}
             Self::EditHistoricalRate { day } => {
                 if civil(day).is_none_or(|day| today.is_some_and(|today| day > today)) {
                     return Err("invalid historical rate edit target".into());
@@ -1758,6 +1808,72 @@ pub(crate) mod tests {
         let mut changed = result;
         changed.rates.offset = 1;
         assert!(changed.check("2026-12-06").is_err());
+    }
+
+    #[test]
+    fn version_page_reads_only_its_selected_daily_close() {
+        let manifest = Manifest::parse(include_str!(
+            "../../../extensions/valuation-maintenance/manifest.json"
+        ))
+        .unwrap();
+        let group = ValuationCloseKey {
+            market: "cn_a".into(),
+            symbol: "510300.SH".into(),
+            currency: "CNY".into(),
+            day: "2026-12-04".into(),
+        };
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: Scope::Feature {
+                route: "close-versions".into(),
+                params: [
+                    ("security", "stock-1"),
+                    ("market", &group.market),
+                    ("symbol", &group.symbol),
+                    ("currency", &group.currency),
+                    ("day", &group.day),
+                ]
+                .map(|(k, v)| (k.into(), RouteParam::Text(v.into())))
+                .into(),
+            },
+            ..Default::default()
+        };
+        let grant = [Permission::ReadValuationRecords];
+        let page = PageRequest {
+            offset: 0,
+            limit: 6,
+        };
+        let check = |query| {
+            Effect::Query {
+                id: "archive".into(),
+                query,
+            }
+            .check_context(&manifest, &grant, &inputs, None)
+        };
+        let security = Some("stock-1".to_string());
+        let read = |security, group| Query::ValuationCloseVersions {
+            security,
+            group,
+            page,
+        };
+        check(read(security.clone(), group.clone())).unwrap();
+        let allowed = |q| check(q).is_ok();
+        assert!(!allowed(read(None, group.clone())));
+        assert!(!allowed(read(
+            security.clone(),
+            ValuationCloseKey {
+                day: "2026-12-03".into(),
+                ..group
+            }
+        )));
+        assert!(!allowed(Query::ValuationChanges { security, page }));
+        assert!(
+            Command::ValuationAction {
+                target: ValuationAction::BindListing {}
+            }
+            .check_context(&manifest, &grant, &inputs)
+            .is_err()
+        );
     }
 
     #[test]

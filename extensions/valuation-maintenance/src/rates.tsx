@@ -3,19 +3,20 @@ import {
   ActionButton,
   ActionPair,
   ActionRow,
+  assetDate,
   Caption,
   Choice,
   Facts,
+  HistoryDisclosure,
   InteractiveTrend,
   Section,
   SelectableTile,
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
-import { civilDate } from "naviwealth-sdk/format";
 import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, signal, View } from "nsh";
 import {
@@ -41,7 +42,7 @@ function PairSwitcher(props: { pairs: readonly Pair[]; selected: RateCurrency })
     if (pair.rate === null) {
       return tr("暂无汇率");
     }
-    return `${civilDate(pair.rate.day)} · ${sourceLabel(pair.rate.source)}`;
+    return `${assetDate(pair.rate.day)} · ${sourceLabel(pair.rate.source)}`;
   };
   return (
     <View style={{ flexDirection: fontScale() > 1.25 ? "column" : "row", gap: 10 }}>
@@ -92,7 +93,7 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
     }
     if (trend.length === 1) {
       const rate = trend[0];
-      return `${rate.day} · ${formatMillionths(rate.rate_scaled)} · ${sourceLabel(rate.source)}`;
+      return `${assetDate(rate.day)} · ${formatMillionths(rate.rate_scaled)} · ${sourceLabel(rate.source)}`;
     }
     return null;
   };
@@ -118,31 +119,18 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
   };
   return (
     <Stack gap={10}>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          alignItems: "baseline",
-          gap: 6,
-        }}
-      >
-        <DesignText variant="headline">
-          {tr("1 %{currency} 兑人民币", { currency: props.data.currency })}
-        </DesignText>
-        <Caption
-          text={`${props.data.from} — ${props.data.to}${props.pending ? tr(" · 上次结果") : ""}`}
+      {props.pending && <Caption text={tr("正在切换汇率记录…")} />}
+      <If when={points().length > 0} else={<Caption text={chartStatus() ?? ""} />}>
+        <InteractiveTrend
+          label={`${props.data.currency} → CNY`}
+          points={safe() && points().length >= 2 ? points() : []}
+          status={chartStatus()}
+          selectionKey={`${props.data.currency}:${props.data.period}`}
+          compact={true}
+          sparse={true}
+          connect_observed={true}
         />
-      </View>
-      <InteractiveTrend
-        label={`${props.data.currency} → CNY`}
-        points={safe() && points().length >= 2 ? points() : []}
-        status={chartStatus()}
-        selectionKey={`${props.data.currency}:${props.data.period}`}
-        compact={true}
-        sparse={true}
-        connect_observed={true}
-      />
+      </If>
       <Choice
         controlKey="rate-period"
         label={tr("期间")}
@@ -165,7 +153,7 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
       </If>
       <ActionPair
         primary={{
-          label: tr("手动录入今日汇率"),
+          label: tr("录入今日汇率"),
           action: "edit-today-rate",
           icon: "pencil",
           disabled: props.pending,
@@ -190,11 +178,8 @@ function RateHistory(props: {
   pending: boolean;
 }): JSX.Element {
   return (
-    <Section title={tr("本期汇率记录")}>
+    <Section>
       <If when={!props.pending} else={<Caption text={tr("正在切换汇率记录…")} />}>
-        <If when={(props.resource.total() ?? 0) > 0}>
-          <Caption text={tr("共 %{v} 个汇率", { v: props.resource.total() })} />
-        </If>
         <ContinuousList
           items={props.resource.items()}
           keyExtractor={(rate) => rate.day}
@@ -209,7 +194,7 @@ function RateHistory(props: {
                 <Hairline />
               </If>
               <ActionRow
-                label={rate().day}
+                label={assetDate(rate().day)}
                 subtitle={sourceLabel(rate().source)}
                 value={formatMillionths(rate().rate_scaled)}
                 action={`edit-rate-${index()}`}
@@ -239,34 +224,27 @@ function Affected(props: {
   total: number;
 }): JSX.Element {
   return (
-    <If
-      when={props.total === 0}
-      else={
-        <Section title={tr("未计入净资产")}>
-          <StatusBanner tone="caution" title={tr("缺少汇率，以下资产或负债尚未折算。")} />
-          <Caption text={tr("共 %{total} 个项目", { total: props.total })} />
-          <ContinuousList
-            items={props.resource.items()}
-            keyExtractor={(item, index) => JSON.stringify([item.kind, item.name, index])}
-            resource={props.resource}
-            autoLoad={false}
-            testID="affected"
-            moreLabel={tr("加载更多项目")}
-          >
-            {(item, index) => (
-              <Stack gap={0}>
-                <If when={index() > 0}>
-                  <Hairline />
-                </If>
-                <Facts items={[{ title: AFFECTED[item().kind], value: item().name }]} />
-              </Stack>
-            )}
-          </ContinuousList>
-        </Section>
-      }
-    >
-      <Caption text={tr("无受影响项目。")} />
-    </If>
+    <Section title={tr("未计入净资产")}>
+      <StatusBanner tone="caution" title={tr("缺少汇率，以下资产或负债尚未折算。")} />
+      <Caption text={tr("共 %{total} 个项目", { total: props.total })} />
+      <ContinuousList
+        items={props.resource.items()}
+        keyExtractor={(item, index) => JSON.stringify([item.kind, item.name, index])}
+        resource={props.resource}
+        autoLoad={false}
+        testID="affected"
+        moreLabel={tr("加载更多项目")}
+      >
+        {(item, index) => (
+          <Stack gap={0}>
+            <If when={index() > 0}>
+              <Hairline />
+            </If>
+            <Facts items={[{ title: AFFECTED[item().kind], value: item().name }]} />
+          </Stack>
+        )}
+      </ContinuousList>
+    </Section>
   );
 }
 
@@ -285,7 +263,7 @@ export function RatesPage(props: {
       <RateTrend data={props.data} requested={props.requested} pending={props.pending} />
       <Hairline />
       {() =>
-        !props.pending && props.data.affected !== null ? (
+        !props.pending && props.data.affected !== null && props.data.affected.total > 0 ? (
           <>
             <Affected resource={props.affected} total={props.data.affected.total} />
             <Hairline />
@@ -293,10 +271,12 @@ export function RatesPage(props: {
         ) : null
       }
       <If when={props.data.rates.total > 0}>
-        <Action
+        <HistoryDisclosure
           id="rate-history"
-          label={open() ? tr("收起汇率记录") : tr("本期汇率记录")}
-          run={() => open.set(!open())}
+          title={tr("本期汇率明细")}
+          value={String(props.data.rates.total)}
+          expanded={open()}
+          toggle={() => open.set(!open())}
         />
         <If when={open()}>
           <RateHistory

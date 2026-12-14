@@ -123,15 +123,50 @@ export function SnapshotHistoryView(props: {
 }): JSX.Element {
   return (
     <Stack testID="native-snapshot-history" gap={20}>
-      <HistoryPlot
-        data={props.data}
-        inspection={props.inspection}
-        requested={props.requested}
-        pending={props.pending}
-      />
-      <SnapshotGapDays total={props.data.gaps.total} list={props.gaps} pending={props.pending} />
-      <Hairline />
-      <SnapshotList list={props.snapshots} pending={props.pending} />
+      <If
+        when={props.data.period === "all" && props.data.page.total < 2 && !props.pending}
+        else={
+          <>
+            <HistoryPlot
+              data={props.data}
+              inspection={props.inspection}
+              requested={props.requested}
+              pending={props.pending}
+            />
+            <SnapshotGapDays
+              total={props.data.gaps.total}
+              list={props.gaps}
+              pending={props.pending}
+            />
+            <Hairline />
+            <SnapshotList list={props.snapshots} pending={props.pending} />
+          </>
+        }
+      >
+        {() => {
+          const row = props.data.page.items[0];
+          if (!row) {
+            return <Caption text={tr("尚无留存快照。")} />;
+          }
+          const partial = row.missing_currencies.length > 0;
+          return (
+            <FocusBand>
+              <Caption text={civilDate(row.day, undefined, false, true)} />
+              <MoneyMetric
+                minor={row.net_minor}
+                currency="CNY"
+                scale="display"
+                label={partial ? tr("已知金额") : tr("净值")}
+                caption={tr("留存于 %{v}", { v: formatObservedTime(row.captured_at) })}
+              />
+              {partial && (
+                <StatusBanner tone="caution" title={missingLabel(row.missing_currencies)} />
+              )}
+              <ActionRow label={tr("查看快照明细")} action="snapshot-0" payload={{ id: row.id }} />
+            </FocusBand>
+          );
+        }}
+      </If>
     </Stack>
   );
 }
@@ -253,15 +288,11 @@ export function SnapshotDetailView(props: {
   return (
     <Stack gap={16}>
       <FocusBand>
-        <Caption
-          text={tr("%{day} · 留存快照", {
-            day: civilDate(props.data.summary.day, undefined, false, true),
-          })}
-        />
+        <Caption text={civilDate(props.data.summary.day, undefined, false, true)} />
         <MoneyMetric
           minor={props.data.summary.net_minor}
           currency="CNY"
-          label={partial() ? tr("已知金额") : tr("完整留存净值")}
+          label={partial() ? tr("已知金额") : tr("净值")}
           caption={tr("留存于 %{v}", { v: formatObservedTime(props.data.summary.captured_at) })}
           scale="display"
         />
@@ -283,7 +314,6 @@ export function SnapshotDetailView(props: {
             title={missingLabel(props.data.summary.missing_currencies)}
           />
         </If>
-        <Caption text={tr("原始余额、估值和来源不随当前账本变动。")} />
       </FocusBand>
       <Hairline />
       <SnapshotBalances list={props.balances} />

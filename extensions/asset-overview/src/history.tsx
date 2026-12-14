@@ -3,34 +3,19 @@ import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ASSET_PERIODS,
-  AssetActions,
   Caption,
   Choice,
   InteractiveTrend,
   MoneyMetric,
   Stack,
 } from "naviwealth-sdk/assets/ui";
-import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignIcon, DesignText, FocusBand, Tabs } from "naviwealth-sdk/ui";
+import { Action, DesignText, FocusBand } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
-import { Button } from "nsh/base";
 import { tr } from "./i18n";
 
-const PERIODS = [
-  { value: "week", label: tr("7天"), days: 7 },
-  // Match the native default comparison's civil-day endpoints.
-  { value: "month", label: tr("30天"), days: 31 },
-  { value: "quarter", label: tr("90天"), days: 90 },
-  { value: "year", label: tr("1年"), days: 365 },
-  { value: "year-to-date", label: tr("今年"), days: 366 },
-] as const;
-export type HistoryPeriod = (typeof PERIODS)[number]["value"];
-const HERO_OPTIONS = [
-  ...PERIODS.map((item) => ({ value: item.value, label: item.label, id: `hero-${item.value}` })),
-];
 export type HistoryPoint = { day: string; minor: string | null };
 export type PeriodComparison = {
   value: string;
@@ -40,42 +25,11 @@ export type PeriodComparison = {
   currency: string;
 };
 
-/** All hero periods are slices of one authorized, dated 366-day series. */
-export function historyWindow(
-  history: NaviExtension.PortfolioHistory | undefined,
-  period: HistoryPeriod,
-): HistoryPoint[] {
-  if (!history) {
-    return [];
-  }
-  const from = historyFrom(history.to, period);
-  return history.points
-    .filter((point) => point.day >= from && point.day <= history.to)
-    .map((point) => ({
-      day: point.day,
-      minor: point.status === "complete" ? point.net_minor : null,
-    }));
-}
-
-export function periodFrom(value: NaviExtension.Json | undefined): HistoryPeriod {
-  return PERIODS.find((period) => period.value === value)?.value ?? "month";
-}
-
-export function historyAction(action: string): HistoryPeriod | undefined {
-  return PERIODS.find((period) => action === `hero-${period.value}`)?.value;
-}
-
-export function historyFrom(today: string, period: HistoryPeriod): string {
-  if (period === "year-to-date") {
-    return `${today.slice(0, 4)}-01-01`;
-  }
-  if (period === "year") {
-    const date = new Date(`${today}T00:00:00Z`);
-    date.setUTCFullYear(date.getUTCFullYear() - 1);
-    return shiftDay(date.toISOString().slice(0, 10), 1);
-  }
-  const days = PERIODS.find((item) => item.value === period)?.days ?? 31;
-  return shiftDay(today, 1 - days);
+export function historyWindow(history: NaviExtension.PortfolioHistory | undefined): HistoryPoint[] {
+  return (history?.points ?? []).map((point) => ({
+    day: point.day,
+    minor: point.status === "complete" ? point.net_minor : null,
+  }));
 }
 
 /** Only chart geometry uses floating point; exact cents stay in text. */
@@ -102,14 +56,13 @@ function percentChange(change: string, baseline: string): string | null {
   const tenths = (magnitude * 1000n + base / 2n) / base;
   return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${tenths / 10n}.${tenths % 10n}%`;
 }
-export function Comparison(props: PeriodComparison & { linked?: boolean }) {
-  const action = AssetActions();
+export function Comparison(props: PeriodComparison) {
   const tone = computed(() => {
     const amount = BigInt(props.value);
     return amount > 0n ? "gain" : amount < 0n ? "loss" : "muted";
   });
   const percent = computed(() => percentChange(props.value, props.baseline));
-  const details = (
+  return (
     <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
       <DesignText
         variant="subhead"
@@ -136,34 +89,9 @@ export function Comparison(props: PeriodComparison & { linked?: boolean }) {
       )}
     </View>
   );
-  if (!props.linked) {
-    return <View style={{ minHeight: 48, justifyContent: "center" }}>{details}</View>;
-  }
-  return (
-    <Button
-      testID="extension-action-hero-comparison"
-      activeStyle={{ opacity: 0.72 }}
-      onPress={() => action("tool-asset-history", { tool: "asset-history" })}
-      style={{
-        width: "100%",
-        minHeight: 48,
-        paddingVertical: 6,
-        backgroundColor: "transparent",
-        flexDirection: "row",
-        flexWrap: "wrap",
-        justifyContent: "space-between",
-        alignItems: "center",
-        gap: 6,
-      }}
-    >
-      {details}
-      <DesignIcon icon="chevron" size={15} tone="muted" />
-    </Button>
-  );
 }
 
 export function HistoryOverview(props: {
-  period: HistoryPeriod;
   available: boolean;
   inspection: Signal<Inspection | null>;
   past?: HistoryPoint;
@@ -173,7 +101,6 @@ export function HistoryOverview(props: {
   error: string | null;
   retry: () => void;
 }): JSX.Element {
-  const action = AssetActions();
   const observed = computed(() => {
     const first = props.points.findIndex((point) => point.minor !== null);
     return first < 0 ? [] : props.points.slice(first);
@@ -189,12 +116,11 @@ export function HistoryOverview(props: {
     observed().every((point, i) => point.minor === null || chart()[i].value !== null),
   );
   const comparison = computed<PeriodComparison | null>(() => {
-    // Only the native 30-day comparison can open the matching breakdown.
-    if (props.period === "month" && !props.past) {
+    if (!props.past) {
       return props.comparison;
     }
     const start = observed()[0];
-    const end = props.past ?? observed().at(-1);
+    const end = props.past;
     if (start?.minor == null || end?.minor == null || start.day === end.day) {
       return null;
     }
@@ -212,11 +138,11 @@ export function HistoryOverview(props: {
       {() => {
         const value = comparison();
         if (value) {
-          return <Comparison {...value} linked={!props.past && props.period === "month"} />;
+          return <Comparison {...value} />;
         }
         return (
           props.past && (
-            <View style={{ minHeight: 48, justifyContent: "center" }}>
+            <View style={{ minHeight: 22, justifyContent: "center" }}>
               <Caption text={props.past.minor === null ? tr("无法比较") : tr("区间起点")} />
             </View>
           )
@@ -226,11 +152,11 @@ export function HistoryOverview(props: {
         {ready() ? (
           <InteractiveTrend
             label={tr("净资产走势")}
-            height={128}
+            height={104}
             points={chart()}
             compact
             headline={props.inspection}
-            selectionKey={props.period}
+            selectionKey="month"
           />
         ) : (
           <Caption
@@ -244,14 +170,6 @@ export function HistoryOverview(props: {
         {ready() && observed().some((point) => point.minor === null) && (
           <Caption text={tr("缺失估值日期保留空缺。")} />
         )}
-        <Tabs
-          selected={props.period}
-          options={HERO_OPTIONS}
-          onChange={(value) => {
-            props.inspection.set(null);
-            action(`hero-${value}`);
-          }}
-        />
       </If>
       {props.loading && !props.available && <Caption text={tr("正在读取趋势…")} />}
       {props.error && (
@@ -438,28 +356,15 @@ export function HistoryPlot(props: {
         />
       </If>
       {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
-      <Choice
-        controlKey={saved() ? "snapshot-period" : "history-period"}
-        label={tr("期间")}
-        value={props.requested}
-        options={options}
-      />
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          justifyContent: "space-between",
-          alignItems: "baseline",
-          columnGap: 6,
-        }}
-      >
-        <DesignText
-          variant="caption"
-          tone="muted"
-          accessibilityLabel={`${data().from} — ${data().to}`}
-        >
-          {interval(data().from, data().to)}
-        </DesignText>
+      <View accessibilityLabel={`${data().from} — ${data().to}`}>
+        <Choice
+          controlKey={saved() ? "snapshot-period" : "history-period"}
+          label={tr("期间")}
+          value={props.requested}
+          options={options}
+        />
+      </View>
+      <If when={complete() !== total() || props.pending}>
         <Caption
           text={tr("%{complete_days}/%{total} 日完整%{v}", {
             complete_days: complete(),
@@ -467,7 +372,7 @@ export function HistoryPlot(props: {
             v: props.pending ? tr(" · 上次结果") : "",
           })}
         />
-      </View>
+      </If>
       {complete() > data().trend.length && (
         <Caption text={tr("图表按日期抽样，明细包含全部记录。")} />
       )}

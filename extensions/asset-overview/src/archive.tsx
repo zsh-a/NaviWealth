@@ -1,5 +1,5 @@
 import { formatNativeAmount } from "naviwealth-sdk/assets/money";
-import { ActionRow, Caption, Section, Stack } from "naviwealth-sdk/assets/ui";
+import { ActionRow, assetDate, Caption, Section, Stack } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
@@ -33,7 +33,7 @@ function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
         action={`holding-${index}`}
         payload={{ id: row.id }}
         subtitle={row.currency}
-        value={row.closed_at.slice(0, 10)}
+        value={assetDate(row.closed_at.slice(0, 10))}
       />
     );
   };
@@ -45,13 +45,13 @@ export function ArchivePage(props: {
 }): JSX.Element {
   const archived = () => props.data.kind === "archived-accounts";
   return (
-    <Section title={archived() ? tr("已停用账户") : tr("清仓持仓")}>
+    <Section>
       <ContinuousList
         items={props.list.items()}
         keyExtractor={(row) => `${row.type}:${row.id}`}
         resource={props.list}
         testID="archive"
-        empty={<Caption text={archived() ? tr("暂无已停用账户。") : tr("暂无清仓持仓。")} />}
+        empty={<Caption text={archived() ? tr("暂无已归档账户。") : tr("暂无已清仓持仓。")} />}
       >
         {(row, index) => (
           <Stack gap={0}>

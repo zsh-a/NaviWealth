@@ -2,12 +2,6 @@
 export const en: Readonly<Record<string, string>> = {
   // %{v} · %{version_count} 个版本 · %{v1}
   lryx2r: "%{v} · versions: %{version_count} · %{v1}",
-  // 收盘价分组
-  "1d47p26": "Close price groups",
-  // 按市场、标的和日期保存原始收盘价，点开可查看历史版本。
-  "8u54w6": "Original closes are saved by market, security and date; open one to see its versions.",
-  // 共 %{v} 个分组
-  vkd4jh: "Groups: %{v}",
   // 尚无收盘价记录。
   "1skp70x": "No close prices yet.",
   // 加载更多分组
@@ -22,10 +16,6 @@ export const en: Readonly<Record<string, string>> = {
   "13nav7n": "Close",
   // 成交量
   "11fztlm": "Volume",
-  // 返回收盘价分组
-  "100707s": "Back to close price groups",
-  // 收盘价历史版本
-  "5p70bs": "Close price versions",
   // 共 %{total} 个版本
   "1rybmcz": "Versions: %{total}",
   // 此分组没有可显示的版本。
@@ -38,12 +28,6 @@ export const en: Readonly<Record<string, string>> = {
   jc0yfp: "Original link",
   // 基线留存
   ix6wm7: "Baseline kept",
-  // 估值变动记录
-  st9ci: "Valuation changes",
-  // 记录实际收到的汇率与标的价格观察及来源。
-  zi3tbp: "Records the rates and security prices actually received, with their sources.",
-  // 共 %{v} 条变动
-  t5yycq: "Changes: %{v}",
   // 尚无估值变动记录。
   "1i92zs2": "No valuation changes yet.",
   // 加载更多变动
@@ -80,8 +64,6 @@ export const en: Readonly<Record<string, string>> = {
   "15p5j8w": "Close versions",
   // 估值变动
   "1ifmjpt": "Valuation changes",
-  // 维护内容
-  c8y62j: "Maintenance",
   // 缺少汇率 · %{v}
   rmhwgs: "Missing rate · %{v}",
   // 补录后将重新计入该区间净资产估值。
@@ -120,23 +102,13 @@ export const en: Readonly<Record<string, string>> = {
   cndell: "No saved rates in this period.",
   // 刷新本期汇率
   "15ztinx": "Refresh rates for this period",
-  // 1 %{currency} 兑人民币
-  "1feoknb": "1 %{currency} in CNY",
-  //  · 上次结果
-  "1js6wsa": " · Last result",
   // 期间
   "1ho0uni": "Period",
   // 本期共 %{total} 个汇率，图中抽样 %{length} 点（含首末）。
   "1qzht34":
     "Rates in this period: %{total}; the chart samples %{length} points (first and last included).",
-  // 手动录入今日汇率
-  "19ukz4b": "Enter today's rate manually",
-  // 本期汇率记录
-  uh9end: "Rates this period",
   // 正在切换汇率记录…
   x537xw: "Switching rate records…",
-  // 共 %{v} 个汇率
-  been7x: "Rates: %{v}",
   // 本期尚无汇率记录。
   "1w3c5kz": "No rates this period yet.",
   // 编辑 %{day} %{currency} 汇率 %{v}
@@ -155,16 +127,10 @@ export const en: Readonly<Record<string, string>> = {
   u4ny8c: "Items: %{total}",
   // 加载更多项目
   lmcep7: "Load more items",
-  // 无受影响项目。
-  "1u9d1ul": "No affected items.",
-  // 返回价格走势
-  "1m880ft": "Back to price history",
   // 证券价格
   is7jnb: "Securities",
   // 价格走势
   nl7dwv: "Price history",
-  // 数据管理
-  "1l7wck0": "Data management",
   // 查看
   "10fbkvl": "View",
   // 区间最高
@@ -215,8 +181,6 @@ export const en: Readonly<Record<string, string>> = {
   "17qp47p": "No quote on that date. Showing the nearest quote.",
   // 价格超出绘图精度，请按日期查看原值。
   "1hznezw": "These prices exceed chart precision. Pick a date for the exact value.",
-  // 收起汇率记录
-  "15rmr3z": "Hide rates",
   // 尚无报价
   "1aalgpf": "No quote yet",
   // 近 30 天走势 · 较上次报价
@@ -227,14 +191,6 @@ export const en: Readonly<Record<string, string>> = {
   "1danq3p": "Reset range",
   // 手动修正当天价格
   bqb9jq: "Edit this day’s price",
-  // 1周
-  ruqt24: "1W",
-  // 1月
-  "14o6m4": "1M",
-  // 3月
-  qog1ha: "3M",
-  // 6月
-  "1pmd15f": "6M",
   // 1年
   oj8ud4: "1Y",
   // 全部
@@ -273,4 +229,24 @@ export const en: Readonly<Record<string, string>> = {
   "1vygx3m": "History starts",
   // 行情始于 %{day}
   "1ltd0h8": "History from %{day}",
+  // 7天
+  "1b0f6z1": "7D",
+  // 半年
+  "1mhwa4r": "6M",
+  // 关联市场标的
+  "1lt1pst": "Link listing",
+  // 修改关联标的
+  n68n9g: "Change listing",
+  // 估值记录
+  svlj62: "Valuation records",
+  // 30天
+  q1kx3h: "30D",
+  // 90天
+  "1j86z5r": "90D",
+  // 录入今日汇率
+  ipdykk: "Set today’s rate",
+  // 本期汇率明细
+  "12wqonq": "Rates in this period",
+  // 接收时间：%{time}
+  gr1jja: "Received: %{time}",
 };

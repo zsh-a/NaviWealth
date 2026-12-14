@@ -126,7 +126,7 @@ fn entry(kind: EntryPointKind) -> (ProviderKey, &'static [Permission]) {
         AccountDetail => (ProviderKey::Assets, &[ReadPortfolio, ReadAccountDetails]),
         HoldingDetail => (ProviderKey::Assets, &[ReadPortfolio, ReadHoldingDetails]),
         ArchivedAccounts | ClosedHoldings => (ProviderKey::Assets, &[ReadPortfolio]),
-        ValuationMaintenance | HistoricalRate => {
+        ValuationMaintenance | ValuationRecords | CloseVersions | HistoricalRate => {
             (ProviderKey::ValuationMaintenance, &[ReadValuationRecords])
         }
         NetWorthSnapshots | SnapshotDetail => (ProviderKey::Assets, &[ReadValuationSnapshots]),
