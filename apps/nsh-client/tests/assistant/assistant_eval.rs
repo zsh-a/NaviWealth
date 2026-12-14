@@ -202,6 +202,7 @@ fn duplicate_and_conflicting_preferences_require_distinct_decisions() -> Result<
     let updated = records(dir.path(), "assistant_memories");
     assert_eq!(updated.len(), 1);
     assert!(updated[0]["revision"].is_string());
+    assert_ne!(old[0]["revision"], updated[0]["revision"]);
     assert_eq!(updated[0]["id"], old[0]["id"]);
     assert_eq!(updated[0]["text"], "My monthly coffee budget is 300.");
     Ok(())

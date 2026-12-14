@@ -1140,6 +1140,7 @@ mod tests {
         navi_storage::memory(&[
             SCHEMA,
             NORMALIZED_SCHEMA,
+            MEMORY_SCHEMA,
             THREAD_SCHEMA,
             TASK_SCHEMA,
             CAPTURE_SCHEMA,
@@ -1312,9 +1313,14 @@ mod tests {
 
     #[test]
     fn migration_preserves_real_turns_retry_and_capture_reference_without_unsent_tasks() {
-        let mut connection =
-            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, CAPTURE_SCHEMA])
-                .unwrap();
+        let mut connection = navi_storage::memory(&[
+            SCHEMA,
+            NORMALIZED_SCHEMA,
+            MEMORY_SCHEMA,
+            THREAD_SCHEMA,
+            CAPTURE_SCHEMA,
+        ])
+        .unwrap();
         let mut legacy = session("legacy");
         legacy.composer = "Unsent next message".into();
         legacy
@@ -1330,6 +1336,7 @@ mod tests {
             &[
                 SCHEMA,
                 NORMALIZED_SCHEMA,
+                MEMORY_SCHEMA,
                 THREAD_SCHEMA,
                 CAPTURE_SCHEMA,
                 TASK_SCHEMA,

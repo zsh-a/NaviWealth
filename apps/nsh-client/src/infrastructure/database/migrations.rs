@@ -268,4 +268,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
     navi_finance::import::receipts::TRACE_SCHEMA,
     // 65: native history is the only source for assistant run details.
     crate::features::assistant::persistence::ATTEMPT_METADATA_SCHEMA,
+    // 66: owner-approved memory streams and their current projection.
+    crate::features::assistant::persistence::MEMORY_SCHEMA,
 ];

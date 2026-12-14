@@ -1,6 +1,8 @@
 //! Editing and scoping approved memories.
 use super::*;
-use crate::features::assistant::model::Memory;
+use crate::features::assistant::{memory, model::Memory};
+mod history;
+use crate::ui::segmented::{Segment, segmented};
 
 /// An approximate match only changes the choice offered to the owner.
 pub(super) fn choose_update(
@@ -48,6 +50,7 @@ enum Filter {
 struct MemoryForm {
     input: String,
     editing: Option<Memory>,
+    correction: bool,
 }
 
 pub(crate) fn memories_page() -> NavPage {
@@ -60,6 +63,8 @@ pub(crate) fn memories_page() -> NavPage {
     let previous = form.get_untracked();
     let input = signal(previous.input);
     let editing = signal(previous.editing);
+    let correction = signal(previous.correction);
+    let inspecting = signal(None::<Memory>);
     let error = signal(None::<String>);
     let editor_error = signal(None::<String>);
     let open = signal(false);
@@ -68,6 +73,7 @@ pub(crate) fn memories_page() -> NavPage {
         form.set(MemoryForm {
             input: input.get(),
             editing: editing.get(),
+            correction: correction.get(),
         });
     });
     let close = move || {
@@ -78,11 +84,15 @@ pub(crate) fn memories_page() -> NavPage {
     let discard = move || {
         input.set(String::new());
         editing.set(None);
+        correction.set(false);
         close();
     };
     let back = move || {
         if open.get_untracked() {
             close();
+        } else if inspecting.get_untracked().is_some() {
+            inspecting.set(None);
+            error.set(None);
         } else {
             nav::pop();
         }
@@ -95,7 +105,13 @@ pub(crate) fn memories_page() -> NavPage {
         }
     };
     crate::features::settings::ui::kit::page_with_overlay(
-        || copy("Saved memories", "已保存的记忆"),
+        move || {
+            if inspecting.get().is_some() {
+                copy("Version history", "版本历史")
+            } else {
+                copy("Saved memories", "已保存的记忆")
+            }
+        },
         back,
         view()
             .gap_3()
@@ -107,7 +123,13 @@ pub(crate) fn memories_page() -> NavPage {
                         .text_color(color::danger())
                 },
             ))
-            .child(memory_list(error, input, editing, open, filter)),
+            .child(
+                when(
+                    move || inspecting.get().is_none(),
+                    move || memory_list(error, input, editing, open, filter, inspecting),
+                )
+                .otherwise(move || history::panel(inspecting, error)),
+            ),
         retained(
             move || open.get().then_some(()),
             move |_| {
@@ -119,6 +141,20 @@ pub(crate) fn memories_page() -> NavPage {
                     sheet_header(move || title().into(), None, || s().close.into(), close),
                     view()
                         .gap_3()
+                        .child(when(move || editing.get().is_some(), move || {
+                            view().gap_1().child(segmented(
+                                vec![
+                                    Segment::new(false, || copy("Update","更新").into()),
+                                    Segment::new(true, || copy("Correct","纠错").into()),
+                                ],
+                                move || correction.get(),
+                                move |v| correction.set(v),
+                            )).child(text(move || if correction.get() {
+                                copy("Correct the original fact from its effective date.","从原生效日起更正这条记忆。")
+                            } else {
+                                copy("The change takes effect today.","从今天起使用新内容。")
+                            }).typo(Type::Caption).text_color(color::muted()))
+                        }))
                         .child(field(
                             || copy("Memory text", "记忆内容"),
                             text_input(input)
@@ -159,14 +195,18 @@ pub(crate) fn memories_page() -> NavPage {
                                 })
                                 .on_press(move || {
                                     let text = input.get_untracked();
-                                    let save = move |previous| match assistant::save_memory(
-                                        text, previous,
-                                    ) {
-                                        Ok(()) => {
-                                            filter.set(Filter::All);
-                                            discard()
+                                    let save = move |previous: Option<Memory>| {
+                                        let result = match previous {
+                                            Some(ref old) if correction.get_untracked() => memory::correct_memory(old, text),
+                                            _ => assistant::save_memory(text, previous),
+                                        };
+                                        match result {
+                                            Ok(()) => {
+                                                filter.set(Filter::All);
+                                                discard()
+                                            }
+                                            Err(problem) => editor_error.set(Some(problem)),
                                         }
-                                        Err(problem) => editor_error.set(Some(problem)),
                                     };
                                     if let Some(old) = editing.get_untracked() {
                                         save(Some(old))
@@ -223,7 +263,10 @@ fn overlap_control(error: Signal<Option<String>>) -> impl IntoElement {
                     Ok(Some(pair)) => pair,
                 };
                 let answer = alert_dialog()
-                    .title(copy("Possible overlap", "可能重复的记忆"))
+                    .title(copy(
+                        "Possible overlap · deletion removes all versions",
+                        "可能重复 · 删除将移除全部版本",
+                    ))
                     .description(format!(
                         "{}\n\n{}\n{}\n\n{}\n{}",
                         studio::memory_scope(&new),
@@ -253,9 +296,10 @@ fn memory_list(
     editing: Signal<Option<Memory>>,
     open: Signal<bool>,
     filter: Signal<Filter>,
+    inspecting: Signal<Option<Memory>>,
 ) -> impl IntoElement {
     let saved = computed(assistant::memories);
-    use crate::ui::segmented::{Segment, segmented};
+
     let visible = computed(move || {
         saved
             .get()
@@ -340,7 +384,7 @@ fn memory_list(
                             .disabled(assistant::busy)
                             .on_press(move ||{
                                 let rows=visible.get();
-                                delete_confirmation(copy("Delete expired memories?","删除已过期的记忆？"),
+                                delete_confirmation(copy("Delete expired memories and all their versions?","删除已过期记忆及其全部版本？"),
                                     format!("{} {}",rows.len(),copy("expired memories across all threads","条已过期记忆，包含所有主题")),
                                     move ||assistant::clear_expired(&rows),error)
                             })
@@ -419,7 +463,13 @@ fn memory_list(
                                                     .tabular_nums()
                                                     .text_color(color::muted())
                                                     .number_of_lines(1),
-                                                ),
+                                                )
+                                                .child(view().items_start().child(
+                                                    Btn::ghost()
+                                                        .label(|| copy("History", "历史版本").into())
+                                                        .disabled(move || assistant::busy() || has_draft())
+                                                        .on_press(move || inspecting.set(Some(memory.get_untracked()))),
+                                                )),
                                         )
                                         .child(
                                             IconBtn::new(Icon::Sliders, || {
@@ -450,8 +500,8 @@ fn memory_list(
                                                 let memory = memory.get_untracked();
                                                 delete_confirmation(
                                                     copy("Delete this memory?", "删除这条记忆？"),
-                                                    memory.text,
-                                                    move || assistant::delete_memory(&memory.id),
+                                                    history::forget_notice(&memory),
+                                                    move || assistant::delete_memory(&memory),
                                                     error,
                                                 );
                                             })
@@ -468,4 +518,5 @@ fn memory_list(
                     )))
             },
         ))
+    .child(history::revoked(inspecting, error, has_draft))
 }

@@ -517,7 +517,7 @@ pub fn delete_topic(id: &str) -> Result<(), String> {
     }
     Ok(())
 }
-mod memory;
+pub(crate) mod memory;
 use memory::refresh_memories;
 pub use memory::{
     active_preferences, clear_expired, delete_memory, memories, memory_count, memory_usage,

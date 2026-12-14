@@ -1886,7 +1886,8 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
     let memory = assistant::Memory {
         rule: None,
         preference: true,
-        revision: Some("memory-revision".into()),
+        revision: "memory-revision".into(),
+        valid_from: "2026-11-27".parse().unwrap(),
         id: "memory-1".into(),
         text: "Vegetarian".into(),
         thread: Some(assistant::MAIN_THREAD_ID.into()),
@@ -1894,7 +1895,15 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
         source_session: Some(chat.id.clone()),
         updated_at_ms: 3,
     };
-    assistant::save_memory(&source, &memory).unwrap();
+    use crate::features::assistant::memory::model::Operation;
+    let original = assistant::Memory {
+        revision: "original".into(),
+        text: "No red meat".into(),
+        valid_from: "2026-10-01".parse().unwrap(),
+        ..memory.clone()
+    };
+    assistant::append_memory(&source, None, &original, Operation::Create).unwrap();
+    assistant::append_memory(&source, Some(&original), &memory, Operation::Revise).unwrap();
     source
         .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
         .unwrap();
@@ -1913,6 +1922,10 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
     let mut expected = chat;
     expected.status = assistant::Status::Interrupted;
     assert_eq!(assistant::sessions(&destination).unwrap(), [expected]);
+    assert_eq!(
+        assistant::memory_history(&destination, &memory.id).unwrap()[1].memory,
+        original
+    );
     assert_eq!(assistant::memories(&destination).unwrap(), [memory]);
     assert_eq!(
         destination
@@ -1920,6 +1933,23 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
             .unwrap(),
         70.0
     );
+}
+
+#[test]
+fn invalid_superseded_memory_aborts_restore_before_live_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid-history.sqlite");
+    let source = navi_storage::open(&path, MIGRATIONS).unwrap();
+    source.execute_batch("INSERT INTO assistant_memory_versions(memory_id,version,operation,schema_version,body)
+        VALUES ('m',1,'create',1,json_object('id','m','revision','a','text','','updated_at_ms',1,'valid_from','2026-01-01')),
+               ('m',2,'revise',1,json_object('id','m','revision','b','text','valid','updated_at_ms',2,'valid_from','2026-02-01'));").unwrap();
+    drop(source);
+    let destination = navi_storage::memory(MIGRATIONS).unwrap();
+    destination
+        .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
+        .unwrap();
+    assert!(restore_file(&destination, &path).is_err());
+    assert_eq!(contents_of(&destination).unwrap().weights, 1);
 }
 
 #[test]
@@ -2064,7 +2094,8 @@ fn pre_assistant_backup_preserves_conversations_and_memories() {
     let memory = assistant::Memory {
         rule: None,
         preference: false,
-        revision: None,
+        revision: "fixture".into(),
+        valid_from: "1970-01-01".parse().unwrap(),
         id: "kept-memory".into(),
         text: "Vegetarian".into(),
         thread: None,
@@ -2072,7 +2103,13 @@ fn pre_assistant_backup_preserves_conversations_and_memories() {
         source_session: None,
         updated_at_ms: 3,
     };
-    assistant::save_memory(&destination, &memory).unwrap();
+    assistant::append_memory(
+        &destination,
+        None,
+        &memory,
+        crate::features::assistant::memory::model::Operation::Create,
+    )
+    .unwrap();
     restore_file(&destination, &path).unwrap();
     assert_eq!(assistant::threads(&destination).unwrap(), expected);
     assert_eq!(contents_of(&destination).unwrap().conversations, 2);

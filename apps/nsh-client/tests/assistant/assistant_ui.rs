@@ -136,6 +136,61 @@ fn capture_consent_does_not_authorize_assistant_and_cancel_keeps_input() -> Resu
     Ok(())
 }
 
+#[test]
+fn memory_versions_require_explicit_restore_and_forget() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Saved memories")?;
+    app.press_ready("text:Add memory")?;
+    app.type_ready("label:Memory text", "Tea with sugar")?;
+    app.press_ready("text:Save memory")?;
+    app.press_ready("label:Edit memory")?;
+    app.press_ready("text:Correct")?;
+    app.clear_ready("label:Memory text")?;
+    app.type_ready("label:Memory text", "Tea without sugar")?;
+    app.press_ready("text:Save memory")?;
+    app.wait_for("text:Tea without sugar")?;
+    app.press_ready("text:History")?;
+    app.wait_for("text:Tea with sugar")?;
+    app.on_dialog(|_| DialogAnswer::Press("Cancel".into()));
+    app.press_ready("text:Restore version")?;
+    app.wait_for("text:Version history")?;
+    assert_eq!(
+        provider::records(dir.path(), "assistant_memories")[0]["text"],
+        "Tea without sugar"
+    );
+    app.on_dialog(|_| DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Restore version")?;
+    app.wait_for("text:Saved memories")?;
+    app.wait_for("text:Tea with sugar")?;
+    app.press_ready("text:History")?;
+    app.on_dialog(|_| DialogAnswer::Press("Revoke".into()));
+    app.press_ready("text:Revoke memory")?;
+    app.wait_for("text:Revoked")?;
+    assert_eq!(memory_count(dir.path()), 0);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let operations = || {
+        db.query_row(
+            "SELECT group_concat(operation,',' ORDER BY version) FROM assistant_memory_versions",
+            [],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        operations().as_deref(),
+        Some("create,correct,restore,revoke")
+    );
+    app.press_ready("text:History")?;
+    app.on_dialog(|_| DialogAnswer::Press("Delete".into()));
+    app.press_ready("text:Delete all versions")?;
+    app.wait_for("text:No saved memories.")?;
+    assert_eq!(operations(), None);
+    Ok(())
+}
+
 fn memory_count(dir: &Path) -> i64 {
     rusqlite::Connection::open(database_in(dir))
         .unwrap()

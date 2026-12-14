@@ -140,7 +140,10 @@ pub const TABLES: &[(&str, &str)] = &[
     ("assistant_outcomes", "session_id, position, body"),
     ("assistant_record_actions", "session_id, position, body"),
     ("assistant_prior_attempts", "session_id, message_id, body"),
-    ("assistant_memories", "id, updated_at_ms, body"),
+    (
+        "assistant_memory_versions",
+        "memory_id, version, operation, schema_version, body",
+    ),
     (
         "assistant_tasks",
         "id,thread_id,title,status,created_at_ms,updated_at_ms",
@@ -188,3 +191,31 @@ WHERE a.ordinal>0 AND retry.session_id=a.segment_id
     AND json_type(owner.body,'$.history_start')='integer';
 
 DROP TRIGGER assistant_message_size_delta;";
+
+/// Keep identity, time and provenance in the snapshot. Generated columns
+/// expose them to SQLite without a second independently writable copy.
+pub const MEMORY_SCHEMA: &str = "
+CREATE TABLE assistant_memory_versions (
+    memory_id TEXT NOT NULL,
+    version INTEGER NOT NULL CHECK(version > 0),
+    operation TEXT NOT NULL CHECK(operation IN ('create','revise','correct','revoke','restore')),
+    schema_version INTEGER NOT NULL CHECK(schema_version = 1),
+    body TEXT NOT NULL CHECK(json_extract(body,'$.id') IS memory_id),
+    revision_id TEXT GENERATED ALWAYS AS (json_extract(body,'$.revision')) NOT NULL UNIQUE,
+    recorded_at_ms INTEGER GENERATED ALWAYS AS (json_extract(body,'$.updated_at_ms')) NOT NULL,
+    valid_from TEXT GENERATED ALWAYS AS (json_extract(body,'$.valid_from')) NOT NULL,
+    source_session TEXT GENERATED ALWAYS AS (json_extract(body,'$.source_session')),
+    PRIMARY KEY(memory_id,version)
+) WITHOUT ROWID;
+INSERT INTO assistant_memory_versions(memory_id,version,operation,schema_version,body)
+SELECT id,1,'create',1,json_set(body,
+    '$.revision',COALESCE(json_extract(body,'$.revision'),id),
+    '$.valid_from',date(updated_at_ms / 1000,'unixepoch','localtime'))
+FROM assistant_memories;
+DROP TABLE assistant_memories;
+CREATE VIEW assistant_memories AS
+SELECT v.memory_id AS id, v.recorded_at_ms AS updated_at_ms, v.body
+FROM assistant_memory_versions v
+WHERE v.operation != 'revoke' AND v.version = (
+    SELECT MAX(version) FROM assistant_memory_versions WHERE memory_id = v.memory_id
+);";

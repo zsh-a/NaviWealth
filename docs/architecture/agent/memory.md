@@ -4,7 +4,9 @@ A conversation summary belongs to one [context segment](context.md). A saved mem
 
 ```mermaid
 flowchart LR
-    Rows["Owner-approved SQLite rows"] --> FTS["FTS5 · keywords"]
+    Versions["Approved versions"] --> Rows["Latest non-revoked heads"]
+    Versions --> History["Owner history · effective date"]
+    Rows --> FTS["FTS5 · keywords"]
     Rows --> Vec["Model2Vec + sqlite-vec"]
     FTS --> Rank["Scope, expiry and ranking"]
     Vec --> Rank
@@ -26,6 +28,19 @@ An explicit standing preference can propose a brief or detailed reply style, or 
 
 The host applies spending exclusions to new `analyze_records` reports and proposed plans; a selected report inherits its displayed filters instead. Explicit `exclude` (including an empty string) or `reset` overrides defaults. Memory search alone never changes a calculation. Editing the text manually removes the associated rule. Recall settings show usage for that version in retained conversations. Conflicting suggestions with similar wording and different numbers or polarity start unchecked and disable extra lookup.
 
+### Version history
+
+The owner can ask which preference applied on a given day, correct a mistake or recover an earlier version. Schema 66 stores approved changes as full snapshots in `assistant_memory_versions`. Each memory has a stable ID, increasing version numbers and a unique revision ID per snapshot, including scope and expiry edits. Existing rows become one initial snapshot each. The read-only `assistant_memories` view selects the head **before** excluding revocations, so removing a memory from recall never reveals an older version.
+
+- **Create** starts a stream. **Revise** starts a new fact today. Changing just a preference label, scope or expiry retains the fact's effective date.
+- **Correct** replaces the last fact from its original effective date. History keeps the mistaken entry. Date lookup uses the latest knowledge about that day; the temporal resolver can also restrict results to what was recorded by a given instant.
+- **Revoke** stops recall, retaining history for the owner. **Restore** appends a fresh revision from a chosen snapshot with its original rule, scope and expiry. A restored expired item remains expired.
+- **Delete** permanently removes the entire saved stream, including during overlap and expired-item cleanup. This does not erase conversations or existing backup files. Restoring a backup replaces the streams with those in that backup.
+
+Only current heads enter the in-memory index. Effective day (`valid_from`), recording time (`updated_at_ms`) and inclusive recall deadline (`through`) are independent. History is a local management view, never an extra model tool. A message's receipt identifies the exact revision, not whatever replaced it.
+
+Writes check the displayed revision inside the same SQLite transaction as any proposal resolution. Backups copy the version table, not the view or search index. Restore validates every snapshot and the sequence of operations, including superseded and revoked versions. No task, tool or model is replayed.
+
 ### Memory changes
 
 Case and whitespace variants with the same rule as an active saved memory in scope do not create new proposals. Similar character pairs (with digits masked) can prompt a choice to update or save separately. This is a suggestion, not a semantic contradiction detector. Updates recheck the original row and keep its identity, preference label, thread and expiry. Changing text invalidates old retrieval receipts so they never present replacement text as a past result.
@@ -36,7 +51,7 @@ Case and whitespace variants with the same rule as an active saved memory in sco
 
 ### Hybrid retrieval
 
-Approved SQLite rows are authoritative. A worker builds a disposable in-memory FTS5 index and 256-dimensional vectors using the [bundled Chinese/English Model2Vec subset](../../../third_party/potion-zh-en/VENDORED.md). Only this connection loads the statically linked sqlite-vec functions. There is no embedding request, vector file or separate index backup. Returned memory text still goes to the owner-selected model during a tool call. If a strong keyword and semantic match exists, search excludes weaker single-signal neighbors. Semantic fallback remains available when no such match exists.
+The SQLite version table is authoritative. A worker builds a disposable in-memory FTS5 index and 256-dimensional vectors using the [bundled Chinese/English Model2Vec subset](../../../third_party/potion-zh-en/VENDORED.md). Only this connection loads the statically linked sqlite-vec functions. There is no embedding request, vector file or separate index backup. Returned memory text still goes to the owner-selected model during a tool call. If a strong keyword and semantic match exists, search excludes weaker single-signal neighbors. Semantic fallback remains available when no such match exists.
 
 ### Ranking
 

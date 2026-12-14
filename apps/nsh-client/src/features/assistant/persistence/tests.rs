@@ -1,6 +1,14 @@
 use super::*;
 use crate::features::capture::model::AskAnswer;
 
+const CHAT_SCHEMA: &[&str] = &[
+    SCHEMA,
+    NORMALIZED_SCHEMA,
+    MEMORY_SCHEMA,
+    THREAD_SCHEMA,
+    TASK_SCHEMA,
+];
+
 fn chat() -> Session {
     Session {
         id: "chat-1".into(),
@@ -41,11 +49,7 @@ fn legacy_session_migrates_atomically_into_split_rows() {
             ],
         )
         .unwrap();
-    navi_storage::migrate(
-        &mut connection,
-        &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
-    )
-    .unwrap();
+    navi_storage::migrate(&mut connection, CHAT_SCHEMA).unwrap();
     let kept = session(&connection, &original.id).unwrap().unwrap();
     assert_eq!(kept, original);
     assert!(
@@ -58,8 +62,7 @@ fn legacy_session_migrates_atomically_into_split_rows() {
 
 #[test]
 fn typing_in_a_long_chat_only_writes_the_composer_and_small_header() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut original = chat();
     original.status = Status::Idle;
     original.messages = (0..2000)
@@ -113,8 +116,7 @@ fn typing_in_a_long_chat_only_writes_the_composer_and_small_header() {
 
 #[test]
 fn metadata_list_does_not_hydrate_inactive_transcripts() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let original = chat();
     create_session(&connection, &original).unwrap();
     let mut inactive = original.clone();
@@ -163,6 +165,7 @@ fn native_turn_views_keep_only_visible_thinking_and_bind_legacy_retries() {
         &[
             SCHEMA,
             NORMALIZED_SCHEMA,
+            MEMORY_SCHEMA,
             THREAD_SCHEMA,
             TASK_SCHEMA,
             ATTEMPT_METADATA_SCHEMA,
@@ -242,17 +245,14 @@ fn invalid_archived_attempts_are_rejected() {
 fn restart_keeps_history_and_memory_without_resuming_work() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("assistant.sqlite");
-    let first = navi_storage::open(
-        &path,
-        &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
-    )
-    .unwrap();
+    let first = navi_storage::open(&path, CHAT_SCHEMA).unwrap();
     let chat = chat();
     create_session(&first, &chat).unwrap();
     let fact = Memory {
         rule: None,
         preference: false,
-        revision: None,
+        revision: "fixture".into(),
+        valid_from: "1970-01-01".parse().unwrap(),
         id: "memory-1".into(),
         text: "Prefer vegetarian meals".into(),
         thread: None,
@@ -260,13 +260,15 @@ fn restart_keeps_history_and_memory_without_resuming_work() {
         source_session: Some(chat.id.clone()),
         updated_at_ms: 3,
     };
-    save_memory(&first, &fact).unwrap();
-    drop(first);
-    let second = navi_storage::open(
-        &path,
-        &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
+    append_memory(
+        &first,
+        None,
+        &fact,
+        crate::features::assistant::memory::model::Operation::Create,
     )
     .unwrap();
+    drop(first);
+    let second = navi_storage::open(&path, CHAT_SCHEMA).unwrap();
     recover(&second).unwrap();
     let resumed = session(&second, &chat.id).unwrap().unwrap();
     assert_eq!(resumed.status, Status::Interrupted);
@@ -276,8 +278,8 @@ fn restart_keeps_history_and_memory_without_resuming_work() {
     delete_session(&second, &chat.id).unwrap();
     assert!(save_session(&second, &chat).is_err());
     assert!(session(&second, &chat.id).unwrap().is_none());
-    assert_eq!(memories(&second).unwrap(), [fact]);
-    delete_memory(&second, "memory-1").unwrap();
+    assert_eq!(memories(&second).unwrap(), std::slice::from_ref(&fact));
+    forget_memory(&second, &fact).unwrap();
     assert!(memories(&second).unwrap().is_empty());
 }
 
@@ -305,11 +307,7 @@ fn summarized_chat() -> Session {
 fn context_summary_survives_restart_without_replacing_history_or_becoming_memory() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("assistant.sqlite");
-    let first = navi_storage::open(
-        &path,
-        &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
-    )
-    .unwrap();
+    let first = navi_storage::open(&path, CHAT_SCHEMA).unwrap();
     let mut chat = summarized_chat();
     chat.pending.push(PendingAction {
         id: "unapproved-memory".into(),
@@ -320,11 +318,7 @@ fn context_summary_survives_restart_without_replacing_history_or_becoming_memory
     });
     create_session(&first, &chat).unwrap();
     drop(first);
-    let second = navi_storage::open(
-        &path,
-        &[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA],
-    )
-    .unwrap();
+    let second = navi_storage::open(&path, CHAT_SCHEMA).unwrap();
     recover(&second).unwrap();
     let kept = session(&second, &chat.id).unwrap().unwrap();
     assert_eq!(kept.status, Status::Interrupted);
@@ -344,8 +338,7 @@ fn context_summary_survives_restart_without_replacing_history_or_becoming_memory
 
 #[test]
 fn context_summary_validation_rejects_stale_prefix_bounds_and_malformed_bodies() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let original = summarized_chat();
     create_session(&connection, &original).unwrap();
     let mut changed_prefix = original.clone();
@@ -384,8 +377,7 @@ fn context_summary_validation_rejects_stale_prefix_bounds_and_malformed_bodies()
 
 #[test]
 fn older_checkpoints_and_invalid_records_are_rejected() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut chat = chat();
     create_session(&connection, &chat).unwrap();
     chat.updated_at_ms = 1;
@@ -401,8 +393,7 @@ fn older_checkpoints_and_invalid_records_are_rejected() {
 
 #[test]
 fn recovery_is_atomic_if_another_session_is_corrupt() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     create_session(&connection, &chat()).unwrap();
     connection
         .execute(
@@ -419,8 +410,7 @@ fn recovery_is_atomic_if_another_session_is_corrupt() {
 
 #[test]
 fn pending_proposals_remain_unapproved_and_invalid_shapes_are_refused() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut session = chat();
     session.pending.push(PendingAction {
         id: "proposal-1".into(),
@@ -443,8 +433,7 @@ fn pending_proposals_remain_unapproved_and_invalid_shapes_are_refused() {
 #[test]
 fn extension_proposals_and_receipts_are_schema_valid_even_without_runtime() {
     use crate::features::extensions::extension_proposal::{ExtensionDraft, ExtensionReceipt};
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut original = chat();
     let package = navi_extensions::Package::from_source_json(include_bytes!(
         "../../../../tests/fixtures/extensions/event-contribution-probe.json"
@@ -521,8 +510,7 @@ fn extension_proposals_and_receipts_are_schema_valid_even_without_runtime() {
 
 #[test]
 fn failed_confirmation_rolls_back_memory_and_preserves_proposal() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut chat = chat();
     let action = PendingAction {
         id: "proposal-1".into(),
@@ -535,12 +523,14 @@ fn failed_confirmation_rolls_back_memory_and_preserves_proposal() {
     create_session(&connection, &chat).unwrap();
     {
         let transaction = connection.unchecked_transaction().unwrap();
-        save_memory(
+        append_memory(
             &transaction,
+            None,
             &Memory {
                 rule: None,
                 preference: false,
-                revision: None,
+                revision: "fixture".into(),
+                valid_from: "1970-01-01".parse().unwrap(),
                 id: "proposal-1".into(),
                 text: "Vegetarian".into(),
                 thread: None,
@@ -548,6 +538,7 @@ fn failed_confirmation_rolls_back_memory_and_preserves_proposal() {
                 source_session: Some(chat.id.clone()),
                 updated_at_ms: 3,
             },
+            crate::features::assistant::memory::model::Operation::Create,
         )
         .unwrap();
         let mut invalid = chat.clone();
@@ -561,8 +552,7 @@ fn failed_confirmation_rolls_back_memory_and_preserves_proposal() {
 
 #[test]
 fn completed_proposal_outcomes_survive_restart_and_cannot_also_be_pending() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut chat = chat();
     chat.action_outcomes.push(ActionOutcome {
         proposal_id: "confirmed-1".into(),
@@ -586,8 +576,7 @@ fn completed_proposal_outcomes_survive_restart_and_cannot_also_be_pending() {
 
 #[test]
 fn aggregate_limit_is_checked_before_loading_or_appending_history() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     create_session(&connection, &chat()).unwrap();
     // Size inspection happens inside SQLite, before Rust allocates or parses
     // these intentionally invalid bodies from an untrusted source database.
@@ -678,8 +667,7 @@ fn legacy_sessions_default_composer_images_and_receipts() {
 
 #[test]
 fn unsent_content_survives_recovery_and_photo_paths_are_validated() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut chat = chat();
     chat.composer = "Tomorrow's lunch".into();
     chat.attachments = vec!["composed.jpg".into()];
@@ -705,6 +693,7 @@ fn capture_receipts_commit_with_business_writes_and_terminal_states_are_guarded(
     let connection = navi_storage::memory(&[
         SCHEMA,
         NORMALIZED_SCHEMA,
+        MEMORY_SCHEMA,
         THREAD_SCHEMA,
         TASK_SCHEMA,
         "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);
@@ -827,6 +816,7 @@ fn deleting_chat_removes_only_unshared_capture_drafts() {
     let connection = navi_storage::memory(&[
         SCHEMA,
         NORMALIZED_SCHEMA,
+        MEMORY_SCHEMA,
         THREAD_SCHEMA,
         TASK_SCHEMA,
         "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);",
@@ -873,8 +863,7 @@ fn staged_question_answers_are_durable_and_reject_stale_option_ids() {
             answers: Vec::new(),
         },
     });
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     create_session(&connection, &chat).unwrap();
     let PendingKind::Questions { answers, .. } = &mut chat.pending[0].kind else {
         unreachable!()
@@ -912,8 +901,7 @@ fn incomplete_review_can_be_discarded_without_weakening_saved_receipts() {
     };
     assert!(valid_records(std::slice::from_ref(&incomplete), false));
     assert!(!valid_records(std::slice::from_ref(&incomplete), true));
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut chat = chat();
     chat.messages[0].capture_id = Some("incomplete".into());
     create_session(&connection, &chat).unwrap();
@@ -944,8 +932,7 @@ fn incomplete_review_can_be_discarded_without_weakening_saved_receipts() {
 }
 #[test]
 fn retry_history_boundary_must_exist_in_the_saved_native_history() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut chat = chat();
     chat.messages[0].history_start = Some(chat.history.len());
     create_session(&connection, &chat).unwrap();
@@ -959,8 +946,7 @@ fn retry_history_boundary_must_exist_in_the_saved_native_history() {
 }
 #[test]
 fn applied_record_targets_are_bounded_unique_historical_references() {
-    let connection =
-        navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, THREAD_SCHEMA, TASK_SCHEMA]).unwrap();
+    let connection = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut chat = chat();
     chat.messages[0].record_targets = vec!["completed-capture".into()];
     create_session(&connection, &chat).unwrap();

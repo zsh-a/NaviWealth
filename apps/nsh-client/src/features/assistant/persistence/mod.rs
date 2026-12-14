@@ -20,11 +20,9 @@ pub(crate) use schema::*;
 const MAX_SESSION_BYTES: usize = 4 * 1024 * 1024;
 // Bound the stored UTF-8 payload bytes independently of which session is loaded.
 const MAX_SESSION_TOTAL_BYTES: i64 = 256 * 1024 * 1024;
-const MAX_MEMORY_BYTES: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 2_000;
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 const MAX_SESSIONS: i64 = 4096;
-const MAX_MEMORIES: i64 = 1_000;
 
 pub(crate) use super::model::*;
 
@@ -305,30 +303,6 @@ fn validate_session(session: &Session) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_memory(memory: &Memory) -> Result<(), String> {
-    if !valid_id(&memory.id)
-        || memory
-            .rule
-            .as_ref()
-            .is_some_and(|r| !memory.preference || !r.valid())
-        || memory.revision.as_deref().is_some_and(|v| !valid_id(v))
-        || memory.text.trim().is_empty()
-        || memory.text.len() > 8 * 1024
-        || memory
-            .thread
-            .as_ref()
-            .is_some_and(|v| v.is_empty() || v.len() > 256)
-        || memory.updated_at_ms < 0
-        || memory
-            .source_session
-            .as_ref()
-            .is_some_and(|id| !valid_id(id))
-    {
-        return Err("Invalid assistant memory".into());
-    }
-    Ok(())
-}
-
 fn encode<T: Serialize>(value: &T, limit: usize) -> Result<String, String> {
     let body = serde_json::to_string(value).map_err(|_| "Invalid assistant record")?;
     if body.len() > limit {
@@ -337,24 +311,14 @@ fn encode<T: Serialize>(value: &T, limit: usize) -> Result<String, String> {
     Ok(body)
 }
 
+mod memories;
+pub(crate) use memories::*;
 mod normalized;
 mod tasks;
 mod threads;
 pub use normalized::*;
 pub use tasks::*;
 pub use threads::*;
-
-fn decode_memory(id: String, updated_at_ms: i64, body: String) -> Result<Memory, String> {
-    if body.len() > MAX_MEMORY_BYTES {
-        return Err("Assistant memory is too large".into());
-    }
-    let memory: Memory = serde_json::from_str(&body).map_err(|_| "Invalid assistant memory")?;
-    validate_memory(&memory)?;
-    if memory.id != id || memory.updated_at_ms != updated_at_ms {
-        return Err("Inconsistent assistant memory".into());
-    }
-    Ok(memory)
-}
 
 /// Newest first. The bounded record count also protects backup validation.
 fn capture_ids(session: &Session) -> HashSet<String> {
@@ -606,69 +570,6 @@ pub fn remap_photos(
     Ok(())
 }
 
-/// Recalled version IDs live with their turns. Removing a thread also
-/// removes its usage history, without another index of personal facts.
-pub fn memory_usage(connection: &Connection, version: &str) -> Result<(i64, Option<i64>), String> {
-    connection
-        .query_row(
-            "SELECT count(*),max(json_extract(m.body,'$.created_at_ms'))
-         FROM assistant_messages m WHERE EXISTS (
-            SELECT 1 FROM json_each(m.body,'$.recalled') r WHERE r.value=?1
-         )",
-            [version],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .map_err(|_| "assistant_storage".into())
-}
-
-pub fn memories(connection: &Connection) -> Result<Vec<Memory>, String> {
-    let mut query = connection
-        .prepare("SELECT id, updated_at_ms, body FROM assistant_memories ORDER BY updated_at_ms DESC, id LIMIT ?1")
-        .map_err(|e| e.to_string())?;
-    let rows = query
-        .query_map([MAX_MEMORIES + 1], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .map_err(|e| e.to_string())?;
-    let mut memories = Vec::new();
-    for row in rows {
-        let (id, updated, body) = row.map_err(|e| e.to_string())?;
-        memories.push(decode_memory(id, updated, body)?);
-        if memories.len() > MAX_MEMORIES as usize {
-            return Err("Too many assistant memories".into());
-        }
-    }
-    Ok(memories)
-}
-
-/// Called only for owner-confirmed additions or edits, never directly by an
-/// LLM tool. A proposal belongs to transient host state until confirmation.
-pub fn save_memory(connection: &Connection, memory: &Memory) -> Result<(), String> {
-    validate_memory(memory)?;
-    let body = encode(memory, MAX_MEMORY_BYTES)?;
-    let changed = connection
-        .execute(
-            "INSERT INTO assistant_memories (id,updated_at_ms,body)
-             SELECT ?1,?2,?3 WHERE EXISTS(SELECT 1 FROM assistant_memories WHERE id=?1)
-               OR (SELECT COUNT(*) FROM assistant_memories) < ?4
-             ON CONFLICT(id) DO UPDATE SET updated_at_ms=excluded.updated_at_ms,body=excluded.body
-             WHERE assistant_memories.updated_at_ms<=excluded.updated_at_ms",
-            params![memory.id, memory.updated_at_ms, body, MAX_MEMORIES],
-        )
-        .map_err(|e| e.to_string())?;
-    if changed != 1 {
-        return Err("Memory changed or the memory limit was reached".into());
-    }
-    Ok(())
-}
-
-pub fn delete_memory(connection: &Connection, id: &str) -> Result<(), String> {
-    connection
-        .execute("DELETE FROM assistant_memories WHERE id=?1", [id])
-        .map(|_| ())
-        .map_err(|e| e.to_string())
-}
-
 /// Interrupted work needs an explicit next user message. Loading never
 /// re-executes a model request, tool call, or approval.
 pub fn recover(connection: &Connection) -> Result<(), String> {
@@ -678,19 +579,8 @@ pub fn recover(connection: &Connection) -> Result<(), String> {
 
 /// Validate a source backup completely before its rows replace live data.
 pub fn validate(connection: &Connection) -> Result<(), String> {
-    let oversized: bool = connection
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM assistant_memories WHERE length(CAST(body AS BLOB)) > ?1)",
-            [MAX_MEMORY_BYTES as i64],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    if oversized {
-        return Err("Assistant memory is too large".into());
-    }
     validate_inventory(connection)?;
-    memories(connection)?;
-    Ok(())
+    memories::validate_versions(connection)
 }
 
 #[cfg(test)]

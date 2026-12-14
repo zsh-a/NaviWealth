@@ -67,9 +67,9 @@ fn initialize(dir: &Path, case: &Case) -> Vec<(String, String)> {
             let db = prepared_db(dir);
             for (i, (text, _)) in recall::CASES.iter().enumerate() {
                 let id = format!("fact-{i}");
-                let body = json!({"id":id,"updated_at_ms":1,"text":text,"source_session":null});
+                let body = json!({"id":id,"revision":id,"valid_from":"1970-01-01","updated_at_ms":1,"text":text,"source_session":null});
                 db.execute(
-                    "INSERT INTO assistant_memories (id,updated_at_ms,body) VALUES (?1,1,?2)",
+                    "INSERT INTO assistant_memory_versions(memory_id,version,operation,schema_version,body) VALUES (?1,1,'create',1,?2)",
                     rusqlite::params![id, body.to_string()],
                 )
                 .unwrap();
@@ -92,7 +92,7 @@ fn observe_writes(db: &Connection) {
         "meals",
         "weights",
         "review_notes",
-        "assistant_memories",
+        "assistant_memory_versions",
     ] {
         for op in ["INSERT", "DELETE", "UPDATE"] {
             db.execute_batch(&format!(

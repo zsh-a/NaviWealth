@@ -556,6 +556,7 @@ mod tests {
         navi_storage::memory(&[
             SCHEMA,
             NORMALIZED_SCHEMA,
+            MEMORY_SCHEMA,
             CAPTURE_SCHEMA,
             THREAD_SCHEMA,
             TASK_SCHEMA,
@@ -583,7 +584,8 @@ mod tests {
     #[test]
     fn migration_keeps_latest_as_main_and_all_historical_rows() {
         let mut connection =
-            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, CAPTURE_SCHEMA]).unwrap();
+            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, MEMORY_SCHEMA, CAPTURE_SCHEMA])
+                .unwrap();
         let mut older = segment("older", 1, "Earlier subject");
         older.pending.push(PendingAction {
             id: "memory-proposal".into(),
@@ -597,7 +599,8 @@ mod tests {
         let memory = Memory {
             rule: None,
             preference: false,
-            revision: None,
+            revision: "fixture".into(),
+            valid_from: "1970-01-01".parse().unwrap(),
             id: "owner-memory".into(),
             text: "Approved memory".into(),
             thread: None,
@@ -607,12 +610,19 @@ mod tests {
         };
         write_all(&connection, &older, true).unwrap();
         write_all(&connection, &newer, true).unwrap();
-        save_memory(&connection, &memory).unwrap();
+        append_memory(
+            &connection,
+            None,
+            &memory,
+            crate::features::assistant::memory::model::Operation::Create,
+        )
+        .unwrap();
         navi_storage::migrate(
             &mut connection,
             &[
                 SCHEMA,
                 NORMALIZED_SCHEMA,
+                MEMORY_SCHEMA,
                 CAPTURE_SCHEMA,
                 THREAD_SCHEMA,
                 TASK_SCHEMA,

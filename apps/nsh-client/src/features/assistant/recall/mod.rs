@@ -238,8 +238,7 @@ pub(super) fn overlap(
         .map(|(a, b)| (a.as_str(), b.as_str()))
         .collect::<std::collections::HashSet<_>>();
     for (i, a) in rows.0.iter().enumerate() {
-        if a.thread.as_deref().is_some_and(|t| t != thread) || a.through.is_some_and(|d| d < today)
-        {
+        if !memory::active(a, thread, today) {
             continue;
         }
         let candidates = query
@@ -251,6 +250,7 @@ pub(super) fn overlap(
             let (j, score) = candidate.map_err(index_error)?;
             let b = &rows.0[j];
             if score > threshold
+                && memory::active(b, thread, today)
                 && a.thread == b.thread
                 && a.through == b.through
                 && a.preference == b.preference
@@ -431,7 +431,8 @@ mod tests {
         Memory {
             rule: None,
             preference: false,
-            revision: None,
+            revision: text.into(),
+            valid_from: "1970-01-01".parse().unwrap(),
             id: text.into(),
             text: text.into(),
             source_session: None,

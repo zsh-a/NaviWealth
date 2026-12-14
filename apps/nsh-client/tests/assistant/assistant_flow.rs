@@ -299,7 +299,7 @@ fn confirmed_memory_is_recalled_by_a_new_conversation_after_restart() -> Result<
     assert!(
         sessions
             .iter()
-            .any(|s| s["messages"][0]["recalled"] == json!([memories[0]["id"]]))
+            .any(|s| s["messages"][0]["recalled"] == json!([memories[0]["revision"]]))
     );
     Ok(())
 }

@@ -597,34 +597,7 @@ pub enum PendingKind {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Memory {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rule: Option<MemoryRule>,
-    /// The first version uses the memory ID. Edits invalidate prior retrieval
-    /// receipts without retaining a second copy of the old text.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub revision: Option<String>,
-    #[serde(default)]
-    pub preference: bool,
-    pub id: String,
-    pub text: String,
-    /// Provenance, not a foreign key: deleting a chat does not silently forget
-    /// a separately approved fact. The owner can delete memories explicitly.
-    pub source_session: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub thread: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub through: Option<Day>,
-    pub updated_at_ms: i64,
-}
-
-impl Memory {
-    pub fn receipt_id(&self) -> &str {
-        self.revision.as_deref().unwrap_or(&self.id)
-    }
-}
+pub use super::memory::model::Memory;
 
 pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()

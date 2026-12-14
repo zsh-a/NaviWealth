@@ -1,5 +1,10 @@
 //! Owner-managed memories and explicit updates.
 use super::*;
+pub(crate) mod model;
+mod temporal;
+use self::model::{Operation, Version};
+pub(crate) use temporal::as_of;
+
 impl MemoryRule {
     pub fn label(&self) -> String {
         match self {
@@ -75,7 +80,9 @@ pub(super) fn ambiguous(a: &str, b: &str) -> bool {
 }
 
 pub(super) fn active(m: &Memory, topic: &str, today: Day) -> bool {
-    m.thread.as_deref().is_none_or(|t| t == topic) && m.through.is_none_or(|day| day >= today)
+    m.valid_from <= today
+        && m.thread.as_deref().is_none_or(|t| t == topic)
+        && m.through.is_none_or(|day| day >= today)
 }
 
 pub fn active_preferences() -> Vec<String> {
@@ -129,7 +136,7 @@ pub fn resolve_overlap(keep: &Memory, remove: &Memory) -> Result<(), String> {
                 "记忆已变更，请重新核对。",
             ));
         }
-        store::delete_memory(tx, &remove.id)
+        store::forget_memory(tx, remove).map_err(write_error)
     })
 }
 
@@ -144,7 +151,7 @@ pub fn clear_expired(selected: &[Memory]) -> Result<(), String> {
                     "记忆已变更，请重新核对。",
                 ));
             }
-            store::delete_memory(tx, &m.id)?;
+            store::forget_memory(tx, m).map_err(write_error)?;
         }
         Ok(())
     })
@@ -192,32 +199,64 @@ pub(super) fn already_saved(
     }))
 }
 
-fn persist(
-    c: &rusqlite::Connection,
-    previous: Option<&Memory>,
-    mut next: Memory,
-) -> Result<(), String> {
-    let rows = store::memories(c)?;
-    if previous.is_some_and(|old| !rows.contains(old)) {
-        return Err(copy(
+fn write_error(error: String) -> String {
+    match error.as_str() {
+        "memory_changed" => copy(
             "Memory changed. Review it again.",
             "记忆已变更，请重新核对。",
-        ));
+        ),
+        "memory_limit" => copy(
+            "Memory limit reached. Delete a memory first.",
+            "记忆已达上限，请先删除一条记忆。",
+        ),
+        "assistant_storage" => copy("Could not save memory changes.", "无法保存记忆变更。"),
+        _ => error,
     }
-    let key = normalized(&next.text);
+}
+
+/// One command boundary for manual edits and confirmed proposals. Correct
+/// replaces the last fact from its effective day; Revise starts a new period.
+enum Command<'a> {
+    Create(Memory),
+    Revise(&'a Memory, Memory),
+    Correct(&'a Memory, Memory),
+    Revoke(&'a Memory),
+    Restore(&'a Memory, &'a Version),
+}
+
+fn commit(c: &rusqlite::Connection, command: Command<'_>) -> Result<(), String> {
     let today = clock::today();
-    if next.through.is_none_or(|day| day >= today)
-        && rows.iter().any(|m| {
+    let (old, op, mut next) = match command {
+        Command::Create(m) => (None, Operation::Create, m),
+        Command::Revise(old, m) => (Some(old), Operation::Revise, m),
+        Command::Correct(old, m) => (Some(old), Operation::Correct, m),
+        Command::Revoke(old) => (Some(old), Operation::Revoke, old.clone()),
+        Command::Restore(old, target) => {
+            if target.operation == Operation::Revoke || target.memory.id != old.id {
+                return Err("Invalid restore target".into());
+            }
+            (Some(old), Operation::Restore, target.memory.clone())
+        }
+    };
+    next.revision = id();
+    next.updated_at_ms = clock::now_ms();
+    next.valid_from = match (op, old) {
+        (Operation::Correct, Some(m)) => m.valid_from,
+        (Operation::Revise, Some(m)) if next.text == m.text && next.rule == m.rule => m.valid_from,
+        _ => today,
+    };
+    if op != Operation::Revoke && next.through.is_none_or(|day| day >= today) {
+        let key = normalized(&next.text);
+        if store::memories(c)?.iter().any(|m| {
             m.id != next.id
                 && m.thread == next.thread
-                && m.through.is_none_or(|day| day >= today)
+                && m.through.is_none_or(|end| end >= today)
                 && normalized(&m.text) == key
-        })
-    {
-        return Err(copy("This memory is already saved.", "已保存相同的记忆。"));
+        }) {
+            return Err(copy("This memory is already saved.", "已保存相同的记忆。"));
+        }
     }
-    next.updated_at_ms = clock::now_ms();
-    store::save_memory(c, &next)
+    store::append_memory(c, old, &next, op).map_err(write_error)
 }
 
 pub(super) fn write(
@@ -229,13 +268,8 @@ pub(super) fn write(
 ) -> Result<(), String> {
     let next = Memory {
         id: previous.map(|m| m.id.clone()).unwrap_or_else(id),
-        revision: previous.and_then(|m| {
-            if m.text == text.trim() && m.rule == rule {
-                m.revision.clone()
-            } else {
-                Some(id())
-            }
-        }),
+        revision: String::new(),
+        valid_from: clock::today(),
         preference: rule.is_some() || previous.is_some_and(|m| m.preference),
         rule,
         text: text.trim().into(),
@@ -244,7 +278,13 @@ pub(super) fn write(
         source_session: source.map(str::to_owned),
         updated_at_ms: 0,
     };
-    persist(c, previous, next)
+    commit(
+        c,
+        match previous {
+            Some(old) => Command::Revise(old, next),
+            None => Command::Create(next),
+        },
+    )
 }
 
 pub fn set_memory_policy(
@@ -256,16 +296,11 @@ pub fn set_memory_policy(
     let next = Memory {
         thread,
         rule: if preference { old.rule.clone() } else { None },
-        revision: if !preference && old.rule.is_some() {
-            Some(id())
-        } else {
-            old.revision.clone()
-        },
         through,
         preference,
         ..old.clone()
     };
-    edit(|tx| persist(tx, Some(old), next))
+    edit(|tx| commit(tx, Command::Revise(old, next)))
 }
 
 fn edit(change: impl FnOnce(&rusqlite::Connection) -> Result<(), String>) -> Result<(), String> {
@@ -284,10 +319,36 @@ pub fn save_memory(text: String, previous: Option<Memory>) -> Result<(), String>
         .and_then(|m| m.rule.clone());
     edit(|tx| write(tx, &text, previous.as_ref(), None, rule))
 }
-pub fn delete_memory(id: &str) -> Result<(), String> {
-    local(|c| store::delete_memory(c, id))?;
-    refresh_memories()
+pub fn correct_memory(old: &Memory, text: String) -> Result<(), String> {
+    let next = Memory {
+        rule: old.rule.clone().filter(|_| old.text == text.trim()),
+        text: text.trim().into(),
+        source_session: None,
+        ..old.clone()
+    };
+    edit(|tx| commit(tx, Command::Correct(old, next)))
 }
+
+pub fn delete_memory(old: &Memory) -> Result<(), String> {
+    edit(|tx| store::forget_memory(tx, old).map_err(write_error))
+}
+
+pub fn revoke(old: &Memory) -> Result<(), String> {
+    edit(|tx| commit(tx, Command::Revoke(old)))
+}
+
+pub fn restore(old: &Memory, target: &Version) -> Result<(), String> {
+    edit(|tx| commit(tx, Command::Restore(old, target)))
+}
+
+pub fn history(memory: &Memory) -> Result<Vec<Version>, String> {
+    local(|c| store::memory_history(c, &memory.id))
+}
+
+pub fn revoked() -> Result<Vec<Memory>, String> {
+    local(store::revoked_memories)
+}
+
 pub(super) fn refresh_memories() -> Result<(), String> {
     let memories = local(store::memories)?;
     memory_state().set(Memories(memories.into(), Default::default()));

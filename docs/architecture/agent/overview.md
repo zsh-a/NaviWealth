@@ -19,7 +19,7 @@ One dock entry serves general questions, recording, corrections and research. Ma
 
 ## Backup, Restore & Legacy Migration
 
-- **Normalized backup scope (schema 56+):** Encrypted backups include logical threads, context segments, normalized messages/replay/tasks/attempts/artifacts/receipts, unapproved proposals, approved memories, **conversation-linked** `capture_drafts` and, when enabled for this backup, their referenced photos. Unlinked legacy capture drafts and all API keys are excluded.
+- **Normalized backup scope (schema 56+):** Encrypted backups include logical threads, context segments, normalized messages/replay/tasks/attempts/artifacts/receipts, unapproved proposals, all approved memory versions (including revoked streams from schema 66), **conversation-linked** `capture_drafts` and, when enabled for this backup, their referenced photos. Unlinked legacy capture drafts and all API keys are excluded.
 - **Atomic restore:** Validates IDs, foreign references, context-summary hashes, record values and safe photo filenames before replacing tables in one transaction. Photo name collisions remap all message/draft references; missing incoming photos receive fresh unavailable names so unrelated local files are never bound as evidence. Pre-assistant backups preserve existing assistant data.
 - **Legacy migration:** Historical `meal_drafts` and unlinked standalone capture drafts migrate atomically into linked conversation cards on startup without making model calls or replaying retired capture tool loops.
 

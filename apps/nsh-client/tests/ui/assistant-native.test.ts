@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
-test("Assistant native visual", async () => {
-  for (const colorScheme of ["light", "dark"] as const) {
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`Assistant native visual: ${colorScheme}`, async () => {
     const app = await open("../..", {
       locale: "en-US",
       width: colorScheme === "light" ? 390 : 360,
@@ -48,5 +48,17 @@ test("Assistant native visual", async () => {
     await app.waitFor("Prefer walking for trips under 2 km.");
     expect(app.shows("Saved memories")).toBe(true);
     await app.screenshot(`.nsh/assistant-${colorScheme}-memory.png`);
-  }
-});
+    await app.press("label:Edit memory");
+    await app.press("text:Correct");
+    await app.clear("label:Memory text");
+    await app.type("label:Memory text", "Prefer walking for trips under 3 km.");
+    await app.press("text:Save memory");
+    await app.waitFor("task-sheet", { state: "gone" });
+    await app.waitFor("Prefer walking for trips under 3 km.");
+    await app.press("text:History");
+    await app.waitFor("text:Version history");
+    await app.waitFor("text:Restore version");
+    expect(app.shows("Prefer walking for trips under 2 km.")).toBe(true);
+    await app.screenshot(`.nsh/assistant-${colorScheme}-versions.png`);
+  });
+}
