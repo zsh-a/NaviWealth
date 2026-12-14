@@ -431,31 +431,40 @@ pub(super) fn review_row(
         _ => crate::features::finance::ui::transactions::category_label(&c.category),
     };
     if single_receipt && status != Status::PossibleDuplicate && (selected || !selectable) {
-        return view().test_id(&format!("import-row-{i}")).child(
-            compact::row(move || open_panel(Panel::Row(i)))
-                .disabled(move || status == Status::Duplicate)
-                .accessibility_label(move || {
-                    Some(format!("{} {name}", tr::copy("Review", "核对")).into())
-                })
-                .px_1()
-                .child(
-                    view()
-                        .flex_1()
-                        .gap_1()
-                        .child(
-                            text(tr::copy("Category & details", "分类与详情"))
-                                .typo(Type::Headline)
-                                .text_color(color::ink()),
-                        )
-                        .child(
-                            text(category)
-                                .typo(Type::Caption)
-                                .text_color(color::muted()),
-                        ),
-                )
-                .child(status_tag.map(|(label, tone)| badge(label, tone, None)))
-                .child(icon(Icon::ChevronRight, 14.0, color::faint())),
-        );
+        return view()
+            .test_id(&format!("import-row-{i}"))
+            .child(
+                compact::row(move || open_panel(Panel::Row(i)))
+                    .disabled(move || status == Status::Duplicate)
+                    .accessibility_label(move || {
+                        Some(format!("{} {name}", tr::copy("Review", "核对")).into())
+                    })
+                    .px_1()
+                    .child(
+                        view()
+                            .flex_1()
+                            .gap_1()
+                            .child(
+                                text(tr::copy("Category & details", "分类与详情"))
+                                    .typo(Type::Headline)
+                                    .text_color(color::ink()),
+                            )
+                            .child(
+                                text(category)
+                                    .typo(Type::Caption)
+                                    .text_color(color::muted()),
+                            ),
+                    )
+                    .child(status_tag.map(|(label, tone)| badge(label, tone, None)))
+                    .child(icon(Icon::ChevronRight, 14.0, color::faint())),
+            )
+            .child(
+                (status == Status::New
+                    && c.row.kind == Kind::Expense
+                    && data::automatic::enabled())
+                .then(|| super::editor::remember_category(draft, &c, error))
+                .flatten(),
+            );
     }
     let meta = if draft.receipt_batch && status == Status::Duplicate {
         draft

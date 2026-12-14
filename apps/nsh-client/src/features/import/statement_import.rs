@@ -1,4 +1,5 @@
 //! SQLite-backed import drafts; signals change only after successful writes.
+pub(crate) mod automatic;
 use crate::{
     features::finance::ledger as finance,
     infrastructure::{database as db, diagnostics},
@@ -351,6 +352,14 @@ pub(crate) async fn enqueue_receipt_traced(
     text: &str,
     trace: Option<&str>,
 ) -> Result<bool, OpenFailure> {
+    enqueue(text, trace, None).await
+}
+
+async fn enqueue(
+    text: &str,
+    trace: Option<&str>,
+    mut captures: Option<&mut store::automatic::Captures>,
+) -> Result<bool, OpenFailure> {
     let trace = trace.filter(|id| diagnostics::valid_trace(id));
     let parsed = parse_reader(
         Reader::Automatic,
@@ -385,7 +394,10 @@ pub(crate) async fn enqueue_receipt_traced(
         _ => None,
     };
     let inserted = db::with(|c| -> Result<_, repository::Error> {
-        let added = receipts::enqueue_traced(c, &report, trace)?;
+        let added = match captures.as_mut() {
+            Some(batch) => batch.enqueue(c, report, trace)?,
+            None => receipts::enqueue_traced(c, &report, trace)?,
+        };
         Ok((added, receipts::count(c)?))
     })
     .ok_or(OpenFailure::Storage)
@@ -421,7 +433,9 @@ pub(crate) async fn enqueue_receipt_traced(
         }
     }
     let (added, count) = inserted?;
-    publish_receipt_count(count);
+    if captures.is_none() {
+        publish_receipt_count(count);
+    }
     Ok(added.inserted())
 }
 
@@ -922,32 +936,40 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
         );
         refresh_review()?;
     } else if let Some(receipt) = result.as_ref() {
-        receipt_event(
-            "ledger.committed",
-            "success",
-            None,
-            receipt.trace_ids(),
-            draft.receipt_batch,
-        );
-        let (reflected, refreshed) = batch(|| {
-            let refreshed = load();
-            (finance::reflect_import(receipt.entries(), true), refreshed)
-        });
-        let success = reflected && refreshed.is_ok();
-        receipt_event(
-            "records.refreshed",
-            if success { "success" } else { "failed" },
-            (!success).then_some("refresh_failed"),
-            receipt.trace_ids(),
-            draft.receipt_batch,
-        );
-        refreshed?;
-        {
-            crate::extension_host::after_commit(receipt, &draft.journal);
-            crate::extension_host::runtime::emissions::imported(receipt);
-        }
+        reflect_commit(receipt, &draft.journal, draft.receipt_batch)?;
     }
     Ok(result)
+}
+
+fn reflect_commit(
+    receipt: &Receipt,
+    journal: &[navi_finance::journal::Transaction],
+    receipt_batch: bool,
+) -> Result<(), String> {
+    receipt_event(
+        "ledger.committed",
+        "success",
+        None,
+        receipt.trace_ids(),
+        receipt_batch,
+    );
+    let (reflected, refreshed) = batch(|| {
+        let refreshed = load();
+        (finance::reflect_import(receipt.entries(), true), refreshed)
+    });
+    let success = reflected && refreshed.is_ok();
+    receipt_event(
+        "records.refreshed",
+        if success { "success" } else { "failed" },
+        (!success).then_some("refresh_failed"),
+        receipt.trace_ids(),
+        receipt_batch,
+    );
+
+    refreshed?;
+    crate::extension_host::after_commit(receipt, journal);
+    crate::extension_host::runtime::emissions::imported(receipt);
+    Ok(())
 }
 
 /// Remove only the unchanged rows from this receipt. No preferences or

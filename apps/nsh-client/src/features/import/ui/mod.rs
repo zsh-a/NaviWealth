@@ -28,7 +28,7 @@ use crate::{
         sheet::{SheetMode, retained, sheet_back, sheet_header, task_sheet},
         space,
         surface::{card, hairline, row_button},
-        toggle::switch_row,
+        toggle::bound_switch,
     },
 };
 use navi_finance::{
@@ -44,6 +44,18 @@ use navi_health::meal::Day;
 use nsh_base::{checkbox, collapsible, nav_page};
 use nsh_core::{Haptic, element::NavPage, prelude::*};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+
+pub(crate) fn undo_capture(receipt: &Rc<Receipt>) {
+    let message = if data::automatic::undo(receipt).is_ok() {
+        tr::copy("Receipts returned to pending review", "凭证已退回待确认")
+    } else {
+        tr::copy(
+            "Could not undo. Check the saved records.",
+            "未能撤销，请核对已记账的记录。",
+        )
+    };
+    crate::ui::toast::show_toast(message, None);
+}
 
 #[derive(Clone, PartialEq)]
 enum Panel {

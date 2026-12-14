@@ -428,7 +428,7 @@ pub(super) fn edit_panel(
                         }
                     }));
             } else if c.row.kind != Kind::NeedsDirection {
-                let remember = signal(false);
+                let remember = pending_rule(&d, &c);
                 let target_kind = if c.row.kind == Kind::Income {
                     AccountKind::Income
                 } else {
@@ -457,9 +457,7 @@ pub(super) fn edit_panel(
                         fail(
                             error,
                             data::update(|d| {
-                                if remember.get_untracked()
-                                    && let Some(p) = payee.as_deref()
-                                {
+                                if remember && let Some(p) = payee.as_deref() {
                                     d.rules.remember_payee(p, category.clone());
                                 }
                                 d.corrections.insert(
@@ -480,23 +478,61 @@ pub(super) fn edit_panel(
                             .typo(Type::Subhead)
                             .text_color(color::muted()),
                     )
-                    .child(c.row.payee.is_some().then(|| {
-                        switch_row(remember, || {
-                            tr::copy(
-                                "Remember category for this payee",
-                                "选择分类时记住此交易对方",
-                            )
-                            .into()
-                        })
-                    }))
+                    .child(remember_category(&d, &c, error))
                     .child(chips);
-                if c.row.payee.is_some() {
-                    body = body.child(text(tr::copy("Remembered categories apply to this payee in later imports after confirmation.", "确认导入后会记住交易对方的分类，用于以后导入。" )).typo(Type::Caption).text_color(color::muted()));
-                }
             }
         }
     }
     body
+}
+
+// Once a rule is confirmed, a one-off correction must not silently change it.
+fn pending_rule(draft: &Draft, row: &Candidate) -> bool {
+    row.row.payee.as_ref().is_some_and(|payee| {
+        draft.rules.payees.get(payee) == Some(&row.category)
+            && draft.baseline_rules.payees.get(payee) != Some(&row.category)
+    })
+}
+
+pub(super) fn remember_category(
+    draft: &Draft,
+    row: &Candidate,
+    error: Signal<Option<String>>,
+) -> Option<AnyElement> {
+    let payee = row.row.payee.clone()?;
+    let category = row.category.clone();
+    let remember = pending_rule(draft, row);
+    if draft.baseline_rules.payees.get(&payee) == Some(&category)
+        && draft.rules.payees.get(&payee) == Some(&category)
+    {
+        return Some(
+            text(tr::copy("Category remembered", "已记住此商户的分类"))
+                .typo(Type::Caption)
+                .text_color(color::muted())
+                .into_element(),
+        );
+    }
+    Some(
+        bound_switch(
+            move || remember,
+            move |on| {
+                fail(
+                    error,
+                    data::update(|d| {
+                        if on {
+                            d.rules.remember_payee(&payee, category.clone());
+                        } else if let Some(original) = d.baseline_rules.payees.get(&payee) {
+                            d.rules.remember_payee(&payee, original.clone());
+                        } else {
+                            d.rules.payees.remove(&payee);
+                        }
+                    }),
+                );
+            },
+            || tr::copy("Remember category for this payee", "记住此商户的分类").into(),
+        )
+        .into_element(),
+    )
 }
 
 fn comparisons(candidate: &Transaction, entries: &[&Transaction]) -> View {

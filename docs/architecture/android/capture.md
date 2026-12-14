@@ -35,6 +35,33 @@ the ordinary unsent conversation. No device screen, other application window,
 or remote OCR endpoint is accessed. Receipt recognition coverage and latency on
 the owner's actual images remain a physical-device acceptance item.
 
+## Auto-record known payments
+
+In **Settings → Auto-capture receipts**, turn on **Auto-record known payments**
+and confirm once. This setting defaults off and does not enable any capture
+channel. In review, link the payment method to an account, pick the category
+and turn on **Remember category for this payee**. Confirming the review saves
+the choices. The next matching payment can go straight to Records.
+
+Only newly queued Android captures qualify. The canonical receipt must show
+both the actual payment method and merchant. The method must match a saved
+account for that provider exactly; the merchant must have a confirmed expense
+category. A card suffix, provider default or category suggestion is insufficient.
+Current notification evidence lacks a payment method and bank SMS lacks a
+merchant, so both still need review. Manual shares, OCR, statement files and
+Agent proposals always follow their own confirmation flows.
+
+The host stages the whole delivery before checking it against the journal and
+pending evidence, including other channels. Uncertain matches, conflicting
+observations, future dates and payments arriving during another import review
+stay pending. A changed database revision or revoked grant cancels the automatic
+write. Ledger postings and evidence removal commit together.
+
+**Undo** on the notice or in capture settings returns the latest unchanged
+batch to review in this session. Enabling the setting, restarting, redelivery
+and Undo never auto-record the pending queue. A backup restore turns the setting
+off and clears the Undo action.
+
 ## Reviewing the same payment across channels
 
 Today and Records open the same pending queue. Review preselects ready new
@@ -90,7 +117,7 @@ atomically to app-private `files/naviwealth-auto-receipts/` via
 / 4 KiB of receipt text each, plus an opaque trace header). Raw screen text is never persisted or uploaded. `AccessibilityBridge`
 drains spooled files into Rust (`src/platform/accessibility.rs`), which validates
 paths, removes each copy and enqueues valid receipts into `finance_receipt_queue`
-for explicit owner review and confirmation. An optional quiet local notification
+before applying the auto-record rules above. An optional quiet local notification
 opens the pending receipt review directly.
 Auto-capture settings reports the actual service connection; use **View capture
 diagnostics** for the unified trace history of scan and receipt results, including
@@ -115,8 +142,8 @@ income, verification codes, message-style notifications, grouping summaries
 and unknown or conflicting formats are ignored. The fixture templates do not
 establish coverage of actual Alipay or WeChat notification versions.
 
-Normalized evidence goes through the same private receipt spool and explicit
-review as screen and SMS captures. The delivery ID distinguishes repeated
+Normalized evidence goes through the same private receipt spool as screen and
+SMS captures. The delivery ID distinguishes repeated
 notification callbacks, not transactions; the date is the observed notification
 time, labeled for review, and the actual payment account/time must be checked.
 Possible duplicates with screen or bank evidence are retained for review, not
@@ -156,7 +183,7 @@ Sender and message metadata do not leave the receiver, and neither a sender
 match nor a local receipt is evidence that a bank authorized a transaction.
 SMS capture does not launch the app's activity or NSH engine. The existing receipt bridge
 drains the spool on foreground entry or while the app is already active.
-Ledger changes still require explicit owner confirmation and duplicate review.
+The supported SMS formats lack a merchant, so purchases stay pending for review.
 
 If automatic permission is unavailable, a complete, explicitly shared bank
 purchase notice can be normalized through the ordinary text share path.

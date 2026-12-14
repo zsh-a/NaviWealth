@@ -4,7 +4,7 @@ use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
     features::{
-        import::statement_import,
+        import::statement_import::{self, automatic},
         settings::ui::{kit as settings_kit, overview::entry_list_row},
     },
     i18n::catalog::copy,
@@ -224,6 +224,55 @@ fn channel(
         .child(recovery)
 }
 
+fn change_automatic(on: bool) {
+    let apply = |on| {
+        if automatic::set_enabled(on).is_err() {
+            crate::ui::toast::show_toast(
+                copy("Could not save this setting.", "未能保存设置，请重试。"),
+                None,
+            );
+        }
+    };
+    if !on {
+        apply(false);
+        return;
+    }
+    let answer = nsh_base::alert_dialog()
+        .title(copy("Auto-record known payments?", "开启自动入账？"))
+        .description(copy(
+            "New payments from capture channels will skip review only when both the account and merchant category match your saved choices. Possible duplicates, conflicts and manual shares stay in review. You can undo the latest batch or turn this off here.",
+            "仅对采集渠道新收到的付款生效。付款账户和商户分类都匹配你确认过的规则时，直接入账。疑似重复、有冲突或手动分享的凭证仍需核对。可在此撤销最近一次自动入账或随时关闭。",
+        ))
+        .cancel("cancel", crate::i18n::s().cancel)
+        .action("enable", copy("Enable", "开启"))
+        .show();
+    spawn(async move {
+        if answer
+            .await
+            .is_ok_and(|result| result.action.as_deref() == Some("enable"))
+        {
+            apply(true);
+        }
+    });
+}
+
+fn automatic_recording() -> impl IntoElement {
+    view().gap_1()
+        .child(bound_switch(automatic::enabled, change_automatic, || copy("Auto-record known payments", "自动入账").into()))
+        .child(note(|| if automatic::enabled() {
+            copy("Only confirmed accounts and merchant categories qualify. Possible duplicates and conflicts stay in review.", "仅自动记录账户和商户分类都已确认的付款。疑似重复或有冲突的凭证留待核对。")
+        } else {
+            copy("Review each payment, or let confirmed accounts and merchant categories match automatically.", "当前逐笔核对。开启后，自动记录账户和商户分类都已确认、无重复或冲突的付款。")
+        }))
+        .child(dynamic(|| automatic::last().map(|receipt| {
+            let count = receipt.entries().len();
+            Btn::ghost().size(Size::Small)
+                .label(move || format!("{} · {count}{}", copy("Undo last auto-record", "撤销上次自动入账"), copy("", " 笔")).into())
+                .on_press(move || crate::features::import::ui::undo_capture(&receipt))
+                .self_start()
+        })))
+}
+
 fn recent_receipts() -> impl IntoElement {
     let recent = signal(None::<Result<Vec<diagnostics::Event>, ()>>);
     let load = move || {
@@ -231,12 +280,22 @@ fn recent_receipts() -> impl IntoElement {
             let result = diagnostics::query(Some("payment.ingest"), None, None, 100)
                 .await
                 .map(|query| {
+                    let mut seen = std::collections::BTreeSet::new();
                     query
                         .events
                         .into_iter()
                         .filter(|event| {
-                            event.event == "queue.inserted"
-                                || (event.event == "parse.finished" && event.outcome == "failed")
+                            (event.event == "queue.inserted"
+                                || (matches!(
+                                    event.event.as_str(),
+                                    "ledger.committed" | "ledger.undone"
+                                ) && event.outcome == "success"
+                                    && event.trace_id.is_some())
+                                || (event.event == "parse.finished" && event.outcome == "failed"))
+                                && event
+                                    .trace_id
+                                    .as_ref()
+                                    .is_none_or(|id| seen.insert(id.clone()))
                         })
                         .take(5)
                         .collect()
@@ -278,8 +337,11 @@ fn recent_receipts() -> impl IntoElement {
                             _ => copy("Payment receipt", "支付凭证"),
                         };
                         let (label, tone) = match event.outcome.as_str() {
+                            "success" if event.event == "ledger.committed" => {
+                                (copy("Recorded", "已入账"), color::positive())
+                            }
                             "success" => {
-                                (copy("Queued for review", "已加入待确认"), color::positive())
+                                (copy("Queued for review", "已加入待确认"), color::muted())
                             }
                             "duplicate" => (copy("Duplicate ignored", "已去重"), color::muted()),
                             _ => (copy("Needs attention", "处理失败"), color::caution()),
@@ -331,16 +393,16 @@ pub fn auto_capture_page() -> NavPage {
     accessibility::refresh_status();
     sms_capture::refresh_status();
     payment_notices::refresh_status();
-    settings_kit::page(
+    settings_kit::page_with_overlay(
         || copy("Auto-capture receipts", "凭证采集"),
+        nav::pop,
         settings_kit::groups()
             .child(view().gap_2()
                 .child(text(summary).typo(Type::Headline).text_color(|| overview().tint()))
-                .child(note(|| if overview().available == 0 {
+                .child(when(|| overview().available == 0 && !automatic::enabled(), || note(||
                     copy("Share receipts manually and review them on this phone before saving.", "你仍可手动分享凭证，在本机确认后写入账本。")
-                } else {
-                    copy("Detected payments stay in a local review queue. Nothing enters your ledger before you confirm.", "识别到的支付保留在本机待确认队列，经你确认后才写入账本。")
-                })))
+                )))
+                .child(when(|| overview().available > 0 || automatic::enabled() || automatic::last().is_some(), automatic_recording)))
             .child(when(|| overview().available > 0, || {
                 settings_kit::section(|| copy("Capture channels", "采集渠道"),
                     view().overflow_hidden()
@@ -381,6 +443,7 @@ pub fn auto_capture_page() -> NavPage {
                         color::muted,
                         || nav::push(Route::Diagnostics(Some("payment".into()))),
                     )))),
+        crate::ui::toast::toast_view(|| safe_area().bottom.0 + 16.0),
     )
 }
 

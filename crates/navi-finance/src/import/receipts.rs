@@ -1,5 +1,4 @@
-//! Durable, owner-supplied payment receipts awaiting the ordinary import review.
-//! Receipts are evidence, not ledger entries; only import confirmation writes money.
+//! Durable payment evidence. Enqueue never writes the ledger.
 use crate::{
     account::Account,
     currency::Currency,
@@ -37,7 +36,7 @@ pub(super) struct Evidence {
     pub trace_id: Option<String>,
 }
 
-fn identity(report: &Report) -> Result<(&str, &str), Error> {
+pub(super) fn identity(report: &Report) -> Result<(&str, &str), Error> {
     report.check_external().map_err(Error::Invalid)?;
     if !matches!(&report.provider, Provider::Extension(parser)
         if matches!(parser.source, Some(CanonicalSource::Wechat | CanonicalSource::Alipay | CanonicalSource::BankSms)))
@@ -469,6 +468,95 @@ mod tests {
         let mut report = receipt(CanonicalSource::BankSms, &reference, amount);
         report.rows[0].payment_method = Some("招商银行信用卡(1234)".into());
         report
+    }
+
+    fn known_wallet(db: &Connection) {
+        let mut rules = super::super::Rules::default();
+        let wallet = Account::parse("资产:Wallet").unwrap();
+        rules.remember_method(Provider::WechatPay, "Wallet", wallet.clone());
+        rules.remember_method(Provider::WechatPay, "招商银行信用卡(1234)", wallet);
+        rules.remember_payee("Lunch", crate::account::defaults::expense("餐饮"));
+        repository::save_rules(db, &rules).unwrap();
+    }
+
+    #[test]
+    fn automatic_requires_exact_rules_and_clear_evidence_across_channels() {
+        let db = db();
+        known_wallet(&db);
+        let wx = |id, amount| receipt(CanonicalSource::Wechat, id, amount);
+        enqueue(&db, &sms(1, -1100)).unwrap();
+        let mut batch = store::automatic::Captures::default();
+        let mut unknown = wx("unknown", -1500);
+        unknown.rows[0].payee = None;
+        let mut future = wx("future", -1800);
+        future.rows[0].at = "2026-12-10T12:10:03".parse().unwrap();
+        for report in [
+            wx("pending-bank", -1100),
+            sms(2, -1200),
+            unknown,
+            future,
+            wx("mismatch", -1400),
+            wx("eligible", -1600),
+        ] {
+            batch.enqueue(&db, report, None).unwrap();
+        }
+        assert!(batch.enqueue(&db, wx("mismatch", -1410), None).is_err());
+        let today = "2026-12-08".parse().unwrap();
+        let ready = batch
+            .snapshot(&db)
+            .unwrap()
+            .prepare(&db, today)
+            .unwrap()
+            .unwrap();
+        let saved = ready.commit(&db).unwrap().unwrap();
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(saved.entries()[0].id, "wechat:eligible");
+        assert_eq!(count(&db).unwrap(), 6);
+        let mut later = store::automatic::Captures::default();
+        later.enqueue(&db, wx("possible", -1600), None).unwrap();
+        assert!(
+            later
+                .snapshot(&db)
+                .unwrap()
+                .prepare(&db, today)
+                .unwrap()
+                .is_none()
+        );
+        store::undo(&db, &saved).unwrap();
+        assert_eq!(count(&db).unwrap(), 8);
+        assert!(repository::transactions(&db).unwrap().is_empty());
+    }
+
+    #[test]
+    fn stale_or_failed_capture_never_partially_writes() {
+        for stale in [true, false] {
+            let db = db();
+            known_wallet(&db);
+            let mut batch = store::automatic::Captures::default();
+            for (id, amount) in [("first", -1000), ("second", -1200)] {
+                batch
+                    .enqueue(&db, receipt(CanonicalSource::Wechat, id, amount), None)
+                    .unwrap();
+            }
+            if !stale {
+                db.execute_batch("CREATE TRIGGER fail_second BEFORE INSERT ON finance_transactions WHEN NEW.id='wechat:second' BEGIN SELECT RAISE(ABORT,'fail'); END;").unwrap();
+            }
+            let today = "2026-12-08".parse().unwrap();
+            let ready = batch
+                .snapshot(&db)
+                .unwrap()
+                .prepare(&db, today)
+                .unwrap()
+                .unwrap();
+            if stale {
+                db.execute("DELETE FROM finance_mapping_rules", []).unwrap();
+                assert!(ready.commit(&db).unwrap().is_none());
+            } else {
+                assert!(ready.commit(&db).is_err());
+            }
+            assert_eq!(count(&db).unwrap(), 2);
+            assert!(repository::transactions(&db).unwrap().is_empty());
+        }
     }
 
     #[test]

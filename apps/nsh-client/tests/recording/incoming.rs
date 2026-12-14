@@ -560,6 +560,156 @@ fn shared_statement_waits_for_an_open_records_date_picker() -> Result<(), String
 }
 
 #[test]
+fn remember_current_category_during_receipt_review_only_takes_effect_on_confirmation()
+-> Result<(), String> {
+    use navi_finance::{
+        account::Account,
+        import::{Rules, store},
+        repository,
+        statement::Provider,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let mut rules = Rules::default();
+    rules.remember_method(
+        Provider::WechatPay,
+        "零钱",
+        Account::parse("资产:Wallet").unwrap(),
+    );
+    repository::save_rules(&db, &rules).unwrap();
+    let mut settings = account(true);
+    settings.push(("finance.auto_record_known.v1".into(), "on".into()));
+    let (mut app, _) = start_in(Some(dir.path()), settings, None);
+    let text = format!(
+        "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:15\n实付金额：¥12.50\n交易单号：teach\n交易对方：Cafe\n支付方式：零钱",
+        today()
+    );
+    app.send_host_event("share.received", json!({"text":text,"files":[]}))?;
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.press_ready("label:Review Cafe")?;
+    app.press_ready("task-sheet >> text:Shopping")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("text:Remember category for this payee")?;
+    let chosen = store::active(&db).unwrap().unwrap().rules.payees["Cafe"].clone();
+    assert_eq!(chosen, navi_finance::account::defaults::expense("购物"));
+    assert_eq!(repository::rules(&db).unwrap(), rules);
+    app.press_ready("id:import-summary >> text:Confirm payment")?;
+    app.wait_until("confirmed merchant", GONE, |_| {
+        repository::rules(&db).unwrap().payees.get("Cafe") == Some(&chosen)
+    })?;
+    Ok(())
+}
+
+#[test]
+fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, defaults},
+        import::{Rules, receipts},
+        repository,
+        statement::Provider,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let mut rules = Rules::default();
+    rules.remember_method(
+        Provider::WechatPay,
+        "零钱",
+        Account::parse("资产:Wallet").unwrap(),
+    );
+    rules.remember_payee("Lunch", defaults::expense("餐饮"));
+    repository::save_rules(&db, &rules).unwrap();
+    let spool = dir.path().join("naviwealth-auto-receipts");
+    std::fs::create_dir_all(&spool).unwrap();
+    let text = |id: &str, amount: usize, payee: &str| {
+        format!(
+            "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:15\n实付金额：¥{amount}.50\n交易单号：{id}\n交易对方：{payee}\n支付方式：零钱",
+            today()
+        )
+    };
+    let file = |id: &str, amount, payee: &str| {
+        let path = spool.join(format!("{id}.txt"));
+        std::fs::write(&path, text(id, amount, payee)).unwrap();
+        json!({"path":path})
+    };
+    let storage = MemoryStorage::new(account(true));
+    let start = || {
+        let mut config = mixed_config();
+        config.data_dir = Some(dir.path().to_owned());
+        config.storage = Some(storage.clone());
+        config.host.handle("accessibility.status", |call| {
+            call.resolve(
+                json!({"available":true,"enabled":true,"service_enabled":true,"connected":true}),
+            )
+        });
+        Headless::start(config).unwrap()
+    };
+    let mut app = start();
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Auto-capture receipts, /")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
+    app.press_ready("text:Auto-record known payments")?;
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[file("before", 12, "Lunch")]}),
+    )?;
+    app.wait_until("default review", GONE, |_| {
+        receipts::count(&db).unwrap() == 1
+    })?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Enable".into()));
+    app.press_ready("text:Auto-record known payments")?;
+    app.wait_for("text:/^Only confirmed accounts/")?;
+    drop(app);
+
+    let mut app = start();
+    app.send_host_event(
+        "share.received",
+        json!({"text":text("manual", 14, "Lunch"),"files":[]}),
+    )?;
+    app.wait_for("id:extension-action-review-receipts")?;
+    app.wait_until("manual stays pending", GONE, |_| {
+        receipts::count(&db).unwrap() == 2
+    })?;
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[
+            file("manual",14,"Lunch"), file("known",18,"Lunch"), file("unknown",19,"Cafe"),
+            file("maybe1",21,"Lunch"),file("maybe2",21,"Lunch")
+        ]}),
+    )?;
+    app.wait_for("text:Auto-recorded 1 · 3 to review")?;
+    let rows = repository::transactions(&db).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, "wechat:known");
+    assert_eq!(rows[0].own_postings().next().unwrap().amount, -1850);
+    assert_eq!(receipts::count(&db).unwrap(), 5);
+    app.press_ready("text:Undo")?;
+    app.wait_for("text:Receipts returned to pending review")?;
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    assert_eq!(receipts::count(&db).unwrap(), 6);
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[file("known",18,"Lunch"),file("again",22,"Lunch")]}),
+    )?;
+    app.wait_for("text:Auto-recorded 1")?;
+    assert_eq!(repository::transactions(&db).unwrap()[0].id, "wechat:again");
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Auto-capture receipts, /")?;
+    app.press_ready("text:Auto-record known payments")?;
+    app.wait_for("text:/^Review each payment/")?;
+    app.press_ready("text:Undo last auto-record · 1")?;
+    app.wait_for("text:Receipts returned to pending review")?;
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[file("disabled",24,"Lunch")]}),
+    )?;
+    app.wait_for("text:Captured 1 payment receipt for review")?;
+    assert_eq!(receipts::count(&db).unwrap(), 8);
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    Ok(())
+}
+
+#[test]
 fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spool()
 -> Result<(), String> {
     let source = tempfile::tempdir().unwrap();

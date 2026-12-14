@@ -385,7 +385,7 @@ class PaymentAccessibilityService : AccessibilityService() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_HIGH,
+            NotificationManager.IMPORTANCE_LOW,
         ).apply {
             description = "微信支付与支付宝自动采集到新交易时的本地提醒"
             setShowBadge(true)
@@ -415,8 +415,8 @@ class PaymentAccessibilityService : AccessibilityService() {
         val iconRes = applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.stat_notify_sync
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(iconRes)
-            .setContentTitle("支付凭证待核对")
-            .setContentText("打开 NaviWealth 查看待确认记录")
+            .setContentTitle("已采集支付凭证")
+            .setContentText("打开 NaviWealth 查看处理结果")
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)

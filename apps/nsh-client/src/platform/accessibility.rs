@@ -6,7 +6,7 @@
 //! same spool for normalized transactions, never raw messages. This module validates those
 //! paths, reads and deletes each spooled copy, and feeds it into the existing
 //! signed `statement-importers` receipt parser and `finance_receipt_queue`.
-//! No ledger entry is written without explicit owner confirmation.
+//! Only a new, unambiguous capture can use the separate auto-record grant.
 
 use std::{
     path::{Path, PathBuf},
@@ -65,6 +65,10 @@ impl Status {
 pub enum Event {
     /// One or more newly captured receipts entered the pending review queue.
     Queued(usize),
+    Recorded {
+        saved: usize,
+        pending: usize,
+    },
     /// The owner tapped a local capture notification to review pending receipts.
     OpenReceipts,
 }
@@ -165,10 +169,14 @@ pub fn listen() {
     });
     on_host_event("accessibility.receipts", |data| {
         if let Ok(batch) = ReceiptBatch::deserialize(data) {
+            let captures = statement_import::automatic::Batch::new();
             tasks::spawn_app(async move {
-                let added = ingest_batch(batch).await;
-                if added > 0 {
-                    global::<PendingEvent>().set(PendingEvent(Some(Event::Queued(added))));
+                let (pending, saved) = ingest_batch(batch, captures).await;
+                if saved > 0 {
+                    global::<PendingEvent>()
+                        .set(PendingEvent(Some(Event::Recorded { saved, pending })));
+                } else if pending > 0 {
+                    global::<PendingEvent>().set(PendingEvent(Some(Event::Queued(pending))));
                 }
             });
         }
@@ -183,9 +191,11 @@ pub fn listen() {
     drain();
 }
 
-async fn ingest_batch(batch: ReceiptBatch) -> usize {
+async fn ingest_batch(
+    batch: ReceiptBatch,
+    mut captures: statement_import::automatic::Batch,
+) -> (usize, usize) {
     let _drain = DRAIN.lock().await;
-    let mut added = 0usize;
     for file in batch.files.into_iter().take(MAX_FILES_PER_BATCH) {
         let raw = take_text(&file.path);
         let envelope = raw
@@ -230,16 +240,13 @@ async fn ingest_batch(batch: ReceiptBatch) -> usize {
             None,
             None,
         );
-        match statement_import::enqueue_receipt_traced(text, trace).await {
-            Ok(true) => added += 1,
-            Ok(false) => {}
-            Err(_) => {}
-        }
+        captures.stage(text, trace).await;
     }
+    let outcome = captures.finish().await;
     if statement_import::receipt_count() == 0 {
         clear_reminder();
     }
-    added
+    outcome
 }
 
 pub(crate) fn clear_reminder() {

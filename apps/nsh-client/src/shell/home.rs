@@ -170,6 +170,27 @@ fn open_shared(sheets: Sheets) {
         untracked(|| {
             crate::platform::accessibility::clear_event();
             match event {
+                crate::platform::accessibility::Event::Recorded { saved, pending } => {
+                    use crate::{
+                        features::import::{statement_import::automatic, ui::undo_capture},
+                        i18n::catalog::copy,
+                    };
+                    let mut message = format!(
+                        "{} {saved}{}",
+                        copy("Auto-recorded", "已自动入账"),
+                        copy("", " 笔")
+                    );
+                    if pending > 0 {
+                        message
+                            .push_str(&format!(" · {pending} {}", copy("to review", "笔待核对")));
+                    }
+                    let undo = automatic::last().map(|receipt| {
+                        let action: std::rc::Rc<dyn Fn()> =
+                            std::rc::Rc::new(move || undo_capture(&receipt));
+                        (copy("Undo", "撤销").into(), action)
+                    });
+                    show_toast(message, undo);
+                }
                 crate::platform::accessibility::Event::Queued(count) => {
                     let message = if count == 1 {
                         crate::i18n::catalog::copy(

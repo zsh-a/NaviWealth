@@ -1,4 +1,5 @@
-//! Durable, local statement review. Only confirmation writes the journal.
+//! Durable statement review and owner-authorized capture.
+pub mod automatic;
 use super::{Candidate, Rules, Status};
 use crate::{
     account::{Account, AccountPurpose},

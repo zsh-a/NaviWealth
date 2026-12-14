@@ -61,19 +61,19 @@ impl Payment {
             at: entry.at,
         })
     }
+}
 
-    fn window(&self) -> (DateTime, DateTime) {
-        // SMS timestamps can omit seconds. Allow for rounding and delivery lag.
-        let span = jiff::Span::new().minutes(2);
-        (self.at.saturating_sub(span), self.at.saturating_add(span))
-    }
+pub(super) fn window(at: DateTime) -> (DateTime, DateTime) {
+    // SMS timestamps can omit seconds. Allow for rounding and delivery lag.
+    let span = jiff::Span::new().minutes(2);
+    (at.saturating_sub(span), at.saturating_add(span))
 }
 
 pub(super) fn related(a: &Transaction, b: &Transaction) -> bool {
     let (Some(a), Some(b)) = (Payment::from_entry(a), Payment::from_entry(b)) else {
         return false;
     };
-    let (start, end) = a.window();
+    let (start, end) = window(a.at);
     a.amount == b.amount
         && a.channel.counterparts().contains(&b.channel)
         && (start..=end).contains(&b.at)
@@ -98,7 +98,7 @@ impl Index {
         let Some(p) = Payment::from_entry(entry) else {
             return false;
         };
-        let (start, end) = p.window();
+        let (start, end) = window(p.at);
         p.channel.counterparts().iter().any(|&channel| {
             self.times.get(&(channel, p.amount)).is_some_and(|times| {
                 times

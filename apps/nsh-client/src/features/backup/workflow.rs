@@ -554,6 +554,7 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
     check_revision(expected)?;
     crate::features::assistant::stop_for_restore();
     db::replace_prepared(prepared).map_err(restore_failure)?;
+    crate::features::import::statement_import::automatic::reset_after_restore();
     crate::extension_host::suspend_for_restore();
     photos.commit();
     crate::features::capture::workflow::load().map_err(|_| Failure::Storage)?;
