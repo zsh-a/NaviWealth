@@ -15,7 +15,7 @@ fn current_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
     common::review::choose(app, "This week")?;
     common::review::press(app, "id:extension-action-open-finance")?;
-    app.wait_for("id:extension-action-open-spending-categories")
+    app.wait_for("text:Finances")
 }
 
 #[test]
@@ -63,7 +63,8 @@ fn health_only_review_does_not_invent_financial_zero() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
     current_finance(&mut app)?;
     app.wait_for("text:Not enough asset records.")?;
-    app.wait_for("text:Previous — · records: 0 / 0")?;
+    app.wait_for("text:No income or spending in this currency")?;
+    assert!(!app.shows("id:extension-action-open-spending-categories"));
     assert!(!app.shows("text:¥0.00"));
     Ok(())
 }
@@ -106,7 +107,8 @@ fn current_month_compares_only_elapsed_days() -> Result<(), String> {
     app.wait_for("id:extension-action-newer")?;
     action(&mut app, "newer")?;
     app.wait_for("text:Month to date")?;
-    app.wait_for("text:Previous — · records: 1 / 0")?;
+    app.wait_for("text:Records: 1")?;
+    assert!(!app.shows("text:Previous ¥31.50 · records: 1 / 1"));
     Ok(())
 }
 
