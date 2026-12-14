@@ -36,7 +36,7 @@ Runs cap at **8 model requests**, **150 seconds** and **8,192 output tokens per 
 
 ### Why not the full harness?
 
-The pinned `rpi-harness` always pulls `rpi-tools` (including shell/file and broad image dependencies). Its `durable-sqlite` option uses `rusqlite 0.31`/`libsqlite3-sys 0.28`, which Cargo rejects alongside NaviWealth's `rusqlite 0.43`/`libsqlite3-sys 0.40` due to the shared native `sqlite3` link name. The non-SQLite harness can resolve but adds a second session contract and coding-oriented compaction. Keep the existing source-bound context summary and transactional SQLite conversation store until upstream can provide a lightweight compatible boundary that replaces both rather than layering another store. Pi's CLI/TUI, native plugins, shell/file tools, remote server and background scheduler are out of scope.
+The pinned `rpi-harness` always pulls `rpi-tools` (including shell/file and broad image dependencies). Its `durable-sqlite` option uses `rusqlite 0.31`/`libsqlite3-sys 0.28`, which Cargo rejects alongside NaviWealth's `rusqlite 0.44`/`libsqlite3-sys 0.41` due to the shared native `sqlite3` link name. The non-SQLite harness can resolve but adds a second session contract and coding-oriented compaction. Keep the existing source-bound context summary and transactional SQLite conversation store until upstream can provide a lightweight compatible boundary that replaces both rather than layering another store. Pi's CLI/TUI, native plugins, shell/file tools, remote server and background scheduler are out of scope.
 
 ## Review Reading & Single-Turn Calls
 

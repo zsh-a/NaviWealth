@@ -16,6 +16,10 @@ delivers source through the ordinary `Message::Chunk` import path. Unrelated
 chunk requests keep the upstream platform behavior. There are no changes to
 the JS loader, its module-name validation, or runtime capabilities.
 
+The symbolicator also uses oxc_sourcemap 11. A missing source path leaves
+its stack frame unchanged; the source index is retained so later entries
+still resolve to the right file.
+
 Both the app manifest and its `.cargo/config.toml` select this snapshot. The
 latter also applies to NSH CLI-generated Android and headless workspaces.
 When NSH gains an equivalent supported source-provider API, remove this

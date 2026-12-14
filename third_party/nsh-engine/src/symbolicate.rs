@@ -14,7 +14,7 @@ use oxc_sourcemap::{SourceMap, Token};
 /// calls binary-search directly without rescanning all tokens.
 struct ParsedMap {
     /// Source paths with any leading `"./"` already stripped.
-    sources: Box<[Box<str>]>,
+    sources: Box<[Option<Box<str>>]>,
     /// Decoded tokens in `(dst_line, dst_col)` order.
     tokens: Box<[Token]>,
     /// For each 0-based `dst_line`, the half-open slice range in `tokens`.
@@ -24,10 +24,10 @@ struct ParsedMap {
 impl ParsedMap {
     fn from_json(json: &str) -> Option<Self> {
         let parts = SourceMap::from_json_string(json).ok()?.into_parts();
-        let sources: Box<[Box<str>]> = parts
+        let sources: Box<[Option<Box<str>>]> = parts
             .sources
             .into_iter()
-            .map(|source| source.trim_start_matches("./").into())
+            .map(|source| source.map(|path| path.trim_start_matches("./").into()))
             .collect();
         let tokens = parts.tokens;
         let lines = build_line_table(&tokens);
@@ -42,7 +42,10 @@ impl ParsedMap {
         let range = self.lines.get(line as usize)?;
         let slice = &self.tokens[range.clone()];
         let token = greatest_lower_bound(slice, col)?;
-        let source = self.sources.get(token.get_source_id()? as usize)?;
+        let source = self
+            .sources
+            .get(token.get_source_id()? as usize)?
+            .as_deref()?;
         Some((source, token))
     }
 }
@@ -342,6 +345,17 @@ mod tests {
                 assert_eq!(actual, expected, "mismatch at line={line} col={col}");
             }
         }
+    }
+
+    #[test]
+    fn null_sources_leave_frames_intact_without_shifting_later_indices() {
+        let map =
+            r#"{"version":3,"sources":[null,"./screen.ts"],"names":[],"mappings":"AAAA;ACAA"}"#;
+        let mut s = Symbolicator::new(Some(map.into()));
+        assert_eq!(
+            s.rewrite("at f (bundle.js:1:1)\nat g (bundle.js:2:1)"),
+            "at f (bundle.js:1:1)\nat g (screen.ts:1:1)"
+        );
     }
 
     #[test]
