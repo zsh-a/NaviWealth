@@ -32,6 +32,7 @@ fn native(registry: &mut Registry) {
         .register::<ui::design::DesignTitle>()
         .register::<ui::design::DesignPending>()
         .register::<ui::design::DesignSurface>()
+        .register::<ui::segmented::DesignSegments>()
         .register::<ui::design::DesignGlyph>()
         .register::<shell::notices::DesignNotices>()
         .register::<ui::design::DesignDateField>()

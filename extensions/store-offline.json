@@ -53,14 +53,14 @@
       "category": "health",
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.36",
+      "version": "1.0.37",
       "api": "3",
       "min_app_version": "0.31.29",
       "dependencies": [],
-      "package": "garmin-health-1.0.36-6f8aa1e3aba86660292859a8714ca6b7c0cb09979e1048ccb08f2f4eb7abd3ab.nshpkg",
-      "root": "jMSzgH7yC26KZvt8LQUIFjyF4DszkjUWhVf5RXZVxxk=",
-      "bytes": 62603,
-      "sha256": "6f8aa1e3aba86660292859a8714ca6b7c0cb09979e1048ccb08f2f4eb7abd3ab"
+      "package": "garmin-health-1.0.37-056ac84b7a01568d1f649eececa501ba6e1002f6ead1b8bb77457cbad1ce919d.nshpkg",
+      "root": "iBdGQvYDsDiKX1FjDSY5nFkdsYQu8Yl8rXx4fU99nj8=",
+      "bytes": 61758,
+      "sha256": "056ac84b7a01568d1f649eececa501ba6e1002f6ead1b8bb77457cbad1ce919d"
     },
     {
       "id": "subs",
@@ -68,14 +68,14 @@
       "category": "finance",
       "description_en": "Track recurring charges and upcoming renewals.",
       "description_zh": "跟踪周期性扣款和即将续费的订阅。",
-      "version": "2.0.26",
+      "version": "2.0.27",
       "api": "3",
       "min_app_version": "0.31.24",
       "dependencies": [],
-      "package": "subs-2.0.26-590a70d203d75cbbe549623924cee0c76449adbba7f8d68feeb533da2ea425a1.nshpkg",
-      "root": "n1mFJWSCBo1qfOEYysWCHiRDjuse/2gwF2F6gMttXBk=",
-      "bytes": 30732,
-      "sha256": "590a70d203d75cbbe549623924cee0c76449adbba7f8d68feeb533da2ea425a1"
+      "package": "subs-2.0.27-bc12cea6a19e900f56acecf0e63cea6b19ee4449314e985044cb4e3932b02ecc.nshpkg",
+      "root": "R6TH3tD1S03CNIkJbFAizDF/y3aUy1D6dLZSTaID6vc=",
+      "bytes": 29828,
+      "sha256": "bc12cea6a19e900f56acecf0e63cea6b19ee4449314e985044cb4e3932b02ecc"
     }
   ]
 }
