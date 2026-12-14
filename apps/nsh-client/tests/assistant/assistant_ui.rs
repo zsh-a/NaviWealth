@@ -82,7 +82,8 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
     app.press_ready("text:Save memory")?;
     app.wait_for("Prefer walking to short taxi rides.")?;
     assert_eq!(memory_count(dir.path()), 1);
-    app.press_ready("label:Edit memory")?;
+    app.press_ready("text:Prefer walking to short taxi rides.")?;
+    app.press_ready("text:Edit memory")?;
     app.clear_ready("label:Memory text")?;
     app.type_ready("label:Memory text", "Prefer walking for trips under 2 km.")?;
     app.press_ready("text:Save memory")?;
@@ -99,12 +100,13 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
     app.press_ready("label:Threads")?;
     app.press_ready("text:Saved memories")?;
     app.wait_for("Prefer walking for trips under 2 km.")?;
+    app.press_ready("text:Prefer walking for trips under 2 km.")?;
     app.on_dialog(|_| DialogAnswer::Press("Cancel".into()));
-    app.press_ready("label:Delete memory")?;
+    app.press_ready("text:Delete memory")?;
     app.wait_for("Prefer walking for trips under 2 km.")?;
     assert_eq!(memory_count(dir.path()), 1);
     app.on_dialog(|_| DialogAnswer::Press("Delete".into()));
-    app.press_ready("label:Delete memory")?;
+    app.press_ready("text:Delete memory")?;
     app.wait_for("No saved memories.")?;
     assert_eq!(memory_count(dir.path()), 0);
     Ok(())
@@ -146,17 +148,21 @@ fn memory_versions_require_explicit_restore_and_forget() -> Result<(), String> {
     app.press_ready("text:Add memory")?;
     app.type_ready("label:Memory text", "Tea with sugar")?;
     app.press_ready("text:Save memory")?;
-    app.press_ready("label:Edit memory")?;
-    app.press_ready("text:Correct")?;
+    app.press_ready("text:Tea with sugar")?;
+    app.press_ready("text:Edit memory")?;
+    app.on_dialog(|_| DialogAnswer::Press("Correct original".into()));
+    app.press_ready("text:Effective date")?;
+    app.wait_for("text:Correct original")?;
     app.clear_ready("label:Memory text")?;
     app.type_ready("label:Memory text", "Tea without sugar")?;
     app.press_ready("text:Save memory")?;
-    app.wait_for("text:Tea without sugar")?;
+    app.press_ready("text:Tea without sugar")?;
     app.press_ready("text:History")?;
+    app.wait_for("text:Current · Corrected")?;
     app.wait_for("text:Tea with sugar")?;
     app.on_dialog(|_| DialogAnswer::Press("Cancel".into()));
     app.press_ready("text:Restore version")?;
-    app.wait_for("text:Version history")?;
+    app.wait_for("text:Memory history")?;
     assert_eq!(
         provider::records(dir.path(), "assistant_memories")[0]["text"],
         "Tea without sugar"
@@ -164,11 +170,11 @@ fn memory_versions_require_explicit_restore_and_forget() -> Result<(), String> {
     app.on_dialog(|_| DialogAnswer::Press("Restore".into()));
     app.press_ready("text:Restore version")?;
     app.wait_for("text:Saved memories")?;
-    app.wait_for("text:Tea with sugar")?;
-    app.press_ready("text:History")?;
-    app.on_dialog(|_| DialogAnswer::Press("Revoke".into()));
-    app.press_ready("text:Revoke memory")?;
-    app.wait_for("text:Revoked")?;
+    app.press_ready("text:Tea with sugar")?;
+    app.on_dialog(|_| DialogAnswer::Press("Pause".into()));
+    app.press_ready("text:Pause memory")?;
+    app.wait_for("text:Inactive memories")?;
+    app.wait_for_gone("text:Tea with sugar", GONE)?;
     assert_eq!(memory_count(dir.path()), 0);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let operations = || {
@@ -183,9 +189,15 @@ fn memory_versions_require_explicit_restore_and_forget() -> Result<(), String> {
         operations().as_deref(),
         Some("create,correct,restore,revoke")
     );
-    app.press_ready("text:History")?;
+    app.press_ready("text:Inactive memories")?;
+    app.wait_for("text:Paused")?;
+    app.press_ready("text:Tea with sugar")?;
+    app.press_ready("text:View history")?;
+    app.wait_for("text:Current · Paused")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Tea with sugar")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete".into()));
-    app.press_ready("text:Delete all versions")?;
+    app.press_ready("text:Delete memory")?;
     app.wait_for("text:No saved memories.")?;
     assert_eq!(operations(), None);
     Ok(())

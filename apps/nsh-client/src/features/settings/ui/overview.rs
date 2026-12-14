@@ -49,6 +49,7 @@ pub fn settings_page() -> NavPage {
                 "settings-search",
                 search,
                 search(),
+                false,
                 None::<fn()>,
                 move || query.set(String::new()),
             ))

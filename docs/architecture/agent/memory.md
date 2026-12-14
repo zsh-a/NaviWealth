@@ -20,13 +20,21 @@ flowchart LR
 
 Only owner-confirmed memories are eligible for `memory_search`. The owner can restrict an item to one thread or give it a seven-day lifetime. Expiry excludes it from retrieval without deleting it. Pausing memory in a conversation removes both search and proposal tools for new runs; existing messages and provider history remain.
 
-A model's `propose_memory` only stages a suggestion. Confirmation saves the memory and removes the proposal atomically. **Saved memories** filters active preferences and expired items; preference labels are owner-controlled.
+A model's `propose_memory` only stages a suggestion. Confirmation saves the memory and removes the proposal atomically.
+
+### Managing saved memories
+
+Open **Saved memories** from Settings or the thread directory. The main list shows unexpired, unpaused memories across threads. Search filters the current list by text, topic or visible settings. **Inactive memories** separates paused items from expired ones. Clear expired items only from the unfiltered inactive list.
+
+Five or more active memories can be grouped by personal preferences, finance, health and lifestyle, and other. Explicit defaults and owner-set preference labels take precedence over local Chinese and English keyword matches. Single-category and short lists stay flat. Grouping preserves recency within each section and never writes a preference, calls a model or affects recall.
+
+Tap a row to inspect its full text, scope, expiry, version usage and history. A linked source opens the original conversation segment if it is still available. Closing an edited draft keeps it in memory for this app session. Save starts a change today unless the owner selects **Correct original**. The history calendar looks up the fact effective on a day; highlighting compares each snapshot to its predecessor. **Pause memory** records a revocation; restoring a version and permanently deleting all versions are separate confirmed actions.
 
 ### Defaults
 
 An explicit standing preference can propose a brief or detailed reply style, or a literal spending exclusion. **Save default** shows the exact rule before approval. Only the current turn’s selected, unexpired versions apply. Topic-specific reply style takes precedence over global style.
 
-The host applies spending exclusions to new `analyze_records` reports and proposed plans; a selected report inherits its displayed filters instead. Explicit `exclude` (including an empty string) or `reset` overrides defaults. Memory search alone never changes a calculation. Editing the text manually removes the associated rule. Recall settings show usage for that version in retained conversations. Conflicting suggestions with similar wording and different numbers or polarity start unchecked and disable extra lookup.
+The host applies spending exclusions to new `analyze_records` reports and proposed plans; a selected report inherits its displayed filters instead. Explicit `exclude` (including an empty string) or `reset` overrides defaults. Memory search alone never changes a calculation. Editing the text manually removes the associated rule. Conflicting suggestions with similar wording and different numbers or polarity start unchecked and disable extra lookup.
 
 ### Version history
 

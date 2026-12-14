@@ -182,6 +182,7 @@ pub(super) fn directory(
                 "assistant-thread-search",
                 || copy("Search messages", "搜索消息"),
                 copy("Search all threads", "搜索所有主题"),
+                false,
                 Some(search),
                 clear,
             ))

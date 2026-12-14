@@ -1224,9 +1224,8 @@ fn period_label(period: &str) -> &'static str {
     }
 }
 
-pub(super) fn memory_scope(m: &Memory) -> String {
-    let topic = m
-        .thread
+pub(super) fn memory_topic(m: &Memory) -> String {
+    m.thread
         .as_ref()
         .map(|id| {
             assistant::thread_list()
@@ -1241,7 +1240,11 @@ pub(super) fn memory_scope(m: &Memory) -> String {
                 })
                 .unwrap_or_else(|| copy("Deleted topic", "主题已删除").into())
         })
-        .unwrap_or_else(|| copy("All threads", "全部主题").into());
+        .unwrap_or_else(|| copy("All threads", "全部主题").into())
+}
+
+pub(super) fn memory_scope(m: &Memory) -> String {
+    let topic = memory_topic(m);
     let topic = if let Some(rule) = &m.rule {
         format!("{} · {topic}", rule.label())
     } else if m.preference {
@@ -1260,82 +1263,6 @@ pub(super) fn memory_scope(m: &Memory) -> String {
             }
         ),
     }
-}
-pub(super) fn memory_policy(m: Memory, error: Signal<Option<String>>) {
-    let mut description = format!("{}\n{}", m.text, memory_scope(&m));
-    match assistant::memory_usage(&m) {
-        Ok((n, Some(day))) => description.push_str(&format!(
-            "\n{} {n} · {} {day}",
-            copy("Turns used:", "使用轮次："),
-            copy("Last used", "最近使用")
-        )),
-        Ok(_) => description.push_str(&format!(
-            "\n{}",
-            copy("No uses in saved chats", "已保存的对话中暂无使用记录")
-        )),
-        Err(e) => log::warn!("assistant memory usage: {e}"),
-    }
-    let answer = alert_dialog()
-        .title(copy("Memory scope", "记忆使用范围"))
-        .description(description)
-        .action(
-            "scope",
-            if m.thread.is_some() {
-                copy("Use in all threads", "用于全部主题")
-            } else {
-                copy("Only this thread", "仅当前主题")
-            },
-        )
-        .action(
-            "preference",
-            if m.rule.is_some() {
-                copy("Remove default", "移除默认规则")
-            } else if m.preference {
-                copy("Unmark preference", "取消偏好标记")
-            } else {
-                copy("Mark as preference", "标为偏好")
-            },
-        )
-        .action(
-            "expiry",
-            if m.through.is_some() {
-                copy("Remove expiry", "取消有效期")
-            } else {
-                copy("Keep for 7 days", "仅使用 7 天")
-            },
-        )
-        .cancel("cancel", s().cancel)
-        .show();
-    spawn(async move {
-        let action = answer.await.ok().and_then(|r| r.action);
-        let mut preference = m.preference;
-        let (topic, through) = match action.as_deref() {
-            Some("preference") => {
-                preference = !preference;
-                (m.thread.clone(), m.through)
-            }
-            Some("scope") => (
-                if m.thread.is_some() {
-                    None
-                } else {
-                    Some(
-                        assistant::selected_thread()
-                            .unwrap_or_else(|| assistant::MAIN_THREAD_ID.into()),
-                    )
-                },
-                m.through,
-            ),
-            Some("expiry") => (
-                m.thread.clone(),
-                m.through.is_none().then(|| clock::today().plus_days(6)),
-            ),
-            _ => return,
-        };
-        report(
-            error,
-            assistant::set_memory_policy(&m, topic, through, preference),
-        );
-    });
 }
 
 pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {

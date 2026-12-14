@@ -48,15 +48,24 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.waitFor("Prefer walking for trips under 2 km.");
     expect(app.shows("Saved memories")).toBe(true);
     await app.screenshot(`.nsh/assistant-${colorScheme}-memory.png`);
-    await app.press("label:Edit memory");
-    await app.press("text:Correct");
+    await app.press("text:Prefer walking for trips under 2 km.");
+    await app.waitFor("text:Edit memory");
+    await app.screenshot(`.nsh/assistant-${colorScheme}-memory-detail.png`);
+    await app.press("text:Edit memory");
+    app.onDialog((dialog) =>
+      dialog.title === "When does this change apply?" ? "Correct original" : null,
+    );
+    await app.press("text:Effective date");
+    await app.waitFor("text:Correct original");
     await app.clear("label:Memory text");
     await app.type("label:Memory text", "Prefer walking for trips under 3 km.");
     await app.press("text:Save memory");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.waitFor("Prefer walking for trips under 3 km.");
+    await app.press("text:Prefer walking for trips under 3 km.");
     await app.press("text:History");
-    await app.waitFor("text:Version history");
+    await app.waitFor("text:Memory history");
+    await app.waitFor("text:Current · Corrected");
     await app.waitFor("text:Restore version");
     expect(app.shows("Prefer walking for trips under 2 km.")).toBe(true);
     await app.screenshot(`.nsh/assistant-${colorScheme}-versions.png`);

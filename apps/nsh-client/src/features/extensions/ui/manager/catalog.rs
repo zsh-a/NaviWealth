@@ -150,7 +150,7 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
     view()
         .gap_3()
         .child(
-            crate::ui::field::search_field(query, "extension-store-search", || copy("Search extensions", "搜索扩展"), copy("Search extensions", "搜索扩展"), None::<fn()>, move || query.set(String::new())),
+            crate::ui::field::search_field(query, "extension-store-search", || copy("Search extensions", "搜索扩展"), copy("Search extensions", "搜索扩展"), false, None::<fn()>, move || query.set(String::new())),
         )
         .child(
             view()

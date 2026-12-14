@@ -341,6 +341,14 @@ pub fn restore(old: &Memory, target: &Version) -> Result<(), String> {
     edit(|tx| commit(tx, Command::Restore(old, target)))
 }
 
+pub fn version_count(memory: &Memory) -> Result<i64, String> {
+    local(|c| {
+        store::check_head(c, memory)
+            .map(|(number, _)| number)
+            .map_err(write_error)
+    })
+}
+
 pub fn history(memory: &Memory) -> Result<Vec<Version>, String> {
     local(|c| store::memory_history(c, &memory.id))
 }

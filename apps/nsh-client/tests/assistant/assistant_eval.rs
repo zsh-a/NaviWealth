@@ -205,6 +205,12 @@ fn duplicate_and_conflicting_preferences_require_distinct_decisions() -> Result<
     assert_ne!(old[0]["revision"], updated[0]["revision"]);
     assert_eq!(updated[0]["id"], old[0]["id"]);
     assert_eq!(updated[0]["text"], "My monthly coffee budget is 300.");
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Saved memories")?;
+    app.press_ready("text:My monthly coffee budget is 300.")?;
+    app.press_ready("task-sheet >> text:Source")?;
+    app.wait_for("text:Correction ready.")?;
+    app.wait_for("label:Message")?;
     Ok(())
 }
 
@@ -218,17 +224,22 @@ fn preference_scope_and_expiry_survive_a_manual_correction() -> Result<(), Strin
     app.press_ready("text:Add memory")?;
     app.type_ready("label:Memory text", "I prefer short answers.")?;
     app.press_ready("text:Save memory")?;
-    for choice in ["Mark as preference", "Only this thread", "Keep for 7 days"] {
+    app.press_ready("text:I prefer short answers.")?;
+    for (setting, choice) in [
+        ("Scope", "Only this thread"),
+        ("Expires", "Keep for 7 days"),
+    ] {
         app.on_dialog(move |_| nsh_testing::DialogAnswer::Press(choice.into()));
-        app.press_ready("label:Recall settings")?;
+        app.press_ready(&format!("task-sheet >> text:{setting}"))?;
         app.wait(Duration::from_millis(90))?;
     }
-    app.press_ready("text:Preferences")?;
-    app.wait_for("text:I prefer short answers.")?;
+    app.press_ready("task-sheet >> text:Preference")?;
+    app.wait_for("task-sheet >> text:4 versions")?;
+    app.wait_for("task-sheet >> text:Personal Agent")?;
     let old = records(dir.path(), "assistant_memories");
     assert_eq!(old[0]["preference"], true);
     assert!(old[0]["thread"].is_string() && old[0]["through"].is_string());
-    app.press_ready("label:Edit memory")?;
+    app.press_ready("text:Edit memory")?;
     app.clear_ready("label:Memory text")?;
     app.type_ready("label:Memory text", "I prefer detailed answers.")?;
     app.press_ready("text:Save memory")?;
@@ -237,8 +248,9 @@ fn preference_scope_and_expiry_survive_a_manual_correction() -> Result<(), Strin
     for field in ["id", "thread", "through", "preference"] {
         assert_eq!(old[0][field], saved[0][field]);
     }
-    app.press_ready("text:Expired")?;
-    app.wait_for("text:No expired memories.")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:/^Preference · Personal Agent · Through /")?;
+    assert!(!app.shows("text:Inactive memories"));
     Ok(())
 }
 
@@ -429,11 +441,11 @@ fn memory_cleanup_waits_for_the_owners_choice() -> Result<(), String> {
     app.press_ready("label:Threads")?;
     app.press_ready("text:Saved memories")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Save separately in all threads".into()));
-    for line in [
-        "My monthly coffee budget is 250.",
-        "My monthly coffee budget is 300.",
+    for (add, line) in [
+        ("text:Add memory", "My monthly coffee budget is 250."),
+        ("label:Add memory", "My monthly coffee budget is 300."),
     ] {
-        app.press_ready("text:Add memory")?;
+        app.press_ready(add)?;
         app.type_ready("label:Memory text", line)?;
         app.press_ready("text:Save memory")?;
         app.wait_for(&format!("text:{line}"))?;

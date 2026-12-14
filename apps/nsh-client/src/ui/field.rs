@@ -19,6 +19,7 @@ pub fn search_field(
     id: &'static str,
     label: fn() -> &'static str,
     placeholder: &'static str,
+    auto_focus: bool,
     submit: Option<impl Fn() + 'static>,
     clear: impl Fn() + Copy + 'static,
 ) -> View {
@@ -55,6 +56,7 @@ pub fn search_field(
         .child(
             crate::ui::field::text_input(query)
                 .test_id(id)
+                .auto_focus(auto_focus)
                 .label(label)
                 .placeholder(placeholder)
                 .border(px(0.0))

@@ -106,7 +106,7 @@ pub(crate) fn memory_history(c: &Connection, id: &str) -> Result<Vec<Version>, S
         .collect()
 }
 
-fn check_head(c: &Connection, expected: &Memory) -> Result<(i64, Operation), String> {
+pub(crate) fn check_head(c: &Connection, expected: &Memory) -> Result<(i64, Operation), String> {
     let head = c
         .query_row(
             "SELECT version, operation, body FROM assistant_memory_versions
