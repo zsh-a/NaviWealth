@@ -381,7 +381,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
   const period = signal<Period>("7");
   const offset = signal(0);
   const chosen = signal<MetricKey>("sleep_seconds");
-  const selected = signal<string | null>(null);
+
   const expanded = signal(false);
   const range = computed(() => {
     const today = clock.day();
@@ -403,11 +403,6 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
     return data ? trendPoints(data, rows(), spec()) : [];
   });
   const selectionKey = () => `${current()?.from ?? ""}:${current()?.to ?? ""}:${chosen()}`;
-  const selectedDay = () => {
-    const day = selected();
-    const displayed = current();
-    return day && displayed && day >= displayed.from && day <= displayed.to ? day : displayed?.to;
-  };
   const prior = () => !!range() && range()?.from !== shiftDay(clock.day(), -365);
   const later = () => offset() > 0;
   const dailyRows = computed(() => [...rows()].sort((a, b) => b.day.localeCompare(a.day)));
@@ -418,12 +413,12 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
   }
   function changePeriod(value: Period) {
     period.set(value);
-    selected.set(null);
+
     expanded.set(false);
   }
   function changeWindow(next: number) {
     offset.set(Math.max(0, Math.min(365, next)));
-    selected.set(null);
+
     expanded.set(false);
   }
   return (
@@ -436,9 +431,34 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
             selected={chosen()}
             onChange={(value) => {
               chosen.set(value);
-              selected.set(null);
             }}
           />
+          <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "stretch" }}>
+            <IconAction
+              id="garmin-window-prev"
+              icon="back"
+              label={tr("前段")}
+              disabled={!prior()}
+              run={() => changeWindow(offset() + Number(period()))}
+            />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <PillSwitch
+                options={PERIODS}
+                idPrefix="garmin-period"
+                label={tr("日期范围")}
+                stretch
+                selected={period()}
+                onChange={changePeriod}
+              />
+            </View>
+            <IconAction
+              id="garmin-window-next"
+              icon="chevron"
+              label={tr("后段")}
+              disabled={!later()}
+              run={() => changeWindow(offset() - Number(period()))}
+            />
+          </View>
           <FocusBand>
             <View
               style={{ flexDirection: "row", alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}
@@ -461,7 +481,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
               <Action
                 id="garmin-tab-day"
                 variant="quiet"
-                label={tr("日记录")}
+                label={tr("日视图")}
                 run={props.openDay}
                 leading={<DesignIcon icon="calendar" size={16} tone="accent" />}
               />
@@ -476,50 +496,11 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
             points={points()}
             status={!current() && resource.loading() ? tr("正在读取…") : null}
             selectionKey={selectionKey()}
-            onSelectionChange={(day) => selected.set(day)}
-          />
-          <View style={{ gap: 4, alignItems: "center" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "stretch" }}>
-              <IconAction
-                id="garmin-window-prev"
-                icon="back"
-                label={tr("前段")}
-                disabled={!prior()}
-                run={() => changeWindow(offset() + Number(period()))}
-              />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <PillSwitch
-                  options={PERIODS}
-                  idPrefix="garmin-period"
-                  label={tr("日期范围")}
-                  stretch
-                  selected={period()}
-                  onChange={changePeriod}
-                />
-              </View>
-              <IconAction
-                id="garmin-window-next"
-                icon="chevron"
-                label={tr("后段")}
-                disabled={!later()}
-                run={() => changeWindow(offset() - Number(period()))}
-              />
-            </View>
-            <DesignText variant="caption" tone="muted" numeric>
-              {range()?.from ?? "—"} – {range()?.to ?? "—"}
-            </DesignText>
-          </View>
-          <Hairline />
-          <ActionRow
-            label={tr("查看选中日期")}
-            subtitle={selectedDay()}
-            id="garmin-chart-day"
-            disabled={!resource.data() || !selectedDay() || actions.pending()}
-            run={() => {
-              const day = selectedDay();
-              if (day && resource.data()) {
-                inspectDay(day);
-              }
+            dayAction={{
+              id: "garmin-chart-day",
+              label: tr("查看选中日期"),
+              disabled: !resource.data() || actions.pending(),
+              open: inspectDay,
             }}
           />
           <ResourceState resource={resource} />
@@ -527,7 +508,9 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
         <Hairline />
         <Section title={tr("每日记录")}>
           <If when={current()}>
-            <Note>{tr("%{length} 天有 Garmin 观测", { length: rows().length })}</Note>
+            {rows().length > 0 && rows().length !== summary().count && (
+              <Note>{tr("%{length} 天有 Garmin 观测", { length: rows().length })}</Note>
+            )}
             <If
               when={dailyRows().length > 0}
               else={<Note>{tr("这段时间没有本地 Garmin 记录。")}</Note>}
@@ -545,7 +528,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
                       <ActionRow
                         id={`garmin-record-${day().day}`}
                         label={civilDate(day().day, locale(), true)}
-                        subtitle={day().day}
+                        accessibilityLabel={`${day().day} · ${valueLabel(spec(), day()[chosen()])}`}
                         value={valueLabel(spec(), day()[chosen()])}
                         disabled={!resource.data() || actions.pending()}
                         run={() => inspectDay(day().day)}

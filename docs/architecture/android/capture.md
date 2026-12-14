@@ -62,6 +62,12 @@ batch to review in this session. Enabling the setting, restarting, redelivery
 and Undo never auto-record the pending queue. A backup restore turns the setting
 off and clears the Undo action.
 
+For a single pending receipt, Today and Records name the field to check. Tap it
+to open account selection, category editing, payment details or a possible
+duplicate comparison. Close the editor to inspect the rest before confirming.
+If a file import is open, finish it first. Multiple receipts keep the batch
+review, with the selected count and per-currency totals.
+
 ## Reviewing the same payment across channels
 
 Today and Records open the same pending queue. Review preselects ready new

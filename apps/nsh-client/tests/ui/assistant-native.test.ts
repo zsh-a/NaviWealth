@@ -16,7 +16,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.waitFor("What can I help with?");
     await app.waitFor("text:Personal Agent");
     await app.waitFor("text:Set up model");
-    await app.waitFor("label:New topic");
+
     await app.screenshot(`.nsh/assistant-${colorScheme}-chat.png`);
     await app.press("label:Threads");
     await app.waitFor("text:Personal Agent");
@@ -25,10 +25,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.waitFor("No tasks yet.");
     await app.screenshot(`.nsh/assistant-${colorScheme}-tasks.png`);
     await app.press("label:Back");
-    await app.press("text:Drafts & approvals");
-    await app.waitFor("Nothing waiting for review.");
-    await app.screenshot(`.nsh/assistant-${colorScheme}-pending.png`);
-    await app.press("label:Back");
+    expect(app.shows("text:Drafts & approvals")).toBe(false);
+    expect(app.shows("text:Archived")).toBe(false);
     await app.type("label:Search messages", "A message that has not been sent");
     await app.press("label:Search");
     await app.waitFor("No matching messages.");

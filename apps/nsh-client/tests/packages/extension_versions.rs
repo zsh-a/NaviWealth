@@ -311,7 +311,7 @@ fn bundled_route_changes_follow_the_app_until_the_owner_rolls_back() -> Result<(
     manager(&mut app)?;
     assert_eq!(version(&db, id), next.manifest.version);
     assert_eq!(granted(&db, id, "read-records"), Some(true));
-    app.press_ready("text:记录总览")?;
+    app.open_installed_extension("text:记录总览")?;
     app.open_extension_section("Package & versions")?;
     assert!(!app.shows("Review built-in update"));
     assert!(!app.shows("text:记录日期"));

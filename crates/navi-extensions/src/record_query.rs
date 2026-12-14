@@ -262,11 +262,22 @@ pub struct RecordWearableStatus {
     pub earlier: Option<RecordDateSpan>,
 }
 
+/// Only the next step is shared; a receipt's contents stay in native review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReceiptAction {
+    Account,
+    Category,
+    Duplicate,
+    Details,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PendingDraftsResult {
     pub page: Page<RecordRow>,
     pub receipt_count: u32,
+    pub receipt_action: Option<ReceiptAction>,
     pub statement_pending: bool,
 }
 
@@ -699,6 +710,9 @@ impl RecordDaysResult {
 
 impl PendingDraftsResult {
     pub fn check(&self) -> Result<(), String> {
+        if self.receipt_action.is_some() && (self.receipt_count != 1 || self.statement_pending) {
+            return Err("receipt action requires one available payment".into());
+        }
         check_page_rows(&self.page, &[RecordType::Draft], None)
     }
 }

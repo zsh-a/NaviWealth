@@ -331,7 +331,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.open_extension_manager()?;
-    app.press_ready("text:记录总览")?;
+    app.open_installed_extension("text:记录总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
@@ -342,7 +342,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     assert!(!app.shows("Ledger item 09"));
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
-    app.press_ready("text:记录总览")?;
+    app.open_installed_extension("text:记录总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
@@ -350,9 +350,9 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     }
     app.press_ready("label:Records")?;
     app.wait_for("Ledger item 09")?;
-    app.wait_for("text:Records: 13")?;
+    app.wait_for("label:Records calendar · Records: 13")?;
     app.wait_for("text:To confirm · 1")?;
-    app.wait_for("text:Records: 13")?;
+    app.wait_for("label:Records calendar · Records: 13")?;
     app.wait_for("text:Net spent ¥98.72")?;
     app.wait_for("text:Net spent HK$12.34")?;
     app.wait_for("text:Meals 130 kcal")?;
@@ -393,17 +393,17 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
         "visible mixed rows: {:?}",
         app.screen().texts()
     );
-    app.wait_for("text:Records: 13")?;
+    app.wait_for("label:Records calendar · Records: 13")?;
     app.wait_for("text:Net spent ¥98.72")?;
     app.wait_for("text:Net spent HK$12.34")?;
     app.press_ready("label:Records")?;
     app.press_ready("label:Record type: Transaction")?;
     app.wait_for("Ledger item 09")?;
-    app.wait_for("text:Records: 9")?;
+    app.wait_for("label:Records calendar · Records: 9")?;
     app.wait_for("text:To confirm · 1")?;
     app.press_ready("id:extension-action-toggle-filters")?;
     app.type_ready("label:Search records", "Search note 09")?;
-    app.wait_for("text:Records: 1")?;
+    app.wait_for("label:Records calendar · Records: 1")?;
     app.wait_for("text:Matches: 1 · full-day totals")?;
     app.wait_for("text:To confirm · 1")?;
     app.press_ready("Ledger item 09")?;
@@ -457,7 +457,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     assert_eq!(repository::transactions(&db).unwrap().len(), 9);
     app.wait_for("label:Search records")?;
     app.clear_ready("label:Search records")?;
-    app.wait_for("text:Records: 9")?;
+    app.wait_for("label:Records calendar · Records: 9")?;
     app.wait_for("text:To confirm · 1")?;
     // Pending drafts are pinned regardless of the active transaction filter.
     assert!(
@@ -602,7 +602,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
         e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("UTC").unwrap();
     })?;
     app.press_ready("label:Records")?;
-    app.wait_for("text:Records: 4")?;
+    app.wait_for("label:Records calendar · Records: 4")?;
     app.wait_for("text:To confirm · 5")?;
     assert_eq!(
         app.screen().count("id:extension-action-record-review-0")?,
@@ -619,10 +619,12 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("id:extension-action-record-review-1")?;
     app.wait_for_gone("id:extension-action-drafts-more", GONE)?;
     app.press_ready("label:Record type: Body")?;
-    app.wait_for("text:Records: 3")?;
+    app.wait_for("label:Records calendar · Records: 3")?;
     app.wait_for("text:6,789 steps")?;
-    app.press_ready("text:Days with weight only")?;
-    app.wait_for("text:Records: 2")?;
+    app.press_ready("id:extension-action-toggle-filters")?;
+    app.press_ready("text:Days with a weigh-in")?;
+    app.press_ready("id:extension-action-toggle-filters")?;
+    app.wait_for("label:Records calendar · Records: 2")?;
     app.wait_for("text:Weight 70.5 kg")?;
     app.wait_for("text:Garmin data")?;
     assert!(!app.screen().matches("text:6,789 steps")?);
@@ -658,13 +660,13 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:To confirm · 5")?;
     // The Body filter survives the jump; the empty selected day leads into the
     // previous recorded day, on the same retained continuous timeline.
-    app.wait_for("text:Records: 2")?;
+    app.wait_for("label:Records calendar · Records: 2")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:1 Dec")?;
     app.wait_for("id:extension-timeline-day-2026-12-01 >> text:Tue")?;
     app.wait_for("text:Weight 70.5 kg")?;
     app.wait_for("text:Garmin data")?;
     app.press_ready("id:extension-action-clear-record-filters")?;
-    app.wait_for("text:Records: 3")?;
+    app.wait_for("label:Records calendar · Records: 3")?;
     app.wait_for("text:6,789 steps")?;
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));

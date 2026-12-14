@@ -60,7 +60,7 @@ export function Screen(
     actions?: JSX.Element;
     testID?: string;
     pinTitle?: boolean;
-    notices?: "today" | "none";
+    notices?: "none";
   },
 ) {
   const p = palette();
@@ -105,7 +105,7 @@ export function Screen(
           {props.actions}
         </View>
       </View>
-      {props.notices !== "none" && <DesignNotices today={props.notices === "today"} />}
+      {props.notices !== "none" && <DesignNotices today={false} />}
       <View style={{ gap: 20, paddingTop: 10 }}>{props.children}</View>
     </View>
   );

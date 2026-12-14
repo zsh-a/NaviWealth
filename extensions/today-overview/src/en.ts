@@ -58,10 +58,6 @@ export const en: Readonly<Record<string, string>> = {
   "12cjwkh": "7-day trend %{v}",
   // 7 天 %{v}%{v1}
   "1tbiwbm": "7d %{v}%{v1}",
-  // 记一笔或提问
-  "1szx0o1": "Record something or ask",
-  // 记点什么…
-  hgl5tw: "Add a record…",
   // 拍照或选图记录
   "1q4zpop": "Record from a photo",
   // 请授权读取今日汇总。可在扩展权限中更改授权。
@@ -117,4 +113,6 @@ export const en: Readonly<Record<string, string>> = {
   bsvuur: "View all (%{total})",
   // 设置目标
   xxjfey: "Set goal",
+  // 当日明细 (%{total})
+  "148a5sn": "Day details (%{total})",
 };

@@ -144,5 +144,6 @@ pub fn provider_recovery_page(
                     .into_element()
             })),
         review_footer(ui, None),
+        None,
     )
 }

@@ -86,9 +86,13 @@ pub(super) fn entry_body(
     pick: impl Fn(data::Reader) + Copy + 'static,
     busy: Signal<bool>,
     review_receipts: impl Fn() + Copy + 'static,
+    readers_open: Signal<bool>,
 ) -> impl IntoElement {
+    let readers = data::readers();
+    let automatic = readers.contains(&data::Reader::Automatic);
+    let available = !readers.is_empty();
     let mut list = view();
-    for (idx, reader) in data::readers()
+    for (idx, reader) in readers
         .into_iter()
         .filter(|reader| *reader != data::Reader::Automatic)
         .enumerate()
@@ -152,7 +156,7 @@ pub(super) fn entry_body(
                 .child(icon(Icon::ChevronRight, 14.0, color::faint())),
         );
     }
-    let automatic = if data::canonical_available() {
+    let source = if automatic {
         view()
             .gap_4()
             .pt_2()
@@ -168,7 +172,17 @@ pub(super) fn entry_body(
                     .busy(move || busy.get())
                     .on_press(move || pick(data::Reader::Automatic)),
             )
+            .child(crate::ui::surface::reveal(
+                readers_open,
+                list,
+                crate::ui::surface::disclosure(readers_open, || {
+                    tr::copy("Choose a statement reader", "手动选择账单来源").into()
+                })
+                .test_id("choose-reader"),
+            ))
             .into_element()
+    } else if available {
+        list.into_element()
     } else {
         empty_state(Icon::Receipt, || {
             tr::copy("Reader unavailable", "账单导入器不可用").into()
@@ -194,8 +208,7 @@ pub(super) fn entry_body(
                     .child(text(tr::copy("Review saved receipts", "核对已保留回执")).typo(Type::Caption).text_color(color::muted())))
                 .child(icon(Icon::ChevronRight, 14.0, color::faint()))
         }))
-        .child(automatic)
-        .child(detail_kit::group(tr::copy("Choose a statement reader", "按账单来源导入"), list))
+        .child(source)
         .child(text(tr::copy(
             "Files stay on this device and are never sent to a model. Extensions only receive files you select for them.",
             "文件在本机处理，不发给模型。扩展只读所选文件。",

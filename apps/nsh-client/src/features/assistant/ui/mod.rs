@@ -134,7 +134,6 @@ fn report(error: Signal<Option<String>>, result: Result<(), String>) {
 fn chat_toolbar(
     conversation_title: impl Fn() -> String + 'static,
     back: impl Fn() + 'static,
-    start: impl Fn() + 'static,
     directory: impl Fn() + 'static,
 ) -> View {
     use crate::ui::toolbar::ToolbarIcon;
@@ -225,11 +224,6 @@ fn chat_toolbar(
                     || !assistant::busy(),
                     || icon(Icon::ChevronDown, 13., color::muted()),
                 )),
-        )
-        .child(
-            ToolbarIcon::new(Icon::Pencil, || copy("New topic", "新建主题").into())
-                .on_press(start)
-                .disabled(assistant::busy),
         )
 }
 
@@ -471,7 +465,6 @@ pub(crate) fn page() -> NavPage {
                     Panel::Chat | Panel::Directory => chat_toolbar(
                         move || conversation_title.get(),
                         back,
-                        start,
                         show_directory,
                     ).into_element(),
 

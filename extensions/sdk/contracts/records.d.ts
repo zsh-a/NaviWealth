@@ -76,9 +76,11 @@ export type RecordDaysResult = {
   kinds: RecordType[];
   index: RecordIndex;
 };
+export type ReceiptAction = "account" | "category" | "duplicate" | "details";
 export type PendingDraftsResult = {
   page: Page<RecordRow>;
   receipt_count: number;
+  receipt_action: ReceiptAction | null;
   statement_pending: boolean;
 };
 export type RecordUtilityTarget =

@@ -17,6 +17,7 @@ pub struct TodaySummary {
     pub pending_names: Vec<String>,
     #[serde(default)]
     pub receipt_count: u32,
+    pub receipt_action: Option<crate::ReceiptAction>,
     #[serde(default)]
     pub statement_pending: bool,
     #[serde(default)]
@@ -153,6 +154,9 @@ impl TodaySummary {
         let today = civil(today).ok_or("invalid Today origin date")?;
         if civil(&self.day) != Some(today) {
             return Err("Today summary must describe the current local day".into());
+        }
+        if self.receipt_action.is_some() && (self.receipt_count != 1 || self.statement_pending) {
+            return Err("receipt action requires one available payment".into());
         }
         if self.pending_names.len() > 2
             || self.pending_names.len() as u32 > self.pending_count

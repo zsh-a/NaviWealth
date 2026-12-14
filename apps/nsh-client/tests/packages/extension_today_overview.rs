@@ -25,8 +25,7 @@ fn import(app: &mut Headless, id: &str, title: &str, bytes: Vec<u8>) -> Result<(
     app.press_ready(&format!("text:{title}"))
 }
 fn today_detail(app: &mut Headless) -> Result<(), String> {
-    app.wait_for("id:extension-today-overview")?;
-    app.press_ready("text:今日总览")
+    app.open_installed_extension("text:今日总览")
 }
 fn back_to_today(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {
@@ -339,7 +338,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:Personal Agent")?;
     app.scroll("text:Personal Agent", Points(500.0))?;
     app.press_ready("text:Extensions")?;
-    app.press_ready("text:今日总览")?;
+    app.open_installed_extension("text:今日总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready(RECORDS_GRANT)?;
     for _ in 0..3 {

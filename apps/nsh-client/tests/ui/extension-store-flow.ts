@@ -26,6 +26,8 @@ export async function exerciseStore(capture: boolean, fixedViewport = true) {
     await app.waitFor("text:Personal Agent");
     await app.scroll("text:Personal Agent", 500);
     await app.press("text:Extensions");
+    await app.waitFor("id:built-in-features");
+    await app.press("id:built-in-features");
     await app.waitFor("id:extension-asset-overview");
     expect(app.shows("id:extension-subs")).toBe(false);
     await snap("installed");

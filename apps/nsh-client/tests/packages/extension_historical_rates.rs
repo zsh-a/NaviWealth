@@ -111,7 +111,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:Finances")?;
     action(&mut app, "open-fx-usd")?;
-    app.wait_for("text:历史汇率")?;
+    app.wait_for("text:Historical rates")?;
     app.wait_for("text:2026-11-22 — 2026-11-29")?;
     app.wait_for("text:Missing rate · 2026-11-22 — 2026-11-29")?;
     app.wait_for("text:Next rate record")?;
@@ -202,7 +202,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     manager(&mut app)?;
-    app.press_ready("text:估值维护")?;
+    app.open_installed_extension("text:估值维护")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read valuation records/")?;
     back_to_home(&mut app)?;

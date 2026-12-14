@@ -77,6 +77,7 @@ impl TodaySnapshot {
             receipt_count:
                 u32::try_from(crate::features::import::statement_import::receipt_count())
                     .unwrap_or(u32::MAX),
+            receipt_action: None,
             statement_pending: crate::features::import::statement_import::statement_pending(),
             has_favorites: crate::features::health::favorites::any(),
             review_ready,
@@ -108,6 +109,11 @@ impl TodaySnapshot {
     }
 
     pub(super) async fn prepare_native(&mut self) -> Result<(), String> {
+        self.summary.receipt_action = crate::features::import::statement_import::receipt_action(
+            self.summary.receipt_count,
+            self.summary.statement_pending,
+        )
+        .await?;
         if let Some(key) = self.reading_key.take() {
             let status = crate::infrastructure::database::read(move |c| {
                 Ok(crate::features::review::review_reading::stored_in(c, &key).unwrap_or_default())

@@ -17,6 +17,7 @@ fn page(
     back: impl Fn() + Copy + 'static,
     body: impl IntoElement,
     footer: impl IntoElement,
+    trailing: Option<AnyElement>,
 ) -> NavPage {
     crate::features::settings::ui::kit::managed_page(
         title,
@@ -27,6 +28,7 @@ fn page(
             || !crate::shell::record_actions::overlay_open(),
             || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
         ),
+        trailing,
     )
 }
 
@@ -168,6 +170,29 @@ fn extension_icon(id: &str, category: &str) -> Icon {
     }
 }
 
+fn package_notice(ext: &Extension) -> Option<&'static str> {
+    let id = &ext.manifest().id;
+    if !extensions::management_running(id) && (ext.enabled || is_core_extension(id)) {
+        Some(status(ext))
+    } else if store::update_available(id) {
+        Some(copy("Update available", "可更新"))
+    } else if ext.enabled
+        && extensions::registry::providers::core_default_grants(id)
+            .is_some_and(|required| required.iter().any(|p| !ext.granted.contains(p)))
+    {
+        Some(copy("Review permissions", "核对权限"))
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PackageGroup {
+    Attention,
+    AddOns,
+    BuiltIn,
+}
+
 fn management(busy: Signal<bool>, error: Signal<Option<String>>) -> AnyElement {
     view()
         .gap(px(space::SECTION))
@@ -180,23 +205,32 @@ fn management(busy: Signal<bool>, error: Signal<Option<String>>) -> AnyElement {
                     .py_2()
             },
         ))
-        .child(installed_group(false, busy, error))
-        .child(installed_group(true, busy, error))
+        .child(installed_group(PackageGroup::Attention, busy, error))
+        .child(installed_group(PackageGroup::AddOns, busy, error))
+        .child(installed_group(PackageGroup::BuiltIn, busy, error))
         .into_element()
 }
 
 fn installed_group(
-    core: bool,
+    section: PackageGroup,
     busy: Signal<bool>,
     error: Signal<Option<String>>,
 ) -> impl IntoElement {
     let items = computed(move || {
         let mut group = extensions::installed()
             .into_iter()
-            .filter(|ext| is_core_extension(&ext.manifest().id) == core)
+            .filter(|ext| {
+                let group = if package_notice(ext).is_some() {
+                    PackageGroup::Attention
+                } else if is_core_extension(&ext.manifest().id) {
+                    PackageGroup::BuiltIn
+                } else {
+                    PackageGroup::AddOns
+                };
+                group == section
+            })
             .collect::<Vec<_>>();
-        if core {
-            // The tab providers follow the same reading order as the Dock.
+        if section == PackageGroup::BuiltIn {
             group.sort_by_key(|ext| {
                 ProviderKey::ALL
                     .iter()
@@ -206,31 +240,46 @@ fn installed_group(
         }
         group
     });
+    let expanded = signal(false);
     when(
         move || items.with(|group| !group.is_empty()),
         move || {
-            view()
-                .gap_2()
-                .child(crate::ui::surface::group_label(move || {
-                    let title = if core {
-                        copy("Built-in features", "内置功能")
-                    } else {
-                        copy("Installed add-ons", "已安装扩展")
-                    };
-                    format!("{} · {}", title, items.with(Vec::len))
-                }))
-                .child(crate::ui::surface::group().child(each(
-                    move || items.get(),
-                    |ext| ext.manifest().id.clone(),
-                    move |ext, index| {
-                        view()
-                            .child(when(
-                                move || index.get() > 0,
-                                crate::features::settings::ui::overview::row_divider,
-                            ))
-                            .child(installed_row(ext, core, busy, error))
-                    },
-                )))
+            let label = move || {
+                let title = match section {
+                    PackageGroup::Attention => copy("Needs attention", "需要处理"),
+                    PackageGroup::AddOns => copy("Installed add-ons", "已安装扩展"),
+                    PackageGroup::BuiltIn => copy("Built-in features", "内置功能"),
+                };
+                format!("{} · {}", title, items.with(Vec::len))
+            };
+            let rows = crate::ui::surface::group().child(each(
+                move || items.get(),
+                |ext| ext.manifest().id.clone(),
+                move |ext, index| {
+                    let core = ext.with(|e| is_core_extension(&e.manifest().id));
+                    view()
+                        .child(when(
+                            move || index.get() > 0,
+                            crate::features::settings::ui::overview::row_divider,
+                        ))
+                        .child(installed_row(ext, core, busy, error))
+                },
+            ));
+            if section == PackageGroup::BuiltIn {
+                crate::ui::surface::reveal(
+                    expanded,
+                    rows,
+                    crate::ui::surface::disclosure(expanded, move || label().into())
+                        .test_id("built-in-features"),
+                )
+                .into_element()
+            } else {
+                view()
+                    .gap_2()
+                    .child(crate::ui::surface::group_label(label))
+                    .child(rows)
+                    .into_element()
+            }
         },
     )
 }
@@ -247,9 +296,6 @@ fn installed_row(
     let detail_id = id.clone();
     let name = move || ext.with(|e| e.manifest().name.clone());
     let version = move || ext.with(|e| format!("v{}", e.manifest().version));
-    let running = computed(move || ext.with(|e| extensions::management_running(&e.manifest().id)));
-    // Healthy built-ins need no badge; for add-ons the switch already shows
-    // enabled/disabled. A blocked dependency must stay visible in either list.
     let row = compact::row(move || nav::push(Route::ExtensionDetail(detail_id.clone())))
         .accessibility_label(move || {
             Some(format!("{}, {}, {}", name(), version(), ext.with(status)).into())
@@ -257,22 +303,8 @@ fn installed_row(
         .child(compact::glyph(extension_icon(&id, "")))
         .child(compact::title_status(
             name,
-            move || {
-                ext.with(|e| {
-                    if (core || e.enabled) && !running.get() {
-                        status(e).to_owned()
-                    } else {
-                        String::new()
-                    }
-                })
-            },
-            move || {
-                if running.get() {
-                    color::muted()
-                } else {
-                    ext.with(status_tint)
-                }
-            },
+            move || ext.with(|e| package_notice(e).unwrap_or_default().to_owned()),
+            color::caution,
         ))
         .child(icon(Icon::ChevronRight, 15.0, color::faint()));
     if core {
@@ -675,14 +707,25 @@ pub fn management_page() -> NavPage {
                             installed_body(ui)
                         }
                     }))
-                    .child(Btn::secondary().icon(Icon::Archive).label(|| copy("Import from file", "从文件导入").into()).busy(move || ui.busy.get()).on_press(move || {
-                        dismiss_keyboard();
-                        ui.pick(None);
-                    }))
-                    .child(note(copy("Extensions run inside the app. Install only trusted code and review its permissions before enabling it.", "扩展在应用内运行。请只安装可信代码，启用前核对权限。")))
                     .into_element()
             })),
         review_footer(ui, None),
+        Some(
+            when(
+                move || ui.prepared.get().is_none() && ui.plan.get().is_none(),
+                move || {
+                    crate::ui::toolbar::ToolbarIcon::new(Icon::Archive, || {
+                        copy("Import from file", "从文件导入").into()
+                    })
+                    .on_press(move || {
+                        dismiss_keyboard();
+                        ui.pick(None);
+                    })
+                    .disabled(move || ui.busy.get())
+                },
+            )
+            .into_element(),
+        ),
     )
 }
 
@@ -767,6 +810,7 @@ pub fn proposal_page(session_id: String, proposal_id: String) -> NavPage {
                 }
             })),
         review_footer(ui, target),
+        None,
     )
 }
 mod content;
@@ -814,6 +858,7 @@ pub fn detail_page(id: String) -> NavPage {
                     })
             })),
         review_footer(ui, None),
+        None,
     )
 }
 

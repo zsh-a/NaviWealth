@@ -71,7 +71,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     app.wait_for("text:Passed")?;
     // System Back leaves the review, not the extension manager or an installed package.
     app.back()?;
-    app.wait_for("text:Import from file")?;
+    app.wait_for("label:Import from file")?;
     assert!(!app.shows("id:extension-ccb"));
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
@@ -114,6 +114,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     app.wait_for("label:Records")?;
     assert!(store::active(&db).unwrap().is_none());
     enter(&mut app)?;
+    app.press_ready("id:choose-reader")?;
     app.wait_for("label:Choose 建设银行导入")?;
     // Merely entering the import page does not pick or parse anything.
     assert!(store::active(&db).unwrap().is_none());
@@ -256,6 +257,7 @@ fn ccb_parser_requires_owner_grant_and_picked_file_then_draft_survives_uninstall
     assert_eq!(repository::rules(&db).unwrap(), rules);
     enter(&mut app)?;
     app.wait_for("Choose statement file")?;
+    app.press_ready("id:choose-reader")?;
     assert!(!app.shows("label:Choose 建设银行导入"));
     app.wait_for("label:Choose Alipay statement")?;
     assert!(

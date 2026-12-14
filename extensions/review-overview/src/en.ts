@@ -249,10 +249,6 @@ export const en: Readonly<Record<string, string>> = {
   "2i5u16": "Spending records this period",
   // 普通收入记录
   "9d5zpb": "Ordinary income records",
-  // 条形按绝对值绘制，负号保留退款或冲回净额
-  "5u9tpo": "Bars use absolute values; minus signs keep net refunds or reversals",
-  // 金额超出图形精确范围，以上保留完整金额
-  f4yzay: "Amounts exceed the chart's exact range; full amounts are kept above",
   // 查看全部支出分类
   "1om07xv": "All spending categories",
   // 查看全部收入分类
@@ -263,8 +259,6 @@ export const en: Readonly<Record<string, string>> = {
   q6w6ul: "All",
   // 前期 %{v} · 本期 %{current_records} 笔 / 前期 %{previous_records} 笔
   vmfaq9: "Previous %{v} · records: %{current_records} / %{previous_records}",
-  // 本期长度，前期标记
-  v4al54: "This period as bars, previous as marks",
   // 前期 %{v}
   wmfn5e: "Previous %{v}",
   // 动用结余
@@ -383,8 +377,6 @@ export const en: Readonly<Record<string, string>> = {
   "1s0strl": "Details",
   // 本期无记录
   e53wsb: "No records this period",
-  // 对比期无记录
-  "163p580": "No records in the comparison period",
   // 净资产变化
   "962u48": "Net worth change",
   // 缺少汇率
@@ -401,12 +393,6 @@ export const en: Readonly<Record<string, string>> = {
   "1gecztm": "Biggest increase · %{name}",
   // 摄入最高
   gyv862: "Highest intake",
-  // （多 %{minutes} 分）
-  "13u7ifa": " (%{minutes} min more)",
-  // （少 %{minutes} 分）
-  bw3irn: " (%{minutes} min less)",
-  // %{v} 小时 %{v1} 分%{versusSleep}
-  ka0g5v: "%{v}h %{v1}m%{versusSleep}",
   // 笔记
   hjdmfd: "Notes",
   // 全部笔记
@@ -417,8 +403,6 @@ export const en: Readonly<Record<string, string>> = {
   q8rrsk: "Events",
   // 全部事件
   "1mh2ng": "All events",
-  // 本期没有事件记录。
-  "8qlhxq": "No events this period.",
   // 请在扩展权限中允许读取回顾汇总，才能查看所选期间的记录。
   "11zgv8h":
     "Allow reading the review summary in extension permissions to see this period's records.",
@@ -572,4 +556,12 @@ export const en: Readonly<Record<string, string>> = {
   "17jqfwi": "Month to date",
   // 本期没有体重记录。
   "6u60ox": "No weigh-ins this period.",
+  // 查看笔记
+  "1sjmvrx": "View note",
+  // 分类明细
+  uhujoa: "By category",
+  // 该币种暂无收支记录
+  b0o6zc: "No income or spending in this currency",
+  //  分钟
+  u9c5ws: " min",
 };

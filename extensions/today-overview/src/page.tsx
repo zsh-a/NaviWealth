@@ -1,3 +1,4 @@
+import { DesignNotices } from "naviwealth/native";
 import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
 import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
 import { civilDate } from "naviwealth-sdk/format";
@@ -16,7 +17,6 @@ import {
   palette,
   ResourceState,
   Screen,
-  Surface,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { Canvas, fontScale, locale, reduceMotion, signal, View, windowSize } from "nsh";
@@ -78,12 +78,6 @@ function paired(s: Summary) {
   return !!s.nutrition && hasSpending(s) && wideMetrics() && Math.max(spend, intake) <= room;
 }
 
-// When the intake figure has a whole line, put setup beside it, not after
-// all of today's records. The figure and the action stay independent targets.
-function besideIntake(s: Summary) {
-  return !!s.nutrition && s.goal_kcal === null && !s.first_use && !paired(s);
-}
-
 function Column(props: { children?: JSX.Element; testID: string; paired: boolean }) {
   return (
     <View testID={props.testID} style={{ flex: props.paired ? 1 : undefined, minWidth: 0, gap: 6 }}>
@@ -116,8 +110,8 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
     const n = props.summary.nutrition;
     const goal = props.summary.goal_kcal;
     const single = !hasSpending(props.summary);
-    const beside = besideIntake(props.summary);
     const inlineCount = !paired(props.summary);
+    const beside = goal === null && inlineCount;
     if (!n) {
       return (
         <View
@@ -209,7 +203,7 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
           )}
         </View>
         {!inlineCount && <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>}
-        {(goal !== null || props.summary.first_use) && (
+        {!beside && (
           <Button
             testID="extension-action-calorie-goal"
             accessibilityLabel={
@@ -516,47 +510,6 @@ function Body(props: TodayActions & { lead: boolean }) {
   };
 }
 
-/** The persistent capture entry: typing or a photo, one tap from Today. */
-function CaptureBar(props: TodayActions) {
-  const p = palette();
-  return (
-    <Surface padding={3} radius={30} gap={0}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <Button
-          testID="extension-action-capture-text"
-          accessibilityLabel={tr("记一笔或提问")}
-          onPress={() => props.action("new-entry")}
-          activeStyle={{ opacity: 0.65 }}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            minHeight: p().touch,
-            paddingHorizontal: 12,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            backgroundColor: "transparent",
-          }}
-        >
-          <DesignIcon icon="pencil" size={18} tone="accent" />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <DesignText variant="body" tone="muted" fit>
-              {tr("记点什么…")}
-            </DesignText>
-          </View>
-        </Button>
-        <View style={{ width: 0.5, height: 22, backgroundColor: p().line }} />
-        <IconAction
-          icon="photo"
-          label={tr("拍照或选图记录")}
-          id="capture-photo"
-          run={() => props.action("new-photo")}
-        />
-      </View>
-    </Surface>
-  );
-}
-
 /** The owner's empty journal. The mirrored mark is the app's Threshold. */
 function Notebook() {
   const p = palette();
@@ -697,6 +650,7 @@ export function Page(props: NativePageProps) {
             <PendingWork
               drafts={s.pending_count}
               receipts={s.receipt_count}
+              receiptAction={s.receipt_action}
               statement={s.statement_pending}
               resume={() => action("statement-file")}
               review={() => action("statement-import")}
@@ -766,10 +720,10 @@ export function Page(props: NativePageProps) {
             ) : (
               <>
                 <FocusBand>{bodyFirst ? body() : totals()}</FocusBand>
-                <CaptureBar summary={s} action={action} />
                 <FocusBand>{bodyFirst ? totals() : body()}</FocusBand>
               </>
             )}
+            {props.scope.type === "tab" && <DesignNotices today />}
             {!s.first_use && (
               <View style={{ gap: 4 }}>
                 {!canReadRecords && (
@@ -818,7 +772,9 @@ export function Page(props: NativePageProps) {
                           <DesignText variant="headline">{tr("今日记录")}</DesignText>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
                             <DesignText variant="caption" tone="muted">
-                              {tr("查看全部 (%{total})", { total: page.total })}
+                              {page.total > preview.length
+                                ? tr("查看全部 (%{total})", { total: page.total })
+                                : tr("当日明细 (%{total})", { total: page.total })}
                             </DesignText>
                             <DesignIcon icon="chevron" size={15} tone="muted" />
                           </View>
@@ -866,13 +822,6 @@ export function Page(props: NativePageProps) {
                   run={() => action("review")}
                 />
               )}
-              {!s.first_use && s.goal_kcal === null && !besideIntake(s) && (
-                <ActionRow
-                  label={tr("设置每日热量目标")}
-                  id="calorie-goal"
-                  run={() => action("calorie-goal")}
-                />
-              )}
             </View>
           </>
         );
@@ -886,15 +835,22 @@ export function Page(props: NativePageProps) {
         const s = data.data();
         return s ? date(s) : null;
       }}
-      notices="today"
       pinTitle
       actions={
-        <IconAction
-          icon="settings"
-          label={tr("设置")}
-          id="settings"
-          run={() => action("settings")}
-        />
+        <>
+          <IconAction
+            icon="photo"
+            label={tr("拍照或选图记录")}
+            id="capture-photo"
+            run={() => action("new-photo")}
+          />
+          <IconAction
+            icon="settings"
+            label={tr("设置")}
+            id="settings"
+            run={() => action("settings")}
+          />
+        </>
       }
     >
       {content()}

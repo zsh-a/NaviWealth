@@ -307,7 +307,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     );
     for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
         manager(&mut app)?;
-        app.press_ready(&format!("text:{name}"))?;
+        app.open_installed_extension(&format!("text:{name}"))?;
         app.open_extension_section("Permissions")?;
         app.press_ready(&format!("text:{GRANT}"))?;
         leave_detail(&mut app)?;
@@ -349,7 +349,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         ("资产概览", "text:/^Read full estimated asset history/"),
     ] {
         manager(&mut app)?;
-        app.press_ready(&format!("text:{name}"))?;
+        app.open_installed_extension(&format!("text:{name}"))?;
         app.open_extension_section("Permissions")?;
         app.press_ready(selector)?;
         leave_detail(&mut app)?;
@@ -372,7 +372,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     assert!(denied["facts"].as_array().unwrap().is_empty());
     for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
         manager(&mut app)?;
-        app.press_ready(&format!("text:{name}"))?;
+        app.open_installed_extension(&format!("text:{name}"))?;
         app.open_extension_section("Permissions")?;
         app.press_ready(&format!("text:{GRANT}"))?;
         leave_detail(&mut app)?;
@@ -632,7 +632,7 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
     assert!(!advertised(&model.requests()[0], CONTEXT));
     assert!(!advertised(&model.requests()[0], TASK));
     manager(&mut app)?;
-    app.press_ready("text:今日总览")?;
+    app.open_installed_extension("text:今日总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
@@ -650,7 +650,7 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
     assert_eq!(context["as_of"], date);
     assert!(context["data"].is_object());
     manager(&mut app)?;
-    app.press_ready("text:今日总览")?;
+    app.open_installed_extension("text:今日总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Run declared AI tasks/")?;
     leave_detail(&mut app)?;
@@ -713,7 +713,7 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
         1
     );
     manager(&mut app)?;
-    app.press_ready("text:今日总览")?;
+    app.open_installed_extension("text:今日总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;

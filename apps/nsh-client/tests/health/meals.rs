@@ -230,8 +230,8 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
     let entries = vec![("meals.v1".to_owned(), encode_meals(&[first, second]))];
 
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
-    // Today counts both meals; it shows only the latest row.
-    app.wait_for("id:extension-action-all-today-records >> text:View all (2)")?;
+    // Both meals fit the preview. The day link still gives the full count.
+    app.wait_for("id:extension-action-all-today-records >> text:Day details (2)")?;
     assert!(
         !storage.entries().contains_key("meals.v1"),
         "the legacy entry goes once the meals are in the database"
@@ -240,8 +240,8 @@ fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), Str
     drop(app);
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    // Today counts both meals; it shows only the latest row.
-    app.wait_for("id:extension-action-all-today-records >> text:View all (2)")?;
+    // Both meals fit the preview. The day link still gives the full count.
+    app.wait_for("id:extension-action-all-today-records >> text:Day details (2)")?;
     Ok(())
 }
 

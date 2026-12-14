@@ -151,6 +151,7 @@ pub(crate) fn managed_page(
     body: impl IntoElement,
     footer: impl IntoElement,
     overlay: impl IntoElement,
+    trailing: Option<AnyElement>,
 ) -> NavPage {
     nav_page()
         .title(title.clone())
@@ -160,7 +161,7 @@ pub(crate) fn managed_page(
         .on_back_press(back)
         .child(
             viewport()
-                .child(top_bar(title, back, None))
+                .child(top_bar(title, back, trailing))
                 .child(content(body, false))
                 .child(footer)
                 .child(overlay),

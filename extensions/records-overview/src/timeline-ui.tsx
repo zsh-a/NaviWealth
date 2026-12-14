@@ -77,6 +77,7 @@ export function Drafts(props: {
         <PendingWork
           drafts={drafts.total() ?? 0}
           receipts={receipts()}
+          receiptAction={drafts.pages()[0]?.receipt_action ?? null}
           statement={statement()}
           resume={() => utility("statement-import")}
           review={() => utility("review-receipts")}

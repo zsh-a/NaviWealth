@@ -122,7 +122,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
         .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     event_records(&mut app)?;
-    app.wait_for("text:Records: 0")?;
+    app.wait_for("label:Records calendar · Records: 0")?;
     assert!(!app.shows("text:咖啡"));
     drop(app);
     db.execute("UPDATE ext_state SET enabled=1 WHERE ext='events'", [])

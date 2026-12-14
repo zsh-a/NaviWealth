@@ -1,8 +1,9 @@
 import { computed, effect, locale, type Signal, signal, View } from "nsh";
+import { Button } from "nsh/base";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
-import { Action, DesignText, palette } from "../ui";
+import { Action, DesignIcon, DesignText, palette } from "../ui";
 import { selectionHaptic } from "../ui/selection";
 import { displayMoneyLabel } from "./money";
 
@@ -35,7 +36,7 @@ type InspectionProps = TrendProps & {
   /** An empty or pending state is drawn inside the existing plot geometry. */
   status?: string | null;
   readoutTestID?: string;
-  onSelectionChange?: (day: string) => void;
+  dayAction?: { id: string; label: string; disabled: boolean; open: (day: string) => void };
 };
 type Row = ChartPoint & { x: number };
 type Observed = Row & { value: number };
@@ -325,7 +326,6 @@ export function InteractiveTrend(props: InspectionProps) {
         lastTick = now;
       }
       selection.set({ day: row.day, key: props.selectionKey });
-      props.onSelectionChange?.(row.day);
     }
   }
   function inspect(target: number) {
@@ -512,7 +512,36 @@ export function InteractiveTrend(props: InspectionProps) {
         {props.headline && historical() && reset()}
         {props.compact && !props.headline ? (
           <>
-            {readout(true)}
+            {props.dayAction && !empty() ? (
+              <Button
+                testID={`extension-action-${props.dayAction.id}`}
+                accessibilityLabel={[props.dayAction.label, selected()?.day, selected()?.amount]
+                  .filter(Boolean)
+                  .join(" · ")}
+                disabled={props.dayAction.disabled}
+                onPress={() => {
+                  const row = selected();
+                  if (row) {
+                    props.dayAction?.open(row.day);
+                  }
+                }}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: 48,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  backgroundColor: "transparent",
+                }}
+                activeStyle={{ opacity: 0.65 }}
+              >
+                {readout(true)}
+                <DesignIcon icon="chevron" size={16} tone="accent" />
+              </Button>
+            ) : (
+              readout(true)
+            )}
             {!empty() && historical() && reset()}
           </>
         ) : (

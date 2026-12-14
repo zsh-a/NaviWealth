@@ -194,12 +194,28 @@ impl Snapshot {
             out.findings.push(Finding {
                 kind,
                 priority: if persistent { priority + bonus } else { 0 },
-                title: format!("{label} · {} → {}", fmt(old), fmt(now)),
-                detail: format!(
-                    "{}{}",
-                    say("28-day baseline vs last 7 days", "前 28 天与近 7 天日均值"),
-                    suffix
-                ),
+                title: if kind == Kind::Weight {
+                    format!(
+                        "{} · {}",
+                        say("7-day average weight", "近 7 天均重"),
+                        fmt(now)
+                    )
+                } else {
+                    format!("{label} · {} → {}", fmt(old), fmt(now))
+                },
+                detail: if kind == Kind::Weight {
+                    format!(
+                        "{} {}{suffix}",
+                        say("Previous 28-day average", "此前 28 天均重"),
+                        fmt(old)
+                    )
+                } else {
+                    format!(
+                        "{}{}",
+                        say("28-day baseline vs last 7 days", "前 28 天与近 7 天日均值"),
+                        suffix
+                    )
+                },
                 basis: format!(
                     "{} – {end} · {} {} / {}\n{confidence}",
                     end.plus_days(-34),

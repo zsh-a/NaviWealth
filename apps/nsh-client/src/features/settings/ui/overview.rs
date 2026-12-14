@@ -155,35 +155,38 @@ fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signa
                 .into_element(),
         ));
     }
-    add(copy("Extensions & devices", "扩展与设备"), devices);
-    add(
-        copy("General", "通用"),
-        vec![
-            (
-                copy("Appearance color theme dark", "外观 主题 配色 深色"),
-                entry_list_row(
-                    Icon::Moon,
-                    || s().appearance,
-                    appearance_summary,
-                    color::muted,
-                    || nav::push(Route::AppearanceSettings),
-                )
-                .into_element(),
-            ),
-            (
-                s().backup,
-                crate::features::backup::ui::overview::backup_row().into_element(),
-            ),
-            (
-                copy("Diagnostics & logs", "诊断与日志"),
-                ui::diagnostics::row().into_element(),
-            ),
-            (
-                copy("Version & updates", "版本与更新"),
-                ui::updates::updates_row().into_element(),
-            ),
-        ],
-    );
+    let mut general = if providers.is_empty() {
+        devices
+    } else {
+        add(copy("Extensions & devices", "扩展与设备"), devices);
+        Vec::new()
+    };
+    general.extend([
+        (
+            copy("Appearance color theme dark", "外观 主题 配色 深色"),
+            entry_list_row(
+                Icon::Moon,
+                || s().appearance,
+                appearance_summary,
+                color::muted,
+                || nav::push(Route::AppearanceSettings),
+            )
+            .into_element(),
+        ),
+        (
+            s().backup,
+            crate::features::backup::ui::overview::backup_row().into_element(),
+        ),
+        (
+            copy("Diagnostics & logs", "诊断与日志"),
+            ui::diagnostics::row().into_element(),
+        ),
+        (
+            copy("Version & updates", "版本与更新"),
+            ui::updates::updates_row().into_element(),
+        ),
+    ]);
+    add(copy("General", "通用"), general);
     if groups.is_empty() {
         return view().child(
             crate::ui::feedback::empty_state(Icon::Search, || {

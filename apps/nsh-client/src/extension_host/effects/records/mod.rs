@@ -822,6 +822,7 @@ impl RecordSnapshot {
     pub(super) fn pending_drafts(&self, page: &PageRequest) -> Result<PendingDraftsResult, String> {
         Ok(PendingDraftsResult {
             receipt_count: self.receipt_count,
+            receipt_action: None,
             statement_pending: self.statement_pending,
             page: project_page(
                 self.prepare_drafts(page, &Cancellation::default())?,
@@ -952,6 +953,11 @@ pub(super) async fn native_query(
         Prepared::Days(days) => serde_json::to_value(days),
         Prepared::Drafts(page) => serde_json::to_value(PendingDraftsResult {
             receipt_count,
+            receipt_action: crate::features::import::statement_import::receipt_action(
+                receipt_count,
+                statement_pending,
+            )
+            .await?,
             statement_pending,
             page: project_page(page, &zone),
         }),

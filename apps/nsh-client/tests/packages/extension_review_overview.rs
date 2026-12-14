@@ -312,7 +312,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
 
     // Revoking the Records capability must not open the old native view.
     manager(&mut app)?;
-    app.press_ready("text:记录总览")?;
+    app.open_installed_extension("text:记录总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read saved records and draft summaries/")?;
     for _ in 0..3 {
@@ -352,8 +352,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         environment.locale_settings = LocaleSettings::of(locale);
     })?;
     manager(&mut app)?;
-    app.wait_for("id:extension-review-overview")?;
-    app.press_ready("text:回顾总览")?;
+    app.open_installed_extension("text:回顾总览")?;
     app.wait_for("Open extension page")?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_, bool>(0)).unwrap());
     app.open_extension_section("Permissions")?;
@@ -813,7 +812,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.press_ready("label:Records")?;
     app.wait_for("id:extension-action-open-calendar")?;
     manager(&mut app)?;
-    app.press_ready("text:回顾总览")?;
+    app.open_installed_extension("text:回顾总览")?;
     app.press_ready("Disable")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -1134,7 +1133,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.wait_for("text:Day 5/31 · calendar pace ¥19.35")?;
     app.press_ready("label:Back")?;
     manager(&mut app)?;
-    app.press_ready("text:回顾总览")?;
+    app.open_installed_extension("text:回顾总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_,bool>(0)).unwrap());

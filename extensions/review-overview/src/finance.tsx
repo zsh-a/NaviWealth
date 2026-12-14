@@ -6,15 +6,8 @@ import {
   useQuery,
 } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import {
-  Action,
-  ContinuousList,
-  DesignText,
-  InfiniteContent,
-  Metric,
-  palette,
-} from "naviwealth-sdk/ui";
-import { computed, effect, fontScale, signal, View } from "nsh";
+import { Action, ContinuousList, InfiniteContent, Metric, palette } from "naviwealth-sdk/ui";
+import { computed, effect, signal, View } from "nsh";
 import { DayLink } from "./daily";
 import { chartMinor, dated, flowAmount, money, short, signedMoney, span } from "./format";
 import { tr } from "./i18n";
@@ -241,43 +234,18 @@ function CategoryFlow(props: {
 }) {
   const flow = () => props.flow;
   const rows = computed(() => flow().categories.slice(0, 5));
-  const p = palette();
-  const values = computed(() =>
-    rows().flatMap((row) => [chartMinor(row.current_minor), chartMinor(row.previous_minor)]),
-  );
-  const safe = () => values().every((value) => value !== null);
-  const max = () => Math.max(1, ...values().map((value) => value ?? 0));
-  const actions = (): RowItem[] => {
-    const items: RowItem[] = [];
-    if (props.spending) {
-      if (flow().current_records > 0) {
-        items.push({
+  const records = (): RowItem =>
+    props.spending
+      ? {
           title: tr("本期支出记录"),
           id: "open-spending",
           onPress: () => props.breakdown("selected-spending-records"),
-        });
-      }
-    } else {
-      items.push({
-        title: tr("普通收入记录"),
-        id: "open-income-records",
-        onPress: () => props.breakdown("income-records"),
-      });
-    }
-    return items;
-  };
-  const notes = () => {
-    const parts: string[] = [];
-    if (
-      rows().some((row) => row.current_minor.startsWith("-") || row.previous_minor.startsWith("-"))
-    ) {
-      parts.push(tr("条形按绝对值绘制，负号保留退款或冲回净额"));
-    }
-    if (!safe()) {
-      parts.push(tr("金额超出图形精确范围，以上保留完整金额"));
-    }
-    return parts.join(" · ");
-  };
+        }
+      : {
+          title: tr("普通收入记录"),
+          id: "open-income-records",
+          onPress: () => props.breakdown("income-records"),
+        };
   return (
     <Panel
       focus={props.focus}
@@ -289,7 +257,7 @@ function CategoryFlow(props: {
           text={
             flow().category_count > rows().length
               ? tr("全部 %{category_count} 类", { category_count: flow().category_count })
-              : tr("全部")
+              : tr("分类明细")
           }
           onPress={() =>
             props.breakdown(props.spending ? "spending-categories" : "income-categories")
@@ -300,11 +268,15 @@ function CategoryFlow(props: {
       <Metric
         scale="lead"
         value={flowAmount(flow().current_minor, flow().current_records, props.currency)}
-        caption={tr("前期 %{v} · 本期 %{current_records} 笔 / 前期 %{previous_records} 笔", {
-          v: flowAmount(flow().previous_minor, flow().previous_records, props.currency),
-          current_records: flow().current_records,
-          previous_records: flow().previous_records,
-        })}
+        caption={
+          !flow().previous_records
+            ? tr("共 %{total} 笔", { total: flow().current_records })
+            : tr("前期 %{v} · 本期 %{current_records} 笔 / 前期 %{previous_records} 笔", {
+                v: flowAmount(flow().previous_minor, flow().previous_records, props.currency),
+                current_records: flow().current_records,
+                previous_records: flow().previous_records,
+              })
+        }
       />
       {props.day && (
         <DayLink
@@ -316,91 +288,26 @@ function CategoryFlow(props: {
           onDay={(day) => props.utility({ type: "spending-day", day })}
         />
       )}
-      <View style={{ gap: 0 }}>
-        {rows().map((row, index) => {
+      <Rows
+        items={rows().map((row) => {
           const delta = BigInt(row.current_minor) - BigInt(row.previous_minor);
-          const tone =
-            delta === 0n
-              ? "muted"
-              : (props.spending ? delta < 0n : delta > 0n)
-                ? "positive"
-                : "caution";
-          return (
-            <View
-              style={{
-                borderTopWidth: index ? 0.5 : 0,
-                borderColor: p().line,
-                paddingVertical: 8,
-                gap: 4,
-              }}
-            >
-              <View
-                style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}
-              >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <DesignText>{row.name}</DesignText>
-                </View>
-                <DesignText variant="callout">
-                  {money(row.current_minor, props.currency)}
-                </DesignText>
-                {flow().previous_records > 0 && (
-                  <DesignText variant="subhead" tone={tone}>
-                    {signedMoney(delta.toString(), props.currency)}
-                  </DesignText>
-                )}
-              </View>
-              <View
-                style={{
-                  flexDirection: fontScale() > 1.2 ? "column" : "row",
-                  alignItems: fontScale() > 1.2 ? "stretch" : "center",
-                  gap: 8,
-                }}
-              >
-                {safe() && (
-                  <View
-                    style={{
-                      flex: 1,
-                      minHeight: 12,
-                      justifyContent: "center",
-                      position: "relative",
-                    }}
-                    accessibilityLabel={tr("本期长度，前期标记")}
-                  >
-                    <View style={{ height: 4, borderRadius: 2, backgroundColor: p().track }}>
-                      <View
-                        style={{
-                          height: 4,
-                          borderRadius: 2,
-                          width: `${((values()[index * 2] ?? 0) / max()) * 100}%`,
-                          backgroundColor: p().ink,
-                        }}
-                      />
-                    </View>
-                    {flow().previous_records > 0 && (
-                      <View
-                        style={{
-                          position: "absolute",
-                          height: 10,
-                          width: 1,
-                          left: `${((values()[index * 2 + 1] ?? 0) / max()) * 100}%`,
-                          backgroundColor: p().muted,
-                        }}
-                      />
-                    )}
-                  </View>
-                )}
-                {flow().previous_records > 0 && (
-                  <Footnote>
-                    {tr("前期 %{v}", { v: money(row.previous_minor, props.currency) })}
-                  </Footnote>
-                )}
-              </View>
-            </View>
-          );
+          return {
+            title: row.name,
+            value: flow().current_records ? money(row.current_minor, props.currency) : "—",
+            sub: flow().previous_records
+              ? [
+                  tr("前期 %{v}", { v: money(row.previous_minor, props.currency) }),
+                  flow().current_records && delta !== 0n
+                    ? signedMoney(delta.toString(), props.currency)
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : undefined,
+          };
         })}
-      </View>
-      {notes() ? <Footnote>{notes()}</Footnote> : null}
-      <ActionGroup items={actions()} />
+      />
+      {flow().current_records > 0 && <ActionGroup items={[records()]} />}
     </Panel>
   );
 }
@@ -656,6 +563,12 @@ export function FinancePage(props: PageProps & { netFirst: boolean; day?: string
                 <Label muted>{tr("当前没有获得财务汇总。")}</Label>
               </If>
               <If when={!!finance()}>
+                {!report().spending.current_records &&
+                  !report().spending.previous_records &&
+                  !report().income.current_records &&
+                  !report().income.previous_records && (
+                    <Label muted>{tr("该币种暂无收支记录")}</Label>
+                  )}
                 {props.netFirst && (
                   <NetWorth
                     focus
@@ -664,28 +577,37 @@ export function FinancePage(props: PageProps & { netFirst: boolean; day?: string
                     utility={utility}
                   />
                 )}
-                <CategoryFlow
-                  focus={!props.netFirst}
-                  title={tr("已记录支出")}
-                  spending
-                  flow={report().spending}
-                  day={report().spending_daily.find((d) => d.day === props.day)}
-                  currency={summary().selection.currency}
-                  breakdown={breakdown}
-                  utility={utility}
-                />
+                {(report().spending.current_records > 0 ||
+                  report().spending.previous_records > 0) && (
+                  <CategoryFlow
+                    focus={!props.netFirst}
+                    title={tr("已记录支出")}
+                    spending
+                    flow={report().spending}
+                    day={
+                      report().spending_daily.length > 1
+                        ? report().spending_daily.find((d) => d.day === props.day)
+                        : undefined
+                    }
+                    currency={summary().selection.currency}
+                    breakdown={breakdown}
+                    utility={utility}
+                  />
+                )}
                 {summary().selection.period === "month" &&
                   summary().selection.currency === "CNY" && (
                     <Budget summary={summary()} open={() => utility({ type: "budget" })} />
                   )}
-                <CategoryFlow
-                  title={tr("已记录收入")}
-                  spending={false}
-                  flow={report().income}
-                  currency={summary().selection.currency}
-                  breakdown={breakdown}
-                  utility={utility}
-                />
+                {(report().income.current_records > 0 || report().income.previous_records > 0) && (
+                  <CategoryFlow
+                    title={tr("已记录收入")}
+                    spending={false}
+                    flow={report().income}
+                    currency={summary().selection.currency}
+                    breakdown={breakdown}
+                    utility={utility}
+                  />
+                )}
                 {day() && (
                   <CashFlow
                     summary={summary()}

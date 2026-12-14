@@ -131,151 +131,161 @@ export function DailyPlot(props: {
       run={() => choose(active() + n)}
     />
   );
-  return (
-    <View testID={props.intake ? "review-intake-week" : "review-daily-plot"}>
-      <View style={{ flexDirection: "row", position: "relative" }}>
-        {props.goal != null && (
-          <View
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              top: axis().y(props.goal ?? 0),
-              height: 1,
-              backgroundColor: p().lineStrong,
-            }}
-          />
-        )}
-        {!props.dots && axis().base < 83 && (
-          <View
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              top: axis().base,
-              height: 1,
-              backgroundColor: p().lineStrong,
-            }}
-          />
-        )}
-        {() =>
-          points().map((point, i) => {
-            const missing = point.value === null;
-            const dot = props.dots || missing;
-            const { base, y } = axis();
-            const height = missing
-              ? 4
-              : dot
-                ? 8
-                : Math.max(3, Math.abs(base - y(point.value ?? 0)));
-            const top = missing
-              ? 83
-              : dot
-                ? y(point.value ?? 0) - 4
-                : (point.value ?? 0) < 0
-                  ? base
-                  : base - height;
-            const focused = () => i === active();
-            return (
-              <View
-                accessibilityElementsHidden
-                style={{ flex: 1, minWidth: 0, alignItems: "center", gap: 4 }}
-              >
+  return () =>
+    points().length === 1 ? (
+      <Action
+        variant="quiet"
+        id={props.intake ? "open-intake-day" : "open-plot-day"}
+        label={tr("查看当天记录")}
+        run={() => props.onDay(points()[0].day)}
+      />
+    ) : (
+      <View testID={props.intake ? "review-intake-week" : "review-daily-plot"}>
+        <View style={{ flexDirection: "row", position: "relative" }}>
+          {props.goal != null && (
+            <View
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: axis().y(props.goal ?? 0),
+                height: 1,
+                backgroundColor: p().lineStrong,
+              }}
+            />
+          )}
+          {!props.dots && axis().base < 83 && (
+            <View
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: axis().base,
+                height: 1,
+                backgroundColor: p().lineStrong,
+              }}
+            />
+          )}
+          {() =>
+            points().map((point, i) => {
+              const missing = point.value === null;
+              const dot = props.dots || missing;
+              const { base, y } = axis();
+              const height = missing
+                ? 4
+                : dot
+                  ? 8
+                  : Math.max(3, Math.abs(base - y(point.value ?? 0)));
+              const top = missing
+                ? 83
+                : dot
+                  ? y(point.value ?? 0) - 4
+                  : (point.value ?? 0) < 0
+                    ? base
+                    : base - height;
+              const focused = () => i === active();
+              return (
                 <View
-                  style={{
-                    height: 90,
-                    width: "100%",
-                    alignItems: "center",
-                    maxWidth: 36,
-                    borderRadius: 6,
-                    backgroundColor: focused() ? p().accentSoft : "transparent",
-                    transitionProperty: "backgroundColor",
-                    transitionDuration: reduceMotion() ? 0 : 120,
-                  }}
+                  accessibilityElementsHidden
+                  style={{ flex: 1, minWidth: 0, alignItems: "center", gap: 4 }}
                 >
                   <View
                     style={{
-                      marginTop: top,
-                      width: missing ? 4 : dot ? 8 : "64%",
-                      maxWidth: 22,
-                      height,
-                      borderRadius: 4,
-                      backgroundColor: missing
-                        ? p().faint
-                        : props.goal != null && (point.value ?? 0) > props.goal
-                          ? p().caution
-                          : props.intake || props.dots
-                            ? p().bodyMark
-                            : p().accent,
-                      opacity: focused() ? 1 : 0.56,
+                      height: 90,
+                      width: "100%",
+                      alignItems: "center",
+                      maxWidth: 36,
+                      borderRadius: 6,
+                      backgroundColor: focused() ? p().accentSoft : "transparent",
+                      transitionProperty: "backgroundColor",
+                      transitionDuration: reduceMotion() ? 0 : 120,
                     }}
-                  />
+                  >
+                    <View
+                      style={{
+                        marginTop: top,
+                        width: missing ? 4 : dot ? 8 : "64%",
+                        maxWidth: 22,
+                        height,
+                        borderRadius: 4,
+                        backgroundColor: missing
+                          ? p().faint
+                          : props.goal != null && (point.value ?? 0) > props.goal
+                            ? p().caution
+                            : props.intake || props.dots
+                              ? p().bodyMark
+                              : p().accent,
+                        opacity: focused() ? 1 : 0.56,
+                      }}
+                    />
+                  </View>
+                  {points().length <= 7 && (
+                    <DesignText variant="caption" tone={focused() ? "accent" : "muted"} numeric>
+                      {Number(point.day.slice(-2))}
+                    </DesignText>
+                  )}
+                  {props.marks && (
+                    <View
+                      style={{
+                        height: 4,
+                        width: 4,
+                        borderRadius: 2,
+                        backgroundColor: marked(point.day) ? p().accent : "transparent",
+                      }}
+                    />
+                  )}
                 </View>
-                {points().length <= 7 && (
-                  <DesignText variant="caption" tone={focused() ? "accent" : "muted"} numeric>
-                    {Number(point.day.slice(-2))}
-                  </DesignText>
-                )}
-                {props.marks && (
-                  <View
-                    style={{
-                      height: 4,
-                      width: 4,
-                      borderRadius: 2,
-                      backgroundColor: marked(point.day) ? p().accent : "transparent",
-                    }}
-                  />
-                )}
-              </View>
-            );
-          })
-        }
-        <InspectionLayer
-          testID="review-day-inspector"
-          onInspect={(x) => choose(Math.min(points().length - 1, Math.floor(x * points().length)))}
-        />
-      </View>
-      {points().length > 7 && (
-        <View
-          accessibilityElementsHidden
-          style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 4 }}
-        >
-          {() =>
-            [0, 1, 2, 3, 4].map((tick) => {
-              const i = Math.round((tick * (points().length - 1)) / 4);
-              return (
-                <DesignText variant="caption" tone={i === active() ? "accent" : "muted"} numeric>
-                  {Number(points()[i]?.day.slice(-2))}
-                </DesignText>
               );
             })
           }
+          <InspectionLayer
+            testID="review-day-inspector"
+            onInspect={(x) =>
+              choose(Math.min(points().length - 1, Math.floor(x * points().length)))
+            }
+          />
         </View>
-      )}
-      <View style={{ flexDirection: "row", alignItems: "center" }}>
-        {step(-1)}
-        <DayLink
-          point={selected()}
-          linked={!!props.reset}
-          id={props.intake ? "open-intake-day" : "open-plot-day"}
-          marked={marked(selected()?.day)}
-          onDay={props.onDay}
-        />
-        {props.reset && (
-          <Action variant="quiet" size="compact" label={tr("回到本期")} run={props.reset} />
+        {points().length > 7 && (
+          <View
+            accessibilityElementsHidden
+            style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 4 }}
+          >
+            {() =>
+              [0, 1, 2, 3, 4].map((tick) => {
+                const i = Math.round((tick * (points().length - 1)) / 4);
+                return (
+                  <DesignText variant="caption" tone={i === active() ? "accent" : "muted"} numeric>
+                    {Number(points()[i]?.day.slice(-2))}
+                  </DesignText>
+                );
+              })
+            }
+          </View>
         )}
-        {step(1)}
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          {step(-1)}
+          <DayLink
+            point={selected()}
+            linked={!!props.reset}
+            id={props.intake ? "open-intake-day" : "open-plot-day"}
+            marked={marked(selected()?.day)}
+            onDay={props.onDay}
+          />
+          {props.reset && (
+            <Action variant="quiet" size="compact" label={tr("回到本期")} run={props.reset} />
+          )}
+          {step(1)}
+        </View>
+        {props.intake && (props.goal != null || marked(selected()?.day)) && (
+          <DesignText variant="caption" tone="muted">
+            {[
+              props.goal == null ? null : tr("目标 %{v} kcal", { v: props.goal }),
+              marked(selected()?.day) ? tr("有体重记录") : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </DesignText>
+        )}
       </View>
-      {props.intake && (props.goal != null || marked(selected()?.day)) && (
-        <DesignText variant="caption" tone="muted">
-          {[
-            props.goal == null ? null : tr("目标 %{v} kcal", { v: props.goal }),
-            marked(selected()?.day) ? tr("有体重记录") : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </DesignText>
-      )}
-    </View>
-  );
+    );
 }

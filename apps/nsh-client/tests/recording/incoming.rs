@@ -129,9 +129,9 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
     assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 1);
     assert!(navi_finance::import::store::active(&db).unwrap().is_none());
     app.press_ready("label:Records")?;
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Choose payment account")?;
     app.press_ready("id:extension-action-review-receipts")?;
-    app.wait_for("text:/^Pending receipts · /")?;
+    app.wait_for("task-sheet >> label:Account name")?;
     let mut draft = navi_finance::import::store::active(&db).unwrap().unwrap();
     let report = draft.report();
     assert_eq!(report.provider.key(), "wechat");
@@ -586,7 +586,7 @@ fn remember_current_category_during_receipt_review_only_takes_effect_on_confirma
     );
     app.send_host_event("share.received", json!({"text":text,"files":[]}))?;
     app.press_ready("id:extension-action-review-receipts")?;
-    app.press_ready("label:Review Cafe")?;
+    app.wait_for("task-sheet >> text:Cafe")?;
     app.press_ready("task-sheet >> text:Shopping")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -879,7 +879,7 @@ fn payment_notice_spool_reaches_review_with_observed_time_and_local_identity() -
     assert_eq!(receipts::count(&db).unwrap(), 1);
     assert!(repository::transactions(&db).unwrap().is_empty());
     app.press_ready("id:extension-action-review-receipts")?;
-    app.wait_for("text:/^Pending receipts · /")?;
+    app.wait_for("task-sheet >> label:Account name")?;
     let draft = navi_finance::import::store::active(&db).unwrap().unwrap();
     let report = draft.report();
     assert_eq!(report.provider.key(), "alipay");

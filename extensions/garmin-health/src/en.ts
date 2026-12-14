@@ -181,4 +181,6 @@ export const en: Readonly<Record<string, string>> = {
   "1ilfs5b": "Daily record",
   // 视图
   z4lltx: "View",
+  // 日视图
+  dqpbyc: "Day view",
 };

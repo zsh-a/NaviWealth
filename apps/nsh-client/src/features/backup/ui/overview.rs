@@ -255,18 +255,15 @@ pub fn backup_page() -> NavPage {
         || s().backup,
         back,
         crate::features::settings::ui::kit::groups()
-            .child(view().gap_1()
-                .child(text(|| {
-                    backup::last_backup_ms().max(backup::last_export_ms()).map_or_else(
-                        || s().backup_never.to_owned(),
-                        |ms| s().backup_last(&format!("{} {}", s().long_date(clock::day_of(ms)), clock::time_label(ms))),
-                    )
-                }).typo(Type::Title).text_color(color::ink()))
-                .child(text(|| match (backup::last_backup_ms(), backup::last_export_ms()) {
-                    (Some(remote), local) if local.is_none_or(|ms| remote >= ms) => copy("WebDAV · encrypted", "WebDAV · 加密备份"),
-                    (_, Some(_)) => copy("Local file · encrypted", "本地文件 · 加密备份"),
-                    _ => copy("Choose how to back up this phone.", "选择备份本机数据的方式。"),
-                }).typo(Type::Subhead).text_color(color::muted())))
+            .child(dynamic(|| {
+                let remote = backup::last_backup_ms();
+                remote.max(backup::last_export_ms()).map(|ms| {
+                    let source = if Some(ms) == remote { copy("WebDAV · encrypted", "WebDAV · 加密备份") } else { copy("Local file · encrypted", "本地文件 · 加密备份") };
+                    view().gap_1()
+                        .child(text(s().backup_last(&format!("{} {}", s().long_date(clock::day_of(ms)), clock::time_label(ms)))).typo(Type::Title).text_color(color::ink()))
+                        .child(text(source).typo(Type::Subhead).text_color(color::muted()))
+                })
+            }))
             .child(when(move || message.with(Option::is_some), move || {
                 text(move || message.get().map(|note| note.text).unwrap_or_default())
                     .typo(Type::Subhead).text_color(move || {

@@ -116,14 +116,19 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("id:extension-action-open-net-worth");
   await app.waitFor("text:Net worth change (CNY)");
   expect(app.layout("text:Net worth change (CNY)")!.y).toBeLessThan(
-    app.layout("text:Recorded spending")!.y,
+    app.layout("text:Cash flow")!.y,
   );
   await app.back();
   await reveal("open-finance");
   await app.press("id:extension-action-open-finance");
   await app.waitFor("id:native-review-finance");
-  await app.waitFor("text:Recorded spending");
+  await app.waitFor("text:No income or spending in this currency");
+  expect(app.shows("text:Recorded spending")).toBe(false);
+  expect(app.shows("text:Recorded income")).toBe(false);
   await app.waitFor("text:Cash flow");
+  expect(app.layout("text:Cash flow")!.y).toBeLessThan(
+    app.layout("text:Net worth change (CNY)")!.y,
+  );
   await app.back();
   await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
@@ -146,3 +151,32 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.type("id:extension-control-reading-question", "How does it compare with last period?");
   await app.waitFor("id:extension-action-reading-ask");
 }, 120000);
+
+test("one calendar day opens records without a chart or a synthetic peak", async () => {
+  const day = "2026-12-07";
+  const time = Date.parse(day + "T12:00:00Z");
+  const lunch = { ...meals[0], day, logged_at_ms: time };
+  const app = await open("../..", {
+    locale: "en-GB",
+    clock: { time },
+    reducedMotion: true,
+    storage: { "meals.v1": JSON.stringify({ version: 1, meals: [lunch] }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  await app.waitFor("label:Review");
+  await app.press("label:Review");
+  await app.waitFor("id:native-review-overview");
+  await choosePeriod(app, "Week to date");
+  await app.waitFor("id:review-metric-intake >> text:300 kcal");
+  expect(app.shows("id:review-daily-plot")).toBe(false);
+  expect(app.shows("id:extension-action-next-day")).toBe(false);
+  expect(app.shows("id:extension-action-highlight-peak-intake")).toBe(false);
+  await app.press("id:extension-action-open-plot-day");
+  await app.waitFor("id:native-records-record-day");
+  await app.waitFor("text:本周午餐");
+  await app.back();
+  await app.press("label:Records");
+  await app.waitFor("text:本周午餐");
+  expect(app.shows("id:extension-action-records-return-today")).toBe(false);
+}, 90000);

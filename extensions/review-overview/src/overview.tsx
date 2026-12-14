@@ -78,13 +78,14 @@ function cards({ finance, health, selection }: Summary): Card[] {
       route: "finance",
       label: tr("支出"),
       value: spending.current_records ? amount(spending.current_minor) : undefined,
-      note: spending.previous_records
-        ? comparison(
-            percent(BigInt(spending.current_minor), BigInt(spending.previous_minor)),
-            "%",
-            versus,
-          )
-        : tr("对比期无记录"),
+      note:
+        spending.current_records && spending.previous_records
+          ? comparison(
+              percent(BigInt(spending.current_minor), BigInt(spending.previous_minor)),
+              "%",
+              versus,
+            )
+          : null,
       points: spending_daily.map(({ day, minor }) => ({
         day,
         amount: minor === null ? null : amount(minor),
@@ -135,7 +136,7 @@ function cards({ finance, health, selection }: Summary): Card[] {
           avg === undefined
             ? null
             : [
-                tr("已记录 %{days} 天", { days: current.logged_days }),
+                daily.length > 1 && tr("已记录 %{days} 天", { days: current.logged_days }),
                 goal !== null
                   ? comparison(avg - goal, "\u00a0kcal", tr("较目标"))
                   : previous.average
@@ -159,7 +160,9 @@ function cards({ finance, health, selection }: Summary): Card[] {
         coverage: latest && latest.day !== daily.at(-1)?.day ? civilDate(latest.day) : undefined,
         note:
           current.weight_change_kg === null
-            ? latest && civilDate(latest.day)
+            ? daily.length > 1 && latest
+              ? civilDate(latest.day)
+              : null
             : tr("%{v} 本期趋势", { v: weight(current.weight_change_kg) }),
         points: daily.map(({ day, weight_kg: v }) => ({
           day,
@@ -182,6 +185,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
   const choice = signal("");
   const expanded = signal(false);
   const all = computed(() => cards(props.summary));
+  const singleDay = () => props.summary.current.from === props.summary.current.to;
   const series = computed(() => all().filter((c) => c.value && c.points?.length));
   const lead = computed(() => series().find((c) => c.id === choice()) ?? series()[0]);
   const inactive = computed(() => all().filter((c) => !c.value));
@@ -215,7 +219,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
   );
   return (
     <View>
-      {series().length > 1 && (
+      {!singleDay() && series().length > 1 && (
         <View style={{ marginBottom: 12 }}>
           <Tabs
             label={tr("逐日对比")}
@@ -249,11 +253,11 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
           >
             <View testID={`review-metric-${lead()?.id}`} style={{ flex: 1, minWidth: 0 }}>
               <Metric
-                label={series().length === 1 ? lead()?.label : undefined}
+                label={singleDay() || series().length === 1 ? lead()?.label : undefined}
                 value={inspected() ? (inspected()?.amount ?? "—") : (lead()?.value ?? "")}
                 scale="report"
                 caption={
-                  inspected() ? `${lead()?.label} · ${lead()?.value}` : (lead()?.note ?? undefined)
+                  inspected() ? `${lead()?.label} · ${lead()?.value}` : lead()?.note || undefined
                 }
               />
             </View>
@@ -318,7 +322,7 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   const top = [...categories].sort((a, b) =>
     BigInt(b.current_minor) > BigInt(a.current_minor) ? 1 : -1,
   )[0];
-  if (top && BigInt(top.current_minor) > 0n) {
+  if (top && categories.filter((c) => BigInt(c.current_minor) > 0n).length > 1) {
     items.push({
       id: "top-category",
       label: tr("最大支出 · %{name}", { name: top.name }),
@@ -345,11 +349,12 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   const peak = (health?.daily ?? [])
     .filter((day) => day.kcal !== null)
     .sort((a, b) => (b.kcal ?? 0) - (a.kcal ?? 0))[0];
-  if (peak?.kcal != null) {
+  const high = peak?.kcal;
+  if (high != null && health?.daily.some((d) => d.kcal != null && d.kcal < high)) {
     items.push({
       id: "peak-intake",
       label: tr("摄入最高"),
-      value: `${civilDate(peak.day)} · ${kcal(peak.kcal)} kcal`,
+      value: `${civilDate(peak.day)} · ${kcal(high)} kcal`,
       onPress: () => open("body", { day: peak.day }),
     });
   }
@@ -358,20 +363,11 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   if (sleep !== null) {
     const minutes = Math.round(sleep / 60);
     const change = priorSleep === null ? 0 : Math.round((sleep - priorSleep) / 60);
-    const versusSleep =
-      change === 0
-        ? ""
-        : change > 0
-          ? tr("（多 %{minutes} 分）", { minutes: change })
-          : tr("（少 %{minutes} 分）", { minutes: -change });
     items.push({
       id: "sleep",
       label: tr("平均睡眠"),
-      value: tr("%{v} 小时 %{v1} 分%{versusSleep}", {
-        v: Math.floor(minutes / 60),
-        v1: minutes % 60,
-        versusSleep,
-      }),
+      sub: change ? (comparison(change, tr(" 分钟"), versus) ?? undefined) : undefined,
+      value: tr("%{v} 小时 %{v1} 分", { v: Math.floor(minutes / 60), v1: minutes % 60 }),
       onPress: () => open("body"),
     });
   }
@@ -389,12 +385,16 @@ function Highlights(props: { summary: Summary; open: Open; featured: boolean }) 
         items={items().map(({ id, label, value, sub, onPress }) => ({
           id: `highlight-${id}`,
           title: label,
+          sub,
           value,
           onPress,
           accessibilityLabel: [label, value, sub].filter(Boolean).join(" · "),
         }))}
       />
     );
+    if (!props.featured && items().length === 1) {
+      return rows;
+    }
     return props.featured ? (
       <FocusBand>{rows}</FocusBand>
     ) : (
@@ -419,7 +419,13 @@ function Journal(props: { summary: Summary; open: Open }) {
               <MoreLink
                 id="open-notes"
                 label={note() ? tr("全部笔记") : tr("写下本期观察")}
-                text={note() ? tr("全部") : tr("写一条")}
+                text={
+                  note()
+                    ? props.summary.notes.items.length > 1
+                      ? tr("全部")
+                      : tr("查看笔记")
+                    : tr("写一条")
+                }
                 onPress={() => props.open("notes")}
               />
             }
@@ -435,42 +441,33 @@ function Journal(props: { summary: Summary; open: Open }) {
           </Panel>
         ) : null
       }
-      {() =>
-        events().length ? (
-          <Panel
-            first
-            title={tr("事件")}
-            trailing={
-              <MoreLink
-                id="open-events"
-                label={tr("全部事件")}
-                text={tr("全部")}
-                onPress={() => props.open("events")}
-              />
-            }
-          >
-            {() => {
-              // Zero counts are noise in a summary; the full page keeps them.
-              const happened = events().filter((item) => Number(item.current) !== 0);
-              return happened.length ? (
-                <DesignText variant="body">
-                  {short(
-                    happened
+      {() => {
+        if (!events().length) {
+          return null;
+        }
+        const recorded = events().filter((item) => Number(item.current) !== 0);
+        return (
+          <ActionRow
+            id="open-events"
+            label={tr("事件")}
+            accessibilityLabel={tr("全部事件")}
+            subtitle={
+              recorded.length
+                ? short(
+                    recorded
                       .slice(0, 3)
                       .map((item) => `${item.name} ${eventAmount(item.current, item.unit)}`)
                       .join(" · "),
                     150,
-                  )}
-                </DesignText>
-              ) : (
-                <DesignText variant="subhead" tone="muted">
-                  {tr("本期没有事件记录。")}
-                </DesignText>
-              );
-            }}
-          </Panel>
-        ) : null
-      }
+                  )
+                : undefined
+            }
+            value={recorded.length ? undefined : tr("未记录")}
+            valueTone="muted"
+            run={() => props.open("events")}
+          />
+        );
+      }}
     </>
   );
 }

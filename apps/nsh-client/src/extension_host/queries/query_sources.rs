@@ -110,7 +110,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
             RecordType::Garmin => WEARABLE_DATA,
             _ => record(reference.kind),
         },
-        Query::PendingDrafts { .. } => DRAFTS,
+        Query::PendingDrafts { .. } => DRAFTS | JOURNAL,
         Query::PrivateRows { .. } | Query::ServiceCall { .. } => PRIVATE,
     }
 }

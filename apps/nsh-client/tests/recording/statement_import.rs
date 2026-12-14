@@ -203,6 +203,7 @@ fn explicit_canonical_readers_keep_provider_identity_and_reject_a_wrong_reader()
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     enter(&mut app)?;
+    app.press_ready("id:choose-reader")?;
     for reader in [
         "Choose Alipay statement",
         "Choose WeChat Pay statement",

@@ -144,4 +144,14 @@ export const en: Readonly<Record<string, string>> = {
   "12249mv": "Check before saving",
   // %{v} · 1 项食物
   ml10cd: "%{v} · 1 item",
+  // 选择付款账户
+  fsfx5a: "Choose payment account",
+  // 核对商户分类
+  "1d4z5mq": "Review merchant category",
+  // 核对疑似重复
+  burkt5: "Review possible duplicate",
+  // 核对交易详情
+  "62zbsm": "Review payment details",
+  // 支付凭证
+  "7x4kpw": "Payment receipt",
 };

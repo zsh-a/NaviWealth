@@ -43,7 +43,7 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     app.wait_for_gone("task-sheet", GONE)?;
 
     // Today keeps only today's meal.
-    app.wait_for("id:extension-action-all-today-records >> text:View all (1)")?;
+    app.wait_for("id:extension-action-all-today-records >> text:Day details (1)")?;
     let kept = stored_meals(dir.path());
     let rice = kept
         .iter()
@@ -100,19 +100,21 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Records")?;
-    app.wait_for("text:Records: 3")?;
+    app.wait_for("label:Records calendar · Records: 3")?;
     app.press_ready("label:Record type: Body")?;
-    app.wait_for("Weight")?;
+    app.wait_for("text:70.0 kg")?;
     record(&mut app, "text:70.0 kg")?;
     app.wait_for("text:76.9%")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:Records: 3")?;
-    app.press_ready("text:Days with weight only")?;
-    app.wait_for("text:Records: 2")?;
+    app.wait_for("label:Records calendar · Records: 3")?;
+    app.press_ready("id:extension-action-toggle-filters")?;
+    app.press_ready("text:Days with a weigh-in")?;
+    app.wait_for("label:Records calendar · Records: 2")?;
     assert!(!app.shows("text:6,500 steps"));
-    app.press_ready("text:Days with weight only")?;
-    app.wait_for("text:Records: 3")?;
+    app.press_ready("text:Days with a weigh-in")?;
+    app.wait_for("label:Records calendar · Records: 3")?;
+    action(&mut app, "toggle-filters")?;
     action(&mut app, "open-calendar")?;
     if d2.0.month() != today.0.month() {
         app.press_ready("label:Previous month")?;
@@ -126,7 +128,9 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
     app.press_ready("label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     action(&mut app, "clear-record-filters")?;
+    action(&mut app, "toggle-filters")?;
     action(&mut app, "body-garmin")?;
+    action(&mut app, "toggle-filters")?;
     app.wait_for("text:9,200 steps")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:9,200")?;
@@ -158,7 +162,7 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
     meals.push(older);
     let (mut app, _) = start(vec![("meals.v1".into(), encode_meals(&meals))], None);
     app.press_ready("label:Records")?;
-    app.wait_for("text:Records: 49")?;
+    app.wait_for("label:Records calendar · Records: 49")?;
     app.press_ready("label:Record type: Meal")?;
     app.wait_for("Lunch 47")?;
     let day_band = format!("id:extension-timeline-day-{}", template.day);
@@ -237,12 +241,12 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
     assert!(!app.shows("id:extension-action-period-30"));
     action(&mut app, "toggle-record-period")?;
     action(&mut app, "period-30")?;
-    app.wait_for("text:Records: 48")?;
+    app.wait_for("label:Records calendar · Records: 48")?;
     app.type_ready("label:Search records", "Older lunch")?;
     app.wait_for("text:No records match this range and filters.")?;
     action(&mut app, "toggle-record-period")?;
     action(&mut app, "period-all")?;
-    app.wait_for("text:Records: 1")?;
+    app.wait_for("label:Records calendar · Records: 1")?;
     app.wait_for("Older lunch")?;
     assert!(!app.shows("Lunch 47"));
     Ok(())

@@ -135,6 +135,7 @@ export function JournalRow(props: {
 export function PendingWork(props: {
   drafts: number;
   receipts: number;
+  receiptAction: NaviExtension.ReceiptAction | null;
   statement: boolean;
   review: () => void;
   resume: () => void;
@@ -143,6 +144,20 @@ export function PendingWork(props: {
   const p = palette();
   const total = () => props.drafts + props.receipts + Number(props.statement);
   const title = () => tr("待确认 · %{n} 项", { n: total() });
+  const next = () => {
+    switch (props.receiptAction) {
+      case "account":
+        return tr("选择付款账户");
+      case "category":
+        return tr("核对商户分类");
+      case "duplicate":
+        return tr("核对疑似重复");
+      case "details":
+        return tr("核对交易详情");
+      default:
+        return null;
+    }
+  };
   const onlyReceipts = () => props.receipts > 0 && props.receipts === total();
   return (
     <If when={total() > 0}>
@@ -164,13 +179,17 @@ export function PendingWork(props: {
         {props.receipts > 0 && (
           <ActionRow
             leading={onlyReceipts() && <DesignIcon icon="import" size={20} tone="caution" />}
-            label={onlyReceipts() ? title() : tr("支付凭证 · %{n} 笔", { n: props.receipts })}
+            label={
+              next() ?? (onlyReceipts() ? title() : tr("支付凭证 · %{n} 笔", { n: props.receipts }))
+            }
             subtitle={
-              onlyReceipts()
-                ? tr("支付凭证，核对后入账")
-                : props.statement
-                  ? tr("先完成当前账单审核")
-                  : tr("核对后入账")
+              next()
+                ? tr("支付凭证")
+                : onlyReceipts()
+                  ? tr("支付凭证，核对后入账")
+                  : props.statement
+                    ? tr("先完成当前账单审核")
+                    : tr("核对后入账")
             }
             id="review-receipts"
             run={props.review}

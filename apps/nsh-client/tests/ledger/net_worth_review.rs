@@ -44,7 +44,7 @@ fn current_finance(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Review")?;
     common::review::choose(app, "This week")?;
     common::review::press(app, "id:extension-action-open-finance")?;
-    app.wait_for("id:extension-action-open-spending-categories")
+    app.wait_for("text:Net worth change (CNY)")
 }
 
 fn history(app: &mut Headless) -> Result<(), String> {
@@ -78,7 +78,7 @@ fn recorded_parts_explain_the_change_and_corrections_open_their_entry() -> Resul
         }
     });
     current_finance(&mut app)?;
-    app.wait_for("text:Net worth change (CNY)")?;
+    app.wait_for("id:extension-action-open-spending-categories")?;
     app.wait_for("text:+¥4,948.50")?;
     app.wait_for("text:¥1,000.00 → ¥5,948.50")?;
     app.wait_for("text:Economic change +¥4,968.50")?;

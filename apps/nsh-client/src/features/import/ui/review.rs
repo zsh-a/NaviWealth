@@ -63,11 +63,6 @@ pub(super) fn review_body(
                     .typo(Type::Caption)
                     .text_color(color::muted()),
             )
-            .child(
-                text(subtitle)
-                    .typo(Type::Caption)
-                    .text_color(color::muted()),
-            )
             .into_element()
     } else {
         view()
@@ -149,7 +144,14 @@ pub(super) fn review_body(
             };
             let value = account
                 .as_ref()
-                .map(|a| format!("→ {}", selected_account_label(a)))
+                .map(|a| {
+                    let name = selected_account_label(a);
+                    if name == method {
+                        String::new()
+                    } else {
+                        format!("→ {name}")
+                    }
+                })
                 .unwrap_or_else(|| tr::copy("Choose account", "请选择账户").into());
             let mapped = account.is_some();
             let m = method.clone();
@@ -423,7 +425,9 @@ pub(super) fn review_row(
     };
     let mapping = mapped_account(draft, provider, &c.method)
         .as_ref()
-        .map(|a| format!(" → {}", selected_account_label(a)))
+        .map(selected_account_label)
+        .filter(|name| name != &c.method)
+        .map(|name| format!(" → {name}"))
         .unwrap_or_default();
     let category = match c.row.kind {
         Kind::TransferIn | Kind::TransferOut => tr::copy("Transfer", "转账").into(),

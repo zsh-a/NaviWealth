@@ -4,8 +4,6 @@ export const en: Readonly<Record<string, string>> = {
   "143gv1a": "Search: %{v}",
   // 近 %{v} 天
   "19zohfm": "Last %{v} days",
-  // 仅有体重的日期
-  "138v1gp": "Days with weight only",
   // 搜索与筛选
   "50eerz": "Search and filter",
   // 更多记录操作
@@ -100,4 +98,8 @@ export const en: Readonly<Record<string, string>> = {
   thwcwv: "Add for %{date}",
   // 这一天还没有记录。
   "1ozed8e": "No records for this day yet.",
+  // 只看有称重的日子
+  "1l5q693": "Days with a weigh-in",
+  // 只看体重记录
+  "1c5rev5": "Weight records only",
 };

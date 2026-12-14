@@ -191,6 +191,52 @@ pub fn receipt_count() -> usize {
     global::<PendingReceipts>().with(|value| value.0)
 }
 
+pub(super) fn review_action(
+    row: &navi_finance::import::Candidate,
+    rules: &navi_finance::import::Rules,
+) -> Option<navi_extensions::ReceiptAction> {
+    use navi_extensions::ReceiptAction;
+    match row.status {
+        Status::NeedsAccount => Some(ReceiptAction::Account),
+        Status::PossibleDuplicate => Some(ReceiptAction::Duplicate),
+        Status::NeedsAttention => Some(ReceiptAction::Details),
+        Status::New
+            if row.row.kind == statement::Kind::Expense
+                && navi_finance::import::remembered_category(rules, &row.row).is_none() =>
+        {
+            Some(ReceiptAction::Category)
+        }
+        _ => None,
+    }
+}
+
+/// Preview without opening a draft or exposing payment evidence to extensions.
+pub(crate) async fn receipt_action(
+    count: u32,
+    blocked: bool,
+) -> Result<Option<navi_extensions::ReceiptAction>, String> {
+    if count != 1 || blocked {
+        return Ok(None);
+    }
+    if let Some(draft) = current() {
+        return Ok(rows()
+            .first()
+            .and_then(|row| review_action(row, &draft.rules)));
+    }
+    let journal = finance::transactions_snapshot();
+    db::read(move |c| {
+        let Some(report) = receipts::next_batch(c).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        let rules = repository::rules(c).map_err(|e| e.to_string())?;
+        let candidates = navi_finance::import::prepare(&report, &rules, &journal);
+        Ok(candidates
+            .first()
+            .and_then(|row| review_action(row, &rules)))
+    })
+    .await
+}
+
 /// A saved file import awaiting confirmation is one pending task, independent
 /// of the queued individual payment receipts.
 pub fn statement_pending() -> bool {

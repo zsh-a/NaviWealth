@@ -33,6 +33,7 @@ test("V5 native CCB extension import review", async () => {
     await snap("done");
     await app.press("Undo import");
     await app.press("Import statement");
+    await app.press("id:choose-reader");
     await app.waitFor("label:Choose 建设银行导入");
     if (colorScheme === "dark") await app.scroll("text:Choose a statement reader", 260);
     await snap("reader");

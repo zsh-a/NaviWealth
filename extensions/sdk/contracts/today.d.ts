@@ -1,4 +1,5 @@
 import type { WearableDayInput } from "./health";
+import type { ReceiptAction } from "./records";
 import type { ReviewGarminState } from "./review";
 import type { CurrencyCode } from "./scope";
 
@@ -24,6 +25,7 @@ export type TodaySummary = {
   pending_count: number;
   pending_names: string[];
   receipt_count: number;
+  receipt_action: ReceiptAction | null;
   statement_pending: boolean;
   has_favorites: boolean;
   review_ready: boolean;

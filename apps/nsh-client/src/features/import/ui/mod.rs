@@ -137,6 +137,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
     let error = signal(None::<String>);
     let busy = signal(false);
     let filter = signal(ReviewFilter::All);
+    let readers_open = signal(false);
     let opened = RefCell::new((None::<Rc<statement::Report>>, BTreeSet::new()));
     effect(move || {
         let report = data::current()
@@ -166,6 +167,16 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
         tasks::spawn_app(async move {
             if data::refresh_receipt_batch().await.is_err() {
                 error.try_set(Some(tr::failed().into()));
+            } else if data::receipt_count() == 1
+                && let Some(draft) = data::current().filter(|d| d.receipt_batch)
+                && let [row] = data::rows().as_slice()
+                && let Some(action) = data::review_action(row, &draft.rules)
+            {
+                let next = match action {
+                    navi_extensions::ReceiptAction::Account => Panel::Method(row.method.clone()),
+                    _ => Panel::Row(0),
+                };
+                panel.try_set(Some(next));
             }
             busy.try_set(false);
         });
@@ -258,6 +269,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                 } else if let Err(failure) =
                     data::open_reader(reader, file.name.clone(), file.data.bytes().to_vec()).await
                 {
+                    readers_open.try_set(true);
                     error.try_set(Some(open_error(failure).into()));
                 }
             }
@@ -307,7 +319,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         if let Some(legacy) = data::legacy_draft() {
                             return legacy_body(&legacy.name, busy, error).into_element();
                         }
-                        entry_body(pick, busy, review_receipts).into_element()
+                        entry_body(pick, busy, review_receipts, readers_open).into_element()
                     }))))
             .child(when(move || panel.get().is_none() && confirmation.get().is_none(), crate::ui::toast::toast_inline))
             .child(when(move || data::current().is_some() && receipt.get().is_none(), move || {
@@ -406,7 +418,13 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                     move || if editing { SheetMode::Editor } else { SheetMode::Detail },
                     view().flex_row().items_center().gap_2().child(nested_back)
                     .child(sheet_header(move || match &title_panel {
-                        Panel::Method(method) => method.clone().into(),
+                        Panel::Method(method) => {
+                            if data::current().is_some_and(|draft|draft.receipt_batch)
+                                && let [row] = data::rows().as_slice() {
+                                return format!("{method} · {}",row_amount(row)).into();
+                            }
+                            method.clone().into()
+                        },
                         Panel::Other(_) => tr::other().into(),
                         Panel::Row(i) => data::rows().get(*i).map(row_name).unwrap_or_default().into(),
                     }, None, || s().close.into(), close_panel).flex_1()),

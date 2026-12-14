@@ -113,7 +113,7 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
     app.wait_for_gone("text:Open contributor settings", GONE)?;
     // Removing the parent grant prevents any of its period mounts.
     open_extensions(&mut app)?;
-    app.press_ready("text:回顾总览")?;
+    app.open_installed_extension("text:回顾总览")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:/^Read selected period summaries/")?;
     app.press_ready("Open extension page")?;

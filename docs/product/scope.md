@@ -20,7 +20,7 @@ See [open acceptance gates](roadmap.md), [data policy](../architecture/local-fir
 
 ### Today — What happened today?
 
-Show pending drafts first. On first use, offer model setup and direct file import without a model. Keep the text/photo capture bar available. History lives in Records.
+Show pending drafts first. On first use, offer model setup and direct file import without a model. Use the dock pencil for text and the photo action in the Today header for images. History lives in Records.
 
 - Pair spending and intake with counts and daily pace. Expand the allowance for the monthly limit and remaining days, or the intake figure for nutrition details.
 - Show the latest dated weight and body metrics, Garmin energy and sleep when available, and extension quick-log or suggestion cards.
@@ -28,7 +28,7 @@ Show pending drafts first. On first use, offer model setup and direct file impor
 
 ### Records — What did I record?
 
-Pin pending drafts independently of the continuous timeline of transactions, meals, body records (weight, composition and Garmin summaries) and extension events. Keep kind filters above dated sections. Search by text and period or open a calendar date, including empty days. The day view steps through recorded dates and supports adding an entry for the selected day.
+Pin pending drafts independently of the continuous timeline of transactions, meals, body records (weight, composition and Garmin summaries) and extension events. Keep kind filters above dated sections. Use the header calendar to open any date, including empty days. Search also holds period and body filters: weight records, Garmin records, or all body records on days with a weigh-in. The day view steps through recorded dates and supports adding an entry for the selected day.
 
 ### Assets — What do I own?
 
@@ -38,7 +38,7 @@ Show separately dated balances, a positive-asset breakdown with a ribbon for mul
 
 ### Review — How did this week or month go?
 
-Use one period header with dates, previous/next and a week/month switch. The chart switches between daily spending, intake and weight. The selected day links to details and records. Show net-worth change, metric details, comparisons, coverage and exact period highlights. Distinguish missing observations from measured zero.
+Use one period header with dates, previous/next and a week/month switch. On a one-day period, link straight to the day’s records. Longer periods switch one chart between daily spending, intake and weight. The selected day links to details and records. Show net-worth change, metric details, comparisons, coverage and exact period highlights. Distinguish missing observations from measured zero.
 
 Follow with an optional model reading, spending against the previous period and optional monthly budget, monthly cash-flow Sankey, exact net-worth attribution, intake, weight, body fat and Garmin trends, events and dated personal notes.
 
@@ -46,7 +46,7 @@ The four bundled first-party extensions (`today-overview`, `records-overview`, `
 
 ## Interaction Model
 
-- **Personal Agent & Threads:** A single capture button beside the dock opens the Personal Agent with the composer focused (Today's capture bar also offers a direct photo entry). **Main** is permanent; the **Threads** directory manages explicit topical threads, local transcript search, submitted tasks, pending actions and saved memories. Earlier messages page smoothly across context boundaries.
+- **Personal Agent & Threads:** A single capture button beside the dock opens the Personal Agent with the composer focused (Today's header also offers direct photo entry). **Main** is permanent; the **Threads** directory manages explicit topical threads, local transcript search, submitted tasks, pending actions and saved memories. Earlier messages page smoothly across context boundaries.
 - **Capture:** Use the composer (up to four photos, including Android shares) for conversational entry. Statement imports, payment review, dedicated controls and device integrations also work independently of a model. Missing details produce 1–3 structured questions with tap-first options; record proposals render as inline editable cards naming every blocker before **Confirm and save** unlocks. Saved records remain viewable and editable in dedicated detail/edit sheets with explicit Save and guarded Undo.
 - **Conversation controls:** Tap the title or swipe from the left edge to switch threads. Use `/` for starter prompts and `@` for references. Long-press a message for actions or the Send button during a reply for [delivery options](../architecture/agent/runtime.md#execution-and-cancellation). An unsent draft survives a trip to model setup.
 - **Settings changes:** Ordinary settings apply immediately with inline validation; credentials (model account, web search, WebDAV, backup passphrase, integration secrets) save only via explicit validated Save.
@@ -82,7 +82,7 @@ See [Extension Platform Architecture](../architecture/extension-platform.md) for
 
 - **Accounts:** Five accounting types (Assets, Liabilities, Expenses, Income, Equity) in CNY, HKD and USD (`type:name` for CNY; `type/CCY:name` for foreign currencies), plus six optional personal purposes (cash, bank, digital wallet, brokerage cash, consumer credit, loan). Supports dated opening balances (distinguishing confirmed zero from unknown), backfill before first posting, renaming and deactivation (retaining historical balances/valuation).
 - **Transactions:** Balanced multi-currency postings in exact minor units (zero sum per currency; cross-currency transfers bridge via equity). Ordinary transactions support explicit editing and guarded atomic deletion/Undo.
-- **Statement import (primary bulk entry):** Bundled `statement-importers` parses Alipay CSV, WeChat XLSX/CSV, CMB credit-card text and generic tables offline; optional readers (such as `ccb-import`) plug into the exact same review flow. Explicitly shared single-payment text, a complete receipt recognized locally from a single owner-shared image, opt-in local Android Accessibility capture from WeChat Pay / Alipay, supported completed payment/automatic-deduction notifications and supported bank purchase SMS enter the same durable pending queue, independently of an active file review. Notification and SMS capture default off, accept only supported CNY purchase alerts and never read history. A separate [auto-record setting](../architecture/android/capture.md#auto-record-known-payments) can save new Android captures with exact confirmed account and merchant-category rules and no duplicate or conflict. Today offers batch review of remaining receipts; incomplete or ambiguous shared receipt content stays in the unsent Personal Agent composer. Review remembers payment-method and category mappings, flags exact/possible cross-source duplicates, consumes confirmed matching receipt identities, requires explicit classification for refunds/transfers, persists across restart and offers atomic batch Undo.
+- **Statement import (primary bulk entry):** Choosing a file detects the source by default. Manual readers are available on demand and expand after a failed attempt. Bundled `statement-importers` parses Alipay CSV, WeChat XLSX/CSV, CMB credit-card text and generic tables offline; optional readers (such as `ccb-import`) plug into the exact same review flow. Explicitly shared single-payment text, a complete receipt recognized locally from a single owner-shared image, opt-in local Android Accessibility capture from WeChat Pay / Alipay, supported completed payment/automatic-deduction notifications and supported bank purchase SMS enter the same durable pending queue, independently of an active file review. Notification and SMS capture default off, accept only supported CNY purchase alerts and never read history. A separate [auto-record setting](../architecture/android/capture.md#auto-record-known-payments) can save new Android captures with exact confirmed account and merchant-category rules and no duplicate or conflict. Today offers batch review of remaining receipts; incomplete or ambiguous shared receipt content stays in the unsent Personal Agent composer. Review remembers payment-method and category mappings, flags exact/possible cross-source duplicates, consumes confirmed matching receipt identities, requires explicit classification for refunds/transfers, persists across restart and offers atomic batch Undo.
 - **Balance checks & budget:** Reconcile real account balances on any date against `权益:调整` (revokable with Undo) without distorting income/spending. One optional monthly CNY total-expense budget with calendar-paced progress in Monthly Review (no per-category budgets).
 
 ### Holdings

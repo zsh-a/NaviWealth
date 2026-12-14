@@ -11,7 +11,9 @@ fn assistant_opens_without_a_model_and_keeps_the_four_home_tabs() -> Result<(), 
     app.wait_for("What can I help with?")?;
     app.wait_for("Set up model")?;
     app.press_ready("label:Threads")?;
-    app.wait_for("No topics yet.")?;
+    app.wait_for("text:New topic")?;
+    assert!(!app.shows("text:Archived"));
+    assert!(!app.shows("text:Drafts & approvals"));
     app.wait_for("text:Personal Agent")?;
     assert!(!app.shows("label:Topic options"));
     app.press_ready("label:Close")?;

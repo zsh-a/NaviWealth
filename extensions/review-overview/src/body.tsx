@@ -9,7 +9,7 @@ import { chartable, intake, oneDecimal, sleep } from "./health-format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
-import { periodLabel } from "./selection";
+
 import {
   ActionGroup,
   Footnote,
@@ -131,7 +131,7 @@ function Intake(props: {
         <Label>{tr("本期没有饮食或体重记录。")}</Label>
       </If>
       <If when={observed().length > 0 && safe()}>
-        <If when={monthly()}>
+        <If when={monthly() && points().length > 1}>
           {selected() && (
             <DayLink
               id="open-intake-day"
@@ -151,7 +151,7 @@ function Intake(props: {
             onDay={props.onDay}
           />
         </If>
-        <If when={!monthly()}>
+        <If when={!monthly() || points().length === 1}>
           <DailyPlot
             points={points()}
             day={props.day}
@@ -257,14 +257,15 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
               <Metric
                 scale="lead"
                 value={intake(current())}
-                caption={tr(
-                  "日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）",
-                  {
-                    v: intake(prior()),
-                    logged_days: current().logged_days,
-                    logged_days1: prior().logged_days,
-                  },
-                )}
+                caption={
+                  !prior().logged_days
+                    ? tr("已记录 %{days} 天", { days: current().logged_days })
+                    : tr("日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）", {
+                        v: intake(prior()),
+                        logged_days: current().logged_days,
+                        logged_days1: prior().logged_days,
+                      })
+                }
               />
               <Intake summary={summary()} day={day()} onInspect={day.set} onDay={openDay} />
               {current().average && (
@@ -312,14 +313,16 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
                   caption={
                     single()
                       ? dated(observations()[0]?.day)
-                      : tr(
-                          "前期 %{v} · 本期 %{weight_days} 天 / 前期 %{weight_days1} 天有体重观测",
-                          {
-                            v: weight(prior().weight_change_kg),
-                            weight_days: current().weight_days,
-                            weight_days1: prior().weight_days,
-                          },
-                        )
+                      : !prior().weight_days
+                        ? tr("已记录 %{days} 天", { days: current().weight_days })
+                        : tr(
+                            "前期 %{v} · 本期 %{weight_days} 天 / 前期 %{weight_days1} 天有体重观测",
+                            {
+                              v: weight(prior().weight_change_kg),
+                              weight_days: current().weight_days,
+                              weight_days1: prior().weight_days,
+                            },
+                          )
                   }
                 />
               )}
@@ -543,10 +546,6 @@ export function TrendsPage(props: PageProps) {
   return (
     <PageStack>
       <Stack gap={6}>
-        {() => {
-          const result = query.display();
-          return result ? <Footnote>{periodLabel(result.selection)}</Footnote> : null;
-        }}
         <DesignText variant="headline" numeric>
           {`${query.previous() ? (query.loading() ? tr("更新中 · 当前显示 ") : tr("更新未完成 · 当前显示 ")) : ""}${presentedWindow()}`}
         </DesignText>

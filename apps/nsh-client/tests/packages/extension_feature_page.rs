@@ -11,8 +11,7 @@ use navi_finance::{
 fn manager(app: &mut Headless, id: &str, name: &str) -> Result<(), String> {
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
-    app.wait_for(&format!("id:extension-{id}"))?;
-    app.press_ready(&format!("text:{name}"))?;
+    app.open_installed_extension(&format!("id:extension-{id} >> text:{name}"))?;
     app.wait_for("text:Open extension page")
 }
 

@@ -63,7 +63,7 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
         app.wait_for("text:Offline catalog · downloads unavailable")?;
         assert!(!app.shows("text:Refresh"));
         assert!(!app.shows("id:store-garmin-health >> text:Install"));
-        assert!(app.screen().enabled("text:Import from file")?);
+        assert!(app.screen().enabled("label:Import from file")?);
         assert!(network.requests().is_empty());
     }
     assert!(!app.shows("text:Installation plan"));

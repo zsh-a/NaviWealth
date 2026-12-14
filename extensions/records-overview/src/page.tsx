@@ -186,7 +186,8 @@ function Timeline(props: {
       searchInput().trim() ? tr("搜索：%{v}", { v: searchInput().trim() }) : null,
       period() !== HISTORY_DAYS ? tr("近 %{v} 天", { v: period() }) : null,
       end() && !focus ? tr("截至 %{day}", { day: dateLabel(to() ?? "", current()).date }) : null,
-      weightsOnly() && kind() === "body" ? tr("仅有体重的日期") : null,
+      kind() === "weight" ? tr("只看体重记录") : kind() === "garmin" ? kindNames.garmin : null,
+      weightsOnly() && kind() === "body" ? tr("只看有称重的日子") : null,
     ].filter(Boolean);
   function resetFilters() {
     batch(() => {
@@ -195,6 +196,9 @@ function Timeline(props: {
       period.set(HISTORY_DAYS);
       rangeOpen.set(false);
       weightsOnly.set(false);
+      if (kind() === "weight" || kind() === "garmin") {
+        kind.set("body");
+      }
       if (!focus) {
         end.set(undefined);
       }
@@ -203,6 +207,7 @@ function Timeline(props: {
   // Warm tabs retain their scroll view and the List anchors its first visible
   // key across append and source revision changes.
   function select(value: Kind) {
+    weightsOnly.set(false);
     kind.set(value);
   }
   function move(day?: string | null) {
@@ -282,6 +287,19 @@ function Timeline(props: {
     activeFilters().length === 0;
   const toolbar = () => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+      {!focus && (
+        <IconAction
+          icon="calendar"
+          id="open-calendar"
+          disabled={!to()}
+          run={calendar}
+          label={
+            query.total() === undefined
+              ? tr("记录日历")
+              : [tr("记录日历"), tr("共 %{v} 条记录", { v: query.total() })].join(" · ")
+          }
+        />
+      )}
       <IconAction icon="search" label={tr("搜索与筛选")} id="toggle-filters" run={toggleSearch} />
       <IconAction icon="more" label={tr("更多记录操作")} id="record-tools" run={toggleTools} />
       {props.scope.type === "tab" && (
@@ -416,29 +434,6 @@ function Timeline(props: {
           onChange={(value) => select(value as Kind)}
         />
       </View>
-      {["body", "weight", "garmin"].includes(kind()) && (
-        <Row>
-          {(["body", "weight", "garmin"] as Kind[]).map((k) => (
-            <Action
-              label={k === "body" ? tr("全部身体") : kindNames[k as "weight" | "garmin"]}
-              id={`body-${k}`}
-              size="compact"
-              selected={kind() === k}
-              run={() => select(k)}
-            />
-          ))}
-          {!focus && kind() === "body" && (
-            <Action
-              label={tr("仅有体重的日期")}
-              size="compact"
-              selected={weightsOnly()}
-              run={() => {
-                weightsOnly.set(!weightsOnly());
-              }}
-            />
-          )}
-        </Row>
-      )}
       {!filterOpen() && activeFilters().length > 0 && (
         <Row>
           <View style={{ flex: 1 }}>
@@ -500,6 +495,35 @@ function Timeline(props: {
               />
             )}
           </View>
+          {["body", "weight", "garmin"].includes(kind()) && (
+            <Row>
+              {(["body", "weight", "garmin"] as Kind[]).map((k) => (
+                <Action
+                  label={
+                    k === "body"
+                      ? tr("全部身体")
+                      : k === "weight"
+                        ? tr("只看体重记录")
+                        : kindNames.garmin
+                  }
+                  id={`body-${k}`}
+                  size="compact"
+                  selected={kind() === k}
+                  run={() => select(k)}
+                />
+              ))}
+              {!focus && kind() === "body" && (
+                <Action
+                  label={tr("只看有称重的日子")}
+                  size="compact"
+                  selected={weightsOnly()}
+                  run={() => {
+                    weightsOnly.set(!weightsOnly());
+                  }}
+                />
+              )}
+            </Row>
+          )}
           {!focus && rangeOpen() && (
             <PillSwitch
               label={tr("日期范围")}
@@ -517,6 +541,9 @@ function Timeline(props: {
                 rangeOpen.set(false);
               }}
             />
+          )}
+          {!focus && query.total() !== undefined && (
+            <Note>{tr("共 %{v} 条记录", { v: query.total() })}</Note>
           )}
           {activeFilters().length > 0 && (
             <View
@@ -547,30 +574,6 @@ function Timeline(props: {
               />
             </View>
           )}
-        </View>
-      )}
-      {!focus && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-          }}
-        >
-          <Action
-            size="compact"
-            variant="quiet"
-            leading={<DesignIcon icon="calendar" size={16} tone="accent" />}
-            label={tr("记录日历")}
-            id="open-calendar"
-            disabled={!to()}
-            run={calendar}
-          />
-          {query.total() !== undefined &&
-            (query.total() !== 0 || (pending() === 0 && !empty())) && (
-              <Note>{tr("共 %{v} 条记录", { v: query.total() })}</Note>
-            )}
         </View>
       )}
       {!focus && <Drafts resource={drafts} run={props.run} />}
@@ -623,11 +626,14 @@ function Timeline(props: {
           moreLabel={tr("加载更早记录")}
           loadingLabel={tr("正在加载更早记录…")}
           endContent={
-            !focus && (
+            !focus &&
+            (end() || projection().items.at(-1)?.day !== current()) && (
               <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
-                <Note>
-                  {period() !== HISTORY_DAYS ? tr("已到所选日期范围末尾") : tr("已到最早记录")}
-                </Note>
+                {(query.total() ?? 0) > 16 && (
+                  <Note>
+                    {period() !== HISTORY_DAYS ? tr("已到所选日期范围末尾") : tr("已到最早记录")}
+                  </Note>
+                )}
                 <Action label={tr("回到今天")} id="records-return-today" run={returnToday} />
               </View>
             )
