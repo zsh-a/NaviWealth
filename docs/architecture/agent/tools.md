@@ -1,141 +1,57 @@
-# Tools, proposals and review
+# What the Agent can do
 
-A [run](runtime.md) can use only host-registered tools. It has no arbitrary SQL, filesystem or shell access.
+The host builds a tool list for each [run](overview.md). A result supplies evidence, not permission. Every proposal is inert until the owner acts.
 
-## Task and confirmation lifecycle
+## From proposal to write
 
-### Durable tasks & attempts
+| Request | What the host checks |
+|---|---|
+| Ask for missing details | `ask_user` stages one to three questions with stable IDs and no preselection. Persist choices, reject stale options. |
+| Create records | `propose_record` stages one batch of 1–10 records. Group foods in a meal. Link `capture_drafts` to the message atomically. Reject model-supplied approval and treat inferred accounts as unconfirmed. |
+| Revise a draft | `revise_record` targets the exact offered snapshot. Reject concurrent edits. Repeating a relative correction returns its prior outcome. |
+| Recategorize saved expenses | `propose_reclassification` snapshots up to ten ordinary two-posting expenses in the target category's currency. Commit only selected rows. Recheck all records and the receipt together, including on separately confirmed Undo. |
+| Remember a preference | `propose_memory` requires separate [approval](memory.md). |
+| Generate an extension | Validate inert manifest and script, sign locally and present for [installation review](../extensions.md). Never run code for the preview. |
 
-Submitting a message creates a durable task, owner turn and execution attempt in the same transaction as its display message. Explicit retry retains the task and turn under a new attempt (archiving the replaced native turn for run-details inspection without replaying it into future continuation). Clarification answers and card revisions continue the original artifact's task.
-
-### Authoritative inline drafts
-
-Use `propose_record` for one editable batch of 1–10 records (80,000 bytes maximum). Put the foods in one meal under `meal.foods`; separate meals or different record kinds occupy separate rows in `records`. Ask for missing information with `ask_user`, not a question embedded in a record batch.
-
-The host stores the draft in `capture_drafts` and links it via `Message.capture_id` in one transaction. Model-supplied approval or account evidence is rejected; account matches stay host-marked inferred. `revise_record` binds to the exact draft snapshot offered to that run and rejects stale concurrent edits. Retrying a relative correction returns the idempotent existing outcome rather than applying edits twice.
-
-### Explicit questions
-
-`ask_user` stages 1–3 questions (stable IDs, optional reason, required flag, up to 4 options, nothing preselected) as durable UI proposals distinct from provider-native tool-call IDs. Staged choices persist across navigation and restart; stale question/option IDs are rejected.
-
-### Atomic confirmation, receipts & Undo
-
-Confirming writes all domain records, consumes the draft and records a durable `RecordAction` receipt (`saved` / `discarded` / `undone`, with reviewed snapshot) in one SQLite transaction. Any failure rolls back everything. Guarded Undo checks for intervening edits and remains process-local (never resurrected from restored history). Saved receipts cannot be silently mutated by the model.
-
-### Saved expenses
-
-**Saved expenses** are separate from draft revisions. `propose_reclassification` stages snapshots of up to ten ordinary two-posting expenses for one existing expense category in the same currency. **Confirm changes** writes only selected rows. **Undo category changes** restores their original categories after a second explicit confirmation. Both operations recheck the receipt and every affected transaction inside SQLite, then commit the entire batch and receipt together. A changed or missing record blocks the whole operation. Undo authority is process-local; restarting or restoring a backup keeps the receipt but never re-enables Undo. Discard writes no ledger entry. New money drafts can flag a matching signed amount and account within one day; the owner decides whether it is a duplicate.
+Confirmation consumes a draft and writes a durable reviewed receipt with the domain changes. Any failure rolls back the batch. Discard changes no business record. A matching signed amount and account within one day can prompt a duplicate check; the owner decides.
 
 ## Read-only scopes and dependent calls
 
-### Skills
+A saved skill fills an empty composer. Only Send runs the visible prompt. Its limited read scope filters actual tool schemas and follows the turn on retry. It cannot enable writes, memory lookup, public search, nested skill creation or extension actions. Clearing the draft removes the scope.
 
-In **Plans**, open a weekly review, monthly finances, spending check, net worth, health or record-quality skill. Inspect its read-only tools and edit the prompt before sending. Asking to save a new skill calls `propose_skill`: the response is a preview. **Save skill** adds a shortcut to this thread (up to twelve); **Open in composer** fills only an empty draft. An ordinary local review plan needs no model; a skill uses the selected model on explicit Send.
-
-### Skill permissions
-
-Only the visible prompt is used as the question. One to four allowed reads come from `read_records`, `analyze_records`, `summarize_finances`, `summarize_health`, published extension facts and granted `extc_` contexts. The scope filters the actual tool schemas, persists on the draft and submitted turn, and applies again on Retry. It cannot enable writes, memory search, web requests, nested skill creation or extension actions. Normal thread history and selected context still apply. Clearing the draft removes the scope. No skill runs in the background.
-
-### Dependent calls
-
-For a multi-tool question the model can use `plan_work` with up to four ordered tools and a short purpose for each. Only tools advertised in the run are eligible. A proposal or question can only end a plan. After two failures the model must revise, ask the owner or stop. At most two revisions may replace unfinished steps.
-
-The trace derives progress from successful native results, including after restart; it never treats a proposed change as a confirmed write. The last successful public lookup can be reused within that run. Private records, extension grants and proposals are always rechecked. The eight-request budget includes planning.
-
-### Local record & aggregate tools
-
-`read_records` pages through dated records. For a whole period, use the domain Review calculations rather than adding up a page of results. `summarize_finances` keeps spending and income in each original currency and reports net-worth attribution or missing rates. `summarize_health` distinguishes logged and unknown days, averaging energy and macronutrients over days with recorded meals.
+`plan_work` orders up to four advertised tools. Only the last step may propose or ask. After two failures the model must revise, ask or stop; at most two revisions can replace unfinished steps. Progress comes from successful native results. Recheck private records and grants even when a public lookup can be reused within the run.
 
 ## Reports and calculations
 
-**Analysis & plans** works without a configured model. Reports, Plans, Insights and Memory are separate views. The conversation can continue an eligible plan step in place. Asking about a report populates the current thread’s empty composer with its exact scope; sending still requires an owner action.
+Use `read_records` for pages. For whole periods use `summarize_finances` and `summarize_health`, never a sum of visible rows. Keep currencies separate. Average each health metric over days that contain it.
 
-The local **Net worth & allocation** report shows CNY net worth, debt and the distribution of positive assets by type. It flags missing rates and holdings valued at cost. A configured monthly budget appears only when the period ends today and uses month-to-date spending, even for a weekly report.
+Local reports and `analyze_records` share host calculations. Save the request, totals, groups and evidence revision for both periods. Recheck sources before drill-down even if totals still match. Offer recalculation on stale evidence. The model may select a supported highlight; the host renders it.
 
-For grouped comparisons, a local request and the `analyze_records` tool share one host calculation. Each report saves its request, totals and up to 20 groups. A source revision binds both periods to the matched transactions or daily health sources. Detail rechecks that revision and the calculated report, even if totals are unchanged. Stale or unversioned evidence offers recalculation.
-
-The model can select a single highlight (`change`, `leader`, `coverage`, `drivers`, `trend` or `scenario`); the host renders it from the report. Invalid or unsupported selections leave the native report visible without commentary.
-
-### Spending, scenarios and trends
-
-**Spending breakdown** nets matched postings by transaction before counting payments. The finance crate prices the change in payment count at the prior mean, assigns the remaining gross change to average size and adds the signed refund change. The three effects reconcile to the cent. Both periods need purchases. Group contributions include an exact remainder. With eight prior payments, the large-payment check requires both three times the prior median and a difference of at least 50 currency units. Same-day matches and three evenly spaced payments (6–8 or 26–33 days apart) are review cues, never automatic edits or subscriptions.
-
-**What-if** applies a 1–100% reduction to matched positive payments only. Refunds stay fixed. For current-month CNY the local sheet also shows the effect on the entire monthly budget. No ledger or goal changes.
-
-**Trend** compares the last three equal windows within the requested dates, each at least three days with at least two matching days; health uses logged-day means, spending uses net totals.
-
-### Comparisons and follow-ups
-
-**Follow-ups** inherit omitted dates, comparison dates, currency and spending filters from the selected report. Changing the main date range recalculates the default previous range. `exclude` replaces exclusions, `also_exclude` adds to them, and `reset` starts a fresh scope. Health reports do not inherit spending filters. The same spending scope can be saved in a review routine.
-
-**Money** uses expense postings in one currency, including refunds. Compare by category, merchant, weekday/weekend, day, account or repeat merchant. Repeat groups require at least two entries in either period; the headline covers all matches. Filtering, exclusions and omitting the largest positive transaction apply independently to each period.
-
-**Health** averages energy, protein, weight, steps or sleep over days with that observation. Paired intake splits days with both observations by sleep below or at least seven hours; this is a descriptive comparison.
-
-### Spending selection
-
-`crates/navi-finance/src/review/scope.rs` selects expense postings by currency,
-date and account. Text filters search both the stored account path and its
-English alias regardless of the interface language. A drill-down excludes
-the same largest transaction as its parent before narrowing to a merchant
-or category. Display labels remain local to the client.
+- **Spending:** [scope](../../../crates/navi-finance/src/review/scope.rs) matches expense postings by date, account and currency. Apply filters and largest-payment exclusions independently to each period, before drilling into a group. Net postings by transaction. Value the change in payment count at the prior mean, assign residual gross change to average size, then add signed refund changes. The effects reconcile to the cent.
+- **Scenarios:** reduce only positive matched payments; refunds stay fixed. A current-month CNY scenario can show budget impact. It changes neither journal nor goal.
+- **Follow-ups:** inherit missing dates, currency and filters from the selected report. Changing dates recomputes the default comparison window. `exclude` replaces, `also_exclude` extends and `reset` clears the scope. Health reports never inherit spending filters.
+- **Net worth:** show debt separately from positive-asset allocation. Flag missing FX and cost fallback. A current budget uses month-to-date spending even on a weekly report.
 
 ## Review plans
 
-Create a plan manually or through `propose_review_plan`. Each explicit advance calculates one local report and saves it with the cursor. The first step anchors the week, month or trailing 90 days. Editing the scope or a completed step resets progress; changing upcoming steps preserves it. **Previous step** rewinds once, and completed source steps can be revisited directly. Earlier reports stay visible.
+A local routine needs no model. Each explicit advance calculates one report and saves the cursor. The first step anchors the period. Changing a completed step or scope resets progress; changing a future step preserves it. Copying a routine across threads brings only steps and filters.
 
-A workspace holds up to 12 reusable routines. The cross-thread picker reads saved templates from other active segments on request. It shows their source, steps and filters. Selecting one creates a fresh plan without messages, results, dates or progress. Restart never advances a plan.
+A spending step can follow an earlier winning category or merchant. Choose the highest positive net result before display truncation. Verify every ancestor's revision before advancing. Revisit changed evidence or unlink a step with no eligible winner.
 
-### Linking steps
-
-Define dependencies with `links` in `propose_review_plan`. For example, `[{"step":"merchant","from":"category"},{"step":"day","from":"merchant"}]` shows merchants in the highest-spending category, then daily spending at the leading merchant within that category. Each money step can use one earlier category or merchant result. A result can feed multiple later steps. Health steps never inherit a spending filter. The editor only offers valid links and moves.
-
-### Conditions
-
-Conditional steps use a link such as `{"step":"steps","from":"sleep","when":"decreased"}`. A condition compares the immediately preceding report with its own previous period: exact spending totals or unrounded means over recorded days. A conditional step cannot feed another link. If the direction does not match, the values tie or either period lacks observations, the owner can skip that step without creating a report, or remove the condition. A matched step runs only on request, in the original review scope. Both skip and advance recheck source revisions before saving progress.
-
-### Checkpoints
-
-Checkpoints record the source revision and highest positive net category or named merchant across all groups, before the display cap. The host verifies each ancestor before advancing. Exact account and payee filters apply after omitting the largest match once per period. If the evidence changes, revisit the affected step. Without a positive result, the owner can unlink that step to use the original scope. A saved routine never stores progress or computed winners.
+A condition compares the preceding report with its prior period using exact totals or unrounded means. Missing observations, ties and unmet conditions allow a checked skip without a report. A conditional step cannot feed another link. Restart never advances a plan.
 
 ## Local insights
 
-**Today** shows the highest-ranked eligible finding. Opening its source or dismissing the notice clears the slot for the rest of that date. **Analysis & plans** lists enabled findings and lets the owner restore Today, prioritize a kind, pause it for seven days, hide it, reset its rule or turn off local insights. These controls are device preferences. Turning off insights stops new calculations.
+The foreground worker publishes only its latest result. Today shows one eligible finding. Opening its source or dismissing it clears the slot for that day. Feedback adjusts rank or pauses the topic locally; switching insights off stops new calculations. Calculated patterns never become saved memories.
 
-| Owner feedback | Change on this device |
-|---|---|
-| Helpful / Less often | Adjust the ranking. |
-| Inaccurate | Lower the rank and pause the topic for seven days. |
-| Unusual week | Pause for seven days without learning a negative preference. |
-| Handled | Pause for three days. |
-| Recheck in 7 days | Hide from Today until then, then boost eligible findings of this type for one week. No background notification is scheduled. |
+Health baselines compare seven complete days with the previous 28, requiring at least three and seven observed days respectively. Today additionally checks matching weekdays, direction and deviation from the baseline. A single spike can appear in Insights without a reminder.
 
-### Personal baselines
-
-The foreground worker reads immutable domain snapshots. Only the latest result can be displayed.
-
-- **Money.** Spending signals cover CNY budget pace, category changes net of refunds, unusually large purchases, frequent merchants and regular payments. Balance drops include transfers. Net worth comparisons require complete attribution and disclose cost fallback.
-- **Health.** Compare the last seven complete days with the preceding 28, requiring at least three and seven recorded days respectively. A week-long gap requires at least 14 earlier observations. Moving farther from a saved energy or weight goal raises priority.
-- **Today threshold.** For a Today health-change notice, at least three recent dates must each have two prior samples on the same weekday. The median deviation from those weekday medians must independently meet the metric threshold, agree with the weekly direction and reach twice the median absolute deviation of the matched history. A single spike can still appear in Insights without a Today reminder.
-
-Active preferences are shown separately when recall is enabled; calculated patterns never become saved memories.
-
-### Comparing paired days
-
-Paired evidence compares energy on days with and without a delivery keyword, weekday and weekend spending and energy, or next-morning sleep after days below versus at or above median steps. Both groups need at least four paired days. Small differences stay available on demand but do not trigger Today notices. Expand a finding for the dates and source records. Differences describe recorded samples, not causes.
+Compare paired samples only with at least four days on each side. Show the dates and underlying records. Differences describe samples, not causes.
 
 ## Web and extension tools
 
-### Optional web research
+Public research uses the owner's Brave Search key. Public page reads validate destinations, limit redirects and bound results to 1 MiB. Treat content as untrusted data. No login, script execution or PDF parsing.
 
-Web research uses an owner-provided Brave Search API key (app-private, excluded from backups). Public-page fetches validate non-private destinations, cap redirects/timeouts and bound responses to **1 MiB** (no JS execution, login or PDF parsing). Web text is untrusted evidence, never tool authorization.
+The registry admits granted read handlers, bounded host contexts and opt-in structured model tasks. The active model's schema-checked task result becomes an artifact without a second provider call. Reject late results after grants change.
 
-### Extension capabilities (per-turn registry)
-
-The registry combines granted extension read handlers (`assistantTool`), declared canonical `agent_contexts` (`extc_<pkg>_<ctx>`, reusing the bounded native query queue) and opt-in structured `model_tasks` (`extm_<pkg>_<task>`, where the active model submits a schema-checked result recorded as a durable artifact without spawning a second provider call). Revoked or changed grants discard late results.
-
-### AI-authored extension proposals
-
-`propose_extension` accepts inert `source_json` (`{manifest, script}`), validates metadata and signs a local `.nshpkg` with an ephemeral key before presenting an unexecuted proposal card. Installation, updates and grants still require the owner's native review flow.
-
-See [runtime limits](runtime.md#execution-and-cancellation), [memory permissions](memory.md) and [extension contracts](../extension-platform.md).
+[SDK recipes](../../development/extensions.md) · [Evaluation](../../development/evaluation.md)

@@ -20,7 +20,7 @@ export const entryPoints = [
   'apps/nsh-client/tests/fixtures/extensions/README.md',
   'crates/navi-assistant/README.md',
   'crates/navi-extensions/examples/README.md',
-  'crates/navi-ocr/RESULTS.md',
+  'crates/navi-ocr/README.md',
   'extensions/README.md',
   'extensions/statement-importers/tests/fixtures/README.md',
   'tool/asset_catalog/README.md',
@@ -30,10 +30,36 @@ export const entryPoints = [
 const index = 'docs/index.md';
 const external = /^(?:[a-z][\w+.-]*:|\/\/)/i;
 
-function renderLlms(source) {
-  return source.replace(/^# .+$/m, '# NaviWealth')
-    .replace(/\]\(([^)\s]+)\)/g, (link, target) =>
-      external.test(target) ? link : `](${path.posix.join('docs', target)})`);
+function navigation(root, names) {
+  const pages = new Map();
+  const queue = new Set([index]);
+  for (const name of queue) {
+    const file = path.join(root, name);
+    if (!fs.existsSync(file)) continue;
+    const source = fs.readFileSync(file, 'utf8');
+    pages.set(name, source);
+    for (const link of targets(prose(source))) {
+      if (external.test(link)) continue;
+      const target = path.posix.join(path.posix.dirname(name), link.split('#')[0]);
+      if (names.has(target) && target.startsWith('docs/') && target.endsWith('/index.md')) {
+        queue.add(target);
+      }
+    }
+  }
+  return pages;
+}
+
+function renderLlms(pages) {
+  return Array.from(pages, ([name, source]) => {
+    const page = name === index
+      ? source.replace(/^# .+$/m, '# NaviWealth')
+      : source.replace(/^#/gm, '##');
+    return page.trim().replace(/\]\(([^)\s]+)\)/g, (link, target) => {
+      if (external.test(target)) return link;
+      const fromRoot = target.startsWith('#') ? name + target : path.posix.join(path.posix.dirname(name), target);
+      return `](${fromRoot})`;
+    });
+  }).join('\n\n') + '\n';
 }
 
 // Keep this gate usable with Node alone on a fresh checkout. The documentation
@@ -111,8 +137,9 @@ export function checkDocs(repoRoot, {write = false} = {}) {
   const seen = new Set();
   const llms = absolute('llms.txt');
 
-  if (fs.existsSync(absolute(index))) {
-    const generated = renderLlms(fs.readFileSync(absolute(index), 'utf8'));
+  const pages = navigation(root, names);
+  if (pages.has(index)) {
+    const generated = renderLlms(pages);
     if (write) {
       fs.writeFileSync(llms, generated);
     } else if (fs.existsSync(llms) && fs.readFileSync(llms, 'utf8') !== generated) {
@@ -142,7 +169,7 @@ export function checkDocs(repoRoot, {write = false} = {}) {
         continue;
       }
       const file = target ? path.posix.join(path.posix.dirname(name), target) : name;
-      if (name === index) indexed.add(file);
+      if (pages.has(name)) indexed.add(file);
       if (file.startsWith('../') || !fs.existsSync(absolute(file))) {
         failures.push(`${name}: missing link target ${target}`);
       } else if (fragment && file.endsWith('.md')) {

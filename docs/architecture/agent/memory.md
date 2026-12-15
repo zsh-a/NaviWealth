@@ -1,76 +1,51 @@
 # Saved memory
 
-A conversation summary belongs to one [context segment](context.md). A saved memory is a separately approved item with its own scope and lifetime.
+A [conversation summary](context.md#compaction) follows one segment. A saved memory can outlive that conversation because the owner approved it separately. The history of approved changes is authoritative. Both today's view and the search index can be rebuilt.
 
 ```mermaid
-flowchart LR
-    Versions["Approved versions"] --> Rows["Latest non-revoked heads"]
-    Versions --> History["Owner history · effective date"]
-    Rows --> FTS["FTS5 · keywords"]
-    Rows --> Vec["Model2Vec + sqlite-vec"]
-    FTS --> Rank["Scope, expiry and ranking"]
-    Vec --> Rank
-    Rank --> Suggest["Composer suggestions"]
-    Rank --> Tool["Permitted tool results"]
-    Suggest -->|Selected on Send| Request["Configured model"]
-    Tool -->|Returned text| Request
+flowchart TD
+    Versions["Approved revisions"] --> History["History by effective date"]
+    Versions --> Head["Latest revision per memory"]
+    Head -->|Active| Index["FTS5 and local vectors"]
+    Index --> Recall["Check scope and expiry, then rank"]
+    Recall --> Suggestions["Suggestions before Send"]
+    Recall --> Results["Granted search results"]
 ```
 
 ## Approval and scope
 
-Only owner-confirmed memories are eligible for `memory_search`. The owner can restrict an item to one thread or give it a seven-day lifetime. Expiry excludes it from retrieval without deleting it. Pausing memory in a conversation removes both search and proposal tools for new runs; existing messages and provider history remain.
+`propose_memory` stages a suggestion. Approval writes a revision and consumes the proposal atomically. A memory may be global or thread-specific, permanent or time-limited. Pausing recall in a conversation removes both memory tools from new runs without erasing earlier messages.
 
-A model's `propose_memory` only stages a suggestion. Confirmation saves the memory and removes the proposal atomically.
+The [management list](../../guides/personal-agent.md#管理记忆) groups items for browsing only. Labels and recency in the list do not change retrieval authority.
 
-### Managing saved memories
+## Version history
 
-Open **Saved memories** from Settings or the thread directory. The main list shows unexpired, unpaused memories across threads. Search filters the current list by text, topic or visible settings. **Inactive memories** separates paused items from expired ones. Clear expired items only from the unfiltered inactive list.
+For each stable memory ID, `assistant_memory_versions` stores ordered full snapshots with unique revision IDs. Check the displayed revision inside the write transaction. The `assistant_memories` view selects the latest revision **before** excluding revoked heads. Otherwise pausing a preference would bring back its previous value.
 
-Five or more active memories can be grouped by personal preferences, finance, health and lifestyle, and other. Explicit defaults and owner-set preference labels take precedence over local Chinese and English keyword matches. Single-category and short lists stay flat. Grouping preserves recency within each section and never writes a preference, calls a model or affects recall.
+| Owner action | Result |
+|---|---|
+| Create or update | Start a new stream or record a changed fact from today. Editing just the label, scope or expiry keeps the effective date. |
+| Correct | Replace the mistaken fact from its original effective day. Keep the mistake in history. |
+| Pause | Append a revocation. Keep history available to the owner. |
+| Restore | Append a copy of a selected revision, including its rule, scope and expiry. An expired item stays expired. |
+| Delete | Remove the entire stream, including when clearing expired items. Conversations and existing backup files are separate. |
 
-Tap a row to inspect its full text, scope, expiry, version usage and history. A linked source opens the original conversation segment if it is still available. Closing an edited draft keeps it in memory for this app session. Save starts a change today unless the owner selects **Correct original**. The history calendar looks up the fact effective on a day; highlighting compares each snapshot to its predecessor. **Pause memory** records a revocation; restoring a version and permanently deleting all versions are separate confirmed actions.
+Effective day (`valid_from`), recording time (`updated_at_ms`) and inclusive recall deadline (`through`) answer different questions. A date lookup uses today's knowledge about that day. A recording cutoff limits the answer to what was known then.
 
-### Defaults
-
-An explicit standing preference can propose a brief or detailed reply style, or a literal spending exclusion. **Save default** shows the exact rule before approval. Only the current turn’s selected, unexpired versions apply. Topic-specific reply style takes precedence over global style.
-
-The host applies spending exclusions to new `analyze_records` reports and proposed plans; a selected report inherits its displayed filters instead. Explicit `exclude` (including an empty string) or `reset` overrides defaults. Memory search alone never changes a calculation. Editing the text manually removes the associated rule. Conflicting suggestions with similar wording and different numbers or polarity start unchecked and disable extra lookup.
-
-### Version history
-
-The owner can ask which preference applied on a given day, correct a mistake or recover an earlier version. Schema 66 stores approved changes as full snapshots in `assistant_memory_versions`. Each memory has a stable ID, increasing version numbers and a unique revision ID per snapshot, including scope and expiry edits. Existing rows become one initial snapshot each. The read-only `assistant_memories` view selects the head **before** excluding revocations, so removing a memory from recall never reveals an older version.
-
-- **Create** starts a stream. **Revise** starts a new fact today. Changing just a preference label, scope or expiry retains the fact's effective date.
-- **Correct** replaces the last fact from its original effective date. History keeps the mistaken entry. Date lookup uses the latest knowledge about that day; the temporal resolver can also restrict results to what was recorded by a given instant.
-- **Revoke** stops recall, retaining history for the owner. **Restore** appends a fresh revision from a chosen snapshot with its original rule, scope and expiry. A restored expired item remains expired.
-- **Delete** permanently removes the entire saved stream, including during overlap and expired-item cleanup. This does not erase conversations or existing backup files. Restoring a backup replaces the streams with those in that backup.
-
-Only current heads enter the in-memory index. Effective day (`valid_from`), recording time (`updated_at_ms`) and inclusive recall deadline (`through`) are independent. History is a local management view, never an extra model tool. A message's receipt identifies the exact revision, not whatever replaced it.
-
-Writes check the displayed revision inside the same SQLite transaction as any proposal resolution. Backups copy the version table, not the view or search index. Restore validates every snapshot and the sequence of operations, including superseded and revoked versions. No task, tool or model is replayed.
-
-### Memory changes
-
-Case and whitespace variants with the same rule as an active saved memory in scope do not create new proposals. Similar character pairs (with digits masked) can prompt a choice to update or save separately. This is a suggestion, not a semantic contradiction detector. Updates recheck the original row and keep its identity, preference label, thread and expiry. Changing text invalidates old retrieval receipts so they never present replacement text as a past result.
-
-**Check similar memories** compares active entries visible to this thread with the same scope, expiry and preference label, offering the closest pair above 0.82 cosine similarity. The owner can keep both or delete one. Clearing expired items requires separate confirmation. Both actions recheck the displayed rows within a transaction.
+History is local to the owner. A message receipt refers to the exact revision returned, never its replacement. [Restore](../data.md#backup-and-restore) validates every snapshot and the sequence of operations, including revoked and superseded versions.
 
 ## Retrieval on the phone
 
-### Hybrid retrieval
+A worker indexes current heads with FTS5 and 256-dimensional [Model2Vec embeddings](../../../third_party/potion-zh-en/VENDORED.md). Only the disposable in-memory connection loads sqlite-vec. Indexing needs no network or separate backup. Selected suggestions and permitted tool results can still reach the chosen model.
 
-The SQLite version table is authoritative. A worker builds a disposable in-memory FTS5 index and 256-dimensional vectors using the [bundled Chinese/English Model2Vec subset](../../../third_party/potion-zh-en/VENDORED.md). Only this connection loads the statically linked sqlite-vec functions. There is no embedding request, vector file or separate index backup. Returned memory text still goes to the owner-selected model during a tool call. If a strong keyword and semantic match exists, search excludes weaker single-signal neighbors. Semantic fallback remains available when no such match exists.
+1. Filter by scope and expiry. Rank literal and keyword matches ahead of short typo matches and semantic fallback. Use Unicode segmentation, neighboring Han characters and bilingual aliases. Topic similarity does not imply agreement.
+2. Prefer combined keyword and semantic evidence. Composer suggestions require stronger evidence than explicit search. Conflicting numbers or polarity leave suggestions unchecked and disable extra lookup.
+3. Reject stale results after cancellation, date changes, a new run or snapshot replacement. Edits, deletion and restore discard the derived index.
 
-### Ranking
+## Defaults and overlaps
 
-Literal matches precede keyword hits (BM25, with semantically supported hits first), short ASCII typo matches and at most three additional cosine matches at or above 0.42. Keyword retrieval uses Unicode segmentation, adjacent Han pairs and limited bilingual aliases. Drink suggestions also look for sugar preferences. Similarity indicates topic, not agreement.
+Only selected, unexpired rules apply. Topic-specific reply style outranks the global default. A spending exclusion applies to new reports and proposed plans. A selected report keeps its displayed filters. Explicit `exclude` or `reset` overrides defaults. Search alone cannot change a calculation. Manually editing the text removes its rule.
 
-Automatic suggestions use a stricter similarity threshold for semantic-only hits and suppress them when a stronger keyword match exists. For nonempty queries, an explicit preference wins within the same relevance tier. Empty queries preserve recency. Scope and expiry apply before selection.
+Normalize case and whitespace to suppress identical proposals. Similar wording can prompt a choice to update or save separately. Overlap review compares active entries with matching scope, expiry and preference label. Recheck both versions before deleting one. Clearing expired entries needs separate confirmation.
 
-A lookup returns at most 20 items and 24,000 text bytes. Each owner message retains up to 40 distinct returned version IDs for inspection.
-
-### Invalidation
-
-Edits, deletion and restore replace the snapshot and discard its derived index. Cancellation, a changed run, a replaced snapshot or a date change during retrieval prevents publication of stale results.
-
-[Measure bilingual retrieval](../../testing/agent-evaluation.md#local-evaluation) · [Return to Personal Agent](overview.md)
+[Measure bilingual retrieval](../../development/evaluation.md#local-evaluation) · [Conversation lifecycle](overview.md)

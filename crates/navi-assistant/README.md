@@ -14,7 +14,7 @@ safe machine-readable codes; raw upstream diagnostics are not exposed.
 Use `run_interactive` to supply an optional `Steering` callback. The loop
 polls it between provider turns for owner-approved text. Corrections share the
 current run's request budget. The host owns the queue and starts a separate run
-for [follow-ups after a reply](../../docs/architecture/agent/runtime.md#execution-and-cancellation).
+for [follow-ups after a reply](../../docs/architecture/agent/overview.md#execution-and-cancellation).
 
 Model resolution and credential binding use `rpi-runtime` with one explicit
 owner declaration and an empty environment source. The host supplies a

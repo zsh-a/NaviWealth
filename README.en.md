@@ -1,74 +1,55 @@
 # ![NaviWealth · An Extensible Personal Assistant](docs/assets/readme/banner-en.png)
 
 <p align="center">
-  <strong><a href="https://github.com/zsh-a/NaviWealth/releases/latest/download/NaviWealth.apk">Download APK</a></strong> ·
-  <a href="https://github.com/zsh-a/NaviWealth/releases/latest">Releases</a> ·
-  <a href="docs/guides/getting-started.md">Guide</a> ·
+  <strong><a href="https://github.com/zsh-a/NaviWealth/releases/latest/download/NaviWealth.apk">Download for Android</a></strong> ·
+  <a href="docs/guides/getting-started.md">Get started (中文)</a> ·
+  <a href="docs/index.md">Guides (中文)</a> ·
+  <a href="https://github.com/zsh-a/NaviWealth/releases/latest">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/zsh-a/NaviWealth/releases/latest"><img src="https://img.shields.io/github/v/release/zsh-a/NaviWealth" alt="GitHub Release"></a>
-  <a href="https://github.com/zsh-a/NaviWealth/actions/workflows/nsh-client.yml"><img src="https://github.com/zsh-a/NaviWealth/actions/workflows/nsh-client.yml/badge.svg?branch=main" alt="CI · main"></a>
-</p>
+NaviWealth puts spending, meals and weight on one timeline. Record familiar payments automatically, then look back at where your money went and how your eating habits and weight changed over the week.
 
-**NaviWealth** is a local-first, extensible personal assistant for ARM64 phones running Android 8.0 or later. Finance and health tools come built in. Connect an AI model of your choice, install extensions or describe a new extension in your own words.
-
-Keep control of your data. Add the tools you need.
-
-## AI assistant
-
-“Lunch, ¥36, paid from my WeChat balance.” The [Personal Agent](docs/guides/personal-agent.md) turns that sentence into an editable expense card. With an image-capable model, you can also log a meal from a photo. You review each draft before saving.
-
-- **Ask about your records** — Use `@` to reference a transaction, account or weekly report. Ask “Did I spend more on dining last week because I ate out more often or spent more per meal?”
-- **Topics and memory** — Keep travel plans and reading notes in separate conversations. Choose which preferences to save, where they apply and when they expire.
-- **Use extension tools** — Grant access to Subscription Tracking and ask “Which subscriptions are coming up for renewal?” The extension estimates renewal dates and amounts from the last 90 days of CNY payments.
-
-## Extensions
-
-Choose what to install from the [Extension Store](docs/guides/extensions.md) and manage permissions for each extension. For example, log reading sessions in General Events to see your weekly reading time.
-
-- **Services and devices** — Import China Construction Bank statements, add steps and sleep data from Garmin or connect an AFU-WL Bluetooth scale.
-- **Create with AI** — Describe what you need and the assistant can [draft an extension](docs/guides/extensions.md#用-ai-制作扩展). Review the proposal before deciding whether to install it and grant permissions.
-
-## Built-in features
-
-Bundled extensions power Today, Records, Assets, Review, valuation tools and basic statement imports. They update with the app.
-
-- **Payment capture** — Import WeChat and Alipay statements or scan receipts on your phone. NaviWealth flags possible duplicates for your review before saving.
-- **Budgeting** — See how much you can spend today based on your monthly budget and the days left. Compare spending by category.
-- **Investments** — Track net worth and [portfolio performance](docs/assets/readme/holding.png). Explore stock and ETF prices with line charts or daily, weekly and monthly candlesticks.
-- **Health** — See meals, weight and spending on one timeline. Compare spending, calorie intake and weight trends by week or month.
+For ARM64 phones running Android 8.0 or later. No signup. Import statements, recognize receipts and explore trends without a model.
 
 <p align="center">
-  <a href="docs/assets/readme/records.png"><img src="docs/assets/readme/records.png" width="30%" alt="Spending, meals, weight and steps on one daily timeline"></a>&ensp;
-  <a href="docs/assets/readme/candles.png"><img src="docs/assets/readme/candles.png" width="30%" alt="Daily candlesticks for the CSI 300 ETF with prices and volume for the selected trading day"></a>&ensp;
-  <a href="docs/assets/readme/review.png"><img src="docs/assets/readme/review.png" width="30%" alt="Weekly spending of ¥1,510, average daily intake of 1,494 kcal and weight of 68.6 kg"></a>
+  <a href="docs/assets/readme/today.png"><img src="docs/assets/readme/today.png" width="31%" alt="Today: two purchases totaling ¥60 and a 644 kcal meal"></a>
+  <a href="docs/assets/readme/records.png"><img src="docs/assets/readme/records.png" width="31%" alt="Purchases, weight and meals grouped by day"></a>
+  <a href="docs/assets/readme/review.png"><img src="docs/assets/readme/review.png" width="31%" alt="Week to date: ¥334 spent, 732 kcal per logged day and 68.6 kg"></a>
 </p>
+
+## Start with lunch
+
+- **[Capture a payment](docs/guides/recording.md).** With capture and automatic posting enabled, new payments can post when both the account and merchant category match confirmed rules. Review possible duplicates and conflicting evidence.
+- **[Tell the assistant](docs/guides/personal-agent.md).** “Lunch, ¥36, paid from my everyday wallet.” Check the editable card before saving it. With an image-capable model, you can also log a meal from a photo.
+- **[Check your assets](docs/guides/assets.md).** Compare balances, debts and holdings. See how cash flow and market prices contributed to the change in net worth.
+- **[Review the week](docs/guides/review.md).** Drag between spending, intake and weight. Open a day or reference the report in a question: “Did I eat out more often or spend more per meal?”
 
 <details>
-<summary>More screenshots: AI assistant, extensions and duplicate review</summary>
+<summary>See the assistant, assets and installed extensions</summary>
 
 <p align="center">
-  <a href="docs/assets/readme/assistant.png"><img src="docs/assets/readme/assistant.png" width="30%" alt="A proposed ¥36 lunch expense awaiting confirmation of the suggested WeChat account"></a>&ensp;
-  <a href="docs/assets/readme/extensions.png"><img src="docs/assets/readme/extensions.png" width="30%" alt="Extensions: six built-in packages, the Store tab and Create with AI"></a>&ensp;
-  <a href="docs/assets/readme/duplicate.png"><img src="docs/assets/readme/duplicate.png" width="30%" alt="A ¥38.50 bank text matched to an existing WeChat payment, with options to dismiss or record separately"></a>
+  <a href="docs/assets/readme/assistant.png"><img src="docs/assets/readme/assistant.png" width="31%" alt="A ¥36 lunch draft waiting for account confirmation"></a>
+  <a href="docs/assets/readme/assets.png"><img src="docs/assets/readme/assets.png" width="31%" alt="Net worth history and wallet balance"></a>
+  <a href="docs/assets/readme/extensions.png"><img src="docs/assets/readme/extensions.png" width="31%" alt="Six bundled features and the option to create an extension with AI"></a>
 </p>
 
 </details>
 
-*Development build with sample data. The screenshots and user guides are in Simplified Chinese.*
+*Screenshots use a Chinese Android emulator, sample records and scripted local replies.*
 
-## Local first
+## Add what you need
 
-Records and conversations stay on your phone without cross-device sync. No account is required. Statement imports, receipt recognition and trend analysis work without a model. With your consent, the assistant can send text, photos, relevant records and extension results to the model you choose. [What leaves the phone?](docs/architecture/local-first.md#what-can-leave-the-phone)
+Use the [Extension Store](docs/guides/extensions.md) for CCB imports, subscription tracking, custom events, Garmin Health or the AFU-WL scale. You can also describe a feature and ask the assistant to draft an extension. You decide what to install and which permissions to grant.
 
-Export an encrypted backup or enable daily backups to your own WebDAV folder. Daily backups omit photos, so [make a manual backup with photos](docs/guides/backup-restore.md) before switching phones.
+## Data and privacy
 
-## Development
+Records and conversations stay on the phone without cross-device sync. With your consent, the assistant can send text, photos, relevant memories and tool results to the model you choose. [What can leave the phone?](docs/architecture/privacy.md#what-can-leave-the-phone)
 
-Use `naviwealth-sdk` to build signed TypeScript extensions that add pages, statement parsers or read-only tools for the assistant. The Rust host manages permissions, confirmation and recovery.
+Export an encrypted backup or use your own WebDAV folder. Daily backups omit photos. Before changing phones, [make a manual backup with photos](docs/guides/backup-restore.md).
 
-[Setup](docs/development/setup.md) · [Architecture](docs/architecture/overview.md) · [Extensions](extensions/README.md) · [Docs](docs/index.md)
+## Contribute
 
-Share ideas or report bugs in [Issues](https://github.com/zsh-a/NaviWealth/issues). Use sample data and leave out real statements, personal photos and API keys.
+[Development](docs/development/index.md) · [Build an extension](extensions/README.md) · [Architecture](docs/architecture/index.md) · [Report an issue](https://github.com/zsh-a/NaviWealth/issues)
+
+Use synthetic examples in reports. Keep real statements, photos and credentials private.

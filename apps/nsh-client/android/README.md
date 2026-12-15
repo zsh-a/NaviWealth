@@ -8,7 +8,7 @@ and commits confirmed records.
 - [Bluetooth lifecycle and permissions](../../../docs/architecture/android/hardware.md)
 - [Incoming shares, local OCR, accessibility, payment notifications and bank SMS](../../../docs/architecture/android/capture.md)
 - [Diagnostics and trace history](../../../docs/architecture/android/diagnostics.md)
-- [Physical acceptance checklist](../../../docs/testing/device-acceptance.md) · [Prior observations by host version](../../../docs/testing/android-evidence.md)
+- [Physical acceptance checklist](../../../docs/acceptance.md)
 
 ## Build
 

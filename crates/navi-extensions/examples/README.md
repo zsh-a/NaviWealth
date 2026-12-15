@@ -6,7 +6,7 @@ These `.nshpkg` artifacts and `roots.json` are generated from the TypeScript pac
 - Package contracts are verified by [`examples.rs`](../src/examples.rs) (`cargo test --manifest-path crates/navi-extensions/Cargo.toml --locked`).
 - Capability test fixtures live separately under `apps/nsh-client/tests/fixtures/extensions/`.
 
-See the [package inventory](../../../extensions/README.md#maintained-packages--extension-store) for distribution and roles. `BUILT_INS` in [examples.rs](../src/examples.rs) determines which packages ship in the APK. The [offline catalog](../../../extensions/store-offline.json) describes optional installers.
+See the [package inventory](../../../extensions/README.md#package-inventory) for distribution and roles. `BUILT_INS` in [examples.rs](../src/examples.rs) determines which packages ship in the APK. The [offline catalog](../../../extensions/store-offline.json) describes optional installers.
 
 ## CCB Sample Fixture (`ccb-statement.csv`)
 

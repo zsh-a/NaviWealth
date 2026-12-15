@@ -18,7 +18,7 @@ SPEC.loader.exec_module(PLAN)
 
 class PlanTests(unittest.TestCase):
     def test_workspace_prose_does_not_compile(self):
-        paths = ["docs/operations/ci.md", "README.md", "extensions/README.md",
+        paths = ["docs/development/testing.md", "README.md", "extensions/README.md",
                  "apps/nsh-client/README.md", "apps/nsh-client/android/README.md",
                  "crates/navi-finance/README.md"]
         self.assertEqual(PLAN.classify(paths).outputs(), {

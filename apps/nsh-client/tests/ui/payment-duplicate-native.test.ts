@@ -3,6 +3,7 @@ import { expect, open, test } from "nsh/test";
 test("Cross-channel payment review keeps the original and removes only the duplicate receipt", async () => {
   const app = await open("../..", {
     locale: "zh-CN",
+    colorScheme: "dark",
     reducedMotion: true,
     network: {},
     host: { params: { testMode: true } },
@@ -30,6 +31,8 @@ test("Cross-channel payment review keeps the original and removes only the dupli
   await app.waitFor("id:import-summary >> text:确认记账");
   await app.press("id:import-summary >> text:确认记账");
   await app.waitFor("text:撤销记账");
+  // The first receipt's Undo toast can cover the next account action on Android.
+  await app.waitFor("text:撤销记账", { state: "gone", timeout: 9000 });
   await link("招商信用卡");
   await app.waitFor("id:import-summary >> text:核对疑似重复");
   await app.press("id:import-summary >> text:核对疑似重复");

@@ -1,81 +1,35 @@
-# NaviWealth Agent Guide
+# NaviWealth
 
-## Project context
+Start with the [task map](docs/agent-map.md). Before planning, read [product scope](docs/product.md) and [open acceptance checks](docs/acceptance.md). Use [architecture](docs/architecture/overview.md) to place changes.
 
-NaviWealth is a local-first finance and health app for one owner on one Android phone.
-Desktop is for development and tests. Flutter and Sync v3 are archived at `flutter-final`.
+## Architecture
 
-Start with the [task map](docs/agent-map.md) for code paths and minimum checks.
-Before planning, read [product scope](docs/product/scope.md) and [open gates](docs/product/roadmap.md).
-Use the [architecture overview](docs/architecture/overview.md) to place changes and the
-[documentation index](docs/index.md) for deeper references.
+- One owner, one Android phone. Keep four fixed tabs and one Personal Agent (permanent Main plus topics). Desktop is for development and tests. Stay within product scope.
+- Default to [signed TSX extensions](docs/architecture/extensions.md) with `naviwealth-sdk`. The [NSH host](apps/nsh-client/README.md#shell-responsibilities--layout) owns navigation, shared capabilities, system adapters, permissions, confirmation and recovery. Never duplicate extension pages in Rust.
+- Keep deterministic calculations in `navi-finance` and `navi-health`. Neither imports the other. Share neutral SQLite primitives through `navi-storage`.
+- Use integer minor units and decimal strings, never floats, for accounting. Balance postings per currency. Preserve valuation provenance and manual prices or FX dated the same day or later.
+- Keep [Agent orchestration](docs/architecture/agent/overview.md) local. Use pinned pi-rust through `navi-assistant` for bounded, cancellable calls to authorized endpoints. Review and connection checks use one text call; conversations use the tool loop.
 
-## Architecture rules
+## Development
 
-- Keep four fixed tabs and one Personal Agent (permanent Main plus topics).
-  Do not restore retired features or duplicate extension pages in Rust.
-- Default to [signed TSX extensions](docs/architecture/extension-platform.md) using
-  `naviwealth-sdk`. The [NSH host](apps/nsh-client/README.md#shell-responsibilities--layout)
-  owns navigation, reusable capabilities, system adapters, permissions, confirmation and recovery.
-- Keep deterministic calculations in `navi-finance` and `navi-health`. Neither domain
-  imports the other. Share SQLite primitives through `navi-storage`.
-- Use integer minor units and decimal strings, never floats, for accounting. Balance
-  postings per currency. Keep price, FX and valuation provenance; never overwrite
-  manual entries dated the same day or later.
-- Keep [Agent orchestration](docs/architecture/agent/overview.md) local. Use pinned
-  pi-rust through `navi-assistant` for bounded, cancellable calls to authorized endpoints.
-  Review readings and connection tests use one text call; conversations use the tool loop.
-
-## Development workflow
-
-- Inspect current changes, callers and tests before editing. Preserve unrelated work.
-  Use CodeGraph for symbols and dependencies, `rg` for text and configuration.
-- Prefix shell commands with `rtk`. Run examples from the repository root unless noted.
-- Each [Rust workspace](docs/development/setup.md) has its own committed lockfile.
-  Use the pinned nightly, `--locked`, rustfmt and Clippy with `-D warnings`.
-  Return `Result` and map errors to user-facing strings at the UI boundary.
-- Follow [extension authoring](extensions/README.md). For live preview:
-  `rtk node tool/extension-dev.mjs preview extensions/garmin-health --seed garmin-health --watch`.
-  Regenerate signed installers, `roots.json` and the offline catalog with
-  `rtk npm --prefix extensions run build`; never edit generated artifacts by hand.
-- After changing `apps/nsh-client/App.tsx` or `apps/nsh-client/tsx/`, rebuild the
-  mixed test bundle with `rtk node tool/build-native-test-app.mjs`.
+- Inspect changes, callers and tests first. Preserve unrelated work. Use CodeGraph for symbols and dependencies, `rg` for text and configuration. Prefix shell commands with `rtk`. Run examples from the repository root unless noted.
+- Each [Rust workspace](docs/development/setup.md) owns a committed lockfile. Use the pinned nightly, `--locked`, rustfmt and Clippy with `-D warnings`. Return `Result` and map errors to user-facing strings at the UI boundary.
+- Follow [extension authoring](extensions/README.md). Regenerate signed installers, `roots.json` and the offline catalog with `rtk npm --prefix extensions run build`; never edit generated files by hand.
+- After changing `apps/nsh-client/App.tsx` or `apps/nsh-client/tsx/`, rebuild the mixed fixture with `rtk node tool/build-native-test-app.mjs`.
 
 ## Verification
 
-- Default to `rtk ./tool/check.sh` for the changed scope. Use `--plan` to inspect
-  selection, `--ci PHASE` to reproduce a job and `--full` for all non-release checks.
-  Before full client verification or release builds, run `rtk bash tool/clean-nsh-build-cache.sh`
-  to reclaim build artifacts when the target reaches 80 GiB.
-- Follow the [test strategy](docs/testing/strategy.md). Register Rust flows in the owning
-  group's `mod.rs`. Pass a single mixed test file to `nsh test` to avoid rerunning Cargo.
-- For UI or interaction changes, use [ADB on an Android emulator](docs/testing/strategy.md#android-interaction-checks).
-  Exercise the affected flow with synthetic data, inspect screenshots and verify resulting state.
-  Emulator and headless checks never close [physical-device gates](docs/testing/device-acceptance.md).
-- For [Agent evaluation](docs/testing/agent-evaluation.md), default to local replay:
-  `rtk ./tool/check.sh --ci agent-replay`. Obtain explicit approval before a live model
-  call or sending evaluation data to an external service.
+- Default to `rtk ./tool/check.sh`. Use `--plan` to inspect scope, `--ci PHASE` for one job and `--full` for non-release checks. Before full client verification or release builds, run `rtk bash tool/clean-nsh-build-cache.sh` (80 GiB threshold).
+- [Register Rust flows](docs/development/testing.md#flow-registration) in the owning group's `mod.rs`. Pass one mixed file to `nsh test`. For UI changes use ADB on an Android emulator with synthetic data, inspect screenshots and verify resulting state. Keep physical-device checks separate.
+- [Agent evaluation](docs/development/evaluation.md) defaults to `rtk ./tool/check.sh --ci agent-replay`. Obtain explicit approval before live model calls or sending evaluation data to external services.
+- Update the owning docs and examples. After index changes regenerate `llms.txt` with `rtk node tool/check-docs.mjs --write`. For [documentation](docs/development/documentation.md) run `rtk ./tool/check.sh --ci docs`. Review the final diff and report relevant evidence, remaining gaps and next steps.
 
-## Safety boundaries
+## Safety and release
 
-- Follow the [data policy](docs/architecture/local-first.md): no NaviWealth login, sync
-  or backend. Keep plain SQLite in app-private storage and NSH KV for preferences only.
-  Encrypt `NWBK` backups with a passphrase. Invalid restores must leave live data intact.
-- Keep record proposals editable inline. Require explicit confirmation for records and
-  saved memories. Commit business writes with their receipts atomically. Never replay
-  tools after restart or restore.
+- Follow [data policy](docs/architecture/privacy.md): no NaviWealth login, sync or backend. Keep plain SQLite in app-private storage and NSH KV for preferences only. Encrypt `NWBK` backups with a passphrase. Invalid restores must leave live data intact.
+- Keep proposals editable inline. Require explicit confirmation for records and saved memories. Commit business writes and receipts atomically. Never replay tools on restart or restore.
 - Keep credentials out of source, logs and backups. Use CI secrets for signing.
-- Commit, push or publish only as requested. Keep versions stable during development.
-  For an explicit [APK release](docs/operations/release.md), run `rtk ./tool/release.sh`
-  from clean `main`. It pushes the release commit; CI signs, tags and publishes.
-
-## Completion criteria
-
-- Update the owning documentation and affected examples. If the index changes,
-  regenerate `llms.txt` with `rtk node tool/check-docs.mjs --write`. For documentation
-  changes, run `rtk ./tool/check.sh --ci docs` per the [maintenance guide](docs/operations/maintenance.md).
-- Review the final diff against the request. Report the result, relevant verification
-  and any unmet requirement or blocked check with its next step.
+- Commit, push or publish only as requested. Keep versions stable in development. For an explicit [APK release](docs/development/release.md), run `rtk ./tool/release.sh` from clean `main`. It pushes the release commit; CI signs, tags and publishes.
 
 <!-- headroom:rtk-instructions -->
 # RTK (Rust Token Killer) - Token-Optimized Commands

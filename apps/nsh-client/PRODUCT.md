@@ -8,14 +8,11 @@ android
 
 ## Users and purpose
 
-One owner records meals and purchases on a phone, checks balances and reviews each week. Money, nutrition and body observations share one local timeline. Read [product scope](../../docs/product/scope.md) for supported workflows and [roadmap](../../docs/product/roadmap.md) for physical-device gates.
+Design for someone checking a purchase or logging lunch on a phone, often with one hand. Start with the [daily questions](../../docs/product.md) and use the [design system](DESIGN.md) for layout and motion.
 
-## Product principles
+## Voice
 
-- Make the latest saved entry easy to verify or correct.
-- Keep proposals distinct from saved facts. Only explicit confirmation commits a proposal.
-- Show what was recorded, its date and coverage. Unknown amounts are not zero.
-- Keep four tabs, one Personal Agent, local storage and optional signed extensions.
+Lead with the amount, date or decision. Name the missing field in a pending item. Use the same word for a record in the timeline, its editor and the receipt. Explain what a correction will change before asking the owner to confirm it.
 
 ## Accessibility and inclusion
 

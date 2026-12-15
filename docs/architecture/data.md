@@ -1,0 +1,60 @@
+# From a write to a visible record
+
+SQLite holds committed facts. The app projects those facts into immutable snapshots shared by native editors and signed extensions. A failed write must leave both the database and the visible snapshot unchanged.
+
+## Opening the database
+
+[Database startup](../../apps/nsh-client/src/infrastructure/database/) runs migrations and prepares the ledger and catalog on a worker. Read-only projections use a WAL transaction per operation. The shell waits for authoritative stores before enabling interaction.
+
+Load capture state before linking pending meal and capture drafts to conversations. Migration never submits a model request. Verify built-in archives alongside database preparation. Publish the registry only after checking installed archives, grants and version metadata. Install, rollback, uninstall and restore update that index after commit.
+
+## Confirming a record
+
+1. Recheck the selected account, evidence and source revision at the write boundary. The app thread owns the short transaction. Finance validates exact postings; health validates dated observations.
+2. Commit the rows, consumption of the pending draft and its receipt together. For [automatic posting](android/capture.md#auto-record-known-payments), check the separate grant and remove the matched evidence in the same transaction.
+3. Publish the affected slices together. A meal edit revises the relevant day's totals, not the ledger. An import publishes the new accounts and entries. Undo uses the same receipt-driven update path.
+4. Rebuild derived indexes on demand. Records merges stable IDs by time and kind for search, date navigation, counts and paging. Full snapshot reconstruction belongs to startup, restore and recovery.
+
+## Query runtime
+
+[Query sources](../../apps/nsh-client/src/extension_host/queries/query_sources.rs) bind a typed request to its exact source revisions and permitted scope. A pull to refresh advances the active tab's read sequence without changing grants, remounting the page or refreshing network data.
+
+The [queue](../../apps/nsh-client/src/extension_host/queries/query_runtime.rs) checks each caller both before admission and before delivery. Equivalent authorized projections can share work. Private queries and services retain owner identity. Imperative validation reads bypass the result cache.
+
+- Interactive work has priority. Of three running slots, at most two accept non-interactive work and one accepts background work. The queue holds at most 64 distinct pending jobs. The result cache is bounded by both count and estimated bytes.
+- Cancellation removes a waiter. The last waiter signals the worker to stop; a running job holds its permit until it exits. Cancelled work cannot acquire new waiters or warm the cache.
+- Source revisions invalidate derived projections. A grant, package, subject or scope change removes the previous display immediately. Slow work and failures emit [diagnostic codes](android/diagnostics.md), never query payloads.
+
+### Keeping a page stable
+
+`data` is the exact result for the request. `display` may retain an authorized result for the same subject while a new period loads. `previous` marks the mismatch. Commands and paging use exact data. A chart keeps its selection on a same-period refresh and resets to the latest date when the new period arrives.
+
+[Continuous lists](../development/extensions.md#continuous-lists) append within one revision. A revision change refreshes the loaded prefix together. A different query shape or permission drops the prefix. Inactive tabs retain scroll and controls but stop requesting query and media work.
+
+[Photo resources](../../apps/nsh-client/src/infrastructure/photos/media.rs) key decoded images by identity and size. Two decode workers share a 24 MiB warm cache, separate from mounted leases and platform textures. Extensions receive scoped images, not paths. Backups and model inputs use retained originals.
+
+## Foreground services
+
+[Automatic work](../../apps/nsh-client/src/infrastructure/tasks.rs) has a separate queue. Two services can run together, at most one of them maintenance. Refreshes have priority over backups and updates. Coalesce duplicate launches and recheck eligibility on admission.
+
+Recompute civil dates at foreground entry, timezone changes and day boundaries. Backups and updates skip known offline periods and back off after failure; manual requests bypass the backoff. Market refresh observes surface visibility, exchange-local trading hours and close times, not exchange holidays. Historical range requests retry only while foreground and online.
+
+## Durable conversation
+
+[Conversation storage](../../apps/nsh-client/src/features/assistant/persistence/) separates headers, composers, messages, replay history, attempts, proposals and receipts. The directory loads metadata; selected and running conversations hydrate their contents. Composer edits do not rewrite history. A readable message is retryable only with a saved attempt boundary. Restart marks unfinished attempts interrupted.
+
+[Memory versions](agent/memory.md) are durable. Current heads, text and vector search indexes are derived.
+
+## Backup and restore
+
+`NWBK` v2 authenticates the header and encrypts SQLite plus optional referenced photos with XChaCha20-Poly1305. Argon2id derives the key from the passphrase (32 MiB, three passes). Database-only v1 files remain readable.
+
+- **Include** ledger, holdings, manual prices and FX, valuation snapshots, health observations, notes, conversations, attempts, linked drafts, receipts, all memory versions including revoked ones, signed packages, roots, grants, audits and private extension data.
+- **Exclude** credentials and passphrases, unlinked capture and scale drafts, operational logs and refetchable catalog and market caches. Take photo references from the exported snapshot, never a later live view.
+- **Transport:** daily foreground WebDAV uploads omit photos. Manual backups can include them. WebDAV uses conditional writes to timestamped objects and never prunes remote backups. Android shares a sealed file with a 24-hour handoff cache.
+
+The [restore workflow](../../apps/nsh-client/src/features/backup/workflow.rs) decrypts and rehearses replacement on a scratch database. Validate integrity, schema, IDs, references, summaries, versions and photo names. Preserve assistant data when the incoming format has no assistant namespace. Remap collisions across messages and drafts; a missing incoming photo must never resolve to an unrelated local file.
+
+Show before/after counts. After owner acknowledgement, save an encrypted safety copy, recheck the live revision and replace data atomically. Failure leaves live records intact. Reset automatic posting, never replay tools, and reclaim orphaned photos and interrupted scratch files on startup.
+
+[Restore instructions](../guides/backup-restore.md) · [Upgrade checks](../acceptance.md)

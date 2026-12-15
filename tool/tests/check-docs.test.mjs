@@ -89,7 +89,7 @@ test('checks Markdown and HTML images, including relative paths with encoded spa
   ]);
 });
 
-test('requires direct index coverage and only refreshes root-relative llms.txt on request', (t) => {
+test('requires index coverage and only refreshes root-relative llms.txt on request', (t) => {
   const {root, write, check, index} = repository(t);
   const read = () => fs.readFileSync(path.join(root, 'llms.txt'), 'utf8');
   write('docs/guides/first.md', '# Intro');
@@ -101,6 +101,23 @@ test('requires direct index coverage and only refreshes root-relative llms.txt o
   assert.match(read(), /\[Guide\]\(docs\/guides\/first\.md#intro\)/);
   assert.match(read(), /\[README\.md\]\(README\.md\)/);
   assert.deepEqual(check(), []);
+});
+
+test('follows reachable section indexes once and rebases links from each directory', (t) => {
+  const {root, write, check, index} = repository(t);
+  write('docs/guide/index.md', '# Guide\n[Home](../index.md) · [Setup](setup.md#start)\n');
+  write('docs/guide/setup.md', '# Start\n');
+  assert.deepEqual(check().sort(), [
+    'docs/index.md: missing entry for docs/guide/index.md',
+    'docs/index.md: missing entry for docs/guide/setup.md',
+  ]);
+  write('docs/index.md', index + '[Guide](guide/index.md#guide)\n');
+  assert.deepEqual(check({write: true}), []);
+  const generated = fs.readFileSync(path.join(root, 'llms.txt'), 'utf8');
+  assert.equal(generated.match(/^## Guide$/gm)?.length, 1);
+  assert.match(generated, /\[Setup\]\(docs\/guide\/setup.md#start\)/);
+  write('docs/guide/index.md', '# Guide\n[Install](setup.md#start)\n');
+  assert.deepEqual(check(), [drift]);
 });
 
 test('inventory follows source directories and distribution, not Store IDs or counts', (t) => {

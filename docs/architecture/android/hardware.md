@@ -1,6 +1,6 @@
 # Foreground Bluetooth LE
 
-[Android host and build](../../../apps/nsh-client/android/README.md) · [Device acceptance](../../testing/device-acceptance.md)
+[Android host and build](../../../apps/nsh-client/android/README.md) · [Device acceptance](../../acceptance.md)
 
 ## Hardware contract
 
@@ -45,3 +45,7 @@ location, advertises, bonds automatically or starts a background service.
 Cancellation, backgrounding, destruction and Bluetooth-off close the current
 session; generation fences reject late callbacks. Permission dialogs that
 complete after cancellation cannot resume an old measurement.
+
+## AFU-WL measurements
+
+The [extension](../../../extensions/afu-wl-scale/) checks the identity in service data. On AFU-WL-TZ-A1, initialize the clock (DF/08) and then send the current profile (D0) with impedance enabled. Both writes must succeed on every connection before readiness. A live weight (D5) and impedance (D6) can produce measurement evidence; history frames (D8) never create drafts. The host validates the evidence before asking the owner to save. See the [live protocol reference](https://github.com/bugwz/ScaleMe/blob/81ab69c53fe3c8b057449498f82b8e68cfb5a421/ScaleMe/Infrastructure/Bluetooth/Protocols/Wolai/WolaiAFUScaleAdapter.swift).

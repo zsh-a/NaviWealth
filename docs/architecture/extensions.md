@@ -1,0 +1,47 @@
+# How a signed extension runs
+
+A bundled tab and an installed tool use the same [SDK contracts](../../extensions/sdk/contracts/) and [native validation](../../crates/navi-extensions/src/). An extension owns its presentation, parser or device protocol. The host owns identity, permission checks and the business transaction.
+
+**Install only code from a trusted publisher.** A signature authenticates the package against its verification root. Modules share NSH's runtime without instruction or memory isolation. A permission check on a host API is not a sandbox.
+
+## From package to page
+
+1. The [builder](../../tool/build-native-extension.mjs) packages a manifest and optional ES module source. Inspect metadata without evaluating the code.
+2. Verify the package and its root. Review dependencies, access and any pair grants. Save the signed bytes, root, grants, private namespace and version metadata transactionally.
+3. The [linker](../../apps/nsh-client/tsx/extensions/Pages.tsx) loads the approved revision. The registry resolves a semantic entry, such as an account or a recorded day, to the owner's chosen provider.
+4. The shell retains navigation, Back, safe areas and native overlays. A toolbar action goes to the mounted frame as revisioned input. A native editor borrows the invoking page's scope and releases it on dismissal.
+5. The [query queue](data.md#query-runtime) checks each caller's authority at entry and delivery. A visible owner interaction is required for a command. Revalidate the object, installed revision, lease and grants before acting.
+
+An unavailable alternative falls back to an authorized canonical provider. If none is available, offer installation or permission review and resume the intended route after approval. The shell has a narrow inspector for dates outside the Records window, not a second copy of each business page.
+
+## Choosing a capability
+
+| Intent | Host boundary |
+|---|---|
+| Display a total or trend | Return an authorized projection. Full totals are independent of page length. Money crosses as exact strings; missing measurements remain absent. |
+| Change a business record | Open an editor or submit declared draft kinds through the [proposal validator](../../apps/nsh-client/src/features/capture/record_proposal.rs). Keep extension provenance, review and Undo. |
+| Remember a setting | Compare the observed value and commit the preference with its audit entry. Transient view signals do not survive unmount. |
+| Keep private rows | Use a versioned declarative schema. Changes commit with the package update; reject incompatible downgrades. An owner action commits a bounded batch atomically. |
+| Share a fact | Match versioned service contracts and require a pair grant. Supply only a bounded provider projection. No raw tables, nested calls or cycles. |
+| React to an event | Deliver foreground occurrence metadata only. Handlers return inert suggestions. Never schedule background work or replay an event after restore. |
+| Use a file, model or search source | Native consent precedes the picker, single text call or allowlisted search. Return bounded text without handles, paths or keys. Active [Agent tools](agent/tools.md#web-and-extension-tools) have separate turn authority. |
+
+### Import a statement
+
+Automatic detection and explicit reader selection both dispatch to `parseStatement`. Rust decodes UTF-8, GB18030 or XLSX on a worker. The reader gets bounded content, never a path. Only [the bundled reader](../../extensions/statement-importers/) can issue canonical provider identities. Other importers use their own provenance.
+
+Persist the validated report. Resume and restore show it without running the parser again. A raw draft needs explicit parsing before any write. Native review owns account mapping, refund and transfer classification, duplicate detection, correction and atomic Undo. A parser cannot obtain [automatic posting](android/capture.md#auto-record-known-payments) authority.
+
+### Connect a service or device
+
+[Garmin Health](../../extensions/garmin-health/) owns region discovery, pagination, backoff and parsing. The host injects credentials only for declared HTTPS origins under one live task lease, bounds requests and refuses redirects. Running an integration and publishing observations require separate default-off grants. Source-tagged readings survive disconnection and uninstall. Browsing a chart never initiates a connection.
+
+[AFU-WL](../../extensions/afu-wl-scale/) identifies the device and decodes frames. [Android BLE](android/hardware.md) enforces a foreground lease on the reviewed GATT profile. Submitting measurement drafts needs separate permission. The host freezes the body profile, computes estimates and presents evidence for confirmation.
+
+## Distribution and upgrades
+
+- **APK:** the [bundled updater](../../apps/nsh-client/src/infrastructure/database/bundled_defaults.rs) authenticates the installed revision against its saved root on startup and restore. Archive the previous revision and replace it atomically. Preserve disabled state and unchanged or narrower grants. Drop removed grants; new or expanded access starts off. Respect uninstalls, rollbacks and independent installs. Private schema, record kind or dependency changes require review.
+- **Store:** verify the Ed25519 catalog against the build's pinned key, then check package identity, compatibility, size, digest and signature before review. The offline catalog is for discovery only. Without a valid Store key, use file import.
+- **File or generated draft:** require the companion public root for a file. Sign a generated draft locally with an ephemeral root. Both still need installation review.
+
+[Build a package](../../extensions/README.md) · [SDK recipes](../development/extensions.md) · [Publish the Store](../development/release.md#extension-store-publishing)

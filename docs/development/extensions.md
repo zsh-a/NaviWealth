@@ -1,0 +1,160 @@
+# Extension SDK patterns
+
+Start with a [working package](../../extensions/README.md#quickstart-native-component-package). Use these examples to connect it to the host. Follow the [TypeScript declarations](../../extensions/sdk/contracts/) for exact payloads and [capability rules](../architecture/extensions.md#choosing-a-capability) for grants.
+
+## Request the narrowest capability
+
+1. Choose a slot or handler, then declare the required capabilities in the manifest. Prefer a scoped query over a broader read. Use a proposal for business edits.
+2. Handle denial, revocation, a replaced package and an inactive page. Never keep using data after the owning scope has changed.
+3. Exercise the granted and denied paths in [native and mixed tests](testing.md). Authorize cross-package services separately from package permissions.
+
+## Build a page
+
+Import runtime hooks from `naviwealth-sdk/runtime` and shared [controls](../../extensions/sdk/ui/) from `naviwealth-sdk/ui`.
+
+The shell supplies the safe area, outer scroll, dock and Back. A tab owns its header, controls and gutters.
+
+### Layout and selection
+
+For tabs, use `<Screen pinTitle>` to keep the title and actions visible. The title shrinks after the first 24 points of scrolling. Put a date in `context` and toolbar buttons in `actions`.
+
+Use a `FocusBand` inside the page gutter for a related set of figures, a chart with its readout, or a connection. It uses the same translucent surface as native groups. Keep rows within the group flat.
+
+`Tabs` and `PillSwitch` use the same moving selection; choose `PillSwitch` for compact headers. Both use the native segmented control. Supply the committed `selected` value and handle `onChange` once on release, tap or keyboard selection. A horizontal drag previews choices locally, so it does not reload the page or rerun queries while crossing options.
+
+Pass exact strings to `Metric`, including sign and currency. Use `scale="report"` for a summary, `tile` for comparisons.
+
+For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/assets/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
+
+### Settings contributions
+
+The host supplies the extension title, page margins, package controls and permissions. Use `SettingsGroup` from `naviwealth-sdk/ui` for related controls in the `settings` slot. Each group draws its own surface within the page gutter. Separate rows with `Hairline` rather than nesting another surface. Lead with connection status or a useful measurement. For a module with an `extension-page`, include a named `ActionRow` to open it. When a settings contribution is present, the generic open action moves into Package & versions.
+
+For example, [Garmin Health](../../extensions/garmin-health/src/page.tsx) puts connection controls before the trend link:
+
+```tsx
+<FocusBand>{connectionControls}</FocusBand>
+<SettingsGroup>
+  <ActionRow label={tr("日记录")} run={() => actions.openDay(clock.day())} disabled={!clock.day() || actions.pending()} />
+  <ActionRow label={tr("健康趋势")} run={actions.openDashboard} disabled={actions.pending()} />
+</SettingsGroup>
+```
+
+### Keep the current view while a query loads
+
+Use `useQuery` for host-computed domain reads. Results deduplicate and cache by committed source revision, exact scope and authorized projection, and cancel stale tickets on parameter/visibility changes. Pass a 5th `subject` argument when switching presentation variants (period, pagination) of the **same authorized object** so `display()` retains the prior view while `previous()` indicates loading:
+
+```tsx
+const history = useQuery<NaviExtension.AssetHistoryResult>(
+  extension,
+  scope,
+  () => ({ type: "asset-history", period: period(), page: page(), gaps: gaps() }),
+  active,
+  () => "asset-history",
+);
+
+return (
+  <QueryContent
+    query={history}
+    render={(value) => <History data={value()} pending={history.previous()} />}
+  />
+);
+```
+
+- Always include actual object IDs in the subject key for object-specific views; never retain a different account, record, scope or permission.
+- Label retained views with `value().period` (the actual returned parameters) and guard commands against stale parameters.
+- Money arrives as exact minor-unit or millionth strings (`BigInt` for exact comparisons); missing observations stay `null` rather than zero.
+
+### Continuous lists
+
+Use `useInfiniteQuery` for one paged collection in an authorized native
+query. The request callback receives the bounded `PageRequest`; the result
+selector identifies its page, including nested fields. Use independent
+resources for independent collections and keep other page requests bounded.
+
+```tsx
+const records = useInfiniteQuery<NaviExtension.RecordsResult, NaviExtension.RecordRow>(
+  extension,
+  scope,
+  (page) => ({ type: "records", from: from(), to: to(), kinds: ["meal"], page }),
+  active,
+  16,
+  (result) => result.page,
+);
+
+return (
+  <InfiniteContent
+    query={records}
+    render={() => (
+      <ContinuousList
+        items={records.items()}
+        resource={records}
+        keyExtractor={(row) => row.record.id}
+        testID="meal-records"
+      >
+        {(row) => <DesignText>{row().title}</DesignText>}
+      </ContinuousList>
+    )}
+  />
+);
+```
+
+`first()` exposes the first accepted envelope, `pages()` the full prefix,
+and `items()` its flattened selected rows. Source revisions refresh the
+prefix atomically; changing the filters, scope or authority discards it.
+A selector may return null for an accepted non-paged state, for example an
+AI reading that is not ready yet.
+
+`ContinuousList` uses the native parent viewport, stable row keys, automatic
+append, inline retry and loading states. Set `autoLoad={false}` for compact
+overview groups that should expand only by explicit action. Lists whose
+bounded result is already complete need only `items` and `keyExtractor`,
+not a paging resource. Analysis period controls remain independent.
+
+## Act on a selection
+
+Keep transient filters in signals. Read grant-filtered observations with `useExtensionData`. Persist a setting with `setPreference(extension, scope, key, nextValue, observedPreviousValue)` so an intervening edit cannot be overwritten.
+
+Call `NativePages.command` from a visible owner action. For a new record, declare the draft kinds and use `propose-records`. Business writes go through native confirmation. For a route with a toolbar, consume each `props.input.revision` once in the mounted frame.
+
+## Choose a handler
+
+Export named handlers from `src/handlers.ts`. Start with the [manifest and SDK contracts](../../extensions/sdk/contracts/).
+
+| Manifest capability | Named export | Contract |
+|---|---|---|
+| Published facts | `readFacts(data)` → `Fact[]` | Runs without mounting UI; citable by Review/Agent |
+| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Host owns dismissal by stable `key` |
+| `import_committed` | `onImportCommitted(input)` → `HookOutput` | Exact receipt-bound post-import suggestions |
+| `tools` | `assistantTool({ id, data })` → `ToolOutput` | Read-only text/facts for active Personal Agent |
+| `subscriptions` | `onForegroundEvent(event)` → `ForegroundEventOutput` | Metadata-only foreground events; max 4 inert suggestions |
+| `services` | `callService({ id, version, input, source })` → scalar object | Versioned read-only cross-package service (requires pair grant) |
+| `importer` | `parseStatement(file)` → `ImportReport` | Parses decoded file text into inert statement review drafts |
+| `statement_enricher` | `enrichStatement(input)` → `EnrichmentOutput` | Suggests categories/merchants/kinds on drafts |
+| `integration` | `integrationTask(input)` → `{ ok, message? }` | Async HTTPS integration (`connect`, `foreground`, explicit tasks) |
+
+## Adapt an existing package
+
+- [Subscription tracking](../../extensions/subs/) shows how to expose a read-only tool. A published service also requires a grant for the specific consumer and provider.
+- [Garmin Health](../../extensions/garmin-health/) declares HTTPS origins and credential fields. Request permission to run the integration separately from permission to publish observations.
+- [AFU-WL](../../extensions/afu-wl-scale/) uses `createBleSession` for a reviewed GATT profile and submits measurement evidence via `naviwealth-sdk/measurements`.
+- [Statement readers](../../extensions/statement-importers/) receive bounded decoded content and return typed candidates. Test unsupported input and duplicates with [redacted fixtures](../../extensions/statement-importers/tests/fixtures/README.md).
+
+Read private rows with `private-rows` and group edits in an owner-triggered `private-transaction`. Validate upgrades and incompatible downgrades. For an explicit model, file or public-source request use the corresponding `NativePages` consent task; never request a key or a file path from a page.
+
+### Test a shared payment
+
+Share this synthetic text to exercise the bundled reader. Open the pending receipt in Today and verify the amount and account before confirming:
+
+```text
+微信支付
+交易类型：商户消费
+交易状态：支付成功
+支付时间：2026-12-08 12:10:03
+实付金额：¥38.50
+交易单号：example-001
+交易对方：示例餐厅
+支付方式：零钱
+```
+
+For Alipay, use `支付宝` as the heading and `交易订单号` as the reference field. Only completed CNY purchases with an explicit transaction identity and exact timestamp are accepted; other shared text remains unsent in Personal Agent. This is a supported text format, not a claim that either payment app exports it verbatim. Review reuses canonical source rules and exact-reference deduplication.

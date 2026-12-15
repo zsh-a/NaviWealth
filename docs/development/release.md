@@ -1,6 +1,6 @@
 # Release operations
 
-For the APK use the [release command](#nsh-android-releases) only on explicit request. Publishing the [Extension Store](#extension-store-publishing) is independent. Both rely on [CI](ci.md).
+For the APK use the [release command](#nsh-android-releases) only on explicit request. Publishing the [Extension Store](#extension-store-publishing) is independent. Both rely on [CI](testing.md#how-ci-selects-jobs).
 
 ## NSH Android Releases
 
@@ -19,7 +19,7 @@ commits a `NaviWealth-Release: nsh-vX.Y.Z` trailer and pushes only `main`.
 Ordinary development leaves version/build numbers unchanged. The trusted main
 push is the explicit release request; PRs and ordinary commits cannot publish.
 
-The [CI pipeline](ci.md) handles the following steps automatically:
+The [CI pipeline](testing.md#how-ci-selects-jobs) handles the following steps automatically:
 
 1. Run the client, domain and documentation suites once on the release commit,
    alongside `tool/build-nsh-android-host.sh release` (ARM64 build, JVM tests,
@@ -54,10 +54,10 @@ GitHub Release contains all three files. A manual dispatch with
 
 - **Diagnostics:** The normal APK includes the local diagnostic recorder.
   Detailed recording is an owner-controlled, time-bounded runtime setting.
-- **Package identity:** Production package ID is `com.naviwealth.app` (fixed
-  certificate since v0.2.1 build 4). The rolling securities catalog and
+- **Package identity:** Production package ID is `com.naviwealth.app` with a fixed
+  signing certificate. The rolling securities catalog and
   `extension-store` releases use `--latest=false`; the in-app updater reads APK
-  releases. Historical Flutter releases remain untouched.
+  releases. Keep existing release assets immutable.
 
 ## Extension Store Publishing
 

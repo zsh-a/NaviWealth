@@ -17,6 +17,6 @@
 3. 确认无误后点「替换并恢复」。应用会在本机保留恢复前的安全副本。若预演后本机记录发生变化，需要重新校验。
 4. 核对账户余额、持仓、一条带照片的记录、对话、记忆和已安装扩展。模型密钥、服务凭据、发送授权和行情缓存不随备份迁移，按需重新配置。
 
-恢复后，个人助理不会自动重试中断的任务或发送排队消息。先检查保存回执，再按需[取回草稿或重试](personal-agent.md#助理还在回复时)。
+恢复后，[自动入账](recording.md#让熟悉的付款自动入账)会关闭，需要时重新开启。个人助理不会自动重试中断的任务或发送排队消息。先检查保存回执，再按需[取回草稿或重试](personal-agent.md#助理还在回复时)。
 
-[第一次使用](getting-started.md) · [备份格式与恢复机制](../../apps/nsh-client/README.md#encrypted-backups-nwbk--photo-lifecycle)
+[第一次使用](getting-started.md) · [备份格式与恢复机制](../architecture/data.md#backup-and-restore)

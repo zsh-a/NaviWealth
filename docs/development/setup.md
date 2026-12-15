@@ -1,8 +1,10 @@
-# Local Development Guide
+# Set up a development machine
 
-Environment setup for the NSH native client, Rust domain crates, TypeScript extensions and Android debugging.
+For a domain change, enter that Rust workspace. For a page, start with the [extension quickstart](../../extensions/README.md). To run the app, install the platform dependencies below and follow the [client preview](../../apps/nsh-client/README.md#desktop-previews).
 
-## Rust Workspaces
+Use Bash, Git, Python 3.11+, Node.js 24 and `jq`. Release status and retries also use the GitHub CLI.
+
+## Rust workspaces
 
 Both Rust toolchain files pin `nightly-2026-12-10`, including `rustfmt` and
 `clippy`; `apps/nsh-client/rust-toolchain.toml` also includes Android targets
@@ -24,16 +26,13 @@ quick checks and targeted tests. For the same input paths, CI uses the same
 for commits only, run `python3 tool/ci/plan.py --base origin/main`. A missing
 CI base runs all checks; an invalid explicit local base stops with an error.
 The checker reports exact commands and never regenerates committed installers or
-fixtures silently. Use the package/build commands below to refresh those inputs.
-
-The verification and release tooling uses Bash, Python 3.11+, Node.js 24, Git
-and `jq`; release status and retry commands use the GitHub CLI.
+fixtures silently. Regenerate [signed packages](../../extensions/README.md#build-and-preview) only when changing their sources.
 
 Dependency updates should be explicit `cargo update` commits reviewed with their lockfile diffs.
 
-Inspect `./tool/check.sh --plan` before running it. For targeted checks, full verification and flow registration, see the [test strategy](../testing/strategy.md).
+Inspect `./tool/check.sh --plan` before running it. For targeted checks, full verification and flow registration, see the [test strategy](testing.md).
 
-## TypeScript Extensions & Mixed App Tooling
+## Extensions and mixed app
 
 Extension development uses Node.js 24 and the pinned **NSH 0.9.0** CLI.
 Check `nsh --version` before compiling. NSH 0.9 separates CLI upgrades
@@ -43,7 +42,6 @@ when installing the exact project pin.
 
 ```bash
 npm ci --prefix extensions --ignore-scripts --no-audit
-npm --prefix extensions run build          # compile & sign installers + offline Store catalog
 npm --prefix extensions run check          # Biome, types, tooling tests & installer freshness
 node tool/extension-dev.mjs preview extensions/garmin-health --seed garmin-health --watch
 ```
@@ -58,7 +56,7 @@ node tool/build-native-test-app.mjs --check   # rebuild without --check after Ap
 
 See [Extension Development](../../extensions/README.md) and [`apps/nsh-client/README.md`](../../apps/nsh-client/README.md).
 
-## Linux & Android System Prerequisites
+## Linux and Android prerequisites
 
 - **Linux:** Clang/libclang for Rust and headless tests. For the rendered desktop host also install GTK 4 and GStreamer development packages (Ubuntu: `clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev`).
 - **Android packaging:** JDK 17, Android SDK, NDK and NSH 0.9.0 CLI matching the pinned versions in `.github/workflows/nsh-client.yml`.
@@ -86,9 +84,9 @@ Known pitfalls:
 - **Scripts outside your configured shell:** Export `JAVA_HOME` / `ANDROID_*` explicitly (otherwise `apksigner: exec: java: not found`).
 - **Let NSH configure Android linking:** Bare `cargo check --target x86_64-linux-android` fails in `cc-rs` without NSH's NDK environment; use `nsh` or `tool/build-nsh-android-host.sh`.
 - **ABI compatibility:** The app-owned BLE host is `arm64-v8a`-only; an x86_64 emulator requires arm64 translation (`ro.product.cpu.abilist`). The `.bledev` debug package keeps production app data separate.
-- **Evidence boundary:** Emulator runs cover UI and flow debugging; physical-device roadmap gates still require real hardware.
+- **Evidence boundary:** Emulator runs cover UI and flow debugging; [physical checks](../acceptance.md) still require real hardware.
 
-## Cargo Configuration & Diagnostics
+## Cargo diagnostics
 
 - `.cargo/config.toml` enables backtraces and first-party debug logs while respecting `RUST_BACKTRACE` and `RUST_LOG`, and keeps line-table debug info to limit disk usage.
 - For full debugger variable inspection in `apps/nsh-client/`, run `cargo --config 'profile.dev.package.naviwealth-app.debug=2' build` (or `CARGO_PROFILE_DEV_DEBUG=2` in other workspaces).
@@ -97,7 +95,7 @@ Known pitfalls:
 
 ### NSH test and build cache
 
-See [flow registration](../testing/strategy.md#flow-registration) for the client binaries and focused tests.
+See [flow registration](testing.md#flow-registration) for the client binaries and focused tests.
 
 Before a local full client verification or release build, run from the repository root:
 

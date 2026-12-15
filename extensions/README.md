@@ -1,15 +1,6 @@
-# NaviWealth Extension Development
+# Build a NaviWealth extension
 
-Developer guide for authoring, checking, previewing and packaging TypeScript/TSX extensions for NaviWealth (`api: "3"`).
-
-- **Recipes and permissions:** [SDK patterns](../docs/development/extension-sdk.md)
-- **Architecture & boundaries:** [`docs/architecture/extension-platform.md`](../docs/architecture/extension-platform.md)
-- **Query/cache lifecycle:** [`docs/architecture/data-runtime.md`](../docs/architecture/data-runtime.md)
-- **TypeScript API:** [`sdk/index.d.ts`](sdk/index.d.ts) exports the [capability contracts](sdk/contracts/) as `NaviExtension`.
-- **Design system:** [`apps/nsh-client/DESIGN.md`](../apps/nsh-client/DESIGN.md)
-- **Rust validation contracts:** [`crates/navi-extensions/src/`](../crates/navi-extensions/src/)
-
-> **Trust model:** Installed extensions run as native ES modules in NSH's shared application runtime rather than an instruction-level sandbox. Signing proves integrity and publisher identity; install only trusted code.
+Create a page outside `extensions/` to try the SDK without changing the distributed packages. Use [SDK recipes](../docs/development/extensions.md) to connect it to real data and [host permissions](../docs/architecture/extensions.md) to decide which capabilities to request.
 
 ## Quickstart: Native Component Package
 
@@ -49,7 +40,7 @@ export function Page(_props: NativePageProps) {
 
 With the [toolchain](../docs/development/setup.md) installed, run `node tool/extension-dev.mjs check counter` from the repository root. Keep experiments outside `extensions/`, which is reserved for distributed packages.
 
-## Build, Test, Local Preview & Packaging
+## Build and preview
 
 Install locked tooling once from the repository root:
 
@@ -79,11 +70,11 @@ node tool/extension-dev.mjs preview extensions/garmin-health --seed garmin-healt
 
 - Uses the real NSH debug desktop host with an isolated Linux test database, fixture grants and network disabled.
 - Options: `--placement tab|page|today|review|settings`, `--scheme dark|light`, `--out <dir>`, `--replace-local`, `--watch`.
-- For manual device install: build with `node tool/build-native-extension.mjs <dir> <out>.nshpkg`, then import the `.nshpkg` and its companion `.pub` verification root under **Settings → Extensions & devices → Extensions → Import from file**.
+- For manual device install: build with `node tool/build-native-extension.mjs <dir> <out>.nshpkg`, then import the `.nshpkg` and its companion `.pub` verification root under **Settings → Extensions → Import from file**.
 
-## Maintained Packages & Extension Store
+## Package inventory
 
-Only real personal-use packages are distributed; synthetic capability fixtures live under `apps/nsh-client/tests/fixtures/extensions/`. Store metadata lives in [`store-metadata.json`](store-metadata.json) and publishing is handled by the manual `extension-store` workflow ([release policy](../docs/operations/release.md#extension-store-publishing)).
+Only real personal-use packages are distributed; synthetic capability fixtures live under `apps/nsh-client/tests/fixtures/extensions/`. Store metadata lives in [`store-metadata.json`](store-metadata.json) and publishing is handled by the manual `extension-store` workflow ([release policy](../docs/development/release.md#extension-store-publishing)).
 
 ### Bundled with the APK
 
