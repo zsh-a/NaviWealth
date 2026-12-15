@@ -20,6 +20,7 @@ import { Period } from "./period";
 import { Footnote, Label, PageStack, Panel, Resource, Stack } from "./ui";
 
 const READING_PAGE_SIZE = 12;
+const EMPTY_READING = tr("记录支出、饮食或体重后，就能在这里比较每周和每月的变化。");
 export const QUESTIONS = [tr("钱都花在哪了？"), tr("睡眠和头疼有关吗？"), tr("和上一期比呢？")];
 /** The overview's one entry into a scoped, unsent conversation. */
 const ASK_PERIOD = tr("这一期有什么值得注意的？");
@@ -124,7 +125,7 @@ function ReadingContent(props: {
     const status = props.status;
     switch (status.status) {
       case "empty":
-        return <Label>{tr("记录支出、饮食或体重后，就能在这里比较每周和每月的变化。")}</Label>;
+        return <Label>{EMPTY_READING}</Label>;
       case "in-progress":
         return <Label>{tr("本期结束后可生成解读。")}</Label>;
       case "preparing":
@@ -313,7 +314,11 @@ export function ReadingOverview(props: PageProps & { writeNote?: () => void }) {
             <Button
               testID="extension-action-open-reading"
               onPress={open}
-              accessibilityLabel={tr("解读说明")}
+              accessibilityLabel={
+                result().status.status === "empty"
+                  ? `${EMPTY_READING} ${tr("解读说明")}`
+                  : tr("解读说明")
+              }
               activeStyle={{ opacity: 0.65 }}
               style={{
                 flexDirection: "row",
@@ -329,7 +334,7 @@ export function ReadingOverview(props: PageProps & { writeNote?: () => void }) {
                 <DesignText variant="subhead" tone="muted">
                   {result().status.status === "in-progress"
                     ? tr("本期结束后可生成解读。")
-                    : tr("解读说明")}
+                    : EMPTY_READING}
                 </DesignText>
               </View>
               <DesignIcon icon="chevron" size={14} tone="muted" />
