@@ -337,7 +337,7 @@ pub(super) static STRINGS: Strings = Strings {
     key_note: "Stored only on this device and sent only to the address above.",
     show_key: "Show key",
     hide_key: "Hide key",
-    test_connection: "Test connection",
+    test_model: "Test model",
     daily_goal: "Daily calorie goal",
     goal_note: "Optional. Leave empty to show the day without a goal.",
     error_url: "Enter an address starting with https://",

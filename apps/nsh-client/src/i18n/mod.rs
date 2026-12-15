@@ -337,7 +337,7 @@ pub struct Strings {
     pub key_note: &'static str,
     pub show_key: &'static str,
     pub hide_key: &'static str,
-    pub test_connection: &'static str,
+    pub test_model: &'static str,
     pub daily_goal: &'static str,
     pub goal_note: &'static str,
     pub error_url: &'static str,
@@ -489,12 +489,11 @@ impl Strings {
         }
     }
 
-    /// The connection test's success.
-    pub fn connected(&self, model: &str, seconds: f64) -> String {
+    pub fn model_verified(&self, seconds: f64) -> String {
         if self.zh() {
-            format!("已连接 · {model} 用时 {seconds:.1} 秒")
+            format!("模型 ID 一致，工具调用正常 · {seconds:.1} 秒")
         } else {
-            format!("Connected · {model} answered in {seconds:.1} s")
+            format!("Model ID matched and tool call succeeded · {seconds:.1} s")
         }
     }
 

@@ -31,7 +31,9 @@ Manual retry creates an attempt under the same task. Use the matching `history_s
 
 ## Single text calls
 
-A connection test and a Review reading each use one request without retry, history, images or tools. The owner initiates the reading and approves its destination. Only computed period facts leave the phone. The [validator](../../../apps/nsh-client/src/features/review/review_reading.rs) rejects digits and unknown facts. The host inserts and links every displayed figure.
+Testing a model sends one fixed text request using the conversation provider and a single inert tool declaration. The client validates the tool name and arguments without executing it. Only an exact match between the requested and reported model IDs passes. A different or unavailable ID gives a warning; the owner can still save a known alias. No personal data, history, photos or retries are involved.
+
+A Review reading uses one request without retries, history, images or tool execution. The owner initiates the reading and approves its destination. Only computed period facts leave the phone. The [validator](../../../apps/nsh-client/src/features/review/review_reading.rs) rejects digits and unknown facts. The host inserts and links every displayed figure.
 
 [Diagnostics](../android/diagnostics.md) retain fixed outcomes, elapsed times and random trace IDs, never provider bodies, thinking text, prompts, images or keys.
 

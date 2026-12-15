@@ -46,6 +46,19 @@ fn message_response(text: String) -> Value {
     )
 }
 
+fn check_response(model: Option<&str>) -> Value {
+    let mut reply = output_response(json!([{
+        "id":"fc_probe", "call_id":"call_probe", "type":"function_call", "name":"check_connection",
+        "arguments":json!({"status":"OK"}).to_string(), "status":"completed"
+    }]));
+    if let Some(model) = model {
+        reply["model"] = json!(model);
+    } else {
+        reply.as_object_mut().unwrap().remove("model");
+    }
+    reply
+}
+
 fn body(request: &HttpRequest) -> Value {
     let nsh_core::platform::HttpBody::Bytes(bytes) = &request.body else {
         panic!("JSON request")
@@ -58,7 +71,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     let endpoint = "POST https://models.example.test/custom/v1/responses";
     let stub = Arc::new(StubNetwork::new([(
         endpoint.into(),
-        response(200, message_response("OK".into())),
+        response(200, check_response(Some("responses-test"))),
     )]));
     let mut entries = responses_account();
     let settings: Value = json!({"account": {"provider":"open_ai_compatible", "base_url":"https://models.example.test/custom/v1", "model":"custom-image-model"}});
@@ -78,11 +91,14 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.press_ready("role:option[Anthropic]")?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Responses]")?;
-    app.press_ready("Test connection")?;
-    app.wait_for("text:/^Connected/")?;
+    app.press_ready("Test model")?;
+    app.wait_for("text:/requested custom-image-model and the service returned responses-test/")?;
+    assert!(!app.screen().matches("text:/^Model ID matched/")?);
     assert_eq!(stub.requests().len(), 1);
     let request = body(&stub.requests()[0]);
     assert_eq!(request["model"], "custom-image-model");
+    assert_eq!(request["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(request["tools"][0]["name"], "check_connection");
     assert_eq!(request["store"], false);
     assert!(request.get("messages").is_none());
     app.press_ready("Save")?;
@@ -122,7 +138,7 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     let endpoint = "POST http://localhost:8080/v1/responses";
     let stub = Arc::new(StubNetwork::new([(
         endpoint.into(),
-        response(200, message_response("OK".into())),
+        response(200, check_response(Some("local-image-model"))),
     )]));
     let (mut app, storage) = start(Vec::new(), Some(stub.clone()));
     app.press_ready("label:Settings")?;
@@ -140,9 +156,9 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     app.clear_ready("text:https://api.openai.com/v1")?;
     app.type_ready("text:https://api.openai.com/v1", "http://localhost:8080/v1")?;
     app.type_ready("text:A model that accepts images", "local-image-model")?;
-    // Test connection checks the typed draft before it is saved.
-    app.press_ready("Test connection")?;
-    app.wait_for("text:/^Connected/")?;
+    // Test model checks the typed draft before it is saved.
+    app.press_ready("Test model")?;
+    app.wait_for("text:/^Model ID matched and tool call succeeded/")?;
     app.press_ready("Save")?;
     let entered: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert_eq!(
@@ -249,6 +265,45 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
 }
 
 #[test]
+fn model_check_does_not_pass_on_missing_metadata_plain_ok_or_provider_rejection()
+-> Result<(), String> {
+    for (status, reply, expected) in [
+        (200, check_response(None), "No model ID was available"),
+        (200, message_response("OK".into()), "Tool check failed"),
+        (
+            400,
+            json!({"error":{"code":"model_not_found","message":"private provider detail"}}),
+            "Model not found",
+        ),
+        (
+            403,
+            json!({"error":{"type":"permission_error"}}),
+            "HTTP 403",
+        ),
+        (
+            400,
+            json!({"error":{"code":"tools_not_supported"}}),
+            "Tool calling is not supported",
+        ),
+    ] {
+        let stub = Arc::new(StubNetwork::new([(
+            "POST https://api.openai.com/v1/responses".into(),
+            response(status, reply),
+        )]));
+        let (mut app, _) = start(responses_account(), Some(stub.clone()));
+        app.press_ready("label:Settings")?;
+        app.press_ready("label:/^Model account, /")?;
+        app.press_ready("label:Edit model responses-test")?;
+        app.press_ready("Test model")?;
+        app.wait_for(&format!("text:/{expected}/"))?;
+        assert!(!app.screen().matches("text:/^Model ID matched/")?);
+        assert!(!app.screen().matches("text:/private provider detail/")?);
+        assert_eq!(stub.requests().len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> Result<(), String> {
     let stub = network(
         401,
@@ -259,8 +314,8 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
     app.press_ready("label:/^Model account, /")?;
     app.press_ready("text:Add model")?;
     app.type_ready("text:Paste your key", "sk-ant-wrong")?;
-    app.press_ready("Test connection")?;
-    app.wait_for("text:/Code HTTP 401$/")?;
+    app.press_ready("Test model")?;
+    app.wait_for("text:/Diagnostic code: HTTP 401/")?;
     app.wait_for("text:Save a valid account to use AI features.")?;
     app.on_dialog(|dialog| {
         assert_eq!(dialog.title.as_deref(), Some("Discard unsaved changes?"));
@@ -290,7 +345,7 @@ fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test(
     let mut settings: Value = serde_json::from_str(&entries[0].1).unwrap();
     settings["send_check_off"] = json!(["old-conversation"]);
     entries[0].1 = settings.to_string();
-    let mut reply = response(200, message_response("OK".into()));
+    let mut reply = response(200, check_response(Some("responses-test")));
     reply.delay = Duration::from_millis(600);
     let stub = Arc::new(StubNetwork::new([(
         "POST https://api.openai.com/v1/responses".into(),
@@ -300,11 +355,11 @@ fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test(
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
     app.press_ready("label:Edit model responses-test")?;
-    app.press_ready("Test connection")?;
+    app.press_ready("Test model")?;
     app.clear_ready("label:Model")?;
     app.type_ready("label:Model", "replacement-model")?;
     app.wait(Duration::from_millis(750))?;
-    assert!(!app.shows("text:/^Connected/"));
+    assert!(!app.screen().matches("text:/^Model ID matched/")?);
     app.wait_for("text:Unsaved account changes")?;
     app.press_ready("text:Save")?;
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();

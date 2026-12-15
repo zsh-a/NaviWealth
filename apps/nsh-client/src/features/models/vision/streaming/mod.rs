@@ -32,11 +32,15 @@ pub(super) struct HostRequest {
     reply: futures::channel::oneshot::Sender<Result<nsh_core::prelude::HttpResponse, ()>>,
 }
 
-pub(super) async fn complete(
+pub(super) async fn run<T, F>(
     account: ModelAccount,
-    request: LlmRequest,
     timeout: Duration,
-) -> Result<runtime::LlmResponse, VisionFailure> {
+    call: impl FnOnce(navi_assistant::Config, navi_assistant::CancellationToken) -> F + Send + 'static,
+) -> Result<T, VisionFailure>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T, LlmError>> + Send,
+{
     let mut config = configuration(&account, timeout);
     let use_host = HOST_NETWORK.load(Ordering::Relaxed);
     let (send, mut receive) = mpsc::unbounded();
@@ -48,9 +52,7 @@ pub(super) async fn complete(
         };
         let cancel = navi_assistant::CancellationToken::new();
         let _cancel = cancel.clone().drop_guard();
-        let result = runtime::complete(&config, request, cancel)
-            .await
-            .map_err(llm_failure);
+        let result = call(config, cancel).await.map_err(llm_failure);
         drop(send);
         result
     });

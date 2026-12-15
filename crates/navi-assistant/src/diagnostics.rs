@@ -13,6 +13,8 @@ pub(crate) const CODES: &[&str] = &[
     "assistant_network",
     "assistant_tls",
     "assistant_image_unsupported",
+    "assistant_model_not_found",
+    "assistant_tools_unsupported",
     "assistant_stream_incomplete",
     "assistant_empty_response",
     "assistant_output_truncated",
@@ -95,6 +97,16 @@ pub(crate) fn classify(message: &AssistantMessage) -> &'static str {
         Some("rate_limit_exceeded" | "rate_limit_error") => return "assistant_rate_limit",
         Some("authentication_error" | "invalid_api_key") => return "assistant_authentication",
         Some("permission_error" | "permission_denied") => return "assistant_permission",
+        Some(
+            "model_not_found" | "model_not_exist" | "unknown_model" | "invalid_model"
+            | "deploymentnotfound",
+        ) => return "assistant_model_not_found",
+        Some(
+            "tools_not_supported"
+            | "unsupported_tools"
+            | "tool_use_unsupported"
+            | "function_calling_not_supported",
+        ) => return "assistant_tools_unsupported",
         Some("unsupported_image" | "image_not_supported" | "unsupported_image_input") => {
             return "assistant_image_unsupported";
         }
@@ -184,6 +196,14 @@ mod tests {
                 "assistant_quota",
             ),
             ("http error 429: secret-key", "assistant_rate_limit"),
+            (
+                r#"http error 400: {"error":{"code":"model_not_found","message":"secret-key"}}"#,
+                "assistant_model_not_found",
+            ),
+            (
+                "provider error [tools_not_supported]: secret-key",
+                "assistant_tools_unsupported",
+            ),
             (
                 "http error 400: this model does not support image inputs secret-key",
                 "assistant_image_unsupported",

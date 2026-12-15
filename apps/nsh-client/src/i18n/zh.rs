@@ -313,7 +313,7 @@ pub(super) static STRINGS: Strings = Strings {
     key_note: "只保存在本机，只会发送到上面的地址。",
     show_key: "显示密钥",
     hide_key: "隐藏密钥",
-    test_connection: "测试连接",
+    test_model: "测试模型",
     daily_goal: "每日热量目标",
     goal_note: "可选，留空则不设目标。",
     error_url: "请输入以 https:// 开头的地址。",

@@ -27,6 +27,24 @@ pub(super) fn context(request: &LlmRequest) -> Context {
     context
 }
 
+pub(super) fn check_context() -> Context {
+    Context {
+        system_prompt: Some(
+            "Test tool calling. Call the provided tool exactly once, without a text reply.".into(),
+        ),
+        messages: vec![UserMessage::new("Call check_connection with status OK.", 0).into()],
+        tools: vec![Tool {
+            name: CHECK_TOOL.into(),
+            description: "Report the connection test result. No action is performed.".into(),
+            parameters: Schema::new(json!({
+                "type":"object", "additionalProperties":false, "required":["status"],
+                "properties":{"status":{"type":"string","enum":["OK"]}}
+            })),
+            constrained_sampling: None,
+        }],
+    }
+}
+
 /// Reject malformed native Responses identifiers at the provider boundary.
 pub(super) fn valid_responses_id(id: &str) -> bool {
     fn safe(part: &str) -> bool {

@@ -219,7 +219,7 @@ async fn text_and_structured_result_reach_all_three_provider_wires() {
 }
 
 #[tokio::test]
-async fn bare_json_and_tool_free_ping_work_on_every_provider() {
+async fn bare_json_and_plain_text_work_on_every_provider() {
     for provider in [
         Provider::Anthropic,
         Provider::OpenAiCompatible,
@@ -256,6 +256,62 @@ async fn bare_json_and_tool_free_ping_work_on_every_provider() {
         );
         assert!(wire.to_string().contains("Reply with OK."));
         assert!(!wire.to_string().contains("emit_result"));
+    }
+}
+
+#[tokio::test]
+async fn model_check_uses_one_inert_tool_and_only_reports_wire_identity() {
+    for provider in [
+        Provider::Anthropic,
+        Provider::OpenAiCompatible,
+        Provider::OpenAiResponses,
+    ] {
+        let (base, wire) = server(vec![response(
+            provider,
+            vec![("call_probe", "check_connection", json!({"status":"OK"}))],
+            false,
+        )]);
+        let reported = recognition::check_model(&config(provider, base), CancellationToken::new())
+            .await
+            .unwrap();
+        // The pinned Anthropic stream does not expose message_start.model.
+        let expected = (provider != Provider::Anthropic).then_some("provider-actual-model");
+        assert_eq!(reported.as_deref(), expected, "{provider:?}");
+        let wire = wire.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(wire["model"], "owner-model");
+        let tools = wire["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 1);
+        assert!(
+            tools[0]["name"] == "check_connection"
+                || tools[0]["function"]["name"] == "check_connection"
+        );
+        assert!(!wire.to_string().contains("tool_result"));
+
+        let (base, _wire) = server(vec![text_response(provider, r#"{"status":"OK"}"#)]);
+        let error = recognition::check_model(&config(provider, base), CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert_eq!(error.record.code, "model_check_tool");
+    }
+}
+
+#[tokio::test]
+async fn model_check_rejects_wrong_tools_and_arguments() {
+    let provider = Provider::OpenAiCompatible;
+    for (name, args) in [
+        ("propose_record", json!({"status":"OK"})),
+        ("check_connection", json!({"status":"failed"})),
+        ("check_connection", json!({"status":"OK","extra":1})),
+    ] {
+        let (base, _wire) = server(vec![response(
+            provider,
+            vec![("call_probe", name, args)],
+            false,
+        )]);
+        let error = recognition::check_model(&config(provider, base), CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert_eq!(error.record.code, "model_check_tool");
     }
 }
 

@@ -5,15 +5,17 @@ mod bridge;
 mod types;
 use crate::{
     CancellationToken, Config, diagnostics,
+    provider::Purpose,
     request::{self, RequestError, ResponseLimits},
 };
 use rpi_ai::provider::SimpleStreamOptions;
-use rpi_ai::types::StopReason;
+use rpi_ai::types::{StopReason, ToolCall};
 use rpi_ai::{AssistantMessage, Content};
 use serde_json::{Value, json};
 pub use types::*;
 
 const RESULT_TOOL: &str = "emit_result";
+const CHECK_TOOL: &str = "check_connection";
 const MAX_RESPONSE_BYTES: usize = 100_000;
 const MAX_REQUEST_BYTES: usize = 32_000_000;
 
@@ -63,15 +65,49 @@ pub async fn complete(
     {
         return Err(LlmError::new("recognition_invalid_request"));
     }
-    let (model, provider) = crate::provider::build(config, crate::provider::Purpose::Single)
+    let message = send(
+        config,
+        bridge::context(&request),
+        request.max_output_tokens,
+        Purpose::Single,
+        cancel,
+    )
+    .await?;
+    response(&request, message)
+}
+
+/// Exercise the conversation provider with a single inert tool declaration.
+/// Never execute the call or substitute the requested ID for missing metadata.
+pub async fn check_model(
+    config: &Config,
+    cancel: CancellationToken,
+) -> Result<Option<String>, LlmError> {
+    let message = send(config, bridge::check_context(), 512, Purpose::Text, cancel).await?;
+    let call = checked_call(&message)?.ok_or_else(|| LlmError::new("model_check_tool"))?;
+    if call.name != CHECK_TOOL || call.arguments != json!({"status":"OK"}) {
+        return Err(LlmError::new("model_check_tool"));
+    }
+    Ok(message.response_model.filter(|id| !id.trim().is_empty()))
+}
+
+async fn send(
+    config: &Config,
+    context: rpi_ai::Context,
+    max_output_tokens: u32,
+    purpose: Purpose,
+    cancel: CancellationToken,
+) -> Result<AssistantMessage, LlmError> {
+    if cancel.is_cancelled() {
+        return Err(LlmError::new("recognition_cancelled"));
+    }
+    let (model, provider) = crate::provider::build(config, purpose)
         .map_err(|_| LlmError::new("recognition_configuration"))?;
-    let context = bridge::context(&request);
     let options = SimpleStreamOptions {
         signal: cancel,
         timeout: Some(config.limits.timeout),
         stream_idle_timeout: Some(config.limits.timeout),
         max_retries: Some(0),
-        max_tokens: Some(u64::from(request.max_output_tokens).clamp(1, 16_384)),
+        max_tokens: Some(u64::from(max_output_tokens).clamp(1, 16_384)),
         ..Default::default()
     };
     let (_, message) = request::execute(
@@ -95,9 +131,10 @@ pub async fn complete(
         RequestError::Protocol => LlmError::new("recognition_invalid_response"),
         RequestError::Provider(_, error) => classify_error(&error),
     })?;
-    response(&request, message)
+    Ok(message)
 }
-fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmResponse, LlmError> {
+
+fn checked_call(message: &AssistantMessage) -> Result<Option<&ToolCall>, LlmError> {
     if matches!(
         message.raw_stop_reason.as_deref(),
         Some("refusal" | "content_filter")
@@ -106,7 +143,7 @@ fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmRespon
     }
     match message.stop_reason {
         StopReason::Length => return Err(LlmError::new("provider_output_truncated")),
-        StopReason::Error | StopReason::Aborted => return Err(classify_error(&message)),
+        StopReason::Error | StopReason::Aborted => return Err(classify_error(message)),
         StopReason::Stop | StopReason::ToolUse => {}
         _ => return Err(LlmError::new("recognition_invalid_response")),
     }
@@ -134,7 +171,7 @@ fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmRespon
     {
         return Err(LlmError::new("recognition_invalid_response"));
     }
-    let content = if let Some(call) = calls.first() {
+    if let Some(call) = calls.first() {
         if call.recorded.is_some()
             || call.namespace.is_some()
             || call.id.is_empty()
@@ -142,6 +179,13 @@ fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmRespon
         {
             return Err(LlmError::new("recognition_invalid_response"));
         }
+        return Ok(Some(call));
+    }
+    Ok(None)
+}
+
+fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmResponse, LlmError> {
+    let content = if let Some(call) = checked_call(&message)? {
         if call.name != RESULT_TOOL || request.response_schema.is_none() {
             return Err(LlmError::new("recognition_invalid_tool"));
         }
@@ -158,6 +202,12 @@ fn response(request: &LlmRequest, message: AssistantMessage) -> Result<LlmRespon
 }
 fn classify_error(message: &AssistantMessage) -> LlmError {
     let code = match diagnostics::classify(message) {
+        "assistant_model_not_found" => return LlmError::new("model_not_found"),
+        "assistant_tools_unsupported" => return LlmError::new("tools_unsupported"),
+        "assistant_permission" if diagnostics::http_status(message) != Some(403) => {
+            return LlmError::new("model_permission_denied");
+        }
+        "assistant_protocol" => "recognition_invalid_response",
         "assistant_cancelled" => "recognition_cancelled",
         "assistant_refusal" => "provider_refusal",
         "assistant_timeout" => "recognition_timeout",

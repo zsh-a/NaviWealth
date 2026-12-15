@@ -31,7 +31,25 @@ pub fn failure_copy(strings: &'static Strings, failure: &VisionFailure) -> (&'st
         VisionFailure::Refused => pair(strings.failure_refused),
         VisionFailure::Provider(error) => match error {
             ProviderError::Unauthorized => pair(strings.failure_unauthorized),
-            ProviderError::Forbidden => pair(strings.failure_forbidden),
+            ProviderError::Forbidden | ProviderError::PermissionDenied => {
+                pair(strings.failure_forbidden)
+            }
+            ProviderError::ModelNotFound => pair(localized(
+                strings,
+                (
+                    "Model not found",
+                    "Check the model ID for this endpoint and account.",
+                ),
+                ("找不到指定模型", "请核对该服务地址和账户下可用的模型 ID。"),
+            )),
+            ProviderError::ToolsUnsupported => pair(localized(
+                strings,
+                (
+                    "Tool calling is not supported",
+                    "Choose a model and API protocol that support tool calls.",
+                ),
+                ("不支持工具调用", "请选择支持工具调用的模型和 API 协议。"),
+            )),
             ProviderError::NotFound => pair(strings.failure_not_found),
             ProviderError::RateLimited => pair(strings.failure_rate_limited),
             ProviderError::Server(_) => pair(strings.failure_busy),
@@ -83,6 +101,17 @@ fn response_copy(strings: &Strings, detail: ResponseFailure) -> Copy {
             (
                 "服务返回的响应不一致",
                 "校验响应失败：结束状态与结果或工具调用不匹配。可以重试；若反复出现，请检查 API 协议及服务兼容性。",
+            ),
+        ),
+        ResponseFailure::ModelCheckTool => localized(
+            strings,
+            (
+                "Tool check failed",
+                "The model did not return the expected tool call. Check the model ID and tool support for this API protocol.",
+            ),
+            (
+                "工具调用测试未通过",
+                "模型没有按要求调用测试工具。请核对模型 ID，并确认所选协议和模型支持工具调用。",
             ),
         ),
         ResponseFailure::Tool => localized(
@@ -179,6 +208,9 @@ pub(crate) fn diagnostic_code(failure: &VisionFailure) -> String {
         VisionFailure::Provider(error) => match error {
             ProviderError::Unauthorized => "HTTP 401".into(),
             ProviderError::Forbidden => "HTTP 403".into(),
+            ProviderError::PermissionDenied => "model_permission_denied".into(),
+            ProviderError::ModelNotFound => "model_not_found".into(),
+            ProviderError::ToolsUnsupported => "tools_unsupported".into(),
             ProviderError::NotFound => "HTTP 404".into(),
             ProviderError::RateLimited => "HTTP 429".into(),
             ProviderError::Server(status) | ProviderError::Rejected(status) => {

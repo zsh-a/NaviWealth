@@ -56,29 +56,52 @@ pub(crate) async fn run_model_task(
     diagnosed_complete(account, request, RECOGNIZE_TIMEOUT, "assistant.model_task").await
 }
 
-pub async fn ping(account: ModelAccount) -> Result<(String, f64), VisionFailure> {
-    let started = nsh_core::time::now();
-    let request = LlmRequest {
-        system: None,
-        user: "Reply with OK.".into(),
-        max_output_tokens: 32,
-        response_schema: None,
-    };
-    let response =
-        diagnosed_complete(account, request, PING_TIMEOUT, "assistant.connection_test").await?;
-    Ok((response.model, started.elapsed().as_secs_f64()))
+pub(crate) enum ModelCheck {
+    Verified(f64),
+    Different(String),
+    Unreported,
 }
 
-/// Record only typed transport/validation outcomes, never model identity,
-/// input, provider response or account details.
+pub(crate) async fn check_model(account: ModelAccount) -> Result<ModelCheck, VisionFailure> {
+    let started = nsh_core::time::now();
+    let requested = account.model.trim().to_owned();
+    let check = streaming::run(account, PING_TIMEOUT, |config, cancel| async move {
+        runtime::check_model(&config, cancel).await
+    });
+    let reported = diagnosed("assistant.connection_test", check).await?;
+    Ok(match reported.as_deref().map(str::trim) {
+        Some(id) if id == requested => ModelCheck::Verified(started.elapsed().as_secs_f64()),
+        Some(id)
+            if id.len() <= 256
+                && !id.contains(char::is_whitespace)
+                && !id.contains(char::is_control) =>
+        {
+            ModelCheck::Different(id.to_owned())
+        }
+        _ => ModelCheck::Unreported,
+    })
+}
+
 async fn diagnosed_complete(
     account: ModelAccount,
     request: LlmRequest,
     timeout: Duration,
     reason: &'static str,
 ) -> Result<runtime::LlmResponse, VisionFailure> {
+    let call = streaming::run(account, timeout, move |config, cancel| async move {
+        runtime::complete(&config, request, cancel).await
+    });
+    diagnosed(reason, call).await
+}
+
+/// Record only typed transport/validation outcomes, never model identity,
+/// input, provider response or account details.
+async fn diagnosed<T>(
+    reason: &'static str,
+    call: impl Future<Output = Result<T, VisionFailure>>,
+) -> Result<T, VisionFailure> {
     let diagnostic = Operation::start("assistant", reason);
-    let result = streaming::complete(account, request, timeout).await;
+    let result = call.await;
     match &result {
         Ok(_) => diagnostic.finish("success"),
         Err(VisionFailure::Response(ResponseFailure::Cancelled)) => diagnostic.finish("cancelled"),
@@ -93,8 +116,11 @@ fn diagnostic_reason(failure: &VisionFailure) -> &'static str {
         VisionFailure::Timeout => "assistant.timeout",
         VisionFailure::Provider(problem) => match problem {
             ProviderError::Unauthorized => "assistant.authentication",
-            ProviderError::Forbidden => "assistant.permission",
-            ProviderError::NotFound | ProviderError::Rejected(_) => "assistant.http_client",
+            ProviderError::Forbidden | ProviderError::PermissionDenied => "assistant.permission",
+            ProviderError::ToolsUnsupported => "assistant.protocol",
+            ProviderError::ModelNotFound | ProviderError::NotFound | ProviderError::Rejected(_) => {
+                "assistant.http_client"
+            }
             ProviderError::RateLimited => "assistant.rate_limit",
             ProviderError::Server(_) => "assistant.http_server",
         },
@@ -127,6 +153,7 @@ fn llm_failure(error: LlmError) -> VisionFailure {
             Some(ResponseFailure::Protocol)
         }
         "recognition_invalid_tool" => Some(ResponseFailure::Tool),
+        "model_check_tool" => Some(ResponseFailure::ModelCheckTool),
         "recognition_output_limit" => Some(ResponseFailure::OutputLimit),
         "provider_stream_incomplete" => Some(ResponseFailure::Stream),
         "recognition_configuration" | "recognition_invalid_schema" => {
@@ -155,6 +182,9 @@ fn llm_failure(error: LlmError) -> VisionFailure {
         return VisionFailure::Offline;
     }
     let problem = match status {
+        _ if code == "model_not_found" => ProviderError::ModelNotFound,
+        _ if code == "tools_unsupported" => ProviderError::ToolsUnsupported,
+        _ if code == "model_permission_denied" => ProviderError::PermissionDenied,
         401 => ProviderError::Unauthorized,
         403 => ProviderError::Forbidden,
         404 => ProviderError::NotFound,

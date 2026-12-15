@@ -950,16 +950,17 @@ fn diagnostic_failure(code: &str) -> &'static str {
         "assistant_permission" => "assistant.permission",
         "assistant_quota" => "assistant.quota",
         "assistant_rate_limit" => "assistant.rate_limit",
-        "assistant_http_client" => "assistant.http_client",
+        "assistant_http_client" | "assistant_model_not_found" => "assistant.http_client",
         "assistant_http_server" => "assistant.http_server",
         "assistant_network" => "assistant.network",
         "assistant_tls" => "assistant.tls",
         "assistant_empty_response" => "assistant.empty_response",
         "assistant_refusal" => "assistant.refused",
         "assistant_configuration" => "assistant.configuration",
-        "assistant_protocol" | "assistant_image_unsupported" | "assistant_stream_incomplete" => {
-            "assistant.protocol"
-        }
+        "assistant_protocol"
+        | "assistant_tools_unsupported"
+        | "assistant_image_unsupported"
+        | "assistant_stream_incomplete" => "assistant.protocol",
         "assistant_timeout" => "assistant.timeout",
         "assistant_output_truncated" | "assistant_output_limit" => "assistant.output_limit",
         "assistant_step_limit" | "assistant_context_limit" | "assistant_history_limit" => {

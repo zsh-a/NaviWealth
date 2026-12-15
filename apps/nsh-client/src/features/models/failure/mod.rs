@@ -9,6 +9,10 @@ pub enum ProviderError {
     Unauthorized,
     /// 403: the key may not use this model or feature.
     Forbidden,
+    /// Explicit provider errors can also arrive in a successful HTTP stream.
+    PermissionDenied,
+    ModelNotFound,
+    ToolsUnsupported,
     /// 404: the base URL or the model does not exist.
     NotFound,
     /// 429: too many requests, or the quota is used up.

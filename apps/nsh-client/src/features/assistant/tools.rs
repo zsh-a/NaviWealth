@@ -365,6 +365,16 @@ fn error_copy(code: &str) -> (&str, &str, &str) {
             "The provider is limiting requests. Wait briefly and retry this message.",
             "请求触发服务商限流，请稍后重试此消息。",
         ),
+        "assistant_model_not_found" => (
+            code,
+            "Model not found. Check the model ID for this endpoint and account.",
+            "找不到指定模型，请核对该服务地址和账户下可用的模型 ID。",
+        ),
+        "assistant_tools_unsupported" => (
+            code,
+            "Choose a model and API protocol that support tool calls.",
+            "请选择支持工具调用的模型和 API 协议。",
+        ),
         "assistant_http_client" => (
             code,
             "The provider rejected the request. Check the API protocol, URL and model name.",

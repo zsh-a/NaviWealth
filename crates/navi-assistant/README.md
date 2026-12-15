@@ -61,7 +61,12 @@ It sends no credential and never inherits an environment key; servers that
 reject empty headers need an explicit key or a later upstream anonymous-mode
 adapter. Anthropic profiles still require their configured key.
 
-For a Review reading or model connection test, use `recognition::complete`
+Use `recognition::check_model` to test a profile. It makes one text request
+through the conversation provider, requires a single `check_connection` call
+with `{"status":"OK"}`, and never dispatches it. Compare the returned model ID
+with the requested ID. Missing provider metadata is `None`, not a match.
+
+For a Review reading, use `recognition::complete`
 with a text-only `LlmRequest`: one user prompt, optional system instructions,
 output limit and optional result schema. It uses the same configured provider
 but cannot execute tools, replay history or accept images. The constrained

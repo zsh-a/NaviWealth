@@ -1,6 +1,6 @@
 //! Manage saved model profiles and their shared default. Credentials change only
 //! through explicit, validated Save, and activation is a separate choice.
-//! A field shows its problem once it has text; Test connection checks the typed account and
+//! A field shows its problem once it has text; Test model checks the typed account and
 //! reports a diagnostic code. Photos go to a changed account only after asking again.
 
 use nsh_base::{SelectEntry, SelectItem};
@@ -43,6 +43,7 @@ enum Test {
     Idle,
     Testing,
     Passed(String),
+    Unverified(String),
     Failed(String),
 }
 
@@ -306,7 +307,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         });
     });
     // A problem shows once its field has text (an empty field says nothing
-    // until Test connection is pressed).
+    // until Test model is pressed).
     let tested = signal(false);
     let has_error = move |error: AccountError, filled: bool| {
         (filled || tested.get()) && draft().validate().contains(&error)
@@ -342,23 +343,32 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         }
         test.set(Test::Testing);
         running.replace(Some(spawn(async move {
-            let result = vision::ping(account.clone()).await;
+            let result = vision::check_model(account.clone()).await;
             if untracked(draft) != account {
                 return;
             }
-            haptic(Haptic::Notification(if result.is_ok() {
-                HapticNotification::Success
-            } else {
-                HapticNotification::Error
-            }));
             test.set(match result {
-                Ok((model, seconds)) => Test::Passed(s().connected(&model, seconds)),
+                Ok(vision::ModelCheck::Verified(seconds)) => {
+                    haptic(Haptic::Notification(HapticNotification::Success));
+                    Test::Passed(s().model_verified(seconds))
+                }
+                Ok(vision::ModelCheck::Different(actual)) => {
+                    let requested = account.model.trim();
+                    Test::Unverified(if s().lang == Lang::Zh {
+                        format!("工具调用正常，但请求的是 {requested}，服务返回了 {actual}。请确认是否为模型别名。")
+                    } else {
+                        format!("Tool call succeeded, but you requested {requested} and the service returned {actual}. Check whether this is an alias.")
+                    })
+                }
+                Ok(vision::ModelCheck::Unreported) => Test::Unverified(copy(
+                    "Tool call succeeded. No model ID was available to verify.",
+                    "工具调用正常，但未获取到模型 ID，无法核实实际使用的模型。",
+                ).into()),
                 Err(failure) => {
+                    haptic(Haptic::Notification(HapticNotification::Error));
                     let (title, body) = failure_copy(s(), &failure);
                     let stop = if s().lang == Lang::Zh { "。" } else { ". " };
-                    let code = crate::i18n::model_failure::diagnostic_code(&failure);
-                    let label = crate::i18n::catalog::copy("Code", "代码");
-                    Test::Failed(format!("{title}{stop}{body} {label} {code}"))
+                    Test::Failed(format!("{title}{stop}{body}"))
                 }
             });
         })));
@@ -476,9 +486,9 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         .child(test_row(test, run_test))
         .child(crate::ui::surface::reveal(
             help,
-            text(|| copy("Testing sends one text request to this endpoint. Photo recording also requires a model with image support.", "测试会向此地址发送一次文本请求。照片记录还需要模型支持图片输入。"))
+            text(|| copy("One request checks the model ID and tool calling. No tools run and no records or photos are sent. Image support is not tested.", "发送一次请求，核对模型 ID 和工具调用。不会执行工具或发送个人记录、照片，也不测试图片识别。"))
                 .typo(Type::Subhead).text_color(color::muted()),
-            crate::ui::surface::disclosure(help, || copy("What the test checks", "连接测试说明").into()),
+            crate::ui::surface::disclosure(help, || copy("What the test checks", "模型测试说明").into()),
         ))
         .child(
             text(|| s().key_note)
@@ -741,9 +751,9 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
                 .icon(Icon::Refresh)
                 .label(move || {
                     if matches!(test.get(), Test::Failed(_)) {
-                        copy("Retry connection", "重新测试").into()
+                        copy("Test again", "重新测试").into()
                     } else {
-                        s().test_connection.into()
+                        s().test_model.into()
                     }
                 })
                 .busy(move || test.get() == Test::Testing)
@@ -754,6 +764,9 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
             let state = test.get();
             untracked(|| match state {
                 Test::Passed(line) => Some(connection_result(line, Icon::Check, color::positive())),
+                Test::Unverified(line) => {
+                    Some(connection_result(line, Icon::Alert, color::caution()))
+                }
                 Test::Failed(line) => Some(connection_result(line, Icon::Alert, color::danger())),
                 Test::Idle | Test::Testing => None,
             })
