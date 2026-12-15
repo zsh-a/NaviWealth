@@ -64,14 +64,14 @@ export const en: Readonly<Record<string, string>> = {
   cdnjf2: "Records",
   // 允许读取记录后，才能查看已保存的记录和待确认草稿。
   "167klpp": "Allow reading records to see saved records and drafts to confirm.",
-  // 待审核草稿
-  "10j30wl": "Drafts to review",
+  // AI 草稿
+  "17ffu21": "AI draft",
   // 放弃
   "1wttqpy": "Discard",
   // 放弃草稿
   "1mlyifa": "Discard draft",
-  // 检查草稿
-  "42orim": "Check draft",
+  // 查看草稿
+  "11d1wl1": "View draft",
   // AI 草稿 · %{v} 条
   mk7kv6: "AI drafts · %{v}",
   // 查看更多草稿

@@ -79,7 +79,7 @@ export const kindNames: Record<NaviExtension.RecordType, string> = {
   weight: tr("体重"),
   garmin: "Garmin",
   event: tr("事件"),
-  draft: tr("待审核草稿"),
+  draft: tr("AI 草稿"),
 };
 
 export function draftStatus(summary: NaviExtension.RecordSummary): string {

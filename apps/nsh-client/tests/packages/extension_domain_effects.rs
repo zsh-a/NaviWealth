@@ -351,7 +351,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.press_ready("label:Records")?;
     app.wait_for("Ledger item 09")?;
     app.wait_for("label:Records calendar · Records: 13")?;
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Pending · 1")?;
     app.wait_for("label:Records calendar · Records: 13")?;
     app.wait_for("text:Net spent ¥98.72")?;
     app.wait_for("text:Net spent HK$12.34")?;
@@ -400,12 +400,12 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.press_ready("label:Record type: Transaction")?;
     app.wait_for("Ledger item 09")?;
     app.wait_for("label:Records calendar · Records: 9")?;
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Pending · 1")?;
     app.press_ready("id:extension-action-toggle-filters")?;
     app.type_ready("label:Search records", "Search note 09")?;
     app.wait_for("label:Records calendar · Records: 1")?;
     app.wait_for("text:Matches: 1 · full-day totals")?;
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Pending · 1")?;
     app.press_ready("Ledger item 09")?;
     app.wait_for("task-sheet >> text:Spending")?;
     app.press_ready("task-sheet >> text:Edit")?;
@@ -458,7 +458,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.wait_for("label:Search records")?;
     app.clear_ready("label:Search records")?;
     app.wait_for("label:Records calendar · Records: 9")?;
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Pending · 1")?;
     // Pending drafts are pinned regardless of the active transaction filter.
     assert!(
         !app.screen()
@@ -603,7 +603,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     })?;
     app.press_ready("label:Records")?;
     app.wait_for("label:Records calendar · Records: 4")?;
-    app.wait_for("text:To confirm · 5")?;
+    app.wait_for("text:Pending · 5")?;
     assert_eq!(
         app.screen().count("id:extension-action-record-review-0")?,
         1
@@ -628,7 +628,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:Weight 70.5 kg")?;
     app.wait_for("text:Garmin data")?;
     assert!(!app.screen().matches("text:6,789 steps")?);
-    app.wait_for("text:To confirm · 5")?;
+    app.wait_for("text:Pending · 5")?;
 
     app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("task-sheet")?;
@@ -657,7 +657,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:date-2026-12-02")?;
     app.wait_for("text:/Through 2 Dec/")?;
     assert!(!app.shows("id:native-records-record-day"));
-    app.wait_for("text:To confirm · 5")?;
+    app.wait_for("text:Pending · 5")?;
     // The Body filter survives the jump; the empty selected day leads into the
     // previous recorded day, on the same retained continuous timeline.
     app.wait_for("label:Records calendar · Records: 2")?;

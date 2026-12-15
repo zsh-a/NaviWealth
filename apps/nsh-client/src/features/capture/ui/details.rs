@@ -179,7 +179,7 @@ pub(super) fn extended(
                     false,
                     choosing,
                     editable,
-                    sources.take("cash"),
+                    sources.account("cash"),
                 )
             }))
             .into_element(),
@@ -195,7 +195,7 @@ pub(super) fn extended(
                 false,
                 choosing,
                 editable,
-                sources.take("account"),
+                sources.account("account"),
             ))
             .child(book.map(|v| {
                 line(

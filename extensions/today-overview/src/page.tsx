@@ -71,9 +71,13 @@ function hasSpending(s: Summary) {
 
 // A formatted amount must always fit, including currency prefixes and cents.
 function paired(s: Summary) {
-  const first = s.spending[0];
   const room = (windowSize().width - 64) / (2 * fontScale());
-  const spend = first ? displayAmount(first.minor, first.currency).length * 21 : 34;
+  const spend = Math.max(
+    34,
+    ...s.spending.map(
+      (item, i) => displayAmount(item.minor, item.currency).length * (i === 0 ? 22 : 10),
+    ),
+  );
   const intake = s.nutrition ? grouped(s.nutrition.kcal).length * 16 + 32 : 86;
   return !!s.nutrition && hasSpending(s) && wideMetrics() && Math.max(spend, intake) <= room;
 }
@@ -105,6 +109,38 @@ function FigureLabel(props: { label: string; rotate?: string }) {
   );
 }
 
+function IntakeGoal(props: TodayActions) {
+  const goal = props.summary.goal_kcal;
+  return (
+    <Action
+      label={goal === null ? tr("设置热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
+      accessibilityLabel={
+        goal === null
+          ? tr("设置每日热量目标")
+          : tr("每日目标 %{v} · 修改", { v: measure(goal, "kcal") })
+      }
+      id="calorie-goal"
+      variant="quiet"
+      size="compact"
+      leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
+      run={() => props.action("calorie-goal")}
+    />
+  );
+}
+
+function LogWeight(props: TodayActions) {
+  return (
+    <Action
+      label={tr("记录体重")}
+      id="log-weight"
+      variant="quiet"
+      size="compact"
+      leading={<DesignIcon icon="scale" size={15} tone="accent" />}
+      run={() => props.action("log-weight")}
+    />
+  );
+}
+
 function Intake(props: TodayActions & { expanded: boolean; toggle: () => void }) {
   return () => {
     const n = props.summary.nutrition;
@@ -113,33 +149,7 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
     const inlineCount = !paired(props.summary);
     const beside = goal === null && inlineCount;
     if (!n) {
-      return (
-        <View
-          testID="today-intake"
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            flexWrap: "wrap",
-            justifyContent: "space-between",
-            gap: 8,
-          }}
-        >
-          <DesignText variant="headline">{tr("尚未记录饮食")}</DesignText>
-          <Action
-            label={goal === null ? tr("设置热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
-            accessibilityLabel={
-              goal === null
-                ? tr("设置每日热量目标")
-                : tr("每日目标 %{v} · 修改", { v: measure(goal, "kcal") })
-            }
-            id="calorie-goal"
-            variant="quiet"
-            size="compact"
-            leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
-            run={() => props.action("calorie-goal")}
-          />
-        </View>
-      );
+      return null;
     }
     return (
       <Column testID="today-intake" paired={paired(props.summary)}>
@@ -477,14 +487,7 @@ function Body(props: TodayActions & { lead: boolean }) {
           ) : (
             <DesignText variant="headline">{tr("身体")}</DesignText>
           )}
-          <Action
-            label={tr("记录体重")}
-            id="log-weight"
-            variant="quiet"
-            size="compact"
-            leading={<DesignIcon icon="scale" size={15} tone="accent" />}
-            run={() => props.action("log-weight")}
-          />
+          <LogWeight {...props} />
         </View>
         {!single && (
           <View
@@ -600,7 +603,7 @@ export function Page(props: NativePageProps) {
     </DesignText>
   );
   const content = () => (
-    <View testID="native-today-overview" style={{ gap: wideMetrics() ? 20 : 16 }}>
+    <View testID="native-today-overview" style={{ gap: 12 }}>
       <ResourceState resource={data} />
       {error() && <Note error>{error()}</Note>}
       {() => {
@@ -616,8 +619,10 @@ export function Page(props: NativePageProps) {
           s.pending_count === 1 && !s.receipt_count && !s.statement_pending
             ? s.pending_names[0]
             : undefined;
-        const bodyFirst =
-          !s.first_use && !s.spending.length && !s.nutrition && !!(hasGarminFigures || s.body);
+        const hasBody = !!s.body || hasGarminFigures;
+        const bodyFirst = !s.first_use && !s.spending.length && !s.nutrition && hasBody;
+        const hasTotals = hasSpending(s) || !!s.nutrition;
+        const shortcuts = !s.first_use && !hasBody && !s.nutrition && s.goal_kcal == null;
         const body = () => <Body summary={s} action={action} lead={bodyFirst} />;
         const totals = () => (
           <View style={{ gap: 8 }}>
@@ -660,7 +665,7 @@ export function Page(props: NativePageProps) {
                   label={draftPreview || draftLabel}
                   accessibilityLabel={[draftLabel, ...s.pending_names].join(" · ")}
                   subtitle={
-                    draftPreview ? undefined : s.pending_names.join(tr("、")) || tr("确认后才写入")
+                    draftPreview ? draftLabel : s.pending_names.join(tr("、")) || tr("确认后才写入")
                   }
                   id="records"
                   run={() => action("records")}
@@ -712,18 +717,41 @@ export function Page(props: NativePageProps) {
                 )}
               </FocusBand>
             )}
-            {s.first_use ? (
-              <>
-                {totals()}
-                {body()}
-              </>
-            ) : (
-              <>
-                <FocusBand>{bodyFirst ? body() : totals()}</FocusBand>
-                <FocusBand>{bodyFirst ? totals() : body()}</FocusBand>
-              </>
-            )}
-            {props.scope.type === "tab" && <DesignNotices today />}
+            <View style={{ gap: 10 }}>
+              {bodyFirst && <FocusBand>{body()}</FocusBand>}
+              {hasTotals && (s.first_use ? totals() : <FocusBand>{totals()}</FocusBand>)}
+              {hasBody && !bodyFirst && (s.first_use ? body() : <FocusBand>{body()}</FocusBand>)}
+              {shortcuts ? (
+                <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                  <View testID="today-intake" style={{ flexGrow: 1, flexBasis: 140 }}>
+                    <IntakeGoal summary={s} action={action} />
+                  </View>
+                  <View testID="today-body" style={{ flexGrow: 1, flexBasis: 140 }}>
+                    <LogWeight summary={s} action={action} />
+                  </View>
+                </View>
+              ) : (
+                <>
+                  {!s.nutrition && (
+                    <View
+                      testID="today-intake"
+                      style={{
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                      }}
+                    >
+                      <Note>{tr("尚未记录饮食")}</Note>
+                      <IntakeGoal summary={s} action={action} />
+                    </View>
+                  )}
+                  {!hasBody && body()}
+                </>
+              )}
+              {props.scope.type === "tab" && <DesignNotices today />}
+            </View>
             {!s.first_use && (
               <View style={{ gap: 4 }}>
                 {!canReadRecords && (

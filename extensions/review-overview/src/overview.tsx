@@ -3,7 +3,6 @@ import { civilDate } from "naviwealth-sdk/format";
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
-  Action,
   ActionRow,
   DesignIcon,
   DesignText,
@@ -291,16 +290,28 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
             !props.summary.health?.current.recovery.burned_days && (
               <DesignText variant="title">{tr("本期暂无可比较的指标")}</DesignText>
             )}
-          <Action
-            id="toggle-unrecorded"
-            variant="quiet"
-            label={
-              expanded()
+          <Button
+            testID="extension-action-toggle-unrecorded"
+            onPress={() => expanded.set(!expanded())}
+            activeStyle={{ opacity: 0.65 }}
+            style={{
+              minHeight: 48,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 4,
+              backgroundColor: "transparent",
+            }}
+          >
+            <DesignText variant="subhead" tone="muted">
+              {expanded()
                 ? tr("收起未记录的指标")
-                : tr("查看未记录的指标 · %{n}", { n: inactive().length })
-            }
-            run={() => expanded.set(!expanded())}
-          />
+                : tr("查看未记录的指标 · %{n}", { n: inactive().length })}
+            </DesignText>
+            <View style={{ transform: [{ rotate: expanded() ? "-90deg" : "90deg" }] }}>
+              <DesignIcon icon="chevron" size={14} tone="muted" />
+            </View>
+          </Button>
           {expanded() && inactive().map(row)}
         </View>
       )}
@@ -316,34 +327,40 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   const { finance, health, selection } = summary;
   const currency = selection.currency;
   const versus = selection.period === "week" ? tr("前一周") : tr("前一月");
-  const comparable = (finance?.spending.previous_records ?? 0) > 0;
   const categories = finance?.spending.categories ?? [];
-  const breakdown = () => open("finance-breakdown", { kind: "spending-categories", category: "" });
-  const top = [...categories].sort((a, b) =>
-    BigInt(b.current_minor) > BigInt(a.current_minor) ? 1 : -1,
-  )[0];
-  if (top && categories.filter((c) => BigInt(c.current_minor) > 0n).length > 1) {
+  const breakdown = (category: string) =>
+    open("finance-breakdown", { kind: "selected-spending-records", category });
+  const top = categories[0];
+  const rise = finance?.spending.largest_increase;
+  const increase = rise
+    ? displayAmount(
+        (BigInt(rise.current_minor) - BigInt(rise.previous_minor)).toString(),
+        currency,
+        true,
+      )
+    : undefined;
+  const showTop =
+    categories.filter((c) => c.current_present && BigInt(c.current_minor) > 0n).length > 1;
+  if (showTop) {
     items.push({
       id: "top-category",
       label: tr("最大支出 · %{name}", { name: top.name }),
       value: displayAmount(top.current_minor, currency),
-      sub: comparable ? `${versus} ${displayAmount(top.previous_minor, currency)}` : undefined,
-      onPress: breakdown,
+      sub:
+        rise?.account === top.account
+          ? tr("增加最多 · %{name}", { name: increase })
+          : top.previous_present
+            ? `${versus} ${displayAmount(top.previous_minor, currency)}`
+            : undefined,
+      onPress: () => breakdown(top.account),
     });
   }
-  const rise = categories
-    .map((category) => ({
-      category,
-      change: BigInt(category.current_minor) - BigInt(category.previous_minor),
-    }))
-    .filter((item) => item.change > 0n && item.category !== top)
-    .sort((a, b) => (b.change > a.change ? 1 : -1))[0];
-  if (comparable && rise) {
+  if (rise && increase && (!showTop || rise.account !== top.account)) {
     items.push({
       id: "rising-category",
-      label: tr("增加最多 · %{name}", { name: rise.category.name }),
-      value: displayAmount(rise.change.toString(), currency, true),
-      onPress: breakdown,
+      label: tr("增加最多 · %{name}", { name: rise.name }),
+      value: increase,
+      onPress: () => breakdown(rise.account),
     });
   }
   const peak = (health?.daily ?? [])
@@ -353,8 +370,8 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   if (high != null && health?.daily.some((d) => d.kcal != null && d.kcal < high)) {
     items.push({
       id: "peak-intake",
-      label: tr("摄入最高"),
-      value: `${civilDate(peak.day)} · ${kcal(high)} kcal`,
+      label: `${tr("摄入最高")} · ${civilDate(peak.day)}`,
+      value: `${kcal(high)} kcal`,
       onPress: () => open("body", { day: peak.day }),
     });
   }
@@ -411,33 +428,25 @@ function Journal(props: { summary: Summary; open: Open }) {
   return (
     <>
       {() =>
-        props.summary.notes ? (
+        props.summary.notes && note() ? (
           <Panel
             first
             title={tr("笔记")}
             trailing={
               <MoreLink
                 id="open-notes"
-                label={note() ? tr("全部笔记") : tr("写下本期观察")}
-                text={
-                  note()
-                    ? props.summary.notes.items.length > 1
-                      ? tr("全部")
-                      : tr("查看笔记")
-                    : tr("写一条")
-                }
+                label={tr("全部笔记")}
+                text={props.summary.notes.items.length > 1 ? tr("全部") : tr("查看笔记")}
                 onPress={() => props.open("notes")}
               />
             }
           >
-            {note() ? (
-              <View style={{ gap: 4 }}>
-                <DesignText variant="body">{short(note()?.text ?? "", 120)}</DesignText>
-                <DesignText variant="caption" tone="muted">
-                  {civilDate(note()?.day ?? "")}
-                </DesignText>
-              </View>
-            ) : null}
+            <View style={{ gap: 4 }}>
+              <DesignText variant="body">{short(note()?.text ?? "", 120)}</DesignText>
+              <DesignText variant="caption" tone="muted">
+                {civilDate(note()?.day ?? "")}
+              </DesignText>
+            </View>
           </Panel>
         ) : null
       }
@@ -508,7 +517,12 @@ export function Overview(
             <PageStack>
               <Metrics summary={value()} open={open} run={props.run} />
               <Journal summary={value()} open={open} />
-              <ReadingOverview {...props} active={props.active} selection={value().selection} />
+              <ReadingOverview
+                {...props}
+                active={props.active}
+                selection={value().selection}
+                writeNote={value().notes?.items.length === 0 ? () => open("notes") : undefined}
+              />
               {props.contributions?.(value().selection)}
             </PageStack>
           );

@@ -53,6 +53,8 @@ Undo returns the latest unchanged batch to review in the same process. Enabling 
 
 Today and Records open the same queue. A single receipt links to the unresolved field; several receipts use a batch review. The owner can reuse an unambiguous card mapping during review even when it is too weak for automatic posting.
 
+Before asking for account mappings, [grouped review](../../../crates/navi-finance/src/import/receipts/group.rs) compares pending CNY receipts of the same amount within two minutes. It shows at most one wallet screen, one notification from that wallet and one bank SMS. Repeated channels or overlapping candidates stay in ordinary review. The owner chooses **Same payment** or **Review separately**. Only explicit confirmation of the first choice saves one expense, links the other normalized sources and consumes the exact reviewed receipts in one transaction. Undo restores all of them. Separate review leaves the other receipts queued.
+
 [Matching](../../../crates/navi-finance/src/import/payment_match.rs) distinguishes an exact transaction identity from a possible duplicate. Besides same-account matches on nearby dates, equal CNY expenses within two minutes can flag a bank SMS and wallet payment across accounts. A time match alone never discards evidence or preselects a duplicate.
 
 **Already recorded** removes only the receipt. **Select payment** includes it for explicit confirmation. Undo reverses only that operation, preserving unrelated pending work. Use [the trace](diagnostics.md) to distinguish rejection, deduplication and a failed write.

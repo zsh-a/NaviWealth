@@ -166,9 +166,8 @@ pub fn toast_view(bottom: impl Fn() -> f32 + 'static) -> impl IntoElement {
 /// another task. Its lifetime is still owned by the page's manager.
 pub fn toast_inline() -> impl IntoElement {
     view()
-        .items_center()
         .pointer_events(PointerEvents::BoxNone)
-        .child(message_elements())
+        .child(message_elements(true))
 }
 
 fn message_stack() -> impl IntoElement {
@@ -178,10 +177,10 @@ fn message_stack() -> impl IntoElement {
         .close_on_escape(false)
         .w_full()
         .pointer_events(PointerEvents::BoxNone)
-        .child(message_elements())
+        .child(message_elements(false))
 }
 
-fn message_elements() -> impl IntoElement {
+fn message_elements(inline: bool) -> impl IntoElement {
     let shown = computed(|| {
         state().with(|s| {
             s.manager
@@ -198,7 +197,26 @@ fn message_elements() -> impl IntoElement {
     each(
         shown,
         |message: &Visible| message.id,
-        |message, _| {
+        move |message, _| {
+            if inline {
+                let initial = message.get_untracked();
+                return view()
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .min_h(px(48.0))
+                    .pb_2()
+                    .pointer_events(PointerEvents::BoxNone)
+                    .child(
+                        text(initial.text)
+                            .typo(Type::Callout)
+                            .text_color(color::body())
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .pointer_events(PointerEvents::None),
+                    )
+                    .child(initial.action.map(|label| action_button(initial.id, label)));
+            }
             view()
                 .items_center()
                 .pointer_events(PointerEvents::BoxNone)

@@ -37,6 +37,11 @@ pub struct Draft {
     /// Stable snapshot of the pending receipt queue, rather than a picked file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub receipt_batch: bool,
+    /// Other channels shown alongside a single receipt. Never implicitly selected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub companions: Vec<statement::Report>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combine: Option<bool>,
     pub rules: Rules,
     pub selected: BTreeMap<usize, bool>,
     pub corrections: BTreeMap<usize, Correction>,
@@ -155,6 +160,13 @@ impl Draft {
         Ok(())
     }
 
+    fn validate_receipts(&self, connection: &Connection) -> Result<(), Error> {
+        super::receipts::validate_batch(connection, &self.parsed)?;
+        for peer in &self.companions {
+            super::receipts::validate_batch(connection, peer)?;
+        }
+        Ok(())
+    }
     pub fn report(&self) -> statement::Report {
         self.parsed.clone()
     }
@@ -229,7 +241,8 @@ impl Draft {
         rows
     }
     pub fn is_selected(&self, index: usize, row: &Candidate) -> bool {
-        row.transaction.is_some()
+        (self.companions.is_empty() || self.combine.is_some())
+            && row.transaction.is_some()
             && matches!(row.status, Status::New | Status::PossibleDuplicate)
             && self.selected.get(&index).copied().unwrap_or(row.selected())
     }
@@ -292,6 +305,8 @@ pub fn read_parsed(
         parsed: report.clone(),
         old_text: None,
         receipt_batch: false,
+        companions: Vec::new(),
+        combine: None,
         rules: rules.clone(),
         selected: BTreeMap::new(),
         corrections: BTreeMap::new(),
@@ -311,8 +326,14 @@ pub fn read_parsed(
 /// Open the next batch without removing pending evidence. New receipts can
 /// arrive during review; only selected rows are consumed on confirmation.
 pub fn prepare_receipts(connection: &Connection) -> Result<Option<Prepared>, Error> {
-    let Some(report) = super::receipts::next_batch(connection)? else {
-        return Ok(None);
+    let (report, companions) = match super::receipts::group::next(connection)? {
+        Some(group) => group,
+        None => {
+            let Some(report) = super::receipts::next_batch(connection)? else {
+                return Ok(None);
+            };
+            (report, Vec::new())
+        }
     };
     let mut prepared = read_parsed(
         "payment-receipts.txt",
@@ -321,6 +342,7 @@ pub fn prepare_receipts(connection: &Connection) -> Result<Option<Prepared>, Err
         repository::transactions(connection)?,
     )?;
     prepared.draft.receipt_batch = true;
+    prepared.draft.companions = companions;
     Ok(Some(prepared))
 }
 
@@ -371,7 +393,7 @@ fn keep_prepared_with_expected(
 
 fn write_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<(), Error> {
     if prepared.draft.receipt_batch {
-        super::receipts::validate_batch(connection, &prepared.report)?;
+        prepared.draft.validate_receipts(connection)?;
     }
     // The owner can disable an account while the file is parsed off-thread.
     if prepared
@@ -568,6 +590,14 @@ fn check(draft: &Draft) -> Result<(), Error> {
     {
         return Err(Error::Invalid("invalid receipt batch"));
     }
+    if !draft.companions.is_empty() {
+        if !draft.receipt_batch {
+            return Err(Error::Invalid("file import cannot combine receipts"));
+        }
+        super::receipts::group::check(&report, &draft.companions)?;
+    } else if draft.combine.is_some() {
+        return Err(Error::Invalid("no receipts to compare"));
+    }
     if report.candidates == 0
         || !report.accounts_for_every_candidate()
         || draft
@@ -603,6 +633,8 @@ pub fn save(connection: &Connection, draft: &Draft) -> Result<(), Error> {
         old.parsed == draft.parsed
             && old.name == draft.name
             && old.receipt_batch == draft.receipt_batch
+            && old.companions == draft.companions
+            && old.combine == draft.combine
             && old.payee_overrides == draft.payee_overrides
     });
     if !unchanged {
@@ -703,7 +735,7 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
     {
         draft.check_active_accounts(connection)?;
         if draft.receipt_batch {
-            super::receipts::validate_batch(connection, &draft.report())?;
+            draft.validate_receipts(connection)?;
         }
     }
     Ok(())
@@ -829,7 +861,7 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
         return Ok(None);
     }
     if draft.receipt_batch {
-        super::receipts::validate_batch(&tx, &draft.report())?;
+        draft.validate_receipts(&tx)?;
     }
     let rows = draft.review();
     let selected: Vec<_> = rows
@@ -880,6 +912,23 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
             && let Some(evidence) =
                 super::receipts::consume_matching(&tx, provider, id, c.row.amount, &c.row.currency)?
         {
+            consumed_receipts.push(evidence);
+        }
+    }
+    if draft.combine == Some(true) {
+        let [(_, row)] = selected.as_slice() else {
+            return Err(Error::Invalid("expected a single payment"));
+        };
+        if row.row.kind != Kind::Expense {
+            return Err(Error::Invalid("only purchases can combine receipts"));
+        }
+        let entry = row.transaction.as_ref().ok_or(Error::RecordChanged)?;
+        for peer in &draft.companions {
+            let (provider, reference) = super::receipts::identity(peer)?;
+            let evidence = super::receipts::remove(&tx, provider, reference)?
+                .filter(|e| &e.report == peer)
+                .ok_or(Error::RecordChanged)?;
+            super::receipts::group::link(&tx, &entry.id, peer)?;
             consumed_receipts.push(evidence);
         }
     }

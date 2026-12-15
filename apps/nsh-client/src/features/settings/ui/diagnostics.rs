@@ -127,9 +127,9 @@ fn event_label(event: &str) -> String {
         ("spool.written", "Receipt staged", "暂存凭证"),
         ("spool.read", "Receipt read", "读取凭证"),
         ("host.delivered", "Host handoff", "主机交接"),
-        ("queue.inserted", "Review queue", "待确认队列"),
+        ("queue.inserted", "Review queue", "待核对队列"),
         ("review.prepared", "Draft prepared", "草稿已生成"),
-        ("review.opened", "Review opened", "打开待确认"),
+        ("review.opened", "Review opened", "打开凭证核对"),
         ("review.discarded", "Receipt discarded", "凭证已弃置"),
         ("ledger.committed", "Ledger commit", "账本提交"),
         (

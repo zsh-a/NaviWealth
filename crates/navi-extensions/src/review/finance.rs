@@ -211,17 +211,33 @@ impl ReviewFlow {
                 "Review categories must contain the bounded projection of their count".into(),
             );
         }
-        for (index, category) in self.categories.iter().enumerate() {
+        for (index, category) in self
+            .categories
+            .iter()
+            .chain(&self.largest_increase)
+            .enumerate()
+        {
             if !bounded_text(&category.name, 160, false)
                 || !valid_review_category(&category.account)
-                || self.categories[..index]
-                    .iter()
-                    .any(|old| old.account == category.account)
+                || self.categories[..index].iter().any(|old| {
+                    old.account == category.account
+                        && (index < self.categories.len() || old != category)
+                })
             {
                 return Err("invalid Review category label".into());
             }
-            flow_amount(&category.current_minor)?;
-            flow_amount(&category.previous_minor)?;
+            let current = flow_amount(&category.current_minor)?;
+            let previous = flow_amount(&category.previous_minor)?;
+            if !(category.current_present || category.previous_present)
+                || (!category.current_present && current != 0)
+                || (!category.previous_present && previous != 0)
+                || (index == self.categories.len()
+                    && (!category.current_present
+                        || !category.previous_present
+                        || current <= previous))
+            {
+                return Err("invalid Review category comparison".into());
+            }
         }
         Ok(())
     }

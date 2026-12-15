@@ -1,5 +1,5 @@
 import { DesignDateField } from "naviwealth/native";
-import { fontScale, reduceMotion, Text, View, windowSize } from "nsh";
+import { fontScale, reduceMotion, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { tr } from "../copy";
@@ -204,9 +204,13 @@ export function IconAction(props: {
 
 // Let a long amount or localized state take the full line instead of
 // breaking a currency or unit inside the trailing 46% column.
-function stackValue(value?: string, detail?: string) {
-  const chars = Math.max(value?.length ?? 0, detail?.length ?? 0);
-  return fontScale() > 1.2 || chars * 8 * fontScale() > (windowSize().width - 76) * 0.46;
+function stackValue(value?: string, detail?: string, measured?: number) {
+  if (!value && !detail) {
+    return false;
+  }
+  const width = (s = "") => s.replace(/[\u2e80-\uffff]/g, "xx").length * 9;
+  const room = measured || windowSize().width - 76;
+  return fontScale() > 1.2 || Math.max(width(value), width(detail)) * fontScale() > room * 0.46;
 }
 
 /** Shared compact list anatomy: one touch target, optional identity, description and trailing evidence. */
@@ -224,7 +228,8 @@ export function ActionRow(props: {
   disabled?: boolean;
   leading?: JSX.Element;
 }) {
-  const large = () => stackValue(props.value, props.valueDetail);
+  const width = signal(0);
+  const large = () => stackValue(props.value, props.valueDetail, width());
   return (
     <Button
       testID={props.id ? `extension-action-${props.id}` : undefined}
@@ -243,6 +248,7 @@ export function ActionRow(props: {
     >
       {props.leading}
       <View
+        onLayout={(e) => width.set(e.bounds.size.width)}
         style={{
           flex: 1,
           minWidth: 0,
@@ -267,7 +273,7 @@ export function ActionRow(props: {
               maxWidth: large() ? "100%" : "47%",
               minWidth: 0,
               flexShrink: 1,
-              alignItems: large() ? "flex-start" : "flex-end",
+              alignItems: "flex-end",
               gap: 2,
             }}
           >

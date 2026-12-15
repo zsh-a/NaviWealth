@@ -15,6 +15,12 @@ use std::{
 
 use crate::infrastructure::{database as db, diagnostics};
 
+pub fn linked_receipts(id: &str) -> Result<Vec<navi_finance::statement::Report>, String> {
+    db::with(|c| navi_finance::import::receipts::linked(c, id))
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())
+}
+
 // Each slice has its own dependency. Shared snapshots make repeated derived
 // reads cheap; the Vec-returning API remains available to existing callers.
 #[derive(Clone, Default, PartialEq)]
@@ -976,6 +982,7 @@ mod tests {
                 let unavailable = repository::RemovedTransaction {
                     entry: ordinary.clone(),
                     balance_check: None,
+                    linked_receipts: Vec::new(),
                 };
                 assert!(matches!(remove(&ordinary), Err(RemovalError::Unavailable)));
                 assert!(matches!(

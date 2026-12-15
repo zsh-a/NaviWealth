@@ -26,8 +26,8 @@ pub fn pending(count: usize, has_selection: bool) -> String {
 }
 pub fn receipt_batch(total: usize, queued: usize) -> String {
     match s().lang {
-        Lang::Zh if queued > total => format!("本批 {total} 笔 · 共 {queued} 笔待确认"),
-        Lang::Zh => format!("待确认的付款 · {total} 笔"),
+        Lang::Zh if queued > total => format!("本批 {total} 张 · 共 {queued} 张待核对"),
+        Lang::Zh => format!("待核对 · {total} 张凭证"),
         Lang::En if queued > total => format!("Pending receipts · {total} of {queued}"),
         Lang::En => format!("Pending receipts · {total}"),
     }

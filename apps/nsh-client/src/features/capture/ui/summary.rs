@@ -121,7 +121,7 @@ pub fn records(
         .children(draft.records.iter().enumerate().map(|(index, record)| {
             let editable = draft.status == Status::Ready && draft.pending_ask_user().is_none();
             let batch = draft.records.len() > 1;
-            let mut sources = Sources::new(draft, index);
+            let mut sources = Sources::new(draft, index, live, input, error);
             let modified = move || revisions.is_some_and(|r| r.0.with(|ids| ids.contains(&index)));
             view().child((index > 0).then(|| hairline(0.0))).child(
                 view()
@@ -182,9 +182,7 @@ pub fn records(
                             }),
                     )
                     .child(super::details::issue(draft, index))
-                    .child(editable.then(|| {
-                        super::evidence::field_sources(sources, draft, index, live, input, error)
-                    })),
+                    .child(editable.then(|| super::evidence::field_sources(sources))),
             )
         }))
         .into_element()
@@ -307,7 +305,7 @@ pub(super) fn account_line(
     destination: bool,
     choosing: Signal<Option<super::accounts::Choice>>,
     editable: bool,
-    source: Option<&FieldEvidence>,
+    field: super::evidence::AccountField<'_>,
 ) -> AnyElement {
     if !editable {
         return line(label, account(value), value.is_none()).into_element();
@@ -317,14 +315,24 @@ pub(super) fn account_line(
         .as_ref()
         .map(|_| account(value))
         .unwrap_or_else(|| s().capture_choose_account.into());
-    choice_line(
+    let picker = choice_line(
         label,
         value,
         missing,
         choosing,
         super::accounts::Choice::Account { index, destination },
-        source,
-    )
+        field.source,
+    );
+    let Some(approval) = field.approval else {
+        return picker;
+    };
+    view()
+        .flex_row()
+        .items_start()
+        .gap_2()
+        .child(view().flex_1().min_w(px(0.0)).child(picker))
+        .child(approval)
+        .into_element()
 }
 
 /// A labelled value that opens its picker in the same sheet.
@@ -499,7 +507,7 @@ pub(super) fn money_fields(
             false,
             choosing,
             editable,
-            sources.take("account"),
+            sources.account("account"),
         ))
         .child(if draft.kind == Kind::Transfer {
             account_line(
@@ -509,7 +517,7 @@ pub(super) fn money_fields(
                 true,
                 choosing,
                 editable,
-                sources.take("other_account"),
+                sources.account("other_account"),
             )
             .into_element()
         } else if editable {

@@ -37,7 +37,10 @@ export function JournalRow(props: {
   const stacked = computed(() => {
     const room = (windowSize().width - 2 * p().gutter - timeWidth() - 32) / fontScale();
     const titleWidth = title().replace(/[\u2e80-\uffff]/g, "xx").length * 8.5;
-    return values().some((value) => value.length * 9 + Math.max(76, titleWidth) > room);
+    return values().some(
+      (value) =>
+        value.replace(/[\u2e80-\uffff]/g, "xx").length * 10 + 10 + Math.max(76, titleWidth) > room,
+    );
   });
   // A slot or payment account distinguishes similar rows. The full description
   // stays available to assistive technology and in the record detail.
@@ -143,7 +146,7 @@ export function PendingWork(props: {
 }) {
   const p = palette();
   const total = () => props.drafts + props.receipts + Number(props.statement);
-  const title = () => tr("待确认 · %{n} 项", { n: total() });
+  const title = () => tr("待处理 · %{n} 项", { n: total() });
   const next = () => {
     switch (props.receiptAction) {
       case "account":
@@ -159,9 +162,11 @@ export function PendingWork(props: {
     }
   };
   const onlyReceipts = () => props.receipts > 0 && props.receipts === total();
+  const receipts = () => tr("待核对 · %{n} 张凭证", { n: props.receipts });
+  const instruction = () => (props.statement ? tr("请先完成账单核对") : (next() ?? undefined));
   return (
     <If when={total() > 0}>
-      <Surface padding={12} gap={4} radius={18}>
+      <Surface padding={onlyReceipts() ? 8 : 12} gap={4} radius={16}>
         {!onlyReceipts() && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }} />
@@ -170,7 +175,7 @@ export function PendingWork(props: {
         )}
         {props.statement && (
           <ActionRow
-            label={tr("账单审核")}
+            label={tr("核对账单")}
             subtitle={tr("继续未完成的导入")}
             id="resume-statement"
             run={props.resume}
@@ -179,18 +184,9 @@ export function PendingWork(props: {
         {props.receipts > 0 && (
           <ActionRow
             leading={onlyReceipts() && <DesignIcon icon="import" size={20} tone="caution" />}
-            label={
-              next() ?? (onlyReceipts() ? title() : tr("支付凭证 · %{n} 笔", { n: props.receipts }))
-            }
-            subtitle={
-              next()
-                ? tr("支付凭证")
-                : onlyReceipts()
-                  ? tr("支付凭证，核对后入账")
-                  : props.statement
-                    ? tr("先完成当前账单审核")
-                    : tr("核对后入账")
-            }
+            label={receipts()}
+            accessibilityLabel={[receipts(), instruction() ?? tr("核对后入账")].join(" · ")}
+            subtitle={instruction()}
             id="review-receipts"
             run={props.review}
           />

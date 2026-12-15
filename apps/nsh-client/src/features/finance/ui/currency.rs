@@ -30,15 +30,25 @@ pub fn headline(
     let prefix_len = whole.find(|c: char| c.is_ascii_digit()).unwrap_or_default();
     let (prefix, major) = whole.split_at(prefix_len);
     let ems = prefix.chars().count() as f32 * 0.42
-        + major.len() as f32 * 0.59
+        + major
+            .chars()
+            .map(|c| if c.is_ascii_digit() { 0.61 } else { 0.32 })
+            .sum::<f32>()
         + fraction.len() as f32 * 0.44;
     let (prefix, major, fraction) = (prefix.to_owned(), major.to_owned(), fraction.to_owned());
     dynamic(move || {
         let room = (window().width.0 - 2.0 * crate::ui::space::GUTTER - reserved) / font_scale();
-        let role = [preferred, Type::Lead, Type::Figure]
-            .into_iter()
-            .find(|role| role.metrics().0 * ems <= room)
-            .unwrap_or(Type::Figure);
+        let role = [
+            preferred,
+            Type::Report,
+            Type::Lead,
+            Type::Figure,
+            Type::Headline,
+            Type::Amount,
+        ]
+        .into_iter()
+        .find(|role| role.metrics().0 <= preferred.metrics().0 && role.metrics().0 * ems <= room)
+        .unwrap_or(Type::Body);
         let size = role.metrics().0;
         text("")
             .typo(role)

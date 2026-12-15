@@ -1,8 +1,8 @@
 //! Field-level provenance and explicit acceptance of a proposed funding account.
 use crate::{
     features::capture::{
-        capture_evidence::{EvidenceSource, FieldEvidence},
-        model::{Draft, Record, Status},
+        capture_evidence::{EvidenceSource, FieldEvidence, account},
+        model::{Draft, Status},
         workflow as capture,
     },
     i18n::{catalog::copy, s},
@@ -90,7 +90,23 @@ fn reason(item: &FieldEvidence) -> String {
 /// A review consumes uncertain fields alongside their pickers. Everything
 /// without a matching control stays visible in the source list below.
 #[derive(Default)]
-pub(super) struct Sources<'a>(Vec<&'a FieldEvidence>);
+pub(super) struct Sources<'a> {
+    items: Vec<&'a FieldEvidence>,
+    review: Option<Review<'a>>,
+}
+
+struct Review<'a> {
+    draft: &'a Draft,
+    index: usize,
+    live: Signal<Draft>,
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+}
+
+pub(super) struct AccountField<'a> {
+    pub source: Option<&'a FieldEvidence>,
+    pub approval: Option<AnyElement>,
+}
 
 fn uncertain(item: &FieldEvidence) -> bool {
     matches!(
@@ -100,16 +116,38 @@ fn uncertain(item: &FieldEvidence) -> bool {
 }
 
 impl<'a> Sources<'a> {
-    pub fn new(draft: &'a Draft, index: usize) -> Self {
-        Self(draft.evidence.get(index).into_iter().flatten().collect())
+    pub fn new(
+        draft: &'a Draft,
+        index: usize,
+        live: Signal<Draft>,
+        input: Signal<String>,
+        error: Signal<Option<String>>,
+    ) -> Self {
+        Self {
+            items: draft.evidence.get(index).into_iter().flatten().collect(),
+            review: Some(Review {
+                draft,
+                index,
+                live,
+                input,
+                error,
+            }),
+        }
+    }
+
+    pub fn account(&mut self, key: &'static str) -> AccountField<'a> {
+        AccountField {
+            source: self.take(key),
+            approval: self.review.as_ref().and_then(|review| review.approval(key)),
+        }
     }
 
     pub fn take(&mut self, key: &str) -> Option<&'a FieldEvidence> {
         let i = self
-            .0
+            .items
             .iter()
             .position(|item| item.field == key && uncertain(item))?;
-        Some(self.0.remove(i))
+        Some(self.items.remove(i))
     }
 }
 
@@ -248,18 +286,11 @@ fn save_approval(next: Draft, live: Signal<Draft>, error: Signal<Option<String>>
     }
 }
 
-pub(super) fn field_sources(
-    fields: Sources<'_>,
-    draft: &Draft,
-    index: usize,
-    live: Signal<Draft>,
-    input: Signal<String>,
-    error: Signal<Option<String>>,
-) -> AnyElement {
+pub(super) fn field_sources(fields: Sources<'_>) -> AnyElement {
     let mut pane = view().gap_1();
-    if !fields.0.is_empty() {
+    if !fields.items.is_empty() {
         let (check, supplied): (Vec<_>, Vec<_>) =
-            fields.0.into_iter().partition(|item| uncertain(item));
+            fields.items.into_iter().partition(|item| uncertain(item));
         if !check.is_empty() {
             pane = pane.child(sources(check));
         }
@@ -285,68 +316,76 @@ pub(super) fn field_sources(
             ));
         }
     }
-    let record = &draft.records[index];
-    for (field, proposed) in match record {
-        Record::Money { draft: d, .. } => vec![
-            ("account", d.account.as_ref()),
-            ("other_account", d.other_account.as_ref()),
-        ],
-        Record::Trade { cash, .. } => vec![("cash", cash.as_ref())],
-        Record::Balance { account, .. } => vec![("account", Some(account))],
-        _ => vec![],
-    } {
-        let destination = field == "other_account";
-        if let Some(account) = proposed.filter(|a| {
-            draft.account_needs_approval(
-                index,
-                field,
-                &crate::features::finance::ledger::active_accounts(),
-            ) && capture::accepts_account(record, destination, a)
-        }) {
-            let proposed = account.clone();
-            let name = crate::features::finance::ui::transactions::selected_account_label(account);
-            pane = pane.child(
-                Btn::secondary()
-                    .label(move || {
-                        format!("{} · {}", copy("Use this account", "使用此账户"), name).into()
-                    })
-                    .on_press(move || {
-                        let mut next = live.get_untracked();
-                        if next.status != Status::Ready
-                            || !next.account_needs_approval(
-                                index,
-                                field,
-                                &crate::features::finance::ledger::active_accounts(),
-                            )
-                        {
-                            return;
-                        }
-                        let current = match (next.records.get(index), field) {
-                            (Some(Record::Money { draft, .. }), "account") => {
-                                draft.account.as_ref()
-                            }
-                            (Some(Record::Money { draft, .. }), "other_account") => {
-                                draft.other_account.as_ref()
-                            }
-                            (Some(Record::Trade { cash, .. }), "cash") => cash.as_ref(),
-                            (Some(Record::Balance { account, .. }), "account") => Some(account),
-                            _ => None,
-                        };
-                        if current != Some(&proposed)
-                            || !capture::accepts_account(
-                                &next.records[index],
-                                destination,
-                                &proposed,
-                            )
-                        {
-                            return;
-                        }
-                        next.mark_owner_field(index, field);
-                        next.correction = input.get_untracked();
-                        save_approval(next, live, error);
-                    }),
-            );
-        }
-    }
     pane.into_element()
+}
+
+impl Review<'_> {
+    fn approval(&self, field: &'static str) -> Option<AnyElement> {
+        let Self {
+            draft,
+            index,
+            live,
+            input,
+            error,
+        } = *self;
+        let record = &draft.records[index];
+        let proposed = account(record, field)?;
+        let destination = field == "other_account";
+        if !draft.account_needs_approval(
+            index,
+            field,
+            &crate::features::finance::ledger::active_accounts(),
+        ) || !capture::accepts_account(record, destination, proposed)
+        {
+            return None;
+        }
+        let name = crate::features::finance::ui::transactions::selected_account_label(proposed);
+        let proposed = proposed.clone();
+        Some(
+            nsh_base::button()
+                .accessibility_label(Some(
+                    format!("{} · {name}", copy("Use this account", "使用此账户")).into(),
+                ))
+                .min_h(px(48.0))
+                .min_w(px(48.0))
+                .items_center()
+                .justify_center()
+                .active(|s| s.opacity(0.65))
+                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::accent_ink()))
+                .child(
+                    view()
+                        .rounded_full()
+                        .bg(color::accent_soft())
+                        .px_3()
+                        .py_1()
+                        .child(
+                            text(copy("Use", "采用"))
+                                .typo(Type::Label)
+                                .text_color(color::accent_ink()),
+                        ),
+                )
+                .on_press(move || {
+                    let mut next = live.get_untracked();
+                    let Some(current) = next.records.get(index) else {
+                        return;
+                    };
+                    if next.status != Status::Ready
+                        || next.pending_ask_user().is_some()
+                        || account(current, field) != Some(&proposed)
+                        || !next.account_needs_approval(
+                            index,
+                            field,
+                            &crate::features::finance::ledger::active_accounts(),
+                        )
+                        || !capture::accepts_account(current, destination, &proposed)
+                    {
+                        return;
+                    }
+                    next.mark_owner_field(index, field);
+                    next.correction = input.get_untracked();
+                    save_approval(next, live, error);
+                })
+                .into_element(),
+        )
+    }
 }

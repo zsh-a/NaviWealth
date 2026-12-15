@@ -26,13 +26,6 @@ type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
 type Portfolio = NaviExtension.PortfolioSummary;
 
-export function ToolButton(props: { tool: NaviExtension.AssetTool; label: string }): JSX.Element {
-  return () => {
-    const { tool, label } = props;
-    return <ActionRow label={label} action={`tool-${tool}`} payload={{ tool }} />;
-  };
-}
-
 export function emptyPortfolio(data: Portfolio): boolean {
   return !data.has_values && !data.accounts.total && !data.holdings.total && !data.debts.total;
 }
@@ -104,10 +97,7 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
     }
     const tone = (value: bigint) => (value > 0n ? "gain" : value < 0n ? "loss" : "muted");
     return (
-      <View
-        testID="asset-today-change"
-        style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 8 }}
-      >
+      <View testID="asset-today-change" style={{ gap: 4 }}>
         <Button
           disabled={parts.length < 2}
           onPress={() => expanded.set(!expanded())}
@@ -116,6 +106,7 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
+            flexWrap: "wrap",
             minHeight: parts.length > 1 ? 48 : 0,
             backgroundColor: "transparent",
           }}
@@ -123,7 +114,7 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
           <DesignText variant="caption" tone="muted">
             {parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日")}
           </DesignText>
-          <DesignText variant="subhead" tone={tone(change)}>
+          <DesignText numeric variant="subhead" tone={tone(change)}>
             {displayAmount(change.toString(), "CNY", true)}
           </DesignText>
           {parts.length > 1 && (
@@ -133,11 +124,23 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
           )}
         </Button>
         {parts.length > 1 && expanded() && (
-          <DesignText variant="caption" tone="muted">
-            {parts
-              .map(([label, value]) => `${label} ${displayAmount(value.toString(), "CNY", true)}`)
-              .join(" · ")}
-          </DesignText>
+          <Stack gap={4}>
+            {parts.map(([label, value]) => (
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 6,
+                }}
+              >
+                <Caption text={label} />
+                <DesignText numeric variant="subhead" tone={tone(value)}>
+                  {displayAmount(value.toString(), "CNY", true)}
+                </DesignText>
+              </View>
+            ))}
+          </Stack>
         )}
       </View>
     );
@@ -544,9 +547,8 @@ export function PortfolioPage(
         />
         <AllocationOverview allocation={data().allocation} dimension={props.dimension()} />
       </If>
-      <Stack gap={16}>
+      <View style={{ gap: 20, paddingTop: 8 }}>
         <If when={data().accounts.total > 0}>
-          <Hairline />
           <Stack gap={6}>
             <GroupHeader
               title={tr("账户")}
@@ -575,7 +577,6 @@ export function PortfolioPage(
           </Stack>
         </If>
         <If when={data().holdings.total > 0}>
-          <Hairline />
           <Stack gap={6}>
             <GroupHeader
               title={tr("持仓")}
@@ -607,7 +608,6 @@ export function PortfolioPage(
           </Stack>
         </If>
         <If when={data().debts.total > 0}>
-          <Hairline />
           <Stack gap={6}>
             <GroupHeader
               title={tr("负债")}
@@ -635,38 +635,43 @@ export function PortfolioPage(
             </ContinuousList>
           </Stack>
         </If>
-      </Stack>
+      </View>
       <Stack gap={0}>
-        {!emptyPortfolio(data()) && (
-          <>
-            <Hairline />
-            <ToolButton tool="statement-import" label={tr("导入账单")} />
-          </>
-        )}
-        <Hairline />
-        <ToolButton tool="prices-and-rates" label={tr("价格与汇率")} />
         {data().archived_account_count > 0 && (
-          <>
-            <Hairline />
-            <ToolButton
-              tool="archived-accounts"
-              label={tr("已归档账户（%{archived_account_count}）", {
-                archived_account_count: data().archived_account_count,
-              })}
-            />
-          </>
+          <ActionRow
+            action="tool-archived-accounts"
+            payload={{ tool: "archived-accounts" }}
+            label={tr("已归档账户（%{archived_account_count}）", {
+              archived_account_count: data().archived_account_count,
+            })}
+          />
         )}
         {data().closed_holding_count > 0 && (
-          <>
-            <Hairline />
-            <ToolButton
-              tool="closed-holdings"
-              label={tr("已清仓持仓（%{closed_holding_count}）", {
-                closed_holding_count: data().closed_holding_count,
-              })}
-            />
-          </>
+          <ActionRow
+            action="tool-closed-holdings"
+            payload={{ tool: "closed-holdings" }}
+            label={tr("已清仓持仓（%{closed_holding_count}）", {
+              closed_holding_count: data().closed_holding_count,
+            })}
+          />
         )}
+        <Hairline />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", paddingTop: 4 }}>
+          {!emptyPortfolio(data()) && (
+            <View style={{ flexBasis: 140, flexGrow: 1 }}>
+              <ActionButton {...entryTools[1]} variant="quiet" />
+            </View>
+          )}
+          <View style={{ flexBasis: 140, flexGrow: 1 }}>
+            <ActionButton
+              icon="chart"
+              variant="quiet"
+              label={tr("价格与汇率")}
+              action="tool-prices-and-rates"
+              payload={{ tool: "prices-and-rates" }}
+            />
+          </View>
+        </View>
       </Stack>
     </Stack>
   );

@@ -1,4 +1,98 @@
 use super::*;
+fn comparison(draft: &Draft, row: &Candidate, error: Signal<Option<String>>) -> impl IntoElement {
+    let mut sources = view().gap_2();
+    for (index, report) in std::iter::once(&draft.parsed)
+        .chain(&draft.companions)
+        .enumerate()
+    {
+        let receipt = &report.rows[0];
+        let mut label = tr::provider_name(report.provider.key());
+        if receipt.is_payment_notice() {
+            label.push_str(tr::copy(" · notification time", " · 通知时间"));
+        }
+        let at = receipt.at;
+        let time = if at.date() == row.row.at.date() {
+            format!("{:02}:{:02}:{:02}", at.hour(), at.minute(), at.second())
+        } else {
+            transaction_date(at, true, true)
+        };
+        let detail = receipt
+            .payment_method
+            .as_deref()
+            .or(receipt.payee.as_deref());
+        if index > 0 {
+            sources = sources.child(hairline(0.0));
+        }
+        sources = sources.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .min_h(px(48.0))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(text(label).typo(Type::Caption).text_color(color::muted()))
+                        .child(detail.map(|name| {
+                            text(name.to_owned())
+                                .typo(Type::Callout)
+                                .text_color(color::ink())
+                        })),
+                )
+                .child(
+                    text(time)
+                        .typo(Type::Amount)
+                        .tabular_nums()
+                        .text_color(color::ink()),
+                ),
+        );
+    }
+    let choose = move |same| {
+        error.set(None);
+        fail(error, data::update(|d| d.combine = Some(same)));
+    };
+    let hint = match draft.combine {
+        Some(true) => tr::copy(
+            "Save one purchase using the account and category below.",
+            "按下方账户和分类记一笔，保留各张凭证的来源。",
+        ),
+        Some(false) => tr::copy(
+            "Save this one first. The others stay pending.",
+            "只记当前这笔，其他凭证留待核对。",
+        ),
+        None => tr::copy(
+            "Same amount, within two minutes. Is this one payment?",
+            "金额相同，时间相差不超过 2 分钟。是同一笔付款吗？",
+        ),
+    };
+    view()
+        .gap_2()
+        .child(detail_kit::group(
+            tr::copy("Compare receipts", "核对付款凭证"),
+            sources,
+        ))
+        .child(text(hint).typo(Type::Subhead).text_color(color::body()))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child((row.row.kind == Kind::Expense).then(|| {
+                    choice_chip(
+                        tr::copy("Same payment", "是同一笔").into(),
+                        draft.combine == Some(true),
+                        move || choose(true),
+                    )
+                }))
+                .child(choice_chip(
+                    tr::copy("Review separately", "分开核对").into(),
+                    draft.combine == Some(false),
+                    move || choose(false),
+                )),
+        )
+}
+
 pub(super) fn review_body(
     draft: Rc<Draft>,
     filter: Signal<ReviewFilter>,
@@ -59,9 +153,13 @@ pub(super) fn review_body(
                 0.0,
             ))
             .child(
-                text(format!("{source} · {}", row_date(row, true)))
-                    .typo(Type::Caption)
-                    .text_color(color::muted()),
+                text(if draft.companions.is_empty() {
+                    format!("{source} · {}", row_date(row, true))
+                } else {
+                    transaction_date(row.row.at, false, true)
+                })
+                .typo(Type::Caption)
+                .text_color(color::muted()),
             )
             .into_element()
     } else {
@@ -80,6 +178,9 @@ pub(super) fn review_body(
             .into_element()
     };
     let mut body = view().gap_4().child(header);
+    if !draft.companions.is_empty() {
+        body = body.child(comparison(&draft, &rows[0], error));
+    }
     let methods: BTreeSet<_> = rows
         .iter()
         .filter(|c| c.status != Status::Duplicate)
@@ -210,7 +311,7 @@ pub(super) fn review_body(
                 card().overflow_hidden().child(
                     collapsible()
                         .open(move || open_methods.get())
-                        .reveal(true)
+                        .reveal(!reduce_motion())
                         .content(
                             view()
                                 .child(hairline(space::CARD))
@@ -434,7 +535,10 @@ pub(super) fn review_row(
         Kind::NeedsDirection => tr::attention().into(),
         _ => crate::features::finance::ui::transactions::category_label(&c.category),
     };
-    if single_receipt && status != Status::PossibleDuplicate && (selected || !selectable) {
+    if single_receipt
+        && status != Status::PossibleDuplicate
+        && (selected || !selectable || !draft.companions.is_empty())
+    {
         return view()
             .test_id(&format!("import-row-{i}"))
             .child(

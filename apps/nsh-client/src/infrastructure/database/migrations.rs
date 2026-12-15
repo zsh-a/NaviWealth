@@ -270,4 +270,6 @@ pub(super) const MIGRATIONS: &[&str] = &[
     crate::features::assistant::persistence::ATTEMPT_METADATA_SCHEMA,
     // 66: owner-approved memory streams and their current projection.
     crate::features::assistant::persistence::MEMORY_SCHEMA,
+    // 67: other normalized receipts explicitly linked to a single payment.
+    navi_finance::import::receipts::LINK_SCHEMA,
 ];

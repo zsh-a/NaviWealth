@@ -397,8 +397,8 @@ export const en: Readonly<Record<string, string>> = {
   hjdmfd: "Notes",
   // 全部笔记
   "1x0av2p": "All notes",
-  // 写一条
-  "1aes5bb": "Write one",
+  // 写笔记
+  "1mxuztc": "Write a note",
   // 事件
   q8rrsk: "Events",
   // 全部事件

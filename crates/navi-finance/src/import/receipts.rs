@@ -1,10 +1,12 @@
 //! Durable payment evidence. Enqueue never writes the ledger.
+pub(crate) mod group;
 use crate::{
     account::Account,
     currency::Currency,
     repository::Error,
     statement::{CanonicalSource, Kind, Provider, Report},
 };
+pub use group::{LINK_SCHEMA, linked};
 use navi_storage::sqlite::{Connection, OptionalExtension, params};
 
 pub const SCHEMA: &str = "CREATE TABLE finance_receipt_queue (
@@ -150,6 +152,11 @@ fn enqueue_inner(
     let body = serde_json::to_string(report)?;
     if body.len() > 16 * 1024 {
         return Err(Error::Invalid("payment receipt too large"));
+    }
+    if connection.table_exists(None, "finance_receipt_links")? && connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM finance_receipt_links WHERE provider=?1 AND reference=?2 AND body=?3)",
+        params![provider, reference, body], |row| row.get::<_,bool>(0))? {
+        return Ok(EnqueueOutcome::Duplicate { rule: DuplicateRule::Reference, related_trace: None });
     }
     let mut kept = connection.prepare(
         "SELECT p.account FROM finance_transactions t JOIN finance_postings p ON p.transaction_id=t.id
@@ -383,6 +390,7 @@ pub(super) fn consume_matching(
 }
 
 pub fn validate(connection: &Connection) -> Result<(), Error> {
+    group::validate(connection)?;
     if !connection.table_exists(None, "finance_receipt_queue")? {
         return Ok(());
     }
@@ -419,7 +427,14 @@ mod tests {
     use crate::{account::Account, import::store, repository, statement};
 
     fn db() -> Connection {
-        navi_storage::memory(&[repository::SCHEMA, store::SCHEMA, SCHEMA, TRACE_SCHEMA]).unwrap()
+        navi_storage::memory(&[
+            repository::SCHEMA,
+            store::SCHEMA,
+            SCHEMA,
+            TRACE_SCHEMA,
+            LINK_SCHEMA,
+        ])
+        .unwrap()
     }
 
     fn receipt(source: CanonicalSource, reference: &str, amount: i64) -> Report {
@@ -477,6 +492,89 @@ mod tests {
         rules.remember_method(Provider::WechatPay, "招商银行信用卡(1234)", wallet);
         rules.remember_payee("Lunch", crate::account::defaults::expense("餐饮"));
         repository::save_rules(db, &rules).unwrap();
+    }
+
+    // An existing single-provider draft from before grouped review must keep
+    // its exact row indexes, corrections, duplicate guards and Undo behavior.
+    fn open_provider_batch(db: &Connection) -> store::Draft {
+        let mut prepared = store::read_parsed(
+            "payment-receipts.txt",
+            next_batch(db).unwrap().unwrap(),
+            repository::rules(db).unwrap(),
+            repository::transactions(db).unwrap(),
+        )
+        .unwrap();
+        prepared.draft.receipt_batch = true;
+        store::keep_prepared(db, &mut prepared).unwrap();
+        prepared.draft
+    }
+
+    #[test]
+    fn grouped_receipts_require_a_decision_and_commit_and_undo_together() {
+        let db = db();
+        known_wallet(&db);
+        let mut bank = sms(1, -3850);
+        bank.rows[0].at = "2026-12-08T12:08:03".parse().unwrap();
+        let payment = receipt(CanonicalSource::Wechat, "order", -3850);
+        let trace = "11111111111111111111111111111111";
+        enqueue_traced(&db, &bank, Some(trace)).unwrap();
+        enqueue(&db, &payment).unwrap();
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert_eq!(draft.parsed, payment);
+        assert_eq!(draft.companions, [bank.clone()]);
+        assert!(!draft.is_selected(0, &draft.review()[0]));
+        assert!(store::confirm(&db, &draft).is_err());
+        draft.combine = Some(true);
+        store::save(&db, &draft).unwrap();
+        let other = receipt(CanonicalSource::Alipay, "later", -3850);
+        enqueue(&db, &other).unwrap();
+        db.execute_batch("CREATE TRIGGER fail_link BEFORE INSERT ON finance_receipt_links BEGIN SELECT RAISE(ABORT,'full'); END;").unwrap();
+        assert!(store::confirm(&db, &draft).is_err());
+        assert_eq!(count(&db).unwrap(), 3);
+        assert!(repository::transactions(&db).unwrap().is_empty());
+        db.execute_batch("DROP TRIGGER fail_link;").unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(saved.trace_ids().collect::<Vec<_>>(), [trace]);
+        assert_eq!(next_batch(&db).unwrap(), Some(other));
+        let entry = &saved.entries()[0];
+        assert_eq!(linked(&db, &entry.id).unwrap(), [bank.clone()]);
+        assert!(!enqueue(&db, &bank).unwrap());
+        validate(&db).unwrap();
+        store::undo(&db, &saved).unwrap();
+        assert!(linked(&db, &entry.id).unwrap().is_empty());
+        assert_eq!(count(&db).unwrap(), 3);
+        assert_eq!(trace_ids(&db, &bank.provider, &bank.rows).unwrap(), [trace]);
+        assert!(repository::transactions(&db).unwrap().is_empty());
+        assert!(
+            store::open_receipts(&db)
+                .unwrap()
+                .unwrap()
+                .draft
+                .companions
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn separate_choice_keeps_the_peer_and_out_of_window_receipts_never_group() {
+        let db = db();
+        known_wallet(&db);
+        let mut far = sms(2, -3850);
+        far.rows[0].at = "2026-12-08T12:12:04".parse().unwrap();
+        enqueue(&db, &receipt(CanonicalSource::Wechat, "order", -3850)).unwrap();
+        enqueue(&db, &far).unwrap();
+        assert!(group::next(&db).unwrap().is_none());
+        let bank = sms(1, -3850);
+        enqueue(&db, &bank).unwrap();
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert_eq!(draft.companions, [bank]);
+        draft.combine = Some(false);
+        store::save(&db, &draft).unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(count(&db).unwrap(), 2);
+        assert!(linked(&db, &saved.entries()[0].id).unwrap().is_empty());
     }
 
     #[test]
@@ -633,7 +731,7 @@ mod tests {
         assert!(enqueue(&db, &notice).unwrap());
         assert!(!enqueue(&db, &notice).unwrap());
         assert!(enqueue(&db, &sms(3, -1850)).unwrap());
-        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        let mut draft = open_provider_batch(&db);
         let account = Account::parse("负债:招商信用卡").unwrap();
         draft
             .rules
@@ -745,7 +843,7 @@ mod tests {
         enqueue(&db, &screen).unwrap();
         enqueue_traced(&db, &notice, Some(trace)).unwrap();
         enqueue(&db, &receipt(CanonicalSource::Wechat, "other", -1280)).unwrap();
-        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        let mut draft = open_provider_batch(&db);
         draft.rules.remember_method(
             Provider::WechatPay,
             "Wallet",

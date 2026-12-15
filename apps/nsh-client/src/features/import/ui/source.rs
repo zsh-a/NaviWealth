@@ -204,7 +204,7 @@ pub(super) fn entry_body(
                 .gap_3()
                 .child(icon(Icon::Receipt, 20.0, color::muted()))
                 .child(view().flex_1().gap_1()
-                    .child(text(|| format!("{} {}", data::receipt_count(), tr::copy("pending payments", "笔支付待确认"))).typo(Type::Headline).text_color(color::ink()))
+                    .child(text(|| format!("{} {}", data::receipt_count(), tr::copy("pending payments", "张凭证待核对"))).typo(Type::Headline).text_color(color::ink()))
                     .child(text(tr::copy("Review saved receipts", "核对已保留回执")).typo(Type::Caption).text_color(color::muted())))
                 .child(icon(Icon::ChevronRight, 14.0, color::faint()))
         }))

@@ -48,7 +48,7 @@ fn fields(record: &Record) -> &'static [&'static str] {
     }
 }
 
-fn account<'a>(record: &'a Record, field: &str) -> Option<&'a Account> {
+pub(super) fn account<'a>(record: &'a Record, field: &str) -> Option<&'a Account> {
     match (record, field) {
         (Record::Money { draft, .. }, "account") => draft.account.as_ref(),
         (Record::Money { draft, .. }, "other_account") => draft.other_account.as_ref(),

@@ -461,6 +461,17 @@ struct ComparedCategory {
     previous: Option<i128>,
 }
 impl ComparedCategory {
+    fn summary(&self) -> ReviewCategory {
+        ReviewCategory {
+            name: self.name(),
+            account: self.account.clone(),
+            current_minor: self.current.unwrap_or(0).to_string(),
+            previous_minor: self.previous.unwrap_or(0).to_string(),
+            current_present: self.current.is_some(),
+            previous_present: self.previous.is_some(),
+        }
+    }
+
     fn name(&self) -> String {
         Account::parse(&self.account).map_or_else(
             |_| self.account.clone(),
@@ -510,15 +521,20 @@ impl ComparedFlow {
     fn summary(&self) -> ReviewFlow {
         let categories = self.categories();
         let category_count = count(categories.len());
-        let categories = categories
-            .into_iter()
-            .take(12)
-            .map(|category| ReviewCategory {
-                name: category.name(),
-                account: category.account,
-                current_minor: category.current.unwrap_or(0).to_string(),
-                previous_minor: category.previous.unwrap_or(0).to_string(),
+        // Keep the first category in native order on equal increases.
+        let largest_increase = categories
+            .iter()
+            .rev()
+            .filter_map(|category| {
+                let (now, before) = (category.current?, category.previous?);
+                (now > before).then(|| (now.abs_diff(before), category))
             })
+            .max_by_key(|(increase, _)| *increase)
+            .map(|(_, category)| category.summary());
+        let categories = categories
+            .iter()
+            .take(12)
+            .map(ComparedCategory::summary)
             .collect();
         ReviewFlow {
             current_minor: self.current.total.to_string(),
@@ -527,6 +543,7 @@ impl ComparedFlow {
             previous_records: count(self.previous.records),
             category_count,
             categories,
+            largest_increase,
         }
     }
     fn rows(&self) -> Vec<ReviewFinanceRow> {
@@ -1537,6 +1554,7 @@ mod tests {
             spend("zero-debit", "2026-12-01", "Zero", 7),
             spend("zero-refund", "2026-12-02", "Zero", -7),
             spend("prior", "2026-11-02", "Prior", 13),
+            spend("earlier-small", "2026-11-02", "Category 6", 1),
             spend("prior-after-comparison", "2026-11-20", "Excluded", 100),
             spend("huge", "2026-12-01", "Wide", i64::MAX),
             spend("extra", "2026-12-02", "Wide", 1),
@@ -1566,6 +1584,13 @@ mod tests {
             (i128::from(i64::MAX) + 1 + (1..=18).sum::<i128>()).to_string()
         );
         assert_eq!(spending.categories[0].name, "Wide");
+        assert!(spending.categories[0].current_present);
+        assert!(!spending.categories[0].previous_present);
+        assert!(!spending.categories.iter().any(|c| c.name == "Category 6"));
+        assert_eq!(
+            spending.largest_increase.as_ref().unwrap().name,
+            "Category 6"
+        );
         assert_eq!(
             spending.categories[0].current_minor,
             (i128::from(i64::MAX) + 1).to_string()

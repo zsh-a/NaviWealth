@@ -97,6 +97,39 @@ pub(super) fn body(
             );
         }
     }
+    if matches!(entry.source, Source::Statement { .. }) {
+        match crate::features::finance::ledger::linked_receipts(&entry.id) {
+            Ok(receipts) => {
+                for receipt in receipts {
+                    let row = &receipt.rows[0];
+                    let mut label =
+                        crate::i18n::statement_import::provider_name(receipt.provider.key());
+                    if row.is_payment_notice() {
+                        label.push_str(copy(" · notification time", " · 通知时间"));
+                    }
+                    let at = row.at;
+                    let mut value = format!(
+                        "{} {:02}:{:02}:{:02}",
+                        s().short_date(Day(at.date())),
+                        at.hour(),
+                        at.minute(),
+                        at.second()
+                    );
+                    if let Some(method) = &row.payment_method {
+                        value = format!("{method} · {value}");
+                    }
+                    facts.push(fact(label, value).into_element());
+                }
+            }
+            Err(_) => facts.push(
+                fact(
+                    copy("Linked receipts", "关联凭证"),
+                    copy("Unavailable", "暂时无法读取").into(),
+                )
+                .into_element(),
+            ),
+        }
+    }
     if !entry.note.trim().is_empty() {
         facts.push(fact(copy("Note", "备注"), entry.note.clone()).into_element());
     }

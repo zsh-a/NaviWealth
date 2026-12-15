@@ -16,8 +16,8 @@ export const en: Readonly<Record<string, string>> = {
   shkpx9: "Weight",
   // 事件
   q8rrsk: "Event",
-  // 待审核草稿
-  "10j30wl": "Draft to review",
+  // AI 草稿
+  "17ffu21": "AI draft",
   // 待确认
   vlu9xm: "To confirm",
   // 待补充
@@ -128,18 +128,16 @@ export const en: Readonly<Record<string, string>> = {
   "1rjnd9i": "CMB credit card",
   // 银行短信
   ersulx: "Bank SMS",
-  // 待确认 · %{n} 项
-  "12qr1wv": "To confirm · %{n}",
-  // 账单审核
-  "18czjl1": "Review statement",
+  // 待处理 · %{n} 项
+  "10caoiz": "Pending · %{n}",
+  // 核对账单
+  "15rbx0z": "Review statement",
   // 继续未完成的导入
   "12tr294": "Continue the unfinished import",
-  // 支付凭证 · %{n} 笔
-  "1s9fwn6": "Payment receipts · %{n}",
-  // 支付凭证，核对后入账
-  "1gtzvns": "Check payment receipts before saving",
-  // 先完成当前账单审核
-  "1smw8hv": "Finish reviewing the current statement first",
+  // 待核对 · %{n} 张凭证
+  p4y3hx: "Receipts to review · %{n}",
+  // 请先完成账单核对
+  "3zucdw": "Finish reviewing the statement first",
   // 核对后入账
   "12249mv": "Check before saving",
   // %{v} · 1 项食物
@@ -152,6 +150,4 @@ export const en: Readonly<Record<string, string>> = {
   burkt5: "Review possible duplicate",
   // 核对交易详情
   "62zbsm": "Review payment details",
-  // 支付凭证
-  "7x4kpw": "Payment receipt",
 };

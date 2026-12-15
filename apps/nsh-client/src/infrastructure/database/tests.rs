@@ -111,6 +111,46 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
             .unwrap()
             .is_empty()
     );
+    // Link a second channel without losing its origin on restore or delete/Undo.
+    let mut notice = report.clone();
+    notice.rows[0].reference = Some("notice-0123456789abcdef0123456789abcdef".into());
+    notice.rows[0].payment_method = None;
+    notice.rows[0].item = Some("通知时间（实际付款时间待核对）".into());
+    receipts::enqueue(&source, &notice).unwrap();
+    let old = store::active(&source).unwrap().unwrap();
+    let mut grouped = store::prepare_receipts(&source).unwrap().unwrap();
+    store::replace_prepared_receipts(&source, &mut grouped, &old).unwrap();
+    let mut draft = grouped.draft;
+    assert_eq!(draft.companions, [notice.clone()]);
+    draft.combine = Some(true);
+    draft.rules.remember_method(
+        report.provider.clone(),
+        "零钱",
+        navi_finance::account::Account::parse("资产:Wallet").unwrap(),
+    );
+    store::save(&source, &draft).unwrap();
+    let saved = store::confirm(&source, &draft).unwrap().unwrap();
+    let entry = &saved.entries()[0];
+    let linked_path = dir.path().join("linked.sqlite");
+    snapshot_file(&source, &linked_path).unwrap();
+    let linked_target = navi_storage::memory(MIGRATIONS).unwrap();
+    restore_file(&linked_target, &linked_path).unwrap();
+    assert_eq!(
+        receipts::linked(&linked_target, &entry.id).unwrap(),
+        [notice.clone()]
+    );
+    let removed = navi_finance::repository::remove_confirmed(&linked_target, entry).unwrap();
+    navi_finance::repository::restore_removed(&linked_target, &removed).unwrap();
+    assert_eq!(
+        receipts::linked(&linked_target, &entry.id).unwrap(),
+        [notice]
+    );
+    Connection::open(&linked_path)
+        .unwrap()
+        .execute("UPDATE finance_receipt_links SET reference='wrong'", [])
+        .unwrap();
+    assert!(restore_file(&target, &linked_path).is_err());
+    assert_eq!(receipts::count(&target).unwrap(), 1);
     let corrupt = Connection::open(&path).unwrap();
     corrupt
         .pragma_update(None, "ignore_check_constraints", true)

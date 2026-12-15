@@ -17,6 +17,8 @@ export type ReviewReadSpec = {
 };
 export type ReviewSpan = { from: string; to: string };
 export type ReviewCategory = {
+  current_present: boolean;
+  previous_present: boolean;
   account: string;
   name: string;
   current_minor: string;
@@ -28,7 +30,10 @@ export type ReviewFlow = {
   previous_minor: string;
   previous_records: number;
   category_count: number;
+  /** Largest current totals first, capped at 12. */
   categories: ReviewCategory[];
+  /** Computed before the cap, only across categories observed in both periods. */
+  largest_increase: ReviewCategory | null;
 };
 export type ReviewNetWorth =
   | { status: "no-records" | "unavailable" }
@@ -79,7 +84,7 @@ export type ReviewFinanceTransactionKind =
   | "adjustments";
 export type ReviewFinanceDetailStatus = "complete" | "no-records" | "missing-rates" | "unavailable";
 export type ReviewFinanceDetailRow =
-  | ({ type: "category"; current_present: boolean; previous_present: boolean } & ReviewCategory)
+  | ({ type: "category" } & ReviewCategory)
   | { type: "holding"; id: string | null; name: string; minor: string }
   | {
       type: "transaction";

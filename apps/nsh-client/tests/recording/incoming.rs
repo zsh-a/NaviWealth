@@ -121,7 +121,7 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
         today()
     );
     let (dir, mut app) = share(&text, vec![]);
-    app.wait_for("text:Receipt added for review. Not saved yet.")?;
+    app.wait_for("text:Receipt received. Not saved yet.")?;
     app.wait_for("id:extension-action-review-receipts")?;
     app.send_host_event("share.received", json!({"text":text,"files":[]}))?;
     app.wait_for("text:Duplicate receipt. Nothing added.")?;
@@ -677,7 +677,7 @@ fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String
             file("maybe1",21,"Lunch"),file("maybe2",21,"Lunch")
         ]}),
     )?;
-    app.wait_for("text:Auto-recorded 1 · 3 to review")?;
+    app.wait_for("text:Auto-recorded 1 · 3 receipts to review")?;
     let rows = repository::transactions(&db).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "wechat:known");
@@ -845,6 +845,7 @@ fn undo_while_reviewing_the_next_channel_restores_only_the_saved_batch() -> Resu
     app.send_host_event("share.received", json!({"text":sms,"files":[]}))?;
     app.wait_until("two channels", GONE, |_| receipts::count(&db).unwrap() == 2)?;
     app.press_ready("id:extension-action-review-receipts")?;
+    app.press_ready("text:Review separately")?;
     app.press_ready("id:import-summary >> text:Confirm payment")?;
     app.wait_for("id:import-summary >> text:Choose payment account")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 1);

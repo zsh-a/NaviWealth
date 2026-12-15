@@ -11,7 +11,7 @@ fn summary() -> ReviewSummary {
     let previous = json!({"logged_days":0,"average":null,"weight_days":0,"weight_change_kg":null,"recovery":recovery});
     let current = json!({"logged_days":1,"average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"weight_days":1,"weight_change_kg":-0.2,"recovery":recovery});
     let daily: Vec<_> = (1..=5).map(|day| json!({"day":format!("2026-12-{day:02}"),"kcal":if day==5 {json!(340)} else {Value::Null},"weight_kg": if day==5 {json!(65.0)} else {Value::Null}})).collect();
-    let spending = json!({"current_minor":"100","current_records":1,"previous_minor":"0","previous_records":0,"category_count":1,"categories":[{"name":"Meals","account":"支出:餐饮","current_minor":"100","previous_minor":"0"}]});
+    let spending = json!({"current_minor":"100","current_records":1,"previous_minor":"0","previous_records":0,"category_count":1,"categories":[{"current_present":true,"previous_present":false,"name":"Meals","account":"支出:餐饮","current_minor":"100","previous_minor":"0"}]});
     let income = json!({"current_minor":"1000","current_records":1,"previous_minor":"0","previous_records":0,"category_count":0,"categories":[]});
     serde_json::from_value(json!({
         "selection":{"period":"month","back":0,"currency":"CNY"},
@@ -39,6 +39,8 @@ pub(crate) fn large_summary() -> ReviewSummary {
         flow.category_count = 12;
         flow.categories = (0..12)
             .map(|index| ReviewCategory {
+                current_present: true,
+                previous_present: true,
                 name: "🌿".repeat(160),
                 account: format!("{}{:02}", "🌿".repeat(254), index),
                 current_minor: i128::MIN.to_string(),

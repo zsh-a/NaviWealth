@@ -13,7 +13,7 @@ import {
   textStyle,
 } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View } from "nsh";
-import { Input } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -248,7 +248,7 @@ function ReadingContent(props: {
   };
 }
 
-export function ReadingOverview(props: PageProps) {
+export function ReadingOverview(props: PageProps & { writeNote?: () => void }) {
   const reading = useQuery<NaviExtension.ReviewReading>(
     ID,
     () => props.scope,
@@ -269,42 +269,75 @@ export function ReadingOverview(props: PageProps) {
   const open = () => openPage(props.run, "reading", props.selection);
   const done = () => reading.data()?.status.status === "done";
   const idle = () => reading.data()?.status.status === "idle";
+  const waiting = () =>
+    reading.data()?.status.status === "in-progress" || reading.data()?.status.status === "empty";
   return (
     <View style={{ gap: 4 }}>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 8,
-          minHeight: 32,
-        }}
-      >
-        <DesignIcon icon="sparkle" tone="accent" size={16} />
-        <View style={{ flexGrow: 1 }}>
-          <DesignText variant="headline">{tr("本期解读")}</DesignText>
+      {!waiting() && (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+            minHeight: 32,
+          }}
+        >
+          <DesignIcon icon="sparkle" tone="accent" size={16} />
+          <View style={{ flexGrow: 1 }}>
+            <DesignText variant="headline">{tr("本期解读")}</DesignText>
+          </View>
+          {idle() && (
+            <Action
+              label={tr("生成解读")}
+              variant="primary"
+              size="compact"
+              id="generate-reading"
+              run={() => execute({ type: "generate" })}
+            />
+          )}
+          {done() && (
+            <Action
+              label={tr("展开全文")}
+              variant="quiet"
+              size="compact"
+              id="open-reading"
+              run={open}
+            />
+          )}
         </View>
-        {idle() && (
-          <Action
-            label={tr("生成解读")}
-            variant="primary"
-            size="compact"
-            id="generate-reading"
-            run={() => execute({ type: "generate" })}
-          />
-        )}
-        {done() && (
-          <Action
-            label={tr("展开全文")}
-            variant="quiet"
-            size="compact"
-            id="open-reading"
-            run={open}
-          />
-        )}
-      </View>
+      )}
       <Resource {...reading}>
-        {(result) => <ReadingContent compact status={result().status} execute={execute} />}
+        {(result) =>
+          waiting() ? (
+            <Button
+              testID="extension-action-open-reading"
+              onPress={open}
+              accessibilityLabel={tr("解读说明")}
+              activeStyle={{ opacity: 0.65 }}
+              style={{
+                flexDirection: "row",
+                gap: 6,
+                alignItems: "center",
+                minHeight: 48,
+                paddingHorizontal: 4,
+                backgroundColor: "transparent",
+              }}
+            >
+              <DesignIcon icon="sparkle" size={15} tone="muted" />
+              <View style={{ flex: 1 }}>
+                <DesignText variant="subhead" tone="muted">
+                  {result().status.status === "in-progress"
+                    ? tr("本期结束后可生成解读。")
+                    : tr("解读说明")}
+                </DesignText>
+              </View>
+              <DesignIcon icon="chevron" size={14} tone="muted" />
+            </Button>
+          ) : (
+            <ReadingContent compact status={result().status} execute={execute} />
+          )
+        }
       </Resource>
 
       <View
@@ -315,6 +348,16 @@ export function ReadingOverview(props: PageProps) {
           justifyContent: "space-between",
         }}
       >
+        {props.writeNote && (
+          <Action
+            label={tr("写笔记")}
+            accessibilityLabel={tr("写下本期观察")}
+            leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
+            variant="quiet"
+            id="open-notes"
+            run={props.writeNote}
+          />
+        )}
         <Action
           label={tr("问问这一期")}
           leading={<DesignIcon icon="send" size={14} tone="accent" />}
@@ -324,7 +367,7 @@ export function ReadingOverview(props: PageProps) {
           disabled={!reading.data()}
           run={() => execute({ type: "ask", question: ASK_PERIOD })}
         />
-        {!done() && (
+        {!done() && !waiting() && (
           <Action
             label={tr("解读说明")}
             variant="quiet"

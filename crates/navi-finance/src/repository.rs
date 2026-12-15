@@ -71,6 +71,10 @@ pub const TABLES: &[(&str, &str)] = &[
         "finance_postings",
         "transaction_id, position, account, amount",
     ),
+    (
+        "finance_receipt_links",
+        "transaction_id,provider,reference,body",
+    ),
     ("finance_mapping_rules", "kind, provider, pattern, account"),
     ("finance_import_drafts", "singleton, body"),
     (
@@ -176,6 +180,7 @@ pub struct BalanceCheck {
 pub struct RemovedTransaction {
     pub entry: Transaction,
     pub balance_check: Option<BalanceCheck>,
+    pub linked_receipts: Vec<crate::statement::Report>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -614,6 +619,13 @@ fn remove_matching(
     }
     require_regular_entry(&entry)?;
     let balance_check = balance_checks(&tx)?.into_iter().find(|c| c.id == id);
+    let linked_receipts = crate::import::receipts::linked(&tx, id)?;
+    if !linked_receipts.is_empty() {
+        tx.execute(
+            "DELETE FROM finance_receipt_links WHERE transaction_id=?1",
+            [id],
+        )?;
+    }
     // Explicit deletion also works for test/host connections without FK enforcement.
     tx.execute("DELETE FROM finance_postings WHERE transaction_id=?1", [id])?;
     tx.execute("DELETE FROM finance_transactions WHERE id=?1", [id])?;
@@ -622,6 +634,7 @@ fn remove_matching(
     Ok(RemovedTransaction {
         entry,
         balance_check,
+        linked_receipts,
     })
 }
 
@@ -665,6 +678,9 @@ pub fn restore_removed(connection: &Connection, removed: &RemovedTransaction) ->
     }
     // Undo restores the exact original accounts even if they are now archived.
     write_entry(&tx, entry)?;
+    for receipt in &removed.linked_receipts {
+        crate::import::receipts::group::link(&tx, &entry.id, receipt)?;
+    }
     if let Some(check) = &removed.balance_check {
         tx.execute("INSERT INTO finance_balance_checks(id,account,day,actual,checked_at) VALUES(?1,?2,?3,?4,?5)", params![check.id,check.account.as_str(),check.day.to_string(),check.actual,check.checked_at.to_string()])?;
     }
@@ -1093,6 +1109,7 @@ mod tests {
         let removed = RemovedTransaction {
             entry: original,
             balance_check: None,
+            linked_receipts: Vec::new(),
         };
         assert!(matches!(
             restore_removed(&db, &removed),

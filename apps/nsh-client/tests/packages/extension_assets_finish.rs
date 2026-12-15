@@ -70,6 +70,43 @@ fn entry(id: &str, day: jiff::civil::Date) -> Entry {
 }
 
 #[test]
+fn narrow_portfolio_keeps_signed_foreign_balances_on_one_line() -> Result<(), String> {
+    use nsh_core::geometry::{Points, Size};
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    for (name, balance) in [
+        ("资产:Local wallet", -128_456_789_005),
+        ("资产/USD:Dollar account", 128_456_789_005),
+        ("资产/HKD:Hong Kong account", -128_456_789_005),
+    ] {
+        let account = Account::parse(name).unwrap();
+        repository::save(
+            &db,
+            &journal::opening(entry(name, date(2026, 12, 5)), &account, balance).unwrap(),
+        )
+        .unwrap();
+    }
+    let (mut app, _) = start_fixed(dir.path(), Vec::new());
+    app.set_viewport(Size::new(Points(360.0), Points(780.0)))?;
+    app.set_environment("large portfolio text", |e| e.font_scale = 1.3)?;
+    app.press_ready("label:Assets")?;
+    app.wait_for("label:CNY −1,284,567,890.05")?;
+    for value in ["US$1,284,567,890.05", "−HK$1,284,567,890.05"] {
+        let selector = format!("text:{value}");
+        app.wait_for(&selector)?;
+        let layout = app.screen().layout(&selector)?.unwrap();
+        let bounds = layout.bounds;
+        assert!(
+            bounds.origin.x.0 >= 0.0
+                && bounds.origin.x.0 + bounds.size.width.0 <= 360.1
+                && bounds.size.height.0 <= 32.0,
+            "{value}: {layout:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());

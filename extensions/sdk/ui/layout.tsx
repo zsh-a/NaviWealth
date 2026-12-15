@@ -1,5 +1,5 @@
 import { DesignNotices, DesignSurface, DesignTitle } from "naviwealth/native";
-import { computed, fontScale, Text, View, windowSize } from "nsh";
+import { computed, fontScale, signal, Text, View, windowSize } from "nsh";
 import type { JSX } from "nsh/types";
 import {
   type Children,
@@ -212,21 +212,32 @@ export function Metric(props: {
       props.value,
     ),
   );
+  const measured = signal(0);
   const role = computed((): TextRole => {
     const scale = props.scale;
     if (scale === "compact") {
       return "body";
     }
-    if (scale === "tile" || !scale) {
-      return "figure";
+    const preferred = !scale || scale === "tile" ? "figure" : scale;
+    const match = parts();
+    if (!match) {
+      return preferred;
     }
-    const width = (windowSize().width - p().gutter * 2) / fontScale();
-    const ems = props.value.length * 0.56;
-    return ems * Number(textStyle(scale).fontSize) <= width
-      ? scale
-      : ems * Number(textStyle("lead").fontSize) <= width
-        ? "lead"
-        : "figure";
+    // The enclosing tile may use only half the screen. Size the same runs
+    // that Text draws below, including the smaller sign, currency and cents.
+    const width = (measured() || windowSize().width - p().gutter * 2) / fontScale();
+    const ems =
+      match[1].length * 0.42 +
+      match[2].replace(/,/g, "").length * 0.61 +
+      (match[2].split(",").length - 1) * 0.32 +
+      (match[3]?.length ?? 0) * 0.44;
+    const unitWidth = (props.unit || match[4] || "").length * 8;
+    const roles: TextRole[] = ["display", "report", "lead", "figure", "headline", "amount"];
+    return (
+      roles
+        .slice(roles.indexOf(preferred))
+        .find((r) => ems * Number(textStyle(r).fontSize) + unitWidth <= width) ?? "body"
+    );
   });
   const small = () => role() === "body";
   const duration = computed(() => /^(\d+)(\s*(?:时|h)\s*)(\d+)(\s*(?:分|m))$/.exec(props.value));
@@ -247,6 +258,7 @@ export function Metric(props: {
     <View
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
+      onLayout={(e) => measured.set(e.bounds.size.width)}
       style={{ flex: 1, minWidth: 0, gap: 3 }}
     >
       {!props.labelAfter && label()}

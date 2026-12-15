@@ -1097,10 +1097,10 @@ fn records_discard_is_confirmed_for_exact_conversation_draft_and_can_be_undone()
     app.press_ready("label:Threads")?;
     app.press_ready("text:New topic")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Pending · 1")?;
     assert!(!app.shows("text:Start with your first record"));
     app.press_ready("label:Records")?;
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Pending · 1")?;
     assert!(!app.shows("text:No records yet"));
     assert!(!app.shows("id:extension-action-new-entry"));
     app.answer_dialogs_myself();

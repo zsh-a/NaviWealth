@@ -337,12 +337,11 @@ fn recent_receipts() -> impl IntoElement {
                             _ => copy("Payment receipt", "支付凭证"),
                         };
                         let (label, tone) = match event.outcome.as_str() {
-                            "success" if event.event == "ledger.committed" => {
-                                (copy("Recorded", "已入账"), color::positive())
-                            }
-                            "success" => {
-                                (copy("Queued for review", "已加入待确认"), color::muted())
-                            }
+                            "success" if event.event == "ledger.committed" => (
+                                copy("Recorded automatically", "已自动入账"),
+                                color::positive(),
+                            ),
+                            "success" => (copy("Queued for review", "待核对"), color::caution()),
                             "duplicate" => (copy("Duplicate ignored", "已去重"), color::muted()),
                             _ => (copy("Needs attention", "处理失败"), color::caution()),
                         };
@@ -427,12 +426,12 @@ pub fn auto_capture_page() -> NavPage {
                         })))
             }))
             .child(when(|| overview().available > 0, recent_receipts))
-            .child(settings_kit::section(|| copy("Review & troubleshoot", "确认与排查"),
+            .child(settings_kit::section(|| copy("Review & troubleshoot", "核对与排查"),
                 view().overflow_hidden()
                     .child(when(|| statement_import::receipt_count() > 0, || view().child(entry_list_row(
                         Icon::Archive,
-                        || copy("Review captured receipts", "审核待确认交易"),
-                        || format!("{} {}", statement_import::receipt_count(), copy("pending", "条待确认")),
+                        || copy("Review captured receipts", "核对支付凭证"),
+                        || format!("{} {}", statement_import::receipt_count(), copy("pending", "张待核对")),
                         color::muted,
                         || nav::push(Route::ReceiptReview),
                     )).child(crate::features::settings::ui::overview::row_divider())))

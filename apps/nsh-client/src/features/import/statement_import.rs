@@ -614,6 +614,7 @@ pub async fn refresh_receipt_batch() -> Result<(), String> {
     }
     if let Some(existing) = untracked(current) {
         let unmodified = existing.receipt_batch
+            && existing.combine.is_none()
             && existing.selected.is_empty()
             && existing.corrections.is_empty()
             && existing.payee_overrides.is_empty()
@@ -625,7 +626,10 @@ pub async fn refresh_receipt_batch() -> Result<(), String> {
         }
         let current_len = untracked(report).map_or(0, |r| r.rows.len());
         let mut prepared = prepare_receipt_review().await?;
-        if prepared.report.rows.len() <= current_len && prepared.report == existing.report() {
+        if prepared.report.rows.len() <= current_len
+            && prepared.report == existing.report()
+            && prepared.draft.companions == existing.companions
+        {
             return Ok(());
         }
         let saved = db::with(|c| store::replace_prepared_receipts(c, &mut prepared, &existing))
@@ -823,6 +827,14 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
     let old = previous.draft.as_ref().ok_or("no import draft")?;
     let mut draft = (**old).clone();
     edit(&mut draft);
+    if draft.combine == Some(true)
+        && draft
+            .corrections
+            .get(&0)
+            .is_some_and(|edit| edit.kind != statement::Kind::Expense)
+    {
+        draft.combine = None;
+    }
     draft.prune_pending_purposes();
     let report = previous.report;
     let rows = if old.rules == draft.rules

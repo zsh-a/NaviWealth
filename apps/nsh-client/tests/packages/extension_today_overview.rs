@@ -310,7 +310,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("id:extension-action-garmin"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(!app.shows("text:Body Battery"));
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Pending · 1")?;
     app.wait_for("text:Pending lunch")?;
     assert!(
         !app.screen()
@@ -421,7 +421,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty());
     ready(&mut app, "records")?;
-    app.wait_for("text:To confirm · 1")?;
+    app.wait_for("text:Pending · 1")?;
     app.wait_for("id:extension-action-record-review-0")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r

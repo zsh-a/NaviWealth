@@ -137,8 +137,8 @@ fn open_shared(sheets: Sheets) {
                 Opened::Statement => nav::push(Route::StatementImport),
                 Opened::ReceiptQueued => show_toast(
                     crate::i18n::statement_import::copy(
-                        "Receipt added for review. Not saved yet.",
-                        "支付凭证已加入待确认，尚未记账",
+                        "Receipt received. Not saved yet.",
+                        "已收到凭证，尚未记账",
                     ),
                     None,
                 ),
@@ -181,8 +181,10 @@ fn open_shared(sheets: Sheets) {
                         copy("", " 笔")
                     );
                     if pending > 0 {
-                        message
-                            .push_str(&format!(" · {pending} {}", copy("to review", "笔待核对")));
+                        message.push_str(&format!(
+                            " · {pending} {}",
+                            copy("receipts to review", "张凭证待核对")
+                        ));
                     }
                     let undo = automatic::last().map(|receipt| {
                         let action: std::rc::Rc<dyn Fn()> =
@@ -195,16 +197,16 @@ fn open_shared(sheets: Sheets) {
                     let message = if count == 1 {
                         crate::i18n::catalog::copy(
                             "Captured 1 payment receipt for review",
-                            "已自动采集 1 笔支付，可在记录中确认入账",
+                            "已采集 1 张凭证，待核对",
                         )
                         .to_owned()
                     } else {
                         format!(
                             "{} {count} {}",
-                            crate::i18n::catalog::copy("Captured", "已自动采集"),
+                            crate::i18n::catalog::copy("Captured", "已采集"),
                             crate::i18n::catalog::copy(
                                 "payment receipts for review",
-                                "笔支付，可在记录中确认入账"
+                                "张凭证，待核对"
                             )
                         )
                     };
@@ -218,7 +220,7 @@ fn open_shared(sheets: Sheets) {
                         show_toast(
                             crate::i18n::catalog::copy(
                                 "No new pending payments",
-                                "暂无新的待确认支付凭证",
+                                "暂无待核对的支付凭证",
                             ),
                             None,
                         );

@@ -47,7 +47,7 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 pub(crate) fn undo_capture(receipt: &Rc<Receipt>) {
     let message = if data::automatic::undo(receipt).is_ok() {
-        tr::copy("Receipts returned to pending review", "凭证已退回待确认")
+        tr::copy("Receipts returned to pending review", "凭证已退回待核对")
     } else {
         tr::copy(
             "Could not undo. Check the saved records.",
@@ -60,8 +60,18 @@ pub(crate) fn undo_capture(receipt: &Rc<Receipt>) {
 #[derive(Clone, PartialEq)]
 enum Panel {
     Method(String),
+    RowMethod(usize, String),
     Row(usize),
     Other(usize),
+}
+
+impl Panel {
+    fn parent(&self) -> Option<Self> {
+        match self {
+            Self::RowMethod(i, _) | Self::Other(i) => Some(Self::Row(*i)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -189,7 +199,10 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
         error.set(None);
         panel.set(Some(next));
     };
-    let close_panel = move || panel.set(None);
+    let close_panel = move || {
+        dismiss_keyboard();
+        panel.set(None);
+    };
     let dismiss_duplicate = move |draft: &Draft, i| {
         let dismissed = match data::dismiss_duplicate(draft, i) {
             Ok(Some(dismissed)) => dismissed,
@@ -227,7 +240,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                 tr::copy("Undo", "撤销").into(),
                 Rc::new(move || {
                     let message = if data::restore_dismissed(&dismissed).is_ok() {
-                        tr::copy("Receipt returned to pending review", "凭证已退回待确认")
+                        tr::copy("Receipt returned to pending review", "凭证已退回待核对")
                     } else {
                         tr::copy("Could not restore this receipt", "未能恢复这张凭证")
                     };
@@ -237,11 +250,8 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
         );
     };
     let back_panel = move || {
-        if let Some(Panel::Other(index)) = panel.get_untracked() {
-            panel.set(Some(Panel::Row(index)));
-        } else {
-            close_panel();
-        }
+        dismiss_keyboard();
+        panel.set(panel.get_untracked().and_then(|p| p.parent()));
     };
     let pick = move |reader: data::Reader| {
         if busy.get_untracked() {
@@ -321,14 +331,17 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         }
                         entry_body(pick, busy, review_receipts, readers_open).into_element()
                     }))))
-            .child(when(move || panel.get().is_none() && confirmation.get().is_none(), crate::ui::toast::toast_inline))
+            .child(when(move || panel.get().is_none() && confirmation.get().is_none(), || view().px(px(space::GUTTER)).child(crate::ui::toast::toast_inline())))
             .child(when(move || data::current().is_some() && receipt.get().is_none(), move || {
                 dynamic(move || {
                     let summary = data::selected_summary();
                     let rows = data::rows();
                     let pending = rows.iter().filter(|c| ReviewFilter::Attention.matches(c.status)).count();
                     let count = summary.count;
-                    let is_receipt_batch = data::current().is_some_and(|draft| draft.receipt_batch);
+                    let draft = data::current();
+                    let is_receipt_batch = draft.as_ref().is_some_and(|draft| draft.receipt_batch);
+                    let comparing = draft.as_ref().is_some_and(|d| !d.companions.is_empty());
+                    let undecided = comparing && draft.as_ref().is_some_and(|d| d.combine.is_none());
                     let visible = filter.get();
                     let outside_filter = if visible == ReviewFilter::All { 0 } else {
                         data::current().map_or(0, |draft| rows.iter().enumerate()
@@ -337,8 +350,8 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                     let discard = move || {
                         tasks::spawn_app(async move {
                             if destructive(
-                                if is_receipt_batch { tr::copy("Discard all receipts in this batch?", "放弃本批全部凭证？") } else { tr::copy("Discard import?", "放弃导入？") },
-                                if is_receipt_batch { tr::copy("This removes even unselected receipts from pending review. Saved records stay unchanged.", "包括未勾选的凭证，都会从待确认中移除。已记账的记录不受影响。") } else { tr::copy("No transactions have been saved. The draft and its unconfirmed mappings will be removed.", "尚未记账。将删除草稿和未确认的账户关联。") },
+                                if comparing { tr::copy("Discard the primary receipt?", "放弃主凭证？") } else if is_receipt_batch { tr::copy("Discard all receipts in this batch?", "放弃本批全部凭证？") } else { tr::copy("Discard import?", "放弃导入？") },
+                                if comparing { tr::copy("Only the first receipt will be removed. The others stay pending.", "只移出第一张凭证，其他凭证仍待核对。") } else if is_receipt_batch { tr::copy("This removes even unselected receipts from pending review. Saved records stay unchanged.", "包括未勾选的凭证，都会从待核对中移除。已记账的记录不受影响。") } else { tr::copy("No transactions have been saved. The draft and its unconfirmed mappings will be removed.", "尚未记账。将删除草稿和未确认的账户关联。") },
                                 s().cancel,
                                 tr::copy("Discard", "放弃"),
                             ).await {
@@ -352,10 +365,12 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                     let single = is_receipt_batch && rows.len() == 1;
                     let required = if count == 0 { next_review(&rows) } else { None };
                     let primary_label = if let Some((_, label)) = &required { (*label).to_owned() }
+                        else if undecided { tr::copy("Compare receipts first", "请先核对付款凭证").into() }
                         else if count == 0 && rows.iter().all(|c| c.status == Status::Duplicate) {
                             tr::copy("No new transactions", "没有新交易").into()
                         }
                         else if count == 0 { tr::copy("Select transactions", "请选择交易").into() }
+                        else if draft.as_ref().is_some_and(|d| d.combine == Some(true)) { tr::copy("Save one payment", "确认记为一笔").into() }
                         else if single { tr::copy("Confirm payment", "确认记账").into() }
                         else { tr::count_label(if is_receipt_batch { tr::copy("Confirm", "确认记账") } else { tr::copy("Import", "导入") }, count) };
                     let can_confirm = count > 0 || required.is_some();
@@ -382,7 +397,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                                                             tr::saved(saved.entries().len()),
                                                             Some((tr::copy("Undo", "撤销记账").into(), Rc::new(move || {
                                                                 let message = if data::undo(&saved).is_ok() {
-                                                                    tr::copy("Receipts returned to pending review", "凭证已退回待确认")
+                                                                    tr::copy("Receipts returned to pending review", "凭证已退回待核对")
                                                                 } else {
                                                                     tr::copy("Could not undo. Check the saved records.", "未能撤销，请核对已记账的记录。")
                                                                 };
@@ -407,18 +422,23 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                 })
             }))
             .child(retained(move || panel.get(), move |p| {
-                let editing = matches!(p, Panel::Method(_) | Panel::Other(_));
+                let editing = !matches!(p, Panel::Row(_));
                 let title_panel = p.clone();
-                let body_panel = p.clone();
-                let nested_back = match p {
-                    Panel::Other(index) => Some(sheet_back(|| s().back.into(), move || panel.set(Some(Panel::Row(index))))),
-                    _ => None,
+                let nested_back = p.parent().map(|_| sheet_back(|| s().back.into(), back_panel));
+                // Mount the form and its footer together so the keyboard can
+                // resize the scroll area without resetting the account name.
+                let (content, actions) = if let Panel::Row(i) = p {
+                    let edits_open = signal(false);
+                    (view().child(dynamic(move || edit_row(i, panel, error, edits_open).into_element())),
+                     view().child(dynamic(move || panel_actions(Panel::Row(i), panel, error, dismiss_duplicate).into_element())))
+                } else {
+                    account_panel(p, panel, error)
                 };
                 task_sheet(move || panel.get().is_some(), back_panel,
                     move || if editing { SheetMode::Editor } else { SheetMode::Detail },
                     view().flex_row().items_center().gap_2().child(nested_back)
                     .child(sheet_header(move || match &title_panel {
-                        Panel::Method(method) => {
+                        Panel::Method(method) | Panel::RowMethod(_, method) => {
                             if data::current().is_some_and(|draft|draft.receipt_batch)
                                 && let [row] = data::rows().as_slice() {
                                 return format!("{method} · {}",row_amount(row)).into();
@@ -429,8 +449,8 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         Panel::Row(i) => data::rows().get(*i).map(row_name).unwrap_or_default().into(),
                     }, None, || s().close.into(), close_panel).flex_1()),
                     view().gap_3().child(when(move || error.get().is_some(), move || error_message(error)))
-                        .child(dynamic(move || edit_panel(body_panel.clone(), panel, error).into_element())),
-                    dynamic(move || panel_actions(p.clone(), panel, error, dismiss_duplicate).into_element()),
+                        .child(content),
+                    actions,
                 ).into_element()
             }))
             .child(retained(move || confirmation.get(), move |review| {
@@ -543,7 +563,7 @@ fn receipt_body(
     let note = if payments {
         tr::copy(
             "Undo returns these receipts to pending review and keeps your linked accounts.",
-            "撤销后，凭证会回到待确认列表，已关联的账户保留。",
+            "撤销后，凭证会回到待核对列表，已关联的账户保留。",
         )
     } else {
         tr::copy(
@@ -569,7 +589,7 @@ fn receipt_body(
                 Ok(()) => {
                     receipt.set(None);
                     crate::ui::toast::show_toast(if payments {
-                        tr::copy("Receipts returned to pending review", "凭证已退回待确认")
+                        tr::copy("Receipts returned to pending review", "凭证已退回待核对")
                     } else {tr::copy("Import undone", "已撤销这次导入")}, None);
                     nav::pop();
                 }

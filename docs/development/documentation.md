@@ -25,6 +25,6 @@ The first command builds `llms.txt` from the navigation pages. Review it alongsi
 
 Use the [Android emulator](testing.md#android-interaction-checks) with Chinese labels, dark appearance, synthetic data and scripted replies. Keep real account details, photos and keys out of the frame. Capture all four tabs on the same date. Show the editable lunch card before confirming the inferred account, and show the installed extensions in their initial state.
 
-To reproduce the duplicate review image, run `nsh test --target android tests/ui/payment-duplicate-native.test.ts` from `apps/nsh-client/`. Inspect `.nsh/payment-duplicate.png` before replacing `duplicate.png`.
+To reproduce the payment review images, run `nsh test --target android tests/ui/payment-duplicate-native.test.ts` from `apps/nsh-client/`. Inspect `.nsh/payment-compare.png` and `.nsh/payment-duplicate.png` before replacing `payment-compare.png` and `duplicate.png`, respectively.
 
 Save the captures in [the README image directory](../assets/readme/). When the icon, Review or Agent changes, run `./tool/render-readme-banners.sh` with Chromium, Liberation Sans and Source Han Sans CN installed. Set `CHROME_BIN` to choose another executable. Check both [Chinese](../../README.md) and [English](../../README.en.md) renders at desktop and phone widths. Verify dates, amounts, state, labels and alternative text against the images.

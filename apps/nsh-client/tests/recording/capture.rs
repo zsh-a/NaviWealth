@@ -228,7 +228,7 @@ fn same_named_debit_and_credit_require_an_explicit_funding_choice() -> Result<()
     app.type_ready("label:Message", "Lunch 32 yuan from Cash")?;
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
-    app.wait_for("Use this account · Cash · Asset account")?;
+    app.wait_for("label:Use this account · Cash · Asset account")?;
     assert!(!app.screen().enabled("text:/^Confirm and save/")?);
     app.press_ready("label:Account, Cash · Asset account")?;
     app.wait_for("label:Cash, Asset account · CNY")?;
@@ -286,8 +286,18 @@ fn inferred_funding_requires_a_tap_and_undo_reverts_the_whole_batch() -> Result<
         "source and picker should share a row without overlapping: {source:?} {picker:?}"
     );
     assert!(!app.screen().enabled("text:/^Confirm and save/")?);
+    let approval = app
+        .screen()
+        .layout("label:Use this account · Cash")?
+        .unwrap()
+        .bounds;
+    assert!(
+        picker.origin.x.0 + picker.size.width.0 <= approval.origin.x.0
+            && (picker.origin.y.0 - approval.origin.y.0).abs() <= 1.0
+            && approval.size.height.0 >= 48.0
+    );
     app.press_ready("label:Account · Inferred")?;
-    app.press_ready("Use this account · Cash")?;
+    app.press_ready("label:Use this account · Cash")?;
     app.wait_for("Confirm and save (2)")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert!(
@@ -498,9 +508,7 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     wait_card(&mut app)?;
     app.wait_for("text:−¥32.00")?;
     app.wait_for("text:Was −¥31.50")?;
-    if app.shows("Use this account · Cash") {
-        app.press_ready("Use this account · Cash")?;
-    }
+    press_thread_action(&mut app, "label:Use this account · Cash")?;
     press_thread_action(&mut app, "Edit meal")?;
     app.clear_ready("label:Name")?;
     app.type_ready("label:Name", "Lunch noodles")?;

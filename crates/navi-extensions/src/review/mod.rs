@@ -522,11 +522,15 @@ pub struct ReviewFlow {
     pub previous_records: u32,
     pub category_count: u32,
     pub categories: Vec<ReviewCategory>,
+    /// Largest positive difference across all categories observed in both periods.
+    pub largest_increase: Option<ReviewCategory>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewCategory {
+    pub current_present: bool,
+    pub previous_present: bool,
     pub name: String,
     pub account: String,
     pub current_minor: String,

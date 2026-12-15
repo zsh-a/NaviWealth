@@ -293,11 +293,13 @@ function CategoryFlow(props: {
           const delta = BigInt(row.current_minor) - BigInt(row.previous_minor);
           return {
             title: row.name,
-            value: flow().current_records ? money(row.current_minor, props.currency) : "—",
+            value: row.current_present ? money(row.current_minor, props.currency) : "—",
             sub: flow().previous_records
               ? [
-                  tr("前期 %{v}", { v: money(row.previous_minor, props.currency) }),
-                  flow().current_records && delta !== 0n
+                  tr("前期 %{v}", {
+                    v: row.previous_present ? money(row.previous_minor, props.currency) : "—",
+                  }),
+                  row.current_present && row.previous_present && delta !== 0n
                     ? signedMoney(delta.toString(), props.currency)
                     : null,
                 ]

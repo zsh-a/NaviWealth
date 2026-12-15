@@ -19,12 +19,27 @@ function DraftRow(props: {
   const summary = row.summary;
   return (
     <View style={{ gap: 2, paddingVertical: 6 }}>
-      <DesignText variant="headline">{row.title || tr("待审核草稿")}</DesignText>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          gap: 6,
+        }}
+      >
+        <DesignText variant="headline">{row.title || tr("AI 草稿")}</DesignText>
+        <DesignText
+          variant="subhead"
+          tone={summary.type === "draft" && summary.status === "failed" ? "danger" : "caution"}
+        >
+          {draftStatus(summary)}
+        </DesignText>
+      </View>
       <DesignText variant="caption" tone="muted">
         {[
           row.time?.slice(0, 5),
           dateLabel(row.record.day).date,
-          draftStatus(summary),
           summary.type === "draft" && summary.record_count > 0 ? recordValue(row) : null,
         ]
           .filter(Boolean)
@@ -41,6 +56,7 @@ function DraftRow(props: {
       >
         {row.actions.includes("discard") && (
           <Action
+            size="compact"
             label={tr("放弃")}
             accessibilityLabel={tr("放弃草稿")}
             id={`record-discard-${props.index}`}
@@ -49,8 +65,9 @@ function DraftRow(props: {
         )}
         {row.actions.includes("review") && (
           <Action
-            primary
-            label={tr("检查草稿")}
+            variant="tonal"
+            size="compact"
+            label={tr("查看草稿")}
             id={`record-review-${props.index}`}
             run={() => props.run("review")}
           />
