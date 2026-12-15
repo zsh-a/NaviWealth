@@ -307,6 +307,40 @@ fn backfill_preserves_other_drafts_and_restores_only_its_own_date() -> Result<()
 }
 
 #[test]
+fn opening_an_earlier_receipt_keeps_the_current_dated_draft() -> Result<(), String> {
+    use common::provider::{Provider, propose, send, wait_card};
+    let provider = Provider::new(vec![propose(vec![meal_record()])]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Record lunch")?;
+    wait_card(&mut app)?;
+    app.press_ready("Confirm and save")?;
+    app.wait_for("Saved 1 record")?;
+
+    // Backfill starts a new segment when the current composer is occupied.
+    app.type_ready("label:Message", "Keep this for later")?;
+    app.press_ready("label:Back")?;
+    open_backfill(&mut app)?;
+    app.type_ready("label:Message", "Yesterday's dinner")?;
+    app.press_ready("text:Open receipt")?;
+    app.wait_for("id:record-receipt >> text:Saved 1 record")?;
+    app.wait_for("id:composer-date")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Yesterday's dinner")
+    );
+    app.press_ready("id:record-receipt >> text:View")?;
+    app.wait_for("task-sheet >> text:Nutrition")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.press_ready("id:record-receipt >> text:Undo")?;
+    app.wait_for("Save undone")?;
+    assert!(stored_meals(dir.path()).is_empty());
+    assert_eq!(provider.requests().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn backfill_abandoned_without_input_does_not_date_the_next_message() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
     open_backfill(&mut app)?;

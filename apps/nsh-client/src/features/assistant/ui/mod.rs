@@ -1203,7 +1203,6 @@ fn message_row(
     let row = element_ref();
     let search_message = computed(move || message.with(|row| row.message.id.clone()));
     let response_expanded = signal(false);
-    let history_error = signal(None::<String>);
     let historical = move || message.with(|row| row.historical);
     let has_receipt = move || {
         extension_receipt.get().is_some()
@@ -1577,62 +1576,7 @@ fn message_row(
             };
             if latest && historical() {
                 let segment = message.with(|row| row.segment_id.clone());
-                let draft_summary = crate::features::capture::workflow::project(|drafts| {
-                    drafts
-                        .iter()
-                        .find(|draft| draft.id == id)
-                        .map(|draft| crate::features::capture::ui::record_brief(&draft.records))
-                });
-                let pending = draft_summary.is_some();
-                view()
-                    .mt_2()
-                    .child(
-                        card()
-                            .p_3()
-                            .gap_2()
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(icon(Icon::Receipt, 17.0, color::muted()))
-                                    .child(
-                                        text(if pending {
-                                            copy("Pending record", "待确认记录")
-                                        } else {
-                                            copy("Record receipt", "记录凭证")
-                                        })
-                                        .typo(Type::Headline)
-                                        .text_color(color::ink())
-                                        .flex_1(),
-                                    ),
-                            )
-                            .child(draft_summary.filter(|summary| !summary.is_empty()).map(
-                                |summary| {
-                                    text(summary).typo(Type::Caption).text_color(color::muted())
-                                },
-                            ))
-                            .child(
-                                Btn::tonal()
-                                    .size(Size::Small)
-                                    .label(move || {
-                                        if pending {
-                                            copy("Review record", "核对记录")
-                                        } else {
-                                            copy("Open receipt", "打开凭证")
-                                        }
-                                        .into()
-                                    })
-                                    .disabled(assistant::busy)
-                                    .on_press(move || {
-                                        report(
-                                            history_error,
-                                            assistant::open_capture_from_segment(&segment, &id),
-                                        )
-                                    }),
-                            ),
-                    )
-                    .into_element()
+                historical_capture(segment, id).into_element()
             } else if latest {
                 view()
                     .mt(px(2.0))
@@ -1646,10 +1590,89 @@ fn message_row(
                     .into_element()
             }
         }))
+}
+
+// Reading a receipt must not select its segment: that replaces the composer
+// and resets the loaded history. Only a pending draft needs its original editor.
+fn historical_capture(segment: String, id: String) -> impl IntoElement {
+    let error = signal(None::<String>);
+    let receipt = signal(None);
+    let segment = stored(segment);
+    let id = stored(id);
+    let load_receipt = move || {
+        let result = assistant::conversation::historical_receipt(&segment.get(), &id.get());
+        report(error, result.map(|action| receipt.set(Some(action))));
+    };
+    view()
+        .mt_2()
+        .child(dynamic(move || {
+            let draft_summary = crate::features::capture::workflow::project(|drafts| {
+                drafts
+                    .iter()
+                    .find(|draft| id.with(|id| draft.id == *id))
+                    .map(|draft| crate::features::capture::ui::record_brief(&draft.records))
+            });
+            let pending = draft_summary.is_some();
+            if !pending && let Some(action) = receipt.get() {
+                return crate::features::capture::ui::inline_receipt(action, error, load_receipt)
+                    .into_element();
+            }
+            let (title, button) = if pending {
+                (
+                    copy("Pending record", "待确认记录"),
+                    copy("Review record", "核对记录"),
+                )
+            } else {
+                (
+                    copy("Record receipt", "记录凭证"),
+                    copy("Open receipt", "打开凭证"),
+                )
+            };
+            card()
+                .p_3()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(icon(Icon::Receipt, 17.0, color::muted()))
+                        .child(
+                            text(title)
+                                .typo(Type::Headline)
+                                .text_color(color::ink())
+                                .flex_1(),
+                        ),
+                )
+                .child(
+                    draft_summary
+                        .filter(|summary| !summary.is_empty())
+                        .map(|summary| {
+                            text(summary).typo(Type::Caption).text_color(color::muted())
+                        }),
+                )
+                .child(
+                    Btn::tonal()
+                        .size(Size::Small)
+                        .label(move || button.into())
+                        .disabled(assistant::busy)
+                        .on_press(move || {
+                            if pending {
+                                report(
+                                    error,
+                                    assistant::open_capture_from_segment(&segment.get(), &id.get()),
+                                );
+                            } else {
+                                load_receipt();
+                            }
+                        }),
+                )
+                .into_element()
+        }))
         .child(when(
-            move || history_error.with(Option::is_some),
+            move || error.with(Option::is_some),
             move || {
-                text(move || history_error.get().unwrap_or_default())
+                text(move || error.get().unwrap_or_default())
                     .typo(Type::Caption)
                     .text_color(color::danger())
             },
@@ -1701,9 +1724,9 @@ pub(crate) fn open_capture_session(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn view_capture(id: &str) -> Result<(), String> {
+pub(crate) fn view_capture(action: &assistant::model::RecordAction) -> Result<(), String> {
     use assistant::SavedTarget;
-    match assistant::saved_target(id)? {
+    match assistant::saved_target(action)? {
         SavedTarget::Transaction(id) => crate::features::finance::ui::transactions::open_record(id),
         SavedTarget::Meal(id) => crate::features::health::ui::meal_detail::open(id),
         SavedTarget::Account(id) => nav::push(Route::Account(id)),

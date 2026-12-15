@@ -5,7 +5,7 @@ mod editor;
 mod evidence;
 pub(crate) mod favorites;
 mod inline;
-pub(crate) use inline::inline_review;
+pub(crate) use inline::{inline_receipt, inline_review};
 pub(crate) mod receipt;
 mod summary;
 pub(crate) use summary::record_brief;

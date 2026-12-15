@@ -53,86 +53,7 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
             let Some(outcome) = outcome.get() else {
                 return view().into_element();
             };
-            let saved = outcome.status == RecordStatus::Saved;
-            let discarded = outcome.status == RecordStatus::Discarded;
-            let label = match outcome.status {
-                RecordStatus::Saved => s().capture_saved_count(outcome.records.len()),
-                RecordStatus::Discarded => format!("{} · {}", copy("Draft discarded", "草稿已丢弃"), outcome.records.len()),
-                RecordStatus::Undone => copy("Save undone", "已撤销保存").into(),
-            };
-            let (glyph, tint) = match outcome.status {
-                RecordStatus::Saved => (Icon::Check, color::positive()),
-                RecordStatus::Discarded => (Icon::Trash, color::muted()),
-                RecordStatus::Undone => (Icon::Refresh, color::muted()),
-            };
-            let receipt = view()
-                .rounded(px(crate::ui::theme::radius::FIELD))
-                .bg(move||tint.opacity(0.075))
-                .px_3()
-                .test_id("record-receipt")
-                .py_2()
-                .gap_1()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(icon(glyph, 18.0, tint))
-                        .child(
-                            text(label)
-                                .typo(Type::Subhead)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(tint),
-                        ),
-                )
-                .child(
-                    text(summary::record_brief(&outcome.records))
-                        .typo(Type::Body)
-                        .text_color(color::muted()),
-                )
-                .child(summary::batch_total(&outcome.records).map(|total|text(total).typo(Type::Amount).tabular_nums().text_color(color::ink())))
-                .child(when(
-                    move || discarded && id.with(|id| assistant::can_restore_capture(id)),
-                    move || {
-                        view().flex_row().child(
-                            Btn::tonal()
-                                .size(Size::Small)
-                                .icon(Icon::Refresh)
-                                .label(|| copy("Restore draft", "恢复草稿").into())
-                                .disabled(assistant::busy)
-                                .on_press(move || {
-                                    error.set(assistant::restore_capture(&id.get()).err())
-                                }),
-                        )
-                    },
-                ))
-                .child(saved.then(|| {
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            Btn::ghost()
-                                .size(Size::Small)
-                                .label(|| copy("View", "查看").into())
-                                .on_press(move || {
-                                    error.set(crate::features::assistant::ui::view_capture(&id.get()).err())
-                                }),
-                        )
-                        .child(when(
-                            move || id.with(|id| assistant::can_undo_capture(id)),
-                            move || {
-                                Btn::ghost()
-                                    .size(Size::Small)
-                                    .label(|| copy("Undo", "撤销").into())
-                                    .disabled(assistant::busy)
-                                    .on_press(move || {
-                                        error.set(assistant::undo_capture(&id.get()).err())
-                                    })
-                            },
-                        ))
-                }))
-                .into_element();
+            let receipt = inline_receipt(outcome, error, || {}).into_element();
             if was_editing.replace(false) {
                 crate::ui::feedback::appear(0,receipt).into_element()
             } else {
@@ -147,6 +68,104 @@ pub(crate) fn inline_review(capture_id: String) -> impl IntoElement {
                     .text_color(color::danger())
             },
         ))
+}
+
+pub(crate) fn inline_receipt(
+    outcome: assistant::model::RecordAction,
+    error: Signal<Option<String>>,
+    on_undo: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
+    let id = stored(outcome.capture_id.clone());
+    let saved = outcome.status == RecordStatus::Saved;
+    let discarded = outcome.status == RecordStatus::Discarded;
+    let label = match outcome.status {
+        RecordStatus::Saved => s().capture_saved_count(outcome.records.len()),
+        RecordStatus::Discarded => format!(
+            "{} · {}",
+            copy("Draft discarded", "草稿已丢弃"),
+            outcome.records.len()
+        ),
+        RecordStatus::Undone => copy("Save undone", "已撤销保存").into(),
+    };
+    let (glyph, tint) = match outcome.status {
+        RecordStatus::Saved => (Icon::Check, color::positive()),
+        RecordStatus::Discarded => (Icon::Trash, color::muted()),
+        RecordStatus::Undone => (Icon::Refresh, color::muted()),
+    };
+    view()
+        .rounded(px(crate::ui::theme::radius::FIELD))
+        .bg(move || tint.opacity(0.075))
+        .px_3()
+        .test_id("record-receipt")
+        .py_2()
+        .gap_1()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(icon(glyph, 18.0, tint))
+                .child(
+                    text(label)
+                        .typo(Type::Subhead)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tint),
+                ),
+        )
+        .child(
+            text(summary::record_brief(&outcome.records))
+                .typo(Type::Body)
+                .text_color(color::muted()),
+        )
+        .child(summary::batch_total(&outcome.records).map(|total| {
+            text(total)
+                .typo(Type::Amount)
+                .tabular_nums()
+                .text_color(color::ink())
+        }))
+        .child(when(
+            move || discarded && id.with(|id| assistant::can_restore_capture(id)),
+            move || {
+                view().flex_row().child(
+                    Btn::tonal()
+                        .size(Size::Small)
+                        .icon(Icon::Refresh)
+                        .label(|| copy("Restore draft", "恢复草稿").into())
+                        .disabled(assistant::busy)
+                        .on_press(move || {
+                            error.try_set(assistant::restore_capture(&id.get()).err());
+                        }),
+                )
+            },
+        ))
+        .child(saved.then(|| {
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap_2()
+                .child(
+                    Btn::ghost()
+                        .size(Size::Small)
+                        .label(|| copy("View", "查看").into())
+                        .on_press(move || {
+                            error.set(crate::features::assistant::ui::view_capture(&outcome).err())
+                        }),
+                )
+                .child(when(
+                    move || id.with(|id| assistant::can_undo_capture(id)),
+                    move || {
+                        Btn::ghost()
+                            .size(Size::Small)
+                            .label(|| copy("Undo", "撤销").into())
+                            .disabled(assistant::busy)
+                            .on_press(move || match assistant::undo_capture(&id.get()) {
+                                Ok(()) => on_undo(),
+                                Err(problem) => error.set(Some(problem)),
+                            })
+                    },
+                ))
+        }))
+        .into_element()
 }
 
 fn editor(

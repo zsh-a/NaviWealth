@@ -576,6 +576,24 @@ pub(crate) fn save_composer(
     })
 }
 
+/// Read just the tapped receipt, without hydrating or selecting the old conversation.
+pub(crate) fn record_action(
+    connection: &Connection,
+    segment: &str,
+    capture_id: &str,
+) -> Result<Option<RecordAction>, String> {
+    let body: Option<String> = connection
+        .query_row(
+            "SELECT body FROM assistant_record_actions
+             WHERE session_id=?1 AND json_extract(body,'$.capture_id')=?2",
+            params![segment, capture_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    body.as_deref().map(decode).transpose()
+}
+
 /// A capture confirmation/Undo updates only the linked receipt and, when
 /// applicable, clears that composer's revision target. It participates in the
 /// caller's business transaction and never reads historical provider payloads.

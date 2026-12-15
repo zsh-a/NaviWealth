@@ -500,13 +500,17 @@ pub enum SavedTarget {
     },
 }
 
-pub fn saved_target(id: &str) -> Result<SavedTarget, String> {
-    let session = ensure_session()?;
-    let action = session
-        .record_actions
-        .iter()
-        .find(|a| a.capture_id == id && a.status == store::RecordStatus::Saved)
-        .ok_or("saved_record_missing")?;
+pub(crate) fn historical_receipt(segment: &str, id: &str) -> Result<store::RecordAction, String> {
+    local(|c| store::record_action(c, segment, id))
+        .map_err(|_| copy("Could not open this receipt", "无法打开这张凭证"))?
+        .ok_or_else(|| copy("This receipt is no longer available", "这张凭证已不可用"))
+}
+
+pub fn saved_target(action: &store::RecordAction) -> Result<SavedTarget, String> {
+    if action.status != store::RecordStatus::Saved {
+        return Err("saved_record_missing".into());
+    }
+    let id = action.capture_id.as_str();
     if let [single] = action.records.as_slice() {
         let record_id = capture::record_id(id, 0);
         match single {
