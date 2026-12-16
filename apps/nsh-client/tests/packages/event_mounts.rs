@@ -142,6 +142,81 @@ fn manage_kinds(app: &mut Headless) -> Result<(), String> {
 }
 
 #[test]
+fn bookmarks_update_in_place_on_a_scrolled_expanded_today() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    for n in 0..9 {
+        let id = format!("owner-{n:024x}");
+        let body = json!({"custom":true,"archived":false,"kind":{
+            "id":id,"name":format!("Habit {n}"),"value":{"type":"occurrence"},"pinned":false
+        }});
+        db.execute(
+            "INSERT INTO ext_event_kinds VALUES('events',?1,?2)",
+            rusqlite::params![id, body.to_string()],
+        )
+        .unwrap();
+    }
+    let seed = meal_entries(&[food_meal("Rice", 250., Nutrients::new(130., 0., 0., 0.))]);
+    let (mut app, _) = start_in(Some(dir.path()), seed, None);
+    app.wait_for("id:today-trackers")?;
+    app.wait_for("text:Rice")?;
+    tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-nutrition-details",
+    )?;
+    app.wait_for("id:today-macros")?;
+    tab::press(&mut app, "pane-today", "id:extension-action-sort-trackers")?;
+    let pin = "label:Pin · 理发";
+    let unpin = "label:Unpin · 理发";
+    app.wait_for(pin)?;
+    app.scroll("id:tracker-drag-haircut", nsh_core::geometry::Points(355.))?;
+    app.wait(Duration::from_millis(450))?;
+    // Identical text after a refresh is not sufficient: keep the actual
+    // views, including the focused button and the scroll offset.
+    let snapshot = |app: &Headless, button: &str| {
+        let screen = app.screen();
+        [
+            "id:today-intake",
+            "id:today-macros",
+            "id:extension-action-latest-record",
+            "id:today-trackers",
+            "id:extension-action-sort-trackers",
+            "id:tracker-drag-coffee",
+            "id:tracker-drag-haircut",
+            "label:Unpin · 咖啡",
+            button,
+        ]
+        .map(|selector| {
+            (
+                screen.id(selector).unwrap(),
+                screen.layout(selector).unwrap().unwrap().bounds,
+            )
+        })
+    };
+    let before = snapshot(&app, pin);
+    for (from, to) in [(pin, unpin), (unpin, pin)] {
+        app.press(from)?;
+        app.wait_for(to)?;
+        assert_eq!(snapshot(&app, to), before);
+        app.wait(Duration::from_millis(450))?;
+        assert_eq!(snapshot(&app, to), before);
+    }
+    tab::press(&mut app, "pane-today", "id:extension-action-sort-trackers")?;
+    tab::press(&mut app, "pane-today", "label:咖啡 +1 杯")?;
+    app.wait_for("id:extension-action-previous-record")?;
+    assert_eq!(app.screen().id("id:today-intake")?, before[0].0);
+    assert_eq!(app.screen().id("id:today-macros")?, before[1].0);
+    assert_eq!(
+        app.screen().id("id:extension-action-previous-record")?,
+        before[2].0
+    );
+    assert_eq!(app.screen().id("id:today-trackers")?, before[3].0);
+    Ok(())
+}
+
+#[test]
 fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
 -> Result<(), String> {
     use nsh_core::geometry::{Points, point};
@@ -167,6 +242,7 @@ fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
     tab::press(&mut app, "pane-today", sort)?;
     let handle = "id:tracker-drag-coffee";
     app.wait_for(handle)?;
+    let coffee = app.screen().id(handle)?;
     app.drag(handle, point(Points(0.), Points(53.)), Default::default())?;
     app.wait_until("saved order", GONE, |_| {
         db.query_row(
@@ -178,6 +254,11 @@ fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
             serde_json::from_str::<Value>(&body).unwrap()["trackerOrder"][0] == "headache"
         })
     })?;
+    app.wait_until("coffee moved down", GONE, |screen| {
+        let y = |id| screen.layout(id).unwrap().unwrap().bounds.origin.y.0;
+        y(handle) > y("id:tracker-drag-headache")
+    })?;
+    assert_eq!(app.screen().id(handle)?, coffee);
     for name in ["理发", "Water"] {
         tab::press(&mut app, "pane-today", &format!("label:Pin · {name}"))?;
         app.wait_for(&format!("label:Unpin · {name}"))?;

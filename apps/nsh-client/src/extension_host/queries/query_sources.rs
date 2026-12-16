@@ -6,6 +6,7 @@ use navi_extensions::{HealthSeriesKind, Manifest, Permission, Query, RecordType}
 use nsh_core::prelude::*;
 
 use crate::{
+    extension_host::storage::events,
     features::{
         capture::workflow as capture,
         finance::{history, ledger as finance, market, valuation},
@@ -43,6 +44,9 @@ const WEARABLE_OWN_DATA: u32 = 1 << 22;
 const WEARABLE_COVERAGE: u32 = 1 << 23;
 const WEIGHT_GOAL: u32 = 1 << 24;
 const FAVORITES: u32 = 1 << 25;
+const FIRST_USE: u32 = 1 << 26;
+const EVENT_KINDS: u32 = 1 << 27;
+const EVENT_FACTS: u32 = 1 << 28;
 const WEARABLE: u32 = WEARABLE_DATA | WEARABLE_STATUS | WEARABLE_COVERAGE;
 
 const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
@@ -69,7 +73,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
                 | WEARABLE_STATUS
                 | DRAFTS
                 | FAVORITES
-                | EVENTS
+                | FIRST_USE
                 | READING
                 | MODEL
                 | BUDGET
@@ -88,13 +92,28 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
         // The period summary includes measured values, connection and range
         // coverage, not in-flight progress or the body trend's target.
         Query::ReviewSummary { .. } => {
-            FINANCIAL | BUDGET | HEALTH_OBSERVATIONS | WEARABLE_COVERAGE | EVENTS | NOTES
+            FINANCIAL
+                | BUDGET
+                | HEALTH_OBSERVATIONS
+                | WEARABLE_COVERAGE
+                | EVENTS
+                | EVENT_KINDS
+                | NOTES
         }
         Query::ReviewFinanceDetail { .. } => FINANCIAL | BUDGET,
         Query::ReviewBodyDetail { .. } => HEALTH,
-        Query::ReviewEventDetail { .. } => EVENTS | WEARABLE_DATA,
+        Query::ReviewEventDetail { .. } => EVENTS | EVENT_KINDS | WEARABLE_DATA,
         Query::ReviewReading { .. } => {
-            READING | MODEL | FINANCIAL | MEALS | WEIGHTS | WEARABLE | EVENTS | NOTES | SNAPSHOTS
+            READING
+                | MODEL
+                | FINANCIAL
+                | MEALS
+                | WEIGHTS
+                | WEARABLE
+                | EVENTS
+                | EVENT_FACTS
+                | NOTES
+                | SNAPSHOTS
         }
         Query::Portfolio { .. } => FINANCIAL | PRICES | ARCHIVE,
         Query::PortfolioAllocation { .. } | Query::AssetArchive { .. } => FINANCIAL,
@@ -167,7 +186,15 @@ pub(in crate::extension_host) fn package_sources(owner: &crate::extension_host::
         set |= JOURNAL | HOLDINGS | MEALS | WEIGHTS | WEARABLE | EVENTS | DRAFTS;
     }
     if can(Permission::ReadReview) {
-        set |= FINANCIAL | HEALTH | BUDGET | EVENTS | NOTES | READING | MODEL;
+        set |= FINANCIAL
+            | HEALTH
+            | BUDGET
+            | EVENTS
+            | EVENT_KINDS
+            | EVENT_FACTS
+            | NOTES
+            | READING
+            | MODEL;
     }
     if can(Permission::ReadHealthSeries) {
         set |= health_sources(owner.manifest());
@@ -207,7 +234,7 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
         let budget = (set & BUDGET != 0).then(|| computed(settings::monthly_budget));
         let model = (set & MODEL != 0).then(|| computed(|| settings::ready_account().is_some()));
         let facts =
-            (set & READING != 0).then(|| computed(crate::extension_host::reading_fact_state));
+            (set & EVENT_FACTS != 0).then(|| computed(crate::extension_host::reading_fact_state));
         let garmin_data = (set & WEARABLE_DATA != 0).then(|| computed(wearable::snapshot));
         let garmin_status = (set & WEARABLE_STATUS != 0).then(|| {
             computed(|| {
@@ -221,17 +248,8 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
         });
         let wearable_coverage = (set & WEARABLE_COVERAGE != 0)
             .then(|| computed(|| (wearable::connected(), wearable::review_coverage())));
-        let event_providers = (set & EVENTS != 0).then(|| {
-            computed(|| {
-                crate::extension_host::installed()
-                    .into_iter()
-                    .filter(|owner| {
-                        !owner.manifest().record_kinds.is_empty()
-                            || owner.manifest().owner_defined_kinds
-                    })
-                    .collect::<Vec<_>>()
-            })
-        });
+        let first_use = (set & FIRST_USE != 0)
+            .then(|| computed(crate::features::review::today_projection::first_use));
         computed(move || {
             day.get();
             lang.get();
@@ -309,16 +327,25 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
                 capture::observe_changes();
                 statement_import::generation();
             }
-            if let Some(event_providers) = event_providers {
-                crate::extension_host::storage::events::observe_changes();
-                // Enable/disable changes which committed events are visible.
-                event_providers.get();
+            if let Some(first_use) = first_use {
+                first_use.get();
+            }
+            if has(EVENTS) {
+                events::observe_records();
+            }
+            if has(EVENT_KINDS) {
+                events::enabled_kinds().with(|_| ());
+            }
+            if has(EVENT_FACTS) {
+                events::fact_kinds().with(|_| ());
             }
             if has(NOTES) {
                 notes::observe_changes();
             }
-            if let Some(facts) = facts {
+            if has(READING) {
                 review_reading::observe_changes();
+            }
+            if let Some(facts) = facts {
                 facts.get();
             }
             if has(PRIVATE) {
@@ -336,4 +363,77 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
         cache.0.insert(set, revision);
     });
     revision
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::extension_host::{self as host, Extension, Registry};
+    use navi_extensions::{
+        EventValue, Package, PageRequest, ReviewCurrency, ReviewEventQuery, ReviewPeriod,
+        ReviewSelection, examples,
+    };
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    #[component]
+    fn Probe() -> impl IntoElement {
+        crate::infrastructure::database::open().unwrap();
+        host::registry().set(Registry(vec![Extension {
+            package: Package::parse(examples::GENERAL_EVENTS).unwrap().into(),
+            granted: vec![Permission::WriteEvents, Permission::PublishFacts],
+            enabled: true,
+        }]));
+        let selection = ReviewSelection {
+            period: ReviewPeriod::Week,
+            back: 0,
+            currency: ReviewCurrency::Cny,
+        };
+        let page = PageRequest {
+            offset: 0,
+            limit: 3,
+        };
+        let today = revision(sources(&Query::TodaySummary {}));
+        let records = revision(record(RecordType::Event));
+        let review = revision(sources(&Query::ReviewSummary { selection }));
+        let details = revision(sources(&Query::ReviewEventDetail {
+            selection,
+            detail: ReviewEventQuery::Kinds { page },
+        }));
+        let reading = revision(sources(&Query::ReviewReading { selection, page }));
+        let unrelated = || {
+            [
+                today.get(),
+                records.get(),
+                reading.get(),
+                revision(PRIVATE).get(),
+            ]
+        };
+        let before = unrelated();
+        let coffee = || host::writable_kind("events", "coffee").unwrap();
+        for pinned in [false, true] {
+            let previous = [review.get(), details.get()];
+            let kind = coffee();
+            host::update_owner_kind(&kind, kind.kind.name.clone(), pinned, false).unwrap();
+            assert_eq!(coffee().kind.pinned, pinned);
+            assert_eq!(unrelated(), before);
+            assert_ne!(review.get(), previous[0]);
+            assert_ne!(details.get(), previous[1]);
+        }
+        host::save_event(&coffee(), EventValue::Quantity(1), clock::now_ms(), None).unwrap();
+        assert_ne!(records.get(), before[1]);
+        assert_ne!(today.get(), before[0], "first event ends the empty state");
+        let populated = today.get();
+        let logged = records.get();
+        host::save_event(&coffee(), EventValue::Quantity(1), clock::now_ms(), None).unwrap();
+        assert_ne!(records.get(), logged);
+        assert_eq!(today.get(), populated);
+        text("Event subscriptions checked")
+    }
+
+    #[test]
+    fn only_bookmark_consumers_refresh_on_pin() {
+        let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
+        app.wait_for("Event subscriptions checked").unwrap();
+    }
 }

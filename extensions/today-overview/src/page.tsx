@@ -40,7 +40,14 @@ function wideMetrics() {
   return fontScale() <= 1.2 && windowSize().width / fontScale() >= 350;
 }
 
-type TodayActions = { summary: Summary; action: (target: NaviExtension.TodayAction) => void };
+type TodayActions = { action: (target: NaviExtension.TodayAction) => void };
+type SpendingSummary = Pick<Summary, "ledger_present" | "spending" | "spending_count" | "budget">;
+
+// Each query response is fresh JSON. Compare only a small, bounded section
+// of the daily brief, never a page of records or another query's data.
+function section<T>(read: () => T) {
+  return computed(read, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+}
 
 function grouped(value: number) {
   return Math.round(value)
@@ -68,7 +75,7 @@ function Track(props: { ratio: number; over: boolean; label: string }) {
   );
 }
 
-function hasSpending(s: Summary) {
+function hasSpending(s: SpendingSummary) {
   return s.ledger_present || !!s.budget || s.spending.length > 0;
 }
 
@@ -104,9 +111,9 @@ function FigureLabel(props: { label: string; expanded?: boolean }) {
   );
 }
 
-function IntakeGoal(props: TodayActions) {
+function IntakeGoal(props: TodayActions & { goal: number | null }) {
   return () => {
-    const goal = props.summary.goal_kcal;
+    const goal = props.goal;
     return (
       <Action
         label={goal === null ? tr("设置热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
@@ -138,18 +145,28 @@ function LogWeight(props: TodayActions) {
   );
 }
 
-function Intake(props: TodayActions & { expanded: boolean; toggle: () => void }) {
+function Intake(
+  props: TodayActions & {
+    nutrition: Summary["nutrition"];
+    goal: number | null;
+    paired: boolean;
+    single: boolean;
+    hasAmount: boolean;
+    expanded: boolean;
+    toggle: () => void;
+  },
+) {
   return () => {
-    const n = props.summary.nutrition;
-    const goal = props.summary.goal_kcal;
-    const single = !hasSpending(props.summary);
-    const inlineCount = !paired(props.summary);
+    const n = props.nutrition;
+    const goal = props.goal;
+    const single = props.single;
+    const inlineCount = !props.paired;
     const beside = goal === null && inlineCount;
     if (!n) {
       return null;
     }
     return (
-      <Column testID="today-intake" paired={paired(props.summary)}>
+      <Column testID="today-intake" paired={props.paired}>
         <View
           style={
             beside
@@ -193,7 +210,7 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
             <Metric
               value={grouped(n.kcal)}
               unit="kcal"
-              scale={single || !props.summary.spending.length ? "report" : "tile"}
+              scale={single || !props.hasAmount ? "report" : "tile"}
               accessibilityLabel={`${grouped(n.kcal)} kcal`}
             />
           </Button>
@@ -256,7 +273,7 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
   };
 }
 
-function Spending(props: TodayActions) {
+function Spending(props: TodayActions & { summary: SpendingSummary; paired: boolean }) {
   const budgetOpen = signal(false);
   return () => {
     const s = props.summary;
@@ -273,9 +290,9 @@ function Spending(props: TodayActions) {
       ? BigInt(budget.monthly_minor) - BigInt(budget.spent_before_minor) - spent
       : null;
     const over = allowance !== null && spent > allowance;
-    const inline = !first && !paired(s) && wideMetrics() && budget !== null && !over;
+    const inline = !first && !props.paired && wideMetrics() && budget !== null && !over;
     return (
-      <Column testID="today-spending" paired={paired(s)}>
+      <Column testID="today-spending" paired={props.paired}>
         <Reveal
           open={!!budget && budgetOpen()}
           gap={6}
@@ -321,7 +338,7 @@ function Spending(props: TodayActions) {
                   <FigureLabel label={tr("今日支出")} />
                   <Metric
                     value={digits}
-                    scale={paired(s) ? "report" : "display"}
+                    scale={props.paired ? "report" : "display"}
                     accessibilityLabel={amount(first.minor, first.currency)}
                   />
                 </>
@@ -398,10 +415,17 @@ function Spending(props: TodayActions) {
   };
 }
 
-function Body(props: TodayActions & { lead: boolean }) {
+function Body(
+  props: TodayActions & {
+    lead: boolean;
+    day: string;
+    body: Summary["body"];
+    wearable: Summary["garmin"]["summary"];
+  },
+) {
   return () => {
-    const b = props.summary.body;
-    const day = props.summary.garmin.summary;
+    const b = props.body;
+    const day = props.wearable;
     const figures: { label: string; value: string; unit?: string }[] = [];
     if (day?.sleep_seconds !== undefined) {
       const minutes = Math.round(day.sleep_seconds / 60);
@@ -457,7 +481,7 @@ function Body(props: TodayActions & { lead: boolean }) {
             {tr("体重")}
           </DesignText>
           <DesignText variant="caption" tone="muted" accessibilityLabel={measuredOn}>
-            {civilDate(b.day, locale(), false, b.day.slice(0, 4) !== props.summary.day.slice(0, 4))}
+            {civilDate(b.day, locale(), false, b.day.slice(0, 4) !== props.day.slice(0, 4))}
           </DesignText>
         </View>
         <Metric
@@ -491,7 +515,7 @@ function Body(props: TodayActions & { lead: boolean }) {
           ) : (
             <DesignText variant="headline">{tr("身体")}</DesignText>
           )}
-          <LogWeight {...props} />
+          <LogWeight action={props.action} />
         </View>
         {!single && (
           <View
@@ -577,16 +601,20 @@ export function Page(props: NativePageProps) {
     () => ({ type: "today-summary" }),
     enabled,
   );
+  const recordDay = computed(() => {
+    const s = data.data();
+    return s && !s.first_use && canReadRecords ? s.day : null;
+  });
   const records = useQuery<NaviExtension.RecordsResult>(
     ID,
     () => props.scope,
     () => {
-      const s = data.data();
-      return s && !s.first_use && canReadRecords
+      const day = recordDay();
+      return day
         ? {
             type: "records",
-            from: s.day,
-            to: s.day,
+            from: day,
+            to: day,
             kinds: ["transaction", "meal", "weight", "garmin", "event"],
             search: null,
             weights_only: false,
@@ -613,9 +641,34 @@ export function Page(props: NativePageProps) {
         query={data}
         render={(current) => {
           const firstUse = computed(() => current().first_use);
-          const nutrition = computed(() => current().nutrition);
+          const nutrition = section(() => current().nutrition);
+          const goal = computed(() => current().goal_kcal);
+          const spending = section(() => {
+            const { ledger_present, spending, spending_count, budget } = current();
+            return { ledger_present, spending, spending_count, budget };
+          });
+          const single = computed(() => !hasSpending(spending()));
+          const columns = computed(() => paired(current()));
+          const weight = section(() => current().body);
+          const wearable = section(() => current().garmin.summary);
+          const pending = section(() => {
+            const {
+              pending_count,
+              pending_names,
+              receipt_count,
+              receipt_action,
+              statement_pending,
+            } = current();
+            return {
+              pending_count,
+              pending_names,
+              receipt_count,
+              receipt_action,
+              statement_pending,
+            };
+          });
           const hasGarminFigures = computed(() => {
-            const garmin = current().garmin.summary;
+            const garmin = wearable();
             return garmin?.sleep_seconds !== undefined || garmin?.burned_kcal !== undefined;
           });
           const hasBody = computed(() => !!current().body || hasGarminFigures());
@@ -626,7 +679,25 @@ export function Page(props: NativePageProps) {
           const shortcuts = computed(
             () => !firstUse() && !hasBody() && !nutrition() && current().goal_kcal == null,
           );
-          const body = () => <Body summary={current()} action={action} lead={bodyFirst()} />;
+          const body = () => (
+            <Body
+              day={current().day}
+              body={weight()}
+              wearable={wearable()}
+              action={action}
+              lead={bodyFirst()}
+            />
+          );
+          const total = computed(() => records.data()?.page.total);
+          const preview = computed(() =>
+            (records.data()?.page.items ?? [])
+              .filter(
+                ({ record }) =>
+                  !(record.kind === "weight" && record.day === weight()?.day) &&
+                  !(record.kind === "garmin" && hasGarminFigures()),
+              )
+              .slice(0, PREVIEW),
+          );
           const totals = () => (
             <Reveal
               open={macros() && !!nutrition()}
@@ -648,13 +719,17 @@ export function Page(props: NativePageProps) {
             >
               <View
                 style={{
-                  flexDirection: paired(current()) ? "row" : "column",
-                  gap: paired(current()) ? 24 : 16,
+                  flexDirection: columns() ? "row" : "column",
+                  gap: columns() ? 24 : 16,
                 }}
               >
-                <Spending summary={current()} action={action} />
+                <Spending summary={spending()} paired={columns()} action={action} />
                 <Intake
-                  summary={current()}
+                  nutrition={nutrition()}
+                  goal={goal()}
+                  paired={columns()}
+                  single={single()}
+                  hasAmount={!!spending().spending.length}
                   action={action}
                   expanded={macros()}
                   toggle={() => macros.set(!macros())}
@@ -666,7 +741,7 @@ export function Page(props: NativePageProps) {
             <View style={{ gap: 12 }}>
               {props.scope.type !== "tab" && date(current())}
               {() => {
-                const s = current();
+                const s = pending();
                 const draftLabel = tr("AI 草稿 · %{pending_count} 条", {
                   pending_count: s.pending_count,
                 });
@@ -756,10 +831,10 @@ export function Page(props: NativePageProps) {
                 {shortcuts() ? (
                   <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
                     <View testID="today-intake" style={{ flexGrow: 1, flexBasis: 140 }}>
-                      <IntakeGoal summary={current()} action={action} />
+                      <IntakeGoal goal={goal()} action={action} />
                     </View>
                     <View testID="today-body" style={{ flexGrow: 1, flexBasis: 140 }}>
-                      <LogWeight summary={current()} action={action} />
+                      <LogWeight action={action} />
                     </View>
                   </View>
                 ) : (
@@ -776,7 +851,7 @@ export function Page(props: NativePageProps) {
                         }}
                       >
                         <Note>{tr("尚未记录饮食")}</Note>
-                        <IntakeGoal summary={current()} action={action} />
+                        <IntakeGoal goal={goal()} action={action} />
                       </View>
                     )}
                     {!hasBody() && body()}
@@ -790,70 +865,53 @@ export function Page(props: NativePageProps) {
                     <Note>{tr("请授权读取今日记录，可在扩展权限中更改授权。")}</Note>
                   )}
                   <QueryContent query={records} />
-                  {() => {
-                    const s = current();
-                    const page = records.data()?.page;
-                    if (!page) {
-                      return null;
-                    }
-
-                    if (page.total === 0) {
-                      return hasSpending(s) || s.nutrition ? null : (
-                        <Note>{tr("今日尚无记录。")}</Note>
-                      );
-                    }
-                    const preview = page.items
-                      .filter(
-                        ({ record }) =>
-                          !(record.kind === "weight" && record.day === s.body?.day) &&
-                          !(record.kind === "garmin" && hasGarminFigures()),
-                      )
-                      .slice(0, PREVIEW);
-                    return (
-                      <>
-                        <Button
-                          testID="extension-action-all-today-records"
-                          onPress={() => action("day-records")}
-                          style={{
-                            minHeight: 48,
-                            justifyContent: "center",
-                            backgroundColor: "transparent",
-                          }}
-                          activeStyle={pressed("row")}
-                        >
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                              flexWrap: "wrap",
-                              gap: 4,
-                            }}
-                          >
-                            <DesignText variant="headline">{tr("今日记录")}</DesignText>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-                              <DesignText variant="caption" tone="muted">
-                                {page.total > preview.length
-                                  ? tr("查看全部 (%{total})", { total: page.total })
-                                  : tr("当日明细 (%{total})", { total: page.total })}
-                              </DesignText>
-                              <DesignIcon icon="chevron" size={15} tone="muted" />
-                            </View>
-                          </View>
-                        </Button>
-                        {preview.map((latest, index) => (
-                          <JournalRow
-                            row={latest}
-                            id={["latest-record", "previous-record", "earlier-record"][index]}
-                            last={index === preview.length - 1}
-                            run={() =>
-                              run({ type: "record-action", record: latest.record, action: "open" })
-                            }
-                          />
-                        ))}
-                      </>
-                    );
-                  }}
+                  <If when={total() === 0 && !hasTotals()}>
+                    <Note>{tr("今日尚无记录。")}</Note>
+                  </If>
+                  <If when={!!total()}>
+                    <Button
+                      testID="extension-action-all-today-records"
+                      onPress={() => action("day-records")}
+                      style={{
+                        minHeight: 48,
+                        justifyContent: "center",
+                        backgroundColor: "transparent",
+                      }}
+                      activeStyle={pressed("row")}
+                    >
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          gap: 4,
+                        }}
+                      >
+                        <DesignText variant="headline">{tr("今日记录")}</DesignText>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                          <DesignText variant="caption" tone="muted">
+                            {(total() ?? 0) > preview().length
+                              ? tr("查看全部 (%{total})", { total: total() ?? 0 })
+                              : tr("当日明细 (%{total})", { total: total() ?? 0 })}
+                          </DesignText>
+                          <DesignIcon icon="chevron" size={15} tone="muted" />
+                        </View>
+                      </View>
+                    </Button>
+                    <Each of={preview()} key={({ record }) => `${record.kind}:${record.id}`}>
+                      {(latest, index) => (
+                        <JournalRow
+                          row={latest()}
+                          id={["latest-record", "previous-record", "earlier-record"][index()]}
+                          last={index() === preview().length - 1}
+                          run={() =>
+                            run({ type: "record-action", record: latest().record, action: "open" })
+                          }
+                        />
+                      )}
+                    </Each>
+                  </If>
                 </View>
               )}
             </View>

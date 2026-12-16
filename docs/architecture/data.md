@@ -19,6 +19,8 @@ Load capture state before linking pending meal and capture drafts to conversatio
 
 [Query sources](../../apps/nsh-client/src/extension_host/queries/query_sources.rs) bind a typed request to its exact source revisions and permitted scope. A pull to refresh advances the active tab's read sequence without changing grants, remounting the page or refreshing network data.
 
+The [event catalog](../../apps/nsh-client/src/extension_host/storage/events.rs) separates record visibility from current tracker settings. Records match the saved owner, kind ID and value type. Today uses the presence of records for its first-use state. Review summaries and event lists include pinned trackers even without records; reading facts use names, archive state and publication grants, not pins.
+
 The [queue](../../apps/nsh-client/src/extension_host/queries/query_runtime.rs) checks each caller both before admission and before delivery. Equivalent authorized projections can share work. Private queries and services retain owner identity. Imperative validation reads bypass the result cache.
 
 - Interactive work has priority. Of three running slots, at most two accept non-interactive work and one accepts background work. The queue holds at most 64 distinct pending jobs. The result cache is bounded by both count and estimated bytes.

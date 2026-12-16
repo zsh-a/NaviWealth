@@ -48,35 +48,43 @@ type Actions = {
 function Library(props: Actions & NativePageProps & { data: Snapshot }) {
   const settings = useExtensionData(props.extension, () => props.scope);
   const archived = signal(false);
-  const groups = () => {
+  const groups = computed(() => {
     const kinds = orderedTrackers(props.data.kinds, settings.data()?.storage.trackerOrder);
     const pinned = kinds.filter((k) => !k.archived && k.kind.pinned);
     const rest = kinds.filter((k) => !k.archived && !k.kind.pinned);
     const hidden = props.data.kinds.filter((k) => k.archived);
     return { pinned, rest, hidden };
-  };
-  const row = (tracker: Tracker) => {
-    const k = tracker.kind;
-    const rows = entries(props.data, k.id);
-    const latest = rows[0];
-    const today = props.data.today;
-    const status = !latest
-      ? tr("近 30 天未记录")
-      : latest.day === today
-        ? summary(rows, k.value, today, 1).primary
-        : date(latest.day, today);
-    return (
-      <ActionRow
-        id={`tracker-${k.id}`}
-        label={k.name}
-        subtitle={shortcut(k.value)}
-        value={status}
-        valueTone={latest?.day === today ? "accent" : "muted"}
-        accessibilityLabel={`${k.name} · ${status}`}
-        run={() => props.open("tracker", { kind: k.id })}
-      />
-    );
-  };
+  });
+  const rows = (items: () => Tracker[]) => (
+    <Each of={items()} key={(item) => item.kind.id}>
+      {(tracker) => {
+        const status = computed(() => {
+          const k = tracker().kind;
+          const history = entries(props.data, k.id);
+          const latest = history[0];
+          const today = props.data.today;
+          const current = latest?.day === today;
+          const value = !latest
+            ? tr("近 30 天未记录")
+            : current
+              ? summary(history, k.value, today, 1).primary
+              : date(latest.day, today);
+          return { value, current };
+        });
+        return (
+          <ActionRow
+            id={`tracker-${tracker().kind.id}`}
+            label={tracker().kind.name}
+            subtitle={shortcut(tracker().kind.value)}
+            value={status().value}
+            valueTone={status().current ? "accent" : "muted"}
+            accessibilityLabel={`${tracker().kind.name} · ${status().value}`}
+            run={() => props.open("tracker", { kind: tracker().kind.id })}
+          />
+        );
+      }}
+    </Each>
+  );
   return (
     <View style={{ gap: 16 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -89,17 +97,18 @@ function Library(props: Actions & NativePageProps & { data: Snapshot }) {
           run={() => props.open("new-tracker")}
         />
       </View>
-      {groups().pinned.length > 0 ? (
-        <FocusBand gap={2}>{groups().pinned.map(row)}</FocusBand>
-      ) : (
-        <Note>{tr("在「今天 → 排序」中点书签固定常用项目。")}</Note>
-      )}
-      {groups().rest.length > 0 && (
+      <If
+        when={groups().pinned.length}
+        else={<Note>{tr("在「今天 → 排序」中点书签固定常用项目。")}</Note>}
+      >
+        <FocusBand gap={2}>{rows(() => groups().pinned)}</FocusBand>
+      </If>
+      <If when={groups().rest.length}>
         <Section title={tr("其他追踪")}>
-          <View>{groups().rest.map(row)}</View>
+          <View>{rows(() => groups().rest)}</View>
         </Section>
-      )}
-      {groups().hidden.length > 0 && (
+      </If>
+      <If when={groups().hidden.length}>
         <View>
           <Hairline />
           <ActionRow
@@ -108,22 +117,24 @@ function Library(props: Actions & NativePageProps & { data: Snapshot }) {
             value={String(groups().hidden.length)}
             run={() => archived.set(!archived())}
           />
-          {archived() && groups().hidden.map(row)}
+          {archived() && rows(() => groups().hidden)}
         </View>
-      )}
+      </If>
     </View>
   );
 }
 
 function Templates(props: Actions & { data: Snapshot }) {
-  const names = new Set(props.data.kinds.map((k) => k.kind.name.toLowerCase()));
-  const available = templates().filter((t) => !names.has(t.name.toLowerCase()));
+  const available = computed(() => {
+    const names = new Set(props.data.kinds.map((k) => k.kind.name.toLowerCase()));
+    return templates().filter((t) => !names.has(t.name.toLowerCase()));
+  });
   return (
     <View style={{ gap: 12 }}>
-      {available.length > 0 && (
+      {available().length > 0 && (
         <Section title={tr("从模板开始")}>
           <View>
-            {available.map((t) => (
+            {available().map((t) => (
               <ActionRow
                 id={`template-${t.id}`}
                 label={t.name}
@@ -135,7 +146,7 @@ function Templates(props: Actions & { data: Snapshot }) {
           </View>
         </Section>
       )}
-      {available.length > 0 && <Hairline />}
+      {available().length > 0 && <Hairline />}
       <ActionRow
         id="custom"
         label={tr("自定义追踪")}
@@ -181,22 +192,22 @@ function Distribution(props: { values: number[]; labels: string[] }) {
 function Detail(props: Actions & { data: Snapshot; tracker: Tracker; period: Signal<string> }) {
   const period = props.period;
   const limit = signal(8);
-  const k = props.tracker.kind;
-  const scale = k.value.type === "scale";
+  const kind = () => props.tracker.kind;
+  const scale = computed(() => kind().value.type === "scale");
   const stats = computed(() =>
-    summary(entries(props.data, k.id), k.value, props.data.today, Number(period())),
+    summary(entries(props.data, kind().id), kind().value, props.data.today, Number(period())),
   );
   return (
     <View style={{ gap: 16 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <DesignText variant="title">{k.name}</DesignText>
+          <DesignText variant="title">{kind().name}</DesignText>
         </View>
         <Action
           variant="quiet"
           label={tr("设置")}
           id="configure"
-          run={() => props.sheet({ type: "configure", kind: k.id })}
+          run={() => props.sheet({ type: "configure", kind: kind().id })}
         />
       </View>
       <FocusBand gap={14}>
@@ -211,7 +222,7 @@ function Detail(props: Actions & { data: Snapshot; tracker: Tracker; period: Sig
           onChange={period.set}
         />
         <Metric
-          label={scale ? tr("最近程度") : tr("累计")}
+          label={scale() ? tr("最近程度") : tr("累计")}
           scale="lead"
           value={stats().primary}
           caption={stats().caption}
@@ -221,7 +232,7 @@ function Detail(props: Actions & { data: Snapshot; tracker: Tracker; period: Sig
           if (!result.selected.length) {
             return null;
           }
-          if (scale) {
+          if (scale()) {
             return <Distribution values={result.levels} labels={["1", "2", "3", "4", "5"]} />;
           }
           return (
@@ -250,28 +261,28 @@ function Detail(props: Actions & { data: Snapshot; tracker: Tracker; period: Sig
           label={tr("记录或补记")}
           variant="tonal"
           leading={<DesignIcon icon="plus" tone="accent" />}
-          run={() => props.sheet({ type: "log", kind: k.id })}
+          run={() => props.sheet({ type: "log", kind: kind().id })}
         />
       )}
-      {stats().selected.length > 0 && (
+      <If when={stats().selected.length > 0}>
         <Section title={tr("记录明细")}>
           <View>
-            {stats()
-              .selected.slice(0, limit())
-              .map((row) => (
+            <Each of={stats().selected.slice(0, limit())} key={(entry) => entry.id}>
+              {(row) => (
                 <ActionRow
-                  id={`entry-${row.id}`}
-                  label={`${date(row.day, props.data.today)}  ${row.time}`}
-                  value={label(row, k.value)}
-                  run={() => props.sheet({ type: "record", id: row.id })}
+                  id={`entry-${row().id}`}
+                  label={`${date(row().day, props.data.today)}  ${row().time}`}
+                  value={label(row(), kind().value)}
+                  run={() => props.sheet({ type: "record", id: row().id })}
                 />
-              ))}
+              )}
+            </Each>
           </View>
           {stats().selected.length > limit() && (
             <Action label={tr("查看更多")} variant="quiet" run={() => limit.set(limit() + 12)} />
           )}
         </Section>
-      )}
+      </If>
     </View>
   );
 }
@@ -292,25 +303,30 @@ export function Page(props: NativePageProps) {
   return (
     <View style={{ gap: 8 }}>
       {error() && <Note error>{tr("无法打开，请检查追踪项及权限。")}</Note>}
-      {() => {
-        const data = source.data();
-        if (!data) {
-          return <Note error={!!source.error()}>{source.error() ?? tr("正在读取…")}</Note>;
-        }
-        const scope = props.scope;
-        if (scope.type !== "feature") {
-          return <Library {...props} data={data} {...actions} />;
-        }
-        if (scope.route === "new-tracker") {
-          return <Templates data={data} {...actions} />;
-        }
-        const tracker = data.kinds.find((row) => row.kind.id === scope.params.kind);
-        return tracker ? (
-          <Detail period={period} tracker={tracker} data={data} {...actions} />
-        ) : (
-          <Note>{tr("追踪项不可用")}</Note>
-        );
-      }}
+      <If
+        when={source.data()}
+        else={<Note error={!!source.error()}>{source.error() ?? tr("正在读取…")}</Note>}
+      >
+        {(data) => {
+          const scope = props.scope;
+          if (scope.type !== "feature") {
+            return <Library {...props} data={data()} {...actions} />;
+          }
+          if (scope.route === "new-tracker") {
+            return <Templates data={data()} {...actions} />;
+          }
+          return (
+            <If
+              when={data().kinds.find((row) => row.kind.id === scope.params.kind)}
+              else={<Note>{tr("追踪项不可用")}</Note>}
+            >
+              {(tracker) => (
+                <Detail period={period} tracker={tracker()} data={data()} {...actions} />
+              )}
+            </If>
+          );
+        }}
+      </If>
     </View>
   );
 }

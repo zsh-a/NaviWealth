@@ -96,10 +96,96 @@ fn owner_kinds() -> Signal<OwnerKinds> {
     global::<OwnerKinds>()
 }
 
-/// Subscribe to event record and kind edits without scanning stored events.
-pub(in crate::extension_host) fn observe_changes() {
+// The timeline matches immutable stored records by owner, id and value
+// semantics. A rename, archive or first pin override cannot change that set.
+#[derive(Clone, PartialEq)]
+struct Visibility {
+    owner: String,
+    id: String,
+    value: ValueSpec,
+}
+
+struct Catalog {
+    mounted: Memo<Vec<MountedKind>>,
+    visible: Memo<Arc<Vec<Visibility>>>,
+    writable: Memo<Vec<MountedKind>>,
+    facts: Memo<Vec<MountedKind>>,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        let mounted = computed(|| {
+            installed()
+                .iter()
+                .filter(|ext| ext.enabled)
+                .flat_map(mounted_kinds)
+                .collect::<Vec<_>>()
+        });
+        let visible = computed(move || {
+            mounted.with(|kinds| {
+                Arc::new(
+                    kinds
+                        .iter()
+                        .map(|kind| Visibility {
+                            owner: kind.extension_id.clone(),
+                            id: kind.kind.id.clone(),
+                            value: kind.kind.value.clone(),
+                        })
+                        .collect(),
+                )
+            })
+        });
+        let granted = move |permission| {
+            let providers = installed();
+            mounted.with(|kinds| {
+                kinds
+                    .iter()
+                    .filter(|kind| {
+                        providers.iter().any(|ext| {
+                            ext.manifest().id == kind.extension_id
+                                && ext.granted.contains(&permission)
+                        })
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+        };
+        let writable = computed(move || {
+            let mut kinds = granted(Permission::WriteEvents);
+            kinds.retain(|kind| !kind.archived);
+            kinds
+        });
+        // Compare effective definitions, not override rows. Even a first pin
+        // (an INSERT) leaves the facts for the reading unchanged.
+        let facts = computed(move || {
+            let mut kinds = granted(Permission::PublishFacts);
+            for kind in &mut kinds {
+                kind.kind.pinned = false;
+            }
+            kinds
+        });
+        Self {
+            mounted,
+            visible,
+            writable,
+            facts,
+        }
+    }
+}
+
+pub(in crate::extension_host) fn observe_records() {
     rows().with(|_| ());
-    owner_kinds().with(|_| ());
+    global::<Catalog>()
+        .with_untracked(|catalog| catalog.visible)
+        .with(|_| ());
+}
+
+pub(in crate::extension_host) fn fact_kinds() -> Memo<Vec<MountedKind>> {
+    global::<Catalog>().with_untracked(|catalog| catalog.facts)
+}
+
+pub(in crate::extension_host) fn enabled_kinds() -> Memo<Vec<MountedKind>> {
+    global::<Catalog>().with_untracked(|catalog| catalog.mounted)
 }
 
 thread_local! {
@@ -281,7 +367,15 @@ fn name_available(kinds: &[MountedKind], except: Option<&str>, name: &str) -> bo
     })
 }
 
-fn save_kind(extension: &str, definition: OwnerKind, creating: bool) -> Result<(), String> {
+fn save_kind(
+    extension: &str,
+    definition: OwnerKind,
+    previous: Option<&MountedKind>,
+) -> Result<(), String> {
+    let creating = previous.is_none();
+    let bookmark_only = previous.is_some_and(|old| {
+        old.kind.name == definition.kind.name && old.archived == definition.archived
+    });
     definition.check()?;
     let body = serde_json::to_string(&definition).map_err(|e| e.to_string())?;
     let id = &definition.kind.id;
@@ -339,7 +433,13 @@ fn save_kind(extension: &str, definition: OwnerKind, creating: bool) -> Result<(
             all.0.push((extension.into(), definition));
         }
     });
-    activity_changed();
+    // Bookmarks are already observable through the catalog and shared
+    // definitions. They do not revoke other providers' query results.
+    if bookmark_only {
+        crate::extension_host::audit_changed();
+    } else {
+        activity_changed();
+    }
     Ok(())
 }
 
@@ -378,7 +478,7 @@ pub fn add_owner_kind(
             archived: false,
             custom: true,
         },
-        true,
+        None,
     )
 }
 
@@ -411,19 +511,25 @@ pub fn update_owner_kind(
             archived,
             custom: current.custom,
         },
-        false,
+        Some(current),
     )
 }
 
-/// Active record kinds are visible independently of whether the user granted
-/// new writes, or recorded anything yet.
 pub fn writable_kinds() -> Vec<MountedKind> {
-    installed()
-        .into_iter()
-        .filter(|e| e.enabled && e.granted.contains(&Permission::WriteEvents))
-        .flat_map(|e| mounted_kinds(&e))
-        .filter(|kind| !kind.archived)
-        .collect()
+    global::<Catalog>()
+        .with_untracked(|catalog| catalog.writable)
+        .get()
+}
+
+pub(crate) fn writable_kind(owner: &str, id: &str) -> Option<MountedKind> {
+    global::<Catalog>()
+        .with_untracked(|catalog| catalog.writable)
+        .with(|kinds| {
+            kinds
+                .iter()
+                .find(|kind| kind.extension_id == owner && kind.kind.id == id)
+                .cloned()
+        })
 }
 
 /// Hidden while its package is disabled/uninstalled; retained records remain
@@ -442,15 +548,15 @@ pub(crate) fn has_visible_events() -> bool {
 #[derive(Clone, PartialEq)]
 pub(in crate::extension_host) struct VisibleEvents {
     rows: Arc<Vec<EventRecord>>,
-    mounted: Vec<MountedKind>,
+    mounted: Arc<Vec<Visibility>>,
 }
 
 impl VisibleEvents {
     fn visible(&self, event: &EventRecord) -> bool {
         self.mounted.iter().any(|kind| {
-            kind.extension_id == event.extension_id
-                && kind.kind.id == event.kind_id
-                && kind.kind.value == event.kind.value
+            kind.owner == event.extension_id
+                && kind.id == event.kind_id
+                && kind.value == event.kind.value
         })
     }
 
@@ -479,11 +585,9 @@ impl VisibleEvents {
 }
 
 pub(in crate::extension_host) fn visible_snapshot() -> VisibleEvents {
-    let mounted = installed()
-        .into_iter()
-        .filter(|ext| ext.enabled)
-        .flat_map(|ext| mounted_kinds(&ext))
-        .collect();
+    let mounted = global::<Catalog>()
+        .with_untracked(|catalog| catalog.visible)
+        .get();
     VisibleEvents {
         rows: rows().with(|r| r.0.clone()),
         mounted,
@@ -786,35 +890,15 @@ fn count_records(records: &[&EventRecord], spec: &ValueSpec, start: Day, end: Da
     selected.map(|event| spec.count(event.value)).sum()
 }
 
-fn review_stats(
-    from: Day,
-    to: Day,
-    previous_from: Day,
-    previous_to: Day,
-    weekly: bool,
-) -> Vec<EventStat> {
-    review_snapshot().stats(from, to, previous_from, previous_to, weekly)
-}
-
 #[derive(Clone, PartialEq)]
 pub(in crate::extension_host) struct ReviewSnapshot {
     kinds: Vec<MountedKind>,
     rows: Vec<EventRecord>,
 }
 pub(in crate::extension_host) fn review_snapshot() -> ReviewSnapshot {
-    let kinds: Vec<_> = installed()
-        .into_iter()
-        .filter(|e| e.enabled)
-        .flat_map(|ext| mounted_kinds(&ext))
-        .collect();
-    let source = VisibleEvents {
-        rows: rows().with(|r| r.0.clone()),
-        mounted: kinds,
-    };
-    let rows = source.iter().cloned().collect();
     ReviewSnapshot {
-        kinds: source.mounted,
-        rows,
+        kinds: enabled_kinds().get(),
+        rows: events(),
     }
 }
 impl ReviewSnapshot {
@@ -882,32 +966,29 @@ impl ReviewSnapshot {
 }
 
 pub fn event_facts(from: Day, to: Day, weekly: bool) -> Vec<(String, String, Fact)> {
-    let granted = installed();
-    review_stats(from, to, from, to, weekly)
-        .into_iter()
-        .filter(|s| !s.mounted.archived || s.current > 0)
-        .filter(|s| {
-            granted.iter().any(|e| {
-                e.manifest().id == s.mounted.extension_id
-                    && e.granted.contains(&Permission::PublishFacts)
-            })
-        })
-        .map(|stat| {
-            let unit = stat.unit_label();
-            let kind = stat.mounted.kind;
-            let label = format!("{} ({unit})", kind.name);
-            (
-                stat.mounted.extension_id,
-                stat.mounted.extension_name,
-                Fact {
-                    id: format!("event-{}", kind.id),
-                    label,
-                    value: stat.current,
-                    unit: FactUnit::Count,
-                },
-            )
-        })
-        .collect()
+    ReviewSnapshot {
+        kinds: fact_kinds().get(),
+        rows: events(),
+    }
+    .stats(from, to, from, to, weekly)
+    .into_iter()
+    .filter(|s| !s.mounted.archived || s.current > 0)
+    .map(|stat| {
+        let unit = stat.unit_label();
+        let kind = stat.mounted.kind;
+        let label = format!("{} ({unit})", kind.name);
+        (
+            stat.mounted.extension_id,
+            stat.mounted.extension_name,
+            Fact {
+                id: format!("event-{}", kind.id),
+                label,
+                value: stat.current,
+                unit: FactUnit::Count,
+            },
+        )
+    })
+    .collect()
 }
 
 /// Exact group counts even when there are too few measured days for either

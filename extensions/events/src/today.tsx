@@ -67,77 +67,81 @@ function SortList(props: {
   return (
     <View>
       <Note>{tr("拖动右侧手柄排序。点左侧书签，让项目在收起时也显示。")}</Note>
-      {props.items.map(({ kind }, index) => {
-        const moving = () => drag()?.from === index;
-        return (
-          <View
-            style={{
-              height: ROW,
-              flexDirection: "row",
-              alignItems: "center",
-              borderRadius: 12,
-              zIndex: moving() ? 1 : 0,
-              backgroundColor: moving() ? p().accentSoft : "transparent",
-              transform: [{ translateY: displacement(drag(), index) }],
-              transitionProperty: "transform",
-              transitionDuration: !drag() || moving() ? 0 : duration("control"),
-            }}
-          >
-            <EventAction extension={props.extension} kind={kind.id} pin={true} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <DesignText fit>{kind.name}</DesignText>
-            </View>
+      <Each of={props.items} key={(item) => item.kind.id}>
+        {(item, index) => {
+          const moving = () => drag()?.from === index();
+          return (
             <View
-              testID={`tracker-drag-${kind.id}`}
-              accessible
-              accessibilityLabel={tr("调整%{name}的顺序", { name: kind.name })}
-              accessibilityActions={[
-                ...(index > 0 ? [{ name: "up", label: tr("上移") }] : []),
-                ...(index + 1 < props.items.length ? [{ name: "down", label: tr("下移") }] : []),
-              ]}
-              onAccessibilityAction={(e) =>
-                props.move(index, index + (e.actionName === "up" ? -1 : 1))
-              }
-              onStartShouldSetResponder={() => true}
-              onResponderGrant={(e) => {
-                origin = e.pageY;
-                drag.set({ from: index, to: index, offset: 0 });
-                selectionHaptic();
-                return true;
-              }}
-              onResponderMove={(e) => preview(e.pageY)}
-              onResponderRelease={(e) => {
-                preview(e.pageY);
-                const last = drag();
-                drag.set(null);
-                if (last && last.from !== last.to) {
-                  props.move(last.from, last.to);
-                }
-              }}
-              onResponderTerminationRequest={() => false}
-              onResponderTerminate={() => drag.set(null)}
               style={{
-                width: 56,
                 height: ROW,
+                flexDirection: "row",
                 alignItems: "center",
-                justifyContent: "center",
-                gap: 4,
+                borderRadius: 12,
+                zIndex: moving() ? 1 : 0,
+                backgroundColor: moving() ? p().accentSoft : "transparent",
+                transform: [{ translateY: displacement(drag(), index()) }],
+                transitionProperty: "transform",
+                transitionDuration: !drag() || moving() ? 0 : duration("control"),
               }}
             >
-              {[0, 1, 2].map(() => (
-                <View
-                  style={{
-                    width: 18,
-                    height: 2,
-                    borderRadius: 1,
-                    backgroundColor: moving() ? p().accentInk : p().muted,
-                  }}
-                />
-              ))}
+              <EventAction extension={props.extension} kind={item().kind.id} pin={true} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <DesignText fit>{item().kind.name}</DesignText>
+              </View>
+              <View
+                testID={`tracker-drag-${item().kind.id}`}
+                accessible
+                accessibilityLabel={tr("调整%{name}的顺序", { name: item().kind.name })}
+                accessibilityActions={[
+                  ...(index() > 0 ? [{ name: "up", label: tr("上移") }] : []),
+                  ...(index() + 1 < props.items.length
+                    ? [{ name: "down", label: tr("下移") }]
+                    : []),
+                ]}
+                onAccessibilityAction={(e) =>
+                  props.move(index(), index() + (e.actionName === "up" ? -1 : 1))
+                }
+                onStartShouldSetResponder={() => true}
+                onResponderGrant={(e) => {
+                  origin = e.pageY;
+                  drag.set({ from: index(), to: index(), offset: 0 });
+                  selectionHaptic();
+                  return true;
+                }}
+                onResponderMove={(e) => preview(e.pageY)}
+                onResponderRelease={(e) => {
+                  preview(e.pageY);
+                  const last = drag();
+                  drag.set(null);
+                  if (last && last.from !== last.to) {
+                    props.move(last.from, last.to);
+                  }
+                }}
+                onResponderTerminationRequest={() => false}
+                onResponderTerminate={() => drag.set(null)}
+                style={{
+                  width: 56,
+                  height: ROW,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 4,
+                }}
+              >
+                {[0, 1, 2].map(() => (
+                  <View
+                    style={{
+                      width: 18,
+                      height: 2,
+                      borderRadius: 1,
+                      backgroundColor: moving() ? p().accentInk : p().muted,
+                    }}
+                  />
+                ))}
+              </View>
             </View>
-          </View>
-        );
-      })}
+          );
+        }}
+      </Each>
     </View>
   );
 }
@@ -148,18 +152,19 @@ function QuickRow(props: {
   data: Snapshot;
   open: () => void;
 }) {
-  const kind = props.tracker.kind;
-  const current = () => {
-    const rows = entries(props.data, kind.id);
-    return rows[0]?.day === props.data.today
-      ? summary(rows, kind.value, props.data.today, 1).primary
-      : null;
-  };
+  const current = computed(() => {
+    const data = props.data;
+    const kind = props.tracker.kind;
+    const rows = entries(data, kind.id);
+    return rows[0]?.day === data.today ? summary(rows, kind.value, data.today, 1).primary : null;
+  });
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: ROW }}>
       <Button
-        testID={`tracker-open-${kind.id}`}
-        accessibilityLabel={[tr("追踪"), kind.name, current() ?? tr("未记录")].join(" · ")}
+        testID={`tracker-open-${props.tracker.kind.id}`}
+        accessibilityLabel={[tr("追踪"), props.tracker.kind.name, current() ?? tr("未记录")].join(
+          " · ",
+        )}
         onPress={props.open}
         style={{
           flex: 1,
@@ -173,14 +178,14 @@ function QuickRow(props: {
         activeStyle={pressed("row")}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
-          <DesignText>{kind.name}</DesignText>
+          <DesignText>{props.tracker.kind.name}</DesignText>
         </View>
         <DesignText numeric variant="callout" tone={current() ? "accent" : "muted"}>
           {current() ?? tr("未记录")}
         </DesignText>
       </Button>
       <View style={{ maxWidth: "40%" }}>
-        <EventAction extension={props.extension} kind={kind.id} pin={false} />
+        <EventAction extension={props.extension} kind={props.tracker.kind.id} pin={false} />
       </View>
     </View>
   );
@@ -199,7 +204,11 @@ export function Contribution(props: NativePageProps) {
   const compact = computed(() =>
     compactTrackers(items(), source.data()?.events ?? [], Array.isArray(saved())),
   );
-  const hidden = () => items().length - compact().length;
+  const visible = computed(() => (expanded() ? items() : compact()));
+  const canExpand = computed(() => items().length > compact().length);
+  const canSort = computed(() => items().length > 1 || sorting());
+  const problem = computed(() => source.error() || settings.error());
+  const ready = computed(() => props.scope.type === "today" && !!settings.data() && !problem());
   function move(from: number, to: number) {
     if (saving() || to < 0 || to >= items().length) {
       return;
@@ -220,74 +229,71 @@ export function Contribution(props: NativePageProps) {
     error.set("");
     void action.catch(() => error.set(tr("无法打开，请检查追踪项及权限。")));
   }
-  return () => {
-    if (props.scope.type !== "today") {
-      return null;
-    }
-    const data = source.data();
-    const problem = source.error() || settings.error();
-    if (problem) {
-      return <Note error>{problem}</Note>;
-    }
-    if (!data || !settings.data()) {
-      return null;
-    }
-    return (
-      <View testID="today-trackers">
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <DesignText variant="headline">{tr("日常追踪")}</DesignText>
-          </View>
-          {(items().length > 1 || sorting()) && (
-            <Action
-              id="sort-trackers"
-              label={sorting() ? tr("完成") : tr("排序")}
-              variant="quiet"
-              disabled={saving()}
-              run={() => sorting.set(!sorting())}
-            />
-          )}
-          {!sorting() && (
-            <Action
-              id="manage-trackers"
-              label={tr("管理")}
-              variant="quiet"
-              run={() => open(NativePages.openExtension(props.extension))}
-            />
-          )}
-        </View>
-        {!!error() && <Note error>{error()}</Note>}
-        {sorting() ? (
-          <SortList extension={props.extension} items={items()} move={move} />
-        ) : (
-          <View>
-            {(expanded() ? items() : compact()).map((tracker) => (
-              <QuickRow
-                extension={props.extension}
-                tracker={tracker}
-                data={data}
-                open={() =>
-                  open(
-                    command(props.extension, props.scope, {
-                      type: "open-page",
-                      route: "tracker",
-                      params: { kind: tracker.kind.id },
-                    }),
-                  )
-                }
-              />
-            ))}
-            {hidden() > 0 && (
+  return (
+    <If when={ready() && source.data()} else={problem() && <Note error>{problem()}</Note>}>
+      {(data) => (
+        <View testID="today-trackers">
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <DesignText variant="headline">{tr("日常追踪")}</DesignText>
+            </View>
+            {canSort() && (
               <Action
-                id="expand-trackers"
+                id="sort-trackers"
+                label={sorting() ? tr("完成") : tr("排序")}
                 variant="quiet"
-                label={expanded() ? tr("收起") : tr("展开其他 %{n} 项", { n: hidden() })}
-                run={() => expanded.set(!expanded())}
+                disabled={saving()}
+                run={() => sorting.set(!sorting())}
+              />
+            )}
+            {!sorting() && (
+              <Action
+                id="manage-trackers"
+                label={tr("管理")}
+                variant="quiet"
+                run={() => open(NativePages.openExtension(props.extension))}
               />
             )}
           </View>
-        )}
-      </View>
-    );
-  };
+          {!!error() && <Note error>{error()}</Note>}
+          {sorting() ? (
+            <SortList extension={props.extension} items={items()} move={move} />
+          ) : (
+            <View>
+              <Each of={visible()} key={(item) => item.kind.id}>
+                {(tracker) => (
+                  <QuickRow
+                    extension={props.extension}
+                    tracker={tracker()}
+                    data={data()}
+                    open={() =>
+                      open(
+                        command(props.extension, props.scope, {
+                          type: "open-page",
+                          route: "tracker",
+                          params: { kind: tracker().kind.id },
+                        }),
+                      )
+                    }
+                  />
+                )}
+              </Each>
+              {canExpand() && (
+                <Action
+                  id="expand-trackers"
+                  variant="quiet"
+                  label={
+                    expanded()
+                      ? tr("收起")
+                      : tr("展开其他 %{n} 项", { n: items().length - compact().length })
+                  }
+                  run={() => expanded.set(!expanded())}
+                />
+              )}
+            </View>
+          )}
+        </View>
+      )}
+    </If>
+  );
 }

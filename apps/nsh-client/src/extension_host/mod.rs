@@ -30,7 +30,7 @@ pub(crate) use crate::extension_host::{
     effects::record_photo,
     runtime::hooks::{after_commit, cancel_undo},
     storage::{
-        events::{has_visible_events, selected_event},
+        events::{has_visible_events, selected_event, writable_kind},
         publications::{ReadingFactState, reading_fact_state},
     },
 };
@@ -629,8 +629,11 @@ fn append_audit(c: &rusqlite::Connection, id: &str, event: &'static str) -> rusq
 pub(crate) fn activity_changed_dependency() {
     global::<DataActivity>().with(|_| ());
 }
-fn activity_changed() {
+fn audit_changed() {
     global::<Activity>().update(|v| v.0 += 1);
+}
+fn activity_changed() {
+    audit_changed();
     global::<DataActivity>().update(|v| v.0 += 1);
 }
 fn audit(id: &str, event: &'static str) {
@@ -643,7 +646,7 @@ fn audit(id: &str, event: &'static str) {
     {
         // An audit entry is not a change to any query's data. In particular,
         // a read-only service must not invalidate its own result on completion.
-        global::<Activity>().update(|v| v.0 += 1);
+        audit_changed();
     }
 }
 pub fn recent(id: &str) -> Vec<(i64, String)> {

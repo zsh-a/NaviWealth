@@ -72,6 +72,14 @@ test("V5 native event and extension management surfaces", async () => {
     await app.wait(300);
     expect(app.layout(handle)!.y > app.layout("id:tracker-drag-haircut")!.y).toBe(true);
     await snap("sorted");
+    const haircut = app.layout("id:tracker-drag-haircut")!.y;
+    await app.press("label:Pin · 理发");
+    await app.waitFor("label:Unpin · 理发");
+    expect(app.layout("id:tracker-drag-haircut")!.y).toBe(haircut);
+    await snap("pinned");
+    await app.press("label:Unpin · 理发");
+    await app.waitFor("label:Pin · 理发");
+    expect(app.layout("id:tracker-drag-haircut")!.y).toBe(haircut);
     await app.press(sort);
     await revealControl(app, "label:咖啡 +1 杯", height - 60);
     await app.longPress("label:咖啡 +1 杯");

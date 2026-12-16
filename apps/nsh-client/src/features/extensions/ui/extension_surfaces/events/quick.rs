@@ -76,37 +76,45 @@ fn available(id: &str) -> bool {
 
 #[component]
 pub fn EventAction(props: EventActionProps) -> impl IntoElement {
-    dynamic(move || {
+    let selected = computed(move || {
         let id = props.extension.get();
-        let key = props.kind.get();
-        if !available(&id) {
+        let kind = extensions::writable_kind(&id, &props.kind.get())?;
+        (available(&id) && is_tracker(&kind)).then_some(kind)
+    });
+    let visible = computed(move || selected.with(Option::is_some));
+    dynamic(move || {
+        if !visible.get() {
             return None;
         }
-        let kind = extensions::writable_kinds()
-            .into_iter()
-            .find(|item| item.extension_id == id && item.kind.id == key && is_tracker(item))?;
-        Some(if props.pin.get() {
-            pin_button(kind)
+        if props.pin.get() {
+            Some(pin_button(selected))
         } else {
-            log_button(kind)
-        })
+            selected.get().map(log_button)
+        }
     })
 }
 
-fn pin_button(kind: MountedKind) -> AnyElement {
-    let pinned = kind.kind.pinned;
-    let label = if pinned {
-        copy("Unpin", "取消固定")
-    } else {
-        copy("Pin", "固定")
-    };
+fn pin_button(selected: Memo<Option<MountedKind>>) -> AnyElement {
     nsh_base::button()
-        .accessibility_label(Some(format!("{label} · {}", kind.kind.name).into()))
+        .accessibility_label(move || {
+            let kind = selected.get()?.kind;
+            let label = if kind.pinned {
+                copy("Unpin", "取消固定")
+            } else {
+                copy("Pin", "固定")
+            };
+            Some(format!("{label} · {}", kind.name).into())
+        })
         .on_press(move || {
-            if !available(&kind.extension_id) || !extensions::writable_kinds().contains(&kind) {
+            let Some(kind) = selected.get_untracked() else {
                 return;
-            }
-            match extensions::update_owner_kind(&kind, kind.kind.name.clone(), !pinned, false) {
+            };
+            match extensions::update_owner_kind(
+                &kind,
+                kind.kind.name.clone(),
+                !kind.kind.pinned,
+                false,
+            ) {
                 Ok(()) => haptic(nsh_core::Haptic::Selection),
                 Err(e) => crate::ui::feedback::storage_error(e),
             }
@@ -114,11 +122,13 @@ fn pin_button(kind: MountedKind) -> AnyElement {
         .size(px(48.0))
         .items_center()
         .justify_center()
-        .child(if pinned {
-            icon(Icon::BookmarkFilled, 19.0, color::accent_ink())
-        } else {
-            icon(Icon::Bookmark, 19.0, color::muted())
-        })
+        .child(dynamic(move || {
+            if selected.with(|kind| kind.as_ref().is_some_and(|k| k.kind.pinned)) {
+                icon(Icon::BookmarkFilled, 19.0, color::accent_ink())
+            } else {
+                icon(Icon::Bookmark, 19.0, color::muted())
+            }
+        }))
         .into_element()
 }
 
@@ -180,9 +190,14 @@ pub(super) fn is_tracker(kind: &MountedKind) -> bool {
 }
 
 pub fn quick_log() -> AnyElement {
-    let kinds = computed(extensions::writable_kinds);
+    let kinds = computed(|| {
+        extensions::writable_kinds()
+            .into_iter()
+            .filter(|k| !is_tracker(k))
+            .collect::<Vec<_>>()
+    });
     dynamic(move || {
-        let other: Vec<_> = kinds.get().into_iter().filter(|k| !is_tracker(k)).collect();
+        let other = kinds.get();
         let more = other.iter().any(|k| !k.kind.pinned);
         let mut content = view().test_id("today-quick-log");
         if !other.is_empty() {
