@@ -1,8 +1,8 @@
 {
   "name": "NaviWealth",
   "id": "com.naviwealth.app",
-  "version": "0.31.68",
-  "build": 121,
+  "version": "0.31.69",
+  "build": 122,
   "appearance": "system",
   "theme": "theme.json",
   "rust": ".",
