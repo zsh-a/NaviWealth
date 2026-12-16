@@ -152,6 +152,33 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("id:extension-action-reading-ask");
 }, 120000);
 
+test("rapid Review switches publish one complete period and keep the chart mounted", async () => {
+  const app = await open("../..", {
+    locale: "en-US",
+    clock: { time: Date.parse("2026-12-05T12:00:00Z") },
+    platform: "android",
+    reducedMotion: false,
+    storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  await app.waitFor("label:Review");
+  await app.press("label:Review");
+  const plot = "id:review-daily-plot";
+  await app.waitFor(plot);
+  const initial = app.layout(plot)!;
+  for (const action of ["period-month", "period-week", "period-month", "period-week", "newer"]) {
+    await app.press("id:extension-action-" + action);
+    expect(app.shows(plot)).toBe(true);
+    expect(app.shows("id:extension-action-open-reading")).toBe(true);
+  }
+  await app.waitFor("text:Week to date");
+  expect(app.shows("id:review-metric-intake >> text:400 kcal")).toBe(true);
+  expect(app.shows("id:review-daily-plot >> label:2026-12-04")).toBe(true);
+  expect(app.shows("text:Readings are available once this period ends.")).toBe(true);
+  expect(app.layout(plot)!.width).toBe(initial.width);
+}, 60000);
+
 test("one calendar day opens records without a chart or a synthetic peak", async () => {
   const day = "2026-12-07";
   const time = Date.parse(day + "T12:00:00Z");

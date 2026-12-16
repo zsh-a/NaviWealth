@@ -1,6 +1,7 @@
 import { chinese } from "naviwealth-sdk/i18n";
+import type { QueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, IconAction, PillSwitch } from "naviwealth-sdk/ui";
+import { DesignText, IconAction, PillSwitch, useLoadingHint } from "naviwealth-sdk/ui";
 import { fontScale, View, windowSize } from "nsh";
 import { span } from "./format";
 import { tr } from "./i18n";
@@ -47,20 +48,24 @@ export function PeriodSwitch(props: {
  * `currencies` adds the amount currency (Finance only). */
 export function Period(props: {
   selection: Selection;
-  summary?: Summary;
+  query: QueryResource<Summary>;
   compare?: string;
   onChange: (selection: Selection) => void;
   headerSwitch?: boolean;
   currencies?: boolean;
-  pending?: boolean;
-  updating?: boolean;
 }) {
   const s = () => props.selection;
-  const title = () => (props.summary ? rangeTitle(props.summary) : "…");
+  const q = props.query;
+  const shown = () => q.display()?.selection ?? s();
+  const title = () => {
+    const summary = q.display();
+    return summary ? rangeTitle(summary) : "…";
+  };
+  const hint = useLoadingHint(() => q.previous() && q.loading());
   const caption = () =>
     [
-      periodLabel(props.summary?.selection ?? s()),
-      props.pending ? (props.updating ? tr("更新中") : tr("更新未完成")) : null,
+      periodLabel(shown()),
+      hint() ? tr("更新中") : q.previous() && q.error() ? tr("更新未完成") : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -82,7 +87,7 @@ export function Period(props: {
           <DesignText variant="title" fit={title().length <= 15} numeric>
             {title()}
           </DesignText>
-          <DesignText variant="caption" tone={s().back === 0 ? "accent" : "muted"}>
+          <DesignText variant="caption" tone={shown().back === 0 ? "accent" : "muted"}>
             {caption()}
           </DesignText>
         </View>

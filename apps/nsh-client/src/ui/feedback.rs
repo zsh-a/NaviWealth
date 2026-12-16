@@ -41,7 +41,7 @@ pub(crate) fn startup(reading: Signal<bool>) -> View {
         ))
 }
 
-pub(super) fn tab_placeholder(
+fn tab_placeholder(
     title: impl Fn() -> &'static str + 'static,
     status: impl Fn() -> SharedString + 'static,
 ) -> View {

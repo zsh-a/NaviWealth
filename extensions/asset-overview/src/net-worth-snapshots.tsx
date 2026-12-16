@@ -29,37 +29,33 @@ function missingLabel(currencies: string[]): string {
 
 function SnapshotGapDays(props: {
   list: AssetPages<NaviExtension.SnapshotGap>;
-  total: number;
+  page: NaviExtension.Page<NaviExtension.SnapshotGap>;
   pending: boolean;
 }): JSX.Element {
   return (
-    <If when={props.total > 0}>
+    <If when={props.page.total > 0}>
       <Section title={tr("缺少汇率的日期")}>
-        {props.pending ? (
-          <Caption text={tr("正在读取所选期间…")} />
-        ) : (
-          <ContinuousList
-            items={props.list.items()}
-            keyExtractor={(gap) => gap.day}
-            resource={props.list}
-            autoLoad={false}
-            testID="gaps"
-          >
-            {(gap, index) => (
-              <Stack gap={0}>
-                {index() > 0 && <Hairline />}
-                <Facts
-                  items={[
-                    {
-                      title: civilDate(gap().day, undefined, false, true),
-                      value: missingLabel(gap().missing_currencies),
-                    },
-                  ]}
-                />
-              </Stack>
-            )}
-          </ContinuousList>
-        )}
+        <ContinuousList
+          items={props.list.total() === undefined ? props.page.items : props.list.items()}
+          keyExtractor={(gap) => gap.day}
+          resource={props.pending ? undefined : props.list}
+          autoLoad={false}
+          testID="gaps"
+        >
+          {(gap, index) => (
+            <Stack gap={0}>
+              {index() > 0 && <Hairline />}
+              <Facts
+                items={[
+                  {
+                    title: civilDate(gap().day, undefined, false, true),
+                    value: missingLabel(gap().missing_currencies),
+                  },
+                ]}
+              />
+            </Stack>
+          )}
+        </ContinuousList>
       </Section>
     </If>
   );
@@ -71,44 +67,40 @@ function SnapshotList(props: {
 }): JSX.Element {
   return (
     <Section title={tr("快照记录")}>
-      {props.pending ? (
-        <Caption text={tr("正在读取所选期间…")} />
-      ) : (
-        <ContinuousList
-          items={props.list.items()}
-          keyExtractor={(row) => row.id}
-          resource={props.list}
-          testID="snapshots"
-          empty={<Caption text={tr("本期间暂无快照。")} />}
-        >
-          {(row, index) => (
-            <>
-              <If when={index() > 0}>
-                <Hairline />
-              </If>
-              <ActionRow
-                label={civilDate(row().day, undefined, false, true)}
-                subtitle={tr("留存于 %{v}", { v: formatObservedTime(row().captured_at) })}
-                value={formatNativeAmount(row().net_minor, "CNY")}
-                valueDetail={
-                  row().missing_currencies.length > 0
-                    ? tr("已知金额 · %{v}", { v: missingLabel(row().missing_currencies) })
-                    : undefined
-                }
-                valueDetailTone={row().missing_currencies.length > 0 ? "caution" : undefined}
-                action={`snapshot-${index()}`}
-                payload={{ id: row().id }}
-                disabled={props.pending}
-                accessibilityLabel={tr("留存于 %{captured_at} · %{v} %{v1}", {
-                  captured_at: row().captured_at,
-                  v: row().missing_currencies.length > 0 ? tr("已知金额") : tr("净值"),
-                  v1: formatNativeAmount(row().net_minor, "CNY"),
-                })}
-              />
-            </>
-          )}
-        </ContinuousList>
-      )}
+      <ContinuousList
+        items={props.list.items()}
+        keyExtractor={(row) => row.id}
+        resource={props.pending ? undefined : props.list}
+        testID="snapshots"
+        empty={<Caption text={tr("本期间暂无快照。")} />}
+      >
+        {(row, index) => (
+          <>
+            <If when={index() > 0}>
+              <Hairline />
+            </If>
+            <ActionRow
+              label={civilDate(row().day, undefined, false, true)}
+              subtitle={tr("留存于 %{v}", { v: formatObservedTime(row().captured_at) })}
+              value={formatNativeAmount(row().net_minor, "CNY")}
+              valueDetail={
+                row().missing_currencies.length > 0
+                  ? tr("已知金额 · %{v}", { v: missingLabel(row().missing_currencies) })
+                  : undefined
+              }
+              valueDetailTone={row().missing_currencies.length > 0 ? "caution" : undefined}
+              action={`snapshot-${index()}`}
+              payload={{ id: row().id }}
+              disabled={props.pending}
+              accessibilityLabel={tr("留存于 %{captured_at} · %{v} %{v1}", {
+                captured_at: row().captured_at,
+                v: row().missing_currencies.length > 0 ? tr("已知金额") : tr("净值"),
+                v1: formatNativeAmount(row().net_minor, "CNY"),
+              })}
+            />
+          </>
+        )}
+      </ContinuousList>
     </Section>
   );
 }
@@ -124,7 +116,7 @@ export function SnapshotHistoryView(props: {
   return (
     <Stack testID="native-snapshot-history" gap={20}>
       <If
-        when={props.data.period === "all" && props.data.page.total < 2 && !props.pending}
+        when={props.data.period === "all" && props.data.page.total < 2}
         else={
           <>
             <HistoryPlot
@@ -133,11 +125,7 @@ export function SnapshotHistoryView(props: {
               requested={props.requested}
               pending={props.pending}
             />
-            <SnapshotGapDays
-              total={props.data.gaps.total}
-              list={props.gaps}
-              pending={props.pending}
-            />
+            <SnapshotGapDays page={props.data.gaps} list={props.gaps} pending={props.pending} />
             <Hairline />
             <SnapshotList list={props.snapshots} pending={props.pending} />
           </>

@@ -111,8 +111,6 @@ export const en: Readonly<Record<string, string>> = {
   // 金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。
   "1tljaqk":
     "Amounts exceed the chart's exact range or the group is empty; group and member details keep full amounts.",
-  // 正在读取所选分组…
-  b3mb10: "Reading the selected group…",
   // 暂无成员
   bau5kv: "No members",
   // 尚无确认余额
@@ -177,8 +175,6 @@ export const en: Readonly<Record<string, string>> = {
   "1aalgpf": "No quote yet",
   // 单位价格走势
   iogct5: "Unit price trend",
-  // 正在读取所选期间…
-  "1ks1la7": "Reading the selected period…",
   // 关联市场标的
   "1lt1pst": "Linked security",
   //  · %{v} 份

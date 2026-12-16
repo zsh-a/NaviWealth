@@ -136,12 +136,16 @@ function Timeline(props: {
     props.active,
     16,
     (value) => value.page,
+    () => "timeline",
   );
   const filtered = () => !!search().trim();
+  const shown = computed<{ kind: Kind; filtered: boolean; day?: string }>((last) =>
+    query.previous() && last ? last : { kind: kind(), filtered: filtered(), day: to() },
+  );
   const projection = computed<TimelineProjection>((previous) =>
     timelineItems(query.pages(), previous, focus),
   );
-  const index = () => query.pages()[0]?.index;
+  const index = () => query.display()?.index;
   let top: ViewRef | undefined;
   // Scroll the page, not just its content below the title and actions.
   function bindTop(node: ViewRef) {
@@ -219,8 +223,10 @@ function Timeline(props: {
   // Warm tabs retain their scroll view and the List anchors its first visible
   // key across append and source revision changes.
   function select(value: Kind) {
-    weightsOnly.set(false);
-    kind.set(value);
+    batch(() => {
+      weightsOnly.set(false);
+      kind.set(value);
+    });
   }
   function move(day?: string | null) {
     if (day) {
@@ -260,7 +266,7 @@ function Timeline(props: {
     });
   }
   function openRecord(r: NaviExtension.RecordRow) {
-    if (r.actions.includes("open")) {
+    if (!query.previous() && r.actions.includes("open")) {
       props.run({ type: "record-action", record: r.record, action: "open" });
     }
   }
@@ -268,34 +274,34 @@ function Timeline(props: {
     toolsOpen.set(false);
     props.run({ type: "record-utility", target });
   }
-  const date = () => dateLabel(to() ?? "", current());
+  const date = () => dateLabel(shown().day ?? "", current());
   const addLabel = () =>
-    focus && to() && to() !== current()
+    focus && shown().day && shown().day !== current()
       ? tr("补记 %{date}", { date: date().date })
       : tr("新增记录");
   function add() {
-    const day = to();
+    const day = shown().day;
     utility(focus && day ? { type: "new-entry-on", day } : { type: "new-entry" });
   }
   function calendar() {
-    const day = to();
+    const day = shown().day;
     if (day) {
       utility({
         type: anchorError() ? "choose-day" : "choose-timeline-day",
         day,
-        filter: kind(),
+        filter: shown().kind,
       });
     }
   }
   const pending = () =>
     (drafts.total() ?? 0) +
-    (drafts.pages()[0]?.receipt_count ?? 0) +
-    Number(drafts.pages()[0]?.statement_pending ?? false);
+    (drafts.display()?.receipt_count ?? 0) +
+    Number(drafts.display()?.statement_pending ?? false);
   const empty = () =>
     !focus &&
     pending() === 0 &&
     query.total() === 0 &&
-    kind() === "all" &&
+    shown().kind === "all" &&
     activeFilters().length === 0;
   const toolbar = () => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
@@ -601,7 +607,7 @@ function Timeline(props: {
       )}
       {!focus && <Drafts resource={drafts} run={props.run} />}
       {query.total() === 0 &&
-        (focus || pending() === 0 || kind() !== "all" || !!search().trim()) && (
+        (focus || pending() === 0 || shown().kind !== "all" || shown().filtered) && (
           <View style={{ gap: 12, paddingVertical: 12 }}>
             {empty() ? (
               <DesignText variant="title">{tr("还没有记录")}</DesignText>
@@ -609,12 +615,12 @@ function Timeline(props: {
               <Note>
                 {!focus
                   ? tr("所选区间与筛选条件下没有记录。")
-                  : kind() === "all" && !filtered()
+                  : shown().kind === "all" && !shown().filtered
                     ? tr("这一天还没有记录。")
                     : tr("此日期没有符合筛选的记录。")}
               </Note>
             )}
-            {focus && !toolsOpen() && !filtered() && (
+            {focus && !toolsOpen() && !shown().filtered && (
               <Row>
                 <Action variant="quiet" label={addLabel()} id="new-entry" run={add} />
               </Row>
@@ -634,8 +640,14 @@ function Timeline(props: {
       <View testID="extension-records-timeline" style={{ marginHorizontal: -p().gutter }}>
         {focus &&
           index()?.days.map((day) =>
-            day.records > 1 || filtered() ? (
-              <DateBand day={day} focused kind={kind()} filtered={filtered()} current={current()} />
+            day.records > 1 || shown().filtered ? (
+              <DateBand
+                day={day}
+                focused
+                kind={shown().kind}
+                filtered={shown().filtered}
+                current={current()}
+              />
             ) : null,
           )}
         <ContinuousList<TimelineItem>
@@ -647,7 +659,7 @@ function Timeline(props: {
           stickyHeaderOffset={tabsHeight()}
           estimatedItemSize={64}
           moreLabel={tr("加载更早记录")}
-          loadingLabel={tr("正在加载更早记录…")}
+          loadingLabel={query.previous() ? undefined : tr("正在加载更早记录…")}
           endContent={
             !focus &&
             (end() || projection().items.at(-1)?.day !== current()) && (
@@ -668,8 +680,8 @@ function Timeline(props: {
               item.detail ? (
                 <DateBand
                   day={item.detail}
-                  kind={kind()}
-                  filtered={filtered()}
+                  kind={shown().kind}
+                  filtered={shown().filtered}
                   current={current()}
                 />
               ) : (

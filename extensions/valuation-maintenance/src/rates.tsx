@@ -16,7 +16,7 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, Hairline, useLoadingHint } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, signal, View } from "nsh";
 import {
@@ -60,6 +60,7 @@ function PairSwitcher(props: { pairs: readonly Pair[]; selected: RateCurrency })
 }
 
 function RateTrend(props: { data: Result; requested: Period; pending: boolean }): JSX.Element {
+  const hint = useLoadingHint(() => props.pending);
   const selected = computed(() =>
     props.data.current.find((pair) => pair.currency === props.data.currency),
   );
@@ -119,7 +120,7 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
   };
   return (
     <Stack gap={10}>
-      {props.pending && <Caption text={tr("正在切换汇率记录…")} />}
+      {hint() && <Caption text={tr("正在切换汇率记录…")} />}
       <If when={points().length > 0} else={<Caption text={chartStatus() ?? ""} />}>
         <InteractiveTrend
           label={`${props.data.currency} → CNY`}
@@ -179,36 +180,35 @@ function RateHistory(props: {
 }): JSX.Element {
   return (
     <Section>
-      <If when={!props.pending} else={<Caption text={tr("正在切换汇率记录…")} />}>
-        <ContinuousList
-          items={props.resource.items()}
-          keyExtractor={(rate) => rate.day}
-          resource={props.resource}
-          testID="rates"
-          empty={<Caption text={tr("本期尚无汇率记录。")} />}
-          moreLabel={tr("加载更多汇率")}
-        >
-          {(rate, index) => (
-            <Stack gap={0}>
-              <If when={index() > 0}>
-                <Hairline />
-              </If>
-              <ActionRow
-                label={assetDate(rate().day)}
-                subtitle={sourceLabel(rate().source)}
-                value={formatMillionths(rate().rate_scaled)}
-                action={`edit-rate-${index()}`}
-                payload={{ day: rate().day }}
-                accessibilityLabel={tr("编辑 %{day} %{currency} 汇率 %{v}", {
-                  day: rate().day,
-                  currency: props.currency,
-                  v: formatMillionths(rate().rate_scaled),
-                })}
-              />
-            </Stack>
-          )}
-        </ContinuousList>
-      </If>
+      <ContinuousList
+        items={props.resource.items()}
+        keyExtractor={(rate) => rate.day}
+        resource={props.pending ? undefined : props.resource}
+        testID="rates"
+        empty={<Caption text={tr("本期尚无汇率记录。")} />}
+        moreLabel={tr("加载更多汇率")}
+      >
+        {(rate, index) => (
+          <Stack gap={0}>
+            <If when={index() > 0}>
+              <Hairline />
+            </If>
+            <ActionRow
+              disabled={props.pending}
+              label={assetDate(rate().day)}
+              subtitle={sourceLabel(rate().source)}
+              value={formatMillionths(rate().rate_scaled)}
+              action={`edit-rate-${index()}`}
+              payload={{ day: rate().day }}
+              accessibilityLabel={tr("编辑 %{day} %{currency} 汇率 %{v}", {
+                day: rate().day,
+                currency: props.currency,
+                v: formatMillionths(rate().rate_scaled),
+              })}
+            />
+          </Stack>
+        )}
+      </ContinuousList>
     </Section>
   );
 }
@@ -221,14 +221,14 @@ const AFFECTED: Record<"cash" | "debt" | "holding", string> = {
 
 function Affected(props: {
   resource: InfiniteQueryResource<Result, AffectedItem>;
-  total: number;
+  page: NaviExtension.Page<AffectedItem>;
 }): JSX.Element {
   return (
     <Section title={tr("未计入净资产")}>
       <StatusBanner tone="caution" title={tr("缺少汇率，以下资产或负债尚未折算。")} />
-      <Caption text={tr("共 %{total} 个项目", { total: props.total })} />
+      <Caption text={tr("共 %{total} 个项目", { total: props.page.total })} />
       <ContinuousList
-        items={props.resource.items()}
+        items={props.resource.total() === undefined ? props.page.items : props.resource.items()}
         keyExtractor={(item, index) => JSON.stringify([item.kind, item.name, index])}
         resource={props.resource}
         autoLoad={false}
@@ -263,9 +263,9 @@ export function RatesPage(props: {
       <RateTrend data={props.data} requested={props.requested} pending={props.pending} />
       <Hairline />
       {() =>
-        !props.pending && props.data.affected !== null && props.data.affected.total > 0 ? (
+        props.data.affected !== null && props.data.affected.total > 0 ? (
           <>
-            <Affected resource={props.affected} total={props.data.affected.total} />
+            <Affected resource={props.affected} page={props.data.affected} />
             <Hairline />
           </>
         ) : null

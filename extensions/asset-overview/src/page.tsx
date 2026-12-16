@@ -1,11 +1,11 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
-import { actionOwner, object, QueryView, useCommand } from "naviwealth-sdk/assets/page-tools";
+import { actionOwner, object, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { Page as AssetScreen, Caption } from "naviwealth-sdk/assets/ui";
 import { Contribution } from "naviwealth-sdk/contributions";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { type NativePageProps, useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { InfiniteContent, Screen } from "naviwealth-sdk/ui";
+import { QueryContent, Screen } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { batch, computed, effect, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
@@ -77,7 +77,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     EXT,
     () => props.scope,
     () => {
-      const day = accounts.first()?.day;
+      const day = accounts.display()?.day;
       return day && props.canHistory
         ? { type: "portfolio-history", from: shiftDay(day, -30), to: day }
         : null;
@@ -90,7 +90,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     EXT,
     () => props.scope,
     () => {
-      const day = accounts.first()?.day;
+      const day = accounts.display()?.day;
       return day && props.canHistory
         ? {
             type: "asset-history-breakdown",
@@ -103,13 +103,13 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     () => props.active !== false,
   );
   const allocationDimension = computed(() => {
-    const summary = accounts.first()?.allocation;
+    const summary = accounts.display()?.allocation;
     return summary && summary.by_type.length < 2 && summary.by_currency.length > 1
       ? "currency"
       : "type";
   });
   const toolbarTools = computed(() => {
-    const data = accounts.first();
+    const data = accounts.display();
     return data && !emptyPortfolio(data) ? [entryTools[0]] : [];
   });
   function action(id: string, payload?: NaviExtension.Json) {
@@ -131,7 +131,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       native.run({ type: "open-asset-tool", tool });
       return;
     }
-    if (!accounts.first()) {
+    if (!accounts.display()) {
       return;
     }
     if (id === "open-allocation" || id.startsWith("overview-slice-")) {
@@ -180,7 +180,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
           : []),
       ]}
     >
-      <InfiniteContent
+      <QueryContent
         query={accounts}
         render={(data) => (
           <PortfolioPage
@@ -245,7 +245,7 @@ function Account(props: AssetPageProps) {
       native.run({ type: "account-action", id: id(), target: { type: target } });
       return;
     }
-    if (!transactions.first()) {
+    if (!transactions.display()) {
       return;
     }
     if (
@@ -262,7 +262,7 @@ function Account(props: AssetPageProps) {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <InfiniteContent
+    <QueryContent
       query={transactions}
       render={(data) => (
         <AccountPage
@@ -296,7 +296,7 @@ function Holding(props: AssetPageProps) {
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
     if (name === "holding-price-history") {
-      if (trades.first()) {
+      if (trades.display()) {
         native.run({
           type: "holding-action",
           id: id(),
@@ -316,7 +316,7 @@ function Holding(props: AssetPageProps) {
       native.run({ type: "holding-action", id: id(), target: { type: target } });
       return;
     }
-    if (!trades.first()) {
+    if (!trades.display()) {
       return;
     }
     if (
@@ -333,10 +333,7 @@ function Holding(props: AssetPageProps) {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <InfiniteContent
-      query={trades}
-      render={(data) => <HoldingPage data={data()} trades={trades} />}
-    />
+    <QueryContent query={trades} render={(data) => <HoldingPage data={data()} trades={trades} />} />
   ));
 }
 function Allocation(props: AssetPageProps & { scope: Feature }) {
@@ -355,20 +352,14 @@ function Allocation(props: AssetPageProps & { scope: Feature }) {
     key: key(),
     page,
   });
-  const query = useQuery<NaviExtension.PortfolioAllocationResult>(
+  const query = useInfiniteQuery(
     EXT,
     () => props.scope,
-    () => request({ offset: 0, limit: ALLOCATION_PAGE_SIZE }),
-    active,
-    () => "allocation",
-  );
-  const members = useInfiniteQuery(
-    EXT,
-    () => props.scope,
-    (page) => (key() === null ? null : request(page)),
+    request,
     active,
     ALLOCATION_PAGE_SIZE,
     (data: NaviExtension.PortfolioAllocationResult) => data.members,
+    () => "allocation",
   );
   effect(() => {
     const data = query.data();
@@ -403,13 +394,13 @@ function Allocation(props: AssetPageProps & { scope: Feature }) {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <QueryView
+    <QueryContent
       query={query}
       render={(data) => (
         <AllocationPage
           data={data()}
           dimension={dimension()}
-          members={members}
+          members={query}
           previous={query.previous()}
           loading={query.loading()}
         />
@@ -428,7 +419,7 @@ function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind 
     (data: NaviExtension.AssetArchiveResult) => data.page,
   );
   function action(name: string, payload?: NaviExtension.Json) {
-    if (!query.first()) {
+    if (!query.display()) {
       return;
     }
     const data = object(payload);
@@ -439,7 +430,7 @@ function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind 
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <InfiniteContent query={query} render={(data) => <ArchivePage data={data()} list={query} />} />
+    <QueryContent query={query} render={(data) => <ArchivePage data={data()} list={query} />} />
   ));
 }
 export function Page(props: NativePageProps): JSX.Element {

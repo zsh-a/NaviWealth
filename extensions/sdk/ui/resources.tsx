@@ -1,10 +1,26 @@
-import { type Accessor, computed, List, reduceMotion, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, List, signal, View } from "nsh";
 import type { JSX, ListRef } from "nsh/types";
 import { tr } from "../copy";
 import type { InfiniteQueryResource, QueryResource } from "../runtime";
 import { Action } from "./actions";
 import { Footnote, Note } from "./layout";
 import { palette } from "./primitives";
+
+/** Delay only the visual hint, never the read, disabled state or result. */
+export function useLoadingHint(pending: Accessor<boolean>) {
+  const active = computed(pending);
+  const visible = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(timer));
+  effect(() => {
+    clearTimeout(timer);
+    visible.set(false);
+    if (active()) {
+      timer = setTimeout(() => visible.set(true), 160);
+    }
+  });
+  return () => active() && visible();
+}
 
 function Loading(props: { list?: boolean }) {
   const p = palette();
@@ -34,21 +50,19 @@ export function QueryContent<T>(props: {
 }) {
   const ready = computed(() => props.query.display() !== undefined);
   return (
-    <View
-      style={{
-        gap: 4,
-        opacity: ready() && props.query.loading() ? 0.72 : 1,
-        transitionProperty: "opacity",
-        transitionDuration: reduceMotion() ? 0 : 160,
-      }}
-    >
+    <View style={{ gap: 4 }}>
       <If when={ready()}>{props.render(() => props.query.display() as T)}</If>
-      <ResourceState resource={props.query} />
+      <If when={!("pages" in props.query) || !ready() || props.query.previous()}>
+        <ResourceState resource={props.query} />
+      </If>
     </View>
   );
 }
 
 export function ResourceState<T>(props: { resource: QueryResource<T> }) {
+  const hint = useLoadingHint(
+    () => props.resource.loading() && props.resource.display() === undefined,
+  );
   return (
     <>
       <If when={!!props.resource.error()}>
@@ -57,7 +71,7 @@ export function ResourceState<T>(props: { resource: QueryResource<T> }) {
           <Action label={tr("重试")} run={props.resource.retry} />
         </View>
       </If>
-      <If when={props.resource.loading() && props.resource.display() === undefined}>
+      <If when={hint()}>
         <Loading />
       </If>
     </>
@@ -72,7 +86,7 @@ export function ContinuousList<T>(props: {
   children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
   resource?: Pick<
     InfiniteQueryResource<unknown>,
-    "loading" | "error" | "hasMore" | "loadMore" | "retry"
+    "listKey" | "loading" | "error" | "hasMore" | "loadMore" | "retry"
   >;
   autoLoad?: boolean;
   estimatedItemSize?: number;
@@ -87,25 +101,34 @@ export function ContinuousList<T>(props: {
   loadingLabel?: string;
 }) {
   const resource = () => props.resource;
+  const hint = useLoadingHint(() => !!resource()?.loading());
+  // Native load-more fires once per row count. Reset that latch when a
+  // different filter actually arrives, even if it also has e.g. eight rows.
+  // A temporarily detached footer must not remount the retained viewport.
+  const listKey = computed<string>((last) => resource()?.listKey() ?? last ?? "");
   const id = (suffix: string) => (props.testID ? `${props.testID}-${suffix}` : undefined);
   return (
     <View style={{ gap: 4 }}>
-      <List<T>
-        viewport="parent"
-        testID={props.testID}
-        ref={props.ref}
-        each={props.items}
-        keyExtractor={props.keyExtractor}
-        estimatedItemSize={props.estimatedItemSize ?? 60}
-        stickyHeaderIndices={props.stickyHeaderIndices}
-        stickyHeaderOffset={props.stickyHeaderOffset}
-        loadMoreThreshold={1}
-        onLoadMore={
-          props.autoLoad !== false && resource() ? () => resource()?.loadMore() : undefined
-        }
-      >
-        {(item, index) => props.children(item, index)}
-      </List>
+      <Each of={[listKey()]} key={(key) => key}>
+        {() => (
+          <List<T>
+            viewport="parent"
+            testID={props.testID}
+            ref={props.ref}
+            each={props.items}
+            keyExtractor={props.keyExtractor}
+            estimatedItemSize={props.estimatedItemSize ?? 60}
+            stickyHeaderIndices={props.stickyHeaderIndices}
+            stickyHeaderOffset={props.stickyHeaderOffset}
+            loadMoreThreshold={1}
+            onLoadMore={
+              props.autoLoad !== false && resource() ? () => resource()?.loadMore() : undefined
+            }
+          >
+            {(item, index) => props.children(item, index)}
+          </List>
+        )}
+      </Each>
       {() => {
         const state = resource();
         if (state?.error()) {
@@ -117,6 +140,9 @@ export function ContinuousList<T>(props: {
           );
         }
         if (state?.loading()) {
+          if (!hint()) {
+            return null;
+          }
           return props.items.length ? (
             <Note>{props.loadingLabel ?? tr("正在加载…")}</Note>
           ) : (
@@ -140,27 +166,6 @@ export function ContinuousList<T>(props: {
         }
         return props.endContent ?? (props.endLabel ? <Footnote>{props.endLabel}</Footnote> : null);
       }}
-    </View>
-  );
-}
-
-/** Keep metadata and list cells mounted while an accepted prefix is refreshed;
- * list-level feedback is rendered alongside the rows, not above the page. */
-export function InfiniteContent<T>(props: {
-  query: InfiniteQueryResource<T>;
-  render: (value: Accessor<T>) => JSX.Element;
-}) {
-  const ready = computed(() => props.query.first() !== undefined);
-  return (
-    <View style={{ gap: 4 }}>
-      <If when={ready()}>{props.render(() => props.query.first() as T)}</If>
-      <If when={!ready() && !!props.query.error()}>
-        <Note error>{props.query.error()}</Note>
-        <Action label={tr("重试")} run={props.query.retry} />
-      </If>
-      <If when={!ready() && props.query.loading()}>
-        <Loading list />
-      </If>
     </View>
   );
 }

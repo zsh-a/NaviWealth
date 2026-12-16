@@ -248,10 +248,9 @@ export function Heatmap(props: {
 
 /** Share the SDK's mounted resource boundary; the render function receives a
  * live accessor rather than rebuilding its chapter on every result. */
-export function Resource<T>(
-  props: QueryResource<T> & {
-    children: (value: Accessor<T>) => JSX.Element;
-  },
-) {
-  return <QueryContent query={props} render={props.children} />;
+export function Resource<T>(props: {
+  query: QueryResource<T>;
+  children: (value: Accessor<T>) => JSX.Element;
+}) {
+  return <QueryContent query={props.query} render={props.children} />;
 }

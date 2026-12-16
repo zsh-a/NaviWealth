@@ -4,7 +4,7 @@ import { draftStatus, recordValue } from "naviwealth-sdk/format";
 import { JournalRow, PendingWork } from "naviwealth-sdk/journal";
 import type { InfiniteQueryResource, PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ContinuousList, DesignText, InfiniteContent, palette } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, DesignText, palette, QueryContent } from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
@@ -88,7 +88,7 @@ export function Drafts(props: {
   const utility = (type: "review-receipts" | "statement-import") =>
     props.run({ type: "record-utility", target: { type } });
   return (
-    <InfiniteContent
+    <QueryContent
       query={drafts}
       render={() => (
         <PendingWork

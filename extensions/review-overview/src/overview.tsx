@@ -20,7 +20,8 @@ import { short, weight } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
-import { ReadingOverview } from "./reading";
+import { ReadingOverview, useOverviewReading } from "./reading";
+import { matches } from "./selection";
 import { MoreLink, PageStack, Panel, Resource, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
@@ -487,24 +488,54 @@ export function Overview(
     headerSwitch: boolean;
   },
 ) {
-  const summary = useQuery<Summary>(
+  const report = useQuery<Summary>(
     ID,
     () => props.scope,
     () => ({ type: "review-summary", selection: props.selection }),
     () => props.active !== false,
     () => "review-overview",
   );
+  // Start both reads from the requested selection. Publish one period at a
+  // time, including its action targets. A reading error is local, not a reason
+  // to hide a usable report. Neither projection may outlive its authorization.
+  const reading = useOverviewReading(props);
+  const presented = computed<
+    { summary: Summary; reading?: NaviExtension.ReviewReading } | undefined
+  >((last) => {
+    const summary = report.data();
+    const result = reading.data();
+    if (summary && (result || reading.error())) {
+      return { summary, reading: result };
+    }
+    if (report.display() && reading.display()) {
+      return last;
+    }
+    return undefined;
+  });
+  const previous = computed(() => {
+    const value = presented();
+    return !!value && !matches(value.summary.selection, props.selection);
+  });
+  const summary = {
+    ...report,
+    display: computed(() => presented()?.summary),
+    previous,
+    loading: () => report.loading() || (!report.error() && reading.loading()),
+  };
+  const preview = {
+    ...reading,
+    display: computed(() => presented()?.reading),
+    error: () => (previous() ? null : reading.error()),
+  };
   return (
     <View style={{ gap: 8 }}>
       <Period
         headerSwitch={props.headerSwitch}
         selection={props.selection}
-        summary={summary.display()}
-        pending={summary.previous()}
-        updating={summary.loading()}
+        query={summary}
         onChange={props.onChange}
       />
-      <Resource {...summary}>
+      <Resource query={summary}>
         {(value) => {
           const open: Open = (route, params) =>
             openPage(
@@ -519,7 +550,7 @@ export function Overview(
               <Journal summary={value()} open={open} />
               <ReadingOverview
                 {...props}
-                active={props.active}
+                reading={preview}
                 selection={value().selection}
                 writeNote={value().notes?.items.length === 0 ? () => open("notes") : undefined}
               />

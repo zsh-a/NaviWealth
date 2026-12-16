@@ -6,6 +6,7 @@ import type { NaviExtension } from "./index";
 import type { NativePageProps, PageScope } from "./runtime";
 import { Action } from "./ui/actions";
 import { Note } from "./ui/layout";
+import { useLoadingHint } from "./ui/resources";
 
 export interface ModuleRef {
   extension: string;
@@ -133,6 +134,7 @@ export function RenderModule(props: {
       mounted.set(true);
     }
   });
+  const hint = useLoadingHint(() => props.active && !loaded() && !error());
   function render() {
     const ComponentView = mounted() ? loaded()?.view : null;
     if (ComponentView) {
@@ -150,10 +152,13 @@ export function RenderModule(props: {
     if (problem) {
       return <Recovery error={problem} retry={() => attempt.set(untracked(attempt) + 1)} />;
     }
+    if (props.scope.type !== "tab" && !hint()) {
+      return null;
+    }
     return (
       <DesignPending
         tab={props.scope.type === "tab" ? props.scope.tab : ""}
-        label={tr("正在加载扩展…")}
+        label={hint() ? tr("正在加载扩展…") : ""}
       />
     );
   }

@@ -649,8 +649,7 @@ pub mod motion {
     pub const FAST: f32 = 160.0;
     /// A change in reading depth within one surface.
     pub const REFLOW: f32 = 240.0;
-    /// Native clipped-height disclosure response.
-    pub const REVEAL: f32 = 280.0;
+    /// Floating navigation lens.
     pub const LENS: f32 = 340.0;
     /// Reveals: a result arriving.
     pub const SLOW: f32 = 300.0;

@@ -6,7 +6,7 @@ import {
   useQuery,
 } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ContinuousList, InfiniteContent, Metric, palette } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, Metric, palette, QueryContent } from "naviwealth-sdk/ui";
 import { computed, effect, signal, View } from "nsh";
 import { DayLink } from "./daily";
 import { chartMinor, dated, flowAmount, money, short, signedMoney, span } from "./format";
@@ -549,13 +549,11 @@ export function FinancePage(props: PageProps & { netFirst: boolean; day?: string
       <Period
         currencies
         selection={selection()}
-        summary={query.display()}
+        query={query}
         compare={compare()}
-        pending={query.previous()}
-        updating={query.loading()}
         onChange={selection.set}
       />
-      <Resource {...query}>
+      <Resource query={query}>
         {(summary) => {
           const finance = () => summary().finance;
           const report = () => finance() as NaviExtension.ReviewFinance;
@@ -650,11 +648,14 @@ const STATUS = {
 function BreakdownRows(
   props: PageProps & {
     result: NaviExtension.ReviewFinanceDetail;
-    query: InfiniteQueryResource<NaviExtension.ReviewFinanceDetail>;
+    query: InfiniteQueryResource<
+      NaviExtension.ReviewFinanceDetail,
+      NaviExtension.ReviewFinanceDetailRow
+    >;
   },
 ) {
   const result = () => props.result;
-  const rows = computed(() => props.query.pages().flatMap((value) => value.page.items));
+  const rows = props.query.items;
   const kind = () => result().kind;
   const selection = () => result().selection;
   const rowAction = (row: NaviExtension.ReviewFinanceDetailRow): (() => void) | undefined => {
@@ -800,7 +801,10 @@ function BreakdownRows(
 export function FinanceBreakdownPage(
   props: PageProps & { feature: Extract<Feature, { route: "finance-breakdown" }> },
 ) {
-  const query = useInfiniteQuery<NaviExtension.ReviewFinanceDetail>(
+  const query = useInfiniteQuery<
+    NaviExtension.ReviewFinanceDetail,
+    NaviExtension.ReviewFinanceDetailRow
+  >(
     ID,
     () => props.scope,
     (page) => ({
@@ -815,7 +819,7 @@ export function FinanceBreakdownPage(
     (value) => value.page,
   );
   return (
-    <InfiniteContent
+    <QueryContent
       query={query}
       render={(result) => <BreakdownRows {...props} result={result()} query={query} />}
     />

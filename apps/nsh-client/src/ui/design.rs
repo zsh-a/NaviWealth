@@ -155,7 +155,7 @@ pub struct DesignPendingProps {
     pub label: Prop<String>,
 }
 
-/// Continue the opening frame until the tab module is ready.
+/// Match the SDK header while a cold tab links. Only slow imports need a progress indicator.
 #[component]
 pub fn DesignPending(props: DesignPendingProps) -> impl IntoElement {
     use crate::i18n::s;
@@ -179,7 +179,34 @@ pub fn DesignPending(props: DesignPendingProps) -> impl IntoElement {
                     );
             }
         };
-        super::feedback::tab_placeholder(title, move || props.label.get().into())
+        view().pt(px(4.0)).px(px(theme::space::GUTTER)).child(
+            view()
+                .min_h(px(theme::size::TOUCH))
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    text(title)
+                        .flex_1()
+                        .typo(Type::LargeTitle)
+                        .text_color(theme::color::ink),
+                )
+                .child(when(
+                    move || !props.label.get().is_empty(),
+                    move || {
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                text(move || props.label.get())
+                                    .typo(Type::Subhead)
+                                    .text_color(theme::color::muted()),
+                            )
+                            .child(super::feedback::spinner(18.0, theme::color::accent()))
+                    },
+                )),
+        )
     })
 }
 

@@ -1,4 +1,9 @@
-import { type InfiniteQueryResource, useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
+import {
+  type InfiniteQueryResource,
+  type QueryResource,
+  useInfiniteQuery,
+  useQuery,
+} from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
@@ -7,13 +12,13 @@ import {
   DesignIcon,
   DesignText,
   IconAction,
-  InfiniteContent,
   palette,
+  QueryContent,
   Surface,
   textStyle,
 } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -97,14 +102,11 @@ function ReadingContent(props: {
   status: NaviExtension.ReviewReadingStatus;
   execute: (target: NaviExtension.ReviewReadingTarget) => void;
   compact?: boolean;
-  query?: InfiniteQueryResource<NaviExtension.ReviewReading>;
-  open?: () => void;
+  query?: InfiniteQueryResource<NaviExtension.ReviewReading, NaviExtension.ReviewReadingRow>;
 }) {
   const rows = computed(() =>
     props.query
-      ? props.query
-          .pages()
-          .flatMap((result) => (result.status.status === "done" ? result.status.page.items : []))
+      ? props.query.items()
       : props.status.status === "done"
         ? props.status.page.items
         : [],
@@ -125,9 +127,17 @@ function ReadingContent(props: {
     const status = props.status;
     switch (status.status) {
       case "empty":
-        return <Label>{EMPTY_READING}</Label>;
+        return (
+          <Label small muted>
+            {EMPTY_READING}
+          </Label>
+        );
       case "in-progress":
-        return <Label>{tr("本期结束后可生成解读。")}</Label>;
+        return (
+          <Label small muted>
+            {tr("本期结束后可生成解读。")}
+          </Label>
+        );
       case "preparing":
         return <Label>{tr("正在准备扩展汇总数字…")}</Label>;
       case "idle":
@@ -203,7 +213,7 @@ function ReadingContent(props: {
                 keyExtractor={(entry) =>
                   entry.type === "block" ? `block:${entry.block.index}` : `tail:${entry.count}`
                 }
-                resource={props.query}
+                resource={props.query.previous() ? undefined : props.query}
                 testID="reading-list"
                 estimatedItemSize={96}
               >
@@ -249,8 +259,8 @@ function ReadingContent(props: {
   };
 }
 
-export function ReadingOverview(props: PageProps & { writeNote?: () => void }) {
-  const reading = useQuery<NaviExtension.ReviewReading>(
+export function useOverviewReading(props: PageProps) {
+  return useQuery<NaviExtension.ReviewReading>(
     ID,
     () => props.scope,
     () => ({
@@ -259,90 +269,61 @@ export function ReadingOverview(props: PageProps & { writeNote?: () => void }) {
       page: { offset: 0, limit: READING_PAGE_SIZE },
     }),
     () => props.active !== false,
-    () => JSON.stringify(props.selection),
+    () => "overview-reading",
   );
+}
+
+export function ReadingOverview(
+  props: PageProps & {
+    reading: QueryResource<NaviExtension.ReviewReading>;
+    writeNote?: () => void;
+  },
+) {
+  const reading = props.reading;
   const execute = (target: NaviExtension.ReviewReadingTarget) => {
-    const current = reading.data();
+    const current = reading.display();
     if (current) {
       props.run({ type: "review-reading", selection: current.selection, target });
     }
   };
   const open = () => openPage(props.run, "reading", props.selection);
-  const done = () => reading.data()?.status.status === "done";
-  const idle = () => reading.data()?.status.status === "idle";
-  const waiting = () =>
-    reading.data()?.status.status === "in-progress" || reading.data()?.status.status === "empty";
+  const done = () => reading.display()?.status.status === "done";
+  const idle = () => reading.display()?.status.status === "idle";
   return (
     <View style={{ gap: 4 }}>
-      {!waiting() && (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            gap: 8,
-            minHeight: 32,
-          }}
-        >
-          <DesignIcon icon="sparkle" tone="accent" size={16} />
-          <View style={{ flexGrow: 1 }}>
-            <DesignText variant="headline">{tr("本期解读")}</DesignText>
-          </View>
-          {idle() && (
-            <Action
-              label={tr("生成解读")}
-              variant="primary"
-              size="compact"
-              id="generate-reading"
-              run={() => execute({ type: "generate" })}
-            />
-          )}
-          {done() && (
-            <Action
-              label={tr("展开全文")}
-              variant="quiet"
-              size="compact"
-              id="open-reading"
-              run={open}
-            />
-          )}
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 8,
+          minHeight: 32,
+        }}
+      >
+        <DesignIcon icon="sparkle" tone="accent" size={16} />
+        <View style={{ flexGrow: 1 }}>
+          <DesignText variant="headline">{tr("本期解读")}</DesignText>
         </View>
-      )}
-      <Resource {...reading}>
-        {(result) =>
-          waiting() ? (
-            <Button
-              testID="extension-action-open-reading"
-              onPress={open}
-              accessibilityLabel={
-                result().status.status === "empty"
-                  ? `${EMPTY_READING} ${tr("解读说明")}`
-                  : tr("解读说明")
-              }
-              activeStyle={{ opacity: 0.65 }}
-              style={{
-                flexDirection: "row",
-                gap: 6,
-                alignItems: "center",
-                minHeight: 48,
-                paddingHorizontal: 4,
-                backgroundColor: "transparent",
-              }}
-            >
-              <DesignIcon icon="sparkle" size={15} tone="muted" />
-              <View style={{ flex: 1 }}>
-                <DesignText variant="subhead" tone="muted">
-                  {result().status.status === "in-progress"
-                    ? tr("本期结束后可生成解读。")
-                    : EMPTY_READING}
-                </DesignText>
-              </View>
-              <DesignIcon icon="chevron" size={14} tone="muted" />
-            </Button>
-          ) : (
-            <ReadingContent compact status={result().status} execute={execute} />
-          )
-        }
+        {idle() ? (
+          <Action
+            label={tr("生成解读")}
+            variant="primary"
+            size="compact"
+            id="generate-reading"
+            run={() => execute({ type: "generate" })}
+          />
+        ) : (
+          <Action
+            label={done() ? tr("展开全文") : tr("解读说明")}
+            variant="quiet"
+            size="compact"
+            id="open-reading"
+            run={open}
+          />
+        )}
+      </View>
+      <Resource query={reading}>
+        {(result) => <ReadingContent compact status={result().status} execute={execute} />}
       </Resource>
 
       <View
@@ -369,10 +350,10 @@ export function ReadingOverview(props: PageProps & { writeNote?: () => void }) {
           variant="quiet"
           size="compact"
           id="ask-period"
-          disabled={!reading.data()}
+          disabled={!reading.display()}
           run={() => execute({ type: "ask", question: ASK_PERIOD })}
         />
-        {!done() && !waiting() && (
+        {idle() && (
           <Action
             label={tr("解读说明")}
             variant="quiet"
@@ -484,7 +465,7 @@ function AskComposer(props: {
 
 export function ReadingPage(props: PageProps) {
   const selection = signal(props.selection);
-  const reading = useInfiniteQuery<NaviExtension.ReviewReading>(
+  const reading = useInfiniteQuery<NaviExtension.ReviewReading, NaviExtension.ReviewReadingRow>(
     ID,
     () => props.scope,
     (page) => ({
@@ -495,25 +476,19 @@ export function ReadingPage(props: PageProps) {
     () => props.active !== false,
     READING_PAGE_SIZE,
     (value) => (value.status.status === "done" ? value.status.page : null),
+    () => "reading",
   );
   const execute = (target: NaviExtension.ReviewReadingTarget) => {
-    const displayed = reading.first();
+    const displayed = reading.display();
     if (displayed) {
       props.run({ type: "review-reading", selection: displayed.selection, target });
     }
   };
   return (
     <PageStack>
-      <Period
-        currencies
-        selection={selection()}
-        summary={reading.first()}
-        pending={false}
-        updating={reading.loading() && !reading.first()}
-        onChange={selection.set}
-      />
+      <Period currencies selection={selection()} query={reading} onChange={selection.set} />
       <Panel title={tr("本期解读")} first>
-        <InfiniteContent
+        <QueryContent
           query={reading}
           render={(value) => (
             <ReadingContent status={value().status} execute={execute} query={reading} />
@@ -523,14 +498,14 @@ export function ReadingPage(props: PageProps) {
       <Stack gap={8}>
         <AskComposer
           ask={(question) => execute({ type: "ask", question })}
-          disabled={!reading.first()}
+          disabled={!reading.display()}
         />
         <Footnote>
           {tr("提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。")}
         </Footnote>
         <QuestionCapsules
           ask={(text) => execute({ type: "ask", question: text })}
-          disabled={!reading.first()}
+          disabled={!reading.display()}
         />
       </Stack>
     </PageStack>

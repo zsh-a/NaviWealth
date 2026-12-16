@@ -11,7 +11,7 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, FocusBand } from "naviwealth-sdk/ui";
+import { Action, DesignText, FocusBand, useLoadingHint } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
 import { tr } from "./i18n";
@@ -101,6 +101,7 @@ export function HistoryOverview(props: {
   error: string | null;
   retry: () => void;
 }): JSX.Element {
+  const loading = useLoadingHint(() => props.loading && !props.available);
   const observed = computed(() => {
     const first = props.points.findIndex((point) => point.minor !== null);
     return first < 0 ? [] : props.points.slice(first);
@@ -171,7 +172,7 @@ export function HistoryOverview(props: {
           <Caption text={tr("缺失估值日期保留空缺。")} />
         )}
       </If>
-      {props.loading && !props.available && <Caption text={tr("正在读取趋势…")} />}
+      {loading() && <Caption text={tr("正在读取趋势…")} />}
       {props.error && (
         <>
           <Caption text={props.available ? tr("读取失败 · 保留上次结果") : props.error} />
@@ -212,6 +213,7 @@ export function HistoryPlot(props: {
 }) {
   const data = () => props.data;
   const saved = () => "days" in data();
+  const hint = useLoadingHint(() => props.pending);
   const total = () => {
     const d = data();
     return "days" in d ? d.days : d.points.total;
@@ -364,12 +366,12 @@ export function HistoryPlot(props: {
           options={options}
         />
       </View>
-      <If when={complete() !== total() || props.pending}>
+      <If when={complete() !== total() || hint()}>
         <Caption
           text={tr("%{complete_days}/%{total} 日完整%{v}", {
             complete_days: complete(),
             total: total(),
-            v: props.pending ? tr(" · 上次结果") : "",
+            v: hint() ? tr(" · 上次结果") : "",
           })}
         />
       </If>

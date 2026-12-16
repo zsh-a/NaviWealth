@@ -52,7 +52,7 @@ For example, [Garmin Health](../../extensions/garmin-health/src/page.tsx) puts c
 
 ### Keep the current view while a query loads
 
-Use `useQuery` for host-computed domain reads. Results deduplicate and cache by committed source revision, exact scope and authorized projection, and cancel stale tickets on parameter/visibility changes. Pass a 5th `subject` argument when switching presentation variants (period, pagination) of the **same authorized object** so `display()` retains the prior view while `previous()` indicates loading:
+Use `useQuery` for host-computed domain reads. Results deduplicate and cache by committed source revision, exact scope and authorized projection, and cancel stale tickets on parameter/visibility changes. Pass a 5th `subject` argument when switching presentation variants (period, pagination) of the **same authorized object** so `display()` retains the prior view while `previous()` indicates that the displayed parameters differ from the request:
 
 ```tsx
 const history = useQuery<NaviExtension.AssetHistoryResult>(
@@ -72,7 +72,8 @@ return (
 ```
 
 - Always include actual object IDs in the subject key for object-specific views; never retain a different account, record, scope or permission.
-- Label retained views with `value().period` (the actual returned parameters) and guard commands against stale parameters.
+- Label retained views with `value().period` (the actual returned parameters). Use `data()` for commands that require the requested parameters.
+- Keep the result mounted at full opacity. `QueryContent` delays the initial skeleton by 160 ms. For inline refresh feedback, use `useLoadingHint(() => history.previous() && history.loading())`. Use the actual loading state for action guards.
 - Money arrives as exact minor-unit or millionth strings (`BigInt` for exact comparisons); missing observations stay `null` rather than zero.
 
 ### Continuous lists
@@ -90,10 +91,11 @@ const records = useInfiniteQuery<NaviExtension.RecordsResult, NaviExtension.Reco
   active,
   16,
   (result) => result.page,
+  () => "meal-timeline",
 );
 
 return (
-  <InfiniteContent
+  <QueryContent
     query={records}
     render={() => (
       <ContinuousList
@@ -109,9 +111,14 @@ return (
 );
 ```
 
-`first()` exposes the first accepted envelope, `pages()` the full prefix,
-and `items()` its flattened selected rows. Source revisions refresh the
-prefix atomically; changing the filters, scope or authority discards it.
+`display()` exposes the first displayed envelope, `pages()` the full prefix,
+and `items()` its flattened selected rows. Use this envelope for the chart
+and totals instead of running a separate first-page query. Source revisions
+refresh the prefix atomically. Changing filters resets the offset to zero.
+An optional seventh argument keeps one old prefix visible within the same
+scope, query type and subject. During that handoff, `previous()` is true,
+`data()` is undefined and appends are disabled. Detaching the query or
+losing authorization clears the presentation immediately.
 A selector may return null for an accepted non-paged state, for example an
 AI reading that is not ready yet.
 

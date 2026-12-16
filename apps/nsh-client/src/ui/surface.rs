@@ -166,7 +166,7 @@ pub fn reveal(
         }
     });
     nsh_base::collapsible()
-        .reveal_spring(Some(Spring::new(motion::REVEAL)))
+        .reveal_spring(Some(Spring::new(motion::REFLOW)))
         .open(move || open.get())
         .reveal(!reduce_motion())
         .content(view().bind_opacity(&opacity).child(content))

@@ -193,7 +193,7 @@ fn track(
         .follow(move || shown().and_then(|i| slots.with(|s| s.get(i).map(|v| v.target))))
         .follow_transition(move || {
             (!reduce_motion() && preview.get().is_none())
-                .then(|| LayoutTransition::spring(Spring::new(motion::LENS).damping_ratio(0.94)))
+                .then(|| LayoutTransition::spring(Spring::new(motion::FAST).damping_ratio(0.94)))
         })
         .style_when(move || shown().is_none(), |s| s.hidden())
         .top(px(3.0))

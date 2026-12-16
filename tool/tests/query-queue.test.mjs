@@ -182,3 +182,25 @@ test("nested page selection independently retains metadata and handles unpaged s
   assert.equal(needsPage(prefix, select), false);
   assert.equal(hasMorePages(prefix.pages, select), false);
 });
+
+test("filter continuity is presentation-only and watches both grants", async () => {
+  const { pagePrefix, presentedPages } = await import("../../extensions/sdk/query-state.ts");
+  let old = "1:4:10:0";
+  const prefix = { ...pagePrefix("all", old), pages: ["a", "b"] };
+  const shown = presentedPages("all", "timeline", () => old, prefix);
+  const next = pagePrefix("meal", "1:4:11:0", prefix);
+  assert.deepEqual(next.pages, []);
+  const filter = (revision, subject = "timeline") =>
+    presentedPages("meal", subject, revision, next, shown);
+  assert.equal(filter(undefined), shown);
+  assert.equal(filter(() => "1:4:11:0"), shown);
+  assert.equal(filter(undefined, "other-scope"), undefined);
+  assert.equal(filter(() => "unavailable:4"), undefined);
+  assert.equal(filter(() => "1:5:11:0"), undefined);
+  assert.equal(presentedPages(null, null, undefined, next, shown), undefined);
+  const ready = { ...next, pages: ["c"] };
+  assert.deepEqual(presentedPages("meal", "timeline", () => next.revision, ready, shown).pages, ["c"]);
+  old = "1:4:12:1";
+  assert.equal(filter(undefined), undefined);
+  assert.equal(filter(() => "1:4:11:0"), undefined);
+});

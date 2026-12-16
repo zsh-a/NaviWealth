@@ -1,12 +1,11 @@
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, ContinuousList, DateField } from "naviwealth-sdk/ui";
-import { batch, computed, fontScale, signal, View } from "nsh";
+import { computed, fontScale, signal, View } from "nsh";
 import { dated } from "./format";
 import { tr } from "./i18n";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
-import type { Selection } from "./selection";
 import { Footnote, Label, PageStack, Panel, Resource, Rows, Stack } from "./ui";
 
 export function NotesPage(props: PageProps) {
@@ -19,12 +18,6 @@ export function NotesPage(props: PageProps) {
     () => props.active !== false,
     () => "review-notes",
   );
-  function change(value: Selection) {
-    batch(() => {
-      chosen.set(null);
-      selection.set(value);
-    });
-  }
   const edit = (day: string) => {
     const result = query.display();
     if (result) {
@@ -33,14 +26,8 @@ export function NotesPage(props: PageProps) {
   };
   return (
     <PageStack>
-      <Period
-        selection={selection()}
-        summary={query.display()}
-        pending={query.previous()}
-        updating={query.loading()}
-        onChange={change}
-      />
-      <Resource {...query}>
+      <Period selection={selection()} query={query} onChange={selection.set} />
+      <Resource query={query}>
         {(summary) => {
           const items = computed(() => [...(summary().notes?.items ?? [])].reverse());
           const day = () => {

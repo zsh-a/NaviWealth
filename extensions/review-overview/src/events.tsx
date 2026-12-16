@@ -1,14 +1,14 @@
 import { shiftDay } from "naviwealth-sdk/dates";
 import { type InfiniteQueryResource, useInfiniteQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, InfiniteContent, Metric } from "naviwealth-sdk/ui";
-import { batch, computed, signal, View } from "nsh";
+import { ContinuousList, Metric, QueryContent } from "naviwealth-sdk/ui";
+import { computed, signal, View } from "nsh";
 import { eventAmount, eventRef, originalValue, sameEvent, sleepMinutes } from "./event-format";
 import { chartMinor, dated, short, span } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
-import { type Feature, periodLabel, type Selection } from "./selection";
+import { type Feature, periodLabel } from "./selection";
 import {
   ActionGroup,
   ContextHeader,
@@ -131,7 +131,7 @@ function EventSeries(props: {
 export function EventsPage(props: PageProps) {
   const selection = signal(props.selection);
   const selected = signal<NaviExtension.ReviewEventRef | null>(null);
-  const query = useInfiniteQuery<Detail>(
+  const query = useInfiniteQuery<Detail, NaviExtension.ReviewEventKindRow>(
     ID,
     () => props.scope,
     (page) => ({
@@ -142,33 +142,17 @@ export function EventsPage(props: PageProps) {
     () => props.active !== false,
     PAGE_SIZE,
     (value) => (value.detail.type === "kinds" ? value.detail.page : null),
+    () => "event-kinds",
   );
-  const rows = computed(() =>
-    query
-      .pages()
-      .flatMap((value) => (value.detail.type === "kinds" ? value.detail.page.items : [])),
-  );
-  function change(next: Selection) {
-    batch(() => {
-      selected.set(null);
-      selection.set(next);
-    });
-  }
+  const rows = query.items;
   const compare = () => {
-    const result = query.first();
+    const result = query.display();
     return result ? tr("前期完整区间：%{v}", { v: span(result.previous_full) }) : undefined;
   };
   return (
     <PageStack>
-      <Period
-        selection={selection()}
-        summary={query.first()}
-        compare={compare()}
-        pending={false}
-        updating={query.loading() && !query.first()}
-        onChange={change}
-      />
-      <InfiniteContent
+      <Period selection={selection()} query={query} compare={compare()} onChange={selection.set} />
+      <QueryContent
         query={query}
         render={(result) => {
           const chosen = () => {
@@ -184,7 +168,7 @@ export function EventsPage(props: PageProps) {
                     <ContinuousList
                       items={rows()}
                       keyExtractor={(row) => JSON.stringify([row.event.owner, row.event.kind])}
-                      resource={query}
+                      resource={query.previous() ? undefined : query}
                       autoLoad={false}
                       testID="event-kind-list"
                       estimatedItemSize={64}
@@ -231,16 +215,12 @@ function EventRecords(
   props: PageProps & {
     summary: Detail;
     detail: RecordDetail;
-    query: InfiniteQueryResource<Detail>;
+    query: InfiniteQueryResource<Detail, NaviExtension.ReviewEventRecord>;
   },
 ) {
   const summary = () => props.summary;
   const detail = () => props.detail;
-  const rows = computed(() =>
-    props.query
-      .pages()
-      .flatMap((value) => (value.detail.type === "records" ? value.detail.page.items : [])),
-  );
+  const rows = props.query.items;
   return (
     <PageStack>
       <ContextHeader
@@ -331,7 +311,7 @@ export function EventDetailPage(
     feature: Extract<Feature, { route: "event-records" | "event-association" }>;
   },
 ) {
-  const query = useInfiniteQuery<Detail>(
+  const query = useInfiniteQuery<Detail, NaviExtension.ReviewEventRecord>(
     ID,
     () => props.scope,
     (page) => ({
@@ -352,7 +332,7 @@ export function EventDetailPage(
     (value) => (value.detail.type === "records" ? value.detail.page : null),
   );
   return (
-    <InfiniteContent
+    <QueryContent
       query={query}
       render={(value) => {
         const detail = () => value().detail;

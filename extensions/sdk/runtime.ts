@@ -10,8 +10,10 @@ import {
   needsPage,
   type PagePrefix,
   type PageSelector,
+  type PresentedPages,
   pageOffset,
   pagePrefix,
+  presentedPages,
   presentedResult,
   type QueryResult,
   queryAuthority,
@@ -113,11 +115,12 @@ function useQueryResource<T>(
   const connectionError = signal<{ source: string; message: string } | null>(null);
   const retry = signal(0);
   const source = signal<{ key: string; revision: Accessor<string> } | null>(null);
-  const observedRevision = computed(() => {
+  const subscriptionRevision = computed(() => {
     const current = request();
     const subscribed = source();
-    return current && subscribed?.key === current.source ? subscribed.revision() : undefined;
+    return current && subscribed?.key === current.source ? subscribed.revision : undefined;
   });
+  const observedRevision = computed(() => subscriptionRevision()?.());
   const authority = computed(() => {
     const revision = observedRevision();
     return revision === undefined ? undefined : queryAuthority(revision);
@@ -309,6 +312,7 @@ function useQueryResource<T>(
     previous,
     exact,
     revision: observedRevision,
+    subscriptionRevision,
     loading,
     error: computed(() => {
       const current = request();
@@ -326,18 +330,16 @@ function useQueryResource<T>(
   };
 }
 
-export interface InfiniteQueryResource<T, R = unknown> {
+export interface InfiniteQueryResource<T, R = unknown> extends QueryResource<T> {
   /** Complete page envelopes from one authorized source revision. During a
    * refresh the preceding prefix may remain visible until the new one is ready. */
   pages: Accessor<readonly T[]>;
-  first: Accessor<T | undefined>;
+  /** A filter commits once, regardless of appends and revision refreshes. */
+  listKey: Accessor<string | undefined>;
   items: Accessor<R[]>;
   total: Accessor<number | undefined>;
-  loading: Accessor<boolean>;
-  error: Accessor<string | null>;
   hasMore: Accessor<boolean>;
   loadMore(): void;
-  retry(): void;
 }
 
 /** Append bounded offset pages from one exact query, using the same native
@@ -349,6 +351,7 @@ export function useInfiniteQuery<T, R = unknown>(
   enabled: () => boolean = () => true,
   limit: number,
   selectPage: PageSelector<T, R>,
+  continuity?: () => string,
 ): InfiniteQueryResource<T, R> {
   const initial = computed(() => query({ offset: 0, limit }));
   const key = computed(() => {
@@ -380,20 +383,23 @@ export function useInfiniteQuery<T, R = unknown>(
   });
 
   const empty: readonly T[] = [];
-  const pages = computed(() => {
-    const current = prefix();
-    // Enforce the same read boundary for accumulated pages, even before the
-    // effect above runs or while the view is covered by another route.
-    const revision = resource.revision();
-    const authority = revision && queryAuthority(revision);
-    return current?.key === key() &&
-      current.revision &&
-      queryAuthority(current.revision) === authority &&
-      authority
-      ? current.pages
-      : empty;
+  const shown = computed<PresentedPages<T> | undefined>((last) => {
+    const q = initial();
+    const subject = continuity && q ? JSON.stringify([scope(), q.type, continuity()]) : key();
+    return presentedPages(
+      key(),
+      subject,
+      resource.subscriptionRevision(),
+      prefix(),
+      continuity ? last : undefined,
+    );
   });
-  const hasMore = computed(() => hasMorePages(pages(), selectPage));
+  const pages = computed(() => shown()?.pages ?? empty);
+  const previous = computed(() => {
+    const value = shown();
+    return !!value && (value.key !== key() || value.pages !== prefix()?.pages);
+  });
+  const hasMore = computed(() => !previous() && hasMorePages(pages(), selectPage));
   const loading = computed(() => {
     const current = prefix();
     return (
@@ -408,7 +414,10 @@ export function useInfiniteQuery<T, R = unknown>(
   });
   return {
     pages,
-    first: computed(() => pages()[0]),
+    listKey: computed(() => shown()?.key),
+    display: computed(() => pages()[0]),
+    data: computed(() => (previous() ? undefined : pages()[0])),
+    previous,
     items: computed(() => pages().flatMap((value) => selectPage(value)?.items ?? [])),
     total: computed(() => {
       const last = pages().at(-1);

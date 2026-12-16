@@ -1,9 +1,9 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
-import { actionOwner, object, QueryView, useCommand } from "naviwealth-sdk/assets/page-tools";
+import { actionOwner, object, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { ActionRow, Caption, Choice, Stack } from "naviwealth-sdk/assets/ui";
-import { useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
+import { useInfiniteQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { InfiniteContent } from "naviwealth-sdk/ui";
+import { QueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { signal, untracked } from "nsh";
 import { ChangesPage, ClosesPage, VersionsPage } from "./archives";
@@ -36,7 +36,7 @@ function Historical(props: AssetPageProps): JSX.Element {
   );
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
-    if (!query.first()) {
+    if (!query.display()) {
       return;
     }
     if (name === "retry-historical-rate") {
@@ -49,7 +49,7 @@ function Historical(props: AssetPageProps): JSX.Element {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <InfiniteContent
+    <QueryContent
       query={query}
       render={(data) => <HistoricalRatesPage data={data()} resource={query} />}
     />
@@ -80,7 +80,7 @@ function Versions(
     (data) => data.page,
   );
   return (
-    <InfiniteContent
+    <QueryContent
       query={versionQuery}
       render={(data) => <VersionsPage data={data()} resource={versionQuery} />}
     />
@@ -138,13 +138,10 @@ function Records(
         ]}
       />
       <If when={section() === "closes"}>
-        <InfiniteContent query={closeQuery} render={() => <ClosesPage resource={closeQuery} />} />
+        <QueryContent query={closeQuery} render={() => <ClosesPage resource={closeQuery} />} />
       </If>
       <If when={section() === "changes"}>
-        <InfiniteContent
-          query={changeQuery}
-          render={() => <ChangesPage resource={changeQuery} />}
-        />
+        <QueryContent query={changeQuery} render={() => <ChangesPage resource={changeQuery} />} />
       </If>
     </Stack>
   ));
@@ -175,42 +172,43 @@ function Maintenance(props: AssetPageProps) {
     period = signal<Period>("month");
   const native = useCommand(EXT, props);
   const enabled = () => props.active !== false;
-  // A fixed first-page query owns the chart and its retained presentation.
-  // Both independent lists start with that same request, sharing the native
-  // cached result without driving the chart from whichever list appends last.
-  const firstPage: NaviExtension.PageRequest = { offset: 0, limit: PAGE_SIZE };
-  const rateRequest = (rates: NaviExtension.PageRequest, affected: NaviExtension.PageRequest) =>
-    section() === "rates"
-      ? ({
-          type: "valuation-rates",
-          currency: currency(),
-          period: period(),
-          rates,
-          affected,
-        } as const)
-      : null;
-  const rateSummary = useQuery<NaviExtension.ValuationRatesResult>(
-    EXT,
-    () => props.scope,
-    () => rateRequest(firstPage, firstPage),
-    enabled,
-    () => "rate-collection",
-  );
+  const first = { offset: 0, limit: PAGE_SIZE };
   const rateQuery = useInfiniteQuery<
     NaviExtension.ValuationRatesResult,
     NaviExtension.ValuationRate
   >(
     EXT,
     () => props.scope,
-    (page) => rateRequest(page, firstPage),
+    (page) =>
+      section() === "rates"
+        ? {
+            type: "valuation-rates",
+            currency: currency(),
+            period: period(),
+            rates: page,
+            affected: first,
+          }
+        : null,
     enabled,
     PAGE_SIZE,
     (data) => data.rates,
+    () => "rate-collection",
   );
   const affectedQuery = useInfiniteQuery<NaviExtension.ValuationRatesResult, AffectedItem>(
     EXT,
     () => props.scope,
-    (page) => rateRequest(firstPage, page),
+    (page) => {
+      const shown = rateQuery.display();
+      return shown?.affected && shown.affected.total > PAGE_SIZE
+        ? {
+            type: "valuation-rates",
+            currency: shown.currency,
+            period: shown.period,
+            rates: first,
+            affected: page,
+          }
+        : null;
+    },
     enabled,
     PAGE_SIZE,
     (data) => data.affected,
@@ -266,7 +264,7 @@ function Maintenance(props: AssetPageProps) {
         currency.set(name === "pair-usd" ? "USD" : "HKD");
         return;
       case "edit-today-rate": {
-        const day = rateSummary.data()?.day;
+        const day = rateQuery.data()?.day;
         if (day) {
           run({ type: "edit-rate", currency: currency(), day });
         }
@@ -281,7 +279,7 @@ function Maintenance(props: AssetPageProps) {
         }
         return;
     }
-    if (!rateSummary.data()) {
+    if (!rateQuery.data()) {
       return;
     }
     if (/^edit-rate-\d+$/.test(name) && typeof data.day === "string") {
@@ -303,7 +301,7 @@ function Maintenance(props: AssetPageProps) {
       )}
       <If when={section() === "prices"}>
         {security === null ? (
-          <InfiniteContent
+          <QueryContent
             query={securities}
             render={() => (
               <Securities
@@ -336,14 +334,14 @@ function Maintenance(props: AssetPageProps) {
         )}
       </If>
       <If when={section() === "rates"}>
-        <QueryView
-          query={rateSummary}
+        <QueryContent
+          query={rateQuery}
           render={(data) => (
             <RatesPage
               data={data()}
               requested={period()}
               requestedCurrency={currency()}
-              pending={rateSummary.previous()}
+              pending={rateQuery.previous()}
               rates={rateQuery}
               affected={affectedQuery}
             />

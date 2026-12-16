@@ -13,7 +13,14 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, FocusBand, Hairline, Tabs } from "naviwealth-sdk/ui";
+import {
+  ContinuousList,
+  DesignText,
+  FocusBand,
+  Hairline,
+  Tabs,
+  useLoadingHint,
+} from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -283,8 +290,9 @@ export function AllocationPage(props: {
       ? allocationFlow(allocation(), data().dimension, data().key, data().members, action)
       : null,
   );
+  const hint = useLoadingHint(() => props.previous && props.loading);
   const periodStatus = () => {
-    if (!props.previous) {
+    if (!props.previous || (props.loading && !hint())) {
       return civilDate(data().day);
     }
     const label = data().dimension === "type" ? tr("按类型") : tr("按币种");
@@ -385,24 +393,20 @@ export function AllocationPage(props: {
             <Section
               title={rows().length === 1 ? `${name(slice.key)} · ${share(slice)}` : name(slice.key)}
             >
-              {props.previous ? (
-                <Caption text={tr("正在读取所选分组…")} />
-              ) : (
-                <ContinuousList
-                  items={props.members.items()}
-                  keyExtractor={(member) => `${member.kind}:${member.id}`}
-                  resource={props.members}
-                  testID="allocation"
-                  empty={<Caption text={tr("暂无成员")} />}
-                >
-                  {(member, index) => (
-                    <Stack gap={0}>
-                      {index() > 0 && <Hairline />}
-                      <MemberRow member={member()} index={index()} />
-                    </Stack>
-                  )}
-                </ContinuousList>
-              )}
+              <ContinuousList
+                items={props.members.items()}
+                keyExtractor={(member) => `${member.kind}:${member.id}`}
+                resource={props.previous ? undefined : props.members}
+                testID="allocation"
+                empty={<Caption text={tr("暂无成员")} />}
+              >
+                {(member, index) => (
+                  <Stack gap={0}>
+                    {index() > 0 && <Hairline />}
+                    <MemberRow member={member()} index={index()} />
+                  </Stack>
+                )}
+              </ContinuousList>
             </Section>
           </>
         ) : null;

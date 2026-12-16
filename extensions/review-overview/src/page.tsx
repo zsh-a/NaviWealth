@@ -34,9 +34,6 @@ export function Page(props: NativePageProps) {
     get scope() {
       return props.scope;
     },
-    get active() {
-      return props.active;
-    },
     selection: feature?.selection ?? DEFAULT_SELECTION,
     run,
     contributions: (selection) => (

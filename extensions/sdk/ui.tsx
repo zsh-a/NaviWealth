@@ -33,5 +33,10 @@ export {
   type Tone,
   textStyle,
 } from "./ui/primitives";
-export { ContinuousList, InfiniteContent, QueryContent, ResourceState } from "./ui/resources";
+export {
+  ContinuousList,
+  QueryContent,
+  ResourceState,
+  useLoadingHint,
+} from "./ui/resources";
 export { PillSwitch, selectionHaptic, Tabs } from "./ui/selection";

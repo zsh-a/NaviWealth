@@ -4,10 +4,7 @@
 //! tab can open. Pages pushed over the home cover the bar.
 
 use nsh_base::nav_page;
-use nsh_core::{
-    element::{AnimatedValue, Easing, NavPage},
-    prelude::*,
-};
+use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
     features::health::ui::today::{body_overview, wearable_sheet, weight_editor},
@@ -252,7 +249,6 @@ pub fn home_page() -> NavPage {
     };
     provide_context(sheets);
     open_shared(sheets);
-    let fades = Tab::ALL.map(fade_tab);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::app::preview::home_opened(sheets.finance);
     nav_page()
@@ -261,12 +257,7 @@ pub fn home_page() -> NavPage {
         .status_bar(status_bar)
         .child(
             crate::ui::surface::viewport()
-                .children(
-                    Tab::ALL
-                        .into_iter()
-                        .zip(fades)
-                        .map(|(tab, fade)| pane(tab, fade)),
-                )
+                .children(Tab::ALL.into_iter().map(pane))
                 .child(dock_fade())
                 .child(dock::dock())
                 .child(
@@ -471,46 +462,27 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .into_element()
 }
 
-const TAB_EXIT_MS: u64 = 120;
-
-/// Each layer remains visible through its departure, but only the selected
-/// pane is interactive. A retap or a quick switch never resets its scroll.
-fn fade_tab(tab: Tab) -> (Signal<bool>, AnimatedValue) {
-    let selected = computed(move || nav::tab() == tab);
-    let visible = signal(selected.get_untracked());
-    let shown = animated_value(if selected.get_untracked() { 1.0 } else { 0.0 });
-    let generation = signal(0_u64);
-    effect(move || {
-        let selected = selected.get();
-        let transition = generation.get_untracked() + 1;
-        generation.set(transition);
-        if reduce_motion() {
-            shown.set(if selected { 1.0 } else { 0.0 });
-            visible.set(selected);
-        } else if selected {
-            visible.set(true);
-            shown.timing(1.0, crate::ui::motion::REFLOW, crate::ui::motion::SETTLE);
-        } else if visible.get_untracked() {
-            shown.timing(0.0, TAB_EXIT_MS as f32, Easing::EaseOut);
-            spawn(async move {
-                timer(std::time::Duration::from_millis(TAB_EXIT_MS)).await;
-                if untracked(|| generation.try_get()) == Some(transition) {
-                    visible.try_set(false);
-                }
-            });
-        }
-    });
-    (visible, shown)
-}
-
 /// A cold pane does not create its provider, scroll tree or resources. Once
 /// visited, retain its component state (including extension-local signals
 /// and the exact scroll offset) while it is warm. Only the active provider
 /// can issue new visual queries; the SDK observes the shared navigation.
-fn pane(tab: Tab, (visible, shown): (Signal<bool>, AnimatedValue)) -> impl IntoElement {
-    let visited = signal(untracked(|| nav::tab() == tab));
+fn pane(tab: Tab) -> impl IntoElement {
+    let active = computed(move || nav::tab() == tab);
+    let visited = signal(active.get_untracked());
+    // Never composite two pages of text. Only the incoming pane settles;
+    // the initial pane and reduced-motion switches are already at rest.
+    let lift = animated_value(0.0);
+    let was_active = stored(active.get_untracked());
     effect(move || {
-        if nav::tab() == tab && !visited.get_untracked() {
+        let selected = active.get();
+        let entering = !was_active.replace(selected);
+        if !selected || reduce_motion() {
+            lift.set(0.0);
+        } else if entering {
+            lift.set(3.0);
+            lift.timing(0.0, crate::ui::motion::FAST, crate::ui::motion::SETTLE);
+        }
+        if selected && !visited.get_untracked() {
             visited.set(true);
         }
     });
@@ -519,8 +491,8 @@ fn pane(tab: Tab, (visible, shown): (Signal<bool>, AnimatedValue)) -> impl IntoE
         .z_index(0)
         .absolute()
         .inset_0()
-        .bind_opacity(&shown)
-        .style_when(move || !visible.get(), |s| s.hidden())
+        .bind_translate_y(&lift)
+        .style_when(move || !active.get(), |s| s.hidden())
         .pointer_events(move || {
             if nav::tab() == tab {
                 PointerEvents::Auto

@@ -8,7 +8,7 @@ import {
   palette,
   selectionHaptic,
 } from "naviwealth-sdk/ui";
-import { computed, reduceMotion, View } from "nsh";
+import { computed, createAnimatedValue, effect, reduceMotion, View } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
 
@@ -94,6 +94,22 @@ export function DailyPlot(props: {
   const p = palette();
   const points = () => props.points;
   const marked = (d: string) => props.marks?.includes(d);
+  const count = computed(() => points().length);
+  const single = computed(() => count() === 1);
+  // Resampling a week as a month has no one-to-one mapping. Settle only
+  // the new plot; never interpolate dates, labels or measured amounts.
+  const lift = createAnimatedValue(0);
+  let prior = count();
+  effect(() => {
+    const next = count();
+    if (reduceMotion()) {
+      lift.set(0);
+    } else if (prior > 1 && next > 1 && prior !== next) {
+      lift.set(3);
+      void lift.timing(0, { duration: 180 });
+    }
+    prior = next;
+  });
   const active = computed(() => dayIndex(points(), props.day, props.marks));
   const selected = () => points()[active()];
   let lastTick = 0;
@@ -132,7 +148,7 @@ export function DailyPlot(props: {
     />
   );
   return () =>
-    points().length === 1 ? (
+    single() ? (
       <Action
         variant="quiet"
         id={props.intake ? "open-intake-day" : "open-plot-day"}
@@ -141,7 +157,9 @@ export function DailyPlot(props: {
       />
     ) : (
       <View testID={props.intake ? "review-intake-week" : "review-daily-plot"}>
-        <View style={{ flexDirection: "row", position: "relative" }}>
+        <View
+          style={{ flexDirection: "row", position: "relative", transform: [{ translateY: lift }] }}
+        >
           {props.goal != null && (
             <View
               style={{
@@ -167,22 +185,29 @@ export function DailyPlot(props: {
             />
           )}
           {() =>
-            points().map((point, i) => {
-              const missing = point.value === null;
-              const dot = props.dots || missing;
-              const { base, y } = axis();
-              const height = missing
-                ? 4
-                : dot
-                  ? 8
-                  : Math.max(3, Math.abs(base - y(point.value ?? 0)));
-              const top = missing
-                ? 83
-                : dot
-                  ? y(point.value ?? 0) - 4
-                  : (point.value ?? 0) < 0
-                    ? base
-                    : base - height;
+            Array.from({ length: count() }, (_, i) => {
+              const point = () => points()[i];
+              const mark = computed(() => {
+                const value = point()?.value ?? null;
+                const missing = value === null;
+                const dot = props.dots || missing;
+                const { base, y } = axis();
+                const height = missing ? 4 : dot ? 8 : Math.max(3, Math.abs(base - y(value ?? 0)));
+                const top = missing
+                  ? 83
+                  : dot
+                    ? y(value ?? 0) - 4
+                    : (value ?? 0) < 0
+                      ? base
+                      : base - height;
+                // Inset the painted mark inside a fixed track. Both edges can
+                // move across zero without re-laying out the axis on every frame.
+                return {
+                  missing,
+                  dot,
+                  clip: `inset(${top}px 0px ${90 - top - height}px 0px round 4px)`,
+                };
+              });
               const focused = () => i === active();
               return (
                 <View
@@ -203,14 +228,16 @@ export function DailyPlot(props: {
                   >
                     <View
                       style={{
-                        marginTop: top,
-                        width: missing ? 4 : dot ? 8 : "64%",
+                        height: 90,
+                        width: mark().missing ? 4 : mark().dot ? 8 : "64%",
                         maxWidth: 22,
-                        height,
-                        borderRadius: 4,
-                        backgroundColor: missing
+                        clipPath: mark().clip,
+                        transitionProperty: "clip-path",
+                        transitionDuration: reduceMotion() ? 0 : 180,
+                        transitionTimingFunction: "ease-out",
+                        backgroundColor: mark().missing
                           ? p().faint
-                          : props.goal != null && (point.value ?? 0) > props.goal
+                          : props.goal != null && (point()?.value ?? 0) > props.goal
                             ? p().caution
                             : props.intake || props.dots
                               ? p().bodyMark
@@ -219,9 +246,9 @@ export function DailyPlot(props: {
                       }}
                     />
                   </View>
-                  {points().length <= 7 && (
+                  {count() <= 7 && (
                     <DesignText variant="caption" tone={focused() ? "accent" : "muted"} numeric>
-                      {Number(point.day.slice(-2))}
+                      {Number(point()?.day.slice(-2))}
                     </DesignText>
                   )}
                   {props.marks && (
@@ -230,7 +257,7 @@ export function DailyPlot(props: {
                         height: 4,
                         width: 4,
                         borderRadius: 2,
-                        backgroundColor: marked(point.day) ? p().accent : "transparent",
+                        backgroundColor: marked(point()?.day) ? p().accent : "transparent",
                       }}
                     />
                   )}
@@ -245,14 +272,14 @@ export function DailyPlot(props: {
             }
           />
         </View>
-        {points().length > 7 && (
+        {count() > 7 && (
           <View
             accessibilityElementsHidden
             style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 4 }}
           >
             {() =>
               [0, 1, 2, 3, 4].map((tick) => {
-                const i = Math.round((tick * (points().length - 1)) / 4);
+                const i = Math.round((tick * (count() - 1)) / 4);
                 return (
                   <DesignText variant="caption" tone={i === active() ? "accent" : "muted"} numeric>
                     {Number(points()[i]?.day.slice(-2))}

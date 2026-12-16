@@ -1,6 +1,6 @@
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
-import { actionOwner, object, QueryView, useCommand } from "naviwealth-sdk/assets/page-tools";
+import { actionOwner, object, useCommand } from "naviwealth-sdk/assets/page-tools";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionRow,
@@ -15,7 +15,7 @@ import {
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
-import { useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
+import { useInfiniteQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
@@ -23,7 +23,7 @@ import {
   DesignText,
   FocusBand,
   Hairline,
-  InfiniteContent,
+  QueryContent,
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { signal, untracked, View } from "nsh";
@@ -71,43 +71,39 @@ function EstimatedDaily(props: {
 }): JSX.Element {
   return (
     <Section title={tr("每日估值")}>
-      {props.pending ? (
-        <Caption text={tr("正在读取所选期间…")} />
-      ) : (
-        <ContinuousList
-          items={props.list.items()}
-          keyExtractor={(row) => row.day}
-          resource={props.list}
-          testID="history-points"
-          empty={<Caption text={tr("本区间没有每日估值。")} />}
-        >
-          {(row, index) => (
-            <Stack gap={0}>
-              {index() > 0 && <Hairline />}
-              {row().day <= props.baseline ? (
-                <InfoRow
-                  label={civilDate(row().day, undefined, false, true)}
-                  subtitle={row().day === props.baseline ? tr("区间起点") : undefined}
-                  value={pointStatus(row())}
-                />
-              ) : (
-                <ActionRow
-                  label={civilDate(row().day, undefined, false, true)}
-                  value={row().net_minor === null ? undefined : pointStatus(row())}
-                  subtitle={row().net_minor === null ? pointStatus(row()) : undefined}
-                  action={`history-day-${index()}`}
-                  accessibilityLabel={tr("查看 %{day} 变化来源 · %{v}", {
-                    day: row().day,
-                    v: pointStatus(row()),
-                  })}
-                  payload={{ end: row().day }}
-                  disabled={props.pending}
-                />
-              )}
-            </Stack>
-          )}
-        </ContinuousList>
-      )}
+      <ContinuousList
+        items={props.list.items()}
+        keyExtractor={(row) => row.day}
+        resource={props.pending ? undefined : props.list}
+        testID="history-points"
+        empty={<Caption text={tr("本区间没有每日估值。")} />}
+      >
+        {(row, index) => (
+          <Stack gap={0}>
+            {index() > 0 && <Hairline />}
+            {row().day <= props.baseline ? (
+              <InfoRow
+                label={civilDate(row().day, undefined, false, true)}
+                subtitle={row().day === props.baseline ? tr("区间起点") : undefined}
+                value={pointStatus(row())}
+              />
+            ) : (
+              <ActionRow
+                label={civilDate(row().day, undefined, false, true)}
+                value={row().net_minor === null ? undefined : pointStatus(row())}
+                subtitle={row().net_minor === null ? pointStatus(row()) : undefined}
+                action={`history-day-${index()}`}
+                accessibilityLabel={tr("查看 %{day} 变化来源 · %{v}", {
+                  day: row().day,
+                  v: pointStatus(row()),
+                })}
+                payload={{ end: row().day }}
+                disabled={props.pending}
+              />
+            )}
+          </Stack>
+        )}
+      </ContinuousList>
     </Section>
   );
 }
@@ -120,51 +116,47 @@ function EstimatedGaps(props: {
   return (
     <If when={props.data.gaps.total > 0}>
       <Section title={tr("估值缺失区间")}>
-        {props.pending ? (
-          <Caption text={tr("正在读取所选期间…")} />
-        ) : (
-          <ContinuousList
-            items={props.list.items()}
-            keyExtractor={(gap) => `${gap.kind}:${gap.currency}:${gap.from}:${gap.to}`}
-            resource={props.list}
-            autoLoad={false}
-            testID="history-gaps"
-          >
-            {(item, index) => {
-              const gap = item;
-              return (
-                <>
-                  <If when={index() > 0}>
-                    <Hairline />
-                  </If>
-                  {gap().currency !== null ? (
-                    <ActionRow
-                      label={tr("缺少 %{currency} 汇率", { currency: gap().currency })}
-                      subtitle={interval(gap().from, gap().to)}
-                      action={`history-gap-${index()}`}
-                      payload={{ currency: gap().currency, from: gap().from, to: gap().to }}
-                      disabled={props.pending}
-                    />
-                  ) : (
-                    <View
-                      style={{
-                        minHeight: 48,
-                        paddingVertical: 8,
-                        justifyContent: "center",
-                        gap: 4,
-                      }}
-                    >
-                      <DesignText variant="body" tone="caution">
-                        {tr("无法估值")}
-                      </DesignText>
-                      <Caption text={interval(gap().from, gap().to)} />
-                    </View>
-                  )}
-                </>
-              );
-            }}
-          </ContinuousList>
-        )}
+        <ContinuousList
+          items={props.list.total() === undefined ? props.data.gaps.items : props.list.items()}
+          keyExtractor={(gap) => `${gap.kind}:${gap.currency}:${gap.from}:${gap.to}`}
+          resource={props.pending ? undefined : props.list}
+          autoLoad={false}
+          testID="history-gaps"
+        >
+          {(item, index) => {
+            const gap = item;
+            return (
+              <>
+                <If when={index() > 0}>
+                  <Hairline />
+                </If>
+                {gap().currency !== null ? (
+                  <ActionRow
+                    label={tr("缺少 %{currency} 汇率", { currency: gap().currency })}
+                    subtitle={interval(gap().from, gap().to)}
+                    action={`history-gap-${index()}`}
+                    payload={{ currency: gap().currency, from: gap().from, to: gap().to }}
+                    disabled={props.pending}
+                  />
+                ) : (
+                  <View
+                    style={{
+                      minHeight: 48,
+                      paddingVertical: 8,
+                      justifyContent: "center",
+                      gap: 4,
+                    }}
+                  >
+                    <DesignText variant="body" tone="caution">
+                      {tr("无法估值")}
+                    </DesignText>
+                    <Caption text={interval(gap().from, gap().to)} />
+                  </View>
+                )}
+              </>
+            );
+          }}
+        </ContinuousList>
       </Section>
     </If>
   );
@@ -349,7 +341,7 @@ export function ChangesScreen(props: AssetPageProps & { end: string }) {
   );
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
-    if (!details.first() || !/^breakdown-row-\d+$/.test(name) || typeof data.id !== "string") {
+    if (!details.display() || !/^breakdown-row-\d+$/.test(name) || typeof data.id !== "string") {
       return;
     }
     const id = data.id;
@@ -366,7 +358,7 @@ export function ChangesScreen(props: AssetPageProps & { end: string }) {
     }
   }
   return actionOwner(props, native.error, action, () => (
-    <InfiniteContent
+    <QueryContent
       query={details}
       render={(data) => <BreakdownView data={data()} details={details} />}
     />
@@ -403,7 +395,7 @@ export function SnapshotScreen(props: AssetPageProps & { id: string }) {
   );
 
   return (
-    <InfiniteContent
+    <QueryContent
       query={snapshotBalances}
       render={(data) => (
         <SnapshotDetailView data={data()} balances={snapshotBalances} holdings={snapshotHoldings} />
@@ -439,72 +431,54 @@ export function NetWorthHistoryScreen(
   const savedInspection = signal<Inspection | null>(null);
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
-  const estimatedRequest = (
-    kind: "points" | "gaps",
-    page: NaviExtension.PageRequest,
-  ): NaviExtension.Query | null =>
-    props.canEstimated && mode() === "estimated"
-      ? {
-          type: "asset-history",
-          period: period(),
-          page: kind === "points" ? page : first,
-          gaps: kind === "gaps" ? page : first,
-        }
-      : null;
-  const estimatedQuery = useQuery<NaviExtension.AssetHistoryResult>(
-    EXT,
-    () => props.scope,
-    () => estimatedRequest("points", first),
-    active,
-    () => "history",
-  );
+  // The first envelope owns the chart, period and main list. Secondary
+  // pages follow the displayed period, not the still-pending selector.
   const points = useInfiniteQuery(
     EXT,
     () => props.scope,
-    (page) => estimatedRequest("points", page),
+    (page) =>
+      props.canEstimated && mode() === "estimated"
+        ? { type: "asset-history", period: period(), page, gaps: first }
+        : null,
     active,
     PAGE_SIZE,
     (value: NaviExtension.AssetHistoryResult) => value.points,
+    () => "history",
   );
   const gaps = useInfiniteQuery(
     EXT,
     () => props.scope,
-    (page) => estimatedRequest("gaps", page),
+    (page) => {
+      const shown = points.display();
+      return shown && shown.gaps.total > PAGE_SIZE
+        ? { type: "asset-history", period: shown.period, page: first, gaps: page }
+        : null;
+    },
     active,
     PAGE_SIZE,
     (value: NaviExtension.AssetHistoryResult) => value.gaps,
   );
-  const snapshotRequest = (
-    kind: "page" | "gaps",
-    page: NaviExtension.PageRequest,
-  ): NaviExtension.Query | null =>
-    props.canSnapshots && mode() === "snapshots"
-      ? {
-          type: "snapshot-history",
-          period: snapshotPeriod(),
-          page: kind === "page" ? page : first,
-          gaps: kind === "gaps" ? page : first,
-        }
-      : null;
-  const snapshotQuery = useQuery<NaviExtension.SnapshotHistoryResult>(
-    EXT,
-    () => props.scope,
-    () => snapshotRequest("page", first),
-    active,
-    () => "snapshots",
-  );
   const snapshots = useInfiniteQuery(
     EXT,
     () => props.scope,
-    (page) => snapshotRequest("page", page),
+    (page) =>
+      props.canSnapshots && mode() === "snapshots"
+        ? { type: "snapshot-history", period: snapshotPeriod(), page, gaps: first }
+        : null,
     active,
     PAGE_SIZE,
     (value: NaviExtension.SnapshotHistoryResult) => value.page,
+    () => "snapshots",
   );
   const snapshotGaps = useInfiniteQuery(
     EXT,
     () => props.scope,
-    (page) => snapshotRequest("gaps", page),
+    (page) => {
+      const shown = snapshots.display();
+      return shown && shown.gaps.total > PAGE_SIZE
+        ? { type: "snapshot-history", period: shown.period, page: first, gaps: page }
+        : null;
+    },
     active,
     PAGE_SIZE,
     (value: NaviExtension.SnapshotHistoryResult) => value.gaps,
@@ -526,13 +500,13 @@ export function NetWorthHistoryScreen(
     }
     const data = object(payload);
     if (mode() === "snapshots") {
-      if (snapshotQuery.data() && /^snapshot-\d+$/.test(name) && typeof data.id === "string") {
+      if (snapshots.data() && /^snapshot-\d+$/.test(name) && typeof data.id === "string") {
         native.run({ type: "open-page", route: "snapshot", params: { id: data.id } });
       }
       return;
     }
 
-    const result = estimatedQuery.data();
+    const result = points.data();
     if (!result) {
       return;
     }
@@ -582,14 +556,14 @@ export function NetWorthHistoryScreen(
           />
         </If>
         <If when={props.canEstimated}>
-          <QueryView
-            query={estimatedQuery}
+          <QueryContent
+            query={points}
             render={(data) => (
               <EstimatedHistoryView
                 data={data()}
                 comparison={comparison}
                 requested={period()}
-                pending={estimatedQuery.previous()}
+                pending={points.previous()}
                 points={points}
                 gaps={gaps}
                 inspection={inspection}
@@ -607,13 +581,13 @@ export function NetWorthHistoryScreen(
           />
         </If>
         <If when={props.canSnapshots}>
-          <QueryView
-            query={snapshotQuery}
+          <QueryContent
+            query={snapshots}
             render={(data) => (
               <SnapshotHistoryView
                 data={data()}
                 requested={snapshotPeriod()}
-                pending={snapshotQuery.previous()}
+                pending={snapshots.previous()}
                 snapshots={snapshots}
                 gaps={snapshotGaps}
                 inspection={savedInspection}

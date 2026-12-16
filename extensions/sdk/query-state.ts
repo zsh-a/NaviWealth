@@ -71,6 +71,51 @@ export function pagePrefix<T>(
   return { key, revision, pages: [], pending: [], target: 1 };
 }
 
+export type PresentedPages<T> = {
+  key: string;
+  subject: string;
+  pages: readonly T[];
+  authority: string;
+  revision: () => string;
+};
+
+/** The viewport may hold one accepted prefix across a filter change. It never
+ * feeds the offset accumulator. Keep observing its grant even when the next
+ * filter needs a different dependency subscription (e.g. meals → all). */
+export function presentedPages<T>(
+  key: string | null,
+  subject: string | null,
+  revision: (() => string) | undefined,
+  prefix: PagePrefix<T> | undefined,
+  previous?: PresentedPages<T>,
+): PresentedPages<T> | undefined {
+  if (!key || !subject) {
+    return undefined;
+  }
+  const authority = revision && queryAuthority(revision());
+  if (revision && !authority) {
+    return undefined;
+  }
+  if (
+    revision &&
+    authority &&
+    prefix?.key === key &&
+    prefix.pages.length &&
+    prefix.revision &&
+    queryAuthority(prefix.revision) === authority
+  ) {
+    return { key, subject, pages: prefix.pages, authority, revision };
+  }
+  if (
+    previous?.subject === subject &&
+    (!revision || previous.authority === authority) &&
+    queryAuthority(previous.revision()) === previous.authority
+  ) {
+    return previous;
+  }
+  return undefined;
+}
+
 function tail<T>(pages: readonly T[], select: PageSelector<T>) {
   const last = pages.at(-1);
   return last === undefined ? undefined : select(last);
