@@ -215,6 +215,12 @@ fn verify_module(bytes: &[u8], root: &str) -> Result<(String, Vec<u8>, String), 
     // Native modules enter the existing application as ES module source,
     // not an independently mounted app bundle. Never consume app bytecode.
     let verified = trust.verify(bytes, "").map_err(|error| error.to_string())?;
+    if verified.extension.is_some() {
+        return Err("expected a named module, not an NSH launch extension".into());
+    }
+    nsh_package::HostProfile::new(nsh_package::RUNTIME_VERSION)
+        .check(&verified.requirements)
+        .map_err(|error| error.to_string())?;
     if verified.capabilities.is_some() {
         return Err("native extension capabilities belong in the domain manifest".into());
     }
@@ -279,20 +285,17 @@ pub fn build_package(
     if parts.next().is_some() {
         return Err("version has too many numeric release components".into());
     }
-    let contents = Contents {
-        app: App {
+    let contents = Contents::new(
+        App {
             id: format!("{APP_PREFIX}{}", manifest.id),
             name: manifest.name.clone(),
             version: manifest.version.clone(),
             build: build.max(1),
         },
-        capabilities: None,
-        source: source.script.clone(),
-        bytecode: None,
-        source_map: None,
-        assets: vec![(MANIFEST_ASSET.into(), manifest_bytes.to_vec())],
-        min_runtime: Some(nsh_package::RUNTIME_VERSION.into()),
-    };
+        source.script,
+    )
+    .asset(MANIFEST_ASSET, manifest_bytes.to_vec())
+    .min_runtime(nsh_package::RUNTIME_VERSION);
     let bytes =
         nsh_package::build(&contents, key, certificate).map_err(|error| error.to_string())?;
     if bytes.len() > MAX_PACKAGE_BYTES {
@@ -352,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn signed_identity_and_business_manifest_must_agree() {
+    fn only_matching_named_modules_without_external_runtime_requirements_load() {
         let root = SecretKey::generate().unwrap();
         let release = SecretKey::generate().unwrap();
         let cert = nsh_package::certify(
@@ -363,25 +366,32 @@ mod tests {
             u64::MAX,
         );
         let source = source();
-        let contents = Contents {
-            app: App {
-                id: format!("{APP_PREFIX}other"),
+        let contents = Contents::new(
+            App {
+                id: format!("{APP_PREFIX}{}", source.manifest.id),
                 name: source.manifest.name.clone(),
                 version: source.manifest.version.clone(),
                 build: 1,
             },
-            capabilities: None,
-            source: source.script,
-            bytecode: None,
-            source_map: None,
-            assets: vec![(
-                MANIFEST_ASSET.into(),
-                serde_json::to_vec(&source.manifest).unwrap(),
-            )],
-            min_runtime: None,
+            source.script,
+        )
+        .asset(
+            MANIFEST_ASSET,
+            serde_json::to_vec(&source.manifest).unwrap(),
+        );
+        let public = root.public().to_base64();
+        let parse = |contents: &Contents| {
+            let bytes = nsh_package::build(contents, &release, &cert).unwrap();
+            Package::parse_with_root(&bytes, &public)
         };
-        let bytes = nsh_package::build(&contents, &release, &cert).unwrap();
-        assert!(Package::parse_with_root(&bytes, &root.public().to_base64()).is_err());
+        assert!(parse(&contents).is_ok());
+        let mut wrong_id = contents.clone();
+        wrong_id.app.id = format!("{APP_PREFIX}other");
+        assert!(parse(&wrong_id).is_err());
+        assert!(parse(&contents.clone().part("unavailable")).is_err());
+        let launch =
+            nsh_package::Extension::new("com.naviwealth.app", nsh_package::ApiVersion::new(1, 0));
+        assert!(parse(&contents.extension(launch)).is_err());
     }
 
     #[test]
@@ -398,23 +408,16 @@ mod tests {
         let source = source();
         let mut obsolete = serde_json::to_value(&source.manifest).unwrap();
         obsolete["api"] = serde_json::json!("1");
-        let signed = Contents {
-            app: App {
+        let signed = Contents::new(
+            App {
                 id: format!("{APP_PREFIX}{}", source.manifest.id),
                 name: source.manifest.name,
                 version: source.manifest.version,
                 build: 1,
             },
-            capabilities: None,
-            source: source.script.clone(),
-            bytecode: None,
-            source_map: None,
-            assets: vec![(
-                MANIFEST_ASSET.into(),
-                serde_json::to_vec(&obsolete).unwrap(),
-            )],
-            min_runtime: None,
-        };
+            source.script.clone(),
+        )
+        .asset(MANIFEST_ASSET, serde_json::to_vec(&obsolete).unwrap());
         let bytes = nsh_package::build(&signed, &release, &certificate).unwrap();
         let public = root.public().to_base64();
         assert!(Package::parse_with_root(&bytes, &public).is_err());

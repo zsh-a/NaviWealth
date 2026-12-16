@@ -140,10 +140,12 @@ function Timeline(props: {
     () => "timeline",
   );
   const filtered = () => !!search().trim();
-  const shown = computed<{ kind: Kind; filtered: boolean; day?: string }>((last) =>
-    query.previous() && last ? last : { kind: kind(), filtered: filtered(), day: to() },
+  type TimelineFilter = { kind: Kind; filtered: boolean; day?: string };
+  const shown = computed(
+    (last?: TimelineFilter): TimelineFilter =>
+      query.previous() && last ? last : { kind: kind(), filtered: filtered(), day: to() },
   );
-  const projection = computed<TimelineProjection>((previous) =>
+  const projection = computed((previous?: TimelineProjection) =>
     timelineItems(query.pages(), previous, focus),
   );
   const index = () => query.display()?.index;

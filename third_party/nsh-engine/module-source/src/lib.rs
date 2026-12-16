@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-pub(crate) type Source = Box<dyn Fn(&str) -> Option<Result<String, String>>>;
+pub type Source = Box<dyn Fn(&str) -> Option<Result<String, String>>>;
 
 thread_local! {
     static SETUP: RefCell<Option<Vec<Source>>> = const { RefCell::new(None) };
@@ -27,7 +27,8 @@ pub fn register(source: impl Fn(&str) -> Option<Result<String, String>> + 'stati
     });
 }
 
-pub(crate) fn collect(setup: impl FnOnce()) -> Vec<Source> {
+/// Runs one engine's registry setup and returns only its resolvers.
+pub fn collect(setup: impl FnOnce()) -> Vec<Source> {
     SETUP.with(|sources| {
         let mut sources = sources.borrow_mut();
         assert!(sources.is_none());

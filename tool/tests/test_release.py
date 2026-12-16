@@ -57,7 +57,7 @@ if (process.argv.includes("--check")) {
         tools = self.root / "bin"
         tools.mkdir()
         nsh = tools / "nsh"
-        nsh.write_text("#!/bin/bash\necho 'nsh 0.9.0 (fixture)'\n")
+        nsh.write_text("#!/bin/bash\necho 'nsh 0.10.0 (fixture)'\n")
         nsh.chmod(0o755)
         self.env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"]}
 
@@ -74,7 +74,7 @@ if (process.argv.includes("--check")) {
         self.write(
             f"{APP}/Cargo.toml",
             f'[package]\nname = "naviwealth-app"\nversion = "{version}"\n'
-            '[dependencies]\nnsh-core = "=0.9.0"\n',
+            '[dependencies]\nnsh-core = "=0.10.0"\n',
         )
         self.write(
             f"{APP}/Cargo.lock",

@@ -506,7 +506,7 @@ export function Explorer(
     () => props.active !== false,
     () => props.id,
   );
-  const seriesKey = computed<string | undefined>((last) => {
+  const seriesKey = computed<string | undefined>((last?: string) => {
     const current = series.data();
     return current
       ? JSON.stringify([

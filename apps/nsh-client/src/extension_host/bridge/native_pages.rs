@@ -111,7 +111,7 @@ struct PendingModules(Rc<RefCell<HashMap<String, PendingRevision>>>);
 
 pub(crate) fn register_module_source() {
     let pending = global::<PendingModules>().get_untracked().0;
-    nsh_engine::module_source::register(move |chunk| {
+    navi_module_source::register(move |chunk| {
         if !chunk.starts_with("navi-extension-") {
             return None;
         }

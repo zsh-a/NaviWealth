@@ -430,7 +430,7 @@ function usePageList<T, R = unknown>(
   });
 
   const empty: readonly T[] = [];
-  const shown = computed<PresentedPages<T> | undefined>((last) => {
+  const shown = computed<PresentedPages<T> | undefined>((last?: PresentedPages<T>) => {
     const q = initial();
     const subject = continuity && q ? JSON.stringify([scope(), q.type, continuity()]) : key();
     return presentedPages(

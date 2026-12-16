@@ -506,8 +506,9 @@ export function Overview(
   );
   // Both reads start immediately. Only the summary controls the visible period.
   const reading = useOverviewReading(props);
-  const displayed = computed<NaviExtension.ReviewReading | undefined>((last) =>
-    readingForPeriod(summary.display(), reading.display(), last),
+  const displayed = computed<NaviExtension.ReviewReading | undefined>(
+    (last?: NaviExtension.ReviewReading) =>
+      readingForPeriod(summary.display(), reading.display(), last),
   );
   const preview = {
     ...reading,

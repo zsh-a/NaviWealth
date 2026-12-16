@@ -213,7 +213,7 @@ fn ui_registry_supplies_native_modules_on_a_non_loading_host() {
     let mut registry = nsh_core::element::Registry::new();
     registry.setup(move || {
         let sources = sources.clone();
-        nsh_engine::module_source::register(move |id| sources.get(id).cloned().map(Ok));
+        navi_module_source::register(move |id| sources.get(id).cloned().map(Ok));
     });
     let mut config = config(Bundle::source(split.code));
     config.ui_sets.push(registry);
@@ -250,7 +250,7 @@ fn resolvers_are_engine_local_and_unrelated_chunks_keep_the_platform_path() {
     let mut registry = nsh_core::element::Registry::new();
     registry.setup(move || {
         let screen_code = screen_code.clone();
-        nsh_engine::module_source::register(move |id| {
+        navi_module_source::register(move |id| {
             (id == "Screen.js").then(|| Ok(screen_code.clone()))
         });
     });
@@ -307,7 +307,7 @@ fn an_owned_source_failure_is_not_retried_through_the_platform() {
     let mut registry = nsh_core::element::Registry::new();
     registry.setup(move || {
         let sources = sources.clone();
-        nsh_engine::module_source::register(move |id| {
+        navi_module_source::register(move |id| {
             if id == "Screen.js" {
                 Some(Err("approved module unavailable".into()))
             } else {
