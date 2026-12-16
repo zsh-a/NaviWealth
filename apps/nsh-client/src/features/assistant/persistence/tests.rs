@@ -304,6 +304,42 @@ fn summarized_chat() -> Session {
 }
 
 #[test]
+fn previous_summary_stays_with_the_topic_and_destination() {
+    let db = navi_storage::memory(CHAT_SCHEMA).unwrap();
+    let mut first = summarized_chat();
+    first.model_target = Some("local".into());
+    create_session(&db, &first).unwrap();
+    let mut next = chat();
+    next.id = "chat-2".into();
+    next.model_target = Some("local".into());
+    append_segment(&db, MAIN_THREAD_ID, &next).unwrap();
+    let prior = |segment: &str, target: &str| {
+        earlier_context(&db, MAIN_THREAD_ID, segment, target)
+            .unwrap()
+            .summary
+    };
+    assert_eq!(
+        prior(&next.id, "local"),
+        first.context_summary.map(|s| s.text)
+    );
+    assert_eq!(prior(&next.id, "other"), None);
+    next.id = "chat-3".into();
+    let thread = create_topic(&db, &next).unwrap();
+    assert_eq!(
+        earlier_context(&db, &thread, &next.id, "local")
+            .unwrap()
+            .summary,
+        None
+    );
+    next.id = "chat-4".into();
+    next.model_target = Some("other".into());
+    append_segment(&db, MAIN_THREAD_ID, &next).unwrap();
+    next.id = "chat-5".into();
+    append_segment(&db, MAIN_THREAD_ID, &next).unwrap();
+    assert_eq!(prior(&next.id, "local"), None);
+}
+
+#[test]
 fn context_summary_survives_restart_without_replacing_history_or_becoming_memory() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("assistant.sqlite");

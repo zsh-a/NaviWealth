@@ -86,6 +86,7 @@ fn reply(provider: Provider) -> String {
 fn config(provider: Provider, base_url: String) -> Config {
     Config {
         context_summary: None,
+        earlier_context: None,
         provider,
         base_url,
         api_key: "owner-key".into(),

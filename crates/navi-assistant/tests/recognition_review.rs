@@ -147,6 +147,7 @@ fn config(provider: Provider, base_url: String) -> Config {
             ..Limits::default()
         },
         context_summary: None,
+        earlier_context: None,
     }
 }
 fn expected_model(provider: Provider) -> &'static str {

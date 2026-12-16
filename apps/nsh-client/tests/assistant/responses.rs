@@ -91,6 +91,11 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.press_ready("role:option[Anthropic]")?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Responses]")?;
+    app.press_ready("label:Context window")?;
+    app.press_ready("role:option[64K]")?;
+    app.press_ready("label:Context window")?;
+    app.press_ready("role:option[Custom]")?;
+    app.type_ready("label:Custom window (tokens)", "128k")?;
     app.press_ready("Test model")?;
     app.wait_for("text:/requested custom-image-model and the service returned responses-test/")?;
     assert!(!app.screen().matches("text:/^Model ID matched/")?);
@@ -107,6 +112,10 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.wait_for("label:/^Model account, OpenAI Responses/")?;
     let entries = storage.entries();
     let settings: Value = serde_json::from_str(&entries["settings.v1"]).unwrap();
+    assert_eq!(
+        active_profile(&settings)["account"]["context_window"],
+        131072
+    );
     assert_eq!(
         active_profile(&settings)["account"]["provider"],
         "open_ai_responses"

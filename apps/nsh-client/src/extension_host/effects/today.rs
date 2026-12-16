@@ -299,6 +299,7 @@ mod tests {
                 provider: Provider::OpenAiCompatible,
                 base_url: "https://example.test/v1".into(),
                 model: "fixture-model".into(),
+                context_window: None,
                 api_key: String::new(),
             },
         )

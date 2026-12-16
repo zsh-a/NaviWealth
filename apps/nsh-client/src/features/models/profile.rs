@@ -13,6 +13,8 @@ pub struct ModelAccount {
     pub provider: Provider,
     pub base_url: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
     #[serde(skip)]
     pub api_key: String,
 }
@@ -35,6 +37,7 @@ pub enum AccountError {
     BaseUrl,
     /// Empty, or containing spaces.
     Model,
+    ContextWindow,
     /// Missing where the provider needs one.
     ApiKey,
 }
@@ -53,8 +56,12 @@ impl ModelAccount {
             api_key: self.api_key.clone(),
             model: self.model.trim().to_owned(),
             system_prompt,
-            limits,
+            limits: match self.context_window {
+                Some(tokens) => limits.with_context_window(tokens),
+                None => limits,
+            },
             context_summary,
+            earlier_context: None,
         }
     }
     /// A new account of `provider` with its defaults and no key.
@@ -63,6 +70,7 @@ impl ModelAccount {
             provider,
             base_url: provider.default_base_url().to_owned(),
             model: provider.default_model().to_owned(),
+            context_window: None,
             api_key: String::new(),
         }
     }
@@ -101,6 +109,12 @@ impl ModelAccount {
         let model = self.model.trim();
         if model.is_empty() || model.contains(char::is_whitespace) {
             errors.push(AccountError::Model);
+        }
+        if self
+            .context_window
+            .is_some_and(|n| !navi_assistant::CONTEXT_WINDOWS.contains(&n))
+        {
+            errors.push(AccountError::ContextWindow);
         }
         if self.provider.requires_key() && self.api_key.trim().is_empty() {
             errors.push(AccountError::ApiKey);

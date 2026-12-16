@@ -686,6 +686,7 @@ mod tests {
                 provider: crate::features::models::profile::Provider::OpenAiCompatible,
                 base_url: "https://example.test/v1".into(),
                 model: "fixture-model".into(),
+                context_window: None,
                 api_key: String::new(),
             };
             settings::save_model_profile(None, "fixture-model", account).unwrap();

@@ -30,6 +30,8 @@ fixtures silently. Regenerate [signed packages](../../extensions/README.md#build
 
 Dependency updates should be explicit `cargo update` commits reviewed with their lockfile diffs.
 
+If an existing NSH build cache reports a `globset` conflict with `rpi-tools`, update only the generated lockfile named in the error. From `apps/nsh-client/`, run `cargo update --manifest-path .nsh/rust-describe/Cargo.toml -p ignore --precise 0.4.23` (use `.nsh/rust/Cargo.toml` for the host workspace). Fresh workspaces resolve the compatible pair automatically.
+
 Inspect `./tool/check.sh --plan` before running it. For targeted checks, full verification and flow registration, see the [test strategy](testing.md).
 
 ## Extensions and mixed app

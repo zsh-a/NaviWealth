@@ -15,7 +15,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use compaction::{ContextSummary, validate_context_summary};
+pub use compaction::{ContextSummary, EarlierContext, validate_context_summary};
 pub use history::INTERRUPTED_TOOL_RESULT;
 pub use rpi_agent::{AgentEvent, AgentMessage};
 pub use rpi_ai::types::{AssistantMessageEvent, Content, StopReason, Usage};
@@ -84,6 +84,8 @@ pub struct Config {
     pub limits: Limits,
     /// A previously saved, source-bound summary. Never an approved memory or instruction.
     pub context_summary: Option<ContextSummary>,
+    /// History from the uninterrupted destination only, never replayed as live messages.
+    pub earlier_context: Option<EarlierContext>,
 }
 
 #[derive(Debug, Clone)]
@@ -91,8 +93,38 @@ pub struct Limits {
     pub max_turns: usize,
     pub timeout: Duration,
     /// Serialized provider context bound, in UTF-8 bytes (conservative for CJK).
-    pub context_chars: usize,
+    pub max_text_bytes: usize,
+    /// Input + output tokens, as configured for the model endpoint.
+    pub context_window: u64,
     pub output_tokens: u64,
+}
+
+pub const DEFAULT_CONTEXT_WINDOW: u64 = 256 * 1024;
+pub const CONTEXT_WINDOWS: std::ops::RangeInclusive<u64> = 16_384..=1_048_576;
+
+impl Limits {
+    /// Serialized text ceiling after reserving room for output and this
+    /// turn's images. Provider usage may trigger compaction earlier.
+    pub fn input_text_bytes(&self, image_tokens: u64) -> usize {
+        let available = self
+            .context_window
+            .saturating_sub(self.output_tokens)
+            .saturating_sub(image_tokens);
+        self.max_text_bytes
+            .min(available.saturating_mul(4) as usize)
+    }
+
+    // Keep the byte guard independent of which profile window is the default.
+    fn text_ceiling(tokens: u64) -> usize {
+        (tokens.saturating_mul(120_000) / 32_768).min(1_000_000) as usize
+    }
+
+    pub fn with_context_window(mut self, tokens: u64) -> Self {
+        self.context_window = tokens;
+        self.max_text_bytes = Self::text_ceiling(tokens);
+        self.output_tokens = self.output_tokens.min(tokens / 4);
+        self
+    }
 }
 
 impl Default for Limits {
@@ -100,7 +132,8 @@ impl Default for Limits {
         Self {
             max_turns: 8,
             timeout: Duration::from_secs(150),
-            context_chars: 120_000,
+            max_text_bytes: Self::text_ceiling(DEFAULT_CONTEXT_WINDOW),
+            context_window: DEFAULT_CONTEXT_WINDOW,
             output_tokens: 8192,
         }
     }
@@ -145,6 +178,11 @@ pub enum Event {
         messages: usize,
     },
     SummaryStarted,
+    /// Cache against the archived source, never the active transcript.
+    EarlierSummaryUpdated {
+        segment_id: String,
+        summary: ContextSummary,
+    },
     /// Persist both fields atomically. The source prefix is part of this full history.
     SummaryUpdated {
         summary: ContextSummary,

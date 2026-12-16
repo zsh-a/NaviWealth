@@ -1,9 +1,8 @@
 # Navi Assistant
 
 Host-independent, bounded agent execution for NaviWealth. The crate embeds
-`rpi-runtime`, `rpi-agent` and `rpi-ai` from pi-rust v0.29.0, pinned to commit
-`6d697126b4149fd1fd69d4c741c6103b37ddc615`. It installs no coding tools, plugins,
-CLI, server or SQLite backend.
+`rpi-runtime`, `rpi-agent`, `rpi-ai` and the `rpi-harness` compaction functions from pi-rust v0.29.0, pinned to commit
+`6d697126b4149fd1fd69d4c741c6103b37ddc615`. The harness brings in tools and durable types as build dependencies. No coding tools, plugins, session tree or second storage backend are registered.
 
 Call `run` on a Tokio runtime with an owner-configured provider, serialized
 history, a new submitted prompt and explicit host tools. `ToolHandler` performs
@@ -30,9 +29,12 @@ receive error results indicating an unknown outcome, rather than being replayed.
 The host must still make proposed mutations idempotent and confirm them before
 writing business data; persisted conversation is not an exactly-once transaction.
 
-Defaults are eight provider requests, 150 seconds total, 8192 output tokens and
-a 120,000-byte serialized context window. When a submitted turn would exceed
-that window, the same configured model may summarize earlier complete turns.
+The default model window is 262,144 tokens (256K). Set `Limits::with_context_window`
+to the endpoint's input + output capacity. A run has eight requests, 150 seconds
+and up to 8,192 output tokens per answer. Pi's `transform_context` runs before
+each request, including tool continuations. It projects a copy, retaining the
+full event transcript. Under pressure it shortens older read results first,
+then asks the configured model to update the summary of complete earlier turns.
 At most two summary requests, each with a bounded input, share the run's request
 budget, deadline and cancellation; no tools are supplied to these requests.
 Recent turns and their tool-call/result groups remain intact. A failed or
@@ -41,7 +43,18 @@ the original history remains available to the host in either case. `RunResult`
 includes the request count and native provider-reported `Usage`, including
 reported summary usage; arbitrary owner model prices are not assumed.
 
-Pass a saved `ContextSummary` in `Config.context_summary` to reuse it. Its
+Pass a saved `ContextSummary` in `Config.context_summary` to reuse it.
+Use `Config.earlier_context` only within the same thread and uninterrupted
+model destination. Supply the latest summary, bounded display excerpts and,
+when needed, one archived segment with its covered count. Handle
+`EarlierSummaryUpdated` by validating and saving against that archive; never
+apply its indices to the active transcript. New summaries require five JSON
+strings: goal, constraints, decisions, evidence and pending. A split turn
+publishes no intermediate summary.
+
+Explicit context-length rejection before output allows one smaller request per
+run without replaying tools. The profile window is unchanged. The current
+segment's own summary takes precedence. Its
 message boundary and SHA-256 digest bind it to a complete native history prefix.
 `validate_context_summary` rejects stale or malformed pairs. `SummaryStarted`
 is a progress event; `SummaryUpdated` carries the summary and full history for

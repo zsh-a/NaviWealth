@@ -1,6 +1,6 @@
 use rpi_agent::AgentMessage;
 use rpi_ai::types::{
-    Content, Context, Message, StopReason, ToolCall, ToolResultMessage, ToolResultRole, UserContent,
+    Content, Message, StopReason, ToolCall, ToolResultMessage, ToolResultRole, UserContent,
 };
 use serde_json::Value;
 
@@ -116,46 +116,43 @@ pub(crate) fn encode(messages: &[AgentMessage]) -> Vec<Value> {
         .collect()
 }
 
-/// The text-context budget is independent of this turn's bounded image bytes.
-/// Images are checked separately at the request boundary, never silently dropped
-/// merely to make a text budget fit.
-pub(crate) fn context_size(context: &Context) -> Result<usize, String> {
-    let mut text = context.clone();
-    for message in &mut text.messages {
-        match message {
-            Message::User(user) => {
-                if let UserContent::Blocks(blocks) = &mut user.content {
-                    redact_images(blocks);
-                }
-            }
-            Message::Assistant(assistant) => redact_images(&mut assistant.content),
-            Message::ToolResult(result) => redact_images(&mut result.content),
+/// Prior images are already redacted. Only copy a message for measurement if
+/// the current turn actually contains images.
+pub(crate) fn message_bytes(message: &Message) -> Result<usize, String> {
+    let mut redacted;
+    let message = if let Message::User(user) = message
+        && let UserContent::Blocks(blocks) = &user.content
+        && blocks.iter().any(|b| matches!(b, Content::Image(_)))
+    {
+        redacted = user.clone();
+        if let UserContent::Blocks(blocks) = &mut redacted.content {
+            redact_images(blocks);
         }
-    }
-    Ok(serde_json::to_vec(&text)
-        .map_err(|_| "assistant_context_limit")?
-        .len())
+        &Message::User(redacted)
+    } else {
+        message
+    };
+    serde_json::to_vec(message)
+        .map(|b| b.len() + 1)
+        .map_err(|_| "assistant_context_limit".into())
 }
 
-/// Shrink only the provider window. Never split a user turn, which would
-/// orphan tool calls or erase their results while retaining the instructions.
-pub(crate) fn bound_context(context: &mut Context, limit: usize) -> Result<usize, String> {
-    context.messages.retain(|message| !matches!(message,
-        Message::Assistant(assistant) if matches!(assistant.stop_reason, StopReason::Error | StopReason::Aborted)
-    ));
-    let mut removed = 0;
-    while context_size(context)? > limit {
-        let next = context
-            .messages
-            .iter()
-            .enumerate()
-            .skip(1)
-            .find_map(|(i, message)| matches!(message, Message::User(_)).then_some(i));
-        let Some(next) = next else {
-            return Err("assistant_context_limit".into());
-        };
-        context.messages.drain(..next);
-        removed += next;
+/// Only remove complete, historical turns. The active question, steering and
+/// live tools are not eligible even if another user message follows them.
+pub(crate) fn trim_turns(
+    messages: &mut Vec<Message>,
+    historical_sizes: &[usize],
+    mut excess: usize,
+) -> Result<usize, String> {
+    if excess == 0 {
+        return Ok(0);
     }
-    Ok(removed)
+    for (index, size) in historical_sizes.iter().enumerate() {
+        excess = excess.saturating_sub(*size);
+        if excess == 0 && matches!(messages.get(index + 1), Some(Message::User(_))) {
+            messages.drain(..=index);
+            return Ok(index + 1);
+        }
+    }
+    Err("assistant_context_limit".into())
 }

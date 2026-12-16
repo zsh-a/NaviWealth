@@ -4,6 +4,7 @@ use rpi_ai::types::{AssistantMessage, StopReason};
 
 pub(crate) const CODES: &[&str] = &[
     "assistant_provider",
+    "assistant_context_limit",
     "assistant_authentication",
     "assistant_permission",
     "assistant_quota",
@@ -88,6 +89,11 @@ pub(crate) fn classify(message: &AssistantMessage) -> &'static str {
                 .and_then(|s| s.split_once("]:").map(|(code, _)| code))
         });
     match code {
+        Some("context_length_exceeded" | "context_window_exceeded" | "prompt_too_long")
+            if http.is_none_or(|(status, _)| matches!(status, 400 | 413 | 422)) =>
+        {
+            return "assistant_context_limit";
+        }
         Some(
             "insufficient_quota"
             | "quota_exceeded"

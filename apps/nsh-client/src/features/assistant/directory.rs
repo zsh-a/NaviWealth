@@ -77,8 +77,7 @@ pub(super) async fn search_thread_history(
     query: String,
 ) -> Result<Value, String> {
     db::read(move |c| {
-        let thread = store::thread_for_session(c, &session_id)?.ok_or("thread_missing")?;
-        let hits = store::search_thread_messages(c, &thread, &query)?;
+        let hits = store::search_thread_messages(c, &session_id, &query)?;
         let messages = hits
             .into_iter()
             .take(12)

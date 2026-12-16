@@ -49,6 +49,32 @@ enum Test {
 
 /// The model manager: one saved default serves the Agent and the other owner
 /// initiated model tasks, regardless of where that default is selected.
+const WINDOW_CHOICES: [&str; 7] = ["32K", "64K", "128K", "256K", "512K", "1M", "custom"];
+
+fn window_title(choice: &str) -> SharedString {
+    match choice {
+        "256K" => copy("256K (default)", "256K（默认）").into(),
+        "custom" => copy("Custom", "自定义").into(),
+        value => value.to_owned().into(),
+    }
+}
+
+fn parse_window(input: &str) -> Option<u64> {
+    let input = input.trim();
+    let (digits, multiplier) = if let Some(k) = input.strip_suffix(['k', 'K']) {
+        (k, 1024)
+    } else if let Some(m) = input.strip_suffix(['m', 'M']) {
+        (m, 1024 * 1024)
+    } else {
+        (input, 1)
+    };
+    digits
+        .trim_end()
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(multiplier)
+}
+
 pub fn model_page() -> NavPage {
     let error = signal(None::<String>);
     settings_kit::page(
@@ -238,6 +264,25 @@ pub fn model_editor(id: Option<String>) -> NavPage {
     let provider = signal(account.provider);
     let base_url = signal(account.base_url.clone());
     let model = signal(account.model.clone());
+    let window_choice = signal(match account.context_window {
+        None => "256K",
+        Some(tokens) => WINDOW_CHOICES
+            .into_iter()
+            .find(|choice| parse_window(choice) == Some(tokens))
+            .unwrap_or("custom"),
+    });
+    let custom_window = signal(
+        account
+            .context_window
+            .map(|n| {
+                if n.is_multiple_of(1024) {
+                    format!("{}K", n / 1024)
+                } else {
+                    n.to_string()
+                }
+            })
+            .unwrap_or_default(),
+    );
     let api_key = signal(account.api_key.clone());
     let show_key = signal(false);
     let test = signal(Test::Idle);
@@ -248,6 +293,15 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         provider: provider.get(),
         base_url: base_url.get(),
         model: model.get(),
+        context_window: match window_choice.get() {
+            "256K" => account
+                .context_window
+                .filter(|n| *n == navi_assistant::DEFAULT_CONTEXT_WINDOW),
+            "custom" => {
+                custom_window.with(|v| (!v.trim().is_empty()).then(|| parse_window(v).unwrap_or(0)))
+            }
+            value => parse_window(value),
+        },
         api_key: api_key.get(),
     };
     let normalized = move || {
@@ -401,6 +455,55 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         move || model_error().then(|| s().error_model.into()),
         || true,
     ));
+    let window_label = || copy("Context window", "上下文窗口");
+    let window_error = move || draft().validate().contains(&AccountError::ContextWindow);
+    let window_field = field(
+        window_label,
+        select_input(move || window_title(window_choice.get()))
+            .accessibility_label(move || Some(window_label().into()))
+            .items(|| {
+                WINDOW_CHOICES
+                    .into_iter()
+                    .map(|choice| SelectItem::new(choice, window_title(choice)))
+                    .collect::<Vec<_>>()
+            })
+            .value(move || Some(SharedString::from(window_choice.get())))
+            .on_change(move |value: &Option<SharedString>| {
+                if let Some(choice) = WINDOW_CHOICES
+                    .into_iter()
+                    .find(|c| Some(*c) == value.as_deref())
+                {
+                    window_choice.set(choice);
+                }
+            }),
+    )
+    .child(when(
+        move || window_choice.get() == "custom",
+        move || {
+            text_input(custom_window)
+                .label(|| copy("Custom window (tokens)", "自定义窗口（Token）"))
+                .auto_correct(false)
+                .auto_capitalize(AutoCapitalize::None)
+                .placeholder(|| copy("128K or 131072", "128K 或 131072").to_owned())
+                .style_when(window_error, |s| s.border_color(color::danger()))
+        },
+    ))
+    .child(note(
+        move || {
+            if window_error(){
+                Some(copy(
+                    "Enter 16K–1M tokens, or leave blank for 256K.",
+                    "请输入 16K 到 1M 之间的容量，留空使用 256K。",
+                ).into())
+            }else{
+                draft().context_window.filter(|n|*n>navi_assistant::DEFAULT_CONTEXT_WINDOW).map(|_|copy(
+                    "The phone limits request text to 1 MB, so long chats may be summarized sooner.",
+                    "手机端每次请求的文本上限为 1 MB，长对话可能提前整理。",
+                ).into())
+            }
+        },
+        window_error,
+    ));
     let help = signal(false);
     let key = view()
         .gap_1()
@@ -483,6 +586,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         .child(url)
         .child(model_field)
         .child(key)
+        .child(window_field)
         .child(test_row(test, run_test))
         .child(crate::ui::surface::reveal(
             help,

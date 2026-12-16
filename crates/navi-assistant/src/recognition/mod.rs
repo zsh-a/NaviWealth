@@ -128,7 +128,9 @@ async fn send(
         RequestError::Timeout => LlmError::new("recognition_timeout"),
         RequestError::Incomplete => LlmError::new("provider_stream_incomplete"),
         RequestError::OutputLimit => LlmError::new("recognition_output_limit"),
-        RequestError::Protocol => LlmError::new("recognition_invalid_response"),
+        RequestError::ContextRejected | RequestError::Protocol => {
+            LlmError::new("recognition_invalid_response")
+        }
         RequestError::Provider(_, error) => classify_error(&error),
     })?;
     Ok(message)
@@ -322,6 +324,7 @@ mod tests {
             system_prompt: String::new(),
             limits: crate::Limits::default(),
             context_summary: None,
+            earlier_context: None,
         };
         let request = LlmRequest {
             system: None,

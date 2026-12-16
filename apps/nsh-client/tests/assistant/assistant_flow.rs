@@ -548,13 +548,10 @@ fn seed_long_history(dir: &Path) -> Vec<Value> {
     let pair = session["history"].as_array().unwrap().clone();
     assert_eq!(pair.len(), 2);
     let mut history = Vec::new();
-    // Exceed the actual context budget without depending on the size of the
-    // extension authoring tool description.
-    let repetitions = navi_assistant::Limits::default()
-        .context_chars
-        .div_ceil(12 * "past details ".len())
-        + 100;
-    for index in 0..12 {
+    // Exceed the 256K profile's text ceiling. Five 11.7 KB turns fit in
+    // each 64 KB summary batch; the second batch makes room for the reply.
+    let repetitions = 900;
+    for index in 0..83 {
         let mut user = pair[0].clone();
         user["content"] = json!(format!(
             "Earlier turn {index}: travel choice is a red bicycle. {}",
@@ -571,11 +568,89 @@ fn seed_long_history(dir: &Path) -> Vec<Value> {
 }
 
 #[test]
+fn short_turn_rollover_summarizes_the_gap_once_and_keeps_the_original() -> Result<(), String> {
+    let provider = Provider::new(vec![
+        Reply::Text("Recent visible answer."),
+        Reply::Text(
+            r#"{"goal":"archived cycling trip","constraints":"","decisions":"red bicycle","evidence":"","pending":""}"#,
+        ),
+        Reply::Text("First answer after rollover."),
+        Reply::Text("Second answer after restart."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Last visible question")?;
+    app.wait_for("Recent visible answer.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let entries: Vec<_> = storage.entries().into_iter().collect();
+    drop(app);
+    let mut original = records(dir.path(), "assistant_sessions").remove(0);
+    let pair = original["history"].as_array().unwrap().clone();
+    let mut history = pair.iter().cycle().take(1000).cloned().collect::<Vec<_>>();
+    history[0]["content"] = json!("Early choice: red bicycle");
+    history[500]["content"] = json!("Uncovered middle choice");
+    original["history"] = json!(history);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    common::provider::write_assistant_record(&db, &original);
+    drop(db);
+    let (mut app, _) = start_in(Some(dir.path()), entries.clone(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Continue after rollover")?;
+    app.wait_for("First answer after rollover.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let sessions = records(dir.path(), "assistant_sessions");
+    assert_eq!(sessions.len(), 2);
+    let archive = sessions.iter().find(|v| v["id"] == original["id"]).unwrap();
+    assert_eq!(archive["history"], original["history"]);
+    assert_eq!(archive["context_summary"]["covered_messages"], 1000);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    let source = requests[1]["messages"].to_string();
+    assert!(source.contains("Early choice") && source.contains("Uncovered middle choice"));
+    assert!(!source.contains("Continue after rollover"));
+    let input = requests[2]["messages"].as_array().unwrap();
+    assert!(
+        input
+            .iter()
+            .any(|m| m["role"] == "user" && m.to_string().contains("archived cycling trip"))
+    );
+    assert!(
+        input
+            .iter()
+            .any(|m| m["role"] == "user" && m.to_string().contains("Recent visible answer."))
+    );
+    assert!(
+        !input
+            .iter()
+            .any(|m| m["role"] == "system" && m.to_string().contains("Recent visible answer."))
+    );
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "What did we choose?")?;
+    app.wait_for("Second answer after restart.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(provider.requests().len(), 4);
+    assert!(
+        provider.requests()[3]
+            .to_string()
+            .contains("archived cycling trip")
+    );
+    Ok(())
+}
+
+#[test]
 fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing()
 -> Result<(), String> {
     let provider = Provider::new(vec![
         Reply::Text("Initial conversation saved."),
-        Reply::Text("The owner chose a red bicycle for travel. No record or memory was saved."),
+        Reply::Text(
+            r#"{"goal":"Travel plan: red bicycle.","constraints":"","decisions":"","evidence":"","pending":""}"#,
+        ),
+        Reply::Text(
+            r#"{"goal":"The owner chose a red bicycle for travel. No record or memory was saved.","constraints":"","decisions":"","evidence":"","pending":""}"#,
+        ),
         Reply::Text("We can continue using your earlier travel choice."),
         Reply::Text("Your earlier choice was a red bicycle."),
     ]);
@@ -607,8 +682,8 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     let requests = provider.requests();
     assert_eq!(
         requests.len(),
-        3,
-        "one summary request followed by the actual answer"
+        4,
+        "two bounded summary requests followed by the actual answer"
     );
     assert!(
         requests[1]
@@ -617,14 +692,35 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
         "summary calls cannot execute host tools"
     );
     assert!(requests[1]["messages"].to_string().contains("red bicycle"));
-    assert!(requests[2]["messages"].as_array().unwrap().iter().any(|m| {
+    assert!(
+        requests[2]["messages"]
+            .to_string()
+            .contains("Travel plan: red bicycle.")
+    );
+    assert!(
+        requests[2]
+            .get("tools")
+            .is_none_or(|v| v.as_array().unwrap().is_empty())
+    );
+    assert_eq!(
+        session["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["text"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("Earlier conversation summarized")))
+            .count(),
+        1
+    );
+    assert!(requests[3]["messages"].as_array().unwrap().iter().any(|m| {
         m["role"] == "user"
             && m["content"]
                 .to_string()
                 .contains("No record or memory was saved")
     }));
     assert!(
-        !requests[2]["messages"]
+        !requests[3]["messages"]
             .as_array()
             .unwrap()
             .iter()
@@ -640,7 +736,7 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     settle();
     assert_eq!(
         provider.requests().len(),
-        3,
+        4,
         "startup neither summarizes nor replays tools"
     );
     send(&mut app, "What transport did I choose earlier?")?;
@@ -648,7 +744,7 @@ fn long_conversation_summary_survives_restart_without_replaying_or_resummarizing
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(
         provider.requests().len(),
-        4,
+        5,
         "saved summary is reused while recent context still fits"
     );
     assert_eq!(
@@ -664,7 +760,12 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
     let provider = Provider::new(vec![
         Reply::Text("Initial conversation saved."),
         Reply::Wait,
-        Reply::Text("Earlier travel plans kept intact."),
+        Reply::Text(
+            r#"{"goal":"Travel plan: red bicycle.","constraints":"","decisions":"","evidence":"","pending":""}"#,
+        ),
+        Reply::Text(
+            r#"{"goal":"Earlier travel plans kept intact.","constraints":"","decisions":"","evidence":"","pending":""}"#,
+        ),
         Reply::Text("Continued after your explicit retry."),
     ]);
     let dir = tempfile::tempdir().unwrap();
@@ -709,7 +810,7 @@ fn stopping_during_summary_does_not_publish_it_or_resume_it_after_restart() -> R
         original.as_slice(),
         "summary cancellation did not append a user turn, so retry must not truncate the last completed turn"
     );
-    assert_eq!(provider.requests().len(), 4);
+    assert_eq!(provider.requests().len(), 5);
     Ok(())
 }
 

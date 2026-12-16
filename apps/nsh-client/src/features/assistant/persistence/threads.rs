@@ -343,17 +343,63 @@ pub fn search_messages(connection: &Connection, query: &str) -> Result<Vec<Searc
     search(connection, None, query)
 }
 
+/// The owner can always browse the entire timeline. A provider sees only
+/// the uninterrupted run of this destination up to the submitted segment.
+struct Span<'a> {
+    thread: &'a str,
+    first: i64,
+    current: i64,
+}
+
+fn destination_span<'a>(
+    db: &Connection,
+    thread: &'a str,
+    segment: &str,
+    target: &str,
+) -> Result<Span<'a>, String> {
+    db.query_row(
+        "SELECT COALESCE((
+            SELECT MAX(m.ordinal)+1 FROM assistant_thread_segments m
+            JOIN assistant_runs r ON r.session_id=m.session_id
+            WHERE m.thread_id=here.thread_id AND m.ordinal < here.ordinal
+              AND json_extract(r.body,'$.model_target') IS NOT ?3
+        ),0),here.ordinal FROM assistant_thread_segments here
+        WHERE here.thread_id=?1 AND here.session_id=?2",
+        params![thread, segment, target],
+        |row| {
+            Ok(Span {
+                thread,
+                first: row.get(0)?,
+                current: row.get(1)?,
+            })
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
 pub fn search_thread_messages(
     connection: &Connection,
-    thread_id: &str,
+    segment: &str,
     query: &str,
 ) -> Result<Vec<SearchHit>, String> {
-    search(connection, Some(thread_id), query)
+    let (thread,target):(String,Option<String>)=connection.query_row(
+        "SELECT m.thread_id,json_extract(r.body,'$.model_target') FROM assistant_thread_segments m
+        JOIN assistant_runs r ON m.session_id=r.session_id WHERE m.session_id=?1",
+        [segment],|r|Ok((r.get(0)?,r.get(1)?))
+    ).map_err(|e|e.to_string())?;
+    let Some(target) = target else {
+        return Ok(Vec::new());
+    };
+    search(
+        connection,
+        Some(destination_span(connection, &thread, segment, &target)?),
+        query,
+    )
 }
 
 fn search(
     connection: &Connection,
-    thread_id: Option<&str>,
+    span: Option<Span<'_>>,
     query: &str,
 ) -> Result<Vec<SearchHit>, String> {
     let query = query.trim();
@@ -363,13 +409,10 @@ fn search(
     if query.chars().take(501).count() > 500 {
         return Err("Assistant search query is too long".into());
     }
-    let scope = if thread_id.is_some() {
-        "m.thread_id=?2"
-    } else {
-        "?2 IS NULL"
-    };
-    let sql = format!(
-        "WITH candidates AS (
+    let (thread_id, first, current) = span.map_or((None, 0, i64::MAX), |s| {
+        (Some(s.thread), s.first, s.current)
+    });
+    let sql = "WITH candidates AS (
             SELECT m.thread_id,m.session_id,m.ordinal,r.position,
                 json_extract(r.body,'$.id') AS message_id,
                 json_extract(r.body,'$.text') AS text,
@@ -377,7 +420,7 @@ fn search(
                 COALESCE(json_extract(r.body,'$.created_at_ms'),0) AS created,
                 instr(lower(json_extract(r.body,'$.text')),lower(?1)) AS match_at
             FROM assistant_messages r JOIN assistant_thread_segments m ON m.session_id=r.session_id
-            WHERE {scope}
+            WHERE (?2 IS NULL OR m.thread_id=?2) AND m.ordinal BETWEEN ?3 AND ?4
         ), hits AS (
             SELECT *,MAX(1,match_at-48) AS snippet_start
             FROM candidates WHERE match_at>0
@@ -387,11 +430,10 @@ fn search(
             || substr(text,snippet_start,length(?1)+96)
             || (CASE WHEN snippet_start+length(?1)+96<=length(text) THEN '…' ELSE '' END),
             created,role FROM hits
-            ORDER BY created DESC,thread_id,ordinal DESC,position DESC"
-    );
-    let mut statement = connection.prepare(&sql).map_err(|e| e.to_string())?;
+            ORDER BY created DESC,thread_id,ordinal DESC,position DESC";
+    let mut statement = connection.prepare(sql).map_err(|e| e.to_string())?;
     statement
-        .query_map(params![query, thread_id], |row| {
+        .query_map(params![query, thread_id, first, current], |row| {
             Ok(SearchHit {
                 thread_id: row.get(0)?,
                 segment_id: row.get(1)?,
@@ -411,26 +453,78 @@ fn search(
         .map_err(|e| e.to_string())
 }
 
-/// Read a bounded owner-visible tail of earlier physical segments, in
-/// chronological order. This does not expose provider history or replay tools.
+/// Resume the first uncovered archive after the most recent checked
+/// summary. Load at most one native transcript, never the entire thread.
+pub fn earlier_context(
+    connection: &Connection,
+    thread: &str,
+    segment: &str,
+    target: &str,
+) -> Result<navi_assistant::EarlierContext, String> {
+    let span = destination_span(connection, thread, segment, target)?;
+    let mut context = navi_assistant::EarlierContext::default();
+    if span.first == span.current {
+        return Ok(context);
+    }
+    let mut query = connection
+        .prepare(
+            "SELECT m.session_id,json_extract(r.body,'$.context_summary.text'),
+                COALESCE(json_extract(r.body,'$.context_summary.covered_messages'),0),
+                (SELECT count(*) FROM assistant_history h WHERE h.session_id=m.session_id)
+         FROM assistant_thread_segments m JOIN assistant_runs r ON r.session_id=m.session_id
+         WHERE m.thread_id=?1 AND m.ordinal >= ?2 AND m.ordinal < ?3
+         ORDER BY m.ordinal DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let mut pending = None;
+    let rows = query
+        .query_map(params![thread, span.first, span.current], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, u32>(2)?,
+                row.get::<_, u32>(3)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let (id, summary, covered, total) = row.map_err(|e| e.to_string())?;
+        if total > covered {
+            pending = Some((id, covered));
+        }
+        if summary.is_some() {
+            context.summary = summary;
+            break;
+        }
+    }
+    if let Some((id, covered)) = pending {
+        let archived = session(connection, &id)?.ok_or("session_missing")?;
+        context.segment_id = id;
+        context.covered = covered as usize;
+        context.history = archived.history;
+    }
+    Ok(context)
+}
+
 pub fn recent_transcript(
     connection: &Connection,
     thread_id: &str,
     before_segment_id: &str,
+    target: &str,
     limit: usize,
 ) -> Result<Vec<Message>, String> {
+    let span = destination_span(connection, thread_id, before_segment_id, target)?;
     let mut query = connection
         .prepare(
             "SELECT r.body FROM assistant_messages r
          JOIN assistant_thread_segments m ON m.session_id=r.session_id
-         WHERE m.thread_id=?1 AND m.ordinal <
-           (SELECT ordinal FROM assistant_thread_segments WHERE thread_id=?1 AND session_id=?2)
-         ORDER BY m.ordinal DESC,r.position DESC LIMIT ?3",
+         WHERE m.thread_id=?1 AND m.ordinal>=?2 AND m.ordinal<?3
+         ORDER BY m.ordinal DESC,r.position DESC LIMIT ?4",
         )
         .map_err(|e| e.to_string())?;
     let mut messages = query
         .query_map(
-            params![thread_id, before_segment_id, limit.min(80) as i64],
+            params![thread_id, span.first, span.current, limit.min(80) as i64],
             |row| row.get::<_, String>(0),
         )
         .map_err(|e| e.to_string())?
@@ -568,6 +662,7 @@ mod tests {
         Session {
             id: id.into(),
             title: text.into(),
+            model_target: Some("local".into()),
             created_at_ms: time,
             updated_at_ms: time,
             messages: vec![Message {
@@ -687,10 +782,11 @@ mod tests {
             threads(&connection).unwrap()[0].active_segment.as_deref(),
             Some("second")
         );
-        let previous = recent_transcript(&connection, MAIN_THREAD_ID, &next.id, 20).unwrap();
+        let previous =
+            recent_transcript(&connection, MAIN_THREAD_ID, &next.id, "local", 20).unwrap();
         assert_eq!(previous, first.messages);
         assert!(
-            recent_transcript(&connection, MAIN_THREAD_ID, &first.id, 20)
+            recent_transcript(&connection, MAIN_THREAD_ID, &first.id, "local", 20)
                 .unwrap()
                 .is_empty()
         );
@@ -774,7 +870,7 @@ mod tests {
             .collect();
         create_topic(&connection, &other).unwrap();
         assert_eq!(search_messages(&connection, "needle").unwrap().len(), 100);
-        let hits = search_thread_messages(&connection, MAIN_THREAD_ID, "Needle").unwrap();
+        let hits = search_thread_messages(&connection, &next.id, "Needle").unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].segment_id, first.id);
         assert_eq!(hits[0].message_id, first.messages[0].id);

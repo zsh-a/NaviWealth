@@ -1,6 +1,6 @@
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use async_trait::async_trait;
@@ -8,7 +8,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use rpi_agent::{
     AgentContext, AgentEmitter, AgentError, AgentEvent, AgentLoopConfig, AgentMessage, AgentTool,
     AgentToolResult, BeforeToolCallResult, ToolExecutionMode, ToolResultPartial,
-    hooks::default_convert_to_llm, run_agent_loop,
+    hooks::default_convert_to_llm_fn, run_agent_loop,
 };
 use rpi_ai::{
     Model, Provider as PiProvider,
@@ -100,18 +100,21 @@ pub async fn run(
     cancel: CancellationToken,
 ) -> Result<RunResult, String> {
     let (model, provider) = provider::build(&config, provider::Purpose::Text)?;
-    execute_with_summary(
+    execute_input(
         model,
         provider,
         config.system_prompt,
         config.limits,
         config.context_summary,
         history,
-        prompt,
+        UserMessage::new(prompt, 0),
         tools,
         handler,
         events,
         cancel,
+        false,
+        None,
+        config.earlier_context,
     )
     .await
 }
@@ -198,10 +201,12 @@ pub async fn run_interactive(
         cancel,
         true,
         steering,
+        config.earlier_context,
     )
     .await
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 async fn execute_with_summary(
     model: Model,
@@ -230,6 +235,7 @@ async fn execute_with_summary(
         cancel,
         false,
         None,
+        None,
     )
     .await
 }
@@ -249,6 +255,7 @@ async fn execute_input(
     cancel: CancellationToken,
     terminal_tools: bool,
     steering: Option<Steering>,
+    earlier_context: Option<crate::EarlierContext>,
 ) -> Result<RunResult, String> {
     if cancel.is_cancelled() {
         return Err("assistant_cancelled".into());
@@ -273,8 +280,10 @@ async fn execute_input(
         || limits.max_turns > 32
         || limits.timeout.is_zero()
         || limits.timeout.as_secs() > 600
-        || limits.context_chars < 1024
-        || limits.context_chars > 1_000_000
+        || !crate::CONTEXT_WINDOWS.contains(&limits.context_window)
+        || limits.output_tokens >= limits.context_window
+        || limits.max_text_bytes < 1024
+        || limits.max_text_bytes > 1_000_000
     {
         return Err("assistant_configuration".into());
     }
@@ -306,67 +315,69 @@ async fn execute_input(
     let mut initial = transcript.clone();
     initial.push(prompt.clone().into());
     events(Event::Checkpoint(history::encode(&initial)));
-    let preparation_cancel = cancel.child_token();
-    let preparation = compaction::prepare(
-        &model,
-        provider.clone(),
-        &system_prompt,
-        &limits,
-        &transcript,
-        &prompt,
-        &schemas,
+    let window = Arc::new(tokio::sync::Mutex::new(compaction::Window::new(
+        limits.clone(),
+        transcript.len(),
         context_summary,
-        &events,
-        &preparation_cancel,
-    );
-    let (context_summary, summary_calls, summary_usage) = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => return Err("assistant_cancelled".into()),
-        _ = tokio::time::sleep_until(deadline_at) => {
-            preparation_cancel.cancel();
-            return Err("assistant_timeout".into());
-        }
-        result = preparation => result?,
-    };
-    if cancel.is_cancelled() || tokio::time::Instant::now() >= deadline_at {
-        return Err(if cancel.is_cancelled() {
-            "assistant_cancelled"
-        } else {
-            "assistant_timeout"
-        }
-        .into());
-    }
+        earlier_context,
+    )?));
     let run_cancel = cancel.child_token();
-    let control = Arc::new(RunControl::new(
-        summary_calls,
-        limits.max_turns,
-        deadline_at,
-        summary_usage,
-    ));
-    let stream = bounded_stream(provider, limits.output_tokens, control.clone());
+    let control = Arc::new(RunControl::new(limits.max_turns, deadline_at));
+    let stream = bounded_stream(
+        provider.clone(),
+        limits.output_tokens,
+        control.clone(),
+        window.clone(),
+        events.clone(),
+    );
     let emitter = Arc::new(CheckpointEmitter {
+        control: control.clone(),
         transcript: Mutex::new(transcript.clone()),
         events: events.clone(),
     });
-    let projection = {
+    // Pi invokes this immediately before conversion on the initial request
+    // and every continuation. Do not replace its canonical AgentContext.
+    let transform: rpi_agent::hooks::TransformContext = {
         let control = control.clone();
         let events = events.clone();
-        let system_prompt = system_prompt.clone();
-        let summary = context_summary.clone();
-        let context_limit = limits.context_chars;
-        Arc::new(move |messages: Vec<AgentMessage>| {
-            let mut context = rpi_ai::Context {
-                system_prompt: (!system_prompt.is_empty()).then(|| system_prompt.clone()),
-                messages: default_convert_to_llm(messages),
-                tools: schemas.clone(),
-            };
-            match compaction::bound_context(&mut context, summary.as_ref(), context_limit) {
-                Ok(0) => {}
-                Ok(messages) => events(Event::ContextTrimmed { messages }),
-                Err(_) => control.fail("assistant_context_limit"),
-            }
-            Box::pin(async move { context.messages })
-                as futures::future::BoxFuture<'static, Vec<rpi_ai::Message>>
+        let model = Arc::new(model.clone());
+        let window = window.clone();
+        let envelope = rpi_ai::Context {
+            system_prompt: (!system_prompt.is_empty()).then(|| system_prompt.clone()),
+            messages: Vec::new(),
+            tools: schemas,
+        };
+        Arc::new(move |messages, signal| {
+            let (control, events, window) = (control.clone(), events.clone(), window.clone());
+            let (model, provider, context) = (model.clone(), provider.clone(), envelope.clone());
+            Box::pin(async move {
+                let mut state = window.lock().await;
+                let before = state.calls;
+                let available = control
+                    .max_calls
+                    .saturating_sub(control.calls.load(Ordering::Relaxed));
+                let result = tokio::select! {
+                    biased;
+                    _ = signal.cancelled() => Err("assistant_cancelled".into()),
+                    _ = tokio::time::sleep_until(control.deadline_at) => Err("assistant_timeout".into()),
+                    result = state.project(&model, &provider, context, messages, available, &events, &signal) => result,
+                };
+                control
+                    .calls
+                    .fetch_add(state.calls - before, Ordering::Relaxed);
+                match result {
+                    Ok(messages) => messages.into_iter().map(AgentMessage::from).collect(),
+                    Err(code) => {
+                        control.fail(match code.as_str() {
+                            "assistant_cancelled" => "assistant_cancelled",
+                            "assistant_timeout" => "assistant_timeout",
+                            "assistant_summary" => "assistant_summary",
+                            _ => "assistant_context_limit",
+                        });
+                        Vec::new()
+                    }
+                }
+            })
         })
     };
     let before_tool_call: rpi_agent::BeforeToolCall = {
@@ -402,9 +413,9 @@ async fn execute_input(
     };
     let config = AgentLoopConfig {
         model,
-        convert_to_llm: projection,
+        convert_to_llm: default_convert_to_llm_fn(),
         convert_to_llm_incremental: None,
-        transform_context: None,
+        transform_context: Some(transform),
         get_api_key: None,
         should_stop_after_turn: Some(should_stop_after_turn),
         prepare_next_turn: None,
@@ -511,12 +522,15 @@ async fn execute_input(
     {
         return Err("assistant_empty_response".into());
     }
+    let window = window.lock().await;
+    let mut usage = control.usage.lock().expect("usage").clone();
+    usage.add(&window.usage);
     Ok(RunResult {
         history,
         text,
-        context_summary,
+        context_summary: window.summary.clone(),
         requests: control.calls.load(Ordering::Relaxed),
-        usage: control.usage.lock().expect("usage").clone(),
+        usage,
     })
 }
 
@@ -544,12 +558,26 @@ fn observe(event: AgentEvent, transcript: &mut Vec<AgentMessage>, events: &Event
 /// Pi emits ordered message-end events directly into the app checkpoint
 /// boundary. No second Agent state or lossy broadcast receiver is needed.
 struct CheckpointEmitter {
+    control: Arc<RunControl>,
     transcript: Mutex<Vec<AgentMessage>>,
     events: EventHandler,
 }
 
 impl AgentEmitter for CheckpointEmitter {
     fn emit(&self, event: AgentEvent) -> futures::future::BoxFuture<'static, ()> {
+        // Pi can emit a synthetic terminal error when preparation was
+        // stopped before any conversational provider request was made.
+        if !self.control.started.load(Ordering::Relaxed)
+            && matches!(
+                &event,
+                AgentEvent::MessageEnd {
+                    message: AgentMessage::Assistant(_),
+                    ..
+                }
+            )
+        {
+            return Box::pin(async {});
+        }
         observe(
             event,
             &mut self.transcript.lock().expect("checkpoint"),
@@ -561,6 +589,7 @@ impl AgentEmitter for CheckpointEmitter {
 
 /// Product limits shared by the native lifecycle hooks and provider seam.
 struct RunControl {
+    started: AtomicBool,
     calls: AtomicUsize,
     max_calls: usize,
     deadline_at: tokio::time::Instant,
@@ -569,18 +598,14 @@ struct RunControl {
 }
 
 impl RunControl {
-    fn new(
-        calls: usize,
-        max_calls: usize,
-        deadline_at: tokio::time::Instant,
-        usage: Usage,
-    ) -> Self {
+    fn new(max_calls: usize, deadline_at: tokio::time::Instant) -> Self {
         Self {
-            calls: AtomicUsize::new(calls),
+            started: AtomicBool::new(false),
+            calls: AtomicUsize::new(0),
             max_calls,
             deadline_at,
             failure: Mutex::new(None),
-            usage: Mutex::new(usage),
+            usage: Mutex::new(Usage::zero()),
         }
     }
 
@@ -617,6 +642,7 @@ impl RunControl {
             self.fail("assistant_step_limit");
             return Some("assistant_step_limit");
         }
+        self.started.store(true, Ordering::Relaxed);
         None
     }
 }
@@ -631,10 +657,14 @@ fn bounded_stream(
     provider: Arc<dyn PiProvider>,
     output_tokens: u64,
     control: Arc<RunControl>,
+    window: Arc<tokio::sync::Mutex<compaction::Window>>,
+    events: EventHandler,
 ) -> rpi_agent::StreamFn {
     rpi_agent::stream_fn(move |model, context, options| {
         let model = model.clone();
-        let context = context.clone();
+        let mut context = context.clone();
+        let window = window.clone();
+        let events = events.clone();
         let mut options = options.clone();
         options.max_tokens = Some(output_tokens.clamp(256, 16_384));
         let (mut output, stream) =
@@ -648,11 +678,6 @@ fn bounded_stream(
         } else {
             control.reserve_request(&options.signal)
         };
-        options.timeout = Some(
-            control
-                .deadline_at
-                .saturating_duration_since(tokio::time::Instant::now()),
-        );
         let provider = provider.clone();
         let control = control.clone();
         tokio::spawn(async move {
@@ -660,42 +685,58 @@ fn bounded_stream(
                 output.push(error_event(&model, reason)).await;
                 return;
             }
-            let terminal = match request::execute(
-                provider.as_ref(),
-                &model,
-                &context,
-                options,
-                ResponseLimits {
-                    text_bytes: Some(64_000),
-                    message_bytes: None,
-                    allow_tools: true,
-                },
-                Some(&mut output),
-            )
-            .await
-            {
-                Ok((reason, message)) => AssistantMessageEvent::Done { reason, message },
-                Err(RequestError::Provider(reason, error)) => {
-                    let mut error = *error;
-                    let code = diagnostics::classify(&error);
-                    control.fail(code);
-                    error.error_message = Some(code.into());
-                    error.raw_stop_reason = None;
-                    error.content.clear();
-                    AssistantMessageEvent::Error { reason, error }
+            let terminal = loop {
+                options.timeout = Some(
+                    control
+                        .deadline_at
+                        .saturating_duration_since(tokio::time::Instant::now()),
+                );
+                let result = request::execute(
+                    provider.as_ref(),
+                    &model,
+                    &context,
+                    options.clone(),
+                    ResponseLimits {
+                        text_bytes: Some(64_000),
+                        message_bytes: None,
+                        allow_tools: true,
+                    },
+                    Some(&mut output),
+                )
+                .await;
+                if matches!(result, Err(RequestError::ContextRejected))
+                    && control.calls.load(Ordering::Relaxed) < control.max_calls
+                    && control.deadline_failure(&options.signal).is_none()
+                    && window.lock().await.recover(&mut context, &events)
+                    && control.reserve_request(&options.signal).is_none()
+                {
+                    continue;
                 }
-                Err(error) => {
-                    let code = match error {
-                        RequestError::OutputLimit => "assistant_output_limit",
-                        RequestError::Cancelled => "assistant_cancelled",
-                        RequestError::Timeout => "assistant_timeout",
-                        RequestError::Incomplete => "assistant_stream_incomplete",
-                        RequestError::Protocol => "assistant_protocol",
-                        RequestError::Provider(..) => unreachable!(),
-                    };
-                    control.fail(code);
-                    error_event(&model, code)
-                }
+                break match result {
+                    Ok((reason, message)) => AssistantMessageEvent::Done { reason, message },
+                    Err(RequestError::Provider(reason, error)) => {
+                        let mut error = *error;
+                        let code = diagnostics::classify(&error);
+                        control.fail(code);
+                        error.error_message = Some(code.into());
+                        error.raw_stop_reason = None;
+                        error.content.clear();
+                        AssistantMessageEvent::Error { reason, error }
+                    }
+                    Err(error) => {
+                        let code = match error {
+                            RequestError::ContextRejected => "assistant_context_limit",
+                            RequestError::OutputLimit => "assistant_output_limit",
+                            RequestError::Cancelled => "assistant_cancelled",
+                            RequestError::Timeout => "assistant_timeout",
+                            RequestError::Incomplete => "assistant_stream_incomplete",
+                            RequestError::Protocol => "assistant_protocol",
+                            RequestError::Provider(..) => unreachable!(),
+                        };
+                        control.fail(code);
+                        error_event(&model, code)
+                    }
+                };
             };
             output.push(terminal).await;
         });

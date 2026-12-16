@@ -418,6 +418,7 @@ mod tests {
             provider: Provider::OpenAiCompatible,
             base_url: url.into(),
             model: model.into(),
+            context_window: None,
             api_key: key.into(),
         }
     }

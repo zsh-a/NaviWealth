@@ -29,6 +29,7 @@ pub(crate) fn build(
     purpose: Purpose,
 ) -> Result<(Model, Arc<dyn PiProvider>), String> {
     if (config.provider.requires_key() && config.api_key.trim().is_empty())
+        || !crate::CONTEXT_WINDOWS.contains(&config.limits.context_window)
         || config.model.trim().is_empty()
         || config.model.len() > 256
     {
@@ -44,7 +45,7 @@ pub(crate) fn build(
         OWNER_PROVIDER,
         base.clone(),
     );
-    model.context_window = 32_768;
+    model.context_window = config.limits.context_window;
     model.max_tokens = config.limits.output_tokens.clamp(256, 16_384);
     if matches!(purpose, Purpose::Multimodal) {
         model.input.push(InputModality::Image);

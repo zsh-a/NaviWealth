@@ -20,6 +20,7 @@ pub(crate) enum RequestError {
     Incomplete,
     OutputLimit,
     Protocol,
+    ContextRejected,
     Provider(ErrorReason, Box<AssistantMessage>),
 }
 
@@ -61,6 +62,7 @@ pub(crate) async fn execute(
     let operation = async {
         let mut stream = provider.stream_simple(model, context, &options).await;
         let mut text_bytes = 0usize;
+        let mut started_output = false;
         while let Some(event) = stream.next().await {
             let partial = match event {
                 AssistantMessageEvent::Done { reason, message } => {
@@ -84,6 +86,13 @@ pub(crate) async fn execute(
                     return Ok((reason, message));
                 }
                 AssistantMessageEvent::Error { reason, error } => {
+                    if !started_output
+                        && error.content.is_empty()
+                        && sink.is_some()
+                        && crate::diagnostics::classify(&error) == "assistant_context_limit"
+                    {
+                        return Err(RequestError::ContextRejected);
+                    }
                     return Err(RequestError::Provider(reason, Box::new(error)));
                 }
                 AssistantMessageEvent::TextDelta {
@@ -112,6 +121,7 @@ pub(crate) async fn execute(
                 | AssistantMessageEvent::ThinkingDelta { ref partial, .. }
                 | AssistantMessageEvent::ThinkingEnd { ref partial, .. } => partial,
             };
+            started_output |= !matches!(event, AssistantMessageEvent::Start { .. });
             check_message(partial, limits)?;
             if let Some(sink) = sink.as_mut()
                 && !sink.push(event).await

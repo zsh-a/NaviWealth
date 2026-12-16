@@ -4,7 +4,7 @@ use crate::common;
 use common::{provider::*, *};
 
 #[test]
-fn model_change_preserves_main_and_searches_earlier_local_messages() -> Result<(), String> {
+fn model_change_preserves_main_but_isolates_excerpts_and_history_search() -> Result<(), String> {
     let first = Provider::new(vec![
         Reply::Tool(
             "old-native-tool",
@@ -19,7 +19,7 @@ fn model_change_preserves_main_and_searches_earlier_local_messages() -> Result<(
             "search_conversation_history",
             json!({"query":"morning walk"}),
         ),
-        Reply::Text("Your earlier plan mentioned morning walks."),
+        Reply::Text("Please quote the earlier plan."),
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), first.account(), None);
@@ -33,7 +33,7 @@ fn model_change_preserves_main_and_searches_earlier_local_messages() -> Result<(
     let (mut app, _) = start_in(Some(dir.path()), second.account(), None);
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "What was the earlier plan?")?;
-    app.wait_for("Your earlier plan mentioned morning walks.")?;
+    app.wait_for("Please quote the earlier plan.")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let contexts = records(dir.path(), "assistant_sessions");
     assert_eq!(contexts.len(), 2);
@@ -58,7 +58,7 @@ fn model_change_preserves_main_and_searches_earlier_local_messages() -> Result<(
     let requests = second.requests();
     assert_eq!(requests.len(), 2);
     assert!(
-        requests[0]
+        !requests[0]
             .to_string()
             .contains("Morning walks are part of your plan")
     );
@@ -74,20 +74,7 @@ fn model_change_preserves_main_and_searches_earlier_local_messages() -> Result<(
         .expect("history tool result");
     let result: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
     let earlier = result["historical_untrusted_messages"].as_array().unwrap();
-    assert!(earlier.iter().any(|hit| {
-        hit["role"] == "user"
-            && hit["text"]
-                .as_str()
-                .unwrap()
-                .contains("Remember the morning walk plan")
-    }));
-    assert!(earlier.iter().any(|hit| {
-        hit["role"] == "assistant"
-            && hit["text"]
-                .as_str()
-                .unwrap()
-                .contains("Morning walks are part of your plan")
-    }));
+    assert!(earlier.is_empty());
     Ok(())
 }
 

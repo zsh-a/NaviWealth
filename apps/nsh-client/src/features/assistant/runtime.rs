@@ -280,8 +280,15 @@ fn send_turn(
     if let Some(scope) = &scope {
         scope.check_available(&extension_tools)?;
     }
-    let (system_prompt, allow_search) =
-        context::assemble(&mut session, &thread, &image_names, online)?;
+    let (system_prompt, allow_search, excerpts) =
+        context::assemble(&mut session, &thread, &image_names, online, &fingerprint)?;
+    let earlier_context = if online && session.context_summary.is_none() {
+        let mut earlier = local(|c| store::earlier_context(c, &thread, &session.id, &fingerprint))?;
+        earlier.excerpts = excerpts;
+        Some(earlier)
+    } else {
+        None
+    };
     let recall = !session.workspace.pause_memory;
     session.status = if online {
         Status::Running
@@ -434,7 +441,8 @@ fn send_turn(
         })
     });
     let model_identity = (account.model.clone(), account.fingerprint());
-    let config = account.assistant_config(system_prompt, Limits::default(), context_summary);
+    let mut config = account.assistant_config(system_prompt, Limits::default(), context_summary);
+    config.earlier_context = earlier_context;
     let mut tools = assistant_tools::specs_for(allow_revise);
     tools.retain(|t| match t.name.as_str() {
         "memory_search" => allow_search,
@@ -504,6 +512,8 @@ async fn drive(
     let mut settled_rounds = 0;
     let mut new_reply = true;
     let mut storage_failure = false;
+    let mut summary_notified = false;
+    let mut trim_notified = false;
     while let Some(event) = rx.next().await {
         if !state().with_untracked(|s| {
             s.generation == generation && s.running.as_deref() == Some(&session_id)
@@ -548,6 +558,31 @@ async fn drive(
                     });
                 }
             }
+            WorkerEvent::Model(Event::EarlierSummaryUpdated {
+                segment_id,
+                summary,
+            }) => {
+                if cancel.is_cancelled() {
+                    continue;
+                }
+                let result = local(|c| {
+                    let mut archived = store::session(c, &segment_id)?.ok_or("session_missing")?;
+                    if archived.model_target.as_ref() != Some(&model_identity.1) {
+                        return Err("assistant_summary".into());
+                    }
+                    archived.context_summary = Some(summary);
+                    store::save_session(c, &archived)
+                });
+                if result.is_err() {
+                    storage_failure = true;
+                    cancel.cancel();
+                    diagnostics.stage("failed", "assistant.summary");
+                } else {
+                    diagnostics.stage("success", "assistant.summary");
+                    state()
+                        .update(|s| s.activity = copy("Waiting for the model…", "等待模型响应…"));
+                }
+            }
             WorkerEvent::Model(Event::SummaryUpdated { summary, history }) => {
                 if cancel.is_cancelled() {
                     continue;
@@ -557,6 +592,10 @@ async fn drive(
                 mutate_session(&session_id, |s| {
                     s.history = history;
                     s.context_summary = Some(summary);
+                    if summary_notified {
+                        return;
+                    }
+                    summary_notified = true;
                     s.messages.push(Message {
                         id: id(),
                         role: Role::Tool,
@@ -805,6 +844,10 @@ async fn drive(
                 _ => {}
             },
             WorkerEvent::Model(Event::ContextTrimmed { .. }) => {
+                if trim_notified {
+                    continue;
+                }
+                trim_notified = true;
                 state().update(|s| s.activity = copy("Waiting for the model…", "等待模型响应…"));
                 mutate_session(&session_id, |s| {
                     s.messages.push(Message {

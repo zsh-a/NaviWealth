@@ -6,7 +6,7 @@ The visible timeline spans the whole thread. A model request uses a bounded segm
 
 Main is permanent. A topic materializes at the first draft change. Pinning, folding and archiving affect local presentation; archiving does not remove pending proposals. Earlier display messages page from SQLite. A search or action resolves the original segment.
 
-A segment holds at most 4 MiB; local history holds up to 256 MiB and 4,096 segments. On a new submission near the limit or after a destination change, move the composer atomically into a fresh segment of the same thread. Keep provider tool IDs and attempts in the old segment. Quote any earlier display excerpt as untrusted data.
+A segment holds at most 4 MiB; local history holds up to 256 MiB and 4,096 segments. On a new submission near the limit or after a destination change, move the composer atomically into a fresh segment of the same thread. Keep provider tool IDs and attempts in the old segment. The owner can still browse the full timeline. Automatic excerpts, summary carry-over and the model’s history search stop at the most recent change of protocol, endpoint or model, even after switching back. The owner may explicitly quote an older message.
 
 ## Selecting evidence
 
@@ -19,9 +19,17 @@ An empty composer can inherit a page, selected report or record. The owner can r
 
 ## Compaction
 
-A turn allows 120,000 serialized UTF-8 bytes of text context. If a new submission exceeds the budget, summarize earlier complete turns while retaining the two latest prior user turns verbatim. Up to two tool-free calls share the run's request limit and Stop action.
+Each model profile can set its input + output window (16,384–1,048,576 tokens, default 262,144). The [runtime](../../../crates/navi-assistant/src/compaction.rs) uses pi-rust’s latest reported usage plus estimated new messages, and checks the serialized request including the system prompt and tool schemas. It reserves up to 8,192 output tokens (at most a quarter of the window) and starts compaction with another 1/16 of the window in hand. These are estimates, not provider tokenization. A separate UTF-8 ceiling scales with the window (960,000 bytes at 256K), capped at 1,000,000 bytes.
 
-Bind the summary to a digest of the canonical image-redacted history prefix. Persist summary and source together. On failure or an oversized turn, trim whole turns with a visible notice. A summary carries neither authority nor cross-task memory.
+The run caches serialized message sizes as Pi appends messages. Before each call, including tool continuations, it shortens consumed read results oldest first, starting with pages of at least 4 KiB, then 1 KiB. Stop as soon as the budget fits. Preserve the latest batch, call IDs, errors and approval results.
+
+If pressure remains, use Pi’s token-based cut point at a complete owner turn, protecting the latest two prior turns during summarization. Validate five JSON strings: `goal`, `constraints`, `decisions`, `evidence` and `pending`. Ask for corrections to replace superseded decisions. Two tool-free summary calls at most share the run’s deadline, request limit and Stop action. Reserve one call for the answer. A turn too large for a single batch can use both calls; mark omitted passages if even the chunks exceed the input limit. Save only after both succeed.
+
+On rollover at 1,000 messages or 1,500,000 serialized bytes, the next submitted request at the same destination also summarizes uncovered turns in the archive. Start after the latest covered prefix, bind each update to the original segment and resume unfinished work on later submissions. Never import an old native transcript into the live one. Pass the summary and up to 12 recent display excerpts as untrusted user-role data until the current segment has its own summary.
+
+Bind each summary to a digest of the canonical image-redacted history prefix. Persist summary and source together. On failure or exhausted budget, trim complete earlier turns with a visible notice. A summary carries neither authority nor cross-task memory.
+
+If the service explicitly rejects the context length before streaming content, try a smaller projection once within the same run budget. Shorten reads and remove earlier turns without resending tool actions, dropping live corrections or changing the saved window. Never retry an unchanged input, generic HTTP failure or partial answer.
 
 ## Image evidence
 

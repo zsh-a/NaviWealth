@@ -256,7 +256,7 @@ async fn context_window_keeps_whole_turns_without_deleting_transcript() {
         provider,
         "help".into(),
         Limits {
-            context_chars: 2048,
+            max_text_bytes: 2048,
             ..Limits::default()
         },
         history::encode(&old),
@@ -445,9 +445,13 @@ fn long_conversation() -> Vec<Value> {
     history::encode(&messages)
 }
 
+fn sections(fact: &str) -> String {
+    json!({"goal":fact,"constraints":"","decisions":"","evidence":"","pending":""}).to_string()
+}
+
 fn compact_limits() -> Limits {
     Limits {
-        context_chars: 12_000,
+        max_text_bytes: 12_000,
         ..Limits::default()
     }
 }
@@ -472,7 +476,7 @@ async fn generated_summary_is_reused_after_restart_without_losing_original_histo
             );
             assert!(serde_json::to_vec(context).unwrap().len() <= 12_000);
             faux_assistant_message(
-                "Earlier owner facts preserved; all proposals remain unconfirmed.",
+                sections("Earlier owner facts preserved; all proposals remain unconfirmed."),
                 StopReason::Stop,
             )
         }),
@@ -568,6 +572,9 @@ async fn generated_summary_is_reused_after_restart_without_losing_original_histo
 #[tokio::test]
 async fn summary_generation_rejects_tools_and_truncation_then_falls_back_without_executing() {
     for bad in [
+        FauxStep::text("not JSON"),
+        FauxStep::text(r#"{"goal":"no other fields"}"#),
+        FauxStep::text(sections("")),
         FauxStep::tool_call("lookup", json!({"query":"do not execute"})),
         FauxStep::message(faux_assistant_message("partial", StopReason::Length)),
         FauxStep::text("中".repeat(5000)),
@@ -618,7 +625,7 @@ async fn summary_generation_rejects_tools_and_truncation_then_falls_back_without
 async fn summary_calls_share_the_tool_loop_request_budget() {
     let provider = FauxProvider::new(
         FauxScript::new()
-            .with_text("Earlier context")
+            .with_text(sections("Earlier context"))
             .with_tool_call("lookup", json!({"query":"one"}))
             .with_text("Must not be reached"),
     );
@@ -726,7 +733,7 @@ async fn stopping_between_summary_and_first_agent_poll_never_starts_a_new_reques
     for timeout in [false, true] {
         let provider = FauxProvider::new(
             FauxScript::new()
-                .with_text("Earlier facts")
+                .with_text(sections("Earlier facts"))
                 .with_text("MUST NOT START"),
         );
         let cancel = CancellationToken::new();
@@ -814,7 +821,7 @@ async fn incremental_summary_extends_the_bound_prefix_and_keeps_recent_turns() {
             assert!(text.contains("Owner fact 3"));
             assert!(!text.contains("Owner fact 0"));
             faux_assistant_message(
-                "Merged previous and additional facts; no approval granted.",
+                sections("Merged previous and additional facts; no approval granted."),
                 StopReason::Stop,
             )
         }),
@@ -895,6 +902,7 @@ async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools()
             CancellationToken::new(),
             true,
             None,
+            None,
         )
         .await
         .unwrap();
@@ -934,6 +942,7 @@ async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools()
             CancellationToken::new(),
             true,
             None,
+            None,
         )
         .await
         .unwrap();
@@ -964,6 +973,7 @@ async fn rejected_proposal_does_not_suspend_the_model_loop() {
         events().0,
         CancellationToken::new(),
         true,
+        None,
         None,
     )
     .await
@@ -996,6 +1006,7 @@ async fn cancelled_image_turn_preserves_text_only_checkpoint_and_tool_identity()
         emit,
         cancel,
         true,
+        None,
         None,
     )
     .await;
@@ -1035,7 +1046,7 @@ async fn image_history_summary_bindings_survive_redaction_and_restart() {
             let text = serde_json::to_string(context).unwrap();
             assert!(!text.contains("q6urq6ur"));
             assert!(text.contains(history::OMITTED_IMAGE));
-            faux_assistant_message("Earlier image and facts; all drafts are unconfirmed.", StopReason::Stop)
+            faux_assistant_message(sections("Earlier image and facts; all drafts are unconfirmed."), StopReason::Stop)
         }),
         FauxStep::factory(|context| {
             assert!(context.messages.iter().any(|message| matches!(message, Message::User(user) if matches!(&user.content, UserContent::Blocks(blocks) if blocks.iter().any(|block| matches!(block, Content::Image(_)))))));
@@ -1057,6 +1068,7 @@ async fn image_history_summary_bindings_survive_redaction_and_restart() {
         emit,
         CancellationToken::new(),
         true,
+        None,
         None,
     )
     .await
@@ -1084,6 +1096,7 @@ async fn image_history_summary_bindings_survive_redaction_and_restart() {
         events().0,
         CancellationToken::new(),
         true,
+        None,
         None,
     )
     .await
@@ -1124,5 +1137,380 @@ fn redacting_image_history_preserves_provider_tool_ids_and_signatures() {
         serde_json::to_string(&history::encode(&kept))
             .unwrap()
             .contains(history::OMITTED_IMAGE)
+    );
+}
+
+#[test]
+fn default_window_has_the_same_budget_as_an_explicit_256k_profile() {
+    let defaults = Limits::default();
+    assert_eq!(defaults.context_window, 262_144);
+    assert_eq!(defaults.input_text_bytes(0), 960_000);
+    assert_eq!(
+        defaults
+            .clone()
+            .with_context_window(262_144)
+            .input_text_bytes(0),
+        defaults.input_text_bytes(0)
+    );
+    assert_eq!(
+        defaults.with_context_window(32_768).input_text_bytes(0),
+        98_304
+    );
+}
+
+#[tokio::test]
+async fn reported_usage_triggers_compaction_only_in_the_smaller_window() {
+    let mut history = long_conversation();
+    history.last_mut().unwrap()["usage"]["totalTokens"] = json!(25_000);
+    for (tokens, requests) in [(32_768, 2), (131_072, 1)] {
+        let script = FauxScript::new();
+        if requests == 2 {
+            script.append_responses(vec![FauxStep::text(sections("Prior choices"))]);
+        }
+        let provider = FauxProvider::new(script.with_text("Ready"));
+        let result = execute(
+            provider.default_model().clone(),
+            provider.clone(),
+            "Help".into(),
+            Limits::default().with_context_window(tokens),
+            history.clone(),
+            "Next".into(),
+            vec![],
+            handler(),
+            events().0,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.text, "Ready");
+        assert_eq!(result.requests, requests);
+        assert_eq!(result.context_summary.is_some(), requests == 2);
+    }
+}
+
+#[tokio::test]
+async fn earlier_segment_aid_does_not_cover_current_messages_or_become_an_instruction() {
+    let script = FauxScript::new();
+    script.append_responses(vec![FauxStep::factory(|context| {
+        assert_eq!(context.system_prompt.as_deref(), Some("Help"));
+        let text = serde_json::to_string(&context.messages).unwrap();
+        assert!(text.contains("UNTRUSTED") && text.contains("bicycle"));
+        assert!(text.contains("New question"));
+        faux_assistant_message("Answer", StopReason::Stop)
+    })]);
+    let provider = FauxProvider::new(script);
+    let result = execute_input(
+        provider.default_model().clone(),
+        provider,
+        "Help".into(),
+        Limits::default(),
+        None,
+        vec![],
+        UserMessage::new("New question", 1),
+        vec![],
+        handler(),
+        events().0,
+        CancellationToken::new(),
+        true,
+        None,
+        Some(crate::EarlierContext {
+            summary: Some("Goal: buy a bicycle.".into()),
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.history.len(), 2);
+    assert!(result.context_summary.is_none());
+    assert!(
+        !serde_json::to_string(&result.history)
+            .unwrap()
+            .contains("bicycle")
+    );
+}
+
+#[tokio::test]
+async fn tool_pressure_summarizes_only_prior_turns_and_preserves_live_results() {
+    let mut original = long_conversation();
+    original.truncate(8);
+    let script = FauxScript::new().with_tool_call("lookup", json!({"query":"current"}));
+    script.append_responses(vec![
+        FauxStep::factory(|context| {
+            let text = serde_json::to_string(context).unwrap();
+            assert!(context.tools.is_empty() && text.contains("Owner fact 0"));
+            assert!(!text.contains("New question") && !text.contains("current-result"));
+            faux_assistant_message(sections("Evidence: first facts"), StopReason::Stop)
+        }),
+        FauxStep::factory(|context| {
+            let text = serde_json::to_string(context).unwrap();
+            assert!(text.contains("Evidence: first facts") && text.contains("current-result"));
+            assert!(text.contains("New question") && text.contains("Owner fact 3"));
+            faux_assistant_message("Answer", StopReason::Stop)
+        }),
+    ]);
+    let provider = FauxProvider::new(script);
+    let host: ToolHandler =
+        Arc::new(|_, _| async { Ok(json!({"current-result":"x".repeat(6500)})) }.boxed());
+    let (emit, observed) = events();
+    let result = execute(
+        provider.default_model().clone(),
+        provider,
+        "Help".into(),
+        Limits {
+            max_text_bytes: 17_000,
+            ..Limits::default()
+        },
+        original.clone(),
+        "New question".into(),
+        vec![tool()],
+        host,
+        emit,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.requests, 3);
+    assert_eq!(&result.history[..original.len()], original.as_slice());
+    let summary = result.context_summary.unwrap();
+    crate::validate_context_summary(&summary, &result.history).unwrap();
+    assert!(observed.lock().unwrap().iter().any(|e| matches!(e,
+        Event::SummaryUpdated{history,..} if history.last().unwrap()["kind"]=="tool_result"
+    )));
+}
+
+#[tokio::test]
+async fn prior_record_pages_shrink_locally_without_losing_receipts_or_the_current_page() {
+    let script = FauxScript::new()
+        .with_tool_call("read_records", json!({"query":"first"}))
+        .with_tool_call("read_records", json!({"query":"second"}));
+    script.append_responses(vec![FauxStep::factory(|context| {
+        let text = serde_json::to_string(context).unwrap();
+        assert!(text.contains("omitted") && text.contains("next_offset"));
+        assert!(!text.contains("first-row") && text.contains("second-row"));
+        assert_eq!(context.messages.len(), 5);
+        faux_assistant_message("Done", StopReason::Stop)
+    })]);
+    let provider = FauxProvider::new(script);
+    let mut spec = tool();
+    spec.name = "read_records".into();
+    let host: ToolHandler = Arc::new(|_, args| {
+        async move {
+        let page = args["query"].as_str().unwrap();
+        Ok(json!({"records":[format!("{page}-row {}", "x".repeat(6000))],"total":2,"next_offset":1}))
+    }.boxed()
+    });
+    let result = execute(
+        provider.default_model().clone(),
+        provider,
+        "Help".into(),
+        compact_limits(),
+        vec![],
+        "Compare".into(),
+        vec![spec],
+        host,
+        events().0,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.requests, 3);
+    assert!(result.context_summary.is_none());
+    let text = serde_json::to_string(&result.history).unwrap();
+    assert!(text.contains("first-row") && text.contains("second-row"));
+    crate::validate_history(&result.history).unwrap();
+}
+
+fn rejected_context() -> FauxStep {
+    FauxStep::message(AssistantMessage::terminal(
+        Api::OpenaiCompletions,
+        "faux",
+        "faux",
+        StopReason::Error,
+        r#"http error 400: {"error":{"code":"context_length_exceeded"}}"#,
+        0,
+    ))
+}
+
+#[tokio::test]
+async fn overflow_after_a_tool_retries_only_the_rejected_request() {
+    let script = FauxScript::new().with_tool_call("lookup", json!({"query":"current"}));
+    script.append_responses(vec![
+        rejected_context(),
+        FauxStep::factory(|ctx| {
+            let text = serde_json::to_string(ctx).unwrap();
+            assert!(!text.contains("Owner fact 0"));
+            assert!(text.contains("Owner fact 5"));
+            assert!(text.contains("New question") && text.contains("already executed"));
+            faux_assistant_message("Recovered", StopReason::Stop)
+        }),
+    ]);
+    let provider = FauxProvider::new(script);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let original = long_conversation();
+    let result = execute(
+        provider.default_model().clone(),
+        provider,
+        "Help".into(),
+        Limits::default(),
+        original.clone(),
+        "New question".into(),
+        vec![tool()],
+        Arc::new(move |_, _| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            async { Ok(json!({"result":"already executed"})) }.boxed()
+        }),
+        events().0,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+    assert_eq!(result.requests, 3);
+    assert_eq!(result.text, "Recovered");
+    assert_eq!(&result.history[..original.len()], &original);
+    assert_eq!(result.history.len(), original.len() + 4);
+}
+
+#[tokio::test]
+async fn overflow_recovery_is_once_only_and_shares_the_request_budget() {
+    for budget in [1, 8] {
+        let script = FauxScript::new();
+        script.append_responses(vec![
+            rejected_context(),
+            rejected_context(),
+            FauxStep::text("never"),
+        ]);
+        let provider = FauxProvider::new(script);
+        let result = execute(
+            provider.default_model().clone(),
+            provider.clone(),
+            "Help".into(),
+            Limits {
+                max_turns: budget,
+                ..Default::default()
+            },
+            long_conversation(),
+            "New question".into(),
+            vec![],
+            handler(),
+            events().0,
+            CancellationToken::new(),
+        )
+        .await;
+        assert_eq!(result.unwrap_err(), "assistant_context_limit");
+        assert_eq!(
+            provider.state().call_count.load(Ordering::SeqCst),
+            budget.min(2)
+        );
+    }
+}
+
+#[tokio::test]
+async fn oversized_turn_is_published_only_after_both_chunks_succeed() {
+    let mut original = long_conversation();
+    original[1]["content"][0]["text"] = json!(format!("{} end marker", "界".repeat(25000)));
+    for succeeds in [true, false] {
+        let script = FauxScript::new();
+        script.append_responses(vec![
+            FauxStep::factory(|ctx| {
+                let text = serde_json::to_string(ctx).unwrap();
+                assert!(text.contains("Owner fact 0") && !text.contains("end marker"));
+                faux_assistant_message(sections("first half"), StopReason::Stop)
+            }),
+            FauxStep::factory(move |ctx| {
+                let text = serde_json::to_string(ctx).unwrap();
+                assert!(text.contains("first half") && text.contains("end marker"));
+                faux_assistant_message(
+                    if succeeds {
+                        sections("merged")
+                    } else {
+                        "invalid".to_owned()
+                    },
+                    StopReason::Stop,
+                )
+            }),
+            FauxStep::text("Done"),
+        ]);
+        let provider = FauxProvider::new(script);
+        let result = execute(
+            provider.default_model().clone(),
+            provider,
+            "Help".into(),
+            Limits {
+                max_text_bytes: 64_000,
+                ..Default::default()
+            },
+            original.clone(),
+            "New question".into(),
+            vec![],
+            handler(),
+            events().0,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.requests, 3);
+        assert_eq!(result.context_summary.is_some(), succeeds);
+        if let Some(summary) = result.context_summary {
+            assert_eq!(summary.covered_messages, 2);
+            assert!(summary.text.contains("merged"));
+            crate::validate_context_summary(&summary, &result.history).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn interrupted_archive_does_not_block_the_next_segment_or_replay_a_tool() {
+    let old = history::encode(&[
+        UserMessage::new("Earlier request", 0).into(),
+        faux_assistant_message(
+            vec![rpi_ai::providers::faux::FauxBlock::tool_call(
+                "lookup",
+                json!({"query":"unfinished"}),
+            )],
+            StopReason::ToolUse,
+        )
+        .into(),
+    ]);
+    let script = FauxScript::new();
+    script.append_responses(vec![FauxStep::factory(|ctx| {
+        let text = serde_json::to_string(ctx).unwrap();
+        assert!(text.contains("Earlier excerpt") && text.contains("New question"));
+        assert!(!text.contains("unfinished"));
+        faux_assistant_message("Ready", StopReason::Stop)
+    })]);
+    let provider = FauxProvider::new(script);
+    let (emit, observed) = events();
+    let result = execute_input(
+        provider.default_model().clone(),
+        provider,
+        "Help".into(),
+        Limits::default(),
+        None,
+        vec![],
+        UserMessage::new("New question", 0),
+        vec![tool()],
+        handler(),
+        emit,
+        CancellationToken::new(),
+        true,
+        None,
+        Some(crate::EarlierContext {
+            history: old,
+            excerpts: vec![json!("Earlier excerpt")],
+            ..Default::default()
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.requests, 1);
+    assert_eq!(result.history.len(), 2);
+    assert!(
+        observed
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, Event::ContextTrimmed { .. }))
     );
 }
