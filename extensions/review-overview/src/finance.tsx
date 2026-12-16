@@ -6,8 +6,15 @@ import {
   useQuery,
 } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ContinuousList, Metric, palette, QueryContent } from "naviwealth-sdk/ui";
-import { computed, effect, signal, View } from "nsh";
+import {
+  Action,
+  ContinuousList,
+  Metric,
+  palette,
+  QueryContent,
+  resetOnChange,
+} from "naviwealth-sdk/ui";
+import { computed, signal, View } from "nsh";
 import { DayLink } from "./daily";
 import { chartMinor, dated, flowAmount, money, short, signedMoney, span } from "./format";
 import { tr } from "./i18n";
@@ -28,7 +35,6 @@ import {
   MoreLink,
   PageStack,
   Panel,
-  Resource,
   type RowItem,
   Rows,
   Stack,
@@ -328,11 +334,10 @@ function CashFlow(props: {
   const complete = () => flow()?.status === "complete";
   // Focus is local to a period. A changed period must not accidentally
   // inspect another category at the same index.
-  const period = computed(() => JSON.stringify(summary().selection));
-  effect(() => {
-    period();
-    focus.set(null);
-  });
+  resetOnChange(
+    () => JSON.stringify(summary().selection),
+    () => focus.set(null),
+  );
   const model = computed(() => {
     const flow = summary().finance?.cash_flow;
     if (flow?.status !== "complete") {
@@ -553,8 +558,9 @@ export function FinancePage(props: PageProps & { netFirst: boolean; day?: string
         compare={compare()}
         onChange={selection.set}
       />
-      <Resource query={query}>
-        {(summary) => {
+      <QueryContent
+        query={query}
+        render={(summary) => {
           const finance = () => summary().finance;
           const report = () => finance() as NaviExtension.ReviewFinance;
           return (
@@ -623,7 +629,7 @@ export function FinancePage(props: PageProps & { netFirst: boolean; day?: string
             </PageStack>
           );
         }}
-      </Resource>
+      />
     </PageStack>
   );
 }

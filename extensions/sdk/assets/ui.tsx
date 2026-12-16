@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { context, fontScale, reduceMotion, Text, View } from "nsh";
+import { context, fontScale, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "../copy";
 import { civilDate } from "../format";
@@ -22,6 +22,7 @@ import {
   type Tone,
   textStyle,
 } from "../ui";
+import { DisclosureChevron, pressed, Reveal } from "../ui/motion";
 import { displayAmount, displayMoneyLabel, formatNativeAmount } from "./money";
 
 export const ASSET_PERIODS: readonly {
@@ -441,7 +442,7 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
               accessibilityLabel={label(item)}
               selected={item.selected}
               onPress={() => action(item.action ?? "", item.payload)}
-              activeStyle={{ opacity: 0.72 }}
+              activeStyle={pressed("row")}
               style={{
                 width: fullWidth() ? "100%" : "48%",
                 minHeight: p().touch,
@@ -490,7 +491,7 @@ export function SelectableTile(props: {
       selected={props.selected}
       disabled={props.disabled}
       onPress={() => action(props.action, props.payload)}
-      activeStyle={{ opacity: 0.78 }}
+      activeStyle={pressed("card")}
       style={{
         flex: 1,
         minWidth: 0,
@@ -630,49 +631,44 @@ export function HistoryDisclosure(props: {
   subtitle?: string;
   value?: string;
   id: string;
+  children: JSX.Element;
   expanded: boolean;
   toggle: () => void;
 }) {
   return (
-    <Button
-      testID={`extension-action-${props.id}`}
-      accessibilityLabel={[props.title, props.subtitle, props.value].filter(Boolean).join(" ")}
-      accessibilityState={{ expanded: props.expanded }}
-      onPress={props.toggle}
-      activeStyle={{ opacity: 0.65 }}
-      style={{
-        minHeight: 52,
-        flexWrap: "wrap",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        paddingVertical: 8,
-        backgroundColor: "transparent",
-      }}
-    >
-      <View style={{ flexGrow: 1, flexBasis: 120, minWidth: 0, gap: 3 }}>
-        <DesignText variant="body">{props.title}</DesignText>
-        {props.subtitle && (
-          <DesignText variant="caption" tone="muted">
-            {props.subtitle}
-          </DesignText>
-        )}
-      </View>
-      {props.value && (
-        <DesignText variant="callout" numeric>
-          {props.value}
-        </DesignText>
-      )}
-      <View
+    <Reveal open={props.expanded} content={props.children}>
+      <Button
+        testID={`extension-action-${props.id}`}
+        accessibilityLabel={[props.title, props.subtitle, props.value].filter(Boolean).join(" ")}
+        accessibilityState={{ expanded: props.expanded }}
+        onPress={props.toggle}
+        activeStyle={pressed("row")}
         style={{
-          transitionProperty: "transform",
-          transitionDuration: reduceMotion() ? 0 : 160,
-          transform: [{ rotate: props.expanded ? "-90deg" : "90deg" }],
+          minHeight: 52,
+          flexWrap: "wrap",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingVertical: 8,
+          backgroundColor: "transparent",
         }}
       >
-        <DesignIcon icon="chevron" size={18} tone="muted" />
-      </View>
-    </Button>
+        <View style={{ flexGrow: 1, flexBasis: 120, minWidth: 0, gap: 3 }}>
+          <DesignText variant="body">{props.title}</DesignText>
+          {props.subtitle && (
+            <DesignText variant="caption" tone="muted">
+              {props.subtitle}
+            </DesignText>
+          )}
+        </View>
+        {props.value && (
+          <DesignText variant="callout" numeric>
+            {props.value}
+          </DesignText>
+        )}
+        <DisclosureChevron expanded={props.expanded} size={18} />
+      </Button>
+    </Reveal>
   );
 }
 

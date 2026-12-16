@@ -1,5 +1,4 @@
 import { InteractiveTrend } from "naviwealth-sdk/assets/trend";
-import type { QueryResource } from "naviwealth-sdk/runtime";
 import {
   Action,
   ActionGroup,
@@ -9,12 +8,11 @@ import {
   Footnote,
   PageStack,
   palette,
-  QueryContent,
   RowList,
   type RowListItem,
   SelectRow,
 } from "naviwealth-sdk/ui";
-import { type Accessor, computed, locale, localeSettings, View } from "nsh";
+import { computed, locale, localeSettings, View } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { tr } from "./i18n";
@@ -244,13 +242,4 @@ export function Heatmap(props: {
       )}
     </Stack>
   );
-}
-
-/** Share the SDK's mounted resource boundary; the render function receives a
- * live accessor rather than rebuilding its chapter on every result. */
-export function Resource<T>(props: {
-  query: QueryResource<T>;
-  children: (value: Accessor<T>) => JSX.Element;
-}) {
-  return <QueryContent query={props.query} render={props.children} />;
 }

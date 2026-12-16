@@ -157,8 +157,6 @@ export const en: Readonly<Record<string, string>> = {
   "1js6wsa": " · Last result",
   // %{label} · 每日观测
   "109mo6o": "%{label} · daily",
-  // 正在读取…
-  "19m6zxj": "Reading…",
   // 查看选中日期
   "30vqyr": "Selected date",
   // 每日记录

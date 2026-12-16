@@ -73,15 +73,31 @@ return (
 
 - Always include actual object IDs in the subject key for object-specific views; never retain a different account, record, scope or permission.
 - Label retained views with `value().period` (the actual returned parameters). Use `data()` for commands that require the requested parameters.
-- Keep the result mounted at full opacity. `QueryContent` delays the initial skeleton by 160 ms. For inline refresh feedback, use `useLoadingHint(() => history.previous() && history.loading())`. Use the actual loading state for action guards.
+- Keep the result mounted at full opacity. `QueryContent` delays the initial skeleton by 160 ms. For inline refresh feedback, `useSwitchHint(history)` returns `"updating"` after that delay, `"failed"` on failure, or `null`. The delay is visual only. Gate commands on the displayed identity or the exact requested data, never on a hint.
 - Money arrives as exact minor-unit or millionth strings (`BigInt` for exact comparisons); missing observations stay `null` rather than zero.
+
+For expandable details, put the trigger inside `Reveal` and pass the details as
+`content`. Bind `open`, the trigger's `accessibilityState.expanded` and
+`DisclosureChevron.expanded` to one signal. The native region clips content
+through the closing animation and honors reduced motion. Use `pressed` for
+press feedback and `resetOnChange` with the displayed series key for chart
+inspection, so a pending or failed request does not discard the selected day.
 
 ### Continuous lists
 
 Use `useInfiniteQuery` for one paged collection in an authorized native
 query. The request callback receives the bounded `PageRequest`; the result
 selector identifies its page, including nested fields. Use independent
-resources for independent collections and keep other page requests bounded.
+resources for unrelated queries. If several collections share a first
+response, use `usePageGroup`. For example, the portfolio reads accounts,
+holdings and debts together. Each collection requests only its own additional
+offsets. Keep the other offsets at zero and the limits fixed. Wrap the group
+in `QueryContent` and pass each collection to its own `ContinuousList`.
+
+A list can also stand alone. It shows initial and filter-switch feedback
+above the rows and pagination feedback below them. When `QueryContent` and
+its nested list share a query, the parent owns the error and retry. Supply
+the empty state through `empty`, not as a substitute for an unresolved read.
 
 ```tsx
 const records = useInfiniteQuery<NaviExtension.RecordsResult, NaviExtension.RecordRow>(

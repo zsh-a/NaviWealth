@@ -105,10 +105,6 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
   return { route, selection };
 }
 
-export function matches(a: Selection, b: Selection): boolean {
-  return a.period === b.period && a.back === b.back && a.currency === b.currency;
-}
-
 export function periodLabel(selection: Selection): string {
   if (selection.period === "week") {
     return selection.back === 0

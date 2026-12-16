@@ -4,8 +4,10 @@ import {
   Action,
   DesignIcon,
   DesignText,
+  duration,
   IconAction,
   palette,
+  pressed,
   selectionHaptic,
 } from "naviwealth-sdk/ui";
 import { computed, createAnimatedValue, effect, reduceMotion, View } from "nsh";
@@ -43,7 +45,7 @@ export function DayLink(props: {
         .join(" · ")}
       disabled={!available()}
       onPress={() => props.point && props.onDay(props.point.day)}
-      activeStyle={{ opacity: 0.65 }}
+      activeStyle={pressed("row")}
       style={{
         flexGrow: 1,
         flexShrink: 1,
@@ -106,7 +108,7 @@ export function DailyPlot(props: {
       lift.set(0);
     } else if (prior > 1 && next > 1 && prior !== next) {
       lift.set(3);
-      void lift.timing(0, { duration: 180 });
+      void lift.timing(0, { duration: duration("chart") });
     }
     prior = next;
   });
@@ -223,7 +225,7 @@ export function DailyPlot(props: {
                       borderRadius: 6,
                       backgroundColor: focused() ? p().accentSoft : "transparent",
                       transitionProperty: "backgroundColor",
-                      transitionDuration: reduceMotion() ? 0 : 120,
+                      transitionDuration: duration("control"),
                     }}
                   >
                     <View
@@ -233,7 +235,7 @@ export function DailyPlot(props: {
                         maxWidth: 22,
                         clipPath: mark().clip,
                         transitionProperty: "clip-path",
-                        transitionDuration: reduceMotion() ? 0 : 180,
+                        transitionDuration: duration("chart"),
                         transitionTimingFunction: "ease-out",
                         backgroundColor: mark().missing
                           ? p().faint

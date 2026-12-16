@@ -1,7 +1,7 @@
 import { chinese } from "naviwealth-sdk/i18n";
 import type { QueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, IconAction, PillSwitch, useLoadingHint } from "naviwealth-sdk/ui";
+import { DesignText, IconAction, PillSwitch, useSwitchHint } from "naviwealth-sdk/ui";
 import { fontScale, View, windowSize } from "nsh";
 import { span } from "./format";
 import { tr } from "./i18n";
@@ -61,11 +61,11 @@ export function Period(props: {
     const summary = q.display();
     return summary ? rangeTitle(summary) : "…";
   };
-  const hint = useLoadingHint(() => q.previous() && q.loading());
+  const hint = useSwitchHint(q);
   const caption = () =>
     [
       periodLabel(shown()),
-      hint() ? tr("更新中") : q.previous() && q.error() ? tr("更新未完成") : null,
+      hint() === "updating" ? tr("更新中") : hint() === "failed" ? tr("更新未完成") : null,
     ]
       .filter(Boolean)
       .join(" · ");

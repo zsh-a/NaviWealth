@@ -1,9 +1,8 @@
-import type { Accessor, JSX } from "nsh";
+import type { JSX } from "nsh";
 import { signal } from "nsh";
 import type { NaviExtension } from "../index";
-import type { QueryResource } from "../runtime";
 import { command } from "../runtime";
-import { DesignText, QueryContent } from "../ui";
+import { DesignText } from "../ui";
 import { AssetActions, AssetContributions } from "./ui";
 export interface AssetPageProps {
   scope: NaviExtension.Scope;
@@ -29,12 +28,6 @@ export function ActionError(props: { error: () => string | null }): JSX.Element 
       </DesignText>
     </If>
   );
-}
-export function QueryView<T>(props: {
-  query: QueryResource<T>;
-  render: (value: Accessor<T>) => JSX.Element;
-}) {
-  return <QueryContent query={props.query} render={props.render} />;
 }
 export function object(value: NaviExtension.Json | undefined): Record<string, NaviExtension.Json> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};

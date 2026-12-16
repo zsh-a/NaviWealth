@@ -1,9 +1,10 @@
 import { DesignDateField } from "naviwealth/native";
-import { fontScale, reduceMotion, signal, Text, View, windowSize } from "nsh";
+import { fontScale, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { tr } from "../copy";
 import { Surface } from "./layout";
+import { duration, pressed } from "./motion";
 import {
   type ActionSize,
   DesignIcon,
@@ -115,9 +116,9 @@ export function Action(props: ActionProps) {
         justifyContent: "center",
         backgroundColor: "transparent",
         transitionProperty: "transform",
-        transitionDuration: reduceMotion() ? 0 : 90,
+        transitionDuration: duration("press"),
       }}
-      activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.97 }] }}
+      activeStyle={pressed("button")}
     >
       {variant() === "glass" ? (
         <Surface kind="control" padding={0} gap={0} radius={999}>
@@ -171,10 +172,10 @@ export function IconAction(props: {
       testID={props.id ? `extension-action-${props.id}` : undefined}
       disabled={props.disabled}
       onPress={props.run}
-      activeStyle={{ opacity: 0.78, transform: [{ scale: reduceMotion() ? 1 : 0.96 }] }}
+      activeStyle={pressed("icon")}
       style={{
         transitionProperty: "transform",
-        transitionDuration: reduceMotion() ? 0 : 90,
+        transitionDuration: duration("press"),
         width: p().touch,
         height: p().touch,
         borderRadius: p().touch / 2,
@@ -236,7 +237,7 @@ export function ActionRow(props: {
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       onPress={props.run}
       disabled={props.disabled}
-      activeStyle={{ opacity: 0.65 }}
+      activeStyle={pressed("row")}
       style={{
         minHeight: props.subtitle || props.valueDetail ? 56 : 48,
         flexDirection: "row",
@@ -370,7 +371,7 @@ export function SelectRow(props: {
       accessibilityLabel={`${props.selected ? tr("已选 · ") : ""}${props.title}${props.subtitle ? ` · ${props.subtitle}` : ""}`}
       accessibilityState={{ selected: props.selected }}
       onPress={props.onPress}
-      activeStyle={{ opacity: 0.68 }}
+      activeStyle={pressed("row")}
       style={{
         minHeight: p().touch,
         flexDirection: "row",

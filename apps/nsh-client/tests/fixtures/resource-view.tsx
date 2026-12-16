@@ -2,7 +2,7 @@ import { mount, signal, Text, View, type Accessor } from "nsh";
 import { Button } from "nsh/base";
 import { InteractiveTrend, type ChartPoint } from "naviwealth-sdk/assets/trend";
 import { type QueryResource } from "naviwealth-sdk/runtime";
-import { QueryContent } from "naviwealth-sdk/ui";
+import { QueryContent, useSwitchHint } from "naviwealth-sdk/ui";
 
 type Series = { period: string; points: ChartPoint[] };
 const short: Series = {
@@ -35,8 +35,12 @@ function Fixture() {
     loading,
     previous,
     error,
-    retry: () => loading.set(true),
+    retry: () => {
+      error.set(null);
+      loading.set(true);
+    },
   };
+  const hint = useSwitchHint(query);
   function Chart(props: { value: Accessor<Series> }) {
     const mount = ++mounts;
     return (
@@ -48,7 +52,11 @@ function Fixture() {
           points={props.value().points}
           selectionKey={props.value().period}
           status={
-            previous() ? "正在更新…" : props.value().points.length === 0 ? "暂无完整估值" : null
+            hint() === "updating"
+              ? "正在更新…"
+              : props.value().points.length === 0
+                ? "暂无完整估值"
+                : null
           }
         />
       </View>
@@ -64,6 +72,14 @@ function Fixture() {
           }}
         >
           <Text>Request</Text>
+        </Button>
+        <Button
+          onPress={() => {
+            error.set("读取失败");
+            loading.set(false);
+          }}
+        >
+          <Text>Fail</Text>
         </Button>
         <Button
           onPress={() => {

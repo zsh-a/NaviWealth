@@ -6,6 +6,8 @@ Create a page outside `extensions/` to try the SDK without changing the distribu
 
 Each package lives in its own directory with `manifest.json` and a TypeScript entry under `src/` (`src/page.tsx` exporting `Page`, `src/contribution.tsx` exporting `Contribution`, and/or `src/handlers.ts` exporting named functions; metadata-only packages need no script).
 
+The complete signed `.nshpkg` (script, manifest and signatures) must fit within 256 KiB. The signer and installer enforce this same budget.
+
 Create `counter/manifest.json`:
 
 ```json

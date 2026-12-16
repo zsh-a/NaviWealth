@@ -19,7 +19,7 @@ import {
   FocusBand,
   Hairline,
   Tabs,
-  useLoadingHint,
+  useSwitchHint,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, signal, View } from "nsh";
@@ -273,8 +273,6 @@ export function AllocationPage(props: {
   data: NaviExtension.PortfolioAllocationResult;
   dimension: Dimension;
   members: AssetPages<Member>;
-  previous: boolean;
-  loading: boolean;
 }): JSX.Element {
   const action = AssetActions();
   const data = () => props.data;
@@ -286,19 +284,19 @@ export function AllocationPage(props: {
   const hasSplit = () =>
     rows().length > 1 && selected() !== undefined && (data().members?.total ?? 0) > 1;
   const chart = computed(() =>
-    hasSplit() && expanded() === selection()
+    hasSplit()
       ? allocationFlow(allocation(), data().dimension, data().key, data().members, action)
       : null,
   );
-  const hint = useLoadingHint(() => props.previous && props.loading);
+  const hint = useSwitchHint(props.members);
   const periodStatus = () => {
-    if (!props.previous || (props.loading && !hint())) {
+    if (!hint()) {
       return civilDate(data().day);
     }
     const label = data().dimension === "type" ? tr("按类型") : tr("按币种");
     return tr("%{v} · %{v1}（%{label}）", {
       v: civilDate(data().day),
-      v1: props.loading ? tr("读取中") : tr("上次结果"),
+      v1: hint() === "updating" ? tr("读取中") : tr("上次结果"),
       label,
     });
   };
@@ -359,8 +357,7 @@ export function AllocationPage(props: {
             title={tr("资产构成")}
             expanded={expanded() === selection()}
             toggle={() => expanded.set(expanded() === selection() ? null : selection())}
-          />
-          <If when={expanded() === selection()}>
+          >
             <If when={chart() !== null}>
               <FlowChart
                 label={chart()?.label ?? tr("资产构成")}
@@ -381,7 +378,7 @@ export function AllocationPage(props: {
                 text={tr("金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。")}
               />
             )}
-          </If>
+          </HistoryDisclosure>
         </Stack>
       </If>
       {() => {
@@ -396,7 +393,7 @@ export function AllocationPage(props: {
               <ContinuousList
                 items={props.members.items()}
                 keyExtractor={(member) => `${member.kind}:${member.id}`}
-                resource={props.previous ? undefined : props.members}
+                resource={props.members}
                 testID="allocation"
                 empty={<Caption text={tr("暂无成员")} />}
               >

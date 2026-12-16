@@ -152,7 +152,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("id:extension-action-reading-ask");
 }, 120000);
 
-test("rapid Review switches publish one complete period and keep the chart mounted", async () => {
+test("rapid Review switches keep the chart mounted and show only matching readings", async () => {
   const app = await open("../..", {
     locale: "en-US",
     clock: { time: Date.parse("2026-12-05T12:00:00Z") },
@@ -175,7 +175,8 @@ test("rapid Review switches publish one complete period and keep the chart mount
   await app.waitFor("text:Week to date");
   expect(app.shows("id:review-metric-intake >> text:400 kcal")).toBe(true);
   expect(app.shows("id:review-daily-plot >> label:2026-12-04")).toBe(true);
-  expect(app.shows("text:Readings are available once this period ends.")).toBe(true);
+  expect(app.shows("id:extension-action-generate-reading")).toBe(false);
+  await app.waitFor("text:Readings are available once this period ends.");
   expect(app.layout(plot)!.width).toBe(initial.width);
 }, 60000);
 

@@ -11,9 +11,10 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, FocusBand, useLoadingHint } from "naviwealth-sdk/ui";
+import { Action, DesignText, FocusBand, useLoadingHint, useSwitchHint } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
+import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 
 export type HistoryPoint = { day: string; minor: string | null };
@@ -209,11 +210,11 @@ export function HistoryPlot(props: {
   inspection: Signal<Inspection | null>;
   comparison?: boolean;
   requested: NaviExtension.AssetHistoryPeriod;
-  pending: boolean;
+  resource: AssetPages<unknown>;
 }) {
   const data = () => props.data;
   const saved = () => "days" in data();
-  const hint = useLoadingHint(() => props.pending);
+  const hint = useSwitchHint(props.resource);
   const total = () => {
     const d = data();
     return "days" in d ? d.days : d.points.total;

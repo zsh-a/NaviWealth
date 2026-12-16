@@ -1,12 +1,14 @@
 import type { MeasurementPreview as Preview } from "naviwealth-sdk/measurements";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import {
+  duration,
+  pressed,
   Action as SharedAction,
   textStyle as typography,
   palette as usePalette,
 } from "naviwealth-sdk/ui";
 import type { Signal } from "nsh";
-import { computed, fontScale, locale, reduceMotion, signal, Text, View } from "nsh";
+import { computed, fontScale, locale, signal, Text, View } from "nsh";
 import { Button, Toggle, ToggleGroup } from "nsh/base";
 import { copy } from "./copy";
 import { ScaleReading } from "./reading";
@@ -186,7 +188,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                               ? palette().accent
                               : palette().track,
                         transitionProperty: "background-color",
-                        transitionDuration: reduceMotion() ? 0 : 180,
+                        transitionDuration: duration("chart"),
                       }}
                     />
                     <Text
@@ -230,7 +232,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                   borderColor: palette().line,
                   opacity: algorithmLocked() ? 0.72 : 1,
                 }}
-                activeStyle={{ opacity: 0.7 }}
+                activeStyle={pressed("row")}
               >
                 <View
                   style={{
@@ -298,7 +300,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
                           borderBottomWidth: 0.5,
                           borderColor: palette().line,
                         }}
-                        activeStyle={{ opacity: 0.7 }}
+                        activeStyle={pressed("row")}
                       >
                         <View
                           style={{

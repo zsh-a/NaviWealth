@@ -7,10 +7,12 @@ import {
   DesignText,
   FocusBand,
   Metric,
+  QueryContent,
+  resetOnChange,
   Tabs,
-  useLoadingHint,
+  useSwitchHint,
 } from "naviwealth-sdk/ui";
-import { computed, effect, fontScale, signal, View, windowSize } from "nsh";
+import { computed, fontScale, signal, View, windowSize } from "nsh";
 import { DailyPlot, DayLink } from "./daily";
 import { dated, measured, span, weight } from "./format";
 import { chartable, intake, oneDecimal, sleep } from "./health-format";
@@ -26,7 +28,6 @@ import {
   MoreLink,
   PageStack,
   Panel,
-  Resource,
   Rows,
   Stack,
   Trend,
@@ -199,16 +200,13 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
     () => props.active !== false,
     () => "review-body",
   );
-  const period = computed(() => JSON.stringify(query.display()?.selection));
-  let last: string | undefined;
-  effect(() => {
-    const next = period();
-    if (last && next !== last) {
+  resetOnChange(
+    () => JSON.stringify(query.display()?.selection),
+    () => {
       day.set(undefined);
       inspection.set(null);
-    }
-    last = next;
-  });
+    },
+  );
   const utility = (target: BodyTarget) => {
     const result = query.display();
     if (result) {
@@ -222,8 +220,9 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
   return (
     <PageStack>
       <Period selection={selection()} query={query} compare={compare()} onChange={selection.set} />
-      <Resource query={query}>
-        {(summary) => {
+      <QueryContent
+        query={query}
+        render={(summary) => {
           const health = () => summary().health;
           const trend = () => summary().trend;
           const current = () => health().current;
@@ -377,7 +376,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
             </PageStack>
           );
         }}
-      </Resource>
+      />
     </PageStack>
   );
 }
@@ -546,7 +545,7 @@ export function TrendsPage(props: PageProps) {
   );
   const utility = (target: BodyTarget) =>
     props.run({ type: "open-review-body", selection: props.selection, target });
-  const hint = useLoadingHint(() => query.previous() && query.loading());
+  const hint = useSwitchHint(query);
   const presentedWindow = () => {
     const result = query.display();
     return result ? span(result.trend) : "";
@@ -555,7 +554,7 @@ export function TrendsPage(props: PageProps) {
     <PageStack>
       <Stack gap={6}>
         <DesignText variant="headline" numeric>
-          {`${hint() ? tr("更新中 · 当前显示 ") : query.previous() && query.error() ? tr("更新未完成 · 当前显示 ") : ""}${presentedWindow()}`}
+          {`${hint() === "updating" ? tr("更新中 · 当前显示 ") : hint() === "failed" ? tr("更新未完成 · 当前显示 ") : ""}${presentedWindow()}`}
         </DesignText>
         <Tabs
           label={tr("趋势窗口")}
@@ -567,8 +566,9 @@ export function TrendsPage(props: PageProps) {
           onChange={(value) => days.set(value === "days-90" ? 90 : 30)}
         />
       </Stack>
-      <Resource query={query}>
-        {(summary) => {
+      <QueryContent
+        query={query}
+        render={(summary) => {
           const trend = () => summary().trend;
           const latest = () => trend().latest;
           const hasFat = () => trend().fat.length > 0;
@@ -661,7 +661,7 @@ export function TrendsPage(props: PageProps) {
             </PageStack>
           );
         }}
-      </Resource>
+      />
     </PageStack>
   );
 }

@@ -6,12 +6,17 @@ import {
   ActionRow,
   DesignIcon,
   DesignText,
+  DisclosureChevron,
   FocusBand,
   Metric,
+  pressed,
+  QueryContent,
+  Reveal,
+  resetOnChange,
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
-import { computed, effect, signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { DailyPlot, dayIndex, type Observation } from "./daily";
 
@@ -20,9 +25,9 @@ import { short, weight } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
+import { readingForPeriod } from "./projection";
 import { ReadingOverview, useOverviewReading } from "./reading";
-import { matches } from "./selection";
-import { MoreLink, PageStack, Panel, Resource, Rows } from "./ui";
+import { MoreLink, PageStack, Panel, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
 type Open = (route: string, params?: Record<string, NaviExtension.Json>) => void;
@@ -177,17 +182,21 @@ function cards({ finance, health, selection }: Summary): Card[] {
 
 function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] }) {
   const day = signal("");
-  const period = computed(() => `${props.summary.current.from}:${props.summary.current.to}`);
-  effect(() => {
-    period();
-    day.set("");
-  });
   const choice = signal("");
   const expanded = signal(false);
   const all = computed(() => cards(props.summary));
   const singleDay = () => props.summary.current.from === props.summary.current.to;
   const series = computed(() => all().filter((c) => c.value && c.points?.length));
   const lead = computed(() => series().find((c) => c.id === choice()) ?? series()[0]);
+  // The day is shared by metrics on the same calendar, including days
+  // without a measurement. A different period starts at its latest observation.
+  resetOnChange(
+    () => {
+      const { current, selection } = props.summary;
+      return JSON.stringify([current.from, current.to, selection.period, selection.currency]);
+    },
+    () => day.set(""),
+  );
   const inactive = computed(() => all().filter((c) => !c.value));
   const inspected = computed(() => lead()?.points?.find((point) => point.day === day()));
   const openLead = () => {
@@ -242,7 +251,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
               .filter(Boolean)
               .join(" · ")}
             onPress={openLead}
-            activeStyle={{ opacity: 0.65 }}
+            activeStyle={pressed("row")}
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -291,29 +300,29 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
             !props.summary.health?.current.recovery.burned_days && (
               <DesignText variant="title">{tr("本期暂无可比较的指标")}</DesignText>
             )}
-          <Button
-            testID="extension-action-toggle-unrecorded"
-            onPress={() => expanded.set(!expanded())}
-            activeStyle={{ opacity: 0.65 }}
-            style={{
-              minHeight: 48,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              paddingHorizontal: 4,
-              backgroundColor: "transparent",
-            }}
-          >
-            <DesignText variant="subhead" tone="muted">
-              {expanded()
-                ? tr("收起未记录的指标")
-                : tr("查看未记录的指标 · %{n}", { n: inactive().length })}
-            </DesignText>
-            <View style={{ transform: [{ rotate: expanded() ? "-90deg" : "90deg" }] }}>
-              <DesignIcon icon="chevron" size={14} tone="muted" />
-            </View>
-          </Button>
-          {expanded() && inactive().map(row)}
+          <Reveal open={expanded()} content={<View>{() => inactive().map(row)}</View>}>
+            <Button
+              accessibilityState={{ expanded: expanded() }}
+              testID="extension-action-toggle-unrecorded"
+              onPress={() => expanded.set(!expanded())}
+              activeStyle={pressed("row")}
+              style={{
+                minHeight: 48,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 4,
+                backgroundColor: "transparent",
+              }}
+            >
+              <DesignText variant="subhead" tone="muted">
+                {expanded()
+                  ? tr("收起未记录的指标")
+                  : tr("查看未记录的指标 · %{n}", { n: inactive().length })}
+              </DesignText>
+              <DisclosureChevron expanded={expanded()} size={14} />
+            </Button>
+          </Reveal>
         </View>
       )}
     </View>
@@ -488,44 +497,25 @@ export function Overview(
     headerSwitch: boolean;
   },
 ) {
-  const report = useQuery<Summary>(
+  const summary = useQuery<Summary>(
     ID,
     () => props.scope,
     () => ({ type: "review-summary", selection: props.selection }),
     () => props.active !== false,
     () => "review-overview",
   );
-  // Start both reads from the requested selection. Publish one period at a
-  // time, including its action targets. A reading error is local, not a reason
-  // to hide a usable report. Neither projection may outlive its authorization.
+  // Both reads start immediately. Only the summary controls the visible period.
   const reading = useOverviewReading(props);
-  const presented = computed<
-    { summary: Summary; reading?: NaviExtension.ReviewReading } | undefined
-  >((last) => {
-    const summary = report.data();
-    const result = reading.data();
-    if (summary && (result || reading.error())) {
-      return { summary, reading: result };
-    }
-    if (report.display() && reading.display()) {
-      return last;
-    }
-    return undefined;
-  });
-  const previous = computed(() => {
-    const value = presented();
-    return !!value && !matches(value.summary.selection, props.selection);
-  });
-  const summary = {
-    ...report,
-    display: computed(() => presented()?.summary),
-    previous,
-    loading: () => report.loading() || (!report.error() && reading.loading()),
-  };
+  const displayed = computed<NaviExtension.ReviewReading | undefined>((last) =>
+    readingForPeriod(summary.display(), reading.display(), last),
+  );
   const preview = {
     ...reading,
-    display: computed(() => presented()?.reading),
-    error: () => (previous() ? null : reading.error()),
+    display: displayed,
+    data: () => (summary.previous() ? undefined : displayed()),
+    previous: () => !!displayed() && summary.previous(),
+    loading: () => !summary.previous() && reading.loading(),
+    error: () => (summary.previous() ? null : reading.error()),
   };
   return (
     <View style={{ gap: 8 }}>
@@ -535,8 +525,9 @@ export function Overview(
         query={summary}
         onChange={props.onChange}
       />
-      <Resource query={summary}>
-        {(value) => {
+      <QueryContent
+        query={summary}
+        render={(value) => {
           const open: Open = (route, params) =>
             openPage(
               props.run,
@@ -558,7 +549,7 @@ export function Overview(
             </PageStack>
           );
         }}
-      </Resource>
+      />
     </View>
   );
 }

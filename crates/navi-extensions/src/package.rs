@@ -30,10 +30,13 @@ impl ModuleSource {
             || !manifest.subscriptions.is_empty()
             || !manifest.services.is_empty()
             || manifest.integration.is_some();
-        if executable == self.script.trim().is_empty() || self.script.len() > 128 * 1024 {
-            return Err(
-                "compiled module is required for executable declarations only (max 128 KB)".into(),
-            );
+        if executable == self.script.trim().is_empty() {
+            return Err("compiled module is required for executable declarations only".into());
+        }
+        // The complete signed installer is the budget, including its manifest
+        // and certificates. Bound raw source before handing it to the encoder.
+        if self.script.len() > MAX_PACKAGE_BYTES {
+            return Err("module source over 256 KB".into());
         }
         Ok(())
     }
@@ -304,6 +307,21 @@ mod tests {
 
     fn source() -> ModuleSource {
         serde_json::from_str(r#"{"manifest":{"id":"probe","name":"Probe","version":"1.2.3","api":"3","slots":["extension-page"]},"script":"export function Page(){return null;}"}"#).unwrap()
+    }
+
+    #[test]
+    fn a_module_can_use_the_remaining_signed_package_budget() {
+        let ModuleSource { manifest, script } = source();
+        let script = format!("{script}//{}", "a".repeat(160 * 1024));
+        let package = Package::from_source(manifest.clone(), script.clone()).unwrap();
+        assert_eq!(
+            Package::parse_with_root(package.bytes(), package.root())
+                .unwrap()
+                .script,
+            script
+        );
+        // Even a script that fits by itself must leave room for the envelope.
+        assert!(Package::from_source(manifest, "a".repeat(MAX_PACKAGE_BYTES)).is_err());
     }
 
     #[test]

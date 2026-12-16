@@ -1,6 +1,6 @@
 import type { NativePageProps, QueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, Note, ResourceState, Row } from "naviwealth-sdk/ui";
+import { Action, DesignText, Note, QueryContent, Row } from "naviwealth-sdk/ui";
 import { fontScale, signal, View, windowSize } from "nsh";
 import { failureLabel } from "./failure";
 import { tr } from "./i18n";
@@ -255,7 +255,7 @@ export function Connection(props: {
           </If>
         </If>
       </If>
-      <ResourceState resource={props.status} />
+      <QueryContent query={props.status} />
     </View>
   );
 }

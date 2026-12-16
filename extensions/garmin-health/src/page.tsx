@@ -13,10 +13,11 @@ import {
   Metric,
   Note,
   PillSwitch,
-  ResourceState,
+  QueryContent,
   Section,
   SettingsGroup,
   Tabs,
+  useSwitchHint,
 } from "naviwealth-sdk/ui";
 import { computed, fontScale, locale, signal, View } from "nsh";
 import { Connection } from "./connection";
@@ -117,7 +118,7 @@ function TodayContribution(props: NativePageProps) {
           range={range()}
           compact
         />
-        <ResourceState resource={resource} />
+        <QueryContent query={resource} />
         {actions.error() && <Note error>{actions.error()}</Note>}
       </View>
     </If>
@@ -185,7 +186,7 @@ function ReviewContribution(props: NativePageProps) {
           today={clock.day()}
           range={range()}
         />
-        <ResourceState resource={resource} />
+        <QueryContent query={resource} />
         {actions.error() && <Note error>{actions.error()}</Note>}
       </View>
     </If>
@@ -344,7 +345,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
             {tr("该日没有保存的 Garmin 测量。")}
           </DesignText>
         </If>
-        <ResourceState resource={resource} />
+        <QueryContent query={resource} />
         <Hairline />
         <Section title={tr("同步")}>
           <Connection
@@ -393,6 +394,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
   const status = useGarminStatus(props);
   const actions = useGarminActions(props);
   const current = resource.display;
+  const hint = useSwitchHint(resource);
   const rows = () => current()?.series.garmin ?? [];
   const spec = () => metric(chosen());
   const summary = computed(() => observations(rows(), chosen()));
@@ -470,7 +472,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
                   caption={tr("%{count} / %{days} 天有测量%{v}", {
                     count: summary().count,
                     days: points().length,
-                    v: resource.previous() ? tr(" · 上次结果") : "",
+                    v: hint() ? tr(" · 上次结果") : "",
                   })}
                   scale="lead"
                   testID="garmin-trend-average"
@@ -485,23 +487,26 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
               />
             </View>
           </FocusBand>
-          <InteractiveTrend
-            compact
-            height={158}
-            observations
-            health
-            label={tr("%{label} · 每日观测", { label: spec().label })}
-            points={points()}
-            status={!current() && resource.loading() ? tr("正在读取…") : null}
-            selectionKey={selectionKey()}
-            dayAction={{
-              id: "garmin-chart-day",
-              label: tr("查看选中日期"),
-              disabled: !resource.data() || actions.pending(),
-              open: inspectDay,
-            }}
+          <QueryContent
+            query={resource}
+            render={() => (
+              <InteractiveTrend
+                compact
+                height={158}
+                observations
+                health
+                label={tr("%{label} · 每日观测", { label: spec().label })}
+                points={points()}
+                selectionKey={selectionKey()}
+                dayAction={{
+                  id: "garmin-chart-day",
+                  label: tr("查看选中日期"),
+                  disabled: !resource.data() || actions.pending(),
+                  open: inspectDay,
+                }}
+              />
+            )}
           />
-          <ResourceState resource={resource} />
         </Section>
         <Hairline />
         <Section title={tr("每日记录")}>

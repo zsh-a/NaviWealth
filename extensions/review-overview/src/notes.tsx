@@ -1,12 +1,12 @@
 import { useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ContinuousList, DateField } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, DateField, QueryContent } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View } from "nsh";
 import { dated } from "./format";
 import { tr } from "./i18n";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
-import { Footnote, Label, PageStack, Panel, Resource, Rows, Stack } from "./ui";
+import { Footnote, Label, PageStack, Panel, Rows, Stack } from "./ui";
 
 export function NotesPage(props: PageProps) {
   const selection = signal(props.selection),
@@ -27,8 +27,9 @@ export function NotesPage(props: PageProps) {
   return (
     <PageStack>
       <Period selection={selection()} query={query} onChange={selection.set} />
-      <Resource query={query}>
-        {(summary) => {
+      <QueryContent
+        query={query}
+        render={(summary) => {
           const items = computed(() => [...(summary().notes?.items ?? [])].reverse());
           const day = () => {
             const prior = chosen();
@@ -101,7 +102,7 @@ export function NotesPage(props: PageProps) {
             </PageStack>
           );
         }}
-      </Resource>
+      />
     </PageStack>
   );
 }

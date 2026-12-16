@@ -79,7 +79,8 @@ export function buildNativeExtension(directory) {
     const chunks = readdirSync(out).filter(name => name.endsWith(".js") && name !== "bundle.js");
     if (chunks.length !== 1 || chunks[0] !== "Page.js") throw new Error("Native component package must compile to a single Page.js module");
     const script = readFileSync(join(out, "Page.js"), "utf8");
-    if (!script.trim() || Buffer.byteLength(script) > 128 * 1024) throw new Error(`Native module must contain 1–128 KB of source (${directory}: ${(Buffer.byteLength(script) / 1024).toFixed(1)} KB)`);
+    // The signer checks the complete installer against MAX_PACKAGE_BYTES.
+    if (!script.trim()) throw new Error(`Native module is empty: ${directory}`);
     return { manifest, script };
   } finally {
     rmSync(work, { recursive: true, force: true });

@@ -341,7 +341,6 @@ function Maintenance(props: AssetPageProps) {
               data={data()}
               requested={period()}
               requestedCurrency={currency()}
-              pending={rateQuery.previous()}
               rates={rateQuery}
               affected={affectedQuery}
             />

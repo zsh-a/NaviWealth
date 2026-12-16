@@ -3,7 +3,12 @@ import { actionOwner, object, useCommand } from "naviwealth-sdk/assets/page-tool
 import { Page as AssetScreen, Caption } from "naviwealth-sdk/assets/ui";
 import { Contribution } from "naviwealth-sdk/contributions";
 import { shiftDay } from "naviwealth-sdk/dates";
-import { type NativePageProps, useInfiniteQuery, useQuery } from "naviwealth-sdk/runtime";
+import {
+  type NativePageProps,
+  useInfiniteQuery,
+  usePageGroup,
+  useQuery,
+} from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { QueryContent, Screen } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
@@ -48,36 +53,31 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     holdings: kind === "holdings" ? page : first,
     debts: kind === "debts" ? page : first,
   });
-  const accounts = useInfiniteQuery(
+  const portfolio = usePageGroup<NaviExtension.PortfolioSummary>(
     EXT,
     () => props.scope,
+    () => request("accounts", first),
+    active,
+    PAGE_SIZE,
+  );
+  const accounts = portfolio.collection(
+    (data) => data.accounts,
     (page) => request("accounts", page),
-    active,
-    PAGE_SIZE,
-    (data: NaviExtension.PortfolioSummary) => data.accounts,
   );
-  const holdings = useInfiniteQuery(
-    EXT,
-    () => props.scope,
+  const holdings = portfolio.collection(
+    (data) => data.holdings,
     (page) => request("holdings", page),
-    active,
-    PAGE_SIZE,
-    (data: NaviExtension.PortfolioSummary) => data.holdings,
   );
-  const debts = useInfiniteQuery(
-    EXT,
-    () => props.scope,
+  const debts = portfolio.collection(
+    (data) => data.debts,
     (page) => request("debts", page),
-    active,
-    PAGE_SIZE,
-    (data: NaviExtension.PortfolioSummary) => data.debts,
   );
   // Include the baseline day for the 30-day comparison.
   const history = useQuery<NaviExtension.PortfolioHistory>(
     EXT,
     () => props.scope,
     () => {
-      const day = accounts.display()?.day;
+      const day = portfolio.display()?.day;
       return day && props.canHistory
         ? { type: "portfolio-history", from: shiftDay(day, -30), to: day }
         : null;
@@ -90,7 +90,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     EXT,
     () => props.scope,
     () => {
-      const day = accounts.display()?.day;
+      const day = portfolio.display()?.day;
       return day && props.canHistory
         ? {
             type: "asset-history-breakdown",
@@ -103,13 +103,13 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     () => props.active !== false,
   );
   const allocationDimension = computed(() => {
-    const summary = accounts.display()?.allocation;
+    const summary = portfolio.display()?.allocation;
     return summary && summary.by_type.length < 2 && summary.by_currency.length > 1
       ? "currency"
       : "type";
   });
   const toolbarTools = computed(() => {
-    const data = accounts.display();
+    const data = portfolio.display();
     return data && !emptyPortfolio(data) ? [entryTools[0]] : [];
   });
   function action(id: string, payload?: NaviExtension.Json) {
@@ -131,7 +131,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       native.run({ type: "open-asset-tool", tool });
       return;
     }
-    if (!accounts.display()) {
+    if (!portfolio.display()) {
       return;
     }
     if (id === "open-allocation" || id.startsWith("overview-slice-")) {
@@ -181,7 +181,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       ]}
     >
       <QueryContent
-        query={accounts}
+        query={portfolio}
         render={(data) => (
           <PortfolioPage
             data={data()}
@@ -220,21 +220,21 @@ function Account(props: AssetPageProps) {
     transactions: kind === "transactions" ? page : first,
     checks: kind === "checks" ? page : first,
   });
-  const transactions = useInfiniteQuery(
+  const detail = usePageGroup<NaviExtension.AccountDetailResult>(
     EXT,
     () => props.scope,
-    (page) => request("transactions", page),
+    () => request("transactions", first),
     active,
     ACCOUNT_PAGE_SIZE,
-    (data: NaviExtension.AccountDetailResult) => data.transactions,
   );
-  const checks = useInfiniteQuery(
-    EXT,
-    () => props.scope,
+  const transactions = detail.collection(
+    (data) => data.transactions,
+    (page) => request("transactions", page),
+  );
+  const checks = detail.collection(
+    (data) => data.checks,
     (page) => request("checks", page),
     () => active() && checksOpen(),
-    ACCOUNT_PAGE_SIZE,
-    (data: NaviExtension.AccountDetailResult) => data.checks,
   );
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
@@ -245,7 +245,7 @@ function Account(props: AssetPageProps) {
       native.run({ type: "account-action", id: id(), target: { type: target } });
       return;
     }
-    if (!transactions.display()) {
+    if (!detail.display()) {
       return;
     }
     if (
@@ -263,7 +263,7 @@ function Account(props: AssetPageProps) {
   }
   return actionOwner(props, native.error, action, () => (
     <QueryContent
-      query={transactions}
+      query={detail}
       render={(data) => (
         <AccountPage
           data={data()}
@@ -396,15 +396,7 @@ function Allocation(props: AssetPageProps & { scope: Feature }) {
   return actionOwner(props, native.error, action, () => (
     <QueryContent
       query={query}
-      render={(data) => (
-        <AllocationPage
-          data={data()}
-          dimension={dimension()}
-          members={query}
-          previous={query.previous()}
-          loading={query.loading()}
-        />
-      )}
+      render={(data) => <AllocationPage data={data()} dimension={dimension()} members={query} />}
     />
   ));
 }

@@ -18,6 +18,7 @@ import {
   Note,
   PillSwitch,
   palette,
+  pressed,
   Row,
   Screen,
   Surface,
@@ -266,7 +267,7 @@ function Timeline(props: {
     });
   }
   function openRecord(r: NaviExtension.RecordRow) {
-    if (!query.previous() && r.actions.includes("open")) {
+    if (r.actions.includes("open")) {
       props.run({ type: "record-action", record: r.record, action: "open" });
     }
   }
@@ -393,7 +394,7 @@ function Timeline(props: {
                 gap: 2,
                 backgroundColor: "transparent",
               }}
-              activeStyle={{ opacity: 0.64 }}
+              activeStyle={pressed("row")}
             >
               {to() && (
                 <View
@@ -606,7 +607,9 @@ function Timeline(props: {
         </View>
       )}
       {!focus && <Drafts resource={drafts} run={props.run} />}
-      {query.total() === 0 &&
+      {!query.previous() &&
+        !query.error() &&
+        query.total() === 0 &&
         (focus || pending() === 0 || shown().kind !== "all" || shown().filtered) && (
           <View style={{ gap: 12, paddingVertical: 12 }}>
             {empty() ? (
@@ -652,6 +655,7 @@ function Timeline(props: {
           )}
         <ContinuousList<TimelineItem>
           testID="records-timeline"
+          feedbackInset={p().gutter}
           items={projection().items}
           resource={query}
           keyExtractor={(item) => item.key}
@@ -659,7 +663,7 @@ function Timeline(props: {
           stickyHeaderOffset={tabsHeight()}
           estimatedItemSize={64}
           moreLabel={tr("加载更早记录")}
-          loadingLabel={query.previous() ? undefined : tr("正在加载更早记录…")}
+          loadingLabel={tr("正在加载更早记录…")}
           endContent={
             !focus &&
             (end() || projection().items.at(-1)?.day !== current()) && (

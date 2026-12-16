@@ -6,8 +6,16 @@ import {
   useExtensionData,
   useOwnEvents,
 } from "naviwealth-sdk/runtime";
-import { Action, DesignText, Note, palette, selectionHaptic } from "naviwealth-sdk/ui";
-import { computed, reduceMotion, signal, View } from "nsh";
+import {
+  Action,
+  DesignText,
+  duration,
+  Note,
+  palette,
+  pressed,
+  selectionHaptic,
+} from "naviwealth-sdk/ui";
+import { computed, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
 import { entries, type Snapshot, summary, type Tracker } from "./model";
@@ -72,7 +80,7 @@ function SortList(props: {
               backgroundColor: moving() ? p().accentSoft : "transparent",
               transform: [{ translateY: displacement(drag(), index) }],
               transitionProperty: "transform",
-              transitionDuration: !drag() || moving() || reduceMotion() ? 0 : 120,
+              transitionDuration: !drag() || moving() ? 0 : duration("control"),
             }}
           >
             <EventAction extension={props.extension} kind={kind.id} pin={true} />
@@ -162,7 +170,7 @@ function QuickRow(props: {
           alignItems: "center",
           backgroundColor: "transparent",
         }}
-        activeStyle={{ opacity: 0.65 }}
+        activeStyle={pressed("row")}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
           <DesignText>{kind.name}</DesignText>

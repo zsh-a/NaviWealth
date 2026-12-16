@@ -15,7 +15,7 @@ import {
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
-import { useInfiniteQuery } from "naviwealth-sdk/runtime";
+import { useInfiniteQuery, usePageGroup } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
@@ -74,7 +74,7 @@ function EstimatedDaily(props: {
       <ContinuousList
         items={props.list.items()}
         keyExtractor={(row) => row.day}
-        resource={props.pending ? undefined : props.list}
+        resource={props.list}
         testID="history-points"
         empty={<Caption text={tr("本区间没有每日估值。")} />}
       >
@@ -119,7 +119,7 @@ function EstimatedGaps(props: {
         <ContinuousList
           items={props.list.total() === undefined ? props.data.gaps.items : props.list.items()}
           keyExtractor={(gap) => `${gap.kind}:${gap.currency}:${gap.from}:${gap.to}`}
-          resource={props.pending ? undefined : props.list}
+          resource={props.list}
           autoLoad={false}
           testID="history-gaps"
         >
@@ -166,7 +166,6 @@ function EstimatedHistoryView(props: {
   data: NaviExtension.AssetHistoryResult;
   comparison: boolean;
   requested: HistoryPeriod;
-  pending: boolean;
   points: AssetPages<NaviExtension.PortfolioHistoryPoint>;
   inspection: Signal<Inspection | null>;
   gaps: AssetPages<NaviExtension.AssetHistoryGap>;
@@ -185,7 +184,7 @@ function EstimatedHistoryView(props: {
         inspection={props.inspection}
         comparison={props.comparison}
         requested={props.requested}
-        pending={props.pending}
+        resource={props.points}
       />
       <Stack gap={0}>
         {(end() ?? "") > start() && (
@@ -198,17 +197,21 @@ function EstimatedHistoryView(props: {
               }
               action="history-breakdown"
               payload={{ end: end() ?? "" }}
-              disabled={props.pending}
+              disabled={props.points.previous()}
             />
           </>
         )}
         {refreshable() && props.data.gaps.total > 0 && (
-          <ActionRow label={tr("补全历史行情")} action="history-refresh" disabled={props.pending} />
+          <ActionRow
+            label={tr("补全历史行情")}
+            action="history-refresh"
+            disabled={props.points.previous()}
+          />
         )}
       </Stack>
-      <EstimatedGaps data={props.data} pending={props.pending} list={props.gaps} />
+      <EstimatedGaps data={props.data} pending={props.points.previous()} list={props.gaps} />
       <Hairline />
-      <EstimatedDaily list={props.points} pending={props.pending} baseline={start()} />
+      <EstimatedDaily list={props.points} pending={props.points.previous()} baseline={start()} />
       <Hairline />
       <Stack gap={0}>
         <HistoryDisclosure
@@ -216,17 +219,16 @@ function EstimatedHistoryView(props: {
           id="history-basis"
           expanded={basis()}
           toggle={() => basis.set(!basis())}
-        />
-        <If when={basis()}>
+        >
           <Caption text={tr("按历史账本、持仓、价格和汇率逐日重算；无行情时按成本估值。")} />
           {refreshable() && props.data.gaps.total === 0 && (
             <ActionRow
               label={tr("请求此区间历史行情")}
               action="history-refresh"
-              disabled={props.pending}
+              disabled={props.points.previous()}
             />
           )}
-        </If>
+        </HistoryDisclosure>
       </Stack>
     </Stack>
   );
@@ -263,8 +265,7 @@ function BreakdownView(props: {
             id={`source-${kind}`}
             expanded={open() === kind}
             toggle={() => open.set(open() === kind ? null : kind)}
-          />
-          <If when={open() === kind}>
+          >
             <View style={{ paddingLeft: 16 }}>
               {rows.map(({ row, index }) => {
                 const subtitle = row.day ? civilDate(row.day, undefined, false, true) : undefined;
@@ -281,7 +282,7 @@ function BreakdownView(props: {
                 );
               })}
             </View>
-          </If>
+          </HistoryDisclosure>
         </Stack>
       );
     });
@@ -315,12 +316,12 @@ function BreakdownView(props: {
       </FocusBand>
       <Stack gap={0}>
         {sources}
-        <If when={props.details.hasMore() || !!props.details.error()}>
+        <If when={props.details.hasMore() && !props.details.error()}>
           <Action
             id="breakdown-more"
-            label={props.details.error() ? tr("重试") : tr("加载更多明细")}
+            label={tr("加载更多明细")}
             disabled={props.details.loading()}
-            run={() => (props.details.error() ? props.details.retry() : props.details.loadMore())}
+            run={props.details.loadMore}
           />
         </If>
       </Stack>
@@ -377,26 +378,24 @@ export function SnapshotScreen(props: AssetPageProps & { id: string }) {
     holdings: kind === "holdings" ? page : first,
   });
   const active = () => props.active !== false;
-  const snapshotBalances = useInfiniteQuery(
+  const snapshot = usePageGroup<NaviExtension.SnapshotDetailResult>(
     EXT,
     () => props.scope,
+    () => request("balances", first),
+    active,
+    PAGE_SIZE,
+  );
+  const snapshotBalances = snapshot.collection(
+    (data) => data.balances,
     (page) => request("balances", page),
-    active,
-    PAGE_SIZE,
-    (value: NaviExtension.SnapshotDetailResult) => value.balances,
   );
-  const snapshotHoldings = useInfiniteQuery(
-    EXT,
-    () => props.scope,
+  const snapshotHoldings = snapshot.collection(
+    (data) => data.holdings,
     (page) => request("holdings", page),
-    active,
-    PAGE_SIZE,
-    (value: NaviExtension.SnapshotDetailResult) => value.holdings,
   );
-
   return (
     <QueryContent
-      query={snapshotBalances}
+      query={snapshot}
       render={(data) => (
         <SnapshotDetailView data={data()} balances={snapshotBalances} holdings={snapshotHoldings} />
       )}
@@ -563,7 +562,6 @@ export function NetWorthHistoryScreen(
                 data={data()}
                 comparison={comparison}
                 requested={period()}
-                pending={points.previous()}
                 points={points}
                 gaps={gaps}
                 inspection={inspection}
@@ -587,7 +585,6 @@ export function NetWorthHistoryScreen(
               <SnapshotHistoryView
                 data={data()}
                 requested={snapshotPeriod()}
-                pending={snapshots.previous()}
                 snapshots={snapshots}
                 gaps={snapshotGaps}
                 inspection={savedInspection}

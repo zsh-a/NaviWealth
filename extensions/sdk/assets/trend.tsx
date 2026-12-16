@@ -1,10 +1,11 @@
-import { computed, effect, locale, type Signal, signal, View } from "nsh";
+import { computed, locale, type Signal, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
 import { Action, DesignIcon, DesignText, palette } from "../ui";
-import { selectionHaptic } from "../ui/selection";
+import { pressed } from "../ui/motion";
+import { resetOnChange, selectionHaptic } from "../ui/selection";
 import { displayMoneyLabel } from "./money";
 
 /** Numeric values are chart coordinates only; the caller owns each exact label. */
@@ -285,14 +286,10 @@ export function InteractiveTrend(props: InspectionProps) {
   const p = palette();
   const model = usePlotModel(props);
   const selection = props.headline ?? signal<Inspection | null>(null);
-  let previousKey = props.selectionKey;
-  effect(() => {
-    const key = props.selectionKey;
-    if (key !== previousKey) {
-      previousKey = key;
-      selection.set(null);
-    }
-  });
+  resetOnChange(
+    () => props.selectionKey,
+    () => selection.set(null),
+  );
   const latest = () => (props.latestObserved && model().observed.at(-1)) || model().rows.at(-1);
   const selected = computed(() => {
     const current = selection();
@@ -534,7 +531,7 @@ export function InteractiveTrend(props: InspectionProps) {
                   gap: 4,
                   backgroundColor: "transparent",
                 }}
-                activeStyle={{ opacity: 0.65 }}
+                activeStyle={pressed("row")}
               >
                 {readout(true)}
                 <DesignIcon icon="chevron" size={16} tone="accent" />

@@ -10,16 +10,19 @@ import {
   ActionRow,
   DesignIcon,
   DesignText,
+  DisclosureChevron,
   FocusBand,
   IconAction,
   Metric,
   Note,
   palette,
-  ResourceState,
+  pressed,
+  QueryContent,
+  Reveal,
   Screen,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { Canvas, fontScale, locale, reduceMotion, signal, View, windowSize } from "nsh";
+import { Canvas, computed, fontScale, locale, signal, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
 
@@ -90,42 +93,36 @@ function Column(props: { children?: JSX.Element; testID: string; paired: boolean
   );
 }
 
-function FigureLabel(props: { label: string; rotate?: string }) {
+function FigureLabel(props: { label: string; expanded?: boolean }) {
   return (
     <View style={{ flexDirection: "row", gap: 4, alignItems: "center" }}>
       <DesignText variant="caption" tone="muted">
         {props.label}
       </DesignText>
-      <View
-        style={{
-          transform: [{ rotate: props.rotate ?? "0deg" }],
-          transitionProperty: "transform",
-          transitionDuration: reduceMotion() ? 0 : 180,
-        }}
-      >
-        <DesignIcon icon="chevron" size={13} tone="muted" />
-      </View>
+      <DisclosureChevron expanded={props.expanded} size={13} />
     </View>
   );
 }
 
 function IntakeGoal(props: TodayActions) {
-  const goal = props.summary.goal_kcal;
-  return (
-    <Action
-      label={goal === null ? tr("设置热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
-      accessibilityLabel={
-        goal === null
-          ? tr("设置每日热量目标")
-          : tr("每日目标 %{v} · 修改", { v: measure(goal, "kcal") })
-      }
-      id="calorie-goal"
-      variant="quiet"
-      size="compact"
-      leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
-      run={() => props.action("calorie-goal")}
-    />
-  );
+  return () => {
+    const goal = props.summary.goal_kcal;
+    return (
+      <Action
+        label={goal === null ? tr("设置热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
+        accessibilityLabel={
+          goal === null
+            ? tr("设置每日热量目标")
+            : tr("每日目标 %{v} · 修改", { v: measure(goal, "kcal") })
+        }
+        id="calorie-goal"
+        variant="quiet"
+        size="compact"
+        leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
+        run={() => props.action("calorie-goal")}
+      />
+    );
+  };
 }
 
 function LogWeight(props: TodayActions) {
@@ -169,8 +166,9 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
           <Button
             testID="extension-action-nutrition-details"
             accessibilityLabel={props.expanded ? tr("收起营养明细") : tr("营养明细")}
+            accessibilityState={{ expanded: props.expanded }}
             onPress={props.toggle}
-            activeStyle={{ opacity: 0.65 }}
+            activeStyle={pressed("card")}
             style={{
               minHeight: palette()().touch,
               backgroundColor: "transparent",
@@ -187,7 +185,7 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
                 columnGap: 8,
               }}
             >
-              <FigureLabel label={tr("今日摄入")} rotate={props.expanded ? "-90deg" : "90deg"} />
+              <FigureLabel label={tr("今日摄入")} expanded={props.expanded} />
               {inlineCount && !beside && (
                 <Note>{tr("%{meals} 餐饮食记录", { meals: n.meals })}</Note>
               )}
@@ -229,7 +227,7 @@ function Intake(props: TodayActions & { expanded: boolean; toggle: () => void })
               justifyContent: "center",
               backgroundColor: "transparent",
             }}
-            activeStyle={{ opacity: 0.65 }}
+            activeStyle={pressed("row")}
           >
             {goal !== null && goal > 0 && (
               <Track ratio={n.kcal / goal} over={n.kcal > goal} label={tr("热量目标进度")} />
@@ -278,117 +276,123 @@ function Spending(props: TodayActions) {
     const inline = !first && !paired(s) && wideMetrics() && budget !== null && !over;
     return (
       <Column testID="today-spending" paired={paired(s)}>
-        <View
-          style={
-            inline
-              ? {
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  columnGap: 8,
-                }
-              : { gap: 6 }
+        <Reveal
+          open={!!budget && budgetOpen()}
+          gap={6}
+          content={
+            budget && (
+              <DesignText variant="caption" tone="muted">
+                {tr("月预算 %{v} · 剩 %{days_left} 天", {
+                  v: displayAmount(budget.monthly_minor, "CNY"),
+                  days_left: budget.days_left,
+                })}
+              </DesignText>
+            )
           }
         >
-          <Button
-            testID="extension-action-spending"
-            accessibilityLabel={tr("查看今日支出记录")}
-            onPress={() => props.action("spending")}
-            activeStyle={{ opacity: 0.65 }}
-            style={{
-              minHeight: palette()().touch,
-              justifyContent: "center",
-              gap: 3,
-              alignItems: "stretch",
-              backgroundColor: "transparent",
-            }}
+          <View
+            style={
+              inline
+                ? {
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    columnGap: 8,
+                  }
+                : { gap: 6 }
+            }
           >
-            {first && digits ? (
-              <>
-                <FigureLabel label={tr("今日支出")} />
-                <Metric
-                  value={digits}
-                  scale={paired(s) ? "report" : "display"}
-                  accessibilityLabel={amount(first.minor, first.currency)}
-                />
-              </>
-            ) : (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <DesignText variant="headline">{tr("今天暂无支出")}</DesignText>
-                <DesignIcon icon="chevron" size={15} tone="muted" />
-              </View>
-            )}
-            {s.spending.slice(1).map((item) => (
-              <Metric
-                value={displayAmount(item.minor, item.currency)}
-                accessibilityLabel={amount(item.minor, item.currency)}
-                scale="compact"
-              />
-            ))}
-          </Button>
-          {s.spending_count > 0 && (
-            <Note>{tr("%{count} 笔支出", { count: s.spending_count })}</Note>
-          )}
-          {allowance !== null && balance !== null && budget && (
-            <>
-              {allowance > 0n && spent > 0n && (
-                <Track
-                  ratio={Number(spent) / Number(allowance)}
-                  over={over}
-                  label={tr("今日预算进度")}
-                />
+            <Button
+              testID="extension-action-spending"
+              accessibilityLabel={tr("查看今日支出记录")}
+              onPress={() => props.action("spending")}
+              activeStyle={pressed("card")}
+              style={{
+                minHeight: palette()().touch,
+                justifyContent: "center",
+                gap: 3,
+                alignItems: "stretch",
+                backgroundColor: "transparent",
+              }}
+            >
+              {first && digits ? (
+                <>
+                  <FigureLabel label={tr("今日支出")} />
+                  <Metric
+                    value={digits}
+                    scale={paired(s) ? "report" : "display"}
+                    accessibilityLabel={amount(first.minor, first.currency)}
+                  />
+                </>
+              ) : (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <DesignText variant="headline">{tr("今天暂无支出")}</DesignText>
+                  <DesignIcon icon="chevron" size={15} tone="muted" />
+                </View>
               )}
-              <Button
-                testID="today-budget-details"
-                onPress={() => budgetOpen.set(!budgetOpen())}
-                activeStyle={{ opacity: 0.65 }}
-                style={{
-                  minHeight: palette()().touch,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 4,
-                  backgroundColor: "transparent",
-                }}
-              >
-                <View style={{ flexShrink: 1 }}>
-                  <DesignText
-                    variant="caption"
-                    tone={over || balance < 0n ? "caution" : "muted"}
-                    testID="today-allowance"
-                  >
-                    {balance < 0n
-                      ? tr("本月预算已用完 · 超出 %{v}", {
-                          v: displayAmount((-balance).toString(), "CNY"),
-                        })
-                      : balance === 0n
-                        ? tr("本月预算已用完")
-                        : allowance <= 0n
-                          ? tr("本月还剩 %{v}", { v: displayAmount(balance.toString(), "CNY") })
-                          : over
-                            ? tr("超出今日额度 %{v}", {
-                                v: displayAmount((spent - allowance).toString(), "CNY"),
-                              })
-                            : tr("今日可花 %{v}", {
-                                v: displayAmount((allowance - spent).toString(), "CNY"),
-                              })}
-                  </DesignText>
-                </View>
-                <View style={{ transform: [{ rotate: budgetOpen() ? "-90deg" : "90deg" }] }}>
-                  <DesignIcon icon="chevron" size={13} tone="muted" />
-                </View>
-              </Button>
-            </>
-          )}
-        </View>
-        {budgetOpen() && budget && (
-          <DesignText variant="caption" tone="muted">
-            {tr("月预算 %{v} · 剩 %{days_left} 天", {
-              v: displayAmount(budget.monthly_minor, "CNY"),
-              days_left: budget.days_left,
-            })}
-          </DesignText>
-        )}
+              {s.spending.slice(1).map((item) => (
+                <Metric
+                  value={displayAmount(item.minor, item.currency)}
+                  accessibilityLabel={amount(item.minor, item.currency)}
+                  scale="compact"
+                />
+              ))}
+            </Button>
+            {s.spending_count > 0 && (
+              <Note>{tr("%{count} 笔支出", { count: s.spending_count })}</Note>
+            )}
+            {allowance !== null && balance !== null && budget && (
+              <>
+                {allowance > 0n && spent > 0n && (
+                  <Track
+                    ratio={Number(spent) / Number(allowance)}
+                    over={over}
+                    label={tr("今日预算进度")}
+                  />
+                )}
+                <Button
+                  testID="today-budget-details"
+                  accessibilityState={{ expanded: budgetOpen() }}
+                  onPress={() => budgetOpen.set(!budgetOpen())}
+                  activeStyle={pressed("row")}
+                  style={{
+                    minHeight: palette()().touch,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    backgroundColor: "transparent",
+                  }}
+                >
+                  <View style={{ flexShrink: 1 }}>
+                    <DesignText
+                      variant="caption"
+                      tone={over || balance < 0n ? "caution" : "muted"}
+                      testID="today-allowance"
+                    >
+                      {balance < 0n
+                        ? tr("本月预算已用完 · 超出 %{v}", {
+                            v: displayAmount((-balance).toString(), "CNY"),
+                          })
+                        : balance === 0n
+                          ? tr("本月预算已用完")
+                          : allowance <= 0n
+                            ? tr("本月还剩 %{v}", { v: displayAmount(balance.toString(), "CNY") })
+                            : over
+                              ? tr("超出今日额度 %{v}", {
+                                  v: displayAmount((spent - allowance).toString(), "CNY"),
+                                })
+                              : tr("今日可花 %{v}", {
+                                  v: displayAmount((allowance - spent).toString(), "CNY"),
+                                })}
+                    </DesignText>
+                  </View>
+                  <DisclosureChevron expanded={budgetOpen()} size={13} />
+                </Button>
+              </>
+            )}
+          </View>
+        </Reveal>
       </Column>
     );
   };
@@ -444,7 +448,7 @@ function Body(props: TodayActions & { lead: boolean }) {
           backgroundColor: "transparent",
           alignItems: "stretch",
         }}
-        activeStyle={{ opacity: 0.65 }}
+        activeStyle={pressed("row")}
       >
         <View
           style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", columnGap: 8 }}
@@ -604,228 +608,258 @@ export function Page(props: NativePageProps) {
   );
   const content = () => (
     <View testID="native-today-overview" style={{ gap: 12 }}>
-      <ResourceState resource={data} />
       {error() && <Note error>{error()}</Note>}
-      {() => {
-        const s = data.data();
-        if (!s) {
-          return null;
-        }
-        const garmin = s.garmin.summary;
-        const hasGarminFigures =
-          garmin?.sleep_seconds !== undefined || garmin?.burned_kcal !== undefined;
-        const draftLabel = tr("AI 草稿 · %{pending_count} 条", { pending_count: s.pending_count });
-        const draftPreview =
-          s.pending_count === 1 && !s.receipt_count && !s.statement_pending
-            ? s.pending_names[0]
-            : undefined;
-        const hasBody = !!s.body || hasGarminFigures;
-        const bodyFirst = !s.first_use && !s.spending.length && !s.nutrition && hasBody;
-        const hasTotals = hasSpending(s) || !!s.nutrition;
-        const shortcuts = !s.first_use && !hasBody && !s.nutrition && s.goal_kcal == null;
-        const body = () => <Body summary={s} action={action} lead={bodyFirst} />;
-        const totals = () => (
-          <View style={{ gap: 8 }}>
-            <View style={{ flexDirection: paired(s) ? "row" : "column", gap: paired(s) ? 24 : 16 }}>
-              <Spending summary={s} action={action} />
-              <Intake
-                summary={s}
-                action={action}
-                expanded={macros()}
-                toggle={() => macros.set(!macros())}
-              />
-            </View>
-            {() =>
-              macros() &&
-              s.nutrition && (
-                <DesignText variant="subhead" tone="muted" testID="today-macros">
-                  {tr("蛋白质 %{v}g · 碳水 %{v1}g · 脂肪 %{v2}g", {
-                    v: s.nutrition.protein_g.toFixed(1),
-                    v1: s.nutrition.carbs_g.toFixed(1),
-                    v2: s.nutrition.fat_g.toFixed(1),
-                  })}
-                </DesignText>
-              )
-            }
-          </View>
-        );
-        return (
-          <>
-            {props.scope.type !== "tab" && date(s)}
-            <PendingWork
-              drafts={s.pending_count}
-              receipts={s.receipt_count}
-              receiptAction={s.receipt_action}
-              statement={s.statement_pending}
-              resume={() => action("statement-file")}
-              review={() => action("statement-import")}
+      <QueryContent
+        query={data}
+        render={(current) => {
+          const firstUse = computed(() => current().first_use);
+          const nutrition = computed(() => current().nutrition);
+          const hasGarminFigures = computed(() => {
+            const garmin = current().garmin.summary;
+            return garmin?.sleep_seconds !== undefined || garmin?.burned_kcal !== undefined;
+          });
+          const hasBody = computed(() => !!current().body || hasGarminFigures());
+          const bodyFirst = computed(
+            () => !firstUse() && !current().spending.length && !nutrition() && hasBody(),
+          );
+          const hasTotals = computed(() => hasSpending(current()) || !!nutrition());
+          const shortcuts = computed(
+            () => !firstUse() && !hasBody() && !nutrition() && current().goal_kcal == null,
+          );
+          const body = () => <Body summary={current()} action={action} lead={bodyFirst()} />;
+          const totals = () => (
+            <Reveal
+              open={macros() && !!nutrition()}
+              gap={8}
+              content={() => {
+                const n = nutrition();
+                return (
+                  n && (
+                    <DesignText variant="subhead" tone="muted" testID="today-macros">
+                      {tr("蛋白质 %{v}g · 碳水 %{v1}g · 脂肪 %{v2}g", {
+                        v: n.protein_g.toFixed(1),
+                        v1: n.carbs_g.toFixed(1),
+                        v2: n.fat_g.toFixed(1),
+                      })}
+                    </DesignText>
+                  )
+                );
+              }}
             >
-              {s.pending_count > 0 && (
-                <ActionRow
-                  label={draftPreview || draftLabel}
-                  accessibilityLabel={[draftLabel, ...s.pending_names].join(" · ")}
-                  subtitle={
-                    draftPreview ? draftLabel : s.pending_names.join(tr("、")) || tr("确认后才写入")
-                  }
-                  id="records"
-                  run={() => action("records")}
-                />
-              )}
-            </PendingWork>
-            {s.first_use && s.pending_count === 0 && !s.receipt_count && !s.statement_pending && (
-              <FocusBand gap={12}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
-                    <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
-                    <Note>
-                      {s.account_ready
-                        ? tr("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。")
-                        : tr("先设置模型，再用文字或照片记录。也可以直接导入账单。")}
-                    </Note>
-                  </View>
-                  {wideMetrics() && <Notebook />}
-                </View>
-                {s.account_ready ? (
-                  <Action
-                    primary
-                    label={tr("开始记录")}
-                    id="new-entry"
-                    run={() => action("new-entry")}
-                  />
-                ) : (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      gap: 12,
-                      alignItems: "center",
-                    }}
-                  >
-                    <Action
-                      primary
-                      label={tr("设置模型")}
-                      id="setup-model"
-                      run={() => action("model-settings")}
-                    />
-                    <Action
-                      variant="quiet"
-                      label={tr("导入账单")}
-                      id="statement-file"
-                      run={() => action("statement-file")}
-                    />
-                  </View>
-                )}
-              </FocusBand>
-            )}
-            <View style={{ gap: 10 }}>
-              {bodyFirst && <FocusBand>{body()}</FocusBand>}
-              {hasTotals && (s.first_use ? totals() : <FocusBand>{totals()}</FocusBand>)}
-              {hasBody && !bodyFirst && (s.first_use ? body() : <FocusBand>{body()}</FocusBand>)}
-              {shortcuts ? (
-                <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                  <View testID="today-intake" style={{ flexGrow: 1, flexBasis: 140 }}>
-                    <IntakeGoal summary={s} action={action} />
-                  </View>
-                  <View testID="today-body" style={{ flexGrow: 1, flexBasis: 140 }}>
-                    <LogWeight summary={s} action={action} />
-                  </View>
-                </View>
-              ) : (
-                <>
-                  {!s.nutrition && (
-                    <View
-                      testID="today-intake"
-                      style={{
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 6,
-                      }}
-                    >
-                      <Note>{tr("尚未记录饮食")}</Note>
-                      <IntakeGoal summary={s} action={action} />
-                    </View>
-                  )}
-                  {!hasBody && body()}
-                </>
-              )}
-              {props.scope.type === "tab" && <DesignNotices today />}
-            </View>
-            {!s.first_use && (
-              <View style={{ gap: 4 }}>
-                {!canReadRecords && (
-                  <Note>{tr("请授权读取今日记录，可在扩展权限中更改授权。")}</Note>
-                )}
-                <ResourceState resource={records} />
-                {() => {
-                  const page = records.data()?.page;
-                  if (!page) {
-                    return null;
-                  }
-
-                  if (page.total === 0) {
-                    return hasSpending(s) || s.nutrition ? null : (
-                      <Note>{tr("今日尚无记录。")}</Note>
-                    );
-                  }
-                  const preview = page.items
-                    .filter(
-                      ({ record }) =>
-                        !(record.kind === "weight" && record.day === s.body?.day) &&
-                        !(record.kind === "garmin" && hasGarminFigures),
-                    )
-                    .slice(0, PREVIEW);
-                  return (
-                    <>
-                      <Button
-                        testID="extension-action-all-today-records"
-                        onPress={() => action("day-records")}
-                        style={{
-                          minHeight: 48,
-                          justifyContent: "center",
-                          backgroundColor: "transparent",
-                        }}
-                        activeStyle={{ opacity: 0.68 }}
-                      >
-                        <View
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            flexWrap: "wrap",
-                            gap: 4,
-                          }}
-                        >
-                          <DesignText variant="headline">{tr("今日记录")}</DesignText>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-                            <DesignText variant="caption" tone="muted">
-                              {page.total > preview.length
-                                ? tr("查看全部 (%{total})", { total: page.total })
-                                : tr("当日明细 (%{total})", { total: page.total })}
-                            </DesignText>
-                            <DesignIcon icon="chevron" size={15} tone="muted" />
-                          </View>
-                        </View>
-                      </Button>
-                      {preview.map((latest, index) => (
-                        <JournalRow
-                          row={latest}
-                          id={["latest-record", "previous-record", "earlier-record"][index]}
-                          last={index === preview.length - 1}
-                          run={() =>
-                            run({ type: "record-action", record: latest.record, action: "open" })
-                          }
-                        />
-                      ))}
-                    </>
-                  );
+              <View
+                style={{
+                  flexDirection: paired(current()) ? "row" : "column",
+                  gap: paired(current()) ? 24 : 16,
                 }}
+              >
+                <Spending summary={current()} action={action} />
+                <Intake
+                  summary={current()}
+                  action={action}
+                  expanded={macros()}
+                  toggle={() => macros.set(!macros())}
+                />
               </View>
-            )}
-          </>
-        );
-      }}
+            </Reveal>
+          );
+          return (
+            <View style={{ gap: 12 }}>
+              {props.scope.type !== "tab" && date(current())}
+              {() => {
+                const s = current();
+                const draftLabel = tr("AI 草稿 · %{pending_count} 条", {
+                  pending_count: s.pending_count,
+                });
+                const draftPreview =
+                  s.pending_count === 1 && !s.receipt_count && !s.statement_pending
+                    ? s.pending_names[0]
+                    : undefined;
+                return (
+                  <PendingWork
+                    drafts={s.pending_count}
+                    receipts={s.receipt_count}
+                    receiptAction={s.receipt_action}
+                    statement={s.statement_pending}
+                    resume={() => action("statement-file")}
+                    review={() => action("statement-import")}
+                  >
+                    {s.pending_count > 0 && (
+                      <ActionRow
+                        label={draftPreview || draftLabel}
+                        accessibilityLabel={[draftLabel, ...s.pending_names].join(" · ")}
+                        subtitle={
+                          draftPreview
+                            ? draftLabel
+                            : s.pending_names.join(tr("、")) || tr("确认后才写入")
+                        }
+                        id="records"
+                        run={() => action("records")}
+                      />
+                    )}
+                  </PendingWork>
+                );
+              }}
+              {firstUse() &&
+                current().pending_count === 0 &&
+                !current().receipt_count &&
+                !current().statement_pending && (
+                  <FocusBand gap={12}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+                        <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
+                        <Note>
+                          {current().account_ready
+                            ? tr("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。")
+                            : tr("先设置模型，再用文字或照片记录。也可以直接导入账单。")}
+                        </Note>
+                      </View>
+                      {wideMetrics() && <Notebook />}
+                    </View>
+                    {current().account_ready ? (
+                      <Action
+                        primary
+                        label={tr("开始记录")}
+                        id="new-entry"
+                        run={() => action("new-entry")}
+                      />
+                    ) : (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          gap: 12,
+                          alignItems: "center",
+                        }}
+                      >
+                        <Action
+                          primary
+                          label={tr("设置模型")}
+                          id="setup-model"
+                          run={() => action("model-settings")}
+                        />
+                        <Action
+                          variant="quiet"
+                          label={tr("导入账单")}
+                          id="statement-file"
+                          run={() => action("statement-file")}
+                        />
+                      </View>
+                    )}
+                  </FocusBand>
+                )}
+              <View style={{ gap: 10 }}>
+                {bodyFirst() && <FocusBand>{body()}</FocusBand>}
+                {hasTotals() && (firstUse() ? totals() : <FocusBand>{totals()}</FocusBand>)}
+                {hasBody() &&
+                  !bodyFirst() &&
+                  (firstUse() ? body() : <FocusBand>{body()}</FocusBand>)}
+                {shortcuts() ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                    <View testID="today-intake" style={{ flexGrow: 1, flexBasis: 140 }}>
+                      <IntakeGoal summary={current()} action={action} />
+                    </View>
+                    <View testID="today-body" style={{ flexGrow: 1, flexBasis: 140 }}>
+                      <LogWeight summary={current()} action={action} />
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    {!nutrition() && (
+                      <View
+                        testID="today-intake"
+                        style={{
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 6,
+                        }}
+                      >
+                        <Note>{tr("尚未记录饮食")}</Note>
+                        <IntakeGoal summary={current()} action={action} />
+                      </View>
+                    )}
+                    {!hasBody() && body()}
+                  </>
+                )}
+                {props.scope.type === "tab" && <DesignNotices today />}
+              </View>
+              {!firstUse() && (
+                <View style={{ gap: 4 }}>
+                  {!canReadRecords && (
+                    <Note>{tr("请授权读取今日记录，可在扩展权限中更改授权。")}</Note>
+                  )}
+                  <QueryContent query={records} />
+                  {() => {
+                    const s = current();
+                    const page = records.data()?.page;
+                    if (!page) {
+                      return null;
+                    }
+
+                    if (page.total === 0) {
+                      return hasSpending(s) || s.nutrition ? null : (
+                        <Note>{tr("今日尚无记录。")}</Note>
+                      );
+                    }
+                    const preview = page.items
+                      .filter(
+                        ({ record }) =>
+                          !(record.kind === "weight" && record.day === s.body?.day) &&
+                          !(record.kind === "garmin" && hasGarminFigures()),
+                      )
+                      .slice(0, PREVIEW);
+                    return (
+                      <>
+                        <Button
+                          testID="extension-action-all-today-records"
+                          onPress={() => action("day-records")}
+                          style={{
+                            minHeight: 48,
+                            justifyContent: "center",
+                            backgroundColor: "transparent",
+                          }}
+                          activeStyle={pressed("row")}
+                        >
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              flexWrap: "wrap",
+                              gap: 4,
+                            }}
+                          >
+                            <DesignText variant="headline">{tr("今日记录")}</DesignText>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                              <DesignText variant="caption" tone="muted">
+                                {page.total > preview.length
+                                  ? tr("查看全部 (%{total})", { total: page.total })
+                                  : tr("当日明细 (%{total})", { total: page.total })}
+                              </DesignText>
+                              <DesignIcon icon="chevron" size={15} tone="muted" />
+                            </View>
+                          </View>
+                        </Button>
+                        {preview.map((latest, index) => (
+                          <JournalRow
+                            row={latest}
+                            id={["latest-record", "previous-record", "earlier-record"][index]}
+                            last={index === preview.length - 1}
+                            run={() =>
+                              run({ type: "record-action", record: latest.record, action: "open" })
+                            }
+                          />
+                        ))}
+                      </>
+                    );
+                  }}
+                </View>
+              )}
+            </View>
+          );
+        }}
+      />
       {/* Keep contributions mounted while Today refreshes after a log or preference change. */}
       <View style={{ gap: 6 }}>
         <TodaySuggestions extension={ID} scope={props.scope} />

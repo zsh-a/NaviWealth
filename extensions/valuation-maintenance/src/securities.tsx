@@ -3,7 +3,7 @@ import { Sparkline } from "naviwealth-sdk/assets/trend";
 import { assetDate, Caption, Stack } from "naviwealth-sdk/assets/ui";
 import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline, pressed } from "naviwealth-sdk/ui";
 import { fontScale, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
@@ -49,7 +49,7 @@ function SecurityRow(props: { item: Instrument; index: number; open: (id: string
           .filter(Boolean)
           .join(" · ")}
         onPress={() => props.open(item.id)}
-        activeStyle={{ opacity: 0.65 }}
+        activeStyle={pressed("row")}
         style={{
           backgroundColor: "transparent",
           flexDirection: "row",

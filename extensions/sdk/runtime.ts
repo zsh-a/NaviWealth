@@ -353,6 +353,48 @@ export function useInfiniteQuery<T, R = unknown>(
   selectPage: PageSelector<T, R>,
   continuity?: () => string,
 ): InfiniteQueryResource<T, R> {
+  return usePageList(extension, scope, query, enabled, limit, selectPage, continuity);
+}
+
+/** Multiple independent lists share the same first envelope and subscription.
+ * Only a request for a subsequent offset starts a list's own native read. */
+export function usePageGroup<T>(
+  extension: string,
+  scope: () => PageScope,
+  query: () => PageQuery,
+  enabled: () => boolean,
+  limit: number,
+) {
+  const first = useQueryResource<T>(extension, scope, query, enabled);
+  function collection<R>(
+    select: PageSelector<T, R>,
+    next: (page: NaviExtension.PageRequest) => PageQuery,
+    active = enabled,
+  ) {
+    return usePageList(
+      extension,
+      scope,
+      (page) => (page.offset ? next(page) : query()),
+      active,
+      limit,
+      select,
+      undefined,
+      first,
+    );
+  }
+  return { ...first, collection };
+}
+
+function usePageList<T, R = unknown>(
+  extension: string,
+  scope: () => PageScope,
+  query: (page: NaviExtension.PageRequest) => PageQuery | null,
+  enabled: () => boolean = () => true,
+  limit: number,
+  selectPage: PageSelector<T, R>,
+  continuity?: () => string,
+  first?: ReturnType<typeof useQueryResource<T>>,
+): InfiniteQueryResource<T, R> {
   const initial = computed(() => query({ offset: 0, limit }));
   const key = computed(() => {
     const q = initial();
@@ -361,19 +403,24 @@ export function useInfiniteQuery<T, R = unknown>(
   const prefix = signal<PagePrefix<T>>();
   const offset = computed(() => {
     const current = prefix();
-    return current && current.key === key() ? pageOffset(current, selectPage) : 0;
+    if (!current || current.key !== key() || (first && first.revision() !== current.revision)) {
+      return 0;
+    }
+    return pageOffset(current, selectPage);
   });
   const resource = useQueryResource<T>(
     extension,
     scope,
-    () => query({ offset: offset(), limit }),
+    () => (first && !offset() ? null : query({ offset: offset(), limit })),
     enabled,
   );
 
+  const source = first ?? resource;
   effect(() => {
     const current = untracked(prefix);
-    let next = pagePrefix(key(), resource.revision(), current);
-    const value = resource.exact();
+    let next = pagePrefix(key(), source.revision(), current);
+    const page = first && !offset() ? first : resource;
+    const value = page.revision() === next.revision ? page.exact() : undefined;
     if (value) {
       next = acceptPage(next, value, selectPage);
     }
@@ -389,7 +436,7 @@ export function useInfiniteQuery<T, R = unknown>(
     return presentedPages(
       key(),
       subject,
-      resource.subscriptionRevision(),
+      source.subscriptionRevision(),
       prefix(),
       continuity ? last : undefined,
     );
@@ -405,10 +452,11 @@ export function useInfiniteQuery<T, R = unknown>(
     return (
       enabled() &&
       key() !== null &&
+      !first?.error() &&
       resource.error() === null &&
       (!current ||
         current.key !== key() ||
-        current.revision !== resource.revision() ||
+        current.revision !== source.revision() ||
         needsPage(current, selectPage))
     );
   });

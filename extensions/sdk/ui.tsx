@@ -24,6 +24,7 @@ export {
   SettingsGroup,
   Surface,
 } from "./ui/layout";
+export { DisclosureChevron, duration, pressed, Reveal } from "./ui/motion";
 export {
   DesignIcon,
   DesignText,
@@ -36,7 +37,7 @@ export {
 export {
   ContinuousList,
   QueryContent,
-  ResourceState,
   useLoadingHint,
+  useSwitchHint,
 } from "./ui/resources";
-export { PillSwitch, selectionHaptic, Tabs } from "./ui/selection";
+export { PillSwitch, resetOnChange, selectionHaptic, Tabs } from "./ui/selection";

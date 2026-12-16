@@ -2,6 +2,7 @@ import { Canvas, type CanvasRenderingContext2D, computed, fontScale, signal, Vie
 import { Button } from "nsh/base";
 import type { NaviExtension } from "../index";
 import { DesignText, palette } from "../ui";
+import { pressed } from "../ui/motion";
 import { displayAmount, formatNativeAmount } from "./money";
 
 type Node = NaviExtension.FlowNode & { color?: number; dimmed?: boolean };
@@ -200,7 +201,7 @@ export function FlowChart(props: {
               testID={`allocation-node-${row.node.key}`}
               accessibilityLabel={`${row.node.label} · ${value(row.node)}`}
               onPress={() => props.onNodePress(row.node.key)}
-              activeStyle={{ opacity: 0.65 }}
+              activeStyle={pressed("row")}
               style={{
                 position: "absolute",
                 top: row.labelY,

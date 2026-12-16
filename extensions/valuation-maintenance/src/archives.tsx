@@ -172,13 +172,12 @@ function ChangeRow(props: { row: Change; index: number }): JSX.Element {
           }
           expanded={open()}
           toggle={() => open.set(!open())}
-        />
-        <If when={open()}>
+        >
           <Stack gap={6}>
             <InfoRow label={row.day} value={amount} />
             <Caption text={tr("接收时间：%{time}", { time: row.received_at })} />
           </Stack>
-        </If>
+        </HistoryDisclosure>
       </Stack>
     );
   };

@@ -168,7 +168,7 @@ export function EventsPage(props: PageProps) {
                     <ContinuousList
                       items={rows()}
                       keyExtractor={(row) => JSON.stringify([row.event.owner, row.event.kind])}
-                      resource={query.previous() ? undefined : query}
+                      resource={query}
                       autoLoad={false}
                       testID="event-kind-list"
                       estimatedItemSize={64}

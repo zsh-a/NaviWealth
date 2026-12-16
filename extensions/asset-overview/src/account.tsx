@@ -169,8 +169,7 @@ function AccountFacts(props: {
               id="account-checks-toggle"
               expanded={props.checksOpen()}
               toggle={() => props.checksOpen.set(!props.checksOpen())}
-            />
-            <If when={props.checksOpen()}>
+            >
               <Hairline />
               <ContinuousList
                 items={props.checks.items()}
@@ -187,7 +186,7 @@ function AccountFacts(props: {
                   </Stack>
                 )}
               </ContinuousList>
-            </If>
+            </HistoryDisclosure>
           </If>
           {!account.archived && props.data.can_backfill && (
             <>

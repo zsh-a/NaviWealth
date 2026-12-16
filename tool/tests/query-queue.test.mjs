@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readingForPeriod } from "../../extensions/review-overview/src/projection.ts";
 import { LatestRead } from "../../extensions/sdk/query-queue.ts";
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
@@ -203,4 +204,22 @@ test("filter continuity is presentation-only and watches both grants", async () 
   old = "1:4:12:1";
   assert.equal(filter(undefined), undefined);
   assert.equal(filter(() => "1:4:11:0"), undefined);
+});
+
+test("an independent reading can lead or lag the report but never changes its period", () => {
+  const week = {
+    selection: { period: "week", back: 1, currency: "CNY" },
+    current: { from: "2026-11-23", to: "2026-11-29" },
+  };
+  const month = {
+    selection: { ...week.selection, period: "month" },
+    current: { from: "2026-11-01", to: "2026-11-30" },
+  };
+  assert.equal(readingForPeriod(week, month, week), week);
+  assert.equal(readingForPeriod(month, week, week), undefined);
+  assert.equal(readingForPeriod(month, month, week), month);
+  assert.equal(readingForPeriod(week, undefined, week), undefined);
+  assert.equal(readingForPeriod(undefined, week, week), undefined);
+  assert.equal(readingForPeriod(week, { ...week, current: month.current }), undefined);
+  assert.equal(readingForPeriod(week, { ...week, selection: { ...week.selection, currency: "USD" } }), undefined);
 });

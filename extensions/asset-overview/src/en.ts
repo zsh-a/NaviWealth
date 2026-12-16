@@ -432,8 +432,6 @@ export const en: Readonly<Record<string, string>> = {
   "11l0epm": "Enter price",
   // 补全历史行情
   "1y0fxa3": "Fetch missing prices",
-  // 重试
-  lswd2v: "Retry",
   // 手动 ·
   "1wyp6kt": "Manual · ",
   // 暂无已清仓持仓。

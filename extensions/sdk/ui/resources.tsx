@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, computed, effect, List, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, context, effect, List, signal, View } from "nsh";
 import type { JSX, ListRef } from "nsh/types";
 import { tr } from "../copy";
 import type { InfiniteQueryResource, QueryResource } from "../runtime";
@@ -22,6 +22,22 @@ export function useLoadingHint(pending: Accessor<boolean>) {
   return () => active() && visible();
 }
 
+/** Pending parameters and a pending read are distinct: an error can leave
+ * the previous view mounted, but must never leave an updating label. */
+export function useSwitchHint(
+  resource: Pick<QueryResource<unknown>, "previous" | "loading" | "error">,
+) {
+  const active = useLoadingHint(
+    () => resource.previous() && resource.loading() && !resource.error(),
+  );
+  return () => {
+    if (!resource.previous()) {
+      return null;
+    }
+    return resource.error() ? "failed" : active() ? "updating" : null;
+  };
+}
+
 function Loading(props: { list?: boolean }) {
   const p = palette();
   return (
@@ -41,40 +57,47 @@ function Loading(props: { list?: boolean }) {
   );
 }
 
-/** Stable content owner: parameter edits preserve the mounted result subtree
- * while the next authorized projection loads. The callback receives a reactive
- * accessor, not a snapshot that recreates the whole subtree on every update. */
-export function QueryContent<T>(props: {
-  query: QueryResource<T>;
-  render: (value: Accessor<T>) => JSX.Element;
-}) {
-  const ready = computed(() => props.query.display() !== undefined);
+function QueryError(props: { message: string; retry: () => void; id?: string }) {
   return (
-    <View style={{ gap: 4 }}>
-      <If when={ready()}>{props.render(() => props.query.display() as T)}</If>
-      <If when={!("pages" in props.query) || !ready() || props.query.previous()}>
-        <ResourceState resource={props.query} />
-      </If>
+    <View style={{ gap: 4, alignItems: "flex-start" }}>
+      <Note error>{props.message}</Note>
+      <Action label={tr("重试")} id={props.id} run={props.retry} />
     </View>
   );
 }
 
-export function ResourceState<T>(props: { resource: QueryResource<T> }) {
-  const hint = useLoadingHint(
-    () => props.resource.loading() && props.resource.display() === undefined,
-  );
-  return (
+// A chart and its list can share one request. Report its failure once, even
+// when the list is empty, collapsed or temporarily replaced by another view.
+const Owner = context<Pick<
+  QueryResource<unknown>,
+  "previous" | "loading" | "error" | "retry"
+> | null>(null);
+
+export function QueryContent<T>(props: {
+  query: QueryResource<T>;
+  compact?: boolean;
+  render?: (value: Accessor<T>) => JSX.Element;
+}) {
+  const ready = computed(() => props.query.display() !== undefined);
+  const hint = useLoadingHint(() => !ready() && props.query.loading() && !props.query.error());
+  const feedback = () => (
     <>
-      <If when={!!props.resource.error()}>
-        <View style={{ gap: 4 }}>
-          <Note error>{props.resource.error()}</Note>
-          <Action label={tr("重试")} run={props.resource.retry} />
-        </View>
+      <If when={!!props.query.error()}>
+        <QueryError message={props.query.error() ?? ""} retry={props.query.retry} />
       </If>
-      <If when={hint()}>
-        <Loading />
-      </If>
+      <If when={hint()}>{props.compact ? <Note>{tr("正在读取…")}</Note> : <Loading />}</If>
     </>
+  );
+  if (!props.render) {
+    return feedback();
+  }
+  return (
+    <View style={{ gap: 4 }}>
+      <Owner.Provider value={props.query}>
+        <If when={ready()}>{props.render(() => props.query.display() as T)}</If>
+      </Owner.Provider>
+      {feedback()}
+    </View>
   );
 }
 
@@ -86,7 +109,7 @@ export function ContinuousList<T>(props: {
   children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
   resource?: Pick<
     InfiniteQueryResource<unknown>,
-    "listKey" | "loading" | "error" | "hasMore" | "loadMore" | "retry"
+    "listKey" | "previous" | "loading" | "error" | "hasMore" | "loadMore" | "retry"
   >;
   autoLoad?: boolean;
   estimatedItemSize?: number;
@@ -99,16 +122,43 @@ export function ContinuousList<T>(props: {
   endContent?: JSX.Element;
   moreLabel?: string;
   loadingLabel?: string;
+  feedbackInset?: number;
 }) {
   const resource = () => props.resource;
-  const hint = useLoadingHint(() => !!resource()?.loading());
+  const owner = Owner();
+  const hint = useLoadingHint(() => !!resource()?.loading() && !resource()?.error());
   // Native load-more fires once per row count. Reset that latch when a
   // different filter actually arrives, even if it also has e.g. eight rows.
-  // A temporarily detached footer must not remount the retained viewport.
-  const listKey = computed<string>((last) => resource()?.listKey() ?? last ?? "");
+  const listKey = computed(() => resource()?.listKey() ?? "");
   const id = (suffix: string) => (props.testID ? `${props.testID}-${suffix}` : undefined);
+  // A filter error at the end of a long retained list would be invisible.
+  const atTop = () => !props.items.length || resource()?.previous();
+  const feedback = () => {
+    const state = resource();
+    if (!state || (state === owner && (atTop() || state.error()))) {
+      return null;
+    }
+    const message = state.error();
+    if (!message && !hint()) {
+      return null;
+    }
+    return (
+      <View style={{ paddingHorizontal: props.feedbackInset ?? 0 }}>
+        {message ? (
+          <QueryError message={message} id={id("retry")} retry={state.retry} />
+        ) : state.previous() ? (
+          <Note>{tr("正在读取…")}</Note>
+        ) : props.items.length ? (
+          <Note>{props.loadingLabel ?? tr("正在加载…")}</Note>
+        ) : (
+          <Loading list />
+        )}
+      </View>
+    );
+  };
   return (
     <View style={{ gap: 4 }}>
+      {() => atTop() && feedback()}
       <Each of={[listKey()]} key={(key) => key}>
         {() => (
           <List<T>
@@ -131,23 +181,8 @@ export function ContinuousList<T>(props: {
       </Each>
       {() => {
         const state = resource();
-        if (state?.error()) {
-          return (
-            <View style={{ gap: 4, alignItems: "center" }}>
-              <Note error>{state.error()}</Note>
-              <Action label={tr("重试")} id={id("retry")} run={state.retry} />
-            </View>
-          );
-        }
-        if (state?.loading()) {
-          if (!hint()) {
-            return null;
-          }
-          return props.items.length ? (
-            <Note>{props.loadingLabel ?? tr("正在加载…")}</Note>
-          ) : (
-            <Loading list />
-          );
+        if (state?.previous() || state?.error() || state?.loading()) {
+          return atTop() ? null : feedback();
         }
         if (!props.items.length) {
           return props.empty;

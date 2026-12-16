@@ -1,5 +1,4 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
-import { QueryView } from "naviwealth-sdk/assets/page-tools";
 import { Caption, Facts, Stack } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import { useQuery } from "naviwealth-sdk/runtime";
@@ -13,6 +12,8 @@ import {
   IconAction,
   Metric,
   PillSwitch,
+  QueryContent,
+  resetOnChange,
   Tabs,
 } from "naviwealth-sdk/ui";
 import { batch, computed, fontScale, type Signal, signal, View, windowSize } from "nsh";
@@ -116,15 +117,19 @@ function Detail(
     data: Series;
     request: PriceWindow;
     set: (next: PriceWindow) => void;
+    seriesKey: string | undefined;
     pending: boolean;
   },
 ) {
   const data = () => props.data;
-  const inspection = signal<{ data: Series; day: string } | null>(null);
+  const inspection = signal<string | null>(null);
+  resetOnChange(
+    () => props.seriesKey,
+    () => inspection.set(null),
+  );
   const calendar = signal(false);
   const point = computed(() => {
-    const active = inspection();
-    const day = active?.data === data() ? active.day : data().selected;
+    const day = inspection() ?? data().selected;
     return data().points.find((p) => p.day === day) ?? data().points.at(-1);
   });
   const first = () => data().points[0],
@@ -138,14 +143,13 @@ function Detail(
   };
   function request(changes: Partial<PriceWindow>) {
     batch(() => {
-      inspection.set(null);
       calendar.set(false);
       props.set({ ...props.request, mode: mode(), ...changes });
     });
   }
   function pick(p: Sample) {
     if (!props.pending) {
-      inspection.set({ day: p.day, data: data() });
+      inspection.set(p.day);
     }
   }
   function jump(day: string | null) {
@@ -196,7 +200,7 @@ function Detail(
     const i = Math.floor(n / 2) + (earlier ? -shift : shift);
     request({ cursor: data().points[i]?.day ?? edge });
   }
-  const inspected = () => !!point()?.next || inspection()?.data === data();
+  const inspected = () => !!point()?.next || point()?.day === inspection();
   const nearest = () =>
     !!props.request.cursor &&
     props.request.cursor !== data().selected &&
@@ -502,8 +506,22 @@ export function Explorer(
     () => props.active !== false,
     () => props.id,
   );
+  const seriesKey = computed<string | undefined>((last) => {
+    const current = series.data();
+    return current
+      ? JSON.stringify([
+          current.instrument.id,
+          current.period,
+          current.mode,
+          request().cursor,
+          request().span,
+        ])
+      : series.display()
+        ? last
+        : undefined;
+  });
   return (
-    <QueryView
+    <QueryContent
       query={series}
       render={(data) => (
         <Detail
@@ -511,6 +529,7 @@ export function Explorer(
           request={request()}
           set={(next) => request.set(next)}
           pending={series.previous()}
+          seriesKey={seriesKey()}
           run={props.run}
           versions={(group) => {
             request.set({ ...request(), cursor: group.day, mode: data().mode });

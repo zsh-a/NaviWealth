@@ -22,7 +22,7 @@ import { Input } from "nsh/base";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
-import { Footnote, Label, PageStack, Panel, Resource, Stack } from "./ui";
+import { Footnote, Label, PageStack, Panel, Stack } from "./ui";
 
 const READING_PAGE_SIZE = 12;
 const EMPTY_READING = tr("记录支出、饮食或体重后，就能在这里比较每周和每月的变化。");
@@ -213,7 +213,7 @@ function ReadingContent(props: {
                 keyExtractor={(entry) =>
                   entry.type === "block" ? `block:${entry.block.index}` : `tail:${entry.count}`
                 }
-                resource={props.query.previous() ? undefined : props.query}
+                resource={props.query}
                 testID="reading-list"
                 estimatedItemSize={96}
               >
@@ -322,9 +322,13 @@ export function ReadingOverview(
           />
         )}
       </View>
-      <Resource query={reading}>
-        {(result) => <ReadingContent compact status={result().status} execute={execute} />}
-      </Resource>
+      <View style={{ minHeight: 32, justifyContent: "center" }}>
+        <QueryContent
+          compact
+          query={reading}
+          render={(result) => <ReadingContent compact status={result().status} execute={execute} />}
+        />
+      </View>
 
       <View
         style={{

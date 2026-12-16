@@ -16,7 +16,7 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, Hairline, useLoadingHint } from "naviwealth-sdk/ui";
+import { ContinuousList, Hairline, useSwitchHint } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, signal, View } from "nsh";
 import {
@@ -31,6 +31,7 @@ import {
 import { tr } from "./i18n";
 
 type Result = NaviExtension.ValuationRatesResult;
+type Rates = InfiniteQueryResource<Result, NaviExtension.ValuationRate>;
 type Pair = Result["current"][number];
 
 function PairSwitcher(props: { pairs: readonly Pair[]; selected: RateCurrency }): JSX.Element {
@@ -59,8 +60,8 @@ function PairSwitcher(props: { pairs: readonly Pair[]; selected: RateCurrency })
   );
 }
 
-function RateTrend(props: { data: Result; requested: Period; pending: boolean }): JSX.Element {
-  const hint = useLoadingHint(() => props.pending);
+function RateTrend(props: { data: Result; requested: Period; rates: Rates }): JSX.Element {
+  const hint = useSwitchHint(props.rates);
   const selected = computed(() =>
     props.data.current.find((pair) => pair.currency === props.data.currency),
   );
@@ -105,7 +106,7 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
         label: tr("重试获取"),
         action: "retry-rate",
         icon: "chart" as const,
-        disabled: props.pending,
+        disabled: props.rates.previous(),
       };
     }
     if (canRefresh()) {
@@ -113,14 +114,14 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
         label: tr("刷新本期汇率"),
         action: "refresh-rates",
         icon: "chart" as const,
-        disabled: props.pending,
+        disabled: props.rates.previous(),
       };
     }
     return null;
   };
   return (
     <Stack gap={10}>
-      {hint() && <Caption text={tr("正在切换汇率记录…")} />}
+      {hint() === "updating" && <Caption text={tr("正在切换汇率记录…")} />}
       <If when={points().length > 0} else={<Caption text={chartStatus() ?? ""} />}>
         <InteractiveTrend
           label={`${props.data.currency} → CNY`}
@@ -157,7 +158,7 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
           label: tr("录入今日汇率"),
           action: "edit-today-rate",
           icon: "pencil",
-          disabled: props.pending,
+          disabled: props.rates.previous(),
         }}
         secondary={secondaryAction()}
       />
@@ -166,24 +167,20 @@ function RateTrend(props: { data: Result; requested: Period; pending: boolean })
           variant="ghost"
           label={tr("刷新本期汇率")}
           action="refresh-rates"
-          disabled={props.pending}
+          disabled={props.rates.previous()}
         />
       </If>
     </Stack>
   );
 }
 
-function RateHistory(props: {
-  resource: InfiniteQueryResource<Result, NaviExtension.ValuationRate>;
-  currency: RateCurrency;
-  pending: boolean;
-}): JSX.Element {
+function RateHistory(props: { resource: Rates; currency: RateCurrency }): JSX.Element {
   return (
     <Section>
       <ContinuousList
         items={props.resource.items()}
         keyExtractor={(rate) => rate.day}
-        resource={props.pending ? undefined : props.resource}
+        resource={props.resource}
         testID="rates"
         empty={<Caption text={tr("本期尚无汇率记录。")} />}
         moreLabel={tr("加载更多汇率")}
@@ -194,7 +191,7 @@ function RateHistory(props: {
               <Hairline />
             </If>
             <ActionRow
-              disabled={props.pending}
+              disabled={props.resource.previous()}
               label={assetDate(rate().day)}
               subtitle={sourceLabel(rate().source)}
               value={formatMillionths(rate().rate_scaled)}
@@ -252,15 +249,14 @@ export function RatesPage(props: {
   data: Result;
   requested: Period;
   requestedCurrency: RateCurrency;
-  pending: boolean;
-  rates: InfiniteQueryResource<Result, NaviExtension.ValuationRate>;
+  rates: Rates;
   affected: InfiniteQueryResource<Result, AffectedItem>;
 }): JSX.Element {
   const open = signal(false);
   return (
     <Stack testID="native-valuation-rates" gap={20}>
       <PairSwitcher pairs={props.data.current} selected={props.requestedCurrency} />
-      <RateTrend data={props.data} requested={props.requested} pending={props.pending} />
+      <RateTrend data={props.data} requested={props.requested} rates={props.rates} />
       <Hairline />
       {() =>
         props.data.affected !== null && props.data.affected.total > 0 ? (
@@ -277,14 +273,9 @@ export function RatesPage(props: {
           value={String(props.data.rates.total)}
           expanded={open()}
           toggle={() => open.set(!open())}
-        />
-        <If when={open()}>
-          <RateHistory
-            resource={props.rates}
-            currency={props.data.currency}
-            pending={props.pending}
-          />
-        </If>
+        >
+          <RateHistory resource={props.rates} currency={props.data.currency} />
+        </HistoryDisclosure>
       </If>
     </Stack>
   );

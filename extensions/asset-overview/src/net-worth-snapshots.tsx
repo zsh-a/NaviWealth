@@ -30,7 +30,6 @@ function missingLabel(currencies: string[]): string {
 function SnapshotGapDays(props: {
   list: AssetPages<NaviExtension.SnapshotGap>;
   page: NaviExtension.Page<NaviExtension.SnapshotGap>;
-  pending: boolean;
 }): JSX.Element {
   return (
     <If when={props.page.total > 0}>
@@ -38,7 +37,7 @@ function SnapshotGapDays(props: {
         <ContinuousList
           items={props.list.total() === undefined ? props.page.items : props.list.items()}
           keyExtractor={(gap) => gap.day}
-          resource={props.pending ? undefined : props.list}
+          resource={props.list}
           autoLoad={false}
           testID="gaps"
         >
@@ -61,16 +60,13 @@ function SnapshotGapDays(props: {
   );
 }
 
-function SnapshotList(props: {
-  list: AssetPages<NaviExtension.SnapshotSummary>;
-  pending: boolean;
-}): JSX.Element {
+function SnapshotList(props: { list: AssetPages<NaviExtension.SnapshotSummary> }): JSX.Element {
   return (
     <Section title={tr("快照记录")}>
       <ContinuousList
         items={props.list.items()}
         keyExtractor={(row) => row.id}
-        resource={props.pending ? undefined : props.list}
+        resource={props.list}
         testID="snapshots"
         empty={<Caption text={tr("本期间暂无快照。")} />}
       >
@@ -91,7 +87,7 @@ function SnapshotList(props: {
               valueDetailTone={row().missing_currencies.length > 0 ? "caution" : undefined}
               action={`snapshot-${index()}`}
               payload={{ id: row().id }}
-              disabled={props.pending}
+              disabled={props.list.previous()}
               accessibilityLabel={tr("留存于 %{captured_at} · %{v} %{v1}", {
                 captured_at: row().captured_at,
                 v: row().missing_currencies.length > 0 ? tr("已知金额") : tr("净值"),
@@ -109,7 +105,6 @@ export function SnapshotHistoryView(props: {
   data: NaviExtension.SnapshotHistoryResult;
   requested: SnapshotPeriod;
   inspection: Signal<Inspection | null>;
-  pending: boolean;
   snapshots: AssetPages<NaviExtension.SnapshotSummary>;
   gaps: AssetPages<NaviExtension.SnapshotGap>;
 }): JSX.Element {
@@ -123,11 +118,11 @@ export function SnapshotHistoryView(props: {
               data={props.data}
               inspection={props.inspection}
               requested={props.requested}
-              pending={props.pending}
+              resource={props.snapshots}
             />
-            <SnapshotGapDays page={props.data.gaps} list={props.gaps} pending={props.pending} />
+            <SnapshotGapDays page={props.data.gaps} list={props.gaps} />
             <Hairline />
-            <SnapshotList list={props.snapshots} pending={props.pending} />
+            <SnapshotList list={props.snapshots} />
           </>
         }
       >

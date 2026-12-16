@@ -10,8 +10,8 @@
  * under its own namespace, because every package shares the surface's
  * dictionary. Dictionary keys are short hashes of the Chinese source
  * (`messageId`), with the source kept beside each entry as a comment, so a
- * package does not carry every Chinese string twice within its 128 KB source
- * limit. The shown language follows `locale()`, like native text; Chinese
+ * package does not carry every Chinese string twice. The shown language
+ * follows `locale()`, like native text; Chinese
  * shows the source itself and English is read through `t`.
  * `%{name}` placeholders follow rust-i18n, and `tool/tests/extension-i18n`
  * checks every message has English with the same placeholders.

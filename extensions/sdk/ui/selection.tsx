@@ -1,4 +1,5 @@
 import { DesignSegments } from "naviwealth/native";
+import { computed, effect } from "nsh";
 import { Haptics } from "nsh/mobile";
 
 type TabOption<T extends string> = {
@@ -68,4 +69,18 @@ export function selectionHaptic() {
   } catch {
     // Desktop previews and headless tests have no haptic engine.
   }
+}
+
+/** Reset local inspection only when the displayed series changes. Keep
+ * deep-linked initial selections and same-series refreshes intact. */
+export function resetOnChange(key: () => string | undefined, reset: () => void) {
+  const current = computed(key);
+  let previous: string | undefined;
+  effect(() => {
+    const value = current();
+    if (previous !== undefined && value !== previous) {
+      reset();
+    }
+    previous = value;
+  });
 }

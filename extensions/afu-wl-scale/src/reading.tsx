@@ -1,8 +1,8 @@
 import type { MeasurementPreview as Preview } from "naviwealth-sdk/measurements";
 import type { Palette } from "naviwealth-sdk/palette";
-import { textStyle as typography } from "naviwealth-sdk/ui";
+import { duration, pressed, textStyle as typography } from "naviwealth-sdk/ui";
 import type { Signal } from "nsh";
-import { computed, fontScale, reduceMotion, Text, View, windowSize } from "nsh";
+import { computed, fontScale, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { ScaleCopy } from "./copy";
 
@@ -239,7 +239,7 @@ export function ScaleReading(props: {
           borderTopWidth: 0.5,
           borderColor: palette().line,
         }}
-        activeStyle={{ opacity: 0.7 }}
+        activeStyle={pressed("row")}
       >
         <Text style={{ ...noteStyle(), flex: 1, color: palette().ink }}>
           {detailsOpen() ? labels.hideDetails : labels.details}
@@ -254,7 +254,7 @@ export function ScaleReading(props: {
             borderColor: palette().muted,
             transform: [{ rotate: detailsOpen() ? "225deg" : "45deg" }],
             transitionProperty: "transform",
-            transitionDuration: reduceMotion() ? 0 : 160,
+            transitionDuration: duration("control"),
           }}
         />
       </Button>

@@ -13,7 +13,16 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignIcon, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
+import {
+  ContinuousList,
+  DesignIcon,
+  DesignText,
+  DisclosureChevron,
+  FocusBand,
+  Hairline,
+  pressed,
+  Reveal,
+} from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, signal, View } from "nsh";
 import { Button } from "nsh/base";
@@ -98,50 +107,52 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
     const tone = (value: bigint) => (value > 0n ? "gain" : value < 0n ? "loss" : "muted");
     return (
       <View testID="asset-today-change" style={{ gap: 4 }}>
-        <Button
-          disabled={parts.length < 2}
-          onPress={() => expanded.set(!expanded())}
-          activeStyle={{ opacity: 0.65 }}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            flexWrap: "wrap",
-            minHeight: parts.length > 1 ? 48 : 0,
-            backgroundColor: "transparent",
-          }}
+        <Reveal
+          open={parts.length > 1 && expanded()}
+          gap={4}
+          content={
+            <Stack gap={4}>
+              {parts.map(([label, value]) => (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 6,
+                  }}
+                >
+                  <Caption text={label} />
+                  <DesignText numeric variant="subhead" tone={tone(value)}>
+                    {displayAmount(value.toString(), "CNY", true)}
+                  </DesignText>
+                </View>
+              ))}
+            </Stack>
+          }
         >
-          <DesignText variant="caption" tone="muted">
-            {parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日")}
-          </DesignText>
-          <DesignText numeric variant="subhead" tone={tone(change)}>
-            {displayAmount(change.toString(), "CNY", true)}
-          </DesignText>
-          {parts.length > 1 && (
-            <View style={{ transform: [{ rotate: expanded() ? "-90deg" : "90deg" }] }}>
-              <DesignIcon icon="chevron" size={13} tone="muted" />
-            </View>
-          )}
-        </Button>
-        {parts.length > 1 && expanded() && (
-          <Stack gap={4}>
-            {parts.map(([label, value]) => (
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: 6,
-                }}
-              >
-                <Caption text={label} />
-                <DesignText numeric variant="subhead" tone={tone(value)}>
-                  {displayAmount(value.toString(), "CNY", true)}
-                </DesignText>
-              </View>
-            ))}
-          </Stack>
-        )}
+          <Button
+            accessibilityState={{ expanded: parts.length > 1 && expanded() }}
+            disabled={parts.length < 2}
+            onPress={() => expanded.set(!expanded())}
+            activeStyle={pressed("row")}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              flexWrap: "wrap",
+              minHeight: parts.length > 1 ? 48 : 0,
+              backgroundColor: "transparent",
+            }}
+          >
+            <DesignText variant="caption" tone="muted">
+              {parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日")}
+            </DesignText>
+            <DesignText numeric variant="subhead" tone={tone(change)}>
+              {displayAmount(change.toString(), "CNY", true)}
+            </DesignText>
+            {parts.length > 1 && <DisclosureChevron expanded={expanded()} size={13} />}
+          </Button>
+        </Reveal>
       </View>
     );
   };
@@ -194,7 +205,7 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
                 onPress={() =>
                   action("hero-full-history", past() ? { day: past()?.day ?? "" } : null)
                 }
-                activeStyle={{ opacity: 0.65 }}
+                activeStyle={pressed("row")}
                 style={{
                   minHeight: 48,
                   flexDirection: "row",
